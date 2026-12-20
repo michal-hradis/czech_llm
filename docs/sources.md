@@ -12,7 +12,7 @@ Status: ✅ in the dataset · ⏳ adapter ready, waiting for data or access · �
 
 | Source | Status | Periods | Genres | Text origin | Access | Terms / redistribution |
 |---|---|---|---|---|---|---|
-| **semANT** (Kramerius digital libraries: newspapers, periodicals, books) | ⏳ waiting for the local export | 1800–1990s, mostly 1850–1945 | news, periodical, nonfiction, fiction, scientific, administrative | uncorrected OCR (real OCR errors, historical orthography, line breaks, hyphenation) | local export of the semANT Weaviate DB; stratified sample of documents, one excerpt each | Public domain for old works; newer works are in copyright and covered by library agreements. Marked `unknown` before 1900 and `restricted` from 1900 (a crude cut-off, see below). Internal research use. |
+| **semANT** (Kramerius digital libraries: periodicals, books, a few maps and prints) | ✅ v0.2: 9,443 excerpts | 1500s–2020s; 1,357 docs 1800–49, 2,752 1850–99, 2,761 1900–44, 1,333 1945–89, 197 before 1800 | periodical, news (by periodical title), nonfiction (all books, see below), other | uncorrected OCR (real OCR errors, historical orthography, line breaks, hyphenation) | stratified document sample `sample.cz.2` drawn from the semANT collection (see below); one excerpt of 12 contiguous chunks (~10k chars) per document | All documents are public in at least one Kramerius library. Marked `unknown` before 1900 (likely public domain) and `restricted` from 1900 or undated (a crude cut-off, see below). Internal research use. |
 | **psp.cz** – parliamentary stenographic records (Bohemian Diet 1861–1913, Czechoslovak and Czech parliaments 1918–today) | ✅ v0.1 covers 1861–1995 | 1850–1995 in v0.1 | administrative (debates, i.e. formal spoken language) | OCR before 1993, born-digital after | polite crawl (1 request/s) of a sample: 8 sessions per term (16 before 1945), 4 pages per session; stops early on scan-only terms; Slovak legislatures skipped. About 4.5k requests were made, then the crawl was stopped once the historical terms were done. v0.1 is built from the cache (`cache_only: true`). | Official works, not protected by copyright (§3 zák. 121/2000 Sb.): `allowed` |
 | **Czech Wikisource** | ✅ | 1500s–1940s, mostly 1850–1945; some modern translations | fiction, nonfiction, encyclopedic (Ottův slovník naučný 1888–1909), laws, Havlíček's journalism | manual transcription of historical editions (orthography of the edition, no OCR errors) | full dump (90 MB); at most 20 pages per work; Ottův slovník entries sampled at 15 % | Mostly public domain; `allowed`. Pages with an unusual licence are `unknown`. |
 | **Czech Wikipedia** (snapshot 2023-11-01) | ✅ | 2023 (contemporary) | encyclopedic | born-digital | HF `wikimedia/wikipedia` parquet; 4 % hash sample of articles with 1.5k–60k characters | CC BY-SA 4.0: `allowed` with attribution and share-alike |
@@ -39,18 +39,57 @@ Status: ✅ in the dataset · ⏳ adapter ready, waiting for data or access · �
 
 * **Parliament after 1995:** not crawled. Set `psp.cache_only: false` to extend (about 30–40
   minutes for the remaining terms), or use ParlaMint-CZ.
-* **Before 1800:** only Wikisource (about 100 pages) and whatever the semANT export contains.
-  Consider ÚJČ resources if older Czech tasks are needed.
+* **Before 1800:** about 200 semANT excerpts (mostly books; every public, mostly-Czech pre-1800
+  item in the collection was sampled) and about 100 Wikisource pages. Consider ÚJČ resources if
+  older Czech tasks are needed.
 * **Conversational:** PDTSC dialogues, parliamentary debates (formal spoken language), and
   informal online discussions (BUT-LCC `idnes_comments`).
 * **Scientific, contemporary:** PDT Vesmír, CAC scientific and BUT-LCC theses.
-  **Scientific, historical:** semANT (journals) and Ottův slovník.
+  **Scientific, historical:** semANT (scholarly journals, labelled `periodical`) and Ottův slovník.
 * **Licence heuristic for semANT:** a work is public domain 70 years after its author's death, so
   the publication year is only a proxy. `public_domain_before_year` (default 1900) marks older
-  documents `unknown` (likely public domain, not verified) and newer ones `restricted`.
+  documents `unknown` (likely public domain, not verified) and newer or undated ones `restricted`.
+  Every sampled document is public in at least one Kramerius library
+  (`provenance.public_libraries`), which libraries grant to works they consider free, or under a
+  publisher agreement for some recent periodicals.
 * **OCR vs. transcription:** Wikisource texts were often transcribed from Kramerius scans that
   semANT also contains. Cross-origin near-duplicates are kept, linked (`dedup.near_duplicates`) and
   forced into the same split. They are natural OCR-correction pairs. Detection uses word 5-gram
-  MinHash, so heavily corrupted OCR can fall below the 0.8 threshold and go undetected. The
-  Kramerius uuids recorded on both sides (`meta.kramerius_uuids` and `provenance.kramerius_uuid`)
-  give an exact link for later alignment.
+  MinHash, so heavily corrupted OCR can fall below the 0.8 threshold and go undetected. A semANT
+  excerpt is also much shorter than the Wikisource work it comes from, so whole-document
+  similarity misses it; the build links such partial overlaps (`dedup.overlaps`, at least 10 % of
+  the shorter text's word 5-grams). In v0.2, 125 semANT–Wikisource and 13 semANT–BUT-LCC links
+  were found, mostly later reprints of classics (*Babička*, *Kytice*, *R.U.R.*, *Psohlavci*).
+  Kramerius uuids recorded on both sides (`meta.kramerius_uuids`, `provenance.kramerius_uuid`,
+  the BUT-LCC historical record id) also link documents; none of them coincide in v0.2.
+
+## semANT sample (`sample.cz.2`)
+
+The sample was drawn from the semANT collection of OCR'd Kramerius documents (486k documents
+with per-chunk language tags), by a separate sampler whose description is kept with the data in
+`data/raw/semant/sample.cz.README.md`. In short:
+
+* **Eligible:** public in at least one library, and more than 50 % of the document's characters
+  in chunks tagged Czech (the catalogue language is often missing or wrong).
+* **Quotas:** about 30 % books (3,000), 150 "other" items (maps, prints, sheet music; only 14
+  exist) and 6,850 periodical issues, each spread evenly over the periods <1800, 1800–49,
+  1850–79, 1880–99, 1900–18, 1919–45, 1946–89, 1990+ and unknown. A period that runs out of
+  documents passes its share to the others; pre-1800 periodicals and post-1945 books are
+  exhausted.
+* **Many periodical titles:** issues are drawn round-robin over 1,163 title groups (the largest
+  has 1.3 % of the periodical issues). Without this, a few large German-language papers and a
+  single Czech daily dominated the collection.
+
+The adapter (`czech_corpus/sources/semant.py`) keeps every document of the sample and takes one
+excerpt of 12 contiguous chunks from each. The start is drawn (seeded) among windows that are at
+least 90 % Czech. 375 documents shorter than 1,000 characters (title pages, near-empty scans)
+are skipped, and the build's quality filter removes 46 more, mostly tables.
+
+* **Genre:** the catalogue records carry no genre. Periodical issues are `news` when the title
+  looks like a newspaper (*noviny*, *listy*, *deník*, *zprávy*, …) and `periodical` otherwise.
+  All books are `nonfiction`, although many are novels, poetry or drama (`meta.genre_source`
+  marks this).
+* **Year:** the first valid year of the catalogue `start_date`, then `date_issued`
+  (`meta.year_semantics`). Some old books are misdated in the catalogue.
+* **Grouping:** volumes of one multi-volume book share a `group_id`. Issues of one periodical
+  volume share a parent Kramerius uuid and so land in the same split.

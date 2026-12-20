@@ -32,8 +32,9 @@ Fields added by the build (`czech_corpus/build.py`):
 | field | description |
 |---|---|
 | `split` | `train`, `validation` or `test` (test = benchmark reserve, see dataset.md) |
-| `component` | key of the split component (group plus near-duplicate links) |
+| `component` | key of the split component (group, shared Kramerius uuids, duplicate and partial-overlap links) |
 | `dedup.near_duplicates` | ids of near-duplicates of a different text origin that were kept (e.g. OCR vs. transcription of the same text) |
+| `dedup.overlaps` | ids of documents in other groups that share much of this text (one contains at least 10 % of the shorter one's word 5-grams, e.g. a semANT OCR excerpt and the Wikisource chapters it covers); always in the same split |
 
 Example (shortened):
 

@@ -5,7 +5,7 @@ import pytest
 
 from czech_corpus import build as build_mod
 from czech_corpus.schema import Document, License, period_of
-from czech_corpus.sources import psp, ud, wikisource
+from czech_corpus.sources import psp, semant, ud, wikisource
 from czech_corpus.utils import czech_paragraphs, guess_language, stable_unit
 
 LIC = License(id="CC-BY-SA-4.0", redistribution="allowed")
@@ -168,11 +168,113 @@ def test_dropped_duplicate_still_links_groups(tmp_path, monkeypatch, kind):
 
 
 def test_lsh_candidates_are_verified(monkeypatch, tmp_path):
-    """Documents below the Jaccard threshold are never merged or dropped."""
+    """Documents below the Jaccard threshold are never dropped or marked near-duplicates (sharing
+    half of the smaller text, they are linked as a partial overlap instead)."""
     base = random_text(7, n=400)
     words = base.split()
     half = " ".join(words[: len(words) // 2]) + " " + random_text(8, n=200)  # ~1/3 overlap
     rows = _build_rows(tmp_path, monkeypatch, {"wikipedia": [make_doc(1, base, group="x"),
                                                               make_doc(2, half, group="y")]})
     assert {"wikipedia:1", "wikipedia:2"} <= set(rows)
-    assert rows["wikipedia:1"]["component"] != rows["wikipedia:2"]["component"]
+    assert not rows["wikipedia:1"]["dedup"]["near_duplicates"]
+    assert rows["wikipedia:2"]["dedup"]["overlaps"] == ["wikipedia:1"]
+    assert rows["wikipedia:1"]["component"] == rows["wikipedia:2"]["component"]
+
+
+def test_kramerius_uuid_links_sources_into_one_split(tmp_path, monkeypatch):
+    """A semANT excerpt and a Wikisource page citing the same Kramerius object share a split."""
+    sem, ws = [], []
+    for k in range(60):
+        u = f"{k:08x}-0000-4000-8000-000000000000"
+        sem.append(make_doc(f"S{k}", random_text(100 + k), source="semant", group=f"semant:{u}",
+                            origin="ocr"))
+        sem[-1].provenance = {"kramerius_uuid": f"uuid:{u}"}
+        ws.append(make_doc(f"W{k}", random_text(900 + k), source="wikisource", group=f"work{k}",
+                           origin="transcription"))
+        ws[-1].meta = {"kramerius_uuids": [f"uuid:{u.upper()}"]}
+    rows = _build_rows(tmp_path, monkeypatch, {"semant": sem, "wikisource": ws})
+    splits = set()
+    for k in range(60):
+        s, w = rows[f"semant:S{k}"], rows[f"wikisource:W{k}"]
+        assert s["component"] == w["component"]
+        splits.add(s["split"])
+    assert len(splits) > 1
+
+
+def _semant_fixture(root, docs):
+    (root / "s").mkdir(parents=True)
+    with open(root / "s.metadata.jsonl", "w", encoding="utf-8") as f:
+        for did, meta, chunks in docs:
+            f.write(json.dumps({"document": did, **meta}, ensure_ascii=False) + "\n")
+            with open(root / "s" / f"{did}.jsonl", "w", encoding="utf-8") as g:
+                for i, (text, lang) in enumerate(chunks):
+                    g.write(json.dumps({"text": text, "order": i, "language": lang, "from_page": i,
+                                        "to_page": i, "end_paragraph": i % 3 == 2}) + "\n")
+
+
+def test_semant_select_window_prefers_czech():
+    chunks = [{"text": "x" * 100, "language": "deu"}] * 5 + [{"text": "y" * 100, "language": "ces"}] * 4
+    s, e, share = semant.select_window(chunks, 3, 0.9, 0, "d")
+    assert 5 <= s and e <= 9 and share == 1.0
+    # no window is Czech enough -> the most Czech one, earliest on ties
+    s, e, share = semant.select_window(chunks[:6], 3, 0.9, 0, "d")
+    assert (s, e) == (3, 6) and abs(share - 1 / 3) < 1e-9
+    # untagged (very short) chunks are neutral
+    s, e, share = semant.select_window([{"text": "12", "language": None}, chunks[-1]], 2, 0.9, 0, "d")
+    assert share == 1.0
+
+
+def test_semant_year_genre_licence_and_excerpt(tmp_path):
+    cz = [(f"Řádek {i} české stránky, který je dost dlouhý na to, aby se počítal. " * 3, "ces")
+          for i in range(30)]
+    _semant_fixture(tmp_path, [
+        ("a1", {"stratum_class": "periodical", "title": "Národní listy", "title_group": "národní listy",
+                "record_type": "periodicalitem", "start_date": "1888-05-01 00:00:00",
+                "parent_id": "vol1", "library": "mzk", "public_libraries": "mzk;nkp"}, cz),
+        ("b2", {"stratum_class": "book", "title": "Kniha. 2", "record_type": "monographunit",
+                "date_issued": "[1912?]", "parent_id": "root2"}, cz),
+        ("c3", {"stratum_class": "book", "title": "Krátká"}, cz[:1]),             # too short
+        ("d4", {"stratum_class": "book", "title": "Německá"}, [(t, "deu") for t, _ in cz]),
+    ])
+    cfg = {"input_dir": str(tmp_path), "sample": "s", "excerpt_chunks": 12}
+    docs = {d.source_id.split(":")[0]: d for d in semant.iter_documents(cfg)}
+    assert set(docs) == {"a1", "b2"}
+    a, b = docs["a1"], docs["b2"]
+    assert (a.year, a.date, a.genre, a.license.redistribution) == (1888, "1888-05-01", "news", "unknown")
+    assert (b.year, b.genre, b.license.redistribution) == (1912, "nonfiction", "restricted")
+    assert a.group_id == "semant:a1" and b.group_id == "semant:root2"  # volumes of one book together
+    assert a.provenance["kramerius_uuid"] == "uuid:a1" and a.provenance["public_libraries"] == ["mzk", "nkp"]
+    o0, o1 = a.provenance["chunk_orders"]
+    assert o1 - o0 == 11 and a.source_id == f"a1:{o0}"
+    assert a.text.count("Řádek") == 36 and "\n\n" in a.text and a.text_origin == "ocr"
+    assert list(semant.iter_documents(cfg))[0].source_id == a.source_id  # deterministic
+
+
+def test_partial_overlap_links_excerpt_and_chapters(tmp_path, monkeypatch):
+    """An OCR excerpt spanning the end of one chapter and the start of the next (two documents of
+    another source and group) joins both chapters' component; unrelated texts stay apart."""
+    sem, ws = [], []
+    for k in range(40):
+        ch1, ch2 = random_text(2000 + k, n=600), random_text(3000 + k, n=600)
+        w1, w2 = ch1.split(), ch2.split()
+        excerpt = " ".join(w1[-250:] + w2[:250])
+        sem.append(make_doc(f"S{k}", excerpt, source="semant", group=f"s{k}", origin="ocr"))
+        ws.append(make_doc(f"A{k}", ch1, source="wikisource", group=f"a{k}", origin="transcription"))
+        ws.append(make_doc(f"B{k}", ch2, source="wikisource", group=f"b{k}", origin="transcription"))
+    rows = _build_rows(tmp_path, monkeypatch, {"semant": sem, "wikisource": ws})
+    comps = set()
+    for k in range(40):
+        s, a, b = rows[f"semant:S{k}"], rows[f"wikisource:A{k}"], rows[f"wikisource:B{k}"]
+        assert s["component"] == a["component"] == b["component"]
+        assert set(s["dedup"]["overlaps"]) == {a["id"], b["id"]}
+        comps.add(s["component"])
+    assert len(comps) == 40  # unrelated works are not merged
+
+
+def test_kramerius_uuids_sources():
+    u = "0955671c-0cc3-11eb-8eb6-001b63bd97ba"
+    hist = {"source_id": f"uuid:{u}-r000", "text_origin": "ocr"}
+    web = {"source_id": f"uuid:{u}", "text_origin": "born_digital"}
+    sem = {"provenance": {"kramerius_uuid": f"uuid:{u.upper()}", "parent_uuid": None}}
+    assert build_mod.kramerius_uuids(hist) == {u} == build_mod.kramerius_uuids(sem)
+    assert build_mod.kramerius_uuids(web) == set()

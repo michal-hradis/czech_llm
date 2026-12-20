@@ -17,9 +17,9 @@ suitable corpora. Every document has provenance, licence information and a docum
 uv sync --extra dev
 scripts/download_public.sh                       # small public inputs (~1.1 GB)
 uv run czech-corpus prepare wikipedia wikisource ud wmt psp
-uv run czech-corpus prepare semant --set input_dir=/path/to/semant_export
+uv run czech-corpus prepare semant              # reads data/raw/semant (internal semANT sample)
 HF_TOKEN=... uv run czech-corpus prepare butlcc  # gated, streamed selectively
-uv run czech-corpus build --version v0.1
+uv run czech-corpus build --version v0.2
 uv run pytest
 ```
 
