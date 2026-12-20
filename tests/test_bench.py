@@ -1,0 +1,397 @@
+"""Benchmark (#4): corruptions, metrics, parsers, scoring protocol, case building, judge protocol."""
+
+import json
+import random
+
+import pytest
+
+from czech_bench import cases as C
+from czech_bench import corrupt, judge, metrics as M
+from czech_bench.parse import parse
+from czech_bench.score import derived, evaluate_case, summarize
+from czech_bench.text import mask_years, split_sentences, strip_diacritics
+
+# ----------------------------------------------------------------------------- fixtures
+
+SENTS = [
+    "Ve městě se konal velký trh, na který přijeli kupci z celé země.",
+    "Starosta města otevřel slavnost krátkou řečí o historii obce.",
+    "Potom se lidé rozešli k jednotlivým stánkům a začali nakupovat.",
+    "Večer hrála na náměstí hudba a mladí lidé tančili až do noci.",
+    "Druhý den ráno bylo náměstí prázdné a uklízeči sbírali odpadky.",
+    "Kupci odjeli domů a město se vrátilo ke svému obvyklému životu.",
+    "O rok později se trh konal znovu a byl ještě větší než předtím.",
+    "Kronikář zapsal do knihy, že takový trh město dosud nezažilo.",
+]
+OLD = ["Wšickni lidé w té krajině gsau pracowití a žiwí se rolnictwjm a řemesly.",
+       "Když přissel král do města, uwjtali geg měssťané s welkau slawau a radostj.",
+       "Potom se wssichni sessli w kostele a modlili se za zdrawj panowníka.",
+       "Na to odgel král do swého hradu, kde zůstal přes celau zimu."]
+
+
+def doc(i, text, source="wikipedia", period="2010+", origin="born_digital", genre="encyclopedic", **kw):
+    d = {"id": f"{source}:{i}", "source": source, "text": text, "period": period, "text_origin": origin,
+         "genre": genre, "split": "test", "component": f"doc:{source}:{i}", "meta": {}, "variants": {}}
+    d.update(kw)
+    return d
+
+
+def para(k, n=4, pool=SENTS):
+    return " ".join(pool[(k + j) % len(pool)] for j in range(n))
+
+
+@pytest.fixture()
+def docs(tmp_path, monkeypatch):
+    out = []
+    for i in range(12):
+        out.append(doc(i, "\n\n".join(para(i + j, 4) for j in range(3))))
+        out.append(doc(i, "\n\n".join(para(i + j, 5) for j in range(3)), source="wikisource", period="1850-1899",
+                       origin="transcription", genre="fiction"))
+        out.append(doc(i, "\n".join(OLD * 3), source="semant", period="1800-1849", origin="ocr", genre="periodical",
+                       meta={"record_type": "periodicalitem", "year_semantics": "publication year from catalogue"}))
+        cs = "\n".join(SENTS[:6])
+        en = "\n".join(f"English sentence number {k} about the market in the town and its people." for k in range(6))
+        out.append(doc(i, cs, source="wmt", origin="born_digital", genre="news", variants={"en": en},
+                       meta={"original_language": "en" if i % 2 else "cs"}, split="train" if i % 3 else "test"))
+    # one UD document with its CoNLL-U file
+    ud_dir = tmp_path / "ud" / "UD_Czech-PDT"
+    ud_dir.mkdir(parents=True)
+    conllu = []
+    sent_ids = []
+    for k in range(4):
+        sid = f"d1-s{k}"
+        sent_ids.append(sid)
+        conllu += [f"# sent_id = {sid}", "# text = Malí psi běželi rychle domů.",
+                   "1\tMalí\tmalý\tADJ\t_\t_\t_\t_\t_\t_", "2\tpsi\tpes\tNOUN\t_\t_\t_\t_\t_\t_",
+                   "3\tběželi\tběžet\tVERB\t_\t_\t_\t_\t_\t_", "4\trychle\trychle\tADV\t_\t_\t_\t_\t_\t_",
+                   "5\tdomů\tdomů\tADV\t_\t_\t_\t_\t_SpaceAfter=No", "6\t.\t.\tPUNCT\t_\t_\t_\t_\t_\t_", ""]
+    (ud_dir / "cs_pdt-ud-test.conllu").write_text("\n".join(conllu), encoding="utf-8")
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path)
+    out.append(doc("PDT/d1", "Malí psi běželi rychle domů. " * 4, source="ud", period="1990-2009", genre="news",
+                   meta={"ud": {"treebank": "UD_Czech-PDT", "file": "cs_pdt-ud-test.conllu", "sent_ids": sent_ids}}))
+    return out
+
+
+SPEC = {
+    "version": "test-0", "dataset_version": "vX", "seed": 0, "max_per_component": 1,
+    "tasks": {
+        "corr.ocr_correct": {"builder": "ocr_correct", "n": 3, "quotas": {"1850-1899": 3},
+                             "instruction": {"seed": 2}, "representation": "corrected_text",
+                             "params": {"words": [20, 80], "noise_shares": {"clean": 0.2, "medium": 0.8}}},
+        "corr.diacritics_restore": {"builder": "diacritics_restore", "n": 4, "quotas": {"contemporary": 2, "historical": 2},
+                                    "instruction": {"seed": 2}, "representation": "corrected_text",
+                                    "params": {"words": [20, 80], "unchanged_share": 0.0},
+                                    "format_variants": {"n": 2, "representations": ["inline_corrections"]}},
+        "corr.spelling_correct": {"builder": "spelling_correct", "n": 3, "quotas": {"contemporary": 3},
+                                  "instruction": {"seed": 2}, "representation": "corrected_text",
+                                  "params": {"words": [20, 80], "errors": [1, 3], "clean_share": 0.0, "vocab_min_count": 2}},
+        "corr.whitespace_hyphenation": {"builder": "whitespace_hyphenation", "n": 2, "quotas": {"contemporary": 2},
+                                        "instruction": {"seed": 2}, "representation": "corrected_text",
+                                        "params": {"words": [20, 80], "width": [20, 30], "boundary_errors": [0, 1],
+                                                   "unchanged_share": 0.0}},
+        "seg.reorder": {"builder": "reorder", "n": 3, "quotas": {"contemporary": 2, "historical": 1},
+                        "instruction": {"seed": 1}, "representation": "id_sequence",
+                        "params": {"sentences": [4, 6], "sentence_words": [4, 30]},
+                        "format_variants": {"n": 2, "representations": ["json_ids", "reordered_text", "tagged_items"]}},
+        "morph.lemmatize": {"builder": "lemmatize", "n": 1, "quotas": {"contemporary": 1},
+                            "instruction": {"seed": 2}, "representation": "lemmatized_text",
+                            "params": {"words": [5, 20], "sentences": [1, 2]},
+                            "format_variants": {"n": 1, "representations": ["json_tokens", "word_slash"]}},
+        "cls.period_estimate": {"builder": "period_estimate", "n": 3, "quotas": {"1800-1849": 3},
+                                "instruction": {"seed": 2}, "representation": "label_only", "params": {"words": [20, 80]},
+                                "format_variants": {"n": 1, "representations": ["json"]}},
+        "tr.translate": {"builder": "translate", "n": 4, "quotas": {"en-cs": 2, "cs-en": 2},
+                         "instruction": {"en-cs": {"seed": 3}, "cs-en": {"text": "Přelož text do angličtiny."}},
+                         "representation": "plain", "params": {"lines": [3, 4]},
+                         "format_variants": {"n": 1, "representations": ["json_wrapper"]}},
+        "sum.abstractive": {"builder": "summarize", "n": 2, "quotas": {"contemporary": 2}, "instruction": {"seed": 3},
+                            "representation": "plain", "params": {"words": [60, 200], "sentences": 3}},
+        "hist.modernize": {"builder": "modernize", "n": 2, "quotas": {"1850-1899": 2}, "instruction": {"seed": 2},
+                           "representation": "plain", "params": {"words": [20, 80]}},
+    },
+}
+
+
+@pytest.fixture()
+def built(docs):
+    return C.build_cases(json.loads(json.dumps(SPEC)), docs, vocab_fn=lambda m: set())
+
+
+# ----------------------------------------------------------------------------- text and corruption
+
+def test_sentence_splitter_and_masking():
+    s = split_sentences("Narodil se 28. října 1918 v Praze. Studoval např. práva atd. Potom odešel. Konec!")
+    assert s == ["Narodil se 28. října 1918 v Praze.", "Studoval např. práva atd. Potom odešel.", "Konec!"]
+    assert mask_years("Roku 1848 a dne 12. 3. 1920, léta MDCCCLX.") == "Roku [rok] a dne [datum], léta [rok]."
+
+
+def test_ocr_noise_is_deterministic_and_keeps_lines():
+    text = "\n".join(SENTS[:4])
+    a = corrupt.ocr_noise(text, 0.05, random.Random(1))
+    b = corrupt.ocr_noise(text, 0.05, random.Random(1))
+    assert a == b and a != text and a.count("\n") == text.count("\n")
+
+
+def test_spelling_errors_avoid_known_words_and_invert():
+    text = SENTS[0]
+    vocab = {w.lower() for w in text.split()}
+    noisy, edits = corrupt.spelling_errors(text, 3, random.Random(3), vocab)
+    assert noisy != text and len(edits) == 3
+    for e in edits:
+        assert noisy[e["start"]:e["end"]] == e["original"] and e["original"].lower() not in vocab
+
+
+def test_reflow_hyphenates_but_keeps_letters():
+    pars = [para(0, 4), "Česko-slovenský vztah byl dlouho velmi složitý a proměnlivý."]
+    out = corrupt.reflow(pars, 25, random.Random(0))
+    assert "-\n" in out and "\n\n" in out
+    proj = lambda s: "".join(c for c in s if c.isalpha())
+    assert proj(out) == proj("".join(pars))
+    assert all(len(line) <= 26 for line in out.split("\n"))
+    assert "Česko-slovenský" in out.replace("-\n", "")         # real hyphen never split
+
+
+@pytest.mark.parametrize("src,tgt", [("a b c", "a x c"), ("a b c", "a bc"), ("a bc d", "a b c d"),
+                                     ("muze byt", "může být")])
+def test_word_edits_rebuild_target(src, tgt):
+    edits = corrupt.word_edits(src, tgt)
+    out, cur = [], 0
+    for e in edits:
+        out.append(src[cur:e["start"]])
+        out.append(e["replacement"])
+        cur = e["end"]
+    out.append(src[cur:])
+    assert " ".join("".join(out).split()) == tgt
+    assert all(src[e["start"]:e["end"]] == e["original"] and e["original"] for e in edits)
+
+
+# ----------------------------------------------------------------------------- metrics
+
+def test_text_edit_scores():
+    src, ref = "Byl tu velky dum a stara zahrada.", "Byl tu velký dům a stará zahrada."
+    s = M.text_edit_scores(src, ref, "Byl tu velký dům a stara zahrada.")
+    agg = derived(M.aggregate([s]))
+    assert agg["edit_precision"] == 1.0 and agg["edit_recall"] == pytest.approx(2 / 3)
+    assert agg["cer"] == pytest.approx(1 / len(ref)) and 0 < agg["error_reduction"] < 1
+    wrong = M.text_edit_scores(src, ref, "Byl tu velky dům, a stará zahrada.")      # one right, one wrong
+    assert derived(M.aggregate([wrong]))["edit_precision"] == 0.5
+    clean = M.text_edit_scores(ref, ref, "Byl tu velký dům a stará Zahrada.")
+    assert clean["false_change"] == (1.0, 1)
+    copy = derived(M.aggregate([M.text_edit_scores(src, ref, src)]))
+    assert copy["edit_precision"] == 1.0 and copy["edit_f05"] == 0.0           # no edits proposed
+
+
+def test_ordering_and_label_scores():
+    assert M.ordering_scores(["A", "B", "C"], ["A", "B", "C"])["exact"] == (1.0, 1)
+    rev = M.ordering_scores(["A", "B", "C"], ["C", "B", "A"])
+    assert rev["pairwise"] == (0.0, 1) and M.kendall_tau(["A", "B", "C"], ["C", "B", "A"]) == -1
+    assert M.ordering_scores(["A", "B", "C"], ["A", "B"])["pairwise"] == (0, 1)         # not a permutation
+    order = ["a", "b", "c", "d"]
+    assert M.label_scores("b", "d", order)["abs_distance"] == (2, 1)
+    assert M.label_scores("b", "xyz", order)["abs_distance"] == (3, 1)
+
+
+def test_lemma_scores_alignment_and_alternatives():
+    gold = [{"lemma": "náš", "upos": "DET"}, {"lemma": "pes", "upos": "NOUN"}, {"lemma": "běžet", "upos": "VERB"}]
+    gold[0]["lemma"] = "můj"
+    s = M.lemma_scores(gold, ["náš", "Pes", "běžet"])
+    assert s["lemma_acc"] == (3, 3)
+    s = M.lemma_scores(gold, ["pes", "běžet"])                           # a missing word is aligned around
+    assert s["lemma_acc"] == (2, 3) and s["lemma_acc_content"] == (2, 2)
+
+
+def test_bootstrap_ci_brackets_the_mean():
+    scores = [{"acc": (float(i % 2), 1)} for i in range(40)]
+    lo, hi = M.bootstrap_ci(scores, "acc")
+    assert lo < 0.5 < hi
+
+
+# ----------------------------------------------------------------------------- building
+
+def test_build_is_deterministic_and_respects_quotas(built, docs):
+    again = C.build_cases(json.loads(json.dumps(SPEC)), docs, vocab_fn=lambda m: set())
+    assert json.dumps(built, sort_keys=True) == json.dumps(again, sort_keys=True)
+    main = [c for c in built if c["variant"] == "main"]
+    for tid, t in SPEC["tasks"].items():
+        assert sum(c["task_id"] == tid for c in main) == t["n"], tid
+    comps = [(c["task_id"], c["documents"][0]["component"]) for c in main]
+    assert len(comps) == len(set(comps))                                 # one case per component and task
+    ids = [c["case_id"] for c in built]
+    assert len(ids) == len(set(ids))
+
+
+def test_cases_use_test_split_or_wmt_and_hide_the_target(built):
+    for c in built:
+        for d in c["documents"]:
+            assert d["split"] == "test" or d["source"] == "wmt"
+        prompt = c["messages"][0]["content"]
+        if c["task_id"].startswith("corr.") and c["target"]["text"] != c["input"]["text"]:
+            assert c["target"]["text"] not in prompt
+        if c["task_id"] == "cls.period_estimate":
+            assert not any(ch.isdigit() and len(w) == 4 for w in c["input"]["text"].split() for ch in w[:1])
+
+
+def test_reorder_ids_carry_no_information(built):
+    for c in built:
+        if c["task_id"] == "seg.reorder" and c["variant"] == "main":
+            assert c["target"]["order"] != sorted(c["target"]["order"])
+            assert list(c["input"]["items"]) == sorted(c["input"]["items"])     # ids in presentation order
+
+
+def test_diacritics_input_is_stripped_target(built):
+    for c in built:
+        if c["task_id"] == "corr.diacritics_restore":
+            assert strip_diacritics(c["target"]["text"]) == c["input"]["text"]
+
+
+def test_format_variants_pair_with_main_cases(built):
+    main = {c["case_id"]: c for c in built if c["variant"] == "main"}
+    variants = [c for c in built if c["variant"] == "format"]
+    assert variants
+    for v in variants:
+        b = main[v["base_case_id"]]
+        assert v["input"] == b["input"] and v["target"] == b["target"]
+        assert v["instruction"]["core"] == b["instruction"]["core"]
+        assert v["instruction"]["format_clause"] != b["instruction"]["format_clause"]
+    assert any("heldout_format" in v["slices"] for v in variants if v["representation"] == "tagged_items")
+
+
+# ----------------------------------------------------------------------------- scoring protocol
+
+def _preds(built, kind):
+    from czech_bench.cli import baseline_output
+    return {c["case_id"]: {"id": c["case_id"], "output": baseline_output(c, kind)} for c in built}
+
+
+def test_oracle_is_valid_and_perfect(built):
+    preds = _preds(built, "oracle")
+    results = [evaluate_case(c, preds[c["case_id"]]) for c in built]
+    assert all(r["format_valid"] for r in results), [r["format_errors"] for r in results if not r["format_valid"]]
+    summ = summarize(built, results, preds)["tasks"]
+    best = {"higher": 1.0, "lower": 0.0}
+    for tid, t in summ.items():
+        if t["primary"] in (None, "judge"):
+            continue
+        v = t["strict"][t["primary"]]
+        assert v == pytest.approx(100.0 if tid == "tr.translate" else best[t["better"]]), tid
+        for rep, fr in (t.get("format_robustness") or {}).items():
+            assert fr["format_valid"] == 1.0, (tid, rep)
+
+
+def test_copy_baseline_scores_below_oracle(built):
+    preds = _preds(built, "copy")
+    results = [evaluate_case(c, preds[c["case_id"]]) for c in built]
+    summ = summarize(built, results, preds)["tasks"]
+    assert summ["seg.reorder"]["strict"]["exact"] == 0.0
+    assert summ["corr.diacritics_restore"]["strict"]["word_acc"] < 1.0
+    assert summ["tr.translate"]["constraints"]["output_language"] < 1.0
+
+
+def test_invalid_format_scores_as_empty_but_lenient_recovers(built):
+    c = next(c for c in built if c["task_id"] == "seg.reorder" and c["variant"] == "main")
+    gold = ", ".join(c["target"]["order"])
+    fenced = evaluate_case(c, {"output": f"```\n{gold}\n```"})
+    assert not fenced["format_valid"]
+    assert fenced["strict"]["exact"] == (0, 1) and fenced["lenient"]["exact"] == (1.0, 1)
+    missing = evaluate_case(c, None)
+    assert missing["format_errors"] == ["missing output"] and missing["strict"]["pairwise"] == (0, 1)
+    lab = next(c for c in built if c["task_id"] == "cls.period_estimate" and c["variant"] == "main")
+    r = evaluate_case(lab, {"output": lab["target"]["labels"][0] + "."})
+    assert not r["format_valid"] and r["strict"]["accuracy"] == (0.0, 1) and r["lenient"]["accuracy"] == (1.0, 1)
+
+
+def test_parsers_map_renderings_to_one_prediction(built):
+    from czech_bench.cases import reference_output
+    by_base: dict = {}
+    for c in built:
+        if c["task_id"] in ("seg.reorder", "morph.lemmatize"):
+            p, errs = parse(c, reference_output(c))
+            assert not errs
+            by_base.setdefault(c["base_case_id"] or c["case_id"], []).append((c["representation"], p))
+    for preds in by_base.values():
+        orders = [json.dumps(p.get("order")) for _, p in preds if "order" in p]
+        assert len(set(orders)) <= 1
+
+
+def test_translation_constraints(built):
+    c = next(c for c in built if c["task_id"] == "tr.translate" and c["parameters"]["direction"] == "cs-en")
+    ok = evaluate_case(c, {"output": c["target"]["text"]})
+    assert ok["constraints"] == {"lines_kept": True, "output_language": True}
+    one_line = evaluate_case(c, {"output": c["target"]["text"].replace("\n", " ")})
+    assert one_line["constraints"]["lines_kept"] is False
+
+
+# ----------------------------------------------------------------------------- judge
+
+def test_judge_parse_and_scores(built):
+    c = next(c for c in built if c["task_id"] == "sum.abstractive")
+    src = c["input"]["text"]
+    out = "Ve městě byl trh. Hrála hudba. Všichni odjeli na Měsíc."
+    ans = json.dumps({"claims": [
+        {"claim": "Ve městě byl trh.", "label": "supported", "evidence": src[:30].strip()},
+        {"claim": "Hrála hudba.", "label": "supported", "evidence": "  ".join(src.split()[3:9]).upper()},
+        {"claim": "Všichni odjeli na Měsíc.", "label": "unsupported", "evidence": None}],
+        "omissions": [], "language_errors": []})
+    ann, probs = judge.parse_judgement("summary_faithfulness", f"```json\n{ans}\n```", src, out)
+    assert ann is not None and not probs
+    s = judge.judge_scores("summary_faithfulness", ann, out)
+    assert s["faithful"] == (0.0, 1) and s["hallucination_rate"] == (1, 3)
+    assert s["supported_evidence_found"] == (2, 2)
+    bad, probs = judge.parse_judgement("summary_faithfulness", '{"claims": [{"label": "great"}]}', src, out)
+    assert probs and "not in" in probs[0]
+    assert judge.parse_judgement("summary_faithfulness", "not json", src, out)[0] is None
+
+
+def test_judge_requests_only_for_valid_outputs(built):
+    preds = {c["case_id"]: {"output": "Shrnutí. Druhá věta. Třetí věta."} for c in built}
+    first = next(c["case_id"] for c in built if c["task_id"] == "sum.abstractive")
+    preds[first] = {"output": ""}
+    reqs = judge.judge_requests(built, preds, {"sum.abstractive"})
+    assert len(reqs) == SPEC["tasks"]["sum.abstractive"]["n"] - 1
+    assert all(r["messages"][0]["role"] == "system" and r["output"] in r["messages"][1]["content"] for r in reqs)
+
+
+def test_perturbations_inject_known_errors():
+    rng = random.Random(0)
+    t = "V roce 1920 byl Karel starostou a pan Václav byl radním. Město mělo 500 obyvatel. Pak přišla válka."
+    assert judge.perturb(t, "number", rng, "") != t
+    assert "nebyl" in judge.perturb(t, "negation", random.Random(1), "")
+    swapped = judge.perturb(t, "name_swap", rng, "")
+    assert swapped != t and (swapped.count("Karel"), swapped.count("Václav")) in ((2, 0), (0, 2))
+    assert len(split_sentences(judge.perturb(t, "dropped_sentence", rng, ""))) == 2
+    assert judge.perturb(t, "added_sentence", rng, SENTS[0]).endswith(SENTS[0])
+
+
+def test_validation_report_counts_detections(built):
+    v = judge.validation_cases(built)
+    assert v and {x["perturbation"] for x in v} >= {"none"}
+    cases = {c["case_id"]: c for c in built}
+    answers = {}
+    for x in v:
+        flag = x["perturbation"] != "none"
+        if x["judge"] == "summary_faithfulness":
+            answers[x["id"]] = json.dumps({"claims": [{"claim": "x", "label": "contradicted" if flag else "supported",
+                                                       "evidence": None}], "omissions": [], "language_errors": []})
+        elif x["judge"] == "modernization":
+            answers[x["id"]] = json.dumps({"meaning_errors": [{"type": "changed", "source": None, "output": None}] if flag else [],
+                                           "archaisms_left": [], "unnecessary_changes": [], "language_errors": []})
+        else:
+            answers[x["id"]] = json.dumps({"errors": [{"type": "mistranslation", "severity": "major",
+                                                       "source": None, "output": None}] if flag else []})
+    rep = judge.validation_report(v, answers, cases)
+    for k, r in rep.items():
+        assert r["rate"] == (0.0 if k.endswith(":none") else 1.0), k
+
+
+# ----------------------------------------------------------------------------- committed manifest
+
+def test_committed_manifest_matches_spec():
+    from czech_corpus.utils import REPO_ROOT
+    spec = C.load_spec()
+    m = json.loads((REPO_ROOT / "benchmark" / spec["version"] / "manifest.json").read_text(encoding="utf-8"))
+    assert m["benchmark_version"] == spec["version"] and m["dataset_version"] == spec["dataset_version"]
+    assert m["counts"]["by_task"] == {t: s["n"] for t, s in spec["tasks"].items()}
+    assert len(m["cases"]) == m["counts"]["cases"]
+    ex = json.loads((REPO_ROOT / "benchmark" / spec["version"] / "exclusions.json").read_text(encoding="utf-8"))
+    assert ex["splits"] == ["test"] and "wmt" in ex["sources"]
+    assert {d for c in m["cases"] for d in c["documents"]} == set(ex["documents"])

@@ -40,3 +40,19 @@ uv run czech-tasks validate   # structural and example checks
 uv run czech-tasks summary    # counts by family, method, target type, benchmark slice
 uv run czech-tasks docs       # regenerate docs/task_catalogue.md
 ```
+
+## Benchmark (#4)
+
+Fixed evaluation cases from the v0.2 test split and WMT, with parsers, format checks,
+reference-based metrics and a structured LLM-judge protocol for open-ended tasks.
+
+* [docs/benchmark.md](docs/benchmark.md): methodology, selected tasks, scoring protocol, judge, workflow
+* `configs/benchmark.yaml`: the benchmark specification
+* `benchmark/<version>/`: manifest (case and document ids, hashes) and training exclusions
+
+```bash
+uv run czech-bench build                               # cases -> data/benchmark/<version>/
+uv run czech-bench requests --out requests.jsonl       # chat requests for a model run
+uv run czech-bench score predictions.jsonl --out results.json
+uv run czech-bench report results_a.json results_b.json
+```

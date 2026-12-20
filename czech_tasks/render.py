@@ -179,6 +179,8 @@ def _text_edit(rendering, t, source, opts):
     if rendering == "edit_json":
         return _dumps([{"puvodni": e["original"], "oprava": e["replacement"], "start": e["start"]} for e in edits])
     if rendering == "inline_corrections":
+        if any('"' in e["original"] or "<" in e["original"] or "</opr>" in e["replacement"] for e in edits):
+            raise NotDetermined('inline_corrections cannot mark an original containing " or <')
         out, cur = [], 0
         for e in edits:
             out.append(source[cur:e["start"]])

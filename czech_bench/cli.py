@@ -1,0 +1,427 @@
+"""czech-bench: build the benchmark, export requests, score predictions, run the judge protocol.
+
+    czech-bench build                       cases + manifest + exclusions from configs/benchmark.yaml
+    czech-bench requests --out R.jsonl      chat requests for a model run (main cases, or --all)
+    czech-bench baseline --kind oracle      reference / copy-input / empty predictions (scorer checks)
+    czech-bench score P.jsonl --out S.json  format compliance, strict and lenient metrics, costs
+    czech-bench report S.json [S2.json ...] Markdown tables; several result files = model comparison
+    czech-bench judge-requests P.jsonl      judge requests for the valid outputs of judge tasks
+    czech-bench judge-score P.jsonl J.jsonl judge metrics from judge answers
+    czech-bench judge-validation            fixed outputs with injected errors (judge acceptance test)
+    czech-bench judge-validation-report J.jsonl
+    czech-bench ocr-stats                   OCR confusions in aligned semANT/Wikisource train pairs
+
+Requests are OpenAI-style chat records {id, messages, max_output_tokens, ...} for the runner of
+#5; predictions are {id, output, usage?, latency_s?, error?}; judge answers are {id, output}.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import subprocess
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+
+from czech_corpus.utils import DATA_ROOT, DATASET_DIR, REPO_ROOT
+
+from . import cases as C
+
+MANIFEST_DIR = REPO_ROOT / "benchmark"
+DATA_DIR = DATA_ROOT / "benchmark"
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _catalogue_digest() -> str:
+    h = hashlib.sha256()
+    for p in sorted((REPO_ROOT / "tasks").rglob("*.yaml")):
+        h.update(p.relative_to(REPO_ROOT).as_posix().encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def _git_commit() -> str | None:
+    try:
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True,
+                              check=True).stdout.strip()
+    except Exception:
+        return None
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    op = gzip.open if str(path).endswith(".gz") else open
+    with op(path, "rt", encoding="utf-8") as f:
+        return [json.loads(x) for x in f if x.strip()]
+
+
+def write_jsonl(path: Path, recs) -> int:
+    """JSONL (gzip if .gz, with a fixed header timestamp so that equal content has an equal hash)."""
+    import io
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n = 0
+    with open(path, "wb") as raw:
+        z = gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) if str(path).endswith(".gz") else None
+        f = io.TextIOWrapper(z or raw, encoding="utf-8")
+        for r in recs:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            n += 1
+        f.flush()
+        f.detach()
+        if z:
+            z.close()
+    return n
+
+
+def cases_path(version: str) -> Path:
+    return DATA_DIR / version / "cases.jsonl.gz"
+
+
+def load_cases(version: str | None = None, path: Path | None = None) -> list[dict]:
+    if path is None:
+        version = version or C.load_spec()["version"]
+        path = cases_path(version)
+    return read_jsonl(path)
+
+
+def case_digest(c: dict) -> str:
+    return hashlib.sha1(json.dumps(c, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+# ----------------------------------------------------------------------------- build
+
+def cmd_build(args) -> None:
+    spec = C.load_spec(Path(args.spec))
+    version, dv = spec["version"], spec["dataset_version"]
+    out_cases = cases_path(version)
+    if out_cases.exists() and not args.force:
+        sys.exit(f"{out_cases} exists; benchmark versions are frozen (use --force only before freezing)")
+    docs = C.load_documents(dv)
+    vocab_cache = DATA_DIR / "cache" / f"vocab_{dv}_min{{}}.txt.gz"
+    cases = C.build_cases(spec, docs, vocab_fn=lambda m: C.dataset_vocab(dv, m, Path(str(vocab_cache).format(m))))
+    write_jsonl(out_cases, cases)
+    build_json = DATASET_DIR / dv / "build.json"
+    docs_by_id = {d["id"]: d for d in docs}
+    doc_ids = sorted({d["id"] for c in cases for d in c["documents"]})
+    comps = sorted({d["component"] for c in cases for d in c["documents"] if d.get("component")})
+    manifest = {
+        "benchmark_version": version,
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "dataset_version": dv,
+        "dataset_build_sha256": _sha256(build_json) if build_json.exists() else None,
+        "spec": str(Path(args.spec).resolve().relative_to(REPO_ROOT)) if Path(args.spec).resolve().is_relative_to(REPO_ROOT) else args.spec,
+        "spec_sha256": _sha256(Path(args.spec)),
+        "catalogue_sha256": _catalogue_digest(),
+        "git_commit": _git_commit(),
+        "cases_file": str(out_cases.relative_to(DATA_ROOT)) if out_cases.is_relative_to(DATA_ROOT) else str(out_cases),
+        "cases_sha256": _sha256(out_cases),
+        "counts": {
+            "cases": len(cases),
+            "main": sum(c["variant"] == "main" for c in cases),
+            "format_variants": sum(c["variant"] == "format" for c in cases),
+            "by_task": dict(Counter(c["task_id"] for c in cases if c["variant"] == "main")),
+            "by_approach": dict(Counter(c["scoring"]["approach"] for c in cases if c["variant"] == "main")),
+            "by_period_group": dict(Counter(c["strata"]["period_group"] for c in cases if c["variant"] == "main")),
+            "ocr_slice": sum("ocr" in c["slices"] for c in cases if c["variant"] == "main"),
+            "documents": len(doc_ids), "components": len(comps),
+        },
+        "cases": [{"id": c["case_id"], "task": c["task_id"], "rendering": c["representation"],
+                   "variant": c["variant"], "slices": c["slices"], "period": c["strata"].get("period"),
+                   "input_kind": c["strata"].get("input_kind"),
+                   "documents": [d["id"] for d in c["documents"]], "sha1": case_digest(c)} for c in cases],
+    }
+    exclusions = {
+        "benchmark_version": version, "dataset_version": dv,
+        "rule": ("Training generation (#7-#9) must not use, as main input, candidate, distractor or "
+                 "demonstration: any document of the `test` split, any document of the listed sources "
+                 "(any split), or any document whose `component` is listed here."),
+        "splits": ["test"],
+        "sources": ["wmt"],
+        "components": comps,
+        "documents": doc_ids,
+        "non_test_documents": sorted(i for i in doc_ids if docs_by_id[i].get("split") != "test"),
+    }
+    mdir = MANIFEST_DIR / version
+    mdir.mkdir(parents=True, exist_ok=True)
+    (mdir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    (mdir / "exclusions.json").write_text(json.dumps(exclusions, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(json.dumps(manifest["counts"], ensure_ascii=False, indent=1))
+    print(f"wrote {out_cases} and {mdir}/manifest.json, exclusions.json")
+
+
+# ----------------------------------------------------------------------------- requests / baselines
+
+def _select(cases: list[dict], args) -> list[dict]:
+    out = cases if getattr(args, "all", False) else [c for c in cases if c["variant"] == "main"]
+    if getattr(args, "tasks", None):
+        want = set(args.tasks.split(","))
+        out = [c for c in out if c["task_id"] in want]
+    return out
+
+
+def cmd_requests(args) -> None:
+    cases = _select(load_cases(args.version, Path(args.cases) if args.cases else None), args)
+    n = write_jsonl(Path(args.out), ({"id": c["case_id"], "messages": c["messages"],
+                                      "max_output_tokens": c["max_output_tokens"],
+                                      "benchmark_version": c["benchmark_version"], "task_id": c["task_id"],
+                                      "representation": c["representation"]} for c in cases))
+    print(f"wrote {n} requests to {args.out}")
+
+
+def baseline_output(case: dict, kind: str) -> str | None:
+    if kind == "oracle":
+        return C.reference_output(case) if case["scoring"]["approach"] == "reference" else case["input"]["text"]
+    if kind == "empty":
+        return ""
+    # copy: the least-effort answer in the rendering
+    t, r = case["target_type"], case["representation"]
+    if t in ("text_edit", "text"):
+        return case["input"]["text"] if r != "json_wrapper" else json.dumps({"text": case["input"]["text"]}, ensure_ascii=False)
+    if t == "ordering":
+        ids = list(case["input"]["items"])
+        return {"id_sequence": ", ".join(ids), "json_ids": json.dumps(ids),
+                "reordered_text": " ".join(case["input"]["items"].values()),
+                "tagged_items": "\n".join(f"[{k}] {v}" for k, v in case["input"]["items"].items())}.get(r)
+    if t == "token_annotation":
+        src = case["input"]["text"]
+        if r == "lemmatized_text":
+            return src
+        ws = src.split()
+        if r == "word_slash":
+            return " ".join(f"{w}/{w}" for w in ws)
+        return json.dumps([{"slovo": w, "lemma": w} for w in ws], ensure_ascii=False)
+    if t == "labels":
+        lab = case["target"]["label_set"][-1]       # always the most recent period
+        return lab if r == "label_only" else json.dumps({"kategorie": lab}, ensure_ascii=False)
+    return None
+
+
+def cmd_baseline(args) -> None:
+    cases = _select(load_cases(args.version, Path(args.cases) if args.cases else None), args)
+    n = write_jsonl(Path(args.out), ({"id": c["case_id"], "output": baseline_output(c, args.kind),
+                                      "model": f"baseline:{args.kind}"} for c in cases))
+    print(f"wrote {n} {args.kind} predictions to {args.out}")
+
+
+# ----------------------------------------------------------------------------- scoring
+
+def cmd_score(args) -> None:
+    from .score import evaluate_case, summarize
+    cases = load_cases(args.version, Path(args.cases) if args.cases else None)
+    preds = {r["id"]: r for r in read_jsonl(Path(args.predictions))}
+    if not args.all:
+        cases = [c for c in cases if c["variant"] == "main" or c["case_id"] in preds]
+    if args.tasks:
+        cases = [c for c in cases if c["task_id"] in set(args.tasks.split(","))]
+    unknown = set(preds) - {c["case_id"] for c in cases}
+    results = [evaluate_case(c, preds.get(c["case_id"])) for c in cases]
+    summary = summarize(cases, results, preds)
+    model = args.model or next((p.get("model") for p in preds.values() if p.get("model")), Path(args.predictions).stem)
+    out = {"model": model, "benchmark_version": cases[0]["benchmark_version"] if cases else None,
+           "predictions": str(args.predictions), "unknown_prediction_ids": len(unknown),
+           "summary": summary}
+    if args.per_case:
+        write_jsonl(Path(args.per_case), results)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1, default=list) + "\n", encoding="utf-8")
+    from .report import report
+    print(report([out]))
+
+
+def cmd_report(args) -> None:
+    from .report import report
+    res = [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.results]
+    text = report(res)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+    print(text)
+
+
+# ----------------------------------------------------------------------------- judge
+
+def cmd_judge_requests(args) -> None:
+    from .judge import judge_requests
+    cases = load_cases(args.version, Path(args.cases) if args.cases else None)
+    preds = {r["id"]: r for r in read_jsonl(Path(args.predictions))}
+    tasks = set(args.tasks.split(",")) if args.tasks else {"sum.abstractive", "hist.modernize"}
+    reqs = judge_requests(cases, preds, tasks, args.model)
+    n = write_jsonl(Path(args.out), reqs)
+    print(f"wrote {n} judge requests to {args.out}")
+
+
+def cmd_judge_score(args) -> None:
+    from . import metrics as M
+    from .judge import JUDGE_PRIMARY, TASK_JUDGE, judge_scores, parse_judgement
+    cases = {c["case_id"]: c for c in load_cases(args.version, Path(args.cases) if args.cases else None)}
+    preds = {r["id"]: r for r in read_jsonl(Path(args.predictions))}
+    answers = {r["id"]: r.get("output") for r in read_jsonl(Path(args.judgements))}
+    per_task: dict[str, dict] = {}
+    for cid, c in cases.items():
+        judge = TASK_JUDGE.get(c["task_id"])
+        if not judge or c["variant"] != "main" or (c["task_id"] == "tr.translate" and f"{cid}#{judge}" not in answers):
+            continue
+        t = per_task.setdefault(c["task_id"], {"judge": judge, "n": 0, "judged": 0, "invalid_judgement": 0,
+                                               "unjudged_invalid_output": 0, "scores": []})
+        t["n"] += 1
+        rid = f"{cid}#{judge}"
+        out = (preds.get(cid) or {}).get("output")
+        if rid not in answers:
+            t["unjudged_invalid_output"] += 1          # invalid/missing output: counts as a failure
+            t["scores"].append({JUDGE_PRIMARY[judge]: (0.0, 1)})
+            continue
+        ann, probs = parse_judgement(judge, answers[rid], c["input"]["text"], out or "")
+        if ann is None:
+            t["invalid_judgement"] += 1
+            continue
+        t["judged"] += 1
+        t["scores"].append(judge_scores(judge, ann, out or ""))
+    result = {}
+    for tid, t in per_task.items():
+        agg = M.aggregate(t.pop("scores"))
+        result[tid] = {**t, "primary": JUDGE_PRIMARY[t["judge"]], "metrics": agg}
+    text = json.dumps(result, ensure_ascii=False, indent=1)
+    if args.results:                         # merge into the score output for `report`
+        res = json.loads(Path(args.results).read_text(encoding="utf-8"))
+        res["judge"] = result
+        Path(args.results).write_text(json.dumps(res, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+    print(text)
+
+
+def cmd_judge_validation(args) -> None:
+    from .judge import validation_cases
+    cases = load_cases(args.version, Path(args.cases) if args.cases else None)
+    v = validation_cases(cases)
+    n = write_jsonl(Path(args.out), v)
+    print(f"wrote {n} judge validation requests to {args.out}: {dict(Counter((x['judge'], x['perturbation']) for x in v))}")
+
+
+def cmd_judge_validation_report(args) -> None:
+    from .judge import validation_report
+    cases = {c["case_id"]: c for c in load_cases(args.version, Path(args.cases) if args.cases else None)}
+    vcases = read_jsonl(Path(args.requests))
+    answers = {r["id"]: r.get("output") for r in read_jsonl(Path(args.judgements))}
+    print(json.dumps(validation_report(vcases, answers, cases), ensure_ascii=False, indent=1))
+
+
+def cmd_ocr_stats(args) -> None:
+    """Most frequent character differences between semANT OCR and the Wikisource transcription of
+    the same text, in the train split (the evidence for corrupt.OCR_CONFUSIONS)."""
+    import re
+    from rapidfuzz import fuzz
+    from rapidfuzz.distance import Levenshtein
+    docs = {}
+    with gzip.open(DATASET_DIR / args.dataset / "train.jsonl.gz", "rt", encoding="utf-8") as f:
+        for line in f:
+            d = json.loads(line)
+            if d["source"] in ("semant", "wikisource", "butlcc"):
+                docs[d["id"]] = d
+    sub: Counter = Counter()
+    nchar = nerr = npairs = 0
+    for d in docs.values():
+        if d["source"] != "semant":
+            continue
+        for o in d["dedup"]["overlaps"] + d["dedup"]["near_duplicates"]:
+            if o not in docs or docs[o]["text_origin"] == "ocr":
+                continue
+            npairs += 1
+            A = re.sub(r"\s+", " ", d["text"])
+            B = re.sub(r"\s+", " ", docs[o]["text"])
+            for i in range(0, max(0, len(A) - 200), 200):
+                al = fuzz.partial_ratio_alignment(A[i:i + 200], B, score_cutoff=80)
+                if not al:
+                    continue
+                ref, ocr = B[al.dest_start:al.dest_end], A[i:i + 200]
+                for op in Levenshtein.opcodes(ref, ocr):
+                    if op.tag != "equal":
+                        r, o_ = ref[op.src_start:op.src_end], ocr[op.dest_start:op.dest_end]
+                        if len(r) <= 3 and len(o_) <= 3:
+                            sub[(r, o_)] += 1
+                nchar += len(ref)
+                nerr += Levenshtein.distance(ref, ocr)
+    print(f"{npairs} pairs, {nchar} aligned characters, character difference rate {nerr / max(1, nchar):.3f}")
+    for (r, o_), v in sub.most_common(args.top):
+        print(f"{r!r:>8} -> {o_!r:<8} {v}")
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(prog="czech-bench")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def common(p, preds=False):
+        p.add_argument("--version", help="benchmark version (default: the spec's)")
+        p.add_argument("--cases", help="cases file (default: data/benchmark/<version>/cases.jsonl.gz)")
+        if preds:
+            p.add_argument("predictions")
+
+    p = sub.add_parser("build")
+    p.add_argument("--spec", default=str(C.SPEC_PATH))
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(fn=cmd_build)
+    p = sub.add_parser("requests")
+    common(p)
+    p.add_argument("--out", required=True)
+    p.add_argument("--all", action="store_true", help="include the format variants")
+    p.add_argument("--tasks")
+    p.set_defaults(fn=cmd_requests)
+    p = sub.add_parser("baseline")
+    common(p)
+    p.add_argument("--kind", choices=["oracle", "copy", "empty"], required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--tasks")
+    p.set_defaults(fn=cmd_baseline)
+    p = sub.add_parser("score")
+    common(p, preds=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--per-case")
+    p.add_argument("--model")
+    p.add_argument("--all", action="store_true", help="score every case, also variants without a prediction")
+    p.add_argument("--tasks")
+    p.set_defaults(fn=cmd_score)
+    p = sub.add_parser("report")
+    p.add_argument("results", nargs="+")
+    p.add_argument("--out")
+    p.set_defaults(fn=cmd_report)
+    p = sub.add_parser("judge-requests")
+    common(p, preds=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--tasks", help="default: sum.abstractive,hist.modernize (add tr.translate if wanted)")
+    p.add_argument("--model", help="label of the evaluated model")
+    p.set_defaults(fn=cmd_judge_requests)
+    p = sub.add_parser("judge-score")
+    common(p, preds=True)
+    p.add_argument("judgements")
+    p.add_argument("--out")
+    p.add_argument("--results", help="score output (czech-bench score --out) to add the judge metrics to")
+    p.set_defaults(fn=cmd_judge_score)
+    p = sub.add_parser("judge-validation")
+    common(p)
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_judge_validation)
+    p = sub.add_parser("judge-validation-report")
+    common(p)
+    p.add_argument("requests")
+    p.add_argument("judgements")
+    p.set_defaults(fn=cmd_judge_validation_report)
+    p = sub.add_parser("ocr-stats")
+    p.add_argument("--dataset", default="v0.2")
+    p.add_argument("--top", type=int, default=60)
+    p.set_defaults(fn=cmd_ocr_stats)
+    args = ap.parse_args(argv)
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

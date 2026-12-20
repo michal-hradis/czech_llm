@@ -1,0 +1,132 @@
+# Benchmark specification (#4). `uv run czech-bench build` turns it into fixed cases.
+#
+# Cases come from the test split of the source dataset and from WMT (benchmark-only, every
+# split). A case is fully determined by this file, the dataset version and the catalogue in
+# tasks/ (instruction seeds, format clauses); the build records the hashes of all three in the
+# manifest. Changing anything here means a new benchmark version.
+#
+# Per task:
+#   n            number of main cases (one per document and per split component)
+#   quotas       cases per stratum (the builder's stratum key), filled in hash order
+#   instruction  `seed: i` = catalogue instruction seed i of the task (the held-out seed where it
+#                fits the configuration), plus optional `add`: sentences appended to the core
+#   representation  rendering of the main cases (the task's natural default)
+#   format_variants paired subset: the first `n` main cases again in other renderings
+#   params       builder parameters
+
+version: bench-0.1
+dataset_version: v0.2
+seed: 0
+# Cases per split component and task: test-split components are few for the oldest periods
+# (e.g. 38 components among the 234 Wikisource documents of 1850-1899).
+max_per_component: 2
+
+tasks:
+  corr.ocr_correct:
+    builder: ocr_correct
+    n: 80
+    quotas: {"pre1850": 4, "1850-1899": 32, "1900-1944": 44}
+    instruction: {seed: 2, add: "Zachovej konce řádků."}
+    representation: corrected_text
+    params:
+      words: [50, 150]
+      noise_shares: {clean: 0.12, light: 0.28, medium: 0.32, heavy: 0.28}
+
+  corr.diacritics_restore:
+    builder: diacritics_restore
+    n: 70
+    quotas: {contemporary: 40, historical: 30}
+    instruction: {seed: 2}
+    representation: corrected_text
+    params:
+      words: [40, 120]
+      unchanged_share: 0.08
+    format_variants: {n: 20, representations: [inline_corrections]}
+
+  corr.spelling_correct:
+    builder: spelling_correct
+    n: 60
+    quotas: {contemporary: 60}
+    instruction: {seed: 2}
+    representation: corrected_text
+    params:
+      words: [40, 120]
+      errors: [1, 5]
+      clean_share: 0.12
+      vocab_min_count: 2
+
+  corr.whitespace_hyphenation:
+    builder: whitespace_hyphenation
+    n: 50
+    quotas: {contemporary: 25, historical: 25}
+    instruction: {seed: 2, add: "Každý odstavec napiš jako jeden řádek a odstavce odděl prázdným řádkem."}
+    representation: corrected_text
+    params:
+      words: [60, 160]
+      width: [28, 48]
+      boundary_errors: [0, 2]
+      unchanged_share: 0.08
+
+  seg.reorder:
+    builder: reorder
+    n: 70
+    quotas: {contemporary: 35, historical: 35}
+    instruction: {seed: 1}
+    representation: id_sequence
+    params:
+      sentences: [4, 7]
+      sentence_words: [4, 50]
+    format_variants: {n: 20, representations: [json_ids, reordered_text, tagged_items]}
+
+  morph.lemmatize:
+    builder: lemmatize
+    n: 60
+    quotas: {contemporary: 55, "1945-1989": 5}
+    # seed 2 states the convention (positive degree); UD also removes negation, so say it
+    instruction: {seed: 2, add: "U záporných tvarů uveď kladný základní tvar (nepřišel → přijít)."}
+    representation: lemmatized_text
+    params:
+      words: [12, 45]
+      sentences: [1, 3]
+    format_variants: {n: 20, representations: [json_tokens, word_slash]}
+
+  cls.period_estimate:
+    builder: period_estimate
+    n: 80
+    quotas: {"pre1800": 6, "1800-1849": 12, "1850-1899": 12, "1900-1944": 12, "1945-1989": 12, "1990-2009": 12, "2010+": 14}
+    instruction: {seed: 2}
+    representation: label_only
+    params:
+      words: [60, 150]
+    format_variants: {n: 20, representations: [json]}
+
+  tr.translate:
+    builder: translate
+    n: 60
+    quotas: {en-cs: 30, cs-en: 30}
+    instruction:
+      en-cs: {seed: 3, add: "Zachovej členění na řádky."}
+      cs-en: {text: "Přelož text do angličtiny. Zachovej členění na řádky, vlastní jména a číselné údaje."}
+    representation: plain
+    params:
+      lines: [3, 8]
+    format_variants: {n: 15, representations: [json_wrapper]}
+
+  sum.abstractive:
+    builder: summarize
+    n: 30
+    quotas: {contemporary: 12, historical: 9, ocr: 9}
+    instruction: {seed: 3}
+    representation: plain
+    params:
+      words: [180, 500]
+      sentences: 3
+
+  hist.modernize:
+    builder: modernize
+    n: 30
+    quotas: {"pre1850": 2, "1850-1899": 24, "1900-1944": 4}
+    instruction: {seed: 2}
+    representation: plain
+    params:
+      words: [40, 120]
