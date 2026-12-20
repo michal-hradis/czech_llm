@@ -48,7 +48,8 @@ STYLES_FALLBACK = {"terse", "descriptive", "explicit_output", "with_demonstratio
 REQUIRED = ["id", "name", "purpose", "priority", "feasibility", "inputs", "sources", "parameters",
             "canonical_target", "representations", "generation", "validation", "edge_cases",
             "benchmark", "instructions", "examples", "limitations"]
-MIN_TASKS, MAX_TASKS = 50, 100
+MIN_TASKS = 50          # #3 planning guideline; there is deliberately no upper limit
+EVAL_APPROACHES = {"reference", "silver", "judge"}
 PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
 # placeholders filled from the target/rendering (format clauses), allowed in seeds as well
 RENDERING_PLACEHOLDERS = {"columns", "json_keys", "label_clause", "tag_examples", "field_name", "example",
@@ -215,6 +216,17 @@ def check_example(task: dict, example: dict, cat: Catalogue) -> list[str]:
                 errs.append(f"{tid}: evidence {ev['text'][:40]!r} not in input")
         if target.get("answer_is_span") and target.get("answer") and not in_source(target["answer"]):
             errs.append(f"{tid}: span answer not in input")
+    elif ttype == "verdict":
+        label_set = target.get("label_set") or task["canonical_target"].get("label_set") or []
+        if target.get("verdict") not in label_set:
+            errs.append(f"{tid}: verdict {target.get('verdict')!r} not in label_set")
+        required = task["canonical_target"].get("evidence_required") or []
+        ev = target.get("evidence") or []
+        if (target.get("verdict") in required) != bool(ev):
+            errs.append(f"{tid}: evidence must be given exactly for verdicts {required}")
+        for e in ev:
+            if not in_source(e["text"], e.get("source_id")):
+                errs.append(f"{tid}: evidence {e['text'][:40]!r} not in its source")
     elif ttype == "records":
         fields = target.get("fields", {})
         for rec in target.get("records", []):
@@ -330,6 +342,9 @@ def validate(cat: Catalogue | None = None) -> list[str]:
             for k in ("target", "format", "metric"):
                 if not val.get(k):
                     errs.append(f"{tid}: validation.{k} is empty")
+            appr = (val.get("evaluation") or {}).get("approach") or []
+            if not appr or any(a not in EVAL_APPROACHES for a in appr):
+                errs.append(f"{tid}: validation.evaluation.approach must be a non-empty subset of {sorted(EVAL_APPROACHES)}")
 
             bm = task.get("benchmark") or {}
             if bm.get("initial"):
@@ -390,9 +405,14 @@ def validate(cat: Catalogue | None = None) -> list[str]:
         if r not in (ttypes.get(t, {}).get("renderings") or {}):
             errs.append(f"variation.heldout: unknown representation {rep!r}")
 
-    n = len(ids)
-    if not MIN_TASKS <= n <= MAX_TASKS:
-        errs.append(f"catalogue has {n} tasks; the initial catalogue should have {MIN_TASKS}-{MAX_TASKS}")
+    if len(ids) < MIN_TASKS:
+        errs.append(f"catalogue has {len(ids)} tasks; expected at least {MIN_TASKS}")
+    excl = (cat.resources.get("dataset", {}).get("training_exclusions") or {})
+    for r in excl.get("resources", []) or []:
+        if r not in resources:
+            errs.append(f"dataset.training_exclusions: unknown resource {r!r}")
+        elif "train" in (resources[r].get("use") or []):
+            errs.append(f"dataset.training_exclusions: resource {r!r} is marked for training use")
     bm_tasks = [t for t in cat.tasks if (t.get("benchmark") or {}).get("initial")]
     for s in ("historical", "ocr", "applications", "contemporary"):
         k = sum(s in (t["benchmark"].get("slices") or []) for t in bm_tasks)
@@ -410,6 +430,7 @@ def summary(cat: Catalogue | None = None) -> dict:
         "by_family": dict(Counter(PREFIXES[t["id"].split(".")[0]] for t in tasks)),
         "by_priority": dict(sorted(Counter(t["priority"] for t in tasks).items())),
         "by_method": dict(Counter(t["generation"]["method"] for t in tasks)),
+        "by_evaluation": dict(Counter("+".join(t["validation"]["evaluation"]["approach"]) for t in tasks)),
         "by_target_type": dict(Counter(t["canonical_target"]["type"] for t in tasks)),
         "benchmark_initial": sum(bool(t["benchmark"].get("initial")) for t in tasks),
         "benchmark_slices": dict(Counter(s for t in tasks if t["benchmark"].get("initial")

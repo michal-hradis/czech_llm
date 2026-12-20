@@ -57,6 +57,7 @@ tasks:
         names the differing property, taken from the perturbation metadata.
       resources: [teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver], notes: "labels known by construction for minimal pairs"}
       target: [perturbation actually changes meaning (judge), paraphrase preserves names/numbers/dates, teacher/judge agreement for graded]
       format: [label in label set]
       metric: [accuracy and F1 (binary) per perturbation type, Spearman correlation (graded)]
@@ -122,6 +123,7 @@ tasks:
       description: Label fixed when the teacher writes the hypothesis; a judge relabels blind and disagreements are dropped. A hypothesis-only baseline classifier is trained on the pool and items it gets right with high confidence are downsampled.
       resources: [teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [judge agreement, hypothesis-only baseline accuracy close to chance after filtering, negation words balanced across labels]
       format: [label in label set]
       metric: [accuracy, macro-F1, accuracy per perturbation type]
@@ -187,30 +189,32 @@ tasks:
       - {name: n_passages, values: "1-5", default: 2}
       - {name: claim_kind, values: [supported, refuted, not_enough_info], description: balanced}
     canonical_target:
-      type: grounded_answer
+      type: verdict
+      label_set: [podporováno, vyvráceno, nedostatek informací]
+      evidence_required: [podporováno, vyvráceno]
       notes: >-
-        The verdict is the answer: "podporováno" or "vyvráceno" (answer_is_span false); not enough
-        information = answerable false. Evidence = the minimal span(s) that support or contradict
-        the claim, with source_id.
+        Three-class verdict. Evidence = the minimal span(s) that support or contradict the claim,
+        each with the id of its passage; "nedostatek informací" has no evidence.
     representations:
-      default: answer_with_quote
-      supported: [answer_with_quote, answer_only, evidence_only, json]
+      default: verdict_with_evidence
+      supported: [verdict_with_evidence, verdict_only, evidence_sources, json]
     generation:
       method: hybrid
       description: Verdict fixed by construction; a judge re-verifies blind; the evidence span is the source sentence of the claim, shortened by a teacher and re-anchored. Items where another passage changes the verdict are dropped.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
+      evaluation: {approach: [silver]}
       target: [judge verdict agrees, evidence verbatim, refuted claims differ from the evidence in exactly one property]
       format: [representation checks]
-      metric: [verdict accuracy and macro-F1, evidence F1, accuracy per perturbation type]
+      metric: [verdict accuracy and macro-F1 over the three verdicts, evidence span IoU/F1 and source-id F1, accuracy per perturbation type]
     edge_cases:
-      description: "Not enough information - the passages discuss the same entity but not the claimed fact (V textu není uvedeno. / null)."
+      description: "Verdict nedostatek informací - the passages discuss the same entity but not the claimed fact; no evidence."
       share: 0.3
     benchmark:
       initial: true
       slices: [contemporary, historical]
     instructions:
-      - {text: "Ověř tvrzení pouze podle uvedených textů. Odpověz „podporováno“, nebo „vyvráceno“ a ocituj rozhodující místo. Pokud texty o věci mlčí, napiš „V textu není uvedeno.“", style: explicit_output, representation: answer_with_quote}
+      - {text: "Ověř tvrzení pouze podle uvedených úryvků. Odpověz „podporováno“, „vyvráceno“, nebo „nedostatek informací“ a ocituj rozhodující místa i s číslem úryvku.", style: explicit_output, representation: verdict_with_evidence}
       - {text: "Je toto tvrzení v souladu s přiloženými úryvky? Řiď se jen jimi, ne tím, co víš odjinud.", style: descriptive}
       - {text: "Potvrzují tyhle záznamy, co se tvrdí v té větě?", style: user_request, heldout: true}
     examples:
@@ -221,23 +225,22 @@ tasks:
             "2": "Starý dřevěný most přes Labe strhla roku 1890 povodeň."
         parameters: {n_passages: 2, claim_kind: refuted}
         target:
-          answerable: true
-          answer: "vyvráceno"
-          answer_is_span: false
+          verdict: "vyvráceno"
+          label_set: [podporováno, vyvráceno, nedostatek informací]
           evidence: [{text: "Nový most přes Labe byl slavnostně otevřen 14. června 1902", source_id: "1"}]
-        representation: answer_with_quote
-        output: "vyvráceno\n„Nový most přes Labe byl slavnostně otevřen 14. června 1902“"
+        representation: verdict_with_evidence
+        output: "vyvráceno\n[1] „Nový most přes Labe byl slavnostně otevřen 14. června 1902“"
       - input:
-          claim: "Purkmistr s návrhem souhlasil až na druhé schůzi."
+          claim: "Purkmistr byl v době schůze nemocen."
           passages:
             "1": "Kterýž pak list když přečten byl, povstal jest pan purkmistr a pravil, že obec té věci nikoli svoliti nemůže."
         parameters: {n_passages: 1, claim_kind: not_enough_info}
-        target: {answerable: false, answer: null, answer_is_span: false, evidence: []}
-        representation: answer_only
-        output: "V textu není uvedeno."
+        target: {verdict: "nedostatek informací", label_set: [podporováno, vyvráceno, nedostatek informací], evidence: []}
+        representation: json
+        output: '{"vyrok": "nedostatek informací", "dukazy": []}'
     limitations: >-
-      The empty marker of the grounded_answer renderings ("V textu není uvedeno.") stands for the
-      verdict "nedostatek informací"; instructions must name it. CTKFacts texts are restricted.
+      Whether a claim about a related fact counts as refuted or as insufficient evidence can be
+      disputable; such items are dropped when the blind judge disagrees. CTKFacts texts are restricted.
     related: [sem.nli, ret.grounded_answer, sum.faithfulness_check]
 
   - id: sem.version_diff
@@ -277,6 +280,7 @@ tasks:
       description: Differences known from the injected edits (aligned with align_tool to get the verbatim spans in both versions); a judge confirms the paraphrase carries no other factual change. Teacher labels for real version pairs, cross-checked by a second judge.
       resources: [teacher_llm, judge_llm, align_tool]
     validation:
+      evaluation: {approach: [silver]}
       target: [A/B values verbatim in their version, every injected edit listed, judge finds no unlisted factual difference]
       format: [schema valid]
       metric: [precision/recall of differences (matched by span overlap), false positives on pure paraphrase]
@@ -349,6 +353,7 @@ tasks:
       description: Fact sets known by construction; the facts' wording is the teacher's atomic-fact statements; a judge checks each listed fact against both passages. Real pairs are teacher-labelled and double-judged.
       resources: [teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [judge], notes: "judge matches output facts to silver reference facts"}
       target: [each fact supported by the required passage(s) and absent from the other where required (judge), names/numbers verbatim]
       format: [representation checks]
       metric: [fact-level precision/recall (judge matching to reference facts)]
@@ -412,6 +417,7 @@ tasks:
       description: Labels from PDiT annotation and explicit dates/connectives (deterministic mapping); teacher labels for implicit relations, kept only with judge agreement.
       resources: [pdt_c, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [event phrases occur in the text, mapping from annotation/connective unambiguous, judge agreement for teacher labels]
       format: [label in label set]
       metric: [accuracy, "accuracy on items where text order != temporal order", accuracy on connective-swapped minimal pairs]
@@ -482,6 +488,7 @@ tasks:
       description: Cue-based rule labels for single-cue clauses (deterministic from the UD parse); teacher labels for the rest; a judge must agree with either. Statements are written by a teacher as the bare content of the clause and checked for no added information.
       resources: [udpipe, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [rule/teacher label agrees with judge, statement content matches a clause of the text (judge)]
       format: [every statement id exactly once, labels in set]
       metric: [accuracy, macro-F1, accuracy on minimal pairs]
@@ -551,6 +558,7 @@ tasks:
       description: Teacher writes the question from the two linked passages and states the answer and evidence; validated by a judge that answers (1) with all passages - must match - and (2) with each single needed passage - must fail; questions answerable from one passage are dropped.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
+      evaluation: {approach: [silver]}
       target: [evidence verbatim and from >= 2 passages (or sentences), single-passage ablation fails, judge answer matches]
       format: [representation checks]
       metric: [exact match / token F1, evidence recall per passage, unanswerable accuracy]

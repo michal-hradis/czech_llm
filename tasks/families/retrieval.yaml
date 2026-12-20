@@ -74,6 +74,7 @@ tasks:
         the teacher and are rendered only on request.
       resources: [retriever, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [the generating passage is labelled relevantní, teacher and judge agree, "position of relevant candidates balanced (chi-square over positions)", "relevant candidates are not the longest in > 40 % of items"]
       format: [representation checks, every candidate id exactly once]
       metric: [accuracy and macro-F1 per label, "accuracy on hard negatives by kind", "accuracy on 'none relevant' items"]
@@ -160,6 +161,7 @@ tasks:
         presentation orders; inconsistent pairs are marked as ties.
       resources: [retriever, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [ranking consistent with grades, pairwise teacher preferences order-consistent, relevant position balanced]
       format: [ids from candidates, no duplicates, all ids present unless a cutoff is requested]
       metric: [nDCG@k, MRR, pairwise accuracy, "exact match of the relevant set when cutoff=relevant_only"]
@@ -239,6 +241,7 @@ tasks:
         the clean seed does (retriever rank check) and a judge confirms the same information need.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
+      evaluation: {approach: [silver, judge], notes: "exact match for spelling/context variants; judge for free rewrites"}
       target: [same information need (judge), source document rank not worse than with the seed query, no named entity or number dropped or added]
       format: [single line, no preamble, length <= 2x the original query]
       metric: [exact match for spelling and resolve_context, "retrieval effectiveness of the output (recall@10 of the source document)", judge adequacy]
@@ -307,6 +310,7 @@ tasks:
       description: Deterministic for inflected forms (MorfFlex paradigm); resource lookup plus teacher completion for synonyms, related entities and historical vocabulary, each item validated by a judge for the requested relation.
       resources: [morfflex, wiktionary_cs, czech_wordnet, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver, judge]}
       target: [inflected forms all in MorfFlex for the lemma, "historical terms attested in pre-1945 dataset text", judge confirms relation per item, no duplicates]
       format: [representation checks, count <= max_items]
       metric: [precision/recall against resource lists for inflected forms and synonyms, judge precision for the rest, "retrieval gain on historical documents"]
@@ -363,6 +367,7 @@ tasks:
       description: Reference decomposition known by construction (the combined simple queries); a teacher normalizes it so that each subquery is self-contained (no pronouns), judged for completeness and non-redundancy.
       resources: [teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [judge], notes: "plus automatic retrieval check of subqueries"}
       target: [each subquery self-contained, union covers the original query (judge), no subquery adds a constraint absent from the query]
       format: [representation checks]
       metric: [judge coverage and precision, count accuracy, "retrieval: each subquery retrieves its source document"]
@@ -422,6 +427,7 @@ tasks:
         content-lemma overlap with the passage is zero (UDPipe lemmas, stop words excluded).
       resources: [teacher_llm, judge_llm, retriever, udpipe]
     validation:
+      evaluation: {approach: [judge], notes: "plus automatic retrieval success and lexical overlap"}
       target: [answerable from passage (judge), source passage retrieved in top 10, lemma overlap 0 when avoid, no duplicate queries]
       format: [representation checks, count == n_queries]
       metric: [judge answerability and naturalness, retrieval success rate of the generated queries, lexical overlap rate]
@@ -489,6 +495,7 @@ tasks:
         anchored to the source and snapped to sentence/clause boundaries.
       resources: [sentence_splitter, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [spans are verbatim substrings, generating sentence included (sentence granularity), judge confirms each span relevant and no remaining sentence relevant]
       format: [representation checks, lines are substrings of the source]
       metric: [span-level precision/recall/F1 (exact and overlap), "accuracy on empty items"]
@@ -558,6 +565,7 @@ tasks:
       description: Deterministic for extract_heading (the heading of the generating section). Teacher for generate_title, judged for focus (describes the relevant part, not the main topic of the text) and faithfulness.
       resources: [wikipedia_markup, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference, judge], notes: "extract mode: exact match; generate mode: judge"}
       target: ["extract: target is a heading line of the input", "generate: <= max_words, judge confirms focus on the query-relevant part and no unsupported facts"]
       format: [single line, no quotes around the title, no preamble]
       metric: [exact match (extract), judge focus/faithfulness (generate)]
@@ -624,6 +632,7 @@ tasks:
         gives a conflicting answer. Unanswerable by construction, confirmed by the judge.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
+      evaluation: {approach: [silver]}
       target: [evidence verbatim in the input, answer contained in or entailed by evidence, unanswerable confirmed by judge]
       format: [representation checks, quotes are substrings]
       metric: [exact match / token F1 of answers, evidence overlap F1, "accuracy on unanswerable (false-answer rate)"]
@@ -704,6 +713,7 @@ tasks:
       description: Positive known by alignment; labels of retrieved negatives from a teacher on the translated query and confirmed by a judge on the original query.
       resources: [retriever, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [aligned paragraph labelled relevantní, teacher/judge agreement on negatives]
       format: [every candidate id exactly once]
       metric: [accuracy, "accuracy on hard negatives by kind", comparison with the same items in the monolingual setting]

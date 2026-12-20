@@ -68,6 +68,7 @@ tasks:
         period lemmas to modern ones with a small list (býti -> být, jest -> být, kterýž -> který).
       resources: [ud_czech, udpipe, morfflex]
     validation:
+      evaluation: {approach: [reference]}
       target: [every token has a lemma, "MorfFlex: (form, lemma) pair exists for non-proper-noun tokens", historical targets agree between UDPipe and MorfFlex]
       format: [token count of the output equals the source (lemmatized_text), forms match the source (word_slash, table, json_tokens)]
       metric: [lemma accuracy over all tokens, lemma accuracy on selected hard words, separate scores per period]
@@ -166,6 +167,7 @@ tasks:
       description: UD UPOS as is; Czech names and the school_10 mapping applied at rendering time.
       resources: [ud_czech, udpipe, morfflex]
     validation:
+      evaluation: {approach: [reference]}
       target: [UPOS from the UD inventory, historical items agree between UDPipe and MorfFlex]
       format: [forms match the source and keep their order, tags from the requested inventory]
       metric: [tag accuracy (all words), accuracy on ambiguous selected words]
@@ -243,6 +245,7 @@ tasks:
       description: UD features of the selected tokens; ambiguity of the form (for sampling) from MorfFlex.
       resources: [ud_czech, morfflex]
     validation:
+      evaluation: {approach: [reference]}
       target: [the UD tag is among the MorfFlex tags of the form]
       format: [requested features present in the requested order, values from ud_czech_names]
       metric: [per-feature accuracy, exact match of the whole answer, accuracy on syncretic forms]
@@ -336,6 +339,7 @@ tasks:
         excluded. Wiktionary inflection tables are a cross-check for frequent lemmas.
       resources: [morfflex, wiktionary_cs, udpipe]
     validation:
+      evaluation: {approach: [reference]}
       target: [MorfFlex generates the form for the requested tag, phrase agreement checked by re-analysing the output with UDPipe, Wiktionary table agrees where present]
       format: [all paradigm cells present exactly once, field values from the inventory]
       metric: [exact match per form (any listed standard variant accepted), whole-paradigm accuracy]
@@ -430,6 +434,7 @@ tasks:
         re-parsed and checked.
       resources: [udpipe, morfflex, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver, judge], notes: "exact match to silver reference first; judge only for non-matching outputs"}
       target:
         - "UDPipe: every token whose features changed differs only in the transformed category (lemmas equal, except personal/possessive pronouns)"
         - "UDPipe: no token in the agreement chain keeps the source value of the category"
@@ -511,6 +516,7 @@ tasks:
       description: Deterministic conversion of UD dependencies to school constituents with the mapping above. UDPipe parses of unannotated text are used only for training items and only when two UDPipe models agree.
       resources: [ud_czech, udpipe]
     validation:
+      evaluation: {approach: [reference]}
       target: [spans contiguous and in source, mapping excluded constructions are dropped, cross-model agreement for UDPipe items]
       format: [representation checks]
       metric: [span F1 per label (exact), head-word accuracy for extent=head_word]
@@ -592,6 +598,7 @@ tasks:
         MorfFlex inflection. A judge checks substitutability in the sentence.
       resources: [wiktionary_cs, czech_wordnet, morfflex, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver, judge], notes: "recall against filtered resource lists; precision by judge"}
       target: [every item is a MorfFlex lemma or form, items differ from the word's lemma, judge accepts each item for the sense in context, at least one item comes from a lexical resource]
       format: [item count <= n_items, no duplicates]
       metric: [precision judged in context, recall against the filtered resource list]
@@ -655,6 +662,7 @@ tasks:
       description: DeriNet tree traversal (parent = base word; children with the semantic label or affix pattern of the requested type); frequency filter (>= 3 occurrences in the dataset) removes obscure lemmas.
       resources: [derinet, morfflex]
     validation:
+      evaluation: {approach: [reference]}
       target: [relation present in DeriNet, every item is a MorfFlex lemma, frequency filter]
       format: [items are single lemmas, no duplicates]
       metric: [precision/recall against DeriNet (after the frequency filter), exact match for base_word]
@@ -722,6 +730,7 @@ tasks:
       description: Wiktionary example sentences give gold labels directly. Dataset sentences are labelled by the teacher; kept only when an independent judge call agrees. Explanations are teacher-written and judged.
       resources: [wiktionary_cs, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [teacher and judge agree (dataset items), the sentence is not the Wiktionary example of another sense, explanation consistent with the label]
       format: [label from label_set, explanation one sentence]
       metric: [accuracy, accuracy on items without the correct sense]
@@ -810,6 +819,7 @@ tasks:
         the sentence and re-parsing.
       resources: [wiktionary_cs, udpipe, morfflex, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver, judge], notes: "expression recall automatic; glosses by judge"}
       target: [vyraz is a substring of the input, gloss <= 12 words, "replace mode: substituted sentence parses with the same dependency role and agreement (UDPipe)", judge agrees with the gloss in context and with the Wiktionary definition]
       format: [schema valid]
       metric: [judge accuracy of glosses, recall of reference expressions in find mode]

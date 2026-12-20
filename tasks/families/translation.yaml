@@ -63,6 +63,7 @@ tasks:
         translation against the Czech original >= threshold).
       resources: [wmt, czeng, teacher_llm, judge_llm, align_tool, opus_parallel, comet, langid]
     validation:
+      evaluation: {approach: [reference, judge], notes: "chrF/COMET against human references (WMT); judge for adequacy"}
       target:
         - output language matches the target language (language-id check)
         - numbers and dates of the source occur in the target by value
@@ -140,6 +141,7 @@ tasks:
         checked as below.
       resources: [czeng, align_tool, morfflex, teacher_llm, judge_llm, comet, langid]
     validation:
+      evaluation: {approach: [reference, judge], notes: "constraint satisfaction automatic"}
       target:
         - "glossary: every target term occurs (lemma match via morfflex/udpipe for Czech inflection), the default alternative does not"
         - "markup / layout: the sequence of tags and line breaks is identical to the source; tag contents translated"
@@ -209,6 +211,7 @@ tasks:
       description: Corrupt the reference translation; the reference is the target and the edits are the inverse of the corruption. A judge filters corruptions that do not change meaning.
       resources: [morfflex, nametag, align_tool, judge_llm, comet]
     validation:
+      evaluation: {approach: [reference]}
       target:
         - applying the edits to the checked translation gives the reference
         - every edit corresponds to an injected corruption (no other changes)
@@ -281,6 +284,7 @@ tasks:
       description: Known alignment of the parallel source plus the deterministic merge/split/drop operations; vecalign/bleualign (align_tool) only checks real document pairs.
       resources: [czeng, align_tool, sentence_splitter]
     validation:
+      evaluation: {approach: [reference]}
       target: [every input id appears in at least one pair, ids exist, construction log reproduces the pairs]
       format: [ids from the inputs, all items covered]
       metric: [alignment F1 over pairs, exact match per document]
@@ -357,6 +361,7 @@ tasks:
       description: Czech-side summary (teacher + judge) of a Czech original or of the Czech reference translation; foreign input from the pivot or the human parallel side.
       resources: [teacher_llm, judge_llm, nametag, langid]
     validation:
+      evaluation: {approach: [judge]}
       target:
         - output language is Czech (language-id check)
         - length constraint satisfied

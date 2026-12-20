@@ -58,6 +58,7 @@ tasks:
         about 8 % of examples (by removing the gold topic from the set).
       resources: [wikipedia_markup, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [labels in the example's label set, teacher agreement as above, removing the gold label from the set yields jiné (consistency probe on a sample)]
       format: [label_in_set / labels_in_set]
       metric: [accuracy (single), micro/macro-F1 and exact match (multi), hierarchical accuracy per level]
@@ -142,6 +143,7 @@ tasks:
         rejected for texts with very long sentences or rare vocabulary).
       resources: [teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference, silver], notes: "metadata labels where reliable"}
       target: [metadata label not from genre=other or a heuristic genre assignment, teacher agreement, label in label set]
       format: [label_in_set]
       metric: [accuracy, macro-F1, per-source accuracy (to detect source shortcuts)]
@@ -214,6 +216,7 @@ tasks:
         czech_sentiment before generation (minimum agreement required to proceed).
       resources: [teacher_llm, judge_llm, czech_sentiment]
     validation:
+      evaluation: {approach: [silver]}
       target: [two-run teacher agreement, judge confirmation for smíšený and nelze určit, calibration on czech_sentiment (>= 0.8 accuracy on 3-way)]
       format: [label_in_set]
       metric: [accuracy, macro-F1; on czech_sentiment benchmark subset accuracy against human labels]
@@ -281,6 +284,7 @@ tasks:
       description: Rubric-derived labels for contemporary news/commentary; layout region types (advertisement) where the semANT export provides them; pattern-based quotation detection; teacher labels for the rest, kept on two-run agreement.
       resources: [teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [rubric labels only from unambiguous rubrics, quotation labels require a quote span covering >= 60 % of the passage, teacher agreement]
       format: [all_items_once, labels_in_set]
       metric: [accuracy per item, macro-F1, confusion zpráva/názor reported separately]
@@ -347,6 +351,7 @@ tasks:
         the passage lacks the needed information.
       resources: [wikipedia_markup, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [every passage labelled once, labels in the category set, jiné / nelze rozhodnout never combined with another label, teacher agreement or judge resolution, per-category consistency probe (renaming a category does not change assignments)]
       format: [all_items_once, labels_in_set]
       metric: [per-passage exact match, micro/macro-F1 over categories, accuracy on jiné passages]
@@ -425,6 +430,7 @@ tasks:
         overlap.
       resources: [wikipedia_markup, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference, judge], notes: "grouping vs. known sources automatic; category names by judge"}
       target: [every item assigned exactly once, number of categories as requested, judge accepts names and descriptions, names <= 4 words]
       format: [json_parse, schema_valid]
       metric: [adjusted Rand index / V-measure against the known grouping, judge score of category names (fit, distinctness)]
@@ -465,10 +471,14 @@ tasks:
       unit: passage
       length_words: [30, 300]
       notes: >-
-        Only documents whose `year` describes the language of the text: exact publication or
-        session years (psp.cz, semANT, BUT-LCC dated news); Wikisource only when the year is
-        the year of the transcribed edition (meta.year_semantics), never for modern
-        re-editions of older works; Wikipedia and UD are used only for the post-1990 buckets.
+        The label is the LANGUAGE period of the text, not the publication date of the copy at
+        hand. Only documents whose `year` describes the language of the text are used: exact
+        publication or session years (psp.cz, semANT, BUT-LCC dated news) and Wikisource texts
+        whose transcribed edition is also the original (meta.year_semantics). Editions of older
+        texts are excluded because edition year and language period differ - e.g. Archiv český
+        (1840) prints letters from 1414 in 15th-century Czech with 1840 editorial spelling, and
+        modern re-editions modernize the orthography of older works. Wikipedia and UD are used
+        only for the post-1990 buckets.
         Balance: within every label, mix sources and text origins (OCR vs. transcription), so
         that OCR noise is not a shortcut for "old". Passages are chosen without boilerplate that
         names the source.
@@ -486,6 +496,7 @@ tasks:
       description: The label is the bucket of the document's metadata year; years are masked deterministically (regex for four-digit years 1500-2029 and full dates) when years_masked=true.
       resources: []
     validation:
+      evaluation: {approach: [reference]}
       target: [year exact or edition year (year_semantics check), masked text contains no four-digit year, label consistent with year]
       format: [label_in_set]
       metric: [accuracy, mean absolute bucket distance, accuracy per source and text origin]
@@ -501,15 +512,17 @@ tasks:
       - {text: "Mám tenhle útržek bez data. Dokážeš z jazyka odhadnout, ze které doby asi je? Vyber z: {label_set}.", style: user_request, heldout: true}
     examples:
       - input:
-          text: "Ministerstvo školství a národní osvěty povolilo, aby se při obecné škole v Lhotě zřídila pobočka pro 4. a 5. postupný ročník. Náklad 3.200 Kč uhradí obec."
+          text: "přesahovati minimální rentu, ale intensivním zvýšením dopravy v roce [rok]\nobjevil se čistý zisk přes 1 milion Kč, v roce [rok] činil pak 1,245.237 Kč a nějaké\nhaléře. Propočítání průměrného zisku na tomto základě bylo by znamenalo příliš\nvysoké zúročení základního kapitálu a pro stát by to bývalo bylo velice nevýhodno, protože by se to zúročení téměř rovnalo 20 % a bylo\nby se musilo toto zúročení vypláceti až do r. [rok]."
           label_set: "před rokem 1800, 1800–1849, 1850–1899, 1900–1944, 1945–1989, 1990–2009, po roce 2010"
+        provenance: "psp:1920ns/se/stenprot/166schuz/s166001 (Senát NS RČS, 30. 5. 1923; OCR, unchanged except masked years and a removed stage direction)"
         parameters: {granularity: period, years_masked: true}
         target: {labels: [1900–1944], label_set: [před rokem 1800, 1800–1849, 1850–1899, 1900–1944, 1945–1989, 1990–2009, po roce 2010]}
         representation: label_only
         output: "1900–1944"
       - input:
-          text: "Wšem a každému, komuž náležj, se tjmto na wědomj dáwá, že obecnj pastwiště za mlýnem pronagmuto bude tomu, kdož neywjce podá."
+          text: "Nebude drahým wlastencům snad newhod, když gim krátký žiwotopis Cuvierůw podám.\n\nTento slawný přjrody zpytatel narodil se r. [rok] w Montbelliardu w Alsácii, které hrabstwj l. [rok] před francauzskau rewolucj k Wyrtenbergu náleželo."
           label_set: "před rokem 1850, 1850–1944, 1945–1989, po roce 1990"
+        provenance: "wikisource:Krátký žiwotopis G. Cuviera (J. S. Presl, 1834; transcription of the original edition)"
         parameters: {granularity: coarse, years_masked: true}
         target: {labels: [před rokem 1850], label_set: [před rokem 1850, 1850–1944, 1945–1989, po roce 1990]}
         representation: json

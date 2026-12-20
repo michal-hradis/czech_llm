@@ -32,8 +32,8 @@ czech_tasks/             loader + validator (catalogue.py), reference renderers 
    * a teacher LLM, validated.
 
    A teacher never replaces a reliable known target. A teacher target always comes with
-   automatic checks (substring, schema, preserved names and numbers, length) and, for semantic
-   quality, a judge call that is separate from the generating call.
+   automatic checks (substring, schema, preserved names and numbers, length). A separate judge
+   call is added only where those checks cannot cover semantic quality; it is not mandatory.
 3. **One canonical target, many renderings.** The expensive part is computed once per input and
    semantic configuration (see below). Output formats are derived from it deterministically.
 4. **Distinct tasks stay distinct.** OCR correction, spelling correction, grammar correction,
@@ -60,7 +60,7 @@ Each task in `tasks/families/*.yaml` has these fields:
 | `canonical_target` | the target type from `representations.yaml`, plus task-specific notes |
 | `representations` | `default` and `supported` renderings of that target type |
 | `generation` | `deterministic`, `annotation`, `tool`, `teacher` or `hybrid`, with the method and resources |
-| `validation` | `target` (checks on the canonical target), `format` (checks on a rendered or model output), `metric` (scoring for the benchmark) |
+| `validation` | generation time: `target` (checks on the canonical target) and `format` (checks on a rendered or model output). Evaluation time: `evaluation.approach` (`reference`, `silver`, `judge`, see below) and `metric` |
 | `edge_cases` | empty, no-change or unanswerable outcome and its share |
 | `benchmark` | `initial: true` plus slices if the task is in the initial teacher benchmark |
 | `instructions` | at least two Czech instruction seeds with a style. Benchmark tasks have one seed marked `heldout`. `{name}` placeholders are task parameters or inputs (filled with a Czech surface form of the value) or rendering placeholders such as `{columns}`. A seed that itself states the output form is pinned to that rendering with `representation` |
@@ -167,9 +167,10 @@ and allowed use (`train`, `benchmark`, `reference`).
 * Non-commercial resources (UD PDT, CNEC, MorfFlex, DeriNet, GECCC, UDPipe models) are fine for
   research, but each generated example records the resources it used. That makes an NC-free
   subset possible.
-* WMT and the other public test sets are benchmark-only.
+* WMT and the other public test sets are benchmark-only (`dataset.training_exclusions`).
 
-Source documents come from the #2 dataset and inherit its document split:
+Source documents come from the #2 dataset and inherit its document split, subject to the
+source-level training exclusions below:
 
 * `train`: generation (#7–#9);
 * `validation`: pilot analysis (#8);
@@ -178,13 +179,44 @@ Source documents come from the #2 dataset and inherit its document split:
 
 Multi-document inputs and distractors come from the same split as the main document.
 
-## Initial benchmark subset and held-out items
+## Validation at generation time vs. evaluation
 
-Tasks with `benchmark.initial: true` form the initial teacher benchmark (#4, #6). The validator
-requires at least five tasks in each of the `contemporary`, `historical`, `ocr` and
-`applications` slices. Benchmark examples use real inputs only: aligned real OCR, not synthetic
-corruption. They come from #2 `test` documents, and results are reported per slice and per
-source.
+The two are separate:
+
+* **Generation time (#7)**: `validation.target` and `validation.format` decide whether a
+  canonical target or a teacher output is kept. They are automatic wherever possible: anchoring,
+  schemas, preserved items, length, agreement with tools. A judge call is optional and used only
+  where automatic checks cannot cover semantic quality.
+* **Evaluation time (#4)**: `validation.evaluation.approach` recommends how model outputs are
+  scored, and `validation.metric` lists the metrics. There are three approaches:
+
+  | approach | meaning | examples |
+  |---|---|---|
+  | `reference` | deterministic or known reference, scored automatically | corruption/restoration, reordering, UD morphology, WMT translation (chrF/COMET), injected errors |
+  | `silver` | a fixed reference prepared once (teacher + validation, manually checked for the benchmark), then scored automatically | custom NER, relevance labels, ranking, span selection, claim verification |
+  | `judge` | live LLM-as-a-judge at evaluation time, because there is no single correct output | modernization, abstractive summaries, rewriting, generated titles and queries |
+
+  Automatic scoring is preferred wherever it is meaningful. Several tasks combine approaches,
+  e.g. exact match against a silver reference with the judge only for non-matching outputs.
+  `uv run czech-tasks summary` lists the counts.
+
+## Benchmark candidates and held-out items
+
+Tasks with `benchmark.initial: true` (38) are **candidates** for a representative
+teacher-selection benchmark (#4, #6), not a mandatory set for every experiment. #4 selects among
+them by importance, data availability and cost. The validator only requires that each of the
+`contemporary`, `historical`, `ocr` and `applications` slices has at least five candidates.
+
+Benchmark inputs come from #2 `test` documents (and benchmark-only sources such as WMT).
+Synthetic corruption is allowed: synthetic OCR noise on held-out clean historical text gives a
+known reference. It is used alongside aligned real OCR pairs where those exist, and results are
+reported per input kind, slice and source.
+
+**Training exclusions independent of splits.** `resources.yaml#dataset.training_exclusions`
+lists sources (currently WMT) that are benchmark-only even when #2 assigns their documents to
+`train`. Generation (#7–#9) must not use them as a main input, distractor, candidate or
+demonstration. The #2 split correction for them is applied when the dataset is frozen after
+semANT is added.
 
 To measure generalization, the following are reserved and must never appear in training data:
 

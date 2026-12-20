@@ -60,6 +60,7 @@ tasks:
         propagating recognition errors; the model input remains the OCR text.
       resources: [wikipedia_markup, teacher_llm, judge_llm, nametag, udpipe]
     validation:
+      evaluation: {approach: [judge], notes: "plus automatic length constraints; reference overlap only secondary"}
       target:
         - "length constraint satisfied (sentence count by sentence_splitter, word count by whitespace tokens)"
         - "named entities, numbers and dates of the summary occur in the source (lemma / value match; OCR source: fuzzy match with edit distance <= 2)"
@@ -129,6 +130,7 @@ tasks:
         redundant selections are re-run with a redundancy penalty.
       resources: [wikipedia_markup, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [exactly K ids, ids valid, no two selected sentences with chrF > 0.6 to each other (redundancy)]
       format: [ids from the input, count == K, verbatim sentences for quoted_items]
       metric: [overlap with oracle selection (F1), ROUGE of the selected sentences against the reference abstract]
@@ -205,6 +207,7 @@ tasks:
         teacher and judge (both must agree that nothing relevant is present).
       resources: [teacher_llm, judge_llm, nametag]
     validation:
+      evaluation: {approach: [judge]}
       target:
         - number of points matches n_points (exact or maximum)
         - each point is supported by marked sentences (judge per point) and is about the focus
@@ -273,6 +276,7 @@ tasks:
       description: Extracted headings / headlines / leads where available (normalized casing); teacher otherwise, with automatic checks and a judge.
       resources: [wikipedia_markup, teacher_llm, judge_llm, nametag]
     validation:
+      evaluation: {approach: [judge], notes: "overlap with the original heading only secondary"}
       target:
         - length per kind (words / sentences); titles without a final period
         - named entities and numbers in the title occur in the text
@@ -342,6 +346,7 @@ tasks:
         normalized date. Other modes: teacher, validated.
       resources: [teacher_llm, judge_llm, nametag]
     validation:
+      evaluation: {approach: [judge, silver], notes: "timeline dates and order against a silver reference"}
       target:
         - item count <= max_items (thesis exactly 1)
         - "timeline: every date occurs in the source (value match), items sorted by date, events supported (judge)"
@@ -405,6 +410,7 @@ tasks:
       description: Teacher generation with category hints; lemma normalization of single words via udpipe; deduplication; judge for relevance.
       resources: [wikipedia_markup, udpipe, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [judge]}
       target:
         - exactly n items, no duplicates after lemmatization
         - "items are in the nominative (udpipe Case=Nom for the head noun)"
@@ -468,6 +474,7 @@ tasks:
       description: Errors are known from the injection (deterministic target); a teacher only smooths the corrupted summary's grammar (agreement after a swap), and a judge confirms each injected error really changes meaning and that no other error exists.
       resources: [morfflex, nametag, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference], notes: "errors are injected, so their positions and types are known"}
       target:
         - uryvek occurs in the summary, v_textu in the source
         - "every injected change is listed; faithful summaries have no records"

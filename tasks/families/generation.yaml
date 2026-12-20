@@ -49,6 +49,7 @@ tasks:
       description: Mask spans of real text; the removed span is the target. Span boundaries come from the sentence splitter and UDPipe phrase subtrees.
       resources: [sentence_splitter, udpipe]
     validation:
+      evaluation: {approach: [reference, judge], notes: "exact/lemma match for word gaps; judge for sentence gaps"}
       target: [the target inserted into the gap reproduces the source exactly]
       format: ["full_text: the output outside the gaps equals the input (no other edits)", gap count matches]
       metric: [exact match and lemma match for word/phrase gaps, chrF and judge (coherence, consistency with context, style) for sentence/paragraph gaps]
@@ -117,6 +118,7 @@ tasks:
         date / number) and not supported by the passage (judge).
       resources: [teacher_llm, judge_llm, nametag]
     validation:
+      evaluation: {approach: [judge], notes: "plus automatic round-trip answerability"}
       target: [round-trip QA returns the answer span, the answer string does not occur in the question, distractors same type and not in the passage as answers, "paraphrased: content-word overlap with the evidence sentence <= 0.5"]
       format: ["one question ending with a question mark", n distractors distinct from the answer]
       metric: [round-trip answerability (judge QA), judge fluency and specificity, distractor plausibility (judge)]
@@ -183,6 +185,7 @@ tasks:
         target because it contains information outside the infobox.
       resources: [teacher_llm, judge_llm, morfflex, nametag]
     validation:
+      evaluation: {approach: [judge], notes: "plus automatic fact recall"}
       target: [all values covered, no extra numbers/dates/entities, null fields not mentioned, judge (no added information, fluency)]
       format: [non-empty plain text, sentence count fits the length parameter]
       metric: [fact recall (value matching), hallucination rate (judge + extra entity check), judge fluency]
@@ -246,6 +249,7 @@ tasks:
         judge) filters; items that fail are dropped and the target is kept only with n valid items.
       resources: [derinet, morfflex, ud_czech, udpipe, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference, judge], notes: "automatic checker where one exists"}
       target: [every item passes the definition checker (or fails it, for counterexamples), items distinct, words exist in MorfFlex]
       format: [exactly n items]
       metric: [share of valid items (checker), diversity (distinct lemmas)]
@@ -308,6 +312,7 @@ tasks:
         and irregular cases (negative concord: "někdo" -> "nikdo") by the teacher.
       resources: [udpipe, morfflex, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference, judge], notes: "automatic diff check; judge for semantic properties"}
       target: ["UDPipe diff: changed tokens are only those carrying the property (+ agreement)", lemmas unchanged except for the property word, judge confirms the meaning differs exactly in the property]
       format: [puvodni equals an input sentence verbatim]
       metric: [share of valid pairs (automatic diff check), judge accuracy for semantic properties]
@@ -382,6 +387,7 @@ tasks:
         fixed prose templates (deterministic).
       resources: [teacher_llm, align_tool]
     validation:
+      evaluation: {approach: [reference], notes: "the input data is the reference"}
       target: [verbatim values in the input, item count equals the enumeration, "round-trip: rendering the target back to the input format reproduces the input (structured inputs)"]
       format: [table/JSON parse, required columns/keys present, null for missing values]
       metric: [record-level exact match, cell accuracy]
