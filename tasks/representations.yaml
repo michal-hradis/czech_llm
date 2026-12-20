@@ -44,7 +44,7 @@ target_types:
         description: The text itself.
         format_clause: ""
         empty_output: ""
-        checks: [non_empty, no_preamble]
+        checks: [non_empty]   # preamble: quality_warnings only
       json_wrapper:
         description: '{"text": "..."} - only when the instruction explicitly asks for JSON.'
         format_clause: 'Odpověz pouze objektem JSON ve tvaru {"text": "..."}.'
@@ -89,7 +89,7 @@ target_types:
         description: The whole corrected text.
         format_clause: "Vrať celý opravený text a nic jiného."
         empty_output: "<the source text unchanged>"
-        checks: [non_empty, length_ratio, no_preamble]
+        checks: [non_empty, length_ratio]   # preamble: quality_warnings only
       unchanged_marker:
         description: Corrected text, or the unchanged marker when there are no edits.
         format_clause: "Vrať opravený text. Pokud text žádnou opravu nepotřebuje, napiš pouze „BEZ ZMĚN“."
@@ -529,14 +529,14 @@ example_target_shorthand:
   text: "{text: str}"
   text_list: "{items: [str]}"
   text_edit: "{text: str, edits: [{original: str, replacement: str, occurrence?: int}] | null}"
-  spans: "{spans: [{text: str, label?: str, occurrence?: int, source_id?: str, attrs?: {}}], label_set?: [str]}"
+  spans: "{spans: [{text: str, label?: str, occurrence?: int, source_id?: str, attrs?: {}}], label_set?: [str], ranked?: bool, allow_nested?: bool}"   # ranked = list order is importance order
   token_annotation: "{tokens: [{form: str, lemma?: str, upos?: str, feats?: {}, head?: int, deprel?: str}], selected?: [int]}"
   labels: "{labels: [str]} or {per_item: {id: [str]}}, plus label_set: [str]"
   ordering: "{order: [id]}"
   ranking: "{ranked: [id], grades?: {id: int}}"
   item_selection: "{selected: [id], position?: int}"
   segmentation: "{segments: [verbatim segment text], titles?: [str], labels?: [str]}"
-  records: "{fields: {name: {type, verbatim?, enum?}}, records: [{name: value}]}"
+  records: "{fields: {name: {type, verbatim?, enum?, label?}}, records: [{name: value}]}   # label = column heading in tables"
   grounded_answer: "{answerable: bool, answer: str|null, answer_is_span: bool, evidence: [{text: str, source_id?: str}]}"
   alignment: "{pairs: [[left_id|null, right_id|null]]}"
   verdict: "{verdict: str, label_set: [str], evidence: [{text: str, source_id?: str, occurrence?: int}]}"

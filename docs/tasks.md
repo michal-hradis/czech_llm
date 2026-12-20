@@ -16,7 +16,8 @@ tasks/
   resources.yaml         source text, annotations, lexicons, tools, teachers; licence and allowed use
   variation.yaml         instruction styles, variation dimensions, composition, benchmark slices, held-out items
   families/<family>.yaml task definitions (one file per family)
-czech_tasks/             loader + validator (catalogue.py), Markdown generator (docs.py), CLI
+czech_tasks/             loader + validator (catalogue.py), reference renderers (render.py),
+                         output format checks (checks.py), Markdown generator (docs.py), CLI
 ```
 
 ## Principles
@@ -110,6 +111,57 @@ Rules:
   examples are built, reproducibly from `stable_unit(seed, example_id, part)`, and may be
   resampled per epoch. The full Cartesian product of prompts and formats is never materialized.
   Each task keeps a practical default rendering.
+* **Reference renderers** (`czech_tasks/render.py`) implement every rendering as a function of the
+  canonical target and the input. Task-specific choices are given per task in
+  `representations.options.<rendering>`: a line template, the token field, UD tags vs. Czech names.
+  Column headings of tables come from the `label` of a record field.
+* **Applicability.** A rendering applies to a target only if it can express the whole target. A
+  format change must never silently change the semantic content. Otherwise the renderer raises
+  `NotDetermined` (`render.applicability()` reports the reason), and generation must not sample
+  that rendering for that example. Examples:
+  * one label for a per-item target, or one JSON object for several records;
+  * position-ordered markup of importance-ranked spans (`ranked: true`);
+  * inline tags for unlabelled spans, or for labels that are not valid tag names;
+  * overlapping spans in markup;
+  * offsets or markup for spans from several documents;
+  * one line per segment, item, passage or quotation when the value contains line breaks (or
+    blank lines for blank-line-separated passages), which is common in historical OCR;
+  * an edit list without aligned edits;
+  * a line template that drops fields with values (unless declared in `omits`).
+
+  Intentional projections, such as only the evidence or only the passage ids, are separate
+  renderings that the instruction asks for explicitly. When the natural default depends on a
+  parameter (single vs. multi-label, single form vs. paradigm), `representations.default_by`
+  picks it, and `catalogue.default_representation()` resolves it. The default must apply to
+  every example.
+* **Format checks** (`czech_tasks/checks.py`, `check_output`) validate any output, whether from a
+  teacher or from a model under evaluation, in a given rendering, without a reference. They check:
+  * JSON structure, keys and value types, including the declared record field types
+    (`str`, `int`, `date`, `enum`, `list`) and required fields;
+  * completeness: a labelled span needs its type; token annotation covers every word of the
+    source unless the task asks about selected tokens (`n_selected`);
+  * the verdict evidence contract: one verdict, evidence for the verdicts in `evidence_required`
+    and none for the others, source ids when there are several passages;
+  * verbatim spans and quotations, as exact substrings (of the right source for multi-document
+    input);
+  * offsets within bounds;
+  * that ids come from the candidates, and that orderings are permutations including
+    multiplicities;
+  * exact reproduction of the source around markup and between segment boundaries;
+  * label sets.
+
+  Malformed outputs give errors, never exceptions. A rendering without a checker reports
+  "no format check implemented" instead of passing. Soft signals that legitimate text can also
+  trigger, such as a conversational preamble, are not format errors; `quality_warnings` reports
+  them separately. #7 uses the checks to filter teacher
+  outputs, and #4 uses them to separate format errors from content errors. Semantic scoring is
+  the job of the #4 metrics.
+* **Tests:**
+  * every example renders to its stated output;
+  * every supported rendering of every example either passes its format check or is explicitly
+    not applicable;
+  * known lossy cases are rejected;
+  * malformed outputs, including those found in review, are rejected.
 * In catalogue examples, targets use the shorthand in
   `representations.yaml#example_target_shorthand`: spans and edits are given by text, and the
   validator checks that they occur in the input.

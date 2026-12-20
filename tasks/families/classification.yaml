@@ -47,6 +47,7 @@ tasks:
     representations:
       default: label_only
       supported: [label_only, label_list, json, label_with_reason]
+      default_by: {parameter: label_mode, values: {multi: label_list}}
     generation:
       method: hybrid
       description: >-

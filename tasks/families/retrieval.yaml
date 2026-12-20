@@ -111,7 +111,7 @@ tasks:
             "1": "Příčinou povodně v červenci 1997 byly vytrvalé srážky, které během pěti dnů dosáhly v Jeseníkách místy více než 500 mm."
         parameters: {n_candidates: 1, label_set: binary, criteria: user_defined, query_style: keywords}
         target:
-          labels: [nerelevantní]
+          per_item: {"1": [nerelevantní]}
           label_set: [relevantní, nerelevantní]
         representation: label_only
         output: "nerelevantní"
@@ -743,7 +743,7 @@ tasks:
             "1": "Pražské vysoké učení založil Karel IV. roku 1348 jako první univerzitu ve střední Evropě."
         parameters: {query_language: de, n_candidates: 1, label_set: binary}
         target:
-          labels: [relevantní]
+          per_item: {"1": [relevantní]}
           label_set: [relevantní, nerelevantní]
         representation: label_only
         output: "relevantní"

@@ -107,6 +107,9 @@ tasks:
     representations:
       default: lines
       supported: [lines, json_object, markdown_table]
+      default_by: {parameter: mode, values: {multiple_choice: json_object}}
+      options:
+        lines: {line_template: "{otazka}", omits: [odpoved]}   # the answer is part of the input
     generation:
       method: teacher
       description: >-
@@ -333,7 +336,7 @@ tasks:
       - input: {text: "Schůze se konala 12. května 1920 v sále radnice.", property: "datum na 14. května"}
         parameters: {property: date, n_sentences: 1}
         target:
-          fields: {puvodni: {type: str, verbatim: true}, zmenena: {type: str}}
+          fields: {puvodni: {type: str, verbatim: true, label: "původní věta"}, zmenena: {type: str, label: "změněná věta"}}
           records: [{puvodni: "Schůze se konala 12. května 1920 v sále radnice.", zmenena: "Schůze se konala 14. května 1920 v sále radnice."}]
         representation: markdown_table
         output: "| původní věta | změněná věta |\n| --- | --- |\n| Schůze se konala 12. května 1920 v sále radnice. | Schůze se konala 14. května 1920 v sále radnice. |"
@@ -403,7 +406,7 @@ tasks:
           target_format: "tabulka se sloupci jméno, funkce"
         parameters: {from_format: text, to_format: markdown_table, type_normalization: none}
         target:
-          fields: {jmeno: {type: str, verbatim: true}, funkce: {type: str, verbatim: true}}
+          fields: {jmeno: {type: str, verbatim: true, label: "jméno"}, funkce: {type: str, verbatim: true}}
           records:
             - {jmeno: "Jan Novák", funkce: "předsedou"}
             - {jmeno: "Marie Dvořáková", funkce: "jednatelkou"}

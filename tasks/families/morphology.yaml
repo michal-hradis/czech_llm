@@ -160,6 +160,8 @@ tasks:
     representations:
       default: word_slash
       supported: [word_slash, table, tsv, json_tokens, selected_answer]
+      options:
+        word_slash: {field: upos, values: ud}
     generation:
       method: annotation
       description: UD UPOS as is; Czech names and the school_10 mapping applied at rendering time.
@@ -326,6 +328,9 @@ tasks:
     representations:
       default: lines
       supported: [lines, markdown_table, json, json_object]
+      default_by: {parameter: mode, values: {paradigm: markdown_table}}
+      options:
+        lines: {line_template: "{tvar}"}
     generation:
       method: tool
       description: >-
@@ -362,7 +367,7 @@ tasks:
       - input: {phrase: "nést"}
         parameters: {mode: paradigm, pos: verb, paradigm_scope: present, variants: standard_only}
         target:
-          fields: {osoba: {type: str}, cislo: {type: enum, enum: [jednotné, množné]}, tvar: {type: str}}
+          fields: {osoba: {type: str}, cislo: {type: enum, enum: [jednotné, množné], label: "číslo"}, tvar: {type: str}}
           records:
             - {osoba: "1.", cislo: jednotné, tvar: nesu}
             - {osoba: "2.", cislo: jednotné, tvar: neseš}
@@ -804,6 +809,8 @@ tasks:
     representations:
       default: lines
       supported: [lines, json, markdown_table]
+      options:
+        lines: {line_template: "{vyraz}: {vyznam}"}
     generation:
       method: hybrid
       description: >-

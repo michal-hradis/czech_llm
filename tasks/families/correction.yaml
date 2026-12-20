@@ -720,6 +720,8 @@ tasks:
     representations:
       default: lines
       supported: [lines, json, markdown_table]
+      options:
+        lines: {line_template: "{vyraz}: {vyznam}"}
     generation:
       method: hybrid
       description: Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present.

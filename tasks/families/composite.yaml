@@ -264,7 +264,7 @@ tasks:
           item_type: "organizace"
         parameters: {mode: cs_to_foreign, target_language: en, item_type: entities}
         target:
-          fields: {puvodni: {type: str, verbatim: true}, preklad: {type: str}}
+          fields: {puvodni: {type: str, verbatim: true, label: "původní název"}, preklad: {type: str, label: "překlad"}}
           records:
             - {puvodni: "Ministerstvo zemědělství", preklad: "Ministry of Agriculture"}
             - {puvodni: "Státní zemědělský intervenční fond", preklad: "State Agricultural Intervention Fund"}
@@ -272,13 +272,13 @@ tasks:
             ext.ner: "organizace: Ministerstvo zemědělství; Státní zemědělský intervenční fond"
             tr.translate: "item translations (interlanguage links / teacher)"
         representation: markdown_table
-        output: "| puvodni | preklad |\n| --- | --- |\n| Ministerstvo zemědělství | Ministry of Agriculture |\n| Státní zemědělský intervenční fond | State Agricultural Intervention Fund |"
+        output: "| původní název | překlad |\n| --- | --- |\n| Ministerstvo zemědělství | Ministry of Agriculture |\n| Státní zemědělský intervenční fond | State Agricultural Intervention Fund |"
       - input:
           text: "The delegation travelled from Vienna to Prague and then continued to Bratislava."
           item_type: "places"
         parameters: {mode: foreign_to_cs, item_type: entities}
         target:
-          fields: {puvodni: {type: str, verbatim: true}, preklad: {type: str}}
+          fields: {puvodni: {type: str, verbatim: true, label: "původní název"}, preklad: {type: str, label: "český název"}}
           records:
             - {puvodni: "Vienna", preklad: "Vídeň"}
             - {puvodni: "Prague", preklad: "Praha"}

@@ -2034,7 +2034,7 @@ Output:
 | predmet | obec | cena | typ |
 | --- | --- | --- | --- |
 | mlýn | Bechyni | 4000 zl. | prodej |
-| byt o 2 pokojích | Táboře | - | pronájem |
+| byt o 2 pokojích | Táboře | – | pronájem |
 ```
 
 **Example 2** (representation `json`; n_fields: 2; schema_style: json_schema; verbatim_policy: verbatim):
@@ -3542,7 +3542,7 @@ který se měl konati 12. t. m., odkládá se
 na neurčito.
 ```
 
-**Example 2** (representation `numbered_segments`; page_kind: real; titles: none; include_ads: True):
+**Example 2** (representation `blank_line_separated`; page_kind: real; titles: none; include_ads: True):
 
 ```text
 Spolek divadelních ochotníků v Hlinsku sehraje v neděli
@@ -3557,11 +3557,12 @@ za ceny nejmírnější.
 Output:
 
 ```text
-1. Spolek divadelních ochotníků v Hlinsku sehraje v neděli
+Spolek divadelních ochotníků v Hlinsku sehraje v neděli
 dne 14. února v sále hostince „U Lípy“ veselohru
 „Paní mincmistrová“. Čistý výnos věnuje se na
 zřízení obecní knihovny. Počátek o 7. hod. večer.
-2. ZÁVOD KOLÁŘSKÝ Jan Dvořák v Hlinsku
+
+ZÁVOD KOLÁŘSKÝ Jan Dvořák v Hlinsku
 odporučuje svůj bohatý sklad vozů všeho druhu
 za ceny nejmírnější.
 ```
@@ -6112,7 +6113,7 @@ Extract items from a Czech text and give their translation into another language
 Output:
 
 ```text
-| puvodni | preklad |
+| původní název | překlad |
 | --- | --- |
 | Ministerstvo zemědělství | Ministry of Agriculture |
 | Státní zemědělský intervenční fond | State Agricultural Intervention Fund |
