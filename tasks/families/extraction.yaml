@@ -1,0 +1,883 @@
+family: extraction
+title: Information extraction and grounding
+description: >-
+  Extracting information that is present in the source, in the source's exact wording. The
+  canonical target is anchored to the unchanged source text: `spans` for mentions (entities,
+  custom categories, keyphrases, statements, mentions of one entity) and `records` for structured
+  information (relations, events, metadata, quotations, schema-driven records) whose verbatim
+  fields are anchored by value_spans.
+  Shared rules for the whole family:
+    * Teachers never produce offsets. A teacher (or tool) returns span texts, optionally with a
+      short left context or a sentence id; offsets are derived programmatically
+      (czech_tasks.catalogue.anchor) on the exact source string shown to the model. A span text
+      that does not occur verbatim in the source rejects the item (it is never "repaired" by
+      fuzzy matching, except in the OCR-projection of comp.ocr_extract_normalize).
+    * Repeated occurrences: when a span text occurs several times, the teacher output must say
+      which occurrence (left context or sentence id); if it does not, every occurrence with the
+      same reading is annotated (entities) or the first occurrence is used (statements, quotes).
+      The span_list / grouped renderings list a repeated string once; offset and inline renderings
+      show every annotated occurrence.
+    * Overlapping / nested spans are allowed only when the task parameter allow_nested is true;
+      otherwise the maximal (outermost) span is kept and nested ones are dropped before rendering.
+      inline_tags with nesting must be properly nested (no crossing spans); crossing spans reject
+      the item.
+    * Empty results are explicit (Žádné, [] or the unchanged source), and every task samples
+      inputs where nothing matches, including hard negatives (an entity of the right type that
+      fails the condition).
+    * Extraction is not generation: values are copied, not lemmatized, translated or paraphrased,
+      unless a field is explicitly declared non-verbatim (e.g. normalized dates, short event
+      descriptions), and then it is validated separately.
+
+tasks:
+
+  - id: ext.ner
+    name: Rozpoznávání pojmenovaných entit
+    purpose: Find named entities (persons, places, organizations, events, dates, works, products) in contemporary, historical and OCR text and return them in their exact source form.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage of 1-12 sentences (20-300 words)"}
+      - {name: label_set, description: "optional subset of the entity types to extract (default: all seven)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, cnec, pdt_c, nametag, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, encyclopedic, administrative, nonfiction, fiction, web], text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+      unit: passage
+      length_words: [20, 300]
+      notes: >-
+        Gold subset: CNEC 2.0 sentences (fine CNEC types mapped to the seven coarse types; CNEC
+        "numbers in addresses", "measures" etc. are dropped) and the NE layer of PDT-C. Silver
+        subset: dataset passages pre-annotated by NameTag and adjudicated by a teacher. Sampling
+        is stratified by period and text_origin so that pre-1945 and OCR passages make up at least
+        40 %; passages with dense entities (lists of names, addresses, programme listings) and
+        passages with no entity at all are both oversampled.
+    parameters:
+      - {name: label_set, values: [all, subset], default: all, description: "subset = 1-3 types named in the instruction, the rest are not extracted"}
+      - {name: allow_nested, values: [false, true], default: false, description: "true: e.g. both 'Univerzita Karlova v Praze' (organizace) and 'Praze' (místo)"}
+      - {name: dedup, values: [types, occurrences], default: types, description: "list repeated strings once (span_list) or every occurrence (offset/inline renderings)"}
+    canonical_target:
+      type: spans
+      label_set: [osoba, místo, organizace, událost, datum, dílo, produkt]
+      notes: >-
+        Spans are the entity mentions as written (inflected forms, OCR errors included). Dates are
+        the date expression without a governing preposition ("1848", not "Roku 1848"). Titles and
+        functions ("Dr.", "starosta") are outside person spans unless part of a name. CNEC
+        mapping: p*->osoba, g*->místo, i*/io->organizace, t*->datum, o*/oa->dílo, op/mn->produkt,
+        events from ia/teacher.
+    representations:
+      default: span_list
+      supported: [span_list, grouped, json_records, json_offsets, inline_tags, marked_source]
+    generation:
+      method: hybrid
+      description: >-
+        Gold: CNEC / PDT-C annotations converted to source offsets (token offsets -> character
+        offsets on the detokenized sentence). Silver: NameTag proposes typed spans; the teacher
+        receives the passage with NameTag's spans and returns the corrected list as (text, type,
+        left context); offsets are anchored programmatically, every occurrence of the same string
+        with the same reading is added, and nested spans are resolved per allow_nested.
+        Spans where teacher and NameTag disagree on boundary or type are re-asked once with both
+        proposals; persistent disagreements go to the judge, and items with >2 unresolved spans
+        are dropped.
+      resources: [cnec, pdt_c, nametag, teacher_llm, judge_llm]
+    validation:
+      evaluation: {approach: [reference, silver], notes: "gold CNEC/PDT-C for contemporary, manually checked silver for historical/OCR"}
+      target: [every span is a substring of the source at its offsets, no leading/trailing whitespace or punctuation, labels in label_set, no crossing spans, "NameTag agreement (span F1) >= 0.6 on silver items, else judge review", judge spot-check of recall on 5 % of silver items]
+      format: [representation checks (lines are substrings, tags strip to the source, JSON parses)]
+      metric: [span-level exact-match precision/recall/F1 per type, partial-match F1 (overlap), type accuracy on matched spans]
+    edge_cases:
+      description: "Passage without any entity of the requested types: Žádné / [] / unchanged text. Also: an entity of a type not in the requested subset must not be returned."
+      share: 0.1
+    benchmark:
+      initial: true
+      slices: [contemporary, historical, ocr, applications]
+      notes: Benchmark uses gold CNEC/PDT-C sentences for contemporary and manually checked silver annotation for historical and OCR passages from the test split.
+    instructions:
+      - {text: "Vyhledej v textu pojmenované entity (osoby, místa, organizace, události, data, díla a produkty) a uveď je v přesném tvaru z textu.", style: descriptive}
+      - {text: "Vypiš všechna jména osob a míst, která se v textu vyskytují.", style: terse}
+      - {text: "Potřebuji z tohoto článku vytáhnout všechny zmíněné organizace a instituce. Nic nepřidávej a tvary jmen neměň.", style: user_request}
+      - {text: "Označ v textu všechna vlastní jména a data a ke každému urči, zda jde o osobu, místo, organizaci, událost, datum, dílo, nebo produkt.", style: explicit_output, heldout: true}
+    examples:
+      - input: {text: "Dne 28. října 1918 vyhlásil Národní výbor v Praze samostatný československý stát."}
+        parameters: {label_set: all, allow_nested: false, dedup: types}
+        target:
+          spans:
+            - {text: "28. října 1918", label: datum}
+            - {text: "Národní výbor", label: organizace}
+            - {text: "Praze", label: místo}
+          label_set: [osoba, místo, organizace, událost, datum, dílo, produkt]
+        representation: span_list
+        output: "datum: 28. října 1918\norganizace: Národní výbor\nmísto: Praze"
+      - input: {text: "Roku 1848 zasedal v Kroměříži říšský sněm, jehož členem byl i František Palacký."}
+        parameters: {label_set: all, allow_nested: false, dedup: occurrences}
+        target:
+          spans:
+            - {text: "1848", label: datum}
+            - {text: "Kroměříži", label: místo}
+            - {text: "říšský sněm", label: organizace}
+            - {text: "František Palacký", label: osoba}
+          label_set: [osoba, místo, organizace, událost, datum, dílo, produkt]
+        representation: inline_tags
+        output: "Roku <datum>1848</datum> zasedal v <místo>Kroměříži</místo> <organizace>říšský sněm</organizace>, jehož členem byl i <osoba>František Palacký</osoba>."
+      - input: {text: "Ráno bylo na silnicích náledí, a tak jsme jeli pomaleji."}
+        parameters: {label_set: all, allow_nested: false, dedup: types}
+        target: {spans: [], label_set: [osoba, místo, organizace, událost, datum, dílo, produkt]}
+        representation: json_records
+        output: "[]"
+    limitations: >-
+      CNEC and PDT-C are CC BY-NC-SA (tracked per example for an NC-free subset); NameTag models
+      are NC too, so silver items are NC-tagged when NameTag spans survive unchanged. NameTag
+      accuracy drops on pre-1900 orthography and OCR noise, so agreement thresholds are lower
+      there and the judge share is higher. Boundary conventions (titles, prepositions in dates,
+      "říšský sněm" as organization) follow CNEC where it has a rule and the notes above otherwise.
+    related: [ext.custom_entities, ext.coreference, ext.temporal_expressions, comp.ocr_extract_normalize, comp.classify_then_extract]
+
+  - id: ext.custom_entities
+    name: Extrakce entit podle uživatelské definice
+    purpose: Extract mentions that satisfy arbitrary natural-language categories or constraints given in the instruction (e.g. only the organizers of an exhibition, not its visitors), in their exact source form.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: "passage, 2-15 sentences"}
+      - {name: categories, description: "1-4 categories, each a name plus a one-sentence natural-language definition, optionally with an exclusion"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, cnec, nametag, udpipe, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, administrative, encyclopedic, nonfiction, fiction], text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+      unit: passage
+      length_words: [30, 350]
+      notes: >-
+        Categories come from three pools: (a) fine CNEC types rephrased in natural language
+        ("jména řek a pohoří", "názvy časopisů") - deterministic gold; (b) role constraints on
+        entities (organizer vs. visitor, buyer vs. seller, author vs. translator) - teacher; (c)
+        non-entity categories (plodiny, nářadí, nemoci, ceny, funkce a tituly) - teacher. Passages
+        are chosen so that at least one hard negative exists: a mention of the same entity type
+        that does not satisfy the definition (a visitor in an exhibition report).
+    parameters:
+      - {name: n_categories, values: "1-4"}
+      - {name: category_source, values: [cnec_fine_type, role_constraint, open_category]}
+      - {name: exclusion, values: [none, explicit], description: "explicit = the instruction names what must not be extracted"}
+      - {name: allow_nested, values: [false, true], default: false}
+    canonical_target:
+      type: spans
+      notes: label_set = the user-given category names (exactly as written in the instruction); single-category examples render without labels.
+    representations:
+      default: span_list
+      supported: [span_list, grouped, json_records, json_offsets, inline_tags, marked_source]
+    generation:
+      method: hybrid
+      description: >-
+        (a) Deterministic from CNEC fine types. (b, c) Two-pass teacher: pass 1 lists candidate
+        mentions with left context (NameTag/UDPipe noun phrases are supplied as hints for entity
+        categories); pass 2 (separate call) decides for each candidate whether it satisfies the
+        definition and returns a one-line reason (kept only as metadata). Spans are anchored
+        programmatically; the first-pass candidates that failed are stored as hard negatives.
+      resources: [cnec, nametag, udpipe, teacher_llm, judge_llm]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [spans are substrings at their offsets, labels are the given category names, "judge confirms each positive and each stored hard negative against the definition (reject item on any disagreement)", the passage contains a hard negative when category_source=role_constraint]
+      format: [representation checks]
+      metric: [span-level precision/recall/F1, hard-negative false positive rate]
+    edge_cases:
+      description: "No mention satisfies the definition (often while mentions of the same type exist): Žádné / []."
+      share: 0.15
+    benchmark:
+      initial: true
+      slices: [historical, ocr, applications]
+      notes: Role-constraint items with hard negatives are the core of the benchmark slice; all benchmark targets are manually checked.
+    instructions:
+      - {text: "Z textu vypiš osoby, které se podílely na organizaci výstavy. Neuváděj osoby, které ji pouze navštívily. Použij přesné tvary jmen z textu.", style: descriptive}
+      - {text: "Najdi v textu všechny výrazy patřící do těchto kategorií: {categories}. Výrazy uveď přesně tak, jak jsou zapsány v textu.", style: explicit_output}
+      - {text: "Vypiš z textu {categories}.", style: terse}
+      - {text: "Chci z tohoto zápisu dostat jen jména lidí, kteří něco prodávali, ne kupce. Opiš je přesně podle textu.", style: user_request, heldout: true}
+    examples:
+      - input:
+          text: "Výstavu uspořádal spolek výtvarných umělců, o její instalaci pečoval architekt Václav Mrázek. Dne 5. května výstavu navštívil purkmistr Karel Dlouhý."
+          categories: "osoby, které se podílely na organizaci výstavy (ne návštěvníci)"
+        parameters: {n_categories: 1, category_source: role_constraint, exclusion: explicit}
+        target:
+          spans: [{text: "Václav Mrázek"}]
+        representation: span_list
+        output: "Václav Mrázek"
+      - input:
+          text: "Na trhu v Táboře prodáváno bylo žito po 9 zl., ječmen po 7 zl. a oves po 5 zl. za hektolitr; brambory se toho dne neprodávaly."
+          categories: "obilniny; ceny"
+        parameters: {n_categories: 2, category_source: open_category, exclusion: none}
+        target:
+          spans:
+            - {text: "žito", label: obilniny}
+            - {text: "9 zl.", label: ceny}
+            - {text: "ječmen", label: obilniny}
+            - {text: "7 zl.", label: ceny}
+            - {text: "oves", label: obilniny}
+            - {text: "5 zl.", label: ceny}
+          label_set: [obilniny, ceny]
+        representation: grouped
+        output: "obilniny: žito; ječmen; oves\nceny: 9 zl.; 7 zl.; 5 zl."
+    limitations: >-
+      Open categories are inherently vague (is "brambory" an "obilnina"? no; is "sláma"?); the
+      judge rejects items whose borderline candidates it cannot decide, which biases the data
+      toward clear-cut cases. Role constraints often depend on long-range context; passages are
+      limited to 350 words for that reason.
+    related: [ext.ner, ext.relations, comp.classify_then_extract, cls.custom_categories]
+
+  - id: ext.relations
+    name: Extrakce vztahů a atributů entit
+    purpose: Extract attributes of a given entity (birth date, place, function, owner, ...) or typed relations between entities, with both arguments copied from the text.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: passage, 2-15 sentences}
+      - {name: entity, description: "optional: the entity whose attributes are requested"}
+      - {name: relation_set, description: "relation or attribute names (with short Czech definitions) to extract"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, wikipedia_markup, nametag, teacher_llm, judge_llm]
+      select: {genre: [encyclopedic, news, periodical, nonfiction, administrative], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [30, 300]
+      notes: >-
+        Distant supervision from Wikipedia infobox fields (narození, úmrtí, sídlo, zakladatel,
+        manžel/ka, povolání): an infobox value is accepted as a gold attribute only if a matching
+        mention (after inflection-insensitive matching via lemmas) occurs in the passage, and the
+        passage sentence is then given to the model with the infobox removed. Historical and news
+        passages (obituaries, personal news, company announcements) use teacher extraction.
+        Distractor relations of the same entities (a different person's birthplace) are kept.
+    parameters:
+      - {name: mode, values: [attributes_of_entity, relations_between_entities]}
+      - {name: relation_set, values: "2-8 relation names from a pool (narozen_v, zemřel_v, datum_narození, funkce, člen_organizace, sídlo, zakladatel, vlastník, příbuzný) or user-defined"}
+    canonical_target:
+      type: records
+      notes: "Fields: subjekt (verbatim), vztah (enum = relation_set), objekt (verbatim). Arguments are span-anchored; a relation whose argument is only implied (pro-drop subject) uses the nearest explicit mention of the entity."
+    representations:
+      default: json
+      supported: [json, markdown_table, lines, prose]
+    generation:
+      method: hybrid
+      description: >-
+        Infobox-matched triples are deterministic (value span located by lemma match, then
+        anchored). Teacher triples: the teacher returns (subjekt, vztah, objekt) with verbatim
+        arguments; arguments are anchored; NameTag must find an entity overlapping each argument
+        whose type is compatible with the relation signature (e.g. narozen_v -> místo).
+      resources: [wikipedia_markup, nametag, teacher_llm, judge_llm]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [arguments are substrings of the source, relation in relation_set, argument types compatible with relation signature (NameTag), judge confirms each triple is stated (not inferred) in the text]
+      format: [schema valid, verbatim fields in source]
+      metric: [triple-level precision/recall/F1 (exact arguments), relaxed F1 (argument overlap)]
+    edge_cases:
+      description: "None of the requested relations is stated: [] / Žádné."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Z textu vypiš všechny vztahy typu {relation_set} mezi osobami, místy a organizacemi. Obě strany vztahu uveď v přesném tvaru z textu.", style: explicit_output}
+      - {text: "Co se z textu dozvíme o osobě {entity}? Uveď datum a místo narození a povolání, pokud jsou zmíněny.", style: user_request}
+    examples:
+      - input:
+          text: "Bedřich Smetana se narodil 2. března 1824 v Litomyšli. Jeho otec František Smetana byl sládkem v místním pivovaru."
+          entity: null
+          relation_set: "narozen_v; datum_narození; příbuzný"
+        parameters: {mode: relations_between_entities}
+        target:
+          fields: {subjekt: {type: str, verbatim: true}, vztah: {type: enum, enum: [narozen_v, datum_narození, příbuzný]}, objekt: {type: str, verbatim: true}}
+          records:
+            - {subjekt: "Bedřich Smetana", vztah: datum_narození, objekt: "2. března 1824"}
+            - {subjekt: "Bedřich Smetana", vztah: narozen_v, objekt: "Litomyšli"}
+            - {subjekt: "Bedřich Smetana", vztah: příbuzný, objekt: "František Smetana"}
+        representation: markdown_table
+        output: "| subjekt | vztah | objekt |\n| --- | --- | --- |\n| Bedřich Smetana | datum_narození | 2. března 1824 |\n| Bedřich Smetana | narozen_v | Litomyšli |\n| Bedřich Smetana | příbuzný | František Smetana |"
+    limitations: >-
+      Verbatim arguments are inflected ("Litomyšli"); producing the base form is a separate
+      transformation (not part of this target). Implicit relations (inferred from world knowledge)
+      are excluded on purpose, which the judge must enforce. Infobox matching covers only
+      contemporary encyclopedic text.
+    related: [ext.ner, ext.events, ext.schema_records, gen.data_to_text]
+
+  - id: ext.events
+    name: Extrakce událostí
+    purpose: Extract events with their date, location, participants and outcome, each anchored by an exact supporting quotation.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: "passage or several short documents (chronicles, news, parliamentary records)"}
+      - {name: event_filter, description: "optional: event type or topic to restrict to (e.g. 'stavby a opravy', 'volby')"}
+    sources:
+      resources: [dataset_historical, dataset_contemporary, dataset_ocr, nametag, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, administrative, nonfiction, encyclopedic], period: [1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+], text_origin: [transcription, ocr_corrected, ocr, born_digital]}
+      unit: passage
+      length_words: [40, 400]
+      notes: >-
+        Event-dense texts: municipal and school chronicles (Wikisource), local news columns in
+        periodicals (semANT), parliamentary records (psp.cz), Wikipedia history sections.
+        Multi-document inputs combine 2-3 passages from the same split, sometimes reporting the
+        same event (to test merging) or a similar event at another date (distractor).
+    parameters:
+      - {name: fields, values: "subset of [udalost, datum, misto, ucastnici, vysledek, citace]", default: "[udalost, datum, misto, citace]"}
+      - {name: event_filter, values: [none, type, topic]}
+      - {name: n_documents, values: "1-3"}
+    canonical_target:
+      type: records
+      notes: >-
+        Fields: udalost (short Czech description, non-verbatim, <= 12 words), datum (date,
+        ISO-normalized or null), misto (verbatim or null), ucastnici (list of verbatim strings),
+        vysledek (short, non-verbatim or null), citace (verbatim sentence or clause that states the
+        event; span-anchored with source_id for multi-document input). Records are in order of
+        occurrence; one record per event (mentions of the same event are merged, first citation kept).
+    representations:
+      default: json
+      supported: [json, markdown_table, lines, prose]
+    generation:
+      method: teacher
+      description: >-
+        Teacher extracts events as records with verbatim citace/misto/ucastnici; all verbatim
+        fields are anchored programmatically (citace must contain misto and the date expression
+        when those are given). Dates are normalized by the ext.temporal_expressions normalizer
+        applied to the date expression inside citace (with the document date as reference); the
+        teacher's own date is used only if it matches the normalizer, otherwise the item goes to
+        the judge.
+      resources: [teacher_llm, judge_llm, nametag, temporal_normalizer]
+    validation:
+      evaluation: {approach: [silver, judge], notes: "events and fields against silver records; the free-text description by judge"}
+      target: [verbatim fields are substrings, citace contains the date and place expressions used, date agrees with the deterministic normalizer, participants overlap NameTag entities or noun phrases, judge checks completeness and that udalost is supported by citace]
+      format: [schema valid, verbatim fields in source]
+      metric: [event-level F1 (match by citation overlap), field accuracy (date exact, place exact, participants F1), judge score for udalost]
+    edge_cases:
+      description: "No event (descriptive or argumentative passage) or no event of the requested type: []. Events without a date have datum null (unless the instruction says to skip them)."
+      share: 0.1
+    benchmark:
+      initial: true
+      slices: [historical, applications]
+    instructions:
+      - {text: "Vypiš z textu všechny události. U každé uveď stručný popis, datum, místo a doslovnou citaci věty, která o ní informuje. Chybějící údaj uveď jako null.", style: explicit_output}
+      - {text: "Jaké události se v obci podle této kroniky staly? U každé napiš, kdy a kde se odehrála.", style: user_request}
+      - {text: "Najdi v textu všechny zmínky o volbách a pro každou uveď datum, místo, zúčastněné a výsledek.", style: descriptive, heldout: true}
+    examples:
+      - input: {text: "Dne 3. září 1891 zahájena byla v Táboře hospodářská výstava, kterou uspořádal místní hospodářský spolek. O týden později navštívil výstavu místodržitel."}
+        parameters: {fields: "[udalost, datum, misto, ucastnici, citace]", event_filter: none, n_documents: 1}
+        target:
+          fields:
+            udalost: {type: str}
+            datum: {type: date}
+            misto: {type: str, verbatim: true}
+            ucastnici: {type: list}
+            citace: {type: str, verbatim: true}
+          records:
+            - {udalost: "zahájení hospodářské výstavy", datum: "1891-09-03", misto: "Táboře", ucastnici: ["místní hospodářský spolek"], citace: "Dne 3. září 1891 zahájena byla v Táboře hospodářská výstava, kterou uspořádal místní hospodářský spolek."}
+            - {udalost: "návštěva místodržitele na výstavě", datum: "1891-09-10", misto: null, ucastnici: ["místodržitel"], citace: "O týden později navštívil výstavu místodržitel."}
+        representation: json
+        output: '[{"udalost": "zahájení hospodářské výstavy", "datum": "1891-09-03", "misto": "Táboře", "ucastnici": ["místní hospodářský spolek"], "citace": "Dne 3. září 1891 zahájena byla v Táboře hospodářská výstava, kterou uspořádal místní hospodářský spolek."}, {"udalost": "návštěva místodržitele na výstavě", "datum": "1891-09-10", "misto": null, "ucastnici": ["místodržitel"], "citace": "O týden později navštívil výstavu místodržitel."}]'
+    limitations: >-
+      Event granularity is ambiguous (is "zahájena a potrvá do 20. září" one event or two?); the
+      teacher prompt fixes the rule "one record per finite predicate describing a change", and the
+      metric matches by citation overlap to tolerate merges. Relative dates ("O týden později")
+      need the anchor date of a previous event; the normalizer resolves them in text order and
+      marks them, and items with unresolvable relative dates use null. The location of the second
+      event is implied (Tábor) but not stated in its sentence, so it is null: implied values are
+      never filled in.
+    related: [ext.temporal_expressions, ext.relations, comp.filter_sort_extract, sum.structured, sem.temporal_causal]
+
+  - id: ext.coreference
+    name: Zmínky o entitě a koreference
+    purpose: Find all mentions of a given entity in a document (names, shortened names, descriptions, pronouns) or group mentions into coreference clusters.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: passage, 3-15 sentences}
+      - {name: entity, description: "mode given_entity: the entity as named in its first mention (or a description)"}
+    sources:
+      resources: [pdt_c, dataset_contemporary, dataset_historical, nametag, udpipe, teacher_llm, judge_llm]
+      select: {genre: [news, encyclopedic, fiction, periodical, nonfiction], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [40, 300]
+      notes: >-
+        Gold: PDT-C coreference (textual coreference chains projected to surface tokens; chains
+        whose members are only zero/dropped subjects are skipped). Silver: dataset passages with
+        a person or organization mentioned 3+ times in different forms (NameTag + lemma matching
+        finds candidates), plus a second entity of the same type as a distractor (e.g. two
+        brothers, two ministries).
+    parameters:
+      - {name: mode, values: [given_entity, clusters]}
+      - {name: include_pronouns, values: [true, false], default: true}
+      - {name: include_descriptions, values: [true, false], default: true, description: "noun-phrase mentions such as 'spisovatel', 'ministerstvo'"}
+    canonical_target:
+      type: spans
+      notes: >-
+        Every occurrence is a separate span (dedup is never applied; repeated strings such as
+        'Čapek' inside 'Karel Čapek' and later alone are distinguished by offsets, nested spans are
+        not allowed - the maximal mention wins). Mode given_entity: single label 'zmínka'. Mode clusters: label = cluster id (E1, E2, ...)
+        in order of first mention. Zero subjects are not annotated (no surface span).
+    representations:
+      default: inline_tags
+      supported: [inline_tags, marked_source, json_offsets, json_records, span_list]
+    generation:
+      method: hybrid
+      description: >-
+        Gold from PDT-C chains (token offsets -> character offsets). Silver: the teacher receives
+        the text with sentence ids and lists mentions as (sentence id, exact text, occurrence within
+        the sentence); offsets are computed programmatically from the sentence offset, which makes
+        repeated strings unambiguous.
+      resources: [pdt_c, nametag, udpipe, teacher_llm, judge_llm]
+    validation:
+      evaluation: {approach: [reference, silver]}
+      target: [spans anchor in the indicated sentence, no overlapping spans, name mentions agree with NameTag entities of the same lemma, judge confirms each pronoun/description mention and that the distractor entity's mentions are excluded]
+      format: [representation checks (tags strip to the source, offsets match)]
+      metric: [mention-level precision/recall/F1 (given_entity), MUC/B3/CEAF-e F1 (clusters)]
+    edge_cases:
+      description: "The given entity is not mentioned (a similar entity is): Žádné / [] / unchanged text."
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Označ v textu všechny zmínky o osobě {entity}, včetně zájmen a opisných označení.", style: descriptive}
+      - {text: "Vyznač všechna místa, kde text mluví o {entity}. Text jinak neměň.", style: terse, representation: inline_tags}
+    examples:
+      - input:
+          text: "Karel Čapek se narodil v Malých Svatoňovicích. Spisovatel později žil v Praze, kde Čapek napsal většinu svých her. Jeho bratr Josef byl malíř."
+          entity: "Karel Čapek"
+        parameters: {mode: given_entity, include_pronouns: true, include_descriptions: true}
+        target:
+          spans:
+            - {text: "Karel Čapek", label: zmínka}
+            - {text: "Spisovatel", label: zmínka}
+            - {text: "Čapek", label: zmínka, occurrence: 1}
+            - {text: "Jeho", label: zmínka}
+          label_set: [zmínka]
+        representation: json_offsets
+        output: '[{"text": "Karel Čapek", "typ": "zmínka", "start": 0, "end": 11}, {"text": "Spisovatel", "typ": "zmínka", "start": 47, "end": 57}, {"text": "Čapek", "typ": "zmínka", "start": 83, "end": 88}, {"text": "Jeho", "typ": "zmínka", "start": 115, "end": 119}]'
+    limitations: >-
+      PDT-C is CC BY-NC-SA (licence status verify). Czech pro-drop means many references have no
+      surface span; recall metrics count only surface mentions. Possessive pronouns ("Jeho") are
+      mentions; reflexives ("svých") are excluded by convention because they are bound
+      syntactically, which is stated in the teacher prompt and the judge rubric.
+    related: [ext.ner, rw.anonymize, seg.discourse_relation]
+
+  - id: ext.metadata
+    name: Extrakce metadat dokumentu
+    purpose: Extract document metadata visible in the text (title, author, publisher, volume/issue, date, place, document type) from the first page, header or colophon, typically of OCR prints.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "the beginning of a document (title page, masthead, first 50-300 words) or a colophon, as OCR or transcription, with line breaks"}
+    sources:
+      resources: [dataset_ocr, dataset_historical, dataset_contemporary, wikipedia_markup, teacher_llm, judge_llm]
+      select: {genre: [periodical, news, nonfiction, administrative, scientific, fiction], text_origin: [ocr, ocr_corrected, transcription]}
+      unit: document_start
+      length_words: [20, 300]
+      notes: >-
+        semANT periodical issues and monographs carry Kramerius metadata (title, volume, issue,
+        date, publisher); psp.cz records carry session, date and body; Wikisource works carry
+        author, title and year. These are the reference values, but a value is kept only if it is
+        visible in the input (lemma/normalized match against the text); otherwise the field is null.
+        Inputs are cut from the start of the document; a share is cut from a later page with only
+        a running head (partial metadata).
+    parameters:
+      - {name: fields, values: "subset of [nazev, autor, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]"}
+      - {name: noise, values: [transcription, ocr]}
+    canonical_target:
+      type: records
+      notes: >-
+        One record. nazev, autor, vydavatel, rocnik, cislo are verbatim (OCR errors included,
+        trailing punctuation stripped); datum is ISO (YYYY, YYYY-MM or YYYY-MM-DD); misto is the
+        nominative of the place (non-verbatim, span-anchored to the source form);
+        typ_dokumentu is an enum (noviny, časopis, kniha, sněmovní tisk, stenoprotokol, úřední
+        dokument, jiné).
+    representations:
+      default: json_object
+      supported: [json_object, lines, markdown_table]
+    generation:
+      method: hybrid
+      description: >-
+        Deterministic from source metadata: each reference value is located in the input
+        (exact, then case/diacritics-insensitive, then OCR-confusion-tolerant match with the
+        ocr_noise_model); found -> the verbatim source form is the value; not found -> null.
+        The teacher only fills fields without a reference (e.g. publisher in a masthead) and
+        decides typ_dokumentu when the source type is ambiguous; its values are anchored like the
+        reference values.
+      resources: [ocr_noise_model, teacher_llm, judge_llm]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [verbatim fields are substrings, datum consistent with source metadata year, no value for a field not visible in the text, judge check of teacher-filled fields]
+      format: [JSON parses, all requested keys present, null for missing]
+      metric: [field-level exact match, normalized match (case/whitespace), null accuracy (no hallucinated values)]
+    edge_cases:
+      description: "Page with no metadata (an inner page of an article): all fields null."
+      share: 0.1
+    benchmark:
+      initial: true
+      slices: [ocr, applications]
+    instructions:
+      - {text: "Zjisti z textu název, vydavatele, ročník, číslo, datum a místo vydání. Údaj, který v textu není, uveď jako null.", style: explicit_output}
+      - {text: "Z čeho tahle stránka pochází? Vypiš název periodika a datum vydání, pokud jsou uvedeny.", style: user_request}
+      - {text: "Vypiš metadata dokumentu, která jsou uvedena přímo v textu.", style: terse, heldout: true}
+    examples:
+      - input: {text: "NÁRODNÍ LISTY.\nRočník XXV. V Praze, v neděli 11. ledna 1885. Číslo 11.\nVydavatel a nakladatel Julius Grégr."}
+        parameters: {fields: "[nazev, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]", noise: transcription}
+        target:
+          fields:
+            nazev: {type: str, verbatim: true}
+            vydavatel: {type: str, verbatim: true}
+            rocnik: {type: str, verbatim: true}
+            cislo: {type: str, verbatim: true}
+            datum: {type: date}
+            misto: {type: str}
+            typ_dokumentu: {type: enum, enum: [noviny, časopis, kniha, sněmovní tisk, stenoprotokol, úřední dokument, jiné]}
+          records:
+            - {nazev: "NÁRODNÍ LISTY", vydavatel: "Julius Grégr", rocnik: "XXV", cislo: "11", datum: "1885-01-11", misto: "Praha", typ_dokumentu: noviny}
+        representation: json_object
+        output: '{"nazev": "NÁRODNÍ LISTY", "vydavatel": "Julius Grégr", "rocnik": "XXV", "cislo": "11", "datum": "1885-01-11", "misto": "Praha", "typ_dokumentu": "noviny"}'
+    limitations: >-
+      Kramerius metadata is sometimes wrong (issue numbers, dates of reprints); disagreements
+      between metadata and visible text are resolved in favour of the visible text and flagged.
+      Running heads in OCR are often garbled; the OCR-tolerant matching accepts at most 2
+      character errors per value.
+    related: [cls.period_estimate, seg.article_split, sum.title, corr.artifact_cleanup]
+
+  - id: ext.statements
+    name: Extrakce tvrzení, faktů, názorů a argumentů
+    purpose: Extract the sentences or clauses that are main claims, statements of fact, opinions, arguments, definitions or instructions, as exact source text.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: passage, 3-20 sentences}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, sentence_splitter, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, web, spoken, administrative, scientific, encyclopedic, nonfiction], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [40, 400]
+      notes: >-
+        Mixed texts are preferred: news with quoted opinions, discussion posts (BUT-LCC), editorials
+        and parliamentary speeches (argument/opinion), textbooks and encyclopedias (definitions),
+        regulations and manuals (instructions). Every passage of the opinion/fact types contains at
+        least one sentence of the other type.
+    parameters:
+      - {name: statement_type, values: [main_claim, fact, opinion, argument, definition, instruction], description: "one or two types per example; with two types the labels are rendered"}
+      - {name: granularity, values: [sentence, clause], default: sentence}
+      - {name: max_items, values: "none or 1-5", description: "with main_claim usually 1"}
+    canonical_target:
+      type: spans
+      notes: >-
+        Spans are whole sentences (granularity=sentence, boundaries from sentence_splitter) or
+        clauses; labels are the requested types. Repeated identical sentences are anchored to the
+        first occurrence.
+    representations:
+      default: span_list
+      supported: [span_list, json_records, inline_tags, marked_source, grouped]
+    generation:
+      method: teacher
+      description: >-
+        The text is split into numbered sentences; the teacher labels each sentence id with one of
+        the types or none (classification over ids, never free text), so spans are the sentence
+        strings themselves. Clause granularity: the teacher returns the clause text within a given
+        sentence id, which is anchored in that sentence. A second teacher pass with a different
+        prompt labels the same ids; only agreeing labels are kept.
+      resources: [sentence_splitter, teacher_llm, judge_llm]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [spans are source sentences/clauses, two-pass agreement (Cohen kappa per type tracked), judge confirms on a sample]
+      format: [representation checks]
+      metric: [sentence-level precision/recall/F1 per type]
+    edge_cases:
+      description: "No sentence of the requested type (e.g. no opinion in a factual report): Žádné."
+      share: 0.12
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Vypiš z textu věty, které vyjadřují názor autora nebo jiné osoby. Věty uváděj v přesném znění.", style: descriptive}
+      - {text: "Najdi hlavní tvrzení textu a ocituj ho.", style: terse}
+      - {text: "Odděl v textu fakta od názorů: věty s fakty označ <fakt>…</fakt> a věty s názory <názor>…</názor>.", style: explicit_output, representation: inline_tags}
+    examples:
+      - input: {text: "Nová lávka přes Vltavu byla otevřena v pondělí. Podle mého názoru je to nejhezčí stavba posledních let. Lávka stála 180 milionů korun."}
+        parameters: {statement_type: opinion, granularity: sentence}
+        target:
+          spans: [{text: "Podle mého názoru je to nejhezčí stavba posledních let.", label: názor}]
+          label_set: [názor]
+        representation: span_list
+        output: "Podle mého názoru je to nejhezčí stavba posledních let."
+      - input: {text: "Spolek se schází každou první středu v měsíci. Členský příspěvek činí 200 Kč ročně."}
+        parameters: {statement_type: definition, granularity: sentence}
+        target: {spans: [], label_set: [definice]}
+        representation: span_list
+        output: "Žádné"
+    limitations: >-
+      The fact/opinion boundary is graded (evaluative adjectives in news). Two-pass agreement
+      removes the hardest cases, so the data under-represents subtle opinions; the benchmark should
+      add manually labelled items before this task enters it.
+    related: [sem.assertion_status, cls.text_type, ext.quotations, sum.extractive]
+
+  - id: ext.quotations
+    name: Extrakce citací a jejich mluvčích
+    purpose: Extract direct and indirect quotations together with their speakers, in the exact wording of the text.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage, 2-20 sentences (news, parliamentary records, fiction dialogue)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, nametag, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, administrative, fiction, spoken], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [30, 350]
+      notes: >-
+        Direct speech is found deterministically by quotation marks („…“, "…", »…«, dialogue
+        dashes in fiction); passages with at least one direct or indirect quotation (reporting
+        verbs: řekl, uvedl, prohlásil, tvrdí, podle ...) are oversampled; passages with a quoted
+        title or term (not speech) serve as negatives.
+    parameters:
+      - {name: quote_type, values: [direct, indirect, both], default: both}
+      - {name: with_speaker, values: [true, false], default: true}
+    canonical_target:
+      type: records
+      notes: "Fields: citace (verbatim, without the quotation marks), mluvci (verbatim speaker mention or null when unattributed), typ (enum: přímá, nepřímá). Order of occurrence."
+    representations:
+      default: json
+      supported: [json, markdown_table, lines]
+    generation:
+      method: hybrid
+      description: >-
+        Direct quotations: spans between matching quotation marks (deterministic, nested marks
+        handled by a stack; a quote spanning a paragraph break is split per convention). Speaker
+        attribution and indirect quotations: teacher returns (citace, mluvci, typ) with verbatim
+        strings, anchored programmatically; mluvci must be a mention within the same or previous
+        sentence, otherwise null.
+      resources: [teacher_llm, judge_llm, nametag]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [verbatim fields are substrings, every quotation-mark span is either a record or explicitly a non-speech quote (title/term) confirmed by the judge, speaker is in the same or preceding sentence, judge checks indirect quotations]
+      format: [schema valid]
+      metric: [quotation-level F1 (exact and overlap), speaker accuracy]
+    edge_cases:
+      description: "No quotation (quoted titles/terms are not quotations): []."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Vypiš z textu všechny přímé i nepřímé citace a ke každé uveď, kdo je pronesl. Citace uváděj v přesném znění.", style: descriptive}
+      - {text: "Kdo v článku co řekl? Uveď jen výroky, které text někomu připisuje.", style: user_request}
+    examples:
+      - input: {text: "Ministr financí uvedl: „Rozpočet letos nebude schodkový.“ Opozice naopak tvrdí, že vláda podceňuje výdaje na zdravotnictví."}
+        parameters: {quote_type: both, with_speaker: true}
+        target:
+          fields: {citace: {type: str, verbatim: true}, mluvci: {type: str, verbatim: true}, typ: {type: enum, enum: [přímá, nepřímá]}}
+          records:
+            - {citace: "Rozpočet letos nebude schodkový.", mluvci: "Ministr financí", typ: přímá}
+            - {citace: "vláda podceňuje výdaje na zdravotnictví", mluvci: "Opozice", typ: nepřímá}
+        representation: json
+        output: '[{"citace": "Rozpočet letos nebude schodkový.", "mluvci": "Ministr financí", "typ": "přímá"}, {"citace": "vláda podceňuje výdaje na zdravotnictví", "mluvci": "Opozice", "typ": "nepřímá"}]'
+    limitations: >-
+      Speaker mentions are verbatim (possibly a pronoun or description); resolving them to a name
+      is ext.coreference. Boundaries of indirect quotations (with or without "že") follow the
+      convention "content clause without the conjunction".
+    related: [ext.statements, sem.assertion_status, rw.speech_perspective]
+
+  - id: ext.keyphrases
+    name: Extrakce klíčových slov a frází
+    purpose: Extract the keywords and keyphrases that characterize a passage, copied verbatim from the text (unlike sum.keywords_generate, which may produce new wording).
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: passage or short document, 50-600 words}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, wikipedia_markup, udpipe, teacher_llm, judge_llm]
+      select: {genre: [encyclopedic, news, scientific, periodical, nonfiction], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [50, 600]
+      notes: >-
+        Candidates are noun phrases from UDPipe parses (head noun + adjectival/genitive modifiers,
+        max 5 tokens). For Wikipedia, categories and linked article titles found in the passage
+        give a weak reference. Scientific abstracts with author keywords are used when the keywords
+        occur verbatim.
+    parameters:
+      - {name: k, values: "3-10"}
+      - {name: phrase_length, values: [words, phrases, both], default: both}
+    canonical_target:
+      type: spans
+      notes: >-
+        Single-label spans, ranked (the order of the target is the importance order, not text
+        order; rendered in that order). Each keyphrase is anchored to its first occurrence;
+        inflected variants elsewhere in the text are not separate items.
+    representations:
+      default: span_list
+      supported: [span_list, json_records, marked_source, inline_tags]
+    generation:
+      method: hybrid
+      description: >-
+        UDPipe noun-phrase candidates (deterministic, verbatim by construction) are given to the
+        teacher, which selects and ranks the top k; selections outside the candidate list are
+        accepted only if they are substrings of the source. Wikipedia link/category matches are
+        used as a recall check.
+      resources: [udpipe, wikipedia_markup, teacher_llm, judge_llm]
+    validation:
+      evaluation: {approach: [silver, judge], notes: "overlap with silver keyphrases; relevance by judge"}
+      target: [every keyphrase is a substring of the source, no near-duplicates (same lemmas), exactly k items unless fewer candidates exist, judge rates relevance]
+      format: [lines are substrings of the source, count constraint]
+      metric: [precision/recall@k against the reference (lemma-level match), judge relevance score]
+    edge_cases:
+      description: "Very short or content-poor input (a greeting, a list of numbers): fewer than k items or Žádné."
+      share: 0.05
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Vypiš {k} nejdůležitějších klíčových slov nebo frází textu. Použij pouze výrazy, které se v textu doslova vyskytují.", style: explicit_output}
+      - {text: "Jaká klíčová slova z textu bys použil pro jeho vyhledání? Vyber je přímo z textu.", style: user_request}
+    examples:
+      - input: {text: "Digitalizace historických novin pokračuje. Největší potíže při rozpoznávání textu působí fraktura, kterou dnešní systémy čtou s větší chybovostí než antikvu."}
+        parameters: {k: 3, phrase_length: both}
+        target:
+          spans:
+            - {text: "Digitalizace historických novin"}
+            - {text: "rozpoznávání textu"}
+            - {text: "fraktura"}
+        representation: span_list
+        output: "Digitalizace historických novin\nrozpoznávání textu\nfraktura"
+    limitations: Verbatim keyphrases keep the case and inflection of their first occurrence ("rozpoznávání textu" happens to be nominative, often it is not); a lemmatized keyword list is sum.keywords_generate.
+    related: [sum.keywords_generate, ret.query_expansion, cls.topic]
+
+  - id: ext.schema_records
+    name: Extrakce záznamů podle zadaného schématu
+    purpose: Fill records following a JSON schema or table header supplied in the instruction, with null for missing values and no invented information.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: "passage with repeated structured information (advertisements, notices, listings, minutes, obituaries, price lists, CVs)"}
+      - {name: schema, description: "field names with types and short descriptions; required/optional; enum values"}
+    sources:
+      resources: [dataset_historical, dataset_contemporary, dataset_ocr, wikipedia_markup, teacher_llm, judge_llm]
+      select: {genre: [periodical, news, administrative, web, encyclopedic], text_origin: [ocr, ocr_corrected, transcription, born_digital]}
+      unit: passage
+      length_words: [30, 400]
+      notes: >-
+        Record-rich text: advertisement sections and market reports of historical periodicals
+        (semANT), personal news, municipal notices, parliamentary lists of motions (psp.cz), web
+        listings (BUT-LCC), Wikipedia lists and tables flattened into text. Schemas are generated
+        per passage from a pool of field templates and deliberately include 1-2 fields that are
+        absent from the text (null) and sometimes a field that only some records have.
+    parameters:
+      - {name: n_fields, values: "2-7"}
+      - {name: schema_style, values: [json_schema, field_list, table_header]}
+      - {name: verbatim_policy, values: [verbatim, normalized], default: verbatim, description: "normalized: dates ISO, numbers as numbers, places in nominative (the instruction says so)"}
+    canonical_target:
+      type: records
+      notes: >-
+        Field schema copied from the instruction. Verbatim fields are span-anchored. Normalized
+        fields (date, int, enum) keep a value_span to the source expression they came from.
+        Records in order of occurrence; missing optional values null, never guessed.
+    representations:
+      default: json
+      supported: [json, json_object, markdown_table, lines]
+    generation:
+      method: teacher
+      description: >-
+        Teacher fills the schema with verbatim values plus, for each normalized value, the source
+        expression; all expressions are anchored programmatically, dates/numbers are re-derived by
+        deterministic normalizers (ext.temporal_expressions normalizer, numeral parser) and must
+        match the teacher's value. A second teacher call on the same input with shuffled field
+        order must produce the same records (self-consistency); disagreements go to the judge.
+      resources: [teacher_llm, judge_llm, temporal_normalizer]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [schema valid, verbatim values are substrings, normalized values re-derived deterministically, fields absent from the text are null, self-consistency between two calls, judge checks record completeness on disagreement]
+      format: [JSON/table parses, keys exactly the schema fields]
+      metric: [record-level exact match, field-level F1, null precision (hallucinated values)]
+    edge_cases:
+      description: "No record of the requested kind in the text: [] / Žádné. Records with all optional fields missing keep null values."
+      share: 0.1
+    benchmark:
+      initial: true
+      slices: [contemporary, applications]
+    instructions:
+      - {text: "Z inzerátů vypiš záznamy s poli {columns}. Hodnoty opiš přesně z textu, chybějící údaj uveď jako null.", style: explicit_output}
+      - {text: "Vytáhni z textu údaje podle tohoto schématu: {schema}. Nic si nedomýšlej.", style: descriptive}
+      - {text: "Udělej mi z toho tabulku se sloupci {columns}.", style: user_request, heldout: true, representation: markdown_table}
+    examples:
+      - input:
+          text: "Prodá se mlýn v Bechyni za 4000 zl. Dále se pronajme byt o 2 pokojích v Táboře; bližší v administraci listu."
+          schema: "predmet (text), obec (text), cena (text, nebo null), typ (prodej / pronájem)"
+        parameters: {n_fields: 4, schema_style: field_list, verbatim_policy: verbatim}
+        target:
+          fields:
+            predmet: {type: str, verbatim: true}
+            obec: {type: str, verbatim: true}
+            cena: {type: str, verbatim: true}
+            typ: {type: enum, enum: [prodej, pronájem]}
+          records:
+            - {predmet: "mlýn", obec: "Bechyni", cena: "4000 zl.", typ: prodej}
+            - {predmet: "byt o 2 pokojích", obec: "Táboře", cena: null, typ: pronájem}
+        representation: markdown_table
+        output: "| predmet | obec | cena | typ |\n| --- | --- | --- | --- |\n| mlýn | Bechyni | 4000 zl. | prodej |\n| byt o 2 pokojích | Táboře | - | pronájem |"
+      - input:
+          text: "Obecní úřad upozorňuje, že ve dnech 12. a 13. května bude z důvodu opravy vodovodu přerušena dodávka vody."
+          schema: '{"jmeno": "jméno osoby", "funkce": "funkce osoby"}'
+        parameters: {n_fields: 2, schema_style: json_schema, verbatim_policy: verbatim}
+        target:
+          fields: {jmeno: {type: str, verbatim: true}, funkce: {type: str, verbatim: true}}
+          records: []
+        representation: json
+        output: "[]"
+    limitations: >-
+      Inflected verbatim values ("Bechyni") are correct under verbatim_policy=verbatim but users
+      often expect nominatives; the normalized policy uses teacher nominatives validated by
+      MorphoDiTa lemmas, which is weaker. Long OCR advertisement columns contain merged ads; such
+      passages are segmented first (seg.article_split) or dropped.
+    related: [ext.relations, ext.metadata, gen.format_convert, comp.filter_sort_extract]
+
+  - id: ext.temporal_expressions
+    name: Extrakce a normalizace časových údajů
+    purpose: Find dates and temporal expressions (absolute, relative, durations, periods, historical datings) and give their normalized value.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: passage, 1-15 sentences}
+      - {name: reference_date, description: "document date (from #2 metadata) for resolving relative expressions; may be absent"}
+    sources:
+      resources: [dataset_historical, dataset_contemporary, dataset_ocr, cnec, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, administrative, encyclopedic, nonfiction], text_origin: [born_digital, transcription, ocr_corrected, ocr], requires: [date]}
+      unit: passage
+      length_words: [10, 300]
+      notes: >-
+        Date-dense passages: news (relative dates: včera, minulý týden), parliamentary records,
+        chronicles, historical datings (o sv. Janě, léta Páně 1620, 3. t. m. = tohoto měsíce,
+        ult. = ultimo), Roman-numeral months (3. IV. 1921). CNEC t* annotations give gold spans
+        for contemporary sentences.
+    parameters:
+      - {name: types, values: "subset of [datum, čas, doba_trvání, období, opakování]", default: "[datum]"}
+      - {name: resolve_relative, values: [true, false], default: true, description: "true only when reference_date is given"}
+    canonical_target:
+      type: spans
+      label_set: [datum, čas, doba_trvání, období, opakování]
+      notes: >-
+        attrs.hodnota is a TIMEX3-like normalized value: ISO date/partial date (1918-10-28,
+        1885-01, 1620), time (T14:00), duration (P3D), period (1880/1889), set (každou středu ->
+        XXXX-WXX-3); "null" when the expression cannot be normalized (e.g. "kdysi").
+    representations:
+      default: json_records
+      supported: [json_records, json_offsets, span_list, inline_tags]
+    generation:
+      method: hybrid
+      description: >-
+        Spans: CNEC gold (contemporary) or rule-based Czech date grammar (month names incl.
+        historical and genitive forms, Roman numerals, relative expressions, feast days from a
+        calendar list) + teacher for misses. Values: the deterministic normalizer computes the
+        value from the span and reference_date; teacher values are used only where the normalizer
+        returns nothing, and then judge-checked.
+      resources: [cnec, teacher_llm, judge_llm, temporal_normalizer]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [spans are substrings at their offsets, normalizer and teacher agree on value (or judge), values are valid TIMEX-like strings, relative values only with reference_date]
+      format: [representation checks, hodnota parses]
+      metric: [span F1, value accuracy on matched spans]
+    edge_cases:
+      description: "No temporal expression: []. Relative expressions without a reference date get hodnota null."
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Najdi v textu všechny časové údaje a ke každému uveď jeho hodnotu ve tvaru RRRR-MM-DD. Text dokumentu je ze dne {reference_date}.", style: explicit_output}
+      - {text: "Vypiš všechna data, která se v textu objevují, v přesném znění.", style: terse}
+    examples:
+      - input:
+          text: "Schůze se konala předevčírem a příští zasedání svoláno bude na 2. února."
+          reference_date: "1885-01-11"
+        parameters: {types: "[datum]", resolve_relative: true}
+        target:
+          spans:
+            - {text: "předevčírem", label: datum, attrs: {hodnota: "1885-01-09"}}
+            - {text: "2. února", label: datum, attrs: {hodnota: "1885-02-02"}}
+          label_set: [datum, čas, doba_trvání, období, opakování]
+        representation: json_records
+        output: '[{"text": "předevčírem", "typ": "datum", "hodnota": "1885-01-09"}, {"text": "2. února", "typ": "datum", "hodnota": "1885-02-02"}]'
+    limitations: >-
+      Historical datings by feast days and old abbreviations need a curated calendar list
+      (project code); Julian vs. Gregorian dates before 1584 are not converted. The publication
+      date of a periodical is not always the reference for relative expressions in reprinted
+      reports; such items are filtered out by the judge.
+    related: [ext.events, corr.numeric_normalize, comp.filter_sort_extract, sem.temporal_causal]

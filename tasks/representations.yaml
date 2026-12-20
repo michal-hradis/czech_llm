@@ -1,0 +1,542 @@
+# Canonical target types and their output representations (renderings).
+#
+# A task produces ONE canonical target per (input, semantic configuration). Renderings are pure,
+# deterministic functions of the canonical target and the task input. A rendering always comes
+# together with a matching format clause for the instruction and, where needed, a matching input
+# formatting (e.g. numbered items). A rendering may be used only if every field it `requires` is
+# present in the canonical target.
+#
+# Conventions shared by all types (see docs/tasks.md, "Canonical targets"):
+#   * Text is Unicode NFC, line breaks are "\n". The source text is the exact string shown to the
+#     model (after input formatting), never a re-tokenized or normalized copy.
+#   * Offsets: 0-based Unicode code points into that source string, end-exclusive (Python slicing):
+#     source[start:end] == span text. Spans may not start or end with whitespace.
+#   * Item ids: stable strings assigned when the input is built ("1", "2", ... or "A", "B", ...,
+#     or document ids). They are never renumbered after shuffling; renumbering for display is a
+#     rendering decision.
+#   * Empty results are explicit: an empty list, null, or the agreed empty marker, never a missing
+#     answer. Every rendering defines its `empty_output`.
+#
+# Fields of a rendering:
+#   format_clause  Czech text appended to (or merged into) the instruction. {placeholders} are
+#                  filled from the task parameters or the target.
+#   input_format   how the input must be presented for this rendering (default: unchanged)
+#   requires       target fields that must be present
+#   empty_output   exact output when the target is empty / unchanged
+#   checks         format validation of a model output in this rendering (parser + checks)
+
+conventions:
+  normalization: NFC
+  newline: "\n"
+  offsets: "0-based code points, end-exclusive, into the exact source string shown to the model"
+  json: "UTF-8, ensure_ascii=false, no trailing text; keys in Czech or English as stated in the format clause"
+  empty_marker_text: "Žádné"   # used by plain-text list renderings when nothing is found
+  unchanged_marker: "BEZ ZMĚN" # used only by renderings that explicitly ask for it
+
+target_types:
+
+  text:
+    description: Free natural-language target text (translation, summary, rewrite, explanation).
+    schema: {text: str}
+    invariants: [non-empty unless the task defines an empty answer]
+    renderings:
+      plain:
+        description: The text itself.
+        format_clause: ""
+        empty_output: ""
+        checks: [non_empty, no_preamble]
+      json_wrapper:
+        description: '{"text": "..."} - only when the instruction explicitly asks for JSON.'
+        format_clause: 'Odpověz pouze objektem JSON ve tvaru {"text": "..."}.'
+        empty_output: '{"text": ""}'
+        checks: [json_parse, json_keys]
+
+  text_list:
+    description: An ordered or unordered list of short generated strings (keywords, queries, synonyms, bullets, questions).
+    schema: {items: [str], ordered: bool}
+    invariants: [no duplicate items after case folding, items non-empty]
+    renderings:
+      bullets:
+        format_clause: "Každou položku uveď na samostatném řádku uvozeném pomlčkou."
+        empty_output: "Žádné"
+        checks: [line_prefix, count_constraint]
+      numbered:
+        format_clause: "Položky očísluj (1., 2., ...), každou na samostatném řádku."
+        empty_output: "Žádné"
+        checks: [numbering, count_constraint]
+      comma_separated:
+        format_clause: "Uveď položky na jednom řádku oddělené čárkou."
+        empty_output: "Žádné"
+        checks: [count_constraint]
+      json_array:
+        format_clause: "Odpověz pouze polem JSON řetězců."
+        empty_output: "[]"
+        checks: [json_parse, json_string_array, count_constraint]
+
+  text_edit:
+    description: >-
+      A corrected / normalized version of the source plus, when an alignment is available, the
+      list of edits relative to the source. The unchanged source is a valid target (no edits).
+    schema:
+      text: str                       # the full target text
+      edits: "[{start, end, replacement, type?}] | null"   # source offsets; null = no alignment
+    invariants:
+      - applying edits to the source yields text (when edits is not null)
+      - edits do not overlap and are sorted by start
+      - edit types (if given) are from the task's edit inventory
+    renderings:
+      corrected_text:
+        description: The whole corrected text.
+        format_clause: "Vrať celý opravený text a nic jiného."
+        empty_output: "<the source text unchanged>"
+        checks: [non_empty, length_ratio, no_preamble]
+      unchanged_marker:
+        description: Corrected text, or the unchanged marker when there are no edits.
+        format_clause: "Vrať opravený text. Pokud text žádnou opravu nepotřebuje, napiš pouze „BEZ ZMĚN“."
+        empty_output: "BEZ ZMĚN"
+        checks: [non_empty]
+      edit_list:
+        description: One line per edit "původní → opravené".
+        format_clause: "Vypiš pouze provedené opravy, každou na samostatném řádku ve tvaru „původní → opravené“."
+        requires: [edits]
+        empty_output: "Žádné"
+        checks: [line_pattern, sources_are_substrings]
+      edit_json:
+        description: JSON list of {"puvodni", "oprava", "start"} objects.
+        format_clause: 'Odpověz pouze polem JSON objektů s klíči "puvodni", "oprava" a "start" (pozice znaku v původním textu, počítáno od 0).'
+        requires: [edits]
+        empty_output: "[]"
+        checks: [json_parse, json_keys, offsets_match_source]
+      inline_corrections:
+        description: Source text with every edit marked as <opr puv="...">new</opr>.
+        format_clause: 'Vrať původní text, ve kterém každou opravu označíš značkou <opr puv="původní">opraveno</opr>. Jinak text neměň.'
+        requires: [edits]
+        empty_output: "<the source text unchanged>"
+        checks: [tags_balanced, stripping_tags_gives_target, puv_attributes_match_source]
+      flagged_spans:
+        description: >-
+          Source text with the edited source spans marked but NOT corrected (detection only).
+          Derived from edits: the marked spans are source[start:end] of each non-insertion edit;
+          insertions mark the adjacent word.
+        format_clause: "Vrať původní text beze změn a podezřelá místa pouze označ značkou <chyba>...</chyba>. Nic neopravuj."
+        requires: [edits]
+        empty_output: "<the source text unchanged>"
+        checks: [tags_balanced, stripping_tags_gives_source]
+
+  spans:
+    description: >-
+      A set of typed spans anchored to the source. Used for entities, custom categories, keyphrases,
+      evidence, quotations, query-relevant sentences, error locations.
+    schema:
+      spans: "[{start, end, label?, attrs?: {str: str}, source_id?}]"   # source_id for multi-document input
+      label_set: "[str] | null"
+    invariants:
+      - source[start:end] is the span text; no leading/trailing whitespace
+      - labels are from label_set when label_set is given
+      - overlapping spans only if the task allows nesting (task flag allow_nested)
+      - duplicates (same start, end, label) removed; spans sorted by (source_id, start, -end)
+    renderings:
+      span_list:
+        description: 'One span per line, "label: text" (or just text for single-label tasks), in order of occurrence. Repeated identical strings are listed once unless the task counts occurrences.'
+        format_clause: "Každý nalezený výraz uveď na samostatném řádku v přesném tvaru z textu{label_clause}."
+        empty_output: "Žádné"
+        checks: [lines_are_substrings_of_source, labels_in_set]
+      grouped:
+        description: 'Spans grouped by label, "label: a; b; c", one line per label, labels in label_set order; empty labels omitted.'
+        format_clause: "Výsledek seskup podle kategorií: na každý řádek uveď kategorii, dvojtečku a výrazy oddělené středníkem."
+        empty_output: "Žádné"
+        checks: [labels_in_set, values_are_substrings_of_source]
+      json_records:
+        description: JSON list of {"text", "typ"} (plus attrs), in order of occurrence.
+        format_clause: 'Odpověz pouze polem JSON objektů s klíči "text" a "typ".'
+        empty_output: "[]"
+        checks: [json_parse, json_keys, values_are_substrings_of_source, labels_in_set]
+      json_offsets:
+        description: JSON list of {"text", "typ", "start", "end"}; offsets per the global convention.
+        format_clause: 'Odpověz pouze polem JSON objektů s klíči "text", "typ", "start" a "end" (pozice znaků v textu počítané od 0, konec nezahrnut).'
+        empty_output: "[]"
+        checks: [json_parse, json_keys, offsets_match_source]
+      inline_tags:
+        description: The source text with each span wrapped in <label>...</label> (tag names are the Czech label ids). Nested spans only when allowed.
+        format_clause: "Vrať celý původní text a nalezené výrazy v něm označ značkami {tag_examples}. Text jinak neměň."
+        empty_output: "<the source text unchanged>"
+        checks: [tags_balanced, stripping_tags_gives_source, labels_in_set]
+      marked_source:
+        description: Source with spans wrapped in [[ ]] (single-label tasks or highlighting).
+        format_clause: "Vrať celý původní text a hledané úseky v něm označ dvojitými hranatými závorkami [[ ]]. Text jinak neměň."
+        empty_output: "<the source text unchanged>"
+        checks: [brackets_balanced, stripping_marks_gives_source]
+
+  token_annotation:
+    description: Token-aligned linguistic annotation (lemma, UPOS, features, dependency head/relation).
+    schema:
+      tokens: "[{start, end, form, lemma?, upos?, feats?: {str: str}, head?: int, deprel?: str}]"
+      selected: "[int] | null"   # indices of the tokens the task asks about (null = all)
+    invariants:
+      - source[start:end] == form for every token
+      - feats keys/values are UD (rendered to Czech names through tasks/representations.yaml#ud_czech_names)
+    renderings:
+      lemmatized_text:
+        description: The source with each (selected) word replaced by its lemma, punctuation and spacing kept.
+        format_clause: "Vrať text, ve kterém je každé slovo nahrazeno svým základním tvarem. Interpunkci a pořadí slov zachovej."
+        requires: [tokens.lemma]
+        empty_output: ""
+        checks: [token_count_matches]
+      word_slash:
+        description: '"slovo/LEMMA" or "slovo/TAG" for each token, space separated.'
+        format_clause: "Ke každému slovu připoj za lomítko {field_name}, např. „{example}“."
+        empty_output: ""
+        checks: [token_count_matches, forms_match_source]
+      table:
+        description: Markdown table, one row per (selected) token, columns as requested.
+        format_clause: "Odpověz tabulkou se sloupci {columns}, jeden řádek pro každé slovo."
+        empty_output: ""
+        checks: [table_parse, forms_match_source]
+      tsv:
+        description: CoNLL-like TSV, one token per line.
+        format_clause: "Odpověz ve formátu TSV: jedno slovo na řádek, sloupce {columns} oddělené tabulátorem."
+        empty_output: ""
+        checks: [tsv_parse, forms_match_source]
+      json_tokens:
+        description: JSON list of {"slovo", ...requested fields}.
+        format_clause: 'Odpověz pouze polem JSON objektů s klíči {json_keys}.'
+        empty_output: "[]"
+        checks: [json_parse, json_keys, forms_match_source]
+      selected_answer:
+        description: 'For a single selected token, only the requested value(s) as plain text, e.g. "pád: 3. (dativ); číslo: množné".'
+        format_clause: "Odpověz pouze požadovanými údaji."
+        empty_output: ""
+        checks: [value_in_inventory]
+
+  labels:
+    description: >-
+      One or more labels for one input or for each of several input items. Covers single-label,
+      multi-label, hierarchical (label path) and graded labels. "none"/"other"/"uncertain" are
+      explicit labels when the task's label set contains them.
+    schema:
+      per_item: "{item_id: [label]} | null"   # null for a single input
+      labels: "[label] | null"                 # for a single input
+      label_set: [str]
+      multi_label: bool
+      explanation: "str | null"                # only rendered when the instruction asks for it
+    invariants: [labels from label_set, exactly one label unless multi_label]
+    renderings:
+      label_only:
+        format_clause: "Odpověz pouze názvem kategorie."
+        empty_output: "<the task's none label>"
+        checks: [label_in_set]
+      label_list:
+        format_clause: "Uveď všechny platné kategorie oddělené čárkou."
+        empty_output: "<the task's none label>"
+        checks: [labels_in_set]
+      per_item_lines:
+        description: '"id: label[, label]" per line in input order.'
+        format_clause: "Pro každou položku uveď na samostatný řádek její identifikátor, dvojtečku a kategorii."
+        input_format: numbered_items
+        empty_output: ""
+        checks: [all_items_once, labels_in_set]
+      json:
+        description: '{"kategorie": ...} or {"id": [labels], ...}'
+        format_clause: 'Odpověz pouze objektem JSON {json_shape}.'
+        empty_output: "{}"
+        checks: [json_parse, labels_in_set, all_items_once]
+      label_with_reason:
+        description: Label on the first line, one-sentence justification on the second. Only when explicitly requested; the justification needs a teacher (labels.explanation).
+        format_clause: "Na první řádek napiš kategorii, na druhý jednou větou zdůvodnění."
+        requires: [explanation]
+        empty_output: ""
+        checks: [first_line_label_in_set]
+
+  ordering:
+    description: A permutation (or ordered subset) of input item ids - reordering, chronology, reconstruction.
+    schema: {order: [item_id], items: "{item_id: str}"}
+    invariants: [order is a permutation of item ids (or a subset when the task selects)]
+    renderings:
+      id_sequence:
+        format_clause: "Odpověz pouze pořadím identifikátorů oddělených čárkou, např. {example}."
+        input_format: labelled_items
+        empty_output: ""
+        checks: [permutation_of_ids]
+      json_ids:
+        format_clause: "Odpověz pouze polem JSON s identifikátory ve správném pořadí."
+        input_format: labelled_items
+        empty_output: "[]"
+        checks: [json_parse, permutation_of_ids]
+      reordered_text:
+        description: The original items as text in the correct order, joined as in the source (space for sentences, blank line for paragraphs), without ids.
+        format_clause: "Vrať úseky ve správném pořadí bez identifikátorů a bez jakýchkoli úprav jejich znění."
+        empty_output: ""
+        checks: [items_verbatim, permutation_of_items]
+      renumbered_items:
+        description: Items in the correct order, numbered 1..n anew (original ids dropped).
+        format_clause: "Vrať úseky ve správném pořadí a nově je očísluj od 1."
+        empty_output: ""
+        checks: [items_verbatim, numbering]
+      tagged_items:
+        description: Items in the correct order, each prefixed by its ORIGINAL id ("[C] text").
+        format_clause: "Vrať úseky ve správném pořadí, každý uvozený svým původním identifikátorem v hranatých závorkách."
+        input_format: labelled_items
+        empty_output: ""
+        checks: [items_verbatim, permutation_of_ids]
+
+  ranking:
+    description: Candidates ordered by relevance, optional graded labels, optional cut-off; an empty ranking means no candidate is relevant.
+    schema:
+      ranked: [item_id]                 # most relevant first; only relevant ones if cutoff is applied
+      grades: "{item_id: grade} | null" # e.g. 2 relevant, 1 partial, 0 not relevant
+      cutoff: "int | null"
+    invariants: [ranked ids from candidates, consistent with grades when both given]
+    renderings:
+      id_list:
+        format_clause: "Odpověz pouze identifikátory pasáží seřazenými od nejrelevantnější, oddělenými čárkou{cutoff_clause}."
+        input_format: labelled_items
+        empty_output: "Žádná"
+        checks: [ids_from_candidates, no_duplicates]
+      json_ids:
+        format_clause: "Odpověz pouze polem JSON s identifikátory seřazenými od nejrelevantnější."
+        input_format: labelled_items
+        empty_output: "[]"
+        checks: [json_parse, ids_from_candidates]
+      graded_lines:
+        format_clause: "Pro každou pasáž uveď na řádek identifikátor a hodnocení ({grade_names})."
+        input_format: labelled_items
+        requires: [grades]
+        empty_output: ""
+        checks: [all_items_once, grades_in_set]
+      reordered_passages:
+        format_clause: "Vypiš relevantní pasáže v plném znění seřazené od nejrelevantnější."
+        empty_output: "Žádná"
+        checks: [items_verbatim]
+
+  segmentation:
+    description: Ordered segment boundaries over the source (character offsets of segment starts), optional label/title per segment.
+    schema:
+      boundaries: "[int]"              # start offsets of segments 2..n (segment 1 starts at 0)
+      unit: "sentence | paragraph | topic | article | section | clause"
+      labels: "[str] | null"           # one per segment (section type)
+      titles: "[str] | null"           # one per segment (generated or extracted heading)
+    invariants: [boundaries strictly increasing, inside the source, at token boundaries]
+    renderings:
+      line_per_segment:
+        format_clause: "Každý úsek ({unit_name}) uveď na samostatném řádku. Znění textu neměň."
+        empty_output: "<the source on one line>"
+        checks: [concatenation_gives_source]
+      blank_line_separated:
+        format_clause: "Úseky odděl prázdným řádkem. Znění textu neměň."
+        empty_output: "<the source>"
+        checks: [concatenation_gives_source]
+      separator_tag:
+        format_clause: "Na každé místo, kde začíná nový úsek, vlož značku <předěl/>. Text jinak neměň."
+        empty_output: "<the source>"
+        checks: [stripping_tags_gives_source]
+      numbered_segments:
+        format_clause: "Vypiš úseky očíslované od 1, každý na samostatném řádku."
+        empty_output: "1. <the source>"
+        checks: [concatenation_gives_source, numbering]
+      titled_segments:
+        description: '"## title" followed by the verbatim segment, for each segment.'
+        format_clause: "Před každý úsek vlož nadpis na samostatném řádku uvozený „## “. Znění úseků neměň."
+        requires: [titles]
+        empty_output: ""
+        checks: [concatenation_gives_source, titles_present]
+      json_segments:
+        format_clause: 'Odpověz pouze polem JSON objektů s klíči {json_keys} (text úseku v přesném znění).'
+        empty_output: "[]"
+        checks: [json_parse, concatenation_gives_source]
+      first_words:
+        description: Only the first N words of every segment (cheap for long inputs).
+        format_clause: "Pro každý úsek uveď pouze jeho prvních {n} slov, každý úsek na samostatném řádku."
+        empty_output: ""
+        checks: [prefixes_of_segments]
+
+  item_selection:
+    description: >-
+      A subset of input items (possibly empty) - the odd one out, relevant candidates, the
+      supporting passages, an insertion point. Optional position for insertion tasks.
+    schema:
+      selected: [item_id]
+      position: "int | null"       # gap index for insertion-point tasks (0 = before first item)
+    invariants: [ids from input items]
+    renderings:
+      ids:
+        format_clause: "Odpověz pouze identifikátorem (nebo identifikátory oddělenými čárkou)."
+        input_format: labelled_items
+        empty_output: "Žádný"
+        checks: [ids_from_candidates]
+      json_ids:
+        format_clause: "Odpověz pouze polem JSON s identifikátory."
+        input_format: labelled_items
+        empty_output: "[]"
+        checks: [json_parse, ids_from_candidates]
+      quoted_items:
+        format_clause: "Vypiš vybrané úseky v přesném znění."
+        empty_output: "Žádný"
+        checks: [items_verbatim]
+      marked_items:
+        format_clause: "Vrať všechny úseky a vybrané označ hvězdičkou na začátku."
+        empty_output: "<all items unmarked>"
+        checks: [items_verbatim, all_items_once]
+
+  records:
+    description: >-
+      Structured records following a schema (field -> type). Field values may be span-anchored
+      (value_spans) so that verbatim fields can be validated. Used for relations, events, metadata,
+      inflection paradigms, schema-driven extraction, timelines, alignments.
+    schema:
+      fields: "{name: {type: str|int|date|enum|list, verbatim: bool, required: bool, enum?: [...]}}"
+      records: "[{field: value}]"
+      value_spans: "[{record, field, start, end, source_id?}] | null"
+    invariants:
+      - every record matches the field schema; missing optional values are null, never invented
+      - verbatim fields equal source[start:end] of their value span
+      - dates normalized to ISO (YYYY, YYYY-MM or YYYY-MM-DD) when the field type is date
+    renderings:
+      json:
+        format_clause: 'Odpověz pouze polem JSON objektů s klíči {json_keys}. Chybějící údaj uveď jako null.'
+        empty_output: "[]"
+        checks: [json_parse, schema_valid, verbatim_fields_in_source]
+      json_object:
+        description: A single record as one JSON object (metadata, paradigm).
+        format_clause: 'Odpověz pouze objektem JSON s klíči {json_keys}. Chybějící údaj uveď jako null.'
+        empty_output: "<object with null values>"
+        checks: [json_parse, schema_valid]
+      markdown_table:
+        format_clause: "Odpověz tabulkou se sloupci {columns}. Chybějící údaj označ pomlčkou."
+        empty_output: "Žádné"
+        checks: [table_parse, schema_valid]
+      lines:
+        description: '"field: value; field: value" one record per line.'
+        format_clause: "Každý záznam uveď na samostatném řádku ve tvaru {line_template}."
+        empty_output: "Žádné"
+        checks: [line_pattern, schema_valid]
+      prose:
+        description: Records rendered with a fixed Czech sentence template per record (deterministic, not a teacher rewrite).
+        format_clause: "Odpověz souvislým textem."
+        empty_output: "<task-specific sentence>"
+        checks: [non_empty]
+
+  grounded_answer:
+    description: An answer to a question grounded in supplied evidence, with the supporting spans; answerable=false when the evidence does not contain the answer.
+    schema:
+      answerable: bool
+      answer: "str | null"           # short answer text (may be a verbatim span)
+      answer_is_span: bool
+      evidence: "[{start, end, source_id?}]"
+    invariants: [answerable == (answer is not null), evidence non-empty when answerable, verbatim answers are substrings]
+    renderings:
+      answer_only:
+        format_clause: "Odpověz co nejstručněji. Pokud odpověď v textu není, napiš „V textu není uvedeno.“"
+        empty_output: "V textu není uvedeno."
+        checks: [non_empty]
+      answer_with_quote:
+        format_clause: "Odpověz stručně a na další řádek uveď doslovnou citaci z textu, která odpověď dokládá (v uvozovkách „ “)."
+        requires: [evidence]
+        empty_output: "V textu není uvedeno."
+        checks: [quote_is_substring]
+      evidence_only:
+        format_clause: "Vypiš pouze nejkratší úsek textu, který odpověď obsahuje, v přesném znění."
+        requires: [evidence]
+        empty_output: "Žádný"
+        checks: [quote_is_substring]
+      json:
+        format_clause: 'Odpověz pouze objektem JSON {"odpoved": ..., "dukaz": [...]} (dukaz = doslovné citace). Pokud odpověď v textu není, uveď "odpoved": null a prázdný seznam.'
+        empty_output: '{"odpoved": null, "dukaz": []}'
+        checks: [json_parse, quotes_are_substrings]
+
+  verdict:
+    description: >-
+      A verdict from a closed label set together with the evidence spans (and their source ids) that
+      justify it - claim verification, fact checking against passages. A verdict such as
+      "insufficient evidence" is a regular label, not a missing answer; the task's
+      `evidence_required` lists the verdicts that must have evidence.
+    schema:
+      verdict: str
+      label_set: [str]
+      evidence: "[{start, end, source_id?}]"
+    invariants:
+      - verdict in label_set
+      - evidence non-empty for verdicts in evidence_required, empty for the others
+      - every evidence span is verbatim in its source (source_id required for multi-passage input)
+    renderings:
+      verdict_only:
+        format_clause: "Odpověz pouze jedním z výroků: {label_set}."
+        empty_output: "<the verdict>"
+        checks: [label_in_set]
+      verdict_with_evidence:
+        description: 'Verdict on the first line, then one line per evidence span: "[source_id] „quote“" (without the id for a single passage).'
+        format_clause: "Na první řádek napiš výrok ({label_set}). Na další řádky uveď doslovné citace, které výrok dokládají, v uvozovkách „ “ a s identifikátorem úryvku v hranatých závorkách."
+        empty_output: "<the verdict alone>"
+        checks: [first_line_label_in_set, quotes_are_substrings_of_their_sources]
+      evidence_sources:
+        description: Only the ids of the passages containing evidence (a projection; the instruction asks for it).
+        format_clause: "Odpověz pouze identifikátory úryvků, které tvrzení potvrzují nebo vyvracejí, oddělenými čárkou. Pokud žádný, napiš „Žádný“."
+        input_format: labelled_items
+        empty_output: "Žádný"
+        checks: [ids_from_candidates]
+      json:
+        format_clause: 'Odpověz pouze objektem JSON {"vyrok": ..., "dukazy": [{"zdroj": ..., "text": ...}]} (text = doslovná citace).'
+        empty_output: '{"vyrok": "<the verdict>", "dukazy": []}'
+        checks: [json_parse, json_schema, label_in_set, quotes_are_substrings_of_their_sources]
+
+  alignment:
+    description: Correspondences between items of two inputs (parallel sentences, version comparison, mention clusters).
+    schema:
+      pairs: "[[left_id | null, right_id | null]]"   # null side = unaligned item; n:m via repeated ids
+    invariants: [ids from the respective inputs]
+    renderings:
+      pair_lines:
+        format_clause: "Každou dvojici uveď na samostatném řádku ve tvaru „{example_pair}“. Nespárované úseky uveď s pomlčkou."
+        input_format: labelled_items
+        empty_output: "Žádné"
+        checks: [ids_from_candidates]
+      json_pairs:
+        format_clause: "Odpověz pouze polem JSON dvojic identifikátorů; nespárovanou stranu označ null."
+        input_format: labelled_items
+        empty_output: "[]"
+        checks: [json_parse, ids_from_candidates]
+      side_by_side:
+        format_clause: "Odpověz tabulkou se dvěma sloupci, ve které jsou odpovídající úseky na stejném řádku."
+        empty_output: ""
+        checks: [table_parse, items_verbatim]
+
+# Input formatting helpers referenced by `input_format`
+input_formats:
+  unchanged: The source text as is.
+  labelled_items: Items each prefixed by "[id] " on their own line (ids as assigned when building the input).
+  numbered_items: Items prefixed by "1. ", "2. ", ...; the number is the item id.
+  xml_documents: Several documents, each wrapped in <dokument id="...">...</dokument>.
+  query_and_candidates: 'Dotaz: ... followed by labelled candidate passages.'
+
+# UD features rendered with Czech names (token_annotation renderings and morphology tasks)
+ud_czech_names:
+  Case: {name: pád, values: {Nom: 1. pád (nominativ), Gen: 2. pád (genitiv), Dat: 3. pád (dativ), Acc: 4. pád (akuzativ), Voc: 5. pád (vokativ), Loc: 6. pád (lokál), Ins: 7. pád (instrumentál)}}
+  Number: {name: číslo, values: {Sing: jednotné, Plur: množné, Dual: dvojné}}
+  Gender: {name: rod, values: {Masc: mužský, Fem: ženský, Neut: střední}}
+  Animacy: {name: životnost, values: {Anim: životný, Inan: neživotný}}
+  Person: {name: osoba, values: {"1": 1. osoba, "2": 2. osoba, "3": 3. osoba}}
+  Tense: {name: čas, values: {Past: minulý, Pres: přítomný, Fut: budoucí}}
+  Aspect: {name: vid, values: {Perf: dokonavý, Imp: nedokonavý}}
+  Mood: {name: způsob, values: {Ind: oznamovací, Imp: rozkazovací, Cnd: podmiňovací}}
+  Voice: {name: rod slovesný, values: {Act: činný, Pass: trpný}}
+  Degree: {name: stupeň, values: {Pos: 1. stupeň, Cmp: 2. stupeň, Sup: 3. stupeň}}
+  Polarity: {name: zápor, values: {Pos: kladné, Neg: záporné}}
+  UPOS: {name: slovní druh, values: {NOUN: podstatné jméno, PROPN: vlastní jméno, ADJ: přídavné jméno, PRON: zájmeno, DET: zájmeno (determinátor), NUM: číslovka, VERB: sloveso, AUX: pomocné sloveso, ADV: příslovce, ADP: předložka, CCONJ: souřadicí spojka, SCONJ: podřadicí spojka, PART: částice, INTJ: citoslovce, PUNCT: interpunkce, SYM: symbol, X: jiné}}
+
+# How canonical targets are written in catalogue examples (task files). Offsets are never written
+# by hand: spans and edits are given by their exact text (+ 0-based `occurrence` when the string
+# occurs more than once) and anchored programmatically (czech_tasks.catalogue.anchor).
+example_target_shorthand:
+  text: "{text: str}"
+  text_list: "{items: [str]}"
+  text_edit: "{text: str, edits: [{original: str, replacement: str, occurrence?: int}] | null}"
+  spans: "{spans: [{text: str, label?: str, occurrence?: int, source_id?: str, attrs?: {}}], label_set?: [str]}"
+  token_annotation: "{tokens: [{form: str, lemma?: str, upos?: str, feats?: {}, head?: int, deprel?: str}], selected?: [int]}"
+  labels: "{labels: [str]} or {per_item: {id: [str]}}, plus label_set: [str]"
+  ordering: "{order: [id]}"
+  ranking: "{ranked: [id], grades?: {id: int}}"
+  item_selection: "{selected: [id], position?: int}"
+  segmentation: "{segments: [verbatim segment text], titles?: [str], labels?: [str]}"
+  records: "{fields: {name: {type, verbatim?, enum?}}, records: [{name: value}]}"
+  grounded_answer: "{answerable: bool, answer: str|null, answer_is_span: bool, evidence: [{text: str, source_id?: str}]}"
+  alignment: "{pairs: [[left_id|null, right_id|null]]}"
+  verdict: "{verdict: str, label_set: [str], evidence: [{text: str, source_id?: str, occurrence?: int}]}"

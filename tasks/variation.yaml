@@ -1,0 +1,105 @@
+# Instruction variation, composition dimensions, benchmark slices and held-out reservations.
+# Shared by all tasks; a task lists only what is specific to it.
+
+# Dimensions along which a concrete example varies (issue #3, "Instruction variations").
+# Tasks declare their own `parameters`; these are the shared axes those parameters map to.
+dimensions:
+  operation: [extract, classify, compare, rank, select, rewrite, correct, summarize, translate, restore, segment, order, generate, verify, answer]
+  target: [word, token, phrase, entity, event, claim, quotation, sentence, paragraph, section, passage, document, query]
+  condition: [semantic_category, query_relevance, entity_attribute, date_range, location, exclusion, source_constraint]
+  representation: "see tasks/representations.yaml (rendering ids per target type)"
+  constraint: [preserve_meaning, preserve_wording, preserve_names, preserve_numbers, preserve_orthography, preserve_format, length_limit, item_count, ordering, no_new_information, style]
+  complexity: [input_length, n_candidates, n_documents, ambiguity, noise_level, historical_period, distractors]
+
+# How the instruction text of an example is built. The final instruction is
+#   core (task-specific, varied) + conditions/constraints (from parameters) + format clause (from
+#   the rendering) + optional demonstration.
+# Each part is sampled reproducibly from stable_unit(seed, example_id, part).
+instruction_styles:
+  terse:
+    description: Short imperative, no explanation ("Oprav diakritiku.").
+    share: 0.25
+  descriptive:
+    description: One to three sentences explaining the goal and the constraints.
+    share: 0.35
+  explicit_output:
+    description: Descriptive plus an explicit, detailed output specification (format clause always present, possibly with a schema).
+    share: 0.25
+  with_demonstration:
+    description: Instruction followed by one or two short worked examples (from other documents of the same split) in the same rendering.
+    share: 0.10
+  user_request:
+    description: A natural user request with context, e.g. "Potřebuji z tohoto zápisu vytáhnout všechna data, kdy se sněm sešel.".
+    share: 0.05
+
+surface_variation:
+  # independent of style; sampled per example
+  address:
+    imperative_2sg: "Oprav ..."
+    imperative_2pl: "Opravte ..."
+    infinitive: "Opravit ..."
+    question: "Můžeš opravit ...?"
+    first_person_request: "Potřebuji opravit ..."
+  instruction_position: [before_input, after_input, both_sides_for_long_input]
+  input_delimiters: [none, "label 'Text:'", triple_quotes, "xml_tags <text>...</text>", markdown_code_fence]
+  language_of_instruction: {cs: 0.95, en: 0.05}  # English instructions over Czech text, for robustness; the output language is stated explicitly
+  paraphrase_source: >-
+    Core instructions come from a per-task pool: the hand-written seeds in the catalogue plus
+    teacher paraphrases. Paraphrases are validated (same parameters, same constraints, no added
+    or dropped requirement) by a judge and deduplicated. The pool is versioned with the catalogue.
+
+# Rules that keep instructions and targets consistent
+consistency_rules:
+  - The instruction states every constraint the target satisfies that is not the task default (e.g. length limit, preserved names, output language).
+  - The instruction never states a constraint the target does not satisfy; contradictory constraint combinations are excluded per task (`incompatible` in the task's parameters).
+  - The format clause comes from the rendering actually used for the output; the default rendering may omit an explicit format clause only in terse style when the default is unambiguous (plain text).
+  - Explanations are rendered only when the instruction asks for them, and only if the target contains them.
+  - Empty / unchanged outcomes are always possible from the instruction's point of view (the instruction never presupposes that something exists unless the task guarantees it).
+
+# Share of examples whose correct output is empty or "no change". Tasks may override.
+edge_case_defaults:
+  empty_result: 0.10      # extraction/selection/relevance: nothing matches
+  no_change: 0.10         # correction/normalization: input already correct
+  unanswerable: 0.15      # grounded QA/verification: evidence insufficient
+  none_of_the_above: 0.08 # classification with a "none/other" label
+
+# Composition: a composite task chains operations of atomic tasks within one instruction. The
+# canonical target is produced by composing the atomic canonical targets where possible
+# (e.g. filter records, then sort them) and only otherwise by a teacher.
+composition:
+  rules:
+    - A composite task lists its components (`composes`) in execution order.
+    - Each step must be checkable on its own canonical target; the final target is derived deterministically from the step targets when possible.
+    - At most 3 operations and 4 constraints per instruction in the initial catalogue.
+    - Constraint combinations are checked for contradictions (e.g. "zachovej přesné znění" + "zkrať na 50 slov").
+  operators:
+    filter: keep records/spans/items that satisfy a condition (date range, category, attribute)
+    sort: order records by a field (date, relevance, position in text)
+    project: keep only some fields of records
+    transform: apply a text task to each item (translate, normalize, inflect)
+    aggregate: count / group records
+    render: choose output representation
+
+# Benchmark slices (#4). Every task marked benchmark.initial is sampled in each slice it lists.
+benchmark_slices:
+  contemporary: documents from 1990+
+  historical: documents before 1945 (transcribed or corrected)
+  ocr: uncorrected OCR documents (semANT, psp.cz, BUT-LCC historical)
+  applications: tasks closest to the intended applications (search over digitized collections, extraction, OCR post-processing)
+  heldout_format: examples rendered with held-out representations or instruction styles
+  heldout_composition: held-out task combinations
+
+# Reserved for evaluating generalization: never used in training examples (#7-#9).
+heldout:
+  instruction_seeds: "per task, the instruction seed marked `heldout: true` and all its paraphrases"
+  representations:
+    - spans.marked_source      # trained on inline_tags/json; tested on [[ ]] marking
+    - ordering.tagged_items
+    - records.lines
+  instruction_styles: []         # all styles are trained; held-out seeds cover wording
+  compositions:
+    - comp.ocr_extract_normalize
+    - comp.translate_extracted
+  rules:
+    - Held-out items are fixed by catalogue version; changing them requires a new benchmark version.
+    - Training generation must import this list and refuse to emit held-out combinations.

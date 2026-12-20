@@ -1,0 +1,504 @@
+family: rewriting
+title: Rewriting and transformation
+description: >-
+  Rewriting a passage while changing exactly one requested property (wording, length, reading
+  level, register, speech form or perspective, presence of personal data) and keeping everything
+  else: facts, proper names, numbers, dates, quotations and terms the instruction asks to keep.
+  Most targets are generated text from a teacher; each task therefore lists concrete automatic
+  checks (length, preserved items by string or lemma match, no new entities or numbers, language)
+  that run before an LLM judge, and the judge is never the call that produced the target.
+  Where a deterministic route exists it is preferred: the original text is the target and the
+  input is derived from it (notes extracted from a paragraph, colloquial forms injected into
+  standard text, tykání derived from vykání, redaction of annotated entities).
+  Shared conventions:
+    preserved items  - names, numbers, dates and listed terms are matched after lemmatization
+                       (udpipe) so that inflection is allowed; numbers and dates are compared by
+                       value (12 = dvanáct, 3. 9. 1925 = 3. září 1925).
+    no new content   - named entities (nametag), numbers and dates in the output must occur in
+                       the input; anything else is checked by the judge.
+    semantic params  - a different length limit, audience, register or set of preserved items is a
+                       different semantic configuration and needs a new target; only the
+                       rendering (plain vs. JSON wrapper) is a format variation.
+
+tasks:
+
+  - id: rw.paraphrase
+    name: Parafráze se zachováním smyslu
+    purpose: Rephrase a sentence or passage with different wording and syntax while keeping its meaning exactly, optionally keeping specified terms, names, numbers or quotations verbatim.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "sentence or passage, 10-200 words"}
+      - {name: keep, description: "optional list of expressions that must stay unchanged (terms, quotations)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm, judge_llm]
+      select: {period: [1900-1944, 1945-1989, 1990-2009, 2010+], genre: [news, encyclopedic, administrative, nonfiction, web, periodical], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [10, 200]
+      notes: >-
+        Prefer factual passages dense in names, numbers and terms (they make preservation
+        checkable). The keep list is sampled from the passage (multi-word terms from
+        ext.keyphrases candidates, direct quotations); it is never a word absent from the input.
+        Historical inputs are paraphrased in contemporary Czech only when the instruction says so
+        (otherwise that is hist.modernize).
+    parameters:
+      - {name: degree, values: [light, strong], default: strong, description: "light = mostly lexical substitutions; strong = also restructured sentences"}
+      - {name: preserve, values: [names, numbers, terms, quotations], description: "items kept verbatim (names and numbers are always kept, possibly inflected)"}
+      - {name: keep_sentence_count, values: [true, false], default: false}
+    canonical_target:
+      type: text
+      notes: One paraphrase per (input, degree, preserve set). A second paraphrase of the same input is a new target, not a rendering.
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: teacher
+      description: >-
+        Teacher paraphrases with the constraints spelled out. Several candidates are sampled and the
+        first that passes all automatic checks and the judge is kept.
+      resources: [teacher_llm, judge_llm]
+    validation:
+      evaluation: {approach: [judge], notes: "plus automatic preserved-item and copy checks"}
+      target:
+        - every name, number and date of the input occurs in the output (lemma / value match)
+        - every keep item occurs verbatim
+        - no new named entities, numbers or dates
+        - "length ratio 0.75-1.35 (words)"
+        - "wording actually changed: word-level overlap (chrF against input) <= 0.75 for degree=strong, <= 0.9 for light, excluding preserved items"
+        - judge - mutual entailment of input and output (no added, dropped or shifted meaning) and fluency
+      format: [non-empty, no preamble ("Parafráze:"), JSON parse for json_wrapper]
+      metric: [LLM judge (meaning equivalence, fluency, difference from input), preserved-item recall, chrF to input as a copy detector]
+    edge_cases:
+      description: "Very short or formulaic inputs (a date line, a single name) cannot be paraphrased; they are excluded rather than returned unchanged, so a copy of the input is always a failure."
+      share: 0.0
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Přeformuluj text jinými slovy, ale neměň jeho význam. Jména, čísla a data zachovej.", style: descriptive}
+      - {text: "Parafrázuj.", style: terse}
+      - {text: "Napiš tento odstavec jinak, ale termín „{keep}“ ponech v přesném znění.", style: user_request}
+    examples:
+      - input: {text: "Zastupitelé odmítli návrh na prodej obecního lesa, protože by obec přišla o pravidelný příjem z těžby dřeva.", keep: null}
+        parameters: {degree: strong, preserve: [names, numbers]}
+        target: {text: "Návrh na prodej obecního lesa zastupitelé zamítli, neboť by obec ztratila stálý příjem z těžby dřeva."}
+        representation: plain
+        output: "Návrh na prodej obecního lesa zastupitelé zamítli, neboť by obec ztratila stálý příjem z těžby dřeva."
+    limitations: >-
+      "Exact meaning" is judged, not measured; near-synonyms with a different connotation
+      (zamítnout vs. odmítnout) are accepted. The task overlaps with ret.query_rewrite (queries) and
+      hist.modernize (period language); both are kept separate by the input type.
+    related: [rw.register_transfer, rw.shorten, sem.paraphrase_identify]
+
+  - id: rw.shorten
+    name: Zkrácení textu na zadanou délku
+    purpose: Shorten a passage to at most N words while keeping specified facts (dates, persons, the main message) and adding nothing new.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage of 60-600 words"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm, judge_llm, udpipe, nametag]
+      select: {genre: [news, periodical, administrative, encyclopedic, nonfiction, web], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [60, 600]
+      notes: >-
+        The limit N is sampled as 20-60 % of the input length and rounded (30, 50, 80, 100, 150 ...)
+        so that shortening is real. Inputs with many dates/names are preferred for the
+        keep=dates/persons variants. A small share of inputs is already within the limit (edge case).
+    parameters:
+      - {name: max_words, values: [30, 50, 80, 100, 150, 200], description: "hard upper limit; a different limit is a new target"}
+      - {name: keep, values: [dates, persons, places, numbers, main_message], description: "items the instruction requires to keep (subset, always stated)"}
+      - {name: no_new_information, values: [true], default: true}
+      - {name: incompatible, values: ["keep all dates/persons when they alone need more than ~70 % of max_words"], description: excluded combinations (checked on the input before sampling)}
+    canonical_target:
+      type: text
+      notes: The target satisfies the limit with margin (>= 50 % of N to avoid degenerate one-liners). A shorter limit is not derived by cutting this target; it is generated anew.
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: teacher
+      description: >-
+        Teacher shortens with the limit and keep list in the prompt; the output is checked
+        automatically and regenerated (up to 3 times) on failure, then judged. When the input is
+        already within the limit the target is the input itself (no teacher call).
+      resources: [teacher_llm, judge_llm, udpipe, nametag]
+    validation:
+      evaluation: {approach: [judge], notes: "plus automatic length and preserved-item constraints"}
+      target:
+        - "word count <= max_words (whitespace tokens, numbers count as words) and >= 0.5 * max_words unless the input is shorter"
+        - every required date/person/place/number of the input occurs in the output (lemma or value match; persons by surname lemma)
+        - "no new information: named entities (nametag), numbers and dates of the output all occur in the input"
+        - judge - main message kept, no distortion, fluent Czech, required items present
+      format: [non-empty, word limit re-checked on the rendered text, no preamble, JSON parse for json_wrapper]
+      metric: [hard constraint satisfaction rate (limit, kept items, no new entities), LLM judge (faithfulness, coverage, fluency)]
+    edge_cases:
+      description: "Input already within the limit: the unchanged input is the correct output (the instruction says \"nejvýše\", not \"přesně\")."
+      share: 0.05
+    benchmark:
+      initial: true
+      slices: [contemporary]
+      notes: Benchmark limits are fixed per example; constraint satisfaction is scored separately from judge quality.
+    instructions:
+      - {text: "Zkrať text na nejvýše {max_words} slov. Zachovej všechna data, jména osob a hlavní sdělení. Nevkládej nové informace.", style: descriptive}
+      - {text: "Zkrať na max. {max_words} slov.", style: terse}
+      - {text: "Potřebuji tenhle text zkrátit tak, aby měl nejvýše {max_words} slov. Nic si nevymýšlej a nevynechávej jména ani data.", style: user_request, heldout: true}
+    examples:
+      - input: {text: "Městská rada v Olomouci schválila ve středu 14. února návrh na rekonstrukci budovy bývalé jezuitské koleje. Práce mají začít v červnu a potrvat nejméně dva roky. Podle primátora Petra Kováře město počítá s náklady kolem 180 milionů korun, z nichž většinu má pokrýt dotace z evropských fondů. Opozice návrh kritizovala kvůli chybějící studii využití budovy."}
+        parameters: {max_words: 40, keep: [dates, persons, main_message], no_new_information: true}
+        target: {text: "Městská rada v Olomouci schválila 14. února rekonstrukci bývalé jezuitské koleje. Podle primátora Petra Kováře bude stát asi 180 milionů korun, hlavně z evropských dotací. Práce začnou v červnu. Opozice kritizovala chybějící studii využití."}
+        representation: plain
+        output: "Městská rada v Olomouci schválila 14. února rekonstrukci bývalé jezuitské koleje. Podle primátora Petra Kováře bude stát asi 180 milionů korun, hlavně z evropských dotací. Práce začnou v červnu. Opozice kritizovala chybějící studii využití."
+      - input: {text: "Knihovna bude od 1. července do 15. srpna zavřená kvůli výměně oken."}
+        parameters: {max_words: 30, keep: [dates], no_new_information: true}
+        target: {text: "Knihovna bude od 1. července do 15. srpna zavřená kvůli výměně oken."}
+        representation: json_wrapper
+        output: '{"text": "Knihovna bude od 1. července do 15. srpna zavřená kvůli výměně oken."}'
+    limitations: >-
+      Word counting conventions differ (numbers, abbreviations, "1. července"); the catalogue counts
+      whitespace-separated tokens and states this to the judge. Keeping "the main message" is a
+      judge decision. OCR inputs are allowed only after correction (ocr_corrected); summarizing raw
+      OCR is sum.abstractive.
+    related: [sum.abstractive, rw.paraphrase, sum.faithfulness_check]
+
+  - id: rw.expand_notes
+    name: Rozepsání poznámek do souvislého textu
+    purpose: Turn terse notes (bullet points, keywords, possibly unordered) into a coherent paragraph that uses only the supplied facts.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: notes, description: "3-10 short notes (fragments, abbreviations, numbers), one per line, optionally shuffled"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm, judge_llm, nametag]
+      select: {genre: [news, periodical, encyclopedic, administrative], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: paragraph
+      length_words: [30, 150]
+      notes: >-
+        Notes are derived from a real paragraph (short news items from historical periodicals and
+        contemporary news are ideal): the teacher condenses the paragraph into telegraphic notes,
+        a judge confirms that the notes cover every fact of the paragraph and nothing else. The
+        original paragraph is then the target, so the reference is human-written Czech. If the
+        judge finds facts in the paragraph that the notes lack, the paragraph sentence carrying them
+        is dropped from the target (or the example is discarded). For ordered=false the notes are
+        shuffled with a seeded permutation.
+    parameters:
+      - {name: ordered, values: [true, false], default: true, description: "false = notes in random order; the text must still be coherent (chronological / logical order)"}
+      - {name: target_style, values: [news, report, encyclopedic, neutral], default: neutral}
+      - {name: max_sentences, values: "2-8"}
+    canonical_target:
+      type: text
+      notes: For paragraph-derived examples the target is the (possibly trimmed) original paragraph; target_style is then the style of the source and is stated accordingly.
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: hybrid
+      description: >-
+        Reverse construction (paragraph -> notes by teacher, original paragraph as target) is the
+        main route; for notes that do not come from a paragraph (gen.data_to_text overlaps) the
+        teacher writes the text and the checks below decide.
+      resources: [teacher_llm, judge_llm, nametag]
+    validation:
+      evaluation: {approach: [judge], notes: "plus automatic note coverage and new-entity checks"}
+      target:
+        - every note is expressed in the text (judge, per note)
+        - names, numbers and dates of the notes occur in the text (lemma / value match, e.g. "3. 9. 1925" = "3. září 1925")
+        - no named entity, number or date in the text that is not in the notes
+        - "for ordered=false: the text is coherent (judge); sentence count <= max_sentences"
+      format: [non-empty, no bullet lines in the output (prose required), no preamble]
+      metric: [note coverage (judge), hallucination rate (new entities/numbers), LLM judge fluency]
+    edge_cases:
+      description: "Notes containing a contradictory or illegible item are not used; the task always has a non-empty answer."
+      share: 0.0
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Rozepiš poznámky do souvislého odstavce. Použij jen uvedené údaje, nic nepřidávej.", style: descriptive}
+      - {text: "Z těchto neuspořádaných poznámek sestav souvislý a logicky uspořádaný text. Žádné údaje si nedomýšlej.", style: descriptive}
+      - {text: "Udělej z poznámek krátkou zprávu do novin.", style: user_request}
+    examples:
+      - input: {notes: "- Hradec Králové, 3. 9. 1925\n- otevřena nová měšťanská škola\n- 12 tříd, 480 žáků\n- ředitel Josef Kalous"}
+        parameters: {ordered: true, target_style: news, max_sentences: 3}
+        target: {text: "V Hradci Králové byla 3. září 1925 otevřena nová měšťanská škola. Má 12 tříd, které navštěvuje 480 žáků, a jejím ředitelem je Josef Kalous."}
+        representation: plain
+        output: "V Hradci Králové byla 3. září 1925 otevřena nová měšťanská škola. Má 12 tříd, které navštěvuje 480 žáků, a jejím ředitelem je Josef Kalous."
+    limitations: >-
+      Connectives inevitably add relations (causality, sequence) not in the notes; the judge
+      rejects only relations that change facts. Distinct from gen.data_to_text, which starts from
+      structured records rather than free notes.
+    related: [gen.data_to_text, seg.reorder, rw.shorten]
+
+  - id: rw.simplify
+    name: Zjednodušení textu pro čtenáře
+    purpose: Simplify vocabulary and syntax for a stated audience or reading level, explaining or replacing technical terms, without losing or distorting the facts.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: "passage, 30-300 words, from administrative, legal, scientific or encyclopedic text"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm, judge_llm, udpipe]
+      select: {genre: [administrative, scientific, encyclopedic, nonfiction, news], period: [1945-1989, 1990-2009, 2010+], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [30, 300]
+      notes: >-
+        Select passages that are actually hard: long sentences (mean >= 20 words), nominal style,
+        rare words (low frequency in the dataset) - psp.cz laws and debates, Wikipedia science
+        articles, Ottův slovník entries (after hist.modernize). Simple passages are excluded.
+    parameters:
+      - {name: audience, values: [general_public, children_10_12, non_native_b1, plain_language_official]}
+      - {name: terms, values: [explain, replace, keep], default: explain, description: "what to do with technical terms: explain in a short clause, replace by a common word, or keep"}
+      - {name: may_split_sentences, values: [true, false], default: true}
+    canonical_target:
+      type: text
+      notes: Each audience is a separate target.
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: teacher
+      description: Teacher simplification for the audience; automatic readability and preservation checks, then a judge for meaning and audience fit.
+      resources: [teacher_llm, judge_llm, udpipe]
+    validation:
+      evaluation: {approach: [judge]}
+      target:
+        - "readability improves: mean sentence length and share of words outside the 20k most frequent lemmas both decrease (udpipe lemmas, frequencies from the dataset)"
+        - names, numbers and dates of the input are kept (value match); no new entities or numbers
+        - "terms=keep: listed terms occur; terms=replace: they do not occur"
+        - "length ratio 0.6-1.8 (explanations may lengthen the text)"
+        - judge - no fact lost or distorted, suitable for the audience, correct Czech
+      format: [non-empty, no preamble, JSON parse for json_wrapper]
+      metric: [LLM judge (meaning preservation, simplicity, audience fit), readability deltas, preserved-item recall]
+    edge_cases:
+      description: "Already simple input for the audience (control, few examples): a near-copy is correct; the judge is told the input was simple."
+      share: 0.03
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Přepiš text tak, aby mu porozuměl běžný čtenář bez odborných znalostí. Odborné pojmy stručně vysvětli, fakta neměň.", style: descriptive}
+      - {text: "Zjednoduš text pro děti ve věku 10 až 12 let.", style: terse}
+      - {text: "Převeď tento úřední text do srozumitelné češtiny. Odpověz pouze objektem JSON ve tvaru {\"text\": \"...\"}.", style: explicit_output, representation: json_wrapper}
+    examples:
+      - input: {text: "Žadatel je povinen předložit doklad o úhradě správního poplatku nejpozději v den podání žádosti, jinak řízení nebude zahájeno."}
+        parameters: {audience: plain_language_official, terms: replace, may_split_sentences: true}
+        target: {text: "Poplatek musíte zaplatit nejpozději v den, kdy podáte žádost, a doklad o platbě přiložit. Jinak úřad žádost nezačne vyřizovat."}
+        representation: json_wrapper
+        output: '{"text": "Poplatek musíte zaplatit nejpozději v den, kdy podáte žádost, a doklad o platbě přiložit. Jinak úřad žádost nezačne vyřizovat."}'
+    limitations: >-
+      Readability formulas for Czech are crude; they only reject outputs that got harder, the judge
+      decides the rest. Legal simplification can change legal meaning; such outputs are not legal
+      advice and the judge is asked specifically about changed obligations and deadlines.
+    related: [lex.expression_explain, hist.modernize, rw.register_transfer]
+
+  - id: rw.register_transfer
+    name: Převod do jiného stylu a rejstříku
+    purpose: Rewrite text into a requested register (formal, informal, journalistic, scientific, administrative) or from colloquial (obecná čeština) into standard Czech, keeping content.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: "sentence or passage, 5-200 words"}
+    sources:
+      resources: [dataset_contemporary, morfflex, teacher_llm, judge_llm]
+      select: {period: [1990-2009, 2010+], genre: [spoken, web, news, administrative, scientific, fiction], text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [5, 200]
+      notes: >-
+        colloquial->standard: real colloquial input from discussions (BUT-LCC idnes_comments),
+        fiction dialogue and spoken UD/PDTSC text with a teacher target, plus a deterministic
+        variant: standard text corrupted by obecná čeština rules (-ý -> -ej, -é- -> -ý-, protetické
+        v- before o-, "jsem" -> "sem", -ými -> -ejma) whose original is the target. Other
+        directions: source passages of the opposite register (discussion posts -> formal; news ->
+        scientific/administrative etc.).
+    parameters:
+      - {name: target_register, values: [formal, informal, journalistic, scientific, administrative, standard_from_colloquial]}
+      - {name: keep_vocabulary, values: [true, false], default: false, description: "true = change only grammar forms (standard_from_colloquial with minimal edits)"}
+    canonical_target:
+      type: text
+      notes: Each target register is a separate target. The deterministic colloquial variant also has an alignment, but the task keeps text as its target (minimal edit lists belong to correction tasks).
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: hybrid
+      description: >-
+        Deterministic for injected colloquial forms (the standard original is the target). Teacher
+        for real colloquial input and for all other register pairs, validated as below.
+      resources: [morfflex, teacher_llm, judge_llm]
+    validation:
+      evaluation: {approach: [reference, judge], notes: "reference for the deterministic colloquial->standard variant"}
+      target:
+        - "standard_from_colloquial: every word form is a standard form in morfflex (no -ej adjectives, no protetické v-, no 'sem' for 'jsem'); edits only where the input was non-standard when keep_vocabulary=true"
+        - names, numbers, dates kept; no new entities
+        - judge - same content, the requested register is reached, the register is consistent throughout
+      format: [non-empty, no preamble, JSON parse for json_wrapper]
+      metric: [exact match / word accuracy for the deterministic variant, LLM judge (content preservation, register), register classifier agreement (cls.genre_register model, optional)]
+    edge_cases:
+      description: "Input already in the target register (e.g. standard Czech for standard_from_colloquial): returned unchanged."
+      share: 0.07
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Přepiš text do spisovné češtiny. Obsah ani slovní zásobu zbytečně neměň.", style: descriptive}
+      - {text: "Přepiš tuto zprávu do formálního stylu vhodného pro úřední korespondenci.", style: descriptive}
+      - {text: "Přepiš text odborným stylem.", style: terse}
+    examples:
+      - input: {text: "Včera sme byli v tom novým kině a ten film byl fakt dobrej."}
+        parameters: {target_register: standard_from_colloquial, keep_vocabulary: false}
+        target: {text: "Včera jsme byli v tom novém kině a ten film byl opravdu dobrý."}
+        representation: plain
+        output: "Včera jsme byli v tom novém kině a ten film byl opravdu dobrý."
+      - input: {text: "Ahoj, pošli mi prosím do pátku ty podklady k rozpočtu, ať to stihnem."}
+        parameters: {target_register: formal, keep_vocabulary: false}
+        target: {text: "Dobrý den, prosím o zaslání podkladů k rozpočtu do pátku, abychom vše stihli včas."}
+        representation: json_wrapper
+        output: '{"text": "Dobrý den, prosím o zaslání podkladů k rozpočtu do pátku, abychom vše stihli včas."}'
+    limitations: >-
+      Register boundaries are fuzzy (journalistic vs. neutral); register labels are judged. Colloquial
+      Czech varies regionally (Moravian forms are not obecná čeština); the rule-based injection
+      covers only Bohemian interdialect. Keeping colloquial forms in transcripts is the default
+      elsewhere (corr.asr_cleanup).
+    related: [rw.paraphrase, rw.simplify, corr.asr_cleanup, cls.genre_register]
+
+  - id: rw.speech_perspective
+    name: Změna přímé a nepřímé řeči a perspektivy
+    purpose: Change exactly one property of a text - direct <-> indirect speech, narrator perspective (1st <-> 3rd person), tykání <-> vykání, active <-> passive - and keep the rest of the wording and style.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: "sentence or short passage, 5-120 words, containing the construction to change"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, ud_czech, udpipe, morfflex, teacher_llm, judge_llm]
+      select: {genre: [news, fiction, periodical, spoken, web], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [5, 120]
+      notes: >-
+        Inputs are selected by the construction: direct speech in quotation marks with a reporting
+        verb (news quotes, fiction), first-person narration (memoirs, fiction), 2nd person address
+        (discussions, letters), passive clauses (UD Voice=Pass). For tykání <-> vykání the change is
+        deterministic with udpipe + morfflex (2sg verbs/pronouns <-> 2pl, l-participles keep number:
+        "jsi dopsal" -> "jste dopsal").
+    parameters:
+      - {name: transformation, values: [direct_to_indirect, indirect_to_direct, first_to_third_person, third_to_first_person, ty_to_vy, vy_to_ty, active_to_passive, passive_to_active]}
+      - {name: referent, values: "for perspective changes: the name or description of the narrator, e.g. 'Marie'"}
+    canonical_target:
+      type: text
+      notes: Minimal rewrite; tokens outside the affected constructions are unchanged.
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: hybrid
+      description: >-
+        Deterministic for ty_to_vy / vy_to_ty (morphological generation) and for passives built from
+        UD trees where reliable; teacher for speech and narrator perspective, with an alignment check
+        that only the affected clauses changed.
+      resources: [udpipe, morfflex, teacher_llm, judge_llm]
+    validation:
+      evaluation: {approach: [reference, judge], notes: "reference for deterministic variants"}
+      target:
+        - "token alignment input/output: unchanged tokens outside the affected constructions (>= 70 % of input tokens identical for sentence-level changes)"
+        - "direct_to_indirect: no quotation marks around the former speech, a subordinating 'že/aby/zda' clause, person/deixis shifted (my -> oni, zítra -> následující den only if required)"
+        - "ty/vy: no remaining 2sg (resp. 2pl) forms addressed to the person (udpipe features)"
+        - judge - meaning unchanged, only the requested property changed, grammatical agreement correct
+      format: [non-empty, no preamble, JSON parse for json_wrapper]
+      metric: [exact match for deterministic variants, LLM judge (correct change, nothing else changed), token-level change precision]
+    edge_cases:
+      description: "The requested construction is absent (e.g. no direct speech): the text is returned unchanged."
+      share: 0.07
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Převeď přímou řeč v textu na nepřímou. Jinak text neměň.", style: descriptive}
+      - {text: "Přepiš text tak, aby oslovoval adresáta vykáním místo tykání.", style: terse}
+      - {text: "Převyprávěj text ve třetí osobě, vypravěčkou je {referent}. Styl a slovní zásobu zachovej.", style: descriptive}
+    examples:
+      - input: {text: "Starosta prohlásil: „Most opravíme do konce roku.“"}
+        parameters: {transformation: direct_to_indirect}
+        target: {text: "Starosta prohlásil, že most opraví do konce roku."}
+        representation: plain
+        output: "Starosta prohlásil, že most opraví do konce roku."
+      - input: {text: "Můžeš mi poslat tu zprávu, kterou jsi včera dopsal?"}
+        parameters: {transformation: ty_to_vy}
+        target: {text: "Můžete mi poslat tu zprávu, kterou jste včera dopsal?"}
+        representation: plain
+        output: "Můžete mi poslat tu zprávu, kterou jste včera dopsal?"
+    limitations: >-
+      Indirect speech in Czech keeps the tense of the original speech, but person and deictic
+      expressions shift; ambiguity of "my" (inclusive/exclusive) can make the indirect version
+      underspecified. vy_to_ty is ambiguous when "vy" addresses several people (then the input is
+      excluded). Grammatical person/number/tense changes of the whole text belong to
+      morph.agreement_transform.
+    related: [morph.agreement_transform, rw.register_transfer, ext.quotations]
+
+  - id: rw.anonymize
+    name: Anonymizace vybraných údajů
+    purpose: Redact or pseudonymize only the requested types of personal information (persons, addresses, birth dates, phone numbers, e-mails, ID numbers) and leave everything else untouched.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage with personal information (administrative records, news, letters, discussions), 10-300 words"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, cnec, nametag, morfflex, teacher_llm, judge_llm]
+      select: {genre: [administrative, news, periodical, spoken, web], text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+      unit: passage
+      length_words: [10, 300]
+      notes: >-
+        Spans come from CNEC annotation (persons, addresses, dates) or nametag pre-annotation
+        checked by a teacher, plus regular expressions for e-mails, phone numbers and rodná čísla.
+        Synthetic personal data (fake phone numbers, e-mails) may be inserted into real text to
+        cover rare types. Sampling deliberately includes distractors: entity types that are NOT
+        requested (places, institutions, public figures when only private persons are requested)
+        must stay. Historical records (psp.cz, periodicals) are included; names of long-dead
+        persons are anonymized only because the instruction says so.
+    parameters:
+      - {name: types, values: [persons, addresses, birth_dates, phone_numbers, emails, id_numbers, institutions, all_personal], description: "requested types (subset); everything else is kept"}
+      - {name: mode, values: [placeholder, pseudonym], default: placeholder, description: "placeholder = [OSOBA 1], [ADRESA 1] ... (same entity -> same number); pseudonym = consistent fictitious values, inflected to the original case"}
+    canonical_target:
+      type: text_edit
+      notes: >-
+        Edits are exactly the redacted spans (whole entity mentions, including inflected
+        repetitions); replacement is the placeholder or the inflected pseudonym. Edit type = the
+        information type. Coreferent mentions get the same placeholder number.
+    representations:
+      default: corrected_text
+      supported: [corrected_text, edit_list, edit_json]
+    generation:
+      method: hybrid
+      description: >-
+        Spans from annotation / regex (deterministic); a teacher resolves which mentions corefer and
+        rejects spans that are not of the requested type. Placeholders are assigned deterministically
+        in order of first mention; pseudonyms are drawn from name lists and inflected with morfflex
+        to the case/number of the original mention.
+      resources: [cnec, nametag, morfflex, teacher_llm]
+    validation:
+      evaluation: {approach: [silver]}
+      target:
+        - applying the edits to the input gives the target; nothing outside the edited spans changes
+        - no remaining mention of a requested type (nametag + regex on the target; for pseudonyms, the original surnames do not occur in any form)
+        - placeholders consistent (same entity -> same id), pseudonyms consistent and grammatically agreeing
+      format: [output equals the input outside redacted spans (diff check), representation checks]
+      metric: [redaction recall per type (leaks), precision (over-redaction of non-requested types), exact match of the output]
+    edge_cases:
+      description: "No information of the requested types: the text is returned unchanged (edit_list: Žádné)."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Anonymizuj text: jména osob nahraď značkami [OSOBA 1], [OSOBA 2] atd. Místa ani instituce neměň.", style: explicit_output}
+      - {text: "Odstraň z textu telefonní čísla a e-mailové adresy, nic jiného neměň.", style: terse}
+      - {text: "Potřebuji tento zápis zveřejnit. Nahraď v něm jména soukromých osob smyšlenými jmény ve správném tvaru.", style: user_request}
+    examples:
+      - input: {text: "Pan Josef Novák z Kolína předal 12. května žádost starostce Marii Dvořákové."}
+        parameters: {types: [persons], mode: placeholder}
+        target:
+          text: "Pan [OSOBA 1] z Kolína předal 12. května žádost starostce [OSOBA 2]."
+          edits: [{original: "Josef Novák", replacement: "[OSOBA 1]"}, {original: "Marii Dvořákové", replacement: "[OSOBA 2]"}]
+        representation: corrected_text
+        output: "Pan [OSOBA 1] z Kolína předal 12. května žádost starostce [OSOBA 2]."
+      - input: {text: "Dotazy zasílejte na adresu podatelna@mestys-lhota.cz nebo volejte 777 123 456."}
+        parameters: {types: [phone_numbers, emails], mode: placeholder}
+        target:
+          text: "Dotazy zasílejte na adresu [E-MAIL 1] nebo volejte [TELEFON 1]."
+          edits: [{original: "podatelna@mestys-lhota.cz", replacement: "[E-MAIL 1]"}, {original: "777 123 456", replacement: "[TELEFON 1]"}]
+        representation: edit_list
+        output: "podatelna@mestys-lhota.cz → [E-MAIL 1]\n777 123 456 → [TELEFON 1]"
+    limitations: >-
+      Indirect identification (job title + place) is out of scope; the task redacts only the
+      requested types, it does not guarantee anonymity. Whether public figures count as "persons" is
+      stated in the instruction. The shared edit_list / edit_json format clauses speak of
+      "opravy"; for redaction a wording such as "nahrazené údaje" would be more natural (to be
+      added to representations.yaml as a task-specific clause).
+    related: [ext.ner, ext.custom_entities, ext.coreference]
