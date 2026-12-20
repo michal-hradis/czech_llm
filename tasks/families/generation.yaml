@@ -1,0 +1,424 @@
+family: generation
+title: Constrained generation and reconstruction
+description: >-
+  Generation that is tightly constrained by the input: filling gaps in real text, writing a
+  question for a given answer, verbalizing supplied facts, producing examples that satisfy a
+  stated definition, minimal pairs, and lossless conversion between text, lists, tables and
+  records. The goal is instruction following and linguistic composition, not open creative
+  writing. Every task has a checkable constraint (masked original, answer span, fact coverage,
+  definition check, single-property difference, round-trip equality), and targets that a teacher
+  writes are accepted only after these checks and a judge.
+
+tasks:
+
+  - id: gen.infill
+    name: Doplnění vynechaného textu
+    purpose: Fill a masked word, phrase, sentence or paragraph in real text, or complete a sentence/paragraph, consistently with the surrounding context.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage with one or more gaps marked [DOPLŇ] (or [DOPLŇ 1], [DOPLŇ 2] ...), or a truncated passage for completion"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, sentence_splitter, udpipe]
+      select: {text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [20, 400]
+      notes: >-
+        Deterministic masking of real text. Span selection favours gaps that the context
+        constrains: inflected forms determined by agreement or government, names and terms
+        repeated elsewhere in the passage, connectives (proto, avšak), a sentence between two
+        sentences that refer to it, the last sentence of a paragraph. Spans that are
+        unpredictable (new numbers, new names) are not masked unless the context contains them.
+        Historical transcriptions give period-style infilling (the expected style is that of the
+        text). Uncorrected OCR is excluded because the reference would contain OCR errors.
+    parameters:
+      - {name: gap_unit, values: [word, phrase, sentence, paragraph, continuation], default: phrase}
+      - {name: n_gaps, values: "1-3", default: 1}
+      - {name: output_scope, values: [gap_only, full_text], default: gap_only, description: "full_text = the whole passage with the gaps filled"}
+    canonical_target:
+      type: text
+      notes: >-
+        The original masked text (gap_only; several gaps joined as "1: ...\n2: ...") or the
+        original full passage (full_text). The original is one acceptable answer among many for
+        sentence/paragraph gaps, so evaluation uses it as a reference, not as the only answer.
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: deterministic
+      description: Mask spans of real text; the removed span is the target. Span boundaries come from the sentence splitter and UDPipe phrase subtrees.
+      resources: [sentence_splitter, udpipe]
+    validation:
+      target: [the target inserted into the gap reproduces the source exactly]
+      format: ["full_text: the output outside the gaps equals the input (no other edits)", gap count matches]
+      metric: [exact match and lemma match for word/phrase gaps, chrF and judge (coherence, consistency with context, style) for sentence/paragraph gaps]
+    edge_cases:
+      description: The gap is fully determined by the context (a repeated name or a required word form) - only one answer is correct and exact match is required.
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Doplň do textu chybějící výraz místo značky [DOPLŇ]. Vypiš jen doplněný výraz.", style: explicit_output}
+      - {text: "V textu chybí jedna věta. Napiš ji tak, aby navazovala na okolní text obsahem i stylem.", style: descriptive}
+      - {text: "Dokonči větu.", style: terse}
+    examples:
+      - input: {text: "Karel IV. založil v roce 1348 v Praze vysoké učení, které je dnes nejstarší [DOPLŇ] ve střední Evropě."}
+        parameters: {gap_unit: word, n_gaps: 1, output_scope: gap_only}
+        target: {text: "univerzitou"}
+        representation: plain
+        output: "univerzitou"
+      - input: {text: "Když jsme konečně dorazili na nádraží, vlak už"}
+        parameters: {gap_unit: continuation, n_gaps: 1, output_scope: gap_only}
+        target: {text: "byl dávno pryč."}
+        representation: json_wrapper
+        output: '{"text": "byl dávno pryč."}'
+    limitations: For open gaps the original is not the only good answer; exact match is reported only for word gaps and judge scores for longer gaps. Public texts (Wikipedia) may be memorized by the teacher and the student, which inflates infilling scores.
+    related: [seg.insertion_point, gen.minimal_pairs]
+
+  - id: gen.question_for_answer
+    name: Otázka k dané odpovědi
+    purpose: Write a question that a given passage answers with a given answer span; optionally add plausible wrong options (distractors) for a multiple-choice question.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: "evidence passage, 1-6 sentences"}
+      - {name: answer, description: answer span (verbatim from the passage)}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, nametag, udpipe, teacher_llm, judge_llm]
+      select: {text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [20, 200]
+      notes: >-
+        Answer spans selected deterministically: named entities (NameTag), dates and numbers,
+        noun phrases that are subjects/objects of a sentence (UDPipe). Prefer passages where a
+        similar candidate (another date, another person) is present, so the question must be
+        specific enough to exclude it. Distractors must be of the same type as the answer.
+    parameters:
+      - {name: mode, values: [question, multiple_choice], default: question}
+      - {name: n_distractors, values: "2-4", default: 3}
+      - {name: question_type, values: [any, kdo, kdy, kde, kolik, co, proc], default: any}
+      - {name: paraphrased, values: [true, false], default: false, description: "true = the question must not copy the sentence's wording (lexical overlap limit)"}
+    canonical_target:
+      type: records
+      notes: >-
+        One record {otazka, odpoved, distraktory}; odpoved is verbatim from the passage;
+        distraktory is null in question mode. Renderings: lines uses the template "otazka" in
+        question mode (just the question).
+    representations:
+      default: lines
+      supported: [lines, json_object, markdown_table]
+    generation:
+      method: teacher
+      description: >-
+        The teacher writes the question (and distractors) for the fixed answer span. A separate QA
+        call (judge model) answers the question from the passage; the target is kept only if its
+        answer matches the given span. Distractors are checked to be the same type (NameTag type /
+        date / number) and not supported by the passage (judge).
+      resources: [teacher_llm, judge_llm, nametag]
+    validation:
+      target: [round-trip QA returns the answer span, the answer string does not occur in the question, distractors same type and not in the passage as answers, "paraphrased: content-word overlap with the evidence sentence <= 0.5"]
+      format: ["one question ending with a question mark", n distractors distinct from the answer]
+      metric: [round-trip answerability (judge QA), judge fluency and specificity, distractor plausibility (judge)]
+    edge_cases:
+      description: Passage containing a confusable second candidate (another date or person); the question must exclude it.
+      share: 0.2
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Napiš otázku, na kterou text odpovídá výrazem „{answer}“.", style: terse}
+      - {text: "Vytvoř k textu testovou otázku s jednou správnou odpovědí „{answer}“ a třemi věrohodnými, ale nesprávnými možnostmi.", style: descriptive}
+      - {text: "Formuluj otázku k zadané odpovědi vlastními slovy, nepřebírej formulace z textu.", style: descriptive}
+    examples:
+      - input: {text: "Nová škola v obci byla slavnostně otevřena 1. září 1908. Stavbu navrhl místní stavitel Josef Kraus.", answer: "Josef Kraus"}
+        parameters: {mode: question, question_type: kdo, paraphrased: false}
+        target:
+          fields: {otazka: {type: str}, odpoved: {type: str, verbatim: true}, distraktory: {type: list}}
+          records: [{otazka: "Kdo navrhl stavbu nové školy?", odpoved: "Josef Kraus", distraktory: null}]
+        representation: lines
+        output: "Kdo navrhl stavbu nové školy?"
+      - input: {text: "Nová škola v obci byla slavnostně otevřena 1. září 1908. Stavbu navrhl místní stavitel Josef Kraus.", answer: "1. září 1908"}
+        parameters: {mode: multiple_choice, n_distractors: 3, question_type: kdy}
+        target:
+          fields: {otazka: {type: str}, odpoved: {type: str, verbatim: true}, distraktory: {type: list}}
+          records: [{otazka: "Kdy byla nová škola v obci slavnostně otevřena?", odpoved: "1. září 1908", distraktory: ["1. září 1907", "15. září 1908", "1. října 1908"]}]
+        representation: json_object
+        output: '{"otazka": "Kdy byla nová škola v obci slavnostně otevřena?", "odpoved": "1. září 1908", "distraktory": ["1. září 1907", "15. září 1908", "1. října 1908"]}'
+    limitations: Several good questions exist for one answer; evaluation is round-trip and judge based. Distractor plausibility is subjective.
+    related: [ret.query_generate, ret.grounded_answer, sem.multi_passage_qa]
+
+  - id: gen.data_to_text
+    name: Text z údajů
+    purpose: Write fluent Czech text from a list of facts or a structured record, using all and only the supplied information.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: data, description: "facts as 'key: value' lines, a JSON record, a table row, or an unordered list of short facts"}
+    sources:
+      resources: [wikipedia_markup, dataset_contemporary, dataset_historical, teacher_llm, judge_llm, morfflex]
+      select: {source: [wikipedia, wikisource, semant]}
+      unit: document
+      length_words: [10, 150]
+      notes: >-
+        Records from Wikipedia infoboxes (persons, municipalities, buildings, events) and records
+        extracted (ext.schema_records targets) from historical documents, e.g. meeting
+        resolutions or obituaries. 10-20 % of records have null/missing fields; facts are
+        shuffled so that the order of the text is not given.
+    parameters:
+      - {name: input_format, values: [key_value_lines, json, table_row, fact_list], default: key_value_lines}
+      - {name: length, values: [one_sentence, short_paragraph], default: short_paragraph}
+      - {name: style, values: [neutral, encyclopedic, news], default: neutral}
+    canonical_target:
+      type: text
+      notes: Every non-null value is expressed (inflected forms allowed); nothing else is asserted. Null values are not mentioned.
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: teacher
+      description: >-
+        Teacher verbalizes the record. Automatic checks: every value is expressed (string match
+        after lemmatization with MorfFlex; dates and numbers by value), no numbers, dates or
+        named entities absent from the record (NER/number extraction on the output); a judge
+        checks for added claims and fluency. The Wikipedia lead sentence is not used as the
+        target because it contains information outside the infobox.
+      resources: [teacher_llm, judge_llm, morfflex, nametag]
+    validation:
+      target: [all values covered, no extra numbers/dates/entities, null fields not mentioned, judge (no added information, fluency)]
+      format: [non-empty plain text, sentence count fits the length parameter]
+      metric: [fact recall (value matching), hallucination rate (judge + extra entity check), judge fluency]
+    edge_cases:
+      description: Fields with null values (e.g. unknown architect) - they must not be mentioned or guessed.
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Napiš z uvedených údajů krátký souvislý text. Nepřidávej žádné další informace.", style: descriptive}
+      - {text: "Převeď záznam do jedné věty.", style: terse}
+      - {text: "Z těchto poznámek mi napiš odstavec do kroniky obce. Použij jen to, co je v nich.", style: user_request}
+    examples:
+      - input: {data: "jméno: Bedřich Smetana\nnarozen: 2. 3. 1824, Litomyšl\nzemřel: 12. 5. 1884, Praha\npovolání: hudební skladatel"}
+        parameters: {input_format: key_value_lines, length: short_paragraph, style: encyclopedic}
+        target: {text: "Bedřich Smetana byl hudební skladatel. Narodil se 2. března 1824 v Litomyšli a zemřel 12. května 1884 v Praze."}
+        representation: plain
+        output: "Bedřich Smetana byl hudební skladatel. Narodil se 2. března 1824 v Litomyšli a zemřel 12. května 1884 v Praze."
+      - input: {data: '{"stavba": "sokolovna", "obec": "Dolní Lhota", "otevřena": 1912, "architekt": null}'}
+        parameters: {input_format: json, length: one_sentence, style: neutral}
+        target: {text: "Sokolovna v Dolní Lhotě byla otevřena v roce 1912."}
+        representation: json_wrapper
+        output: '{"text": "Sokolovna v Dolní Lhotě byla otevřena v roce 1912."}'
+    limitations: The value-coverage check cannot detect subtle distortions (wrong relation between two correct values); the judge covers this. Infobox data can be outdated, which does not matter because the task is verbalization only.
+    related: [rw.expand_notes, gen.format_convert, ext.schema_records]
+
+  - id: gen.definition_examples
+    name: Příklady a protipříklady k definici
+    purpose: Generate words, phrases or sentences that satisfy (or deliberately violate) a natural-language definition of a linguistic or semantic property.
+    priority: 3
+    feasibility: medium
+    inputs:
+      - {name: definition, description: "the property, e.g. 'podstatná jména označující nástroj odvozená příponou -dlo', 'věty s nevyjádřeným podmětem', 'věty vyjadřující podmínku'"}
+      - {name: n, description: number of requested items}
+    sources:
+      resources: [derinet, morfflex, ud_czech, udpipe, dataset_contemporary, teacher_llm, judge_llm]
+      unit: phrase
+      length_words: [1, 25]
+      notes: >-
+        Definitions come from a template inventory with automatic checkers: derivational
+        (DeriNet affix + semantic label), morphological (MorfFlex tag pattern, e.g. "slovesa
+        2. třídy"), syntactic (UD pattern: pro-drop subject, passive, relative clause, dative
+        object) and semantic (judge only: conditional, comparison, negated statement). For
+        deterministic definitions, word examples can be sampled from the lexicons; sentence
+        examples may be real sentences from the dataset that match the pattern.
+    parameters:
+      - {name: polarity, values: [examples, counterexamples, both], default: examples, description: "counterexamples = items that look similar but violate the definition"}
+      - {name: unit, values: [word, phrase, sentence]}
+      - {name: n, values: "1-5", default: 3}
+      - {name: checker, values: [lexicon, ud_pattern, judge]}
+    canonical_target:
+      type: text_list
+      notes: The reference list is one valid answer; outputs are evaluated by the definition checker, not by overlap with the reference.
+    representations:
+      default: bullets
+      supported: [bullets, numbered, comma_separated, json_array]
+    generation:
+      method: hybrid
+      description: >-
+        Lexicon/UD-checkable definitions: items sampled from DeriNet/MorfFlex or matched UD
+        sentences (deterministic). Others: teacher generates, the checker (UDPipe pattern or
+        judge) filters; items that fail are dropped and the target is kept only with n valid items.
+      resources: [derinet, morfflex, ud_czech, udpipe, teacher_llm, judge_llm]
+    validation:
+      target: [every item passes the definition checker (or fails it, for counterexamples), items distinct, words exist in MorfFlex]
+      format: [exactly n items]
+      metric: [share of valid items (checker), diversity (distinct lemmas)]
+    edge_cases:
+      description: The definition admits fewer items than requested or none (e.g. a non-productive pattern) - the target lists only valid items, or "Žádné".
+      share: 0.03
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Uveď tři podstatná jména, která označují nástroj a jsou odvozena od slovesa příponou -dlo.", style: terse}
+      - {text: "Napiš dvě věty, ve kterých není podmět vyjádřen. Každou větu uveď na samostatném řádku.", style: explicit_output}
+      - {text: "Uveď příklad slova, které vypadá jako zdrobnělina, ale zdrobnělinou není.", style: descriptive}
+    examples:
+      - input: {definition: "podstatná jména označující nástroj, odvozená od slovesa příponou -dlo", n: "3"}
+        parameters: {polarity: examples, unit: word, n: 3, checker: lexicon}
+        target: {items: ["rydlo", "kružidlo", "struhadlo"]}
+        representation: bullets
+        output: "- rydlo\n- kružidlo\n- struhadlo"
+      - input: {definition: "věty s nevyjádřeným podmětem", n: "2"}
+        parameters: {polarity: examples, unit: sentence, n: 2, checker: ud_pattern}
+        target: {items: ["Včera jsem přišel pozdě.", "Zítra pojedeme k moři."]}
+        representation: numbered
+        output: "1. Včera jsem přišel pozdě.\n2. Zítra pojedeme k moři."
+    limitations: Semantic definitions without an automatic checker depend on the judge. The task tests compositional instruction following; it is low priority and should stay a small share of the mixture.
+    related: [gen.minimal_pairs, lex.derivation, morph.syntax_constituents]
+
+  - id: gen.minimal_pairs
+    name: Minimální dvojice
+    purpose: Change a real sentence in exactly one specified linguistic or semantic property (negation, number, tense, date, quantity, name, modality) and nothing else.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: one or more sentences (each is changed separately)}
+      - {name: property, description: "the property to change and, if relevant, the new value (e.g. 'zápor', 'datum na 14. května', 'jistota -> nejistota')"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, udpipe, morfflex, teacher_llm, judge_llm]
+      select: {text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: sentence
+      length_words: [5, 40]
+      notes: >-
+        Real sentences in which the property is marked (a finite verb for negation/tense, a date or
+        number for quantity/date, a named person for name substitution, a modal for modality),
+        detected with UDPipe. Include sentences where the property is absent (no date for a date
+        change) - expected answer: empty. These pairs are also reused as hard negatives for
+        sem.nli, sem.version_diff and ret.relevance_classify.
+    parameters:
+      - {name: property, values: [negation, number, tense, date, quantity, person_name, place, modality, certainty]}
+      - {name: n_sentences, values: "1-3", default: 1}
+    canonical_target:
+      type: records
+      notes: "One record per input sentence that contains the property: {puvodni (verbatim), zmenena}. Sentences without the property are omitted."
+    representations:
+      default: json
+      supported: [json, markdown_table, lines]
+    generation:
+      method: hybrid
+      description: >-
+        Deterministic for negation (MorfFlex: polarity flip of the finite verb, "ne-" prefix),
+        number and tense of the subject chain (as morph.agreement_transform rules), dates and
+        quantities (value replacement with inflection of the governing noun). Modality, certainty,
+        and irregular cases (negative concord: "někdo" -> "nikdo") by the teacher.
+      resources: [udpipe, morfflex, teacher_llm, judge_llm]
+    validation:
+      target: ["UDPipe diff: changed tokens are only those carrying the property (+ agreement)", lemmas unchanged except for the property word, judge confirms the meaning differs exactly in the property]
+      format: [puvodni equals an input sentence verbatim]
+      metric: [share of valid pairs (automatic diff check), judge accuracy for semantic properties]
+    edge_cases:
+      description: The sentence does not contain the requested property (e.g. no date) - empty result.
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Změň větu tak, aby vyjadřovala opak (zápor). Ostatní slova ponech.", style: terse}
+      - {text: "Pozměň v každé větě pouze datum; vše ostatní musí zůstat beze změny. Věty bez data vynech.", style: descriptive}
+      - {text: "Odpověz pouze polem JSON objektů s klíči \"puvodni\" a \"zmenena\": u každé věty změň jen gramatické číslo podmětu.", style: explicit_output, representation: json}
+    examples:
+      - input: {text: "Ministr návrh zákona podpořil.", property: "zápor"}
+        parameters: {property: negation, n_sentences: 1}
+        target:
+          fields: {puvodni: {type: str, verbatim: true}, zmenena: {type: str}}
+          records: [{puvodni: "Ministr návrh zákona podpořil.", zmenena: "Ministr návrh zákona nepodpořil."}]
+        representation: json
+        output: '[{"puvodni": "Ministr návrh zákona podpořil.", "zmenena": "Ministr návrh zákona nepodpořil."}]'
+      - input: {text: "Schůze se konala 12. května 1920 v sále radnice.", property: "datum na 14. května"}
+        parameters: {property: date, n_sentences: 1}
+        target:
+          fields: {puvodni: {type: str, verbatim: true}, zmenena: {type: str}}
+          records: [{puvodni: "Schůze se konala 12. května 1920 v sále radnice.", zmenena: "Schůze se konala 14. května 1920 v sále radnice."}]
+        representation: markdown_table
+        output: "| původní věta | změněná věta |\n| --- | --- |\n| Schůze se konala 12. května 1920 v sále radnice. | Schůze se konala 14. května 1920 v sále radnice. |"
+      - input: {text: "Na schůzi přišlo jen několik členů spolku.", property: "datum"}
+        parameters: {property: date, n_sentences: 1}
+        target:
+          fields: {puvodni: {type: str, verbatim: true}, zmenena: {type: str}}
+          records: []
+        representation: json
+        output: "[]"
+    limitations: Negating a sentence with quantifiers or several clauses has more than one correct target; those sentences go to the teacher and the benchmark would need alternatives (task is not in the benchmark).
+    related: [morph.agreement_transform, sem.nli, sem.version_diff]
+
+  - id: gen.format_convert
+    name: Převod mezi textem, seznamem, tabulkou a záznamy
+    purpose: Convert the same information losslessly between running text, lists, tables and structured records (JSON), without selecting, adding or changing content.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: data, description: "a list or enumeration in running text, a markdown table, a bullet list, or JSON records"}
+      - {name: target_format, description: "requested output format and, for tables/JSON, the column names / keys"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, wikipedia_markup, teacher_llm, align_tool]
+      select: {text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [10, 250]
+      notes: >-
+        Structured sources: Wikipedia tables and lists (wikipedia_markup) give records directly,
+        rendered into one format as the input and another as the target. Text sources: enumerations
+        in running text (lists of members, candidates, prices, election results, programme items
+        in historical periodicals) whose records are extracted. Include cells with missing values.
+    parameters:
+      - {name: from_format, values: [text, bullets, markdown_table, json, key_value_lines]}
+      - {name: to_format, values: [markdown_table, json, lines, prose], description: "must differ from from_format"}
+      - {name: type_normalization, values: [none, numbers, dates], default: none, description: "numbers = '1 045' -> 1045 in JSON; stated in the instruction"}
+    canonical_target:
+      type: records
+      notes: The records themselves; input and output are renderings of the same records. Field values are verbatim from the input except for requested type normalization.
+    representations:
+      default: markdown_table
+      supported: [markdown_table, json, json_object, lines, prose]
+    generation:
+      method: hybrid
+      description: >-
+        Structured -> structured: deterministic (parse the input rendering, render the target).
+        Text -> structured: the teacher extracts records; accepted only if every value is a
+        verbatim substring of the text and, conversely, every enumerated item of the text
+        (separated by commas/semicolons/conjunctions) is covered. Structured -> prose uses the
+        fixed prose templates (deterministic).
+      resources: [teacher_llm, align_tool]
+    validation:
+      target: [verbatim values in the input, item count equals the enumeration, "round-trip: rendering the target back to the input format reproduces the input (structured inputs)"]
+      format: [table/JSON parse, required columns/keys present, null for missing values]
+      metric: [record-level exact match, cell accuracy]
+    edge_cases:
+      description: Missing values in the input (empty table cell, member without a function) - null in JSON, "-" in tables; never filled in.
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Převeď údaje do tabulky se sloupci {columns}.", style: terse}
+      - {text: "Přepiš tabulku do formátu JSON. Nic nevynechávej ani nepřidávej; chybějící údaje uveď jako null.", style: explicit_output}
+      - {text: "Mám tady výčet v textu, potřebuji z něj udělat přehlednou tabulku. Zachovej jména přesně tak, jak jsou napsaná.", style: user_request}
+    examples:
+      - input:
+          data: "Na valné hromadě byli zvoleni: Jan Novák předsedou, Marie Dvořáková jednatelkou a Petr Svoboda pokladníkem."
+          target_format: "tabulka se sloupci jméno, funkce"
+        parameters: {from_format: text, to_format: markdown_table, type_normalization: none}
+        target:
+          fields: {jmeno: {type: str, verbatim: true}, funkce: {type: str, verbatim: true}}
+          records:
+            - {jmeno: "Jan Novák", funkce: "předsedou"}
+            - {jmeno: "Marie Dvořáková", funkce: "jednatelkou"}
+            - {jmeno: "Petr Svoboda", funkce: "pokladníkem"}
+        representation: markdown_table
+        output: "| jméno | funkce |\n| --- | --- |\n| Jan Novák | předsedou |\n| Marie Dvořáková | jednatelkou |\n| Petr Svoboda | pokladníkem |"
+      - input:
+          data: "| obec | počet obyvatel |\n| --- | --- |\n| Lhota | 312 |\n| Zahrádka | 1 045 |\n| Dvorce | |"
+          target_format: "JSON s klíči obec, pocet_obyvatel; čísla jako čísla"
+        parameters: {from_format: markdown_table, to_format: json, type_normalization: numbers}
+        target:
+          fields: {obec: {type: str, verbatim: true}, pocet_obyvatel: {type: int}}
+          records:
+            - {obec: "Lhota", pocet_obyvatel: 312}
+            - {obec: "Zahrádka", pocet_obyvatel: 1045}
+            - {obec: "Dvorce", pocet_obyvatel: null}
+        representation: json
+        output: '[{"obec": "Lhota", "pocet_obyvatel": 312}, {"obec": "Zahrádka", "pocet_obyvatel": 1045}, {"obec": "Dvorce", "pocet_obyvatel": null}]'
+    limitations: >-
+      Verbatim values keep their inflected form from the text ("předsedou"); converting them to
+      the nominative (předseda) is a different, explicitly requested operation (morph.lemmatize /
+      morph.inflect composition) and is not part of this task. Selecting only some records is
+      ext.schema_records.
+    related: [ext.schema_records, gen.data_to_text, seg.structure_restore]

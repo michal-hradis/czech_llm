@@ -1,0 +1,385 @@
+family: translation
+title: Translation and cross-lingual processing
+description: >-
+  Czech-centric translation and cross-lingual tasks: X -> cs is the priority (the model's output
+  language is Czech), cs -> X is secondary. Languages: English and German first (parallel data in
+  the dataset and CzEng), Slovak and Polish later (lower volume, teacher-based).
+  Data routes, in order of preference:
+    human parallel text   - WMT19/20 document-level test sets (cs-en, cs-de; requires parallel_en /
+                            parallel_de). WMT is BENCHMARK-ONLY (resources.yaml: use=[benchmark]);
+                            it is never used for training examples, not even as distractors.
+                            CzEng 2.0 (cs-en, sentence level, NC) is the training source.
+    Czech-original pivot  - for X -> cs training beyond CzEng, a Czech document from the dataset is
+                            translated into X by the teacher (validated by back-translation); the
+                            human Czech original is the target, so the model learns to produce
+                            natural Czech, never teacher Czech. The input is then translationese,
+                            which is recorded per example.
+    teacher translation   - only for cs -> X and for constrained variants without a pivot.
+  Automatic checks shared by the family: output language id; numbers and dates preserved by value;
+  named entities preserved (exact, or by transliteration/inflection tables, e.g. Prague = Praha,
+  Elbe = Labe); markup and line structure identical; length ratio within language-pair bounds.
+  Quality is scored with chrF/COMET against references where they exist and an LLM judge
+  otherwise. Literal vs. idiomatic style is a semantic parameter (a different target).
+
+tasks:
+
+  - id: tr.translate
+    name: Překlad textu
+    purpose: Translate a passage between Czech and English, German, Slovak or Polish, preserving structure, names, numbers and terminology; literal or idiomatic as requested.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage or document of 1-30 sentences in the source language, paragraphs kept"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, wmt, czeng, teacher_llm, judge_llm, align_tool]
+      select: {period: [1990-2009, 2010+], genre: [news, encyclopedic, administrative, nonfiction, periodical, web]}
+      unit: passage
+      length_words: [10, 400]
+      notes: >-
+        Benchmark: WMT documents (requires parallel_en / parallel_de), X -> cs taken only from
+        documents whose original language is X (no translationese source), passages of 3-15
+        consecutive sentences with their human reference. Training: CzEng 2.0 pairs grouped into
+        short multi-sentence passages where document context exists, plus the Czech-original pivot
+        for en/de/sk/pl -> cs (contemporary Czech originals only; translating historical Czech
+        would mix translation with modernization). Very short items (a heading, a sentence) are
+        included for robustness.
+    parameters:
+      - {name: direction, values: [en-cs, de-cs, sk-cs, pl-cs, cs-en, cs-de, cs-sk, cs-pl], description: "source-target; X -> cs is about 70 % of examples"}
+      - {name: style, values: [default, literal, idiomatic], default: default, description: "literal = close to source structure; idiomatic = natural target-language phrasing; a different style is a new target"}
+      - {name: preserve, values: [structure, names, numbers, terms], description: "constraints stated in the instruction (always satisfied by the target)"}
+    canonical_target:
+      type: text
+      notes: Paragraph and line structure identical to the source; numbers in target-language conventions (decimal comma, "1. října") unless preserve=numbers asks for the original notation.
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: hybrid
+      description: >-
+        Human references (WMT for benchmark, CzEng for training) where they exist; Czech-original
+        pivot for X -> cs; teacher translation for cs -> X and literal/idiomatic variants that
+        need a second target. Teacher outputs pass the checks below and a COMET-QE / judge
+        threshold; pivot inputs pass a back-translation check (chrF of the teacher's back
+        translation against the Czech original >= threshold).
+      resources: [wmt, czeng, teacher_llm, judge_llm, align_tool, opus_parallel, comet, langid]
+    validation:
+      target:
+        - output language matches the target language (language-id check)
+        - numbers and dates of the source occur in the target by value
+        - named entities preserved (exact match or listed exonym / inflected form, lemma match on the Czech side)
+        - same number of paragraphs and lines as the source
+        - "length ratio target/source within the pair-specific 1st-99th percentile of CzEng/WMT"
+        - "judge - adequacy (nothing added or omitted) and fluency; for style=literal also closeness, for idiomatic naturalness"
+      format: [non-empty, no preamble ("Překlad:"), no source text echoed, JSON parse for json_wrapper]
+      metric: [chrF and COMET against WMT references (benchmark), LLM judge (adequacy, fluency), constraint satisfaction (names, numbers, structure)]
+    edge_cases:
+      description: "Input already in the target language or containing untranslatable items only (codes, names): returned unchanged; mixed-language input translates only the source-language parts."
+      share: 0.03
+    benchmark:
+      initial: true
+      slices: [contemporary]
+      notes: WMT news documents (en-cs, de-cs, cs-en); X -> cs and cs -> X scored separately.
+    instructions:
+      - {text: "Přelož text do češtiny. Zachovej členění, vlastní jména, číselné údaje a význam odborných termínů.", style: descriptive}
+      - {text: "Přelož do angličtiny.", style: terse}
+      - {text: "Přelož tento německý odstavec co nejdoslovněji, i kdyby čeština nezněla úplně přirozeně.", style: descriptive}
+      - {text: "Co se píše v tomhle článku? Potřebuju ho mít celý česky.", style: user_request, heldout: true}
+    examples:
+      - input: {text: "The new bridge over the Elbe in Děčín will open on 1 October. It cost 420 million crowns and is 210 metres long."}
+        parameters: {direction: en-cs, style: default, preserve: [structure, names, numbers]}
+        target: {text: "Nový most přes Labe v Děčíně bude otevřen 1. října. Stál 420 milionů korun a je dlouhý 210 metrů."}
+        representation: plain
+        output: "Nový most přes Labe v Děčíně bude otevřen 1. října. Stál 420 milionů korun a je dlouhý 210 metrů."
+      - input: {text: "Die Gemeinde hat beschlossen, die alte Schule im Frühjahr zu renovieren."}
+        parameters: {direction: de-cs, style: default, preserve: [structure]}
+        target: {text: "Obec se rozhodla starou školu na jaře opravit."}
+        representation: json_wrapper
+        output: '{"text": "Obec se rozhodla starou školu na jaře opravit."}'
+    limitations: >-
+      WMT news texts are copyrighted (benchmark use only) and in pre-training data of some
+      teachers; contamination is noted in #4. CzEng is NC (tracked per example). There is no human
+      parallel data for sk/pl in resources.yaml yet, so those directions rely on the pivot and the
+      teacher (lower priority). Historical Czech is not translated into other languages in the
+      initial catalogue.
+    related: [tr.constrained_translate, tr.error_detect, tr.crosslingual_summary, comp.translate_extracted]
+
+  - id: tr.constrained_translate
+    name: Překlad s omezeními (terminologie, formát, vybrané části)
+    purpose: Translate while obeying explicit constraints - a terminology glossary, preserved markup or layout, or translating only specified parts of a passage and leaving the rest unchanged.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: "passage, 1-15 sentences; may contain markup (<b>, lists, table rows) or mixed-language parts"}
+      - {name: glossary, description: "optional dictionary source term -> required target term (1-5 entries)"}
+    sources:
+      resources: [czeng, dataset_contemporary, align_tool, morfflex, teacher_llm, judge_llm]
+      select: {period: [1990-2009, 2010+], genre: [administrative, scientific, news, encyclopedic, web]}
+      unit: passage
+      length_words: [5, 300]
+      notes: >-
+        Glossaries are derived from the reference so that the reference satisfies them: terms are
+        word-aligned (align_tool) source/target phrase pairs of CzEng references, preferring
+        technical terms and cases where the reference uses a non-default translation (e.g. "council"
+        -> "zastupitelstvo" rather than "rada"). Markup variants inject tags into parallel pairs at
+        word-aligned positions. Partial translation: passages with a foreign quotation inside Czech
+        text, or bilingual documents where only one marked part is to be translated.
+    parameters:
+      - {name: constraint, values: [glossary, markup, layout_lines, translate_only_marked, keep_quotations_original]}
+      - {name: direction, values: [en-cs, de-cs, cs-en, cs-de], default: en-cs}
+    canonical_target:
+      type: text
+      notes: Glossary terms appear in the grammatical form required by the sentence (inflected on the Czech side).
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: hybrid
+      description: >-
+        Constraint-from-reference: CzEng references with glossary/markup derived from the alignment
+        (deterministic); teacher translation for translate_only_marked and when the pivot is used,
+        checked as below.
+      resources: [czeng, align_tool, morfflex, teacher_llm, judge_llm, comet, langid]
+    validation:
+      target:
+        - "glossary: every target term occurs (lemma match via morfflex/udpipe for Czech inflection), the default alternative does not"
+        - "markup / layout: the sequence of tags and line breaks is identical to the source; tag contents translated"
+        - "translate_only_marked: text outside the marked parts is byte-identical to the source"
+        - general tr.translate checks (language, numbers, names)
+      format: [non-empty, tags balanced, no preamble]
+      metric: [constraint satisfaction rate (term accuracy, tag/line accuracy, untouched-part exact match), chrF / COMET against references, LLM judge]
+    edge_cases:
+      description: "A glossary entry whose source term does not occur in the text: ignored (no forced insertion); the instruction says 'pokud se vyskytne'."
+      share: 0.05
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Přelož text do češtiny a pro uvedené termíny použij výhradně překlady z glosáře (pokud se v textu vyskytnou), ve správném tvaru.", style: explicit_output}
+      - {text: "Přelož text do češtiny. Značky HTML ponech beze změny a na stejných místech.", style: descriptive}
+      - {text: "Přelož jen část v uvozovkách, zbytek textu neměň.", style: terse}
+    examples:
+      - input: {text: "The council adopted a new bylaw on noise.", glossary: {council: zastupitelstvo, bylaw: obecně závazná vyhláška}}
+        parameters: {constraint: glossary, direction: en-cs}
+        target: {text: "Zastupitelstvo přijalo novou obecně závaznou vyhlášku o hluku."}
+        representation: plain
+        output: "Zastupitelstvo přijalo novou obecně závaznou vyhlášku o hluku."
+      - input: {text: "<b>Opening hours:</b> Monday to Friday 9–17", glossary: null}
+        parameters: {constraint: markup, direction: en-cs}
+        target: {text: "<b>Otevírací doba:</b> pondělí až pátek 9–17"}
+        representation: plain
+        output: "<b>Otevírací doba:</b> pondělí až pátek 9–17"
+    limitations: >-
+      Alignment-derived glossaries can be noisy for multiword terms; only one-to-one aligned
+      phrases with consistent alignment are used. Glossary inflection checks need lemmatization of
+      multiword terms (head lemma match).
+    related: [tr.translate, rw.paraphrase, gen.format_convert]
+
+  - id: tr.error_detect
+    name: Odhalení a oprava chyb v překladu
+    purpose: Find and correct meaning errors in a translation into Czech (wrong numbers, names, negation, omitted or mistranslated parts) given the source text, with minimal edits.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: source, description: "source passage in English or German, 1-8 sentences"}
+      - {name: text, description: "Czech translation to check (possibly correct)"}
+    sources:
+      resources: [czeng, dataset_contemporary, morfflex, nametag, align_tool, teacher_llm, judge_llm]
+      select: {period: [1990-2009, 2010+], genre: [news, encyclopedic, administrative, web]}
+      unit: passage
+      length_words: [10, 200]
+      notes: >-
+        Correct translations are CzEng references (training) and WMT references (benchmark only,
+        under the tr.translate benchmark slice rules). Errors are injected into the Czech side:
+        number/date change, named-entity swap (same type, from the passage or the split), negation
+        flip (morfflex), antonym or wrong word sense (teacher, constrained to one word),
+        omission of a clause, false friend substitution from a list (e.g. "eventually" ->
+        "eventuálně"). Fluency is restored by morphological agreement fixes only.
+    parameters:
+      - {name: n_errors, values: "0-3"}
+      - {name: error_types, values: [number, entity, negation, word_sense, omission, false_friend, all], default: all}
+    canonical_target:
+      type: text_edit
+      notes: >-
+        The target is the correct Czech translation; edits (relative to the checked translation) are
+        the inverse of the injected corruptions, typed by error type. Omissions are insertions
+        anchored to the preceding word.
+    representations:
+      default: unchanged_marker
+      supported: [unchanged_marker, corrected_text, edit_list, edit_json, inline_corrections, flagged_spans]
+    generation:
+      method: deterministic
+      description: Corrupt the reference translation; the reference is the target and the edits are the inverse of the corruption. A judge filters corruptions that do not change meaning.
+      resources: [morfflex, nametag, align_tool, judge_llm, comet]
+    validation:
+      target:
+        - applying the edits to the checked translation gives the reference
+        - every edit corresponds to an injected corruption (no other changes)
+        - judge - each corruption changes meaning relative to the source
+      format: [representation checks]
+      metric: [error detection precision/recall (span level), correction exact match, false alarm rate on correct translations]
+    edge_cases:
+      description: "Correct translation: BEZ ZMĚN (unchanged_marker) or Žádné (edit_list). Stylistic differences from a literal translation are not errors."
+      share: 0.25
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Porovnej překlad s originálem a oprav jen věcné chyby překladu (čísla, jména, zápor, vynechané části). Styl neopravuj.", style: descriptive}
+      - {text: "Najdi v překladu chyby oproti originálu a vypiš opravy ve tvaru „původní → opravené“.", style: explicit_output}
+    examples:
+      - input:
+          source: "The council approved the budget of 3 million crowns on Tuesday."
+          text: "Rada ve středu schválila rozpočet ve výši 30 milionů korun."
+        parameters: {n_errors: 2, error_types: all}
+        target:
+          text: "Rada v úterý schválila rozpočet ve výši 3 milionů korun."
+          edits: [{original: "ve středu", replacement: "v úterý"}, {original: "30", replacement: "3"}]
+        representation: edit_list
+        output: "ve středu → v úterý\n30 → 3"
+      - input:
+          source: "The museum will remain closed until the end of March."
+          text: "Muzeum zůstane zavřené do konce března."
+        parameters: {n_errors: 0, error_types: all}
+        target: {text: "Muzeum zůstane zavřené do konce března.", edits: []}
+        representation: unchanged_marker
+        output: "BEZ ZMĚN"
+    limitations: >-
+      Injected errors are cleaner than real MT errors; a small set of real MT outputs with judge and
+      manual annotation is added for the benchmark (#4). Comparing two alternative translations
+      (which one is better and why) needs a labels target and is not covered by this task; see the
+      report / sem.version_diff. Edit types are not rendered by the shared renderings.
+    related: [tr.translate, sum.faithfulness_check, sem.version_diff, corr.grammar_correct]
+
+  - id: tr.align
+    name: Zarovnání vět v paralelních textech
+    purpose: Align sentences (or clauses) of a Czech text and its translation, including 1:n alignments and unaligned sentences.
+    priority: 3
+    feasibility: high
+    inputs:
+      - {name: left, description: "sentences of document A labelled 1, 2, 3 ... (one language)"}
+      - {name: right, description: "sentences of document B labelled A, B, C ... (the other language)"}
+    sources:
+      resources: [wmt, czeng, dataset_contemporary, align_tool, sentence_splitter, teacher_llm]
+      select: {period: [1990-2009, 2010+], requires: [parallel_en]}
+      unit: document
+      length_words: [30, 400]
+      notes: >-
+        WMT documents are sentence-aligned 1:1 (benchmark only). Training: CzEng sentence pairs
+        grouped into pseudo-documents, and the Czech-original pivot (teacher translation of Czech
+        documents, sentence-aligned by construction). Harder cases are made deterministically:
+        merging two adjacent target sentences (1:2), splitting one sentence at a clause boundary,
+        dropping a sentence on one side (unaligned), adding a caption/credit line on one side, and
+        shuffling within a small window (n:m crossing alignments are rare and kept rare).
+    parameters:
+      - {name: language_pair, values: [en-cs, de-cs, sk-cs, pl-cs]}
+      - {name: n_sentences, values: "3-15"}
+      - {name: allow_unaligned, values: [true, false], default: true}
+    canonical_target:
+      type: alignment
+      notes: "pairs sorted by left id then right id; unaligned items appear as [id, null] / [null, id]; rendering pair_lines uses '1 = A' and '-' for the missing side."
+    representations:
+      default: pair_lines
+      supported: [pair_lines, json_pairs, side_by_side]
+    generation:
+      method: deterministic
+      description: Known alignment of the parallel source plus the deterministic merge/split/drop operations; vecalign/bleualign (align_tool) only checks real document pairs.
+      resources: [czeng, align_tool, sentence_splitter]
+    validation:
+      target: [every input id appears in at least one pair, ids exist, construction log reproduces the pairs]
+      format: [ids from the inputs, all items covered]
+      metric: [alignment F1 over pairs, exact match per document]
+    edge_cases:
+      description: "A sentence with no counterpart (dropped or added caption) is listed as unaligned; documents where nothing aligns are not sampled."
+      share: 0.2
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Přiřaď věty českého textu k odpovídajícím větám překladu. Každou dvojici uveď na samostatném řádku ve tvaru „1 = A“; větu bez protějšku uveď s pomlčkou.", style: explicit_output}
+      - {text: "Které věty si v originálu a překladu odpovídají?", style: user_request}
+    examples:
+      - input:
+          left:
+            "1": "The museum reopened on Monday after two years of renovation."
+            "2": "Admission is free until the end of May."
+            "3": "(Photo: ČTK)"
+          right:
+            "A": "Muzeum se v pondělí znovu otevřelo."
+            "B": "Rekonstrukce trvala dva roky."
+            "C": "Vstup je až do konce května zdarma."
+        parameters: {language_pair: en-cs, n_sentences: 3, allow_unaligned: true}
+        target: {pairs: [["1", "A"], ["1", "B"], ["2", "C"], ["3", null]]}
+        representation: pair_lines
+        output: "1 = A\n1 = B\n2 = C\n3 = -"
+      - input:
+          left:
+            "1": "The museum reopened on Monday after two years of renovation."
+            "2": "Admission is free until the end of May."
+            "3": "(Photo: ČTK)"
+          right:
+            "A": "Muzeum se v pondělí znovu otevřelo."
+            "B": "Rekonstrukce trvala dva roky."
+            "C": "Vstup je až do konce května zdarma."
+        parameters: {language_pair: en-cs, n_sentences: 3, allow_unaligned: true}
+        target: {pairs: [["1", "A"], ["1", "B"], ["2", "C"], ["3", null]]}
+        representation: json_pairs
+        output: '[["1", "A"], ["1", "B"], ["2", "C"], ["3", null]]'
+    limitations: >-
+      Phrase/word alignment is out of scope for the initial catalogue (no reliable Czech reference
+      alignments beyond small gold sets). Real document pairs with heavy restructuring are scarce.
+    related: [tr.translate, sem.version_diff, ret.crosslingual_relevance]
+
+  - id: tr.crosslingual_summary
+    name: Shrnutí cizojazyčného textu česky
+    purpose: Summarize a foreign-language (English, German, Slovak, Polish) text, or extract the information asked for, with the answer in Czech.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: "foreign-language passage or document, 50-800 words"}
+      - {name: focus, description: "optional aspect / question (focused variant)"}
+    sources:
+      resources: [dataset_contemporary, wmt, czeng, teacher_llm, judge_llm, nametag]
+      select: {period: [1990-2009, 2010+], genre: [news, encyclopedic, administrative, nonfiction, web]}
+      unit: passage
+      length_words: [50, 800]
+      notes: >-
+        Training: Czech-original pivot - a Czech document is summarized in Czech (validated like
+        sum.abstractive) and translated into X by the teacher (back-translation check); the model
+        sees the foreign version and must produce the Czech summary. Benchmark: WMT documents in
+        en/de (non-Czech original), with the Czech reference translation given to the teacher and
+        judge so that the summary is checked against human Czech.
+    parameters:
+      - {name: source_language, values: [en, de, sk, pl]}
+      - {name: length, values: [one_sentence, "2-3_sentences", max_80_words]}
+      - {name: mode, values: [summary, focused_points], default: summary, description: "focused_points = only information about the focus (empty if absent), as sentences in the text"}
+    canonical_target:
+      type: text
+      notes: Contemporary Czech; names in Czech exonyms where established (München -> Mnichov), otherwise original spelling; numbers by value.
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: hybrid
+      description: Czech-side summary (teacher + judge) of a Czech original or of the Czech reference translation; foreign input from the pivot or the human parallel side.
+      resources: [teacher_llm, judge_llm, nametag, langid]
+    validation:
+      target:
+        - output language is Czech (language-id check)
+        - length constraint satisfied
+        - numbers and dates by value; named entities occur in the source (exact, exonym or transliteration list)
+        - judge (given the foreign text and, when available, the Czech parallel text) - faithful, covers the main points
+      format: [non-empty, no preamble, JSON parse for json_wrapper]
+      metric: [LLM judge (faithfulness, coverage, Czech fluency), constraint satisfaction]
+    edge_cases:
+      description: "mode=focused_points and the text does not mention the focus: the answer is the sentence „Text se tímto tématem nezabývá.“"
+      share: 0.05
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Shrň tento anglický článek česky v nejvýše 80 slovech.", style: descriptive}
+      - {text: "Přečti německý text a česky stručně uveď, co se v něm píše o {focus}.", style: user_request}
+    examples:
+      - input: {text: "The city of Brno will expand its tram network by 2030. The new line to the university campus will cost 3.2 billion crowns and serve about 20,000 passengers a day.", focus: null}
+        parameters: {source_language: en, length: one_sentence, mode: summary}
+        target: {text: "Brno do roku 2030 rozšíří tramvajovou síť o linku k univerzitnímu kampusu za 3,2 miliardy korun, kterou má denně využívat asi 20 000 cestujících."}
+        representation: plain
+        output: "Brno do roku 2030 rozšíří tramvajovou síť o linku k univerzitnímu kampusu za 3,2 miliardy korun, kterou má denně využívat asi 20 000 cestujících."
+    limitations: >-
+      The pivot route gives translationese foreign inputs; benchmark inputs are therefore only
+      human-written foreign originals (WMT). The fixed sentence for absent focus is a task-specific
+      convention (stated in the instruction when mode=focused_points). Extraction of structured items
+      from foreign text with Czech output is comp.translate_extracted.
+    related: [sum.abstractive, sum.focused, tr.translate, comp.translate_extracted]

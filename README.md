@@ -24,3 +24,19 @@ uv run pytest
 ```
 
 Data is not committed. `data/` is a symlink to large storage (or set `CZECH_CORPUS_DATA`).
+
+## Task catalogue (#3)
+
+The text-processing tasks and instruction variations that the benchmark (#4) and the training data
+(#7–#9) are generated from: canonical targets, output representations, sources, generation and
+validation methods, Czech instruction seeds and examples.
+
+* [docs/tasks.md](docs/tasks.md): design, conventions, benchmark subset, how to extend
+* [docs/task_catalogue.md](docs/task_catalogue.md): the full catalogue (generated from `tasks/`)
+* `tasks/`: machine-readable catalogue (YAML)
+
+```bash
+uv run czech-tasks validate   # structural and example checks
+uv run czech-tasks summary    # counts by family, method, target type, benchmark slice
+uv run czech-tasks docs       # regenerate docs/task_catalogue.md
+```

@@ -1,0 +1,224 @@
+# Resources referenced by tasks: source text from the #2 dataset, annotated corpora, tools and
+# teachers. `use` says what a resource may be used for in this project:
+#   train      generating training examples (#7-#9)
+#   benchmark  benchmark construction (#4)
+#   reference  only as an aid (e.g. to check a teacher), never copied into examples
+# `licence_status: verify` means the licence must be confirmed before the resource is used for
+# anything that is redistributed. Access does not imply redistribution rights (same rule as #2).
+# Non-commercial (NC) resources are fine for research models but must be tracked per example so
+# that an NC-free subset can be produced.
+
+dataset:
+  # The #2 source-text dataset. Selectors in task files use its document fields:
+  #   source, genre, period, text_origin, redistribution, plus `requires` flags below.
+  release: "data/dataset/<version> (v0.1 is preliminary; generation starts from the first frozen release with semANT)"
+  splits:
+    train: training-data generation (#7-#9)
+    validation: pilot analysis (#8)
+    test: benchmark reserve (#4) - never used for training examples, including as distractors
+  requires_flags:
+    ud_annotation: document comes from UD (meta.ud.sent_ids -> CoNLL-U annotation in data/raw/ud)
+    parallel_en: variants.en present (WMT)
+    parallel_de: variants.de present (WMT)
+    ocr_pair: an OCR document linked to a transcription of the same text (dedup.near_duplicates or a Kramerius uuid link)
+    paragraphs: at least 3 blank-line separated paragraphs
+    headings: section headings recoverable from the source markup (Wikipedia, Wikisource)
+    date: year or date known
+    multi_article: an OCR page/issue that contains several independent articles (semANT periodicals)
+
+resources:
+
+  # ---- source text (#2) ----
+  dataset_contemporary:
+    kind: source_text
+    description: "#2 documents from 1990+: Wikipedia, BUT-LCC (web, news, discussions), UD, WMT, recent psp.cz"
+    licence: per document (license.redistribution)
+    use: [train, benchmark]
+  dataset_historical:
+    kind: source_text
+    description: "#2 documents before 1990: semANT (Kramerius OCR), Wikisource transcriptions, psp.cz OCR, CAC, BUT-LCC historical"
+    licence: per document
+    use: [train, benchmark]
+  dataset_ocr:
+    kind: source_text
+    description: "#2 documents with text_origin=ocr (semANT, psp.cz before 1993, BUT-LCC historical)"
+    licence: per document
+    use: [train, benchmark]
+
+  # ---- annotated corpora ----
+  ud_czech:
+    kind: annotation
+    description: UD Czech treebanks in the dataset (PDT, CAC, CLTT, FicTree, PUD) - lemma, UPOS, features, dependencies
+    licence: "PDT, FicTree: CC BY-NC-SA 4.0; CAC, CLTT, PUD: CC BY-SA 4.0"
+    use: [train, benchmark]
+  pdt_c:
+    kind: annotation
+    description: Prague Dependency Treebank - Consolidated 1.0 (coreference, discourse relations of PDiT, named entities in the PDT-C annotation layers)
+    licence: CC BY-NC-SA 4.0
+    licence_status: verify
+    use: [train, benchmark]
+    url: http://hdl.handle.net/11234/1-3185
+  cnec:
+    kind: annotation
+    description: Czech Named Entity Corpus 2.0 - fine-grained NE types (~8.9k sentences)
+    licence: CC BY-NC-SA 3.0
+    use: [train, benchmark]
+    url: http://hdl.handle.net/11858/00-097C-0000-0023-1B22-8
+  akces_gec:
+    kind: annotation
+    description: AKCES-GEC and GECCC - Czech grammatical error correction (learners, Romani ethnolect, web, essays) with aligned corrections
+    licence: CC BY-NC-SA 4.0
+    licence_status: verify
+    use: [train, benchmark]
+    url: http://hdl.handle.net/11234/1-4639
+  sumeczech:
+    kind: annotation
+    description: SumeCzech - news headline/abstract/text triples (download scripts; texts are copyrighted)
+    licence: research, texts not redistributable
+    licence_status: verify
+    use: [reference]
+  dareczech:
+    kind: annotation
+    description: DaReCzech - query/document relevance judgments from Seznam (1.6M pairs)
+    licence: non-commercial research licence
+    licence_status: verify
+    use: [reference, benchmark]
+  ctkfacts:
+    kind: annotation
+    description: CTKFacts / CsFEVER - Czech claim verification with evidence
+    licence: CTKFacts restricted (ČTK texts); CsFEVER CC BY-SA (from Wikipedia)
+    licence_status: verify
+    use: [reference, benchmark]
+  sqad:
+    kind: annotation
+    description: SQAD - Czech extractive QA over Wikipedia
+    licence: verify
+    licence_status: verify
+    use: [reference, benchmark]
+  czech_sentiment:
+    kind: annotation
+    description: Czech sentiment corpora (CSFD, Mall.cz, Facebook; Habernal et al. 2013) and the Czech subjectivity dataset
+    licence: CC BY-NC-SA
+    licence_status: verify
+    use: [reference, benchmark]
+  wmt:
+    kind: annotation
+    description: WMT19/20 document-level news test sets in the dataset (cs-en, cs-de), with Czech-original vs. translation marked
+    licence: research and evaluation use; articles copyrighted (dataset redistribution=unknown)
+    use: [benchmark]
+  czeng:
+    kind: annotation
+    description: CzEng 2.0 - large cs-en parallel corpus (sentence level)
+    licence: non-commercial research licence (registration)
+    licence_status: verify
+    use: [train]
+  wikipedia_markup:
+    kind: annotation
+    description: Structure that comes with Wikipedia/Wikisource pages - section headings, lead paragraph, infobox fields, interlanguage links, categories
+    licence: CC BY-SA 4.0
+    use: [train, benchmark]
+
+  # ---- lexical resources ----
+  morfflex:
+    kind: lexicon
+    description: MorfFlex CZ 2.0 - Czech morphological dictionary (lemma -> all forms with tags)
+    licence: CC BY-NC-SA 4.0
+    use: [train, benchmark]
+    url: http://hdl.handle.net/11234/1-4794
+  derinet:
+    kind: lexicon
+    description: DeriNet 2.x - Czech derivational network (~1M lemmas)
+    licence: CC BY-NC-SA 3.0
+    use: [train, benchmark]
+    url: http://hdl.handle.net/11234/1-5846
+  czech_wordnet:
+    kind: lexicon
+    description: Czech WordNet (synonyms, hypernyms, antonyms); coverage is small and partly dated
+    licence: verify (LINDAT release under NC licence)
+    licence_status: verify
+    use: [train, reference]
+  wiktionary_cs:
+    kind: lexicon
+    description: Czech Wiktionary - definitions, synonyms, antonyms, idioms (slovní spojení), archaic markers, inflection tables
+    licence: CC BY-SA 4.0
+    use: [train, benchmark]
+  abbreviation_list:
+    kind: lexicon
+    description: Abbreviation lists (Wiktionary, Internetová jazyková příručka) extended from abbreviations observed in the dataset
+    licence: compiled by the project; source lists verify
+    licence_status: verify
+    use: [train, reference]
+
+  # ---- tools ----
+  udpipe:
+    kind: tool
+    description: UDPipe 2 / MorphoDiTa - tokenization, lemmatization, tagging, parsing for unannotated text (also historical text, with lower accuracy)
+    licence: tools MPL 2.0; Czech models CC BY-NC-SA 4.0
+    use: [train]
+  nametag:
+    kind: tool
+    description: NameTag 2/3 - Czech NER (CNEC types), used as a pre-annotation or a check of teacher NER
+    licence: tool MPL 2.0; models CC BY-NC-SA
+    use: [train, reference]
+  korektor:
+    kind: tool
+    description: Korektor - Czech spell checker / diacritics restoration (a check for deterministic corruption tasks)
+    licence: tool BSD-2; models CC BY-NC-SA
+    licence_status: verify
+    use: [reference]
+  align_tool:
+    kind: tool
+    description: Character/word alignment (difflib / edlib) of corrupted vs. clean text or OCR vs. transcription; sentence aligners (e.g. vecalign, bleualign) for parallel text
+    licence: open source
+    use: [train, benchmark]
+  sentence_splitter:
+    kind: tool
+    description: Rule-based Czech sentence splitter with an abbreviation list (UDPipe tokenizer as fallback)
+    licence: project code
+    use: [train, benchmark]
+  ocr_noise_model:
+    kind: tool
+    description: Character-level OCR confusion model estimated from aligned OCR/transcription pairs (#2 ocr_pair), used to corrupt clean historical text realistically
+    licence: project code; estimated from dataset documents
+    use: [train, benchmark]
+  retriever:
+    kind: tool
+    description: BM25 and a multilingual dense retriever over the dataset split in use, to fetch realistic candidates and hard negatives
+    licence: project code / open models
+    use: [train, benchmark]
+
+  # ---- teachers ----
+  teacher_llm:
+    kind: teacher
+    description: The teacher LLM(s) selected in #6. Prompted with task-specific generation prompts; outputs validated as listed per task
+    licence: depends on the teacher's terms of use (#6)
+    use: [train]
+  judge_llm:
+    kind: teacher
+    description: LLM judge (#4) for semantic validation where no reference exists; never the same call that produced the target
+    licence: depends on the model (#6)
+    use: [train, benchmark]
+
+  # ---- added during catalogue review ----
+  temporal_normalizer:
+    kind: tool
+    description: Project date/time normalizer for Czech (date grammar incl. historical month names, Roman numerals, feast-day calendar, relative dates against a reference date); must agree with any teacher-normalized value
+    licence: project code
+    use: [train, benchmark]
+  langid:
+    kind: tool
+    description: Language identification for output-language checks (e.g. fastText lid.176, CC BY-SA 3.0; or lingua-py, Apache-2.0), plus the #2 function-word heuristic for cs/sk
+    licence: see description
+    use: [train, benchmark]
+  opus_parallel:
+    kind: annotation
+    description: OPUS parallel corpora for cs-de, cs-sk, cs-pl (Europarl, others per subset) - CzEng covers only cs-en
+    licence: per subset (Europarl - no copyright restrictions claimed; others vary)
+    licence_status: verify
+    use: [train]
+  comet:
+    kind: tool
+    description: COMET / COMET-QE translation quality metric, used as a metric and quality filter for translation targets
+    licence: Apache-2.0 (code); model licences vary
+    licence_status: verify
+    use: [train, benchmark]

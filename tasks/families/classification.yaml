@@ -1,0 +1,523 @@
+family: classification
+title: Classification and categorization
+description: >-
+  Assigning labels to one text or to each of several passages. The label set is part of the
+  input: it is varied across examples (different inventories, wordings, granularity, single- vs.
+  multi-label, hierarchical paths) and often given as natural-language definitions, so the model
+  learns to apply the categories it is given rather than to memorize one fixed inventory. Every
+  label set used in training contains an explicit escape label (jiné / žádná z uvedených) and,
+  where the task allows it, an uncertainty label (nelze určit) and mixed cases (multi-label or
+  "smíšený"). Deterministic labels come from #2 document metadata (source, genre, period/year)
+  where these are reliable, and from existing annotations; teacher labels are used for semantic
+  categories and are accepted only with agreement checks. Metadata labels must not be
+  predictable from trivial cues (OCR noise, source-specific formatting): sampling balances labels
+  across sources and text origins.
+
+tasks:
+
+  - id: cls.topic
+    name: Tematická klasifikace textu
+    purpose: Assign one or more topic categories to a text from a label set given in the instruction (flat, multi-label or hierarchical), including none-of-the-above.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage or short document, 20-500 words"}
+      - {name: label_set, description: "3-12 topic labels, optionally with one-line definitions or as a two-level hierarchy (oblast > podoblast); always includes jiné"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, wikipedia_markup, retriever, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, encyclopedic, web, administrative, nonfiction]}
+      unit: passage
+      length_words: [20, 500]
+      notes: >-
+        Deterministic labels: Wikipedia categories (wikipedia_markup) mapped through a hand-made
+        category -> topic table for broad topics (sport, politika, doprava, zemědělství, školství,
+        náboženství, …); news rubrics where the BUT-LCC URL path or the semANT periodical section
+        names them ("Hospodářství", "Z kultury"); psp.cz agenda items (bill titles) for
+        parliamentary passages. Teacher labels for historical periodical passages and for label
+        sets invented per example. Hard negatives: passages that share vocabulary with a label but
+        are about something else (a sports club's finances under "sport" vs. "hospodářství").
+    parameters:
+      - {name: label_mode, values: [single, multi, hierarchical], default: single}
+      - {name: label_source, values: [metadata_mapped, teacher], description: provenance of the label}
+      - {name: definitions, values: [names_only, with_definitions], default: names_only}
+      - {name: label_set_size, values: "3-12"}
+    canonical_target:
+      type: labels
+      notes: "labels (single input); hierarchical labels are written as 'oblast > podoblast' paths; jiné when no label applies."
+    representations:
+      default: label_only
+      supported: [label_only, label_list, json, label_with_reason]
+    generation:
+      method: hybrid
+      description: >-
+        Metadata-mapped labels where the mapping is unambiguous (a page in exactly one mapped
+        top-level category); otherwise two teacher runs with differently ordered label sets, kept
+        only when they agree (multi-label: Jaccard >= 0.8, then the intersection). The label set
+        of an example is sampled from a pool of topic inventories, renamed with synonyms and
+        sometimes given definitions; the escape label is added always and is the gold label in
+        about 8 % of examples (by removing the gold topic from the set).
+      resources: [wikipedia_markup, teacher_llm, judge_llm]
+    validation:
+      target: [labels in the example's label set, teacher agreement as above, removing the gold label from the set yields jiné (consistency probe on a sample)]
+      format: [label_in_set / labels_in_set]
+      metric: [accuracy (single), micro/macro-F1 and exact match (multi), hierarchical accuracy per level]
+    edge_cases:
+      description: "No label applies (jiné); texts belonging to two topics (multi-label); for single-label mode the instruction says to choose the main topic."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Urči hlavní téma textu. Vyber jednu z kategorií: {label_set}. Pokud žádná neodpovídá, napiš „jiné“.", style: explicit_output}
+      - {text: "O čem text pojednává? Zařaď ho do všech kategorií, které na něj sedí.", style: terse}
+      - {text: "Třídím články do rubrik {label_set}. Kam patří tenhle?", style: user_request}
+    examples:
+      - input:
+          text: "Ministerstvo zemědělství vyplatí pěstitelům chmele mimořádnou podporu kvůli letošnímu suchu. O peníze mohou žádat do konce listopadu."
+          label_set: "zemědělství, doprava, kultura, sport, jiné"
+        parameters: {label_mode: single, label_source: teacher, definitions: names_only, label_set_size: 5}
+        target: {labels: [zemědělství], label_set: [zemědělství, doprava, kultura, sport, jiné]}
+        representation: label_only
+        output: "zemědělství"
+      - input:
+          text: "V neděli se v sokolovně konal okresní šachový turnaj, který vyhrál domácí hráč Karel Mráz."
+          label_set: "školství (školy, učitelé, výuka), zdravotnictví (nemocnice, lékaři, epidemie), doprava (silnice, železnice, pošta), jiné"
+        parameters: {label_mode: single, label_source: teacher, definitions: with_definitions, label_set_size: 4}
+        target: {labels: [jiné], label_set: [školství, zdravotnictví, doprava, jiné]}
+        representation: json
+        output: '{"kategorie": "jiné"}'
+      - input:
+          text: "Obecní zastupitelstvo schválilo příspěvek 20 000 Kč na nové dresy pro místní fotbalový oddíl a zároveň rozhodlo o opravě hřiště."
+          label_set: "sport, místní samospráva, kultura, jiné"
+        parameters: {label_mode: multi, label_source: teacher, definitions: names_only, label_set_size: 4}
+        target: {labels: [sport, místní samospráva], label_set: [sport, místní samospráva, kultura, jiné]}
+        representation: label_list
+        output: "sport, místní samospráva"
+    limitations: >-
+      Wikipedia categories are noisy and many-to-many; only the unambiguous part of the mapping is
+      used. Topic boundaries depend on the label set (the same text can be "sport" or "místní
+      samospráva"); multi-label targets require two agreeing teachers. Labels are emitted in
+      label-set order.
+    related: [cls.custom_categories, cls.taxonomy_generate, sum.keywords_generate]
+
+  - id: cls.genre_register
+    name: Určení žánru, typu dokumentu, stylu a obtížnosti
+    purpose: Classify a text by genre / document type, register (formal, colloquial, technical, administrative, …) or reading difficulty, depending on the dimension the instruction names.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage, 30-400 words (never the document header or anything naming the source)"}
+      - {name: label_set, description: "labels of the requested dimension (genre / register / difficulty), varied in wording; includes jiné or nelze určit"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, fiction, nonfiction, scientific, administrative, spoken, encyclopedic, web]}
+      unit: passage
+      length_words: [30, 400]
+      notes: >-
+        Genre labels come from the #2 `genre` field, which is reliable where it is fixed per
+        source or sub-source (psp.cz = administrative; Wikipedia = encyclopedic; UD FicTree =
+        fiction; BUT-LCC discussions = spoken with meta.subgenre=discussion; news media parts =
+        news; Wikisource genre from its categories). Documents with genre "other" or with a
+        genre inferred only heuristically are not used for metadata labels. To prevent source
+        shortcuts each label is sampled from at least two sources and periods where the dataset
+        offers them (e.g. fiction from Wikisource and FicTree; administrative from psp.cz and
+        semANT official gazettes), and OCR is balanced across labels. Register and difficulty
+        need a teacher; difficulty also uses readability features (sentence length, word
+        frequency) as a check.
+    parameters:
+      - {name: dimension, values: [genre, document_type, register, difficulty], default: genre}
+      - {name: label_source, values: [metadata, teacher]}
+      - {name: label_names, values: [czech_default, paraphrased], default: czech_default, description: "paraphrased = the labels are renamed per example (e.g. 'úřední text' / 'administrativní styl')"}
+    canonical_target:
+      type: labels
+      notes: "Genre metadata maps to Czech labels: news=zpravodajství, periodical=časopisecký text, fiction=beletrie, nonfiction=naučná literatura, scientific=odborný text, administrative=úřední a parlamentní text, spoken=mluvený projev nebo diskuse, encyclopedic=encyklopedické heslo, web=webový text."
+    representations:
+      default: label_only
+      supported: [label_only, json, label_with_reason]
+    generation:
+      method: hybrid
+      description: >-
+        dimension=genre: deterministic from metadata (mapping above), with label sets that
+        contain 4-8 genres including the gold one. document_type (dopis, zápis ze schůze,
+        inzerát, recenze, návod, zákon, kázání, …), register and difficulty: teacher labels with
+        two runs that must agree, plus the readability check for difficulty (a "snadný" label is
+        rejected for texts with very long sentences or rare vocabulary).
+      resources: [teacher_llm, judge_llm]
+    validation:
+      target: [metadata label not from genre=other or a heuristic genre assignment, teacher agreement, label in label set]
+      format: [label_in_set]
+      metric: [accuracy, macro-F1, per-source accuracy (to detect source shortcuts)]
+    edge_cases:
+      description: "Mixed or unclear texts (a quoted letter inside a news report, a short fragment): nelze určit when the label set contains it; jiné for genres outside the set."
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Urči, o jaký druh textu jde. Vyber z možností: {label_set}.", style: terse}
+      - {text: "Posuď styl textu – zda je spisovný a neutrální, odborný, úřední, nebo hovorový. Odpověz jedním z uvedených označení.", style: descriptive}
+    examples:
+      - input:
+          text: "Předseda: Dávám slovo panu poslanci Novákovi. Poslanec Novák: Slavná sněmovno! Dovolte mi, abych k osnově zákona o obecních školách pronesl několik poznámek."
+          label_set: "zpravodajství, beletrie, naučná literatura, úřední a parlamentní text, encyklopedické heslo, mluvený projev nebo diskuse, jiné"
+        parameters: {dimension: genre, label_source: metadata, label_names: czech_default}
+        target: {labels: [úřední a parlamentní text], label_set: [zpravodajství, beletrie, naučná literatura, úřední a parlamentní text, encyklopedické heslo, mluvený projev nebo diskuse, jiné]}
+        representation: label_only
+        output: "úřední a parlamentní text"
+      - input:
+          text: "Hele, ten novej zákon je fakt úplná blbost, to vám řeknu rovnou."
+          label_set: "spisovný neutrální, odborný, úřední, hovorový"
+        parameters: {dimension: register, label_source: teacher, label_names: czech_default}
+        target: {labels: [hovorový], label_set: [spisovný neutrální, odborný, úřední, hovorový]}
+        representation: json
+        output: '{"kategorie": "hovorový"}'
+    limitations: >-
+      A parliamentary record is both administrative (as a document) and spoken (as transcribed
+      speech); the #2 genre is the convention used and the label set never offers both without a
+      definition that separates them. Genre is a property of the document, but the input is a
+      passage; passages too short or too generic to show the genre are filtered by a teacher
+      check ("can the genre be determined from this passage?").
+    related: [cls.text_type, cls.period_estimate, rw.register_transfer]
+
+  - id: cls.sentiment_stance
+    name: Určení sentimentu, emocí a postoje autora
+    purpose: Classify sentiment (positive / negative / neutral / mixed), emotion, the author's stance towards a given target, or the rhetorical intent of a text.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: "review, comment, opinion piece, speech excerpt or letter, 10-300 words"}
+      - {name: target, description: "for stance: the entity, proposal or claim towards which the stance is judged (null otherwise)"}
+      - {name: label_set, description: "labels of the requested dimension, including smíšený and/or nelze určit where meaningful"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, czech_sentiment, teacher_llm, judge_llm]
+      select: {genre: [web, spoken, news, periodical, administrative]}
+      unit: passage
+      length_words: [10, 300]
+      notes: >-
+        Training: BUT-LCC discussions and web reviews, psp.cz speeches (stance towards the bill
+        under discussion), historical periodical polemics and letters to the editor; labels from
+        a teacher. czech_sentiment (CSFD, Mall.cz, Facebook) is used only as a benchmark /
+        reference set to calibrate teacher labels (its licence is NC and must be verified). Stance
+        targets are taken from the text's own topic (bill title, named proposal) or a distractor
+        target mentioned only marginally (nelze určit / neutrální).
+    parameters:
+      - {name: dimension, values: [sentiment, emotion, stance, rhetorical_intent], default: sentiment}
+      - {name: granularity, values: [3_way, 5_way, with_mixed], default: with_mixed}
+    canonical_target:
+      type: labels
+      notes: "Default sets: sentiment [pozitivní, negativní, neutrální, smíšený]; stance [pro, proti, neutrální, nelze určit]; emotion [radost, smutek, hněv, strach, překvapení, znechucení, žádná]; rhetorical_intent [informovat, přesvědčit, kritizovat, vyzvat k činu, pobavit, jiné]."
+    representations:
+      default: label_only
+      supported: [label_only, json, label_with_reason]
+    generation:
+      method: teacher
+      description: >-
+        Teacher labels from two runs with different prompts and label orders; kept on agreement,
+        disagreements between e.g. negativní and smíšený become smíšený only if a judge confirms
+        that both polarities are present, otherwise dropped. Teacher accuracy is calibrated on
+        czech_sentiment before generation (minimum agreement required to proceed).
+      resources: [teacher_llm, judge_llm, czech_sentiment]
+    validation:
+      target: [two-run teacher agreement, judge confirmation for smíšený and nelze určit, calibration on czech_sentiment (>= 0.8 accuracy on 3-way)]
+      format: [label_in_set]
+      metric: [accuracy, macro-F1; on czech_sentiment benchmark subset accuracy against human labels]
+    edge_cases:
+      description: "Mixed sentiment (smíšený), irony, texts that do not express any stance on the given target (nelze určit / neutrální)."
+      share: 0.12
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Jaké hodnocení vyjadřuje tato recenze? Odpověz jedním slovem: pozitivní, negativní, neutrální, nebo smíšený.", style: explicit_output}
+      - {text: "Urči, jaký postoj zaujímá autor textu k tématu „{target}“: je pro, proti, neutrální, nebo to z textu nelze určit?", style: descriptive}
+    examples:
+      - input:
+          text: "Hotel má skvělou polohu přímo u pláže, pokoje jsou ale špinavé a hlučné."
+          target: null
+          label_set: "pozitivní, negativní, neutrální, smíšený"
+        parameters: {dimension: sentiment, granularity: with_mixed}
+        target: {labels: [smíšený], label_set: [pozitivní, negativní, neutrální, smíšený]}
+        representation: label_only
+        output: "smíšený"
+      - input:
+          text: "Obchvat by konečně odvedl kamiony z náměstí, kde se dnes nedá v klidu ani přejít silnici."
+          target: "výstavba obchvatu"
+          label_set: "pro, proti, neutrální, nelze určit"
+        parameters: {dimension: stance, granularity: 3_way}
+        target: {labels: [pro], label_set: [pro, proti, neutrální, nelze určit]}
+        representation: json
+        output: '{"kategorie": "pro"}'
+    limitations: >-
+      Irony and historical rhetorical conventions (polite formulae in polemics) make labels
+      unreliable; such items need judge confirmation and are underrepresented. czech_sentiment is
+      NC and restricted to reference/benchmark use; no training example copies its texts.
+    related: [cls.text_type, sem.assertion_status, ext.statements]
+
+  - id: cls.text_type
+    name: Rozlišení zprávy, názoru, reklamy a citace
+    purpose: Distinguish factual reporting, opinion, advertising, quotation and other text types, for one passage or for each of several passages.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: items, description: "1-8 passages (sentences or paragraphs), numbered; from one page/document or from several"}
+      - {name: label_set, description: "default zpráva, názor, reklama, citace, jiné; varied wording and optional additions (oznámení, úřední vyhláška, výzva)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, web, spoken]}
+      unit: passage
+      length_words: [10, 400]
+      notes: >-
+        Historical periodicals (semANT) offer all types on one page: news items, editorials,
+        advertisements (inzeráty, often with prices and addresses), official notices and quoted
+        speeches. Contemporary: BUT-LCC news (reports vs. commentaries, by URL rubric "názory",
+        "komentáře" when available) and discussions (opinion). Quotation items are sentences
+        dominated by direct speech, located with quotation marks and a reporting verb.
+    parameters:
+      - {name: n_items, values: "1-8"}
+      - {name: multi_label, values: [false, true], default: false, description: "true allows e.g. a quoted opinion (citace + názor)"}
+    canonical_target:
+      type: labels
+      label_set: [zpráva, názor, reklama, citace, jiné]
+      notes: "per_item for several passages, labels for one."
+    representations:
+      default: per_item_lines
+      supported: [per_item_lines, json, label_only]
+    generation:
+      method: hybrid
+      description: Rubric-derived labels for contemporary news/commentary; layout region types (advertisement) where the semANT export provides them; pattern-based quotation detection; teacher labels for the rest, kept on two-run agreement.
+      resources: [teacher_llm, judge_llm]
+    validation:
+      target: [rubric labels only from unambiguous rubrics, quotation labels require a quote span covering >= 60 % of the passage, teacher agreement]
+      format: [all_items_once, labels_in_set]
+      metric: [accuracy per item, macro-F1, confusion zpráva/názor reported separately]
+    edge_cases:
+      description: "Passages that are none of the types (jiné: e.g. a weather table, a puzzle); single-passage inputs; mixed passages when multi_label=true."
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "U každé pasáže urči, zda jde o zprávu, názor, reklamu, nebo citaci. Pokud nic z toho nesedí, napiš „jiné“.", style: descriptive}
+      - {text: "Je tento text zpravodajství, nebo vyjádření názoru?", style: terse}
+    examples:
+      - input:
+          items: {"1": "Ve čtvrtek odpoledne se na silnici mezi Kolínem a Kutnou Horou srazila dvě osobní auta. Dva lidé utrpěli lehká zranění.", "2": "Podle mého názoru si město zaslouží lepší správu, než jakou mu poslední roky předvádí současná rada.", "3": "Šicí stroje Singer na splátky! Nejlevnější ceny v okolí. Navštivte náš závod v Pardubicích, Zelená brána č. 12.", "4": "„Nikdy jsem s ničím takovým nesouhlasil,“ prohlásil starosta."}
+          label_set: "zpráva, názor, reklama, citace, jiné"
+        parameters: {n_items: 4, multi_label: false}
+        target: {per_item: {"1": [zpráva], "2": [názor], "3": [reklama], "4": [citace]}, label_set: [zpráva, názor, reklama, citace, jiné]}
+        representation: per_item_lines
+        output: "1: zpráva\n2: názor\n3: reklama\n4: citace"
+    limitations: News reports often contain evaluative wording and quotations; the label describes the dominant function of the passage. Historical "zasláno" (paid letters to the editor) are opinion and advertising at once and are used only with multi_label=true.
+    related: [cls.sentiment_stance, cls.genre_register, seg.section_type, ext.quotations, sem.assertion_status]
+
+  - id: cls.custom_categories
+    name: Třídění pasáží do kategorií zadaných uživatelem
+    purpose: 'Classify several passages into one or more categories defined in the instruction in natural language, with jiné for passages that fit none and an explicit uncertain label where offered (issue example "Zařaď jednotlivé pasáže do jedné nebo více kategorií: hospodářská spolupráce, politické vztahy, kulturní vztahy. Pokud žádná neplatí, použij „jiné“.").'
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: items, description: "2-10 passages (sentences, paragraphs or short articles), numbered; possibly from several documents"}
+      - {name: categories, description: "2-6 categories invented for the example, each a name and optionally a definition, inclusion/exclusion criteria or an example; plus jiné and optionally nelze rozhodnout"}
+    sources:
+      resources: [dataset_historical, dataset_contemporary, dataset_ocr, wikipedia_markup, retriever, teacher_llm, judge_llm]
+      select: {period: [1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+], text_origin: [ocr, ocr_corrected, transcription, born_digital]}
+      unit: multi_passage
+      length_words: [60, 900]
+      notes: >-
+        Passages are drawn from one document (paragraphs of a long article or a page of a
+        periodical) or retrieved around a theme (retriever), so that categories are close and
+        the decision needs reading, e.g. foreign relations of Czechoslovakia in 1920-1938
+        periodicals split into economic, political, cultural. Category sets come from a pool of
+        teacher-proposed and hand-written schemas (application-oriented: archive search facets,
+        agenda topics, complaint types, event types), each with 1-3 wording variants. At least
+        one passage per example fits none of the categories in 30 % of examples, and at least
+        one fits two in 30 %.
+    parameters:
+      - {name: multi_label, values: [true, false], default: true}
+      - {name: definitions, values: [names_only, with_definitions, with_exclusions], default: names_only}
+      - {name: uncertain_label, values: [none, nelze rozhodnout], default: none, description: "if offered, used for passages whose category cannot be decided from the passage itself"}
+      - {name: n_items, values: "2-10"}
+    canonical_target:
+      type: labels
+      notes: "per_item keyed by passage id; labels in category order; jiné only alone; nelze rozhodnout only alone."
+    representations:
+      default: per_item_lines
+      supported: [per_item_lines, json, label_with_reason]
+    generation:
+      method: hybrid
+      description: >-
+        Where the categories correspond to known metadata (Wikipedia category mapping, psp.cz
+        agenda type, periodical rubric) the label is deterministic. Otherwise two teacher runs
+        with the category order permuted label each passage independently (one passage per call,
+        so labels do not depend on neighbours); agreement is required (multi-label: same set),
+        disagreements go to the judge with the definitions, and unresolved passages are removed
+        or, when nelze rozhodnout is offered, labelled with it only if the judge confirms that
+        the passage lacks the needed information.
+      resources: [wikipedia_markup, teacher_llm, judge_llm]
+    validation:
+      target: [every passage labelled once, labels in the category set, jiné / nelze rozhodnout never combined with another label, teacher agreement or judge resolution, per-category consistency probe (renaming a category does not change assignments)]
+      format: [all_items_once, labels_in_set]
+      metric: [per-passage exact match, micro/macro-F1 over categories, accuracy on jiné passages]
+    edge_cases:
+      description: "Passages fitting no category (jiné), passages fitting two or more categories, and passages that cannot be decided (nelze rozhodnout, only when offered)."
+      share: 0.15
+    benchmark:
+      initial: true
+      slices: [applications, historical]
+      notes: Benchmark category sets are written by hand and do not occur in training; labels are checked manually.
+    instructions:
+      - {text: "Zařaď jednotlivé pasáže do jedné nebo více kategorií: {categories}. Pokud žádná neplatí, použij „jiné“.", style: descriptive}
+      - {text: "Roztřiď pasáže podle těchto kategorií: {categories}. U každé pasáže uveď její číslo a kategorii.", style: explicit_output}
+      - {text: "Procházím výstřižky z dobového tisku a potřebuju je roztřídit podle témat {categories}. Co se nehodí nikam, označ jako „jiné“.", style: user_request, heldout: true}
+    examples:
+      - input:
+          items: {"1": "Mezi Československem a Jugoslávií byla podepsána obchodní smlouva, jíž se snižují cla na dovoz obilí a strojů.", "2": "Na pražské výstavě se představí obrazy polských malířů a vystoupí varšavská filharmonie.", "3": "Ministr zahraničních věcí přijel do Bělehradu, kde jednal o spojenecké smlouvě i o zřízení společné obchodní komory.", "4": "V neděli bylo po celý den deštivé počasí."}
+          categories: "hospodářská spolupráce, politické vztahy, kulturní vztahy"
+        parameters: {multi_label: true, definitions: names_only, uncertain_label: none, n_items: 4}
+        target:
+          per_item: {"1": [hospodářská spolupráce], "2": [kulturní vztahy], "3": [hospodářská spolupráce, politické vztahy], "4": [jiné]}
+          label_set: [hospodářská spolupráce, politické vztahy, kulturní vztahy, jiné]
+        representation: per_item_lines
+        output: "1: hospodářská spolupráce\n2: kulturní vztahy\n3: hospodářská spolupráce, politické vztahy\n4: jiné"
+      - input:
+          items: {"1": "Prosím o zaslání formuláře k žádosti o stavební povolení.", "2": "Už potřetí mi nepřišel důchod včas, takhle to dál nejde.", "3": "Ad váš dopis z minulého týdne – souhlasím."}
+          categories: "stížnost (pisatel si stěžuje na službu nebo úřad), žádost (pisatel o něco žádá), poděkování, jiné, nelze rozhodnout (z textu nelze poznat, o co jde)"
+        parameters: {multi_label: false, definitions: with_definitions, uncertain_label: nelze rozhodnout, n_items: 3}
+        target:
+          per_item: {"1": [žádost], "2": [stížnost], "3": [nelze rozhodnout]}
+          label_set: [stížnost, žádost, poděkování, jiné, nelze rozhodnout]
+        representation: json
+        output: '{"1": ["žádost"], "2": ["stížnost"], "3": ["nelze rozhodnout"]}'
+    limitations: >-
+      Labels for invented categories depend on how the categories are read; definitions and the
+      two-teacher agreement reduce but do not remove this. Item 3 of the second example could
+      also be read as jiné; nelze rozhodnout is used only when the definition says so explicitly.
+      Passages from the same page are not independent (shared topic), which is intended.
+    related: [cls.topic, cls.taxonomy_generate, comp.classify_then_extract, ret.relevance_classify]
+
+  - id: cls.taxonomy_generate
+    name: Návrh kategorií pro soubor textů
+    purpose: Propose a small set of category labels (a flat or two-level taxonomy) for a collection of passages and assign every passage to a category.
+    priority: 3
+    feasibility: medium
+    inputs:
+      - {name: items, description: "5-20 short passages or titles, numbered"}
+      - {name: n_categories, description: "requested number of categories (or a range), optional"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, wikipedia_markup, retriever, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, encyclopedic, web, administrative]}
+      unit: multi_passage
+      length_words: [80, 1200]
+      notes: >-
+        Collections built with a known grouping: passages from Wikipedia articles in 3-5 disjoint
+        categories (wikipedia_markup), psp.cz agenda items of different types, periodical items
+        from different rubrics. The known grouping is the reference for clustering quality; the
+        names are free. Collections without a known grouping (retrieved by a theme) use teacher
+        targets only.
+    parameters:
+      - {name: structure, values: [flat, two_level], default: flat}
+      - {name: n_categories, values: "2-6"}
+      - {name: assign_items, values: [true, false], default: true}
+    canonical_target:
+      type: records
+      notes: "One record per category - kategorie (name), popis (one-line description), polozky (list of item ids); every item in exactly one category (or in jiné)."
+    representations:
+      default: json
+      supported: [json, lines, markdown_table]
+    generation:
+      method: hybrid
+      description: >-
+        For collections with a known grouping the partition is deterministic and the teacher only
+        names and describes the groups; otherwise the teacher proposes the taxonomy and the
+        assignment. The judge checks that names are distinct, cover their items and do not
+        overlap.
+      resources: [wikipedia_markup, teacher_llm, judge_llm]
+    validation:
+      target: [every item assigned exactly once, number of categories as requested, judge accepts names and descriptions, names <= 4 words]
+      format: [json_parse, schema_valid]
+      metric: [adjusted Rand index / V-measure against the known grouping, judge score of category names (fit, distinctness)]
+    edge_cases:
+      description: "An item that fits none of the proposed groups goes to a category jiné; a homogeneous collection may need fewer categories than requested (the instruction allows a range)."
+      share: 0.05
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Navrhni pro tyto texty {n_categories} kategorie, krátce každou popiš a uveď, které texty do ní patří.", style: descriptive}
+      - {text: "Jak bys tyhle články rozdělil do skupin? Stačí pár krátkých názvů skupin a čísla článků.", style: user_request}
+    examples:
+      - input:
+          items: {"1": "Obecná škola v Lhotě bude rozšířena o třetí třídu.", "2": "V noci na pondělí vyhořela stodola rolníka Jana Hájka.", "3": "Výroční trh v Chrudimi se letos koná 12. října.", "4": "Okresní školní rada jmenovala nového řídícího učitele v Kostelci.", "5": "Požár v Bystřici zničil tři stavení; škoda se odhaduje na 8 000 K."}
+          n_categories: "3"
+        parameters: {structure: flat, n_categories: 3, assign_items: true}
+        target:
+          fields: {kategorie: {type: str}, popis: {type: str}, polozky: {type: list}}
+          records:
+            - {kategorie: "Školství", popis: "zprávy o školách a učitelích", polozky: ["1", "4"]}
+            - {kategorie: "Požáry", popis: "zprávy o požárech a škodách", polozky: ["2", "5"]}
+            - {kategorie: "Trhy a obchod", popis: "oznámení o trzích a obchodu", polozky: ["3"]}
+        representation: json
+        output: '[{"kategorie": "Školství", "popis": "zprávy o školách a učitelích", "polozky": ["1", "4"]}, {"kategorie": "Požáry", "popis": "zprávy o požárech a škodách", "polozky": ["2", "5"]}, {"kategorie": "Trhy a obchod", "popis": "oznámení o trzích a obchodu", "polozky": ["3"]}]'
+    limitations: Many taxonomies are valid for one collection; only the partition (when known) is compared with a reference, names are judged. Order of categories is by the first item they contain.
+    related: [cls.custom_categories, cls.topic, sum.keywords_generate]
+
+  - id: cls.period_estimate
+    name: Odhad doby vzniku textu
+    purpose: Estimate the period (or decade) in which a text was written or printed from its language, orthography and content; the label comes from document metadata.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage, 30-300 words; explicit years masked when the instruction says so"}
+      - {name: label_set, description: "period buckets (default #2 periods, or coarser / decade buckets) varied per example"}
+    sources:
+      resources: [dataset_historical, dataset_contemporary, dataset_ocr]
+      select: {period: [pre1800, 1800-1849, 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+], text_origin: [ocr, ocr_corrected, transcription, born_digital], requires: [date]}
+      unit: passage
+      length_words: [30, 300]
+      notes: >-
+        Only documents whose `year` describes the language of the text: exact publication or
+        session years (psp.cz, semANT, BUT-LCC dated news); Wikisource only when the year is
+        the year of the transcribed edition (meta.year_semantics), never for modern
+        re-editions of older works; Wikipedia and UD are used only for the post-1990 buckets.
+        Balance: within every label, mix sources and text origins (OCR vs. transcription), so
+        that OCR noise is not a shortcut for "old". Passages are chosen without boilerplate that
+        names the source.
+    parameters:
+      - {name: granularity, values: [period, coarse, decade], default: period, description: "period = #2 periods; coarse = 3-4 merged buckets; decade = 10-year buckets within 1850-1989"}
+      - {name: years_masked, values: [true, false], default: true, description: "four-digit years and dates are replaced by '[rok]' / '[datum]'"}
+    canonical_target:
+      type: labels
+      notes: "Labels are Czech bucket names derived from metadata year (e.g. 1900–1944, před rokem 1850, 30. léta 20. století). Graded scoring uses the bucket distance."
+    representations:
+      default: label_only
+      supported: [label_only, json, label_with_reason]
+    generation:
+      method: deterministic
+      description: The label is the bucket of the document's metadata year; years are masked deterministically (regex for four-digit years 1500-2029 and full dates) when years_masked=true.
+      resources: []
+    validation:
+      target: [year exact or edition year (year_semantics check), masked text contains no four-digit year, label consistent with year]
+      format: [label_in_set]
+      metric: [accuracy, mean absolute bucket distance, accuracy per source and text origin]
+    edge_cases:
+      description: "Contemporary texts as controls, and short or very neutral passages where adjacent buckets are hard to tell (scored with bucket distance); no 'nelze určit' label because the metadata always gives the answer."
+      share: 0.05
+    benchmark:
+      initial: true
+      slices: [historical, ocr]
+    instructions:
+      - {text: "Odhadni, z jakého období text pochází. Vyber jednu z možností: {label_set}.", style: terse}
+      - {text: "Podle jazyka, pravopisu a obsahu urči, kdy text pravděpodobně vznikl. Letopočty jsou v textu skryté. Odpověz jen názvem období.", style: descriptive}
+      - {text: "Mám tenhle útržek bez data. Dokážeš z jazyka odhadnout, ze které doby asi je? Vyber z: {label_set}.", style: user_request, heldout: true}
+    examples:
+      - input:
+          text: "Ministerstvo školství a národní osvěty povolilo, aby se při obecné škole v Lhotě zřídila pobočka pro 4. a 5. postupný ročník. Náklad 3.200 Kč uhradí obec."
+          label_set: "před rokem 1800, 1800–1849, 1850–1899, 1900–1944, 1945–1989, 1990–2009, po roce 2010"
+        parameters: {granularity: period, years_masked: true}
+        target: {labels: [1900–1944], label_set: [před rokem 1800, 1800–1849, 1850–1899, 1900–1944, 1945–1989, 1990–2009, po roce 2010]}
+        representation: label_only
+        output: "1900–1944"
+      - input:
+          text: "Wšem a každému, komuž náležj, se tjmto na wědomj dáwá, že obecnj pastwiště za mlýnem pronagmuto bude tomu, kdož neywjce podá."
+          label_set: "před rokem 1850, 1850–1944, 1945–1989, po roce 1990"
+        parameters: {granularity: coarse, years_masked: true}
+        target: {labels: [před rokem 1850], label_set: [před rokem 1850, 1850–1944, 1945–1989, po roce 1990]}
+        representation: json
+        output: '{"kategorie": "před rokem 1850"}'
+    limitations: >-
+      Wikisource year semantics vary (first edition vs. transcribed edition); documents without
+      a reliable edition year are excluded. Orthographic cues (w, au, g/j) date text only to
+      before the reform of 1849 and are less reliable for reprints. Historical inputs are
+      dominated by a few sources until semANT is integrated, which makes source shortcuts a real
+      risk; per-source accuracy is reported.
+    related: [cls.genre_register, hist.orthography_normalize, ext.metadata]

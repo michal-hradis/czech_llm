@@ -1,0 +1,510 @@
+family: summarization
+title: Summarization, abstraction and titles
+description: >-
+  Condensing a text (or several) into a shorter text, a selection of its sentences, points, a
+  title or keywords, and checking a given summary against its source. Deterministic or
+  human-written references are used wherever the sources provide them:
+    Wikipedia lead        - a human abstract of the article body (wikipedia_markup); also used as
+                            the reference for extractive oracles.
+    section headings      - human titles of Wikipedia/Wikisource sections (requires: headings).
+    article headlines     - headlines of periodical articles (semANT multi_article pages): the
+                            headline is cut off the article and becomes the target.
+    categories            - Wikipedia categories as weak keyword references.
+  Everything else (length-, audience- or focus-specific abstracts) is teacher-generated and
+  validated with automatic checks (length, language, named entities / numbers / dates of the
+  output occur in the source, required items present) before an LLM judge for faithfulness and
+  coverage. A different length, focus, audience or number of points is a different semantic
+  configuration and needs its own target; only the rendering (plain / JSON / bullets / numbered)
+  is varied freely.
+  Inputs from OCR are summarized as they are: the summary is written in correct contemporary
+  spelling and must not copy OCR errors (names are given in their corrected form when certain).
+
+tasks:
+
+  - id: sum.abstractive
+    name: Abstraktivní shrnutí
+    purpose: Summarize a passage or document in the requested length (one sentence, N sentences, at most N words) and for the requested audience, faithfully and without new information.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage or document, 80-1500 words (contemporary, historical transcription or raw OCR)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, wikipedia_markup, teacher_llm, judge_llm, nametag, udpipe]
+      select: {genre: [news, periodical, encyclopedic, administrative, nonfiction, scientific, web], text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+      unit: passage
+      length_words: [80, 1500]
+      notes: >-
+        Wikipedia: the article body (without the lead) is the input and the lead is a reference
+        summary (used for training only when the lead does not contain facts missing from the body,
+        checked by the judge; otherwise kept as a benchmark reference with that caveat). Historical:
+        periodical articles, parliamentary speeches (psp.cz), Wikisource chapters. OCR: semANT and
+        psp.cz pages with moderate noise (CER band recorded). Several lengths of the same input are
+        separate targets; at most 2 lengths per passage.
+    parameters:
+      - {name: length, values: [one_sentence, "2-3_sentences", max_50_words, max_100_words, max_200_words], description: "always stated; a different length is a new target"}
+      - {name: audience, values: [general, expert, children, none], default: none}
+      - {name: language_of_summary, values: [cs], default: cs, description: "always Czech (foreign sources are tr.crosslingual_summary)"}
+    canonical_target:
+      type: text
+      notes: Contemporary standard Czech regardless of the input's period or noise; past events in past tense.
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: hybrid
+      description: >-
+        Wikipedia lead as a reference where usable (length=one_sentence uses the first lead
+        sentence only when it is a summary rather than a definition); otherwise teacher summaries
+        with the length in the prompt, checked automatically and judged. For OCR input the teacher
+        sees the OCR text and, when available, the corrected transcription (ocr_pair) to avoid
+        propagating recognition errors; the model input remains the OCR text.
+      resources: [wikipedia_markup, teacher_llm, judge_llm, nametag, udpipe]
+    validation:
+      target:
+        - "length constraint satisfied (sentence count by sentence_splitter, word count by whitespace tokens)"
+        - "named entities, numbers and dates of the summary occur in the source (lemma / value match; OCR source: fuzzy match with edit distance <= 2)"
+        - output language is Czech (language-id check)
+        - judge - faithfulness (no contradiction, no unsupported claim), coverage of the main points, suitability for the audience
+      format: [non-empty, no preamble ("Shrnutí:"), length re-checked on the rendered text, JSON parse for json_wrapper]
+      metric: [LLM judge (faithfulness, coverage, fluency), constraint satisfaction, ROUGE-L / chrF against Wikipedia leads (secondary)]
+    edge_cases:
+      description: "Very short input (1-2 sentences) asked for a one-sentence summary: a single faithful sentence, possibly close to the input. Inputs shorter than the length limit are not sampled for word-limit variants."
+      share: 0.03
+    benchmark:
+      initial: true
+      slices: [contemporary, historical, ocr]
+      notes: Benchmark examples are judged against the source (reference-free) with fixed length variants; references (leads, teacher summaries) are only secondary.
+    instructions:
+      - {text: "Shrň text jednou větou.", style: terse}
+      - {text: "Napiš shrnutí textu v rozsahu {length}. Uveď jen informace, které v textu jsou.", style: descriptive}
+      - {text: "Shrň tento článek ve dvou až třech větách tak, aby ho pochopilo i dítě.", style: user_request}
+      - {text: "O čem tento text pojednává? Odpověz stručným shrnutím ve třech větách.", style: user_request, heldout: true}
+    examples:
+      - input: {text: "Na zasedání obecního zastupitelstva v Lomnici dne 5. dubna 1931 bylo jednáno o zřízení vodovodu. Starosta Antonín Beneš oznámil, že zemský úřad přislíbil subvenci 40 000 Kč. Zbytek nákladů uhradí obec z půjčky u místní spořitelny. Návrh byl přijat všemi hlasy kromě dvou."}
+        parameters: {length: one_sentence, audience: none, language_of_summary: cs}
+        target: {text: "Zastupitelstvo v Lomnici 5. dubna 1931 téměř jednomyslně schválilo stavbu vodovodu, kterou zaplatí subvence zemského úřadu ve výši 40 000 Kč a půjčka od místní spořitelny."}
+        representation: plain
+        output: "Zastupitelstvo v Lomnici 5. dubna 1931 téměř jednomyslně schválilo stavbu vodovodu, kterou zaplatí subvence zemského úřadu ve výši 40 000 Kč a půjčka od místní spořitelny."
+      - input: {text: "Spolkový dům v Kostelci byl slavnostně otevřen v neděli 2. září. Stavba stá1a 85 000 Kč a byla hrazena hlavné ze sbírek členů. V nové budově bude míti své místnosti také obecní knihovua."}
+        parameters: {length: one_sentence, audience: none, language_of_summary: cs}
+        target: {text: "V Kostelci byl 2. září otevřen spolkový dům za 85 000 Kč, placený hlavně ze sbírek členů, v němž bude sídlit i obecní knihovna."}
+        representation: json_wrapper
+        output: '{"text": "V Kostelci byl 2. září otevřen spolkový dům za 85 000 Kč, placený hlavně ze sbírek členů, v němž bude sídlit i obecní knihovna."}'
+    limitations: >-
+      Wikipedia leads sometimes add facts absent from the body (and the body may be in the
+      teachers' pre-training data); they are filtered or used only as secondary references.
+      Reference-free judging favours fluent summaries; constraint checks are reported separately.
+    related: [sum.focused, sum.extractive, rw.shorten, sum.faithfulness_check]
+
+  - id: sum.extractive
+    name: Extraktivní shrnutí (výběr klíčových vět)
+    purpose: Select the K sentences that best summarize a text, returned as ids or verbatim.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: sentences, description: "the document split into sentences, labelled [1], [2], ... (5-40 sentences)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, wikipedia_markup, sentence_splitter, teacher_llm, judge_llm]
+      select: {genre: [news, encyclopedic, periodical, administrative, nonfiction], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: document
+      length_words: [100, 1200]
+      notes: >-
+        Sentences are split with sentence_splitter and labelled; K is 1-5 and at most 30 % of the
+        sentences. Wikipedia articles (body as input, lead as reference) give a deterministic oracle.
+    parameters:
+      - {name: k, values: "1-5", description: "number of sentences; a different K is a new target"}
+      - {name: order, values: [document_order], default: document_order, description: selected ids are returned in document order}
+    canonical_target:
+      type: item_selection
+      notes: "selected = K sentence ids in document order."
+    representations:
+      default: ids
+      supported: [ids, json_ids, quoted_items, marked_items]
+    generation:
+      method: hybrid
+      description: >-
+        Greedy oracle: choose the K sentences maximizing ROUGE-2 + chrF against a reference abstract
+        (Wikipedia lead; otherwise a judge-validated sum.abstractive target of a matching length);
+        ties broken by earlier position. A judge then checks that the selection is not redundant;
+        redundant selections are re-run with a redundancy penalty.
+      resources: [wikipedia_markup, teacher_llm, judge_llm]
+    validation:
+      target: [exactly K ids, ids valid, no two selected sentences with chrF > 0.6 to each other (redundancy)]
+      format: [ids from the input, count == K, verbatim sentences for quoted_items]
+      metric: [overlap with oracle selection (F1), ROUGE of the selected sentences against the reference abstract]
+    edge_cases:
+      description: "K equals the number of sentences (very short text, few examples): all ids are selected."
+      share: 0.02
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Vyber věty, které text nejlépe shrnují (počet vět: {k}). Odpověz jejich čísly.", style: explicit_output}
+      - {text: "Které věty jsou pro obsah textu nejdůležitější? Vypiš {k} z nich v přesném znění.", style: user_request, representation: quoted_items}
+    examples:
+      - input:
+          sentences:
+            "1": "Vltava je nejdelší řeka v Česku."
+            "2": "Její jméno je germánského původu."
+            "3": "Pramení na Šumavě a u Mělníka se vlévá do Labe."
+            "4": "Na řece leží soustava přehrad nazývaná Vltavská kaskáda."
+            "5": "V Praze přes ni vede řada známých mostů."
+        parameters: {k: 2, order: document_order}
+        target: {selected: ["1", "3"]}
+        representation: ids
+        output: "1, 3"
+      - input:
+          sentences:
+            "1": "Vltava je nejdelší řeka v Česku."
+            "2": "Její jméno je germánského původu."
+            "3": "Pramení na Šumavě a u Mělníka se vlévá do Labe."
+            "4": "Na řece leží soustava přehrad nazývaná Vltavská kaskáda."
+            "5": "V Praze přes ni vede řada známých mostů."
+        parameters: {k: 2, order: document_order}
+        target: {selected: ["1", "3"]}
+        representation: quoted_items
+        output: "Vltava je nejdelší řeka v Česku.\nPramení na Šumavě a u Mělníka se vlévá do Labe."
+    limitations: >-
+      Several selections can be equally good; the benchmark therefore scores ROUGE against the
+      abstract as well as oracle agreement. Wikipedia lead sentences are never in the input (the lead
+      is the reference).
+    related: [sum.abstractive, ret.relevant_span_highlight, ext.statements]
+
+  - id: sum.focused
+    name: Shrnutí zaměřené na téma nebo dotaz
+    purpose: Summarize only what one or several documents say about a given aspect or query, as a list of points; nothing about other topics, an explicit empty answer when the aspect is absent.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: "passage, 80-1500 words, or several documents wrapped in <dokument id=...> (multi-document)"}
+      - {name: focus, description: "aspect, topic or query (e.g. školství, ceny potravin, 'Co se rozhodlo o stavbě mostu?')"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, retriever, teacher_llm, judge_llm, nametag]
+      select: {genre: [news, periodical, administrative, encyclopedic, nonfiction], text_origin: [born_digital, transcription, ocr_corrected, ocr], requires: [paragraphs]}
+      unit: passage
+      length_words: [80, 1500]
+      notes: >-
+        Prefer multi-topic inputs: council minutes, parliamentary debates, newspaper pages with
+        short news, Wikipedia articles with several sections. Focus terms are sampled from topics a
+        teacher lists for the passage (positive) and from topics of other documents of the same
+        split (negative, edge case). Multi-document inputs: 2-4 documents from the retriever for the
+        same focus, at least one not mentioning it (distractor).
+    parameters:
+      - {name: n_points, values: [1, 2, 3, 5, up_to_5], description: "exact or maximum number of points; a different number is a new target"}
+      - {name: multi_document, values: [true, false], default: false}
+      - {name: focus_kind, values: [aspect, query]}
+    canonical_target:
+      type: text_list
+      notes: "items = summary points (one sentence each) in source order; ordered=false. Empty list when the input says nothing about the focus."
+    representations:
+      default: bullets
+      supported: [bullets, numbered, json_array]
+    generation:
+      method: teacher
+      description: >-
+        Teacher first marks the sentences relevant to the focus (as in ret.relevant_span_highlight),
+        then writes the points from those sentences only. Negative focus terms are verified by the
+        teacher and judge (both must agree that nothing relevant is present).
+      resources: [teacher_llm, judge_llm, nametag]
+    validation:
+      target:
+        - number of points matches n_points (exact or maximum)
+        - each point is supported by marked sentences (judge per point) and is about the focus
+        - named entities, numbers and dates occur in the source
+        - "no point about off-focus content (judge)"
+        - "empty target only if teacher and judge agree that the focus is absent"
+      format: [one point per line with the rendering prefix, "empty result rendered as Žádné or []"]
+      metric: [LLM judge (focus precision, faithfulness, coverage of focus-relevant content), accuracy on absent-focus examples, count constraint]
+    edge_cases:
+      description: "The text does not mention the focus: Žádné (bullets/numbered) or [] (json_array)."
+      share: 0.12
+    benchmark:
+      initial: true
+      slices: [applications, historical]
+    instructions:
+      - {text: "Shrň článek ve {n_points} bodech z hlediska jeho informací o tématu {focus}. O ostatních tématech se nezmiňuj.", style: descriptive}
+      - {text: "Co se v textu píše o tématu {focus}? Odpověz v bodech.", style: user_request}
+      - {text: "Shrň, co dokumenty uvádějí k dotazu: {focus}. Počet bodů: nejvýše {n_points}. Pokud dokumenty k dotazu nic neobsahují, napiš „Žádné“.", style: explicit_output, heldout: true}
+    examples:
+      - input: {text: "Obecní rada projednala rozpočet na rok 1936. Na opravu silnice do Lhoty bylo vyčleněno 12 000 Kč. Pro obecnou školu se zakoupí nové lavice a rozšíří se školní knihovna. Řídící učitel Jan Mareš požádal o zřízení třetí třídy, o čemž rozhodne okresní školní výbor. Hasičskému sboru byla schválena podpora 2 000 Kč.", focus: školství}
+        parameters: {n_points: 2, multi_document: false, focus_kind: aspect}
+        target: {items: ["Obecní škola dostane nové lavice a rozšíří se její knihovna.", "Řídící učitel Jan Mareš požádal o zřízení třetí třídy; rozhodne o ní okresní školní výbor."]}
+        representation: bullets
+        output: "- Obecní škola dostane nové lavice a rozšíří se její knihovna.\n- Řídící učitel Jan Mareš požádal o zřízení třetí třídy; rozhodne o ní okresní školní výbor."
+      - input: {text: "Obecní rada projednala rozpočet na rok 1936. Na opravu silnice do Lhoty bylo vyčleněno 12 000 Kč. Pro obecnou školu se zakoupí nové lavice a rozšíří se školní knihovna. Řídící učitel Jan Mareš požádal o zřízení třetí třídy, o čemž rozhodne okresní školní výbor. Hasičskému sboru byla schválena podpora 2 000 Kč.", focus: zdravotnictví}
+        parameters: {n_points: up_to_5, multi_document: false, focus_kind: aspect}
+        target: {items: []}
+        representation: json_array
+        output: "[]"
+    limitations: >-
+      Focused prose summaries (a paragraph instead of points) are not a rendering of this target;
+      they would need a separate teacher target and are left out of the initial catalogue. Topic
+      boundaries are fuzzy (is a school road "školství"?); the judge decides relevance.
+    related: [sum.abstractive, comp.retrieve_summarize, ret.relevant_span_highlight, sem.shared_unique]
+
+  - id: sum.title
+    name: Nadpis, perex a anotace
+    purpose: Produce a title, subtitle, annotation (short description), abstract or lead paragraph for a passage or article.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "article, section or passage without its title, 40-1500 words (including raw OCR)"}
+    sources:
+      resources: [dataset_ocr, dataset_historical, dataset_contemporary, wikipedia_markup, teacher_llm, judge_llm, nametag]
+      select: {genre: [periodical, news, encyclopedic, nonfiction, administrative], text_origin: [ocr, ocr_corrected, transcription, born_digital]}
+      unit: passage
+      length_words: [40, 1500]
+      notes: >-
+        Deterministic titles: Wikipedia / Wikisource section headings (requires headings; the
+        section text is the input), headlines of articles on semANT periodical pages
+        (multi_article; the headline line is removed from the article and becomes the target, with
+        OCR errors in the headline corrected by the teacher and the correction validated as an OCR
+        edit). Leads: Wikipedia lead for the article body. Annotations and subtitles: teacher. Generic
+        headings ("Úvod", "Historie", "Zprávy") are filtered out of the deterministic references.
+    parameters:
+      - {name: kind, values: [title, subtitle, annotation, abstract, lead], description: "title <= 12 words, subtitle <= 20 words, annotation 1-2 sentences, abstract / lead 2-5 sentences"}
+      - {name: style, values: [neutral, newspaper, scholarly], default: neutral}
+    canonical_target:
+      type: text
+      notes: Titles have no final period and are in sentence case (only the first word and proper names capitalized), even when the original headline was in capitals.
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: hybrid
+      description: Extracted headings / headlines / leads where available (normalized casing); teacher otherwise, with automatic checks and a judge.
+      resources: [wikipedia_markup, teacher_llm, judge_llm, nametag]
+    validation:
+      target:
+        - length per kind (words / sentences); titles without a final period
+        - named entities and numbers in the title occur in the text
+        - "deterministic references: heading not generic (stop-list), not a verbatim copy of the first sentence"
+        - judge - the title/annotation is accurate and informative (not misleading, not clickbait)
+      format: [single line for title/subtitle, no quotation marks around the title, no preamble ("Nadpis:"), JSON parse for json_wrapper]
+      metric: [LLM judge (accuracy, informativeness) against the text, chrF / BERTScore against the original heading (secondary, many valid titles)]
+    edge_cases:
+      description: "Article that already starts with a heading-like first line (OCR pages): the title must still be produced; copying the first line is correct only if it is the real headline (then that example is skipped)."
+      share: 0.0
+    benchmark:
+      initial: true
+      slices: [ocr, applications]
+      notes: Benchmark uses semANT headlines (OCR, applications) and Wikipedia section headings (contemporary control) with judge scoring.
+    instructions:
+      - {text: "Navrhni k textu výstižný nadpis.", style: terse}
+      - {text: "Napiš k článku krátkou anotaci (nejvýše dvě věty), jaká se uvádí v katalogu.", style: descriptive}
+      - {text: "Tenhle článek z novin nemá nadpis. Jak by se mohl jmenovat?", style: user_request, heldout: true}
+    examples:
+      - input: {text: "V neděli dne 14. června konala se v Sokolovně valná hromada místniho hasičského sboru. Velitel br. Karel Novotný podal zprávu o činnosti za uplynulý rok, v němž sbor zasahoval při čtyřech požárech. Usneseno zakoupiti novou motorovou stříkačku."}
+        parameters: {kind: title, style: newspaper}
+        target: {text: "Valná hromada hasičského sboru"}
+        representation: plain
+        output: "Valná hromada hasičského sboru"
+      - input: {text: "V neděli dne 14. června konala se v Sokolovně valná hromada místniho hasičského sboru. Velitel br. Karel Novotný podal zprávu o činnosti za uplynulý rok, v němž sbor zasahoval při čtyřech požárech. Usneseno zakoupiti novou motorovou stříkačku."}
+        parameters: {kind: annotation, style: neutral}
+        target: {text: "Hasičský sbor na valné hromadě zhodnotil uplynulý rok se čtyřmi zásahy u požárů a rozhodl o koupi nové motorové stříkačky."}
+        representation: json_wrapper
+        output: '{"text": "Hasičský sbor na valné hromadě zhodnotil uplynulý rok se čtyřmi zásahy u požárů a rozhodl o koupi nové motorové stříkačky."}'
+    limitations: >-
+      Original headlines of historical newspapers are often generic ("Z obce", "Různé zprávy") and
+      are filtered; many valid titles exist, so reference metrics are secondary. Query-focused
+      titles are ret.query_title.
+    related: [ret.query_title, sum.abstractive, ext.metadata, seg.article_split]
+
+  - id: sum.structured
+    name: Strukturované shrnutí (body, teze, časová osa)
+    purpose: Restate a text as key facts, main arguments, the main thesis or a chronological timeline, as a list of short points.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: "passage, 80-1200 words"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm, judge_llm, nametag]
+      select: {genre: [news, periodical, encyclopedic, administrative, nonfiction, scientific], text_origin: [born_digital, transcription, ocr_corrected], requires: [date]}
+      unit: passage
+      length_words: [80, 1200]
+      notes: >-
+        timeline: biographies and history sections of Wikipedia, chronicles, obituaries in
+        periodicals (several explicit dates, often out of order). arguments / thesis: opinion
+        articles, parliamentary speeches, scientific abstracts. key_facts: news and encyclopedic text.
+        The `date` flag is required only for timeline sampling.
+    parameters:
+      - {name: mode, values: [key_facts, arguments, thesis, timeline], description: "thesis = exactly one item; timeline items start with the date ('1868 – ...'), sorted chronologically"}
+      - {name: max_items, values: "1-8"}
+    canonical_target:
+      type: text_list
+      notes: "ordered=true for timeline (chronological) and arguments (as in the text); timeline dates are normalized (YYYY, or 'D. M. YYYY' when the day is known) as the item prefix."
+    representations:
+      default: bullets
+      supported: [bullets, numbered, json_array]
+    generation:
+      method: hybrid
+      description: >-
+        timeline: dates and event clauses extracted by the teacher with temporal expressions checked
+        against ext.temporal_expressions-style normalization, sorted deterministically by the
+        normalized date. Other modes: teacher, validated.
+      resources: [teacher_llm, judge_llm, nametag]
+    validation:
+      target:
+        - item count <= max_items (thesis exactly 1)
+        - "timeline: every date occurs in the source (value match), items sorted by date, events supported (judge)"
+        - named entities and numbers occur in the source
+        - "judge - each item is a fact/argument of the text (not the judge's opinion), no duplicates, the thesis is the author's main claim"
+      format: [rendering prefixes, no duplicate items after case folding]
+      metric: [LLM judge (faithfulness, coverage), timeline date recall and order accuracy against teacher reference]
+    edge_cases:
+      description: "timeline mode on a text without explicit dates: Žádné."
+      share: 0.05
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Sestav z textu časovou osu: každou událost uveď na samostatném řádku i s datem, chronologicky.", style: explicit_output}
+      - {text: "Vypiš hlavní argumenty autora v bodech.", style: terse}
+      - {text: "Jaká je hlavní teze tohoto textu? Odpověz jednou větou.", style: user_request}
+    examples:
+      - input: {text: "Čtenářský spolek obnovil činnost v roce 1919, kdy se členové vrátili z fronty. Založen byl roku 1868 z podnětu místního faráře. Vlastní budovu s knihovnou postavil v roce 1885."}
+        parameters: {mode: timeline, max_items: 5}
+        target: {items: ["1868 – založení spolku z podnětu místního faráře", "1885 – stavba vlastní budovy s knihovnou", "1919 – obnovení činnosti po návratu členů z fronty"]}
+        representation: numbered
+        output: "1. 1868 – založení spolku z podnětu místního faráře\n2. 1885 – stavba vlastní budovy s knihovnou\n3. 1919 – obnovení činnosti po návratu členů z fronty"
+      - input: {text: "Čtenářský spolek obnovil činnost v roce 1919, kdy se členové vrátili z fronty. Založen byl roku 1868 z podnětu místního faráře. Vlastní budovu s knihovnou postavil v roce 1885."}
+        parameters: {mode: thesis, max_items: 1}
+        target: {items: ["Čtenářský spolek působí od roku 1868 a po přerušení obnovil činnost v roce 1919."]}
+        representation: bullets
+        output: "- Čtenářský spolek působí od roku 1868 a po přerušení obnovil činnost v roce 1919."
+    limitations: >-
+      Structured event records (participants, place, outcome) are ext.events; this task produces
+      short free-text points. Relative dates ("o rok později") are resolved only when the anchor is
+      explicit; otherwise the event is left out of the timeline.
+    related: [ext.events, ext.statements, ext.temporal_expressions, sum.abstractive]
+
+  - id: sum.keywords_generate
+    name: Generování klíčových slov a témat
+    purpose: Generate keywords or short topic descriptions for a text (normalized, in the nominative, not necessarily verbatim).
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage or document, 50-1500 words"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, wikipedia_markup, udpipe, teacher_llm, judge_llm]
+      select: {genre: [encyclopedic, news, periodical, nonfiction, scientific, administrative], text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+      unit: passage
+      length_words: [50, 1500]
+      notes: >-
+        Wikipedia categories (minus maintenance categories) are a weak, deterministic reference and
+        are mixed into the teacher prompt as hints; for other sources the teacher generates
+        keywords. Historical and OCR inputs get keywords in contemporary spelling, useful for
+        search over digitized collections.
+    parameters:
+      - {name: n, values: "3-10", description: "number of keywords (exact)"}
+      - {name: kind, values: [keywords, topic_labels], default: keywords, description: "topic_labels = 2-5 word topic descriptions (e.g. 'obecní samospráva', 'stavba vodovodu')"}
+    canonical_target:
+      type: text_list
+      notes: Items in the nominative singular (or plural for pluralia tantum / category-like labels), lower case except proper names; ordered by importance.
+    representations:
+      default: comma_separated
+      supported: [comma_separated, bullets, json_array]
+    generation:
+      method: hybrid
+      description: Teacher generation with category hints; lemma normalization of single words via udpipe; deduplication; judge for relevance.
+      resources: [wikipedia_markup, udpipe, teacher_llm, judge_llm]
+    validation:
+      target:
+        - exactly n items, no duplicates after lemmatization
+        - "items are in the nominative (udpipe Case=Nom for the head noun)"
+        - "at least half of the items relate to content words of the text (lemma overlap or judge)"
+        - judge - every keyword is relevant and specific (no 'text', 'článek', 'informace')
+      format: [count constraint, separator per rendering]
+      metric: [LLM judge (relevance, specificity), overlap with Wikipedia categories (recall, lemmatized)]
+    edge_cases:
+      description: "None - every text has keywords; texts too short or empty after OCR noise filtering are not sampled."
+      share: 0.0
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Navrhni klíčová slova, která vystihují obsah textu (počet: {n}).", style: terse}
+      - {text: "Urči hlavní témata textu a pojmenuj každé krátkým výrazem v 1. pádě.", style: descriptive}
+    examples:
+      - input: {text: "Vltava je nejdelší řeka v Česku. Pramení na Šumavě, protéká Českými Budějovicemi a Prahou a u Mělníka se vlévá do Labe. Na jejím toku vznikla soustava přehradních nádrží, tzv. Vltavská kaskáda, která slouží k výrobě elektřiny a regulaci průtoku."}
+        parameters: {n: 4, kind: keywords}
+        target: {items: ["Vltava", "řeky v Česku", "Vltavská kaskáda", "vodní elektrárny"]}
+        representation: comma_separated
+        output: "Vltava, řeky v Česku, Vltavská kaskáda, vodní elektrárny"
+    limitations: >-
+      Keyword sets are not unique; reference overlap is low by nature, so the judge is primary.
+      Verbatim keyphrase extraction is ext.keyphrases; this task allows normalized and abstract
+      keywords.
+    related: [ext.keyphrases, cls.topic, cls.taxonomy_generate]
+
+  - id: sum.faithfulness_check
+    name: Kontrola věrnosti shrnutí
+    purpose: Given a source and a summary of it, list information the summary distorts, adds without support, or (when asked) omits.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "source passage, 50-800 words"}
+      - {name: summary, description: "summary to check, 1-6 sentences"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, morfflex, nametag, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, encyclopedic, administrative, nonfiction], text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [50, 800]
+      notes: >-
+        Faithful summaries come from validated sum.abstractive targets (or Wikipedia leads that
+        passed the faithfulness judge). Errors are injected deterministically: entity swap with an
+        entity of the same type from the source or the same split, number/date change, negation
+        flip (morfflex), role swap (agent/patient), added unsupported clause (from another
+        document of the same topic), and removal of a key sentence (for check_omissions=true).
+        Unmodified summaries form the negative (faithful) class.
+    parameters:
+      - {name: check_omissions, values: [true, false], default: false, description: "whether omitted key information is also reported (must be stated)"}
+      - {name: n_errors, values: "0-3"}
+    canonical_target:
+      type: records
+      notes: >-
+        Fields: typ (zkresleno | přidáno | vynecháno), uryvek (verbatim span of the summary; null
+        for vynecháno), v_textu (what the source says - verbatim span of the source for zkresleno
+        and vynecháno, null for přidáno). Records in summary order, omissions last.
+    representations:
+      default: json
+      supported: [json, markdown_table, lines]
+    generation:
+      method: hybrid
+      description: Errors are known from the injection (deterministic target); a teacher only smooths the corrupted summary's grammar (agreement after a swap), and a judge confirms each injected error really changes meaning and that no other error exists.
+      resources: [morfflex, nametag, teacher_llm, judge_llm]
+    validation:
+      target:
+        - uryvek occurs in the summary, v_textu in the source
+        - "every injected change is listed; faithful summaries have no records"
+        - judge - injected change is a real meaning change (not a synonym) and the corrupted summary is otherwise faithful
+      format: [schema valid, typ from the enum, verbatim fields are substrings]
+      metric: [detection precision/recall per error type, binary accuracy (faithful vs. not)]
+    edge_cases:
+      description: "Faithful summary: no records - [] (json) or Žádné (lines, markdown_table)."
+      share: 0.3
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Porovnej shrnutí s původním textem a vypiš informace, které shrnutí zkresluje nebo které v textu nejsou.", style: descriptive}
+      - {text: "Je toto shrnutí věrné? Vypiš každou chybu se zařazením: zkresleno, přidáno, nebo vynecháno.", style: explicit_output}
+    examples:
+      - input:
+          text: "Obecní rada v Kolíně schválila 3. května stavbu nové školy. Náklady odhadla na 2 miliony korun."
+          summary: "Obecní rada v Kolíně schválila 5. května stavbu nové školy a tělocvičny."
+        parameters: {check_omissions: false, n_errors: 2}
+        target:
+          fields: {typ: {type: enum, enum: [zkresleno, přidáno, vynecháno]}, uryvek: {type: str, verbatim: true}, v_textu: {type: str, verbatim: true}}
+          records:
+            - {typ: zkresleno, uryvek: "5. května", v_textu: "3. května"}
+            - {typ: přidáno, uryvek: "a tělocvičny", v_textu: null}
+        representation: json
+        output: '[{"typ": "zkresleno", "uryvek": "5. května", "v_textu": "3. května"}, {"typ": "přidáno", "uryvek": "a tělocvičny", "v_textu": null}]'
+      - input:
+          text: "Obecní rada v Kolíně schválila 3. května stavbu nové školy. Náklady odhadla na 2 miliony korun."
+          summary: "Kolínská rada 3. května schválila stavbu nové školy, jejíž náklady odhadla na 2 miliony korun."
+        parameters: {check_omissions: false, n_errors: 0}
+        target:
+          fields: {typ: {type: enum, enum: [zkresleno, přidáno, vynecháno]}, uryvek: {type: str, verbatim: true}, v_textu: {type: str, verbatim: true}}
+          records: []
+        representation: lines
+        output: "Žádné"
+    limitations: >-
+      Injected errors are easier than natural summarization errors; a smaller set of real model
+      summaries annotated by a judge (and manually in #4) is added for evaluation. Omission is
+      subjective and only scored with check_omissions=true and injected deletions. Overlaps with
+      sem.version_diff (symmetric comparison of two texts) and sem.claim_verify.
+    related: [sem.version_diff, sem.claim_verify, sum.abstractive, tr.error_detect]

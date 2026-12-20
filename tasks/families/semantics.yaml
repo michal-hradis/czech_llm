@@ -1,0 +1,594 @@
+family: semantics
+title: Semantic understanding, comparison and reasoning over text
+description: >-
+  Judging meaning relations between texts and within a text: equivalence, entailment, support by
+  evidence, factual differences, shared and unique content, temporal/causal structure, the
+  assertion status of statements, and questions that need several passages. Shared rules:
+    * Minimal semantic pairs are a required part of every task's data: a text and a copy that
+      differs in exactly one property - negation, a quantity, a name, a date, a temporal relation
+      (před/po), modality (jistě/možná/měl by), or attribution (podle X). They are produced by
+      deterministic or teacher edits of real source sentences, the changed property is recorded in
+      the example metadata, and for every perturbed item its unperturbed twin is kept in the same
+      split so that a model cannot rely on surface artefacts of the edits.
+    * Paraphrases that change wording but not meaning are the counterpart: high lexical overlap
+      with different meaning and low overlap with the same meaning are both sampled.
+    * The answer is determined only by the supplied text(s), never by world knowledge; items whose
+      label would change with outside knowledge are dropped by the judge.
+    * Label distributions are balanced per task; "nelze určit" / insufficient information is
+      always a possible answer.
+
+tasks:
+
+  - id: sem.paraphrase_identify
+    name: Rozpoznání parafráze a sémantické podobnosti
+    purpose: Decide whether two sentences or short passages express the same meaning (binary), or grade their semantic similarity on a 0-5 scale.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text_a, description: sentence or short passage}
+      - {name: text_b, description: sentence or short passage}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm, judge_llm, wmt]
+      select: {genre: [news, encyclopedic, periodical, administrative, nonfiction]}
+      unit: sentence
+      length_words: [6, 80]
+      notes: >-
+        text_a is a real sentence. Positives: teacher paraphrases (validated by a judge) and, for
+        the benchmark, different human translations/edits of the same sentence where available.
+        Negatives: minimal edits of a positive paraphrase (negation, number, name, date, temporal
+        relation, modality) and retrieved sentences about the same entity from the same split.
+        Graded mode adds pairs at intermediate similarity (one fact added or omitted).
+    parameters:
+      - {name: mode, values: [binary, graded], default: binary}
+      - {name: perturbation, values: [none, negation, quantity, name, date, temporal, modality, topic_neighbour], description: "how text_b was derived (metadata; drives balancing)"}
+    canonical_target:
+      type: labels
+      label_set: [parafráze, není parafráze]
+      notes: 'graded mode uses label_set ["0", "1", "2", "3", "4", "5"] (5 = same meaning, 0 = unrelated), set in the example target.'
+    representations:
+      default: label_only
+      supported: [label_only, json, label_with_reason]
+    generation:
+      method: hybrid
+      description: >-
+        Binary labels known by construction (paraphrase vs. single-property edit) and confirmed by a
+        judge; graded scores from a teacher with an STS-style rubric, averaged with a judge score
+        and rounded; pairs where they differ by more than 1 are dropped. The reason (on request)
+        names the differing property, taken from the perturbation metadata.
+      resources: [teacher_llm, judge_llm]
+    validation:
+      target: [perturbation actually changes meaning (judge), paraphrase preserves names/numbers/dates, teacher/judge agreement for graded]
+      format: [label in label set]
+      metric: [accuracy and F1 (binary) per perturbation type, Spearman correlation (graded)]
+    edge_cases:
+      description: "High word overlap but different meaning (one changed date or negation) and low overlap with the same meaning."
+      share: 0.3
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Vyjadřují tyto dvě věty stejný význam? Odpověz „parafráze“, nebo „není parafráze“.", style: explicit_output}
+      - {text: "Ohodnoť, nakolik se oba texty shodují ve významu, na stupnici od 0 (vůbec) do 5 (zcela).", style: descriptive}
+    examples:
+      - input:
+          text_a: "Ministerstvo zdravotnictví zakázalo prodej léku od 1. března."
+          text_b: "Od 1. března nesmí být lék podle rozhodnutí ministerstva zdravotnictví prodáván."
+        parameters: {mode: binary, perturbation: none}
+        target: {labels: [parafráze], label_set: [parafráze, není parafráze]}
+        representation: label_only
+        output: "parafráze"
+      - input:
+          text_a: "Ministerstvo zdravotnictví zakázalo prodej léku od 1. března."
+          text_b: "Ministerstvo zdravotnictví zakázalo prodej léku od 1. května."
+        parameters: {mode: binary, perturbation: date}
+        target:
+          labels: [není parafráze]
+          label_set: [parafráze, není parafráze]
+          explanation: "Věty se liší datem, od kterého zákaz platí (1. března oproti 1. květnu)."
+        representation: label_with_reason
+        output: "není parafráze\nVěty se liší datem, od kterého zákaz platí (1. března oproti 1. květnu)."
+    limitations: Graded similarity is inherently subjective; the benchmark uses only the binary mode.
+    related: [sem.nli, rw.paraphrase, gen.minimal_pairs]
+
+  - id: sem.nli
+    name: Vyplývání, rozpor a nedostatek informací
+    purpose: Decide whether a hypothesis follows from a premise text, contradicts it, or cannot be determined from it.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: premise, description: "1-5 sentences of real text"}
+      - {name: hypothesis, description: one sentence}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm, judge_llm, ctkfacts]
+      select: {genre: [news, encyclopedic, periodical, administrative, nonfiction]}
+      unit: passage
+      length_words: [10, 120]
+      notes: >-
+        Premises are real passages; hypotheses are teacher-written per label with constraints that
+        avoid annotation artefacts: entailed hypotheses must paraphrase (low lexical overlap) or
+        combine two premise facts; contradictions are mostly minimal edits of an entailed
+        hypothesis (negation, quantity, name, date, temporal order, modality), so that negation
+        words do not predict the label; neutral hypotheses mention premise entities with plausible
+        but unstated facts. CsFEVER/CTKFacts serve as a reference and a possible extra benchmark
+        slice only.
+    parameters:
+      - {name: perturbation, values: [none, negation, quantity, name, date, temporal, modality, unstated_fact], description: metadata for balancing}
+    canonical_target:
+      type: labels
+      label_set: [vyplývá, je v rozporu, nelze určit]
+    representations:
+      default: label_only
+      supported: [label_only, json, label_with_reason]
+    generation:
+      method: hybrid
+      description: Label fixed when the teacher writes the hypothesis; a judge relabels blind and disagreements are dropped. A hypothesis-only baseline classifier is trained on the pool and items it gets right with high confidence are downsampled.
+      resources: [teacher_llm, judge_llm]
+    validation:
+      target: [judge agreement, hypothesis-only baseline accuracy close to chance after filtering, negation words balanced across labels]
+      format: [label in label set]
+      metric: [accuracy, macro-F1, accuracy per perturbation type]
+    edge_cases:
+      description: "'nelze určit' items that share most words with the premise; contradictions by changed quantity or modality only."
+      share: 0.33
+    benchmark:
+      initial: true
+      slices: [contemporary]
+    instructions:
+      - {text: "Vyplývá druhá věta z textu, je s ním v rozporu, nebo to z textu nelze určit?", style: terse}
+      - {text: "Na základě textu rozhodni, zda je uvedené tvrzení jeho důsledkem, zda mu odporuje, nebo zda text neposkytuje dost informací. Nepoužívej žádné znalosti mimo text.", style: descriptive}
+      - {text: "Plyne z toho, co je v textu, tohle tvrzení? Odpověz jedním z výrazů: vyplývá / je v rozporu / nelze určit.", style: explicit_output, heldout: true}
+    examples:
+      - input:
+          premise: "Do soutěže o vesnici roku se letos přihlásilo dvanáct obcí z kraje, ocenění však nakonec získaly jen tři z nich."
+          hypothesis: "Ocenění získala většina přihlášených obcí."
+        parameters: {perturbation: quantity}
+        target: {labels: [je v rozporu], label_set: [vyplývá, je v rozporu, nelze určit]}
+        representation: label_only
+        output: "je v rozporu"
+      - input:
+          premise: "Do soutěže o vesnici roku se letos přihlásilo dvanáct obcí z kraje, ocenění však nakonec získaly jen tři z nich."
+          hypothesis: "Některé obce, které se do soutěže přihlásily, odešly bez ceny."
+        parameters: {perturbation: none}
+        target: {labels: [vyplývá], label_set: [vyplývá, je v rozporu, nelze určit]}
+        representation: json
+        output: '{"kategorie": "vyplývá"}'
+      - input:
+          premise: "Do soutěže o vesnici roku se letos přihlásilo dvanáct obcí z kraje, ocenění však nakonec získaly jen tři z nich."
+          hypothesis: "Oceněné obce dostaly finanční odměnu."
+        parameters: {perturbation: unstated_fact}
+        target: {labels: [nelze určit], label_set: [vyplývá, je v rozporu, nelze určit]}
+        representation: label_only
+        output: "nelze určit"
+    limitations: >-
+      Teacher-written hypotheses carry stylistic artefacts; the baseline filter reduces but does
+      not remove them. Pragmatic inferences ("jen tři" implying "ne všechny") are kept only when a
+      judge accepts them as entailments.
+    related: [sem.claim_verify, sem.paraphrase_identify, sem.assertion_status]
+
+  - id: sem.claim_verify
+    name: Ověření tvrzení podle dodaných textů
+    purpose: Verify a claim solely against supplied evidence passages - supported, refuted or not enough information - and cite the supporting or contradicting passage.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: claim, description: one-sentence claim}
+      - {name: passages, description: "1-5 labelled evidence passages (contemporary or historical, possibly OCR)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, retriever, teacher_llm, judge_llm, ctkfacts]
+      select: {genre: [news, periodical, encyclopedic, administrative, nonfiction], text_origin: [ocr_corrected, transcription, born_digital, ocr]}
+      unit: passage
+      length_words: [20, 200]
+      notes: >-
+        Claims are written from one evidence sentence: supported = paraphrase or combination with a
+        second passage; refuted = minimal edit (date, number, name, negation, temporal order,
+        modality) of a supported claim; not enough information = a plausible claim about the same
+        entity whose fact is absent from all passages. Other passages are retriever hard negatives
+        from the same split (same entity, other event). Historical items use period passages with
+        contemporary-language claims. CTKFacts/CsFEVER are reference/benchmark-only.
+    parameters:
+      - {name: n_passages, values: "1-5", default: 2}
+      - {name: claim_kind, values: [supported, refuted, not_enough_info], description: balanced}
+    canonical_target:
+      type: grounded_answer
+      notes: >-
+        The verdict is the answer: "podporováno" or "vyvráceno" (answer_is_span false); not enough
+        information = answerable false. Evidence = the minimal span(s) that support or contradict
+        the claim, with source_id.
+    representations:
+      default: answer_with_quote
+      supported: [answer_with_quote, answer_only, evidence_only, json]
+    generation:
+      method: hybrid
+      description: Verdict fixed by construction; a judge re-verifies blind; the evidence span is the source sentence of the claim, shortened by a teacher and re-anchored. Items where another passage changes the verdict are dropped.
+      resources: [teacher_llm, judge_llm, retriever]
+    validation:
+      target: [judge verdict agrees, evidence verbatim, refuted claims differ from the evidence in exactly one property]
+      format: [representation checks]
+      metric: [verdict accuracy and macro-F1, evidence F1, accuracy per perturbation type]
+    edge_cases:
+      description: "Not enough information - the passages discuss the same entity but not the claimed fact (V textu není uvedeno. / null)."
+      share: 0.3
+    benchmark:
+      initial: true
+      slices: [contemporary, historical]
+    instructions:
+      - {text: "Ověř tvrzení pouze podle uvedených textů. Odpověz „podporováno“, nebo „vyvráceno“ a ocituj rozhodující místo. Pokud texty o věci mlčí, napiš „V textu není uvedeno.“", style: explicit_output, representation: answer_with_quote}
+      - {text: "Je toto tvrzení v souladu s přiloženými úryvky? Řiď se jen jimi, ne tím, co víš odjinud.", style: descriptive}
+      - {text: "Potvrzují tyhle záznamy, co se tvrdí v té větě?", style: user_request, heldout: true}
+    examples:
+      - input:
+          claim: "Nový most přes Labe byl otevřen v roce 1901."
+          passages:
+            "1": "Nový most přes Labe byl slavnostně otevřen 14. června 1902 za účasti okresního hejtmana."
+            "2": "Starý dřevěný most přes Labe strhla roku 1890 povodeň."
+        parameters: {n_passages: 2, claim_kind: refuted}
+        target:
+          answerable: true
+          answer: "vyvráceno"
+          answer_is_span: false
+          evidence: [{text: "Nový most přes Labe byl slavnostně otevřen 14. června 1902", source_id: "1"}]
+        representation: answer_with_quote
+        output: "vyvráceno\n„Nový most přes Labe byl slavnostně otevřen 14. června 1902“"
+      - input:
+          claim: "Purkmistr s návrhem souhlasil až na druhé schůzi."
+          passages:
+            "1": "Kterýž pak list když přečten byl, povstal jest pan purkmistr a pravil, že obec té věci nikoli svoliti nemůže."
+        parameters: {n_passages: 1, claim_kind: not_enough_info}
+        target: {answerable: false, answer: null, answer_is_span: false, evidence: []}
+        representation: answer_only
+        output: "V textu není uvedeno."
+    limitations: >-
+      The empty marker of the grounded_answer renderings ("V textu není uvedeno.") stands for the
+      verdict "nedostatek informací"; instructions must name it. CTKFacts texts are restricted.
+    related: [sem.nli, ret.grounded_answer, sum.faithfulness_check]
+
+  - id: sem.version_diff
+    name: Věcné rozdíly mezi verzemi textu
+    purpose: List only the factual differences between two versions of a text (edited versions, summaries, translations), pairing the corresponding wording of each version and keeping their degree of certainty.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text_a, description: version A (passage)}
+      - {name: text_b, description: version B (passage)}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, wikipedia_markup, teacher_llm, judge_llm, align_tool]
+      select: {genre: [news, encyclopedic, periodical, administrative]}
+      unit: passage
+      length_words: [30, 250]
+      notes: >-
+        Version B is a teacher paraphrase of A (validated as meaning-preserving) into which 0-4
+        minimal factual edits are injected (numbers, dates, names, places, negation, temporal order,
+        modality/certainty), so the differences are known. Real versions: OCR vs. transcription
+        pairs are NOT used (they differ in errors, not facts); near-duplicate news reports in the
+        same split and Wikipedia revisions are a teacher-labelled supplement.
+    parameters:
+      - {name: n_differences, values: "0-4"}
+      - {name: kinds, values: [number, date, name, place, negation, temporal, modality, added_fact, omitted_fact]}
+      - {name: compare, values: [versions, summary_vs_source, translation_vs_source], default: versions}
+    canonical_target:
+      type: records
+      notes: >-
+        Fields A and B: the verbatim wording of the difference in each version (null when the fact
+        is present only in one version). Paraphrastic differences without a change of facts are not
+        differences. Ordered by position in A.
+    representations:
+      default: lines
+      supported: [lines, json, markdown_table]
+    generation:
+      method: hybrid
+      description: Differences known from the injected edits (aligned with align_tool to get the verbatim spans in both versions); a judge confirms the paraphrase carries no other factual change. Teacher labels for real version pairs, cross-checked by a second judge.
+      resources: [teacher_llm, judge_llm, align_tool]
+    validation:
+      target: [A/B values verbatim in their version, every injected edit listed, judge finds no unlisted factual difference]
+      format: [schema valid]
+      metric: [precision/recall of differences (matched by span overlap), false positives on pure paraphrase]
+    edge_cases:
+      description: "Paraphrased version with identical facts: Žádné / []."
+      share: 0.15
+    benchmark:
+      initial: true
+      slices: [contemporary]
+    instructions:
+      - {text: "Porovnej oba texty a vypiš pouze skutečnosti, ve kterých se navzájem liší. Neměň jejich míru jistoty.", style: descriptive}
+      - {text: "Najdi věcné rozdíly mezi verzí A a verzí B. Rozdíly ve stylu a formulaci ignoruj.", style: terse}
+      - {text: "U každého rozdílu uveď na samostatném řádku znění ve verzi A a ve verzi B. Pokud se texty věcně neliší, napiš „Žádné“.", style: explicit_output, heldout: true}
+    examples:
+      - input:
+          text_a: "Schůze obecního zastupitelstva se konala 12. března 1868 a zúčastnilo se jí 14 členů. Starosta navrhl zřídit novou školu."
+          text_b: "Zasedání obecního zastupitelstva proběhlo 12. března 1868 za účasti 16 členů. Starosta zřejmě navrhl zřídit novou školu."
+        parameters: {n_differences: 2, kinds: [number, modality], compare: versions}
+        target:
+          fields: {A: {type: str, verbatim: true}, B: {type: str, verbatim: true}}
+          records:
+            - {A: "14 členů", B: "16 členů"}
+            - {A: "Starosta navrhl", B: "Starosta zřejmě navrhl"}
+        representation: lines
+        output: "A: 14 členů; B: 16 členů\nA: Starosta navrhl; B: Starosta zřejmě navrhl"
+      - input:
+          text_a: "Knihovna bude od září otevřena i v sobotu dopoledne."
+          text_b: "Od září si budou moci čtenáři půjčovat knihy také v sobotu dopoledne."
+        parameters: {n_differences: 0, kinds: [], compare: versions}
+        target:
+          fields: {A: {type: str, verbatim: true}, B: {type: str, verbatim: true}}
+          records: []
+        representation: lines
+        output: "Žádné"
+    limitations: >-
+      Granularity of a difference (one record "14 členů" vs. the whole clause) varies; matching is
+      by span overlap. Translation-vs-source comparison needs bilingual input and is sampled only
+      from WMT (benchmark) or teacher translations (training).
+    related: [sem.shared_unique, sum.faithfulness_check, tr.error_detect]
+
+  - id: sem.shared_unique
+    name: Společné, odlišné a chybějící informace
+    purpose: Given two (or more) passages about the same subject, list the information they share, the information unique to one of them, or the information one passage lacks compared to another.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text_a, description: passage A}
+      - {name: text_b, description: passage B}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm, judge_llm]
+      select: {genre: [news, encyclopedic, periodical, nonfiction]}
+      unit: passage
+      length_words: [30, 200]
+      notes: >-
+        Built from a real passage decomposed into atomic facts (teacher, judged). Two subsets of the
+        facts with a controlled overlap are verbalized independently into A and B (data-to-text with
+        paraphrase), so shared and unique facts are known. Real pairs: two reports of the same
+        event in the same split (retriever + same date), teacher-labelled.
+    parameters:
+      - {name: mode, values: [shared, unique_to_a, unique_to_b, missing_in_b], default: shared}
+      - {name: n_passages, values: "2-3", default: 2}
+    canonical_target:
+      type: text_list
+      notes: One short declarative sentence per fact, in the order of the first passage that contains it; names, numbers and dates exactly as in the passages.
+    representations:
+      default: bullets
+      supported: [bullets, numbered, json_array]
+    generation:
+      method: hybrid
+      description: Fact sets known by construction; the facts' wording is the teacher's atomic-fact statements; a judge checks each listed fact against both passages. Real pairs are teacher-labelled and double-judged.
+      resources: [teacher_llm, judge_llm]
+    validation:
+      target: [each fact supported by the required passage(s) and absent from the other where required (judge), names/numbers verbatim]
+      format: [representation checks]
+      metric: [fact-level precision/recall (judge matching to reference facts)]
+    edge_cases:
+      description: "Nothing shared or nothing unique: Žádné / []."
+      share: 0.12
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Vypiš informace, které obsahují oba texty.", style: terse}
+      - {text: "Které skutečnosti uvádí pouze první text a druhý je nezmiňuje? Každou napiš jako krátkou větu.", style: descriptive}
+    examples:
+      - input:
+          text_a: "Firma otevřela v Olomouci nový závod, ve kterém najde práci 300 lidí. Výroba začne v lednu."
+          text_b: "Nový olomoucký závod firmy zaměstná tři stovky lidí. Investice dosáhla dvou miliard korun."
+        parameters: {mode: shared, n_passages: 2}
+        target: {items: ["Firma otevřela nový závod v Olomouci.", "Závod zaměstná 300 lidí."]}
+        representation: bullets
+        output: "- Firma otevřela nový závod v Olomouci.\n- Závod zaměstná 300 lidí."
+      - input:
+          text_a: "Firma otevřela v Olomouci nový závod, ve kterém najde práci 300 lidí. Výroba začne v lednu."
+          text_b: "Nový olomoucký závod firmy zaměstná tři stovky lidí. Investice dosáhla dvou miliard korun."
+        parameters: {mode: unique_to_a, n_passages: 2}
+        target: {items: ["Výroba začne v lednu."]}
+        representation: json_array
+        output: '["Výroba začne v lednu."]'
+    limitations: Fact granularity is not unique; evaluation matches facts with a judge rather than exactly.
+    related: [sem.version_diff, sum.focused, sem.multi_passage_qa]
+
+  - id: sem.temporal_causal
+    name: Časové a příčinné vztahy mezi událostmi
+    purpose: Determine the temporal order of two events mentioned in a text, or their causal/conditional relation, independently of the order in which the text mentions them.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: passage of 1-6 sentences}
+      - {name: event_a, description: verbatim phrase of the text denoting event A}
+      - {name: event_b, description: verbatim phrase of the text denoting event B}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, pdt_c, ud_czech, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, encyclopedic, nonfiction, fiction, administrative]}
+      unit: passage
+      length_words: [15, 150]
+      notes: >-
+        Causal and conditional pairs from PDiT discourse annotation in PDT-C (relations reason,
+        result, condition) and from explicit connectives (protože, proto, a tak, pokud, jestliže,
+        kdyby); temporal pairs from passages with explicit dates or connectives (poté, co; předtím,
+        než; zatímco), where at least 40 % present the later event first in the text. Minimal pairs
+        swap the connective (poté, co <-> předtím, než) or replace a causal connective by a merely
+        additive one.
+    parameters:
+      - {name: relation_type, values: [temporal, causal_conditional], default: temporal}
+    canonical_target:
+      type: labels
+      label_set: [A před B, A po B, současně, nelze určit]
+      notes: 'causal_conditional uses label_set ["A je příčinou B", "B je příčinou A", "A je podmínkou B", "B je podmínkou A", "bez příčinné souvislosti"], set in the example target.'
+    representations:
+      default: label_only
+      supported: [label_only, json, label_with_reason]
+    generation:
+      method: hybrid
+      description: Labels from PDiT annotation and explicit dates/connectives (deterministic mapping); teacher labels for implicit relations, kept only with judge agreement.
+      resources: [pdt_c, teacher_llm, judge_llm]
+    validation:
+      target: [event phrases occur in the text, mapping from annotation/connective unambiguous, judge agreement for teacher labels]
+      format: [label in label set]
+      metric: [accuracy, "accuracy on items where text order != temporal order", accuracy on connective-swapped minimal pairs]
+    edge_cases:
+      description: "Order not determinable from the text (nelze určit); events merely listed together with 'a' (bez příčinné souvislosti)."
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Která z obou událostí nastala dříve? Odpověz „A před B“, „A po B“, „současně“, nebo „nelze určit“.", style: explicit_output}
+      - {text: "Urči, v jakém vztahu jsou obě uvedené události: je jedna příčinou nebo podmínkou druhé, nebo spolu příčinně nesouvisejí?", style: descriptive}
+    examples:
+      - input:
+          text: "Novou radnici slavnostně otevřeli v říjnu. Stavba začala už o dva roky dříve, krátce poté, co starý dům na náměstí vyhořel."
+          event_a: "otevřeli"
+          event_b: "vyhořel"
+        parameters: {relation_type: temporal}
+        target: {labels: [A po B], label_set: [A před B, A po B, současně, nelze určit]}
+        representation: label_only
+        output: "A po B"
+      - input:
+          text: "Protože celé jaro pršelo, byla sklizeň slabá a ceny obilí na podzim vzrostly."
+          event_a: "sklizeň slabá"
+          event_b: "celé jaro pršelo"
+        parameters: {relation_type: causal_conditional}
+        target:
+          labels: [B je příčinou A]
+          label_set: [A je příčinou B, B je příčinou A, A je podmínkou B, B je podmínkou A, bez příčinné souvislosti]
+        representation: json
+        output: '{"kategorie": "B je příčinou A"}'
+    limitations: >-
+      PDT-C is CC BY-NC-SA (verify) and newspaper text from the 1990s; historical coverage relies
+      on teacher labels. Indirect causation (rain -> harvest -> prices) is labelled causal only
+      for directly linked pairs.
+    related: [sem.assertion_status, seg.discourse_relation, ext.events]
+
+  - id: sem.assertion_status
+    name: Status výpovědi (fakt, popření, možnost, podmínka, názor, citace)
+    purpose: Decide for statements derived from a text whether the text asserts them as fact, denies them, presents them only as possible, hypothetical/conditional, as an opinion, or attributes them to someone else.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: passage of 1-6 sentences}
+      - {name: statements, description: "1-5 numbered plain statements, each a de-modalized, de-attributed content of a clause of the text"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm, judge_llm, udpipe]
+      select: {genre: [news, periodical, administrative, spoken, nonfiction]}
+      unit: passage
+      length_words: [15, 150]
+      notes: >-
+        Passages selected by cue words (podle, uvedl, prý, možná, zřejmě, pokud, kdyby, domnívám se,
+        ne-/nikoli) found with UDPipe, plus passages without cues (asserted facts). Minimal pairs:
+        a teacher edits one cue of a real sentence (adds/removes negation, "možná", "podle X",
+        conditional mood), giving the same statement with a different status.
+    parameters:
+      - {name: n_statements, values: "1-5", default: 3}
+    canonical_target:
+      type: labels
+      label_set: [text to tvrdí, text to popírá, pouze možnost, pouze podmínka nebo předpoklad, názor, tvrzení připsané jinému]
+      notes: >-
+        The outermost operator wins: "Podle starosty možná ..." is "tvrzení připsané jinému";
+        "Kdyby ... nepřišla" is "pouze podmínka nebo předpoklad". "názor" = evaluative statement of
+        the author; attributed opinions are "tvrzení připsané jinému".
+    representations:
+      default: per_item_lines
+      supported: [per_item_lines, label_only, json, label_with_reason]
+    generation:
+      method: hybrid
+      description: Cue-based rule labels for single-cue clauses (deterministic from the UD parse); teacher labels for the rest; a judge must agree with either. Statements are written by a teacher as the bare content of the clause and checked for no added information.
+      resources: [udpipe, teacher_llm, judge_llm]
+    validation:
+      target: [rule/teacher label agrees with judge, statement content matches a clause of the text (judge)]
+      format: [every statement id exactly once, labels in set]
+      metric: [accuracy, macro-F1, accuracy on minimal pairs]
+    edge_cases:
+      description: "Statements the text presents as plain fact (no cue) - they must not be over-hedged; negated statements with high word overlap."
+      share: 0.2
+    benchmark: {initial: false}
+    instructions:
+      - {text: "U každého tvrzení urči, jak ho text podává: jako fakt, popření, pouhou možnost, podmínku, názor, nebo tvrzení někoho jiného.", style: descriptive}
+      - {text: "Tvrdí autor textu tohle jako fakt, nebo to jen připouští či cituje?", style: user_request}
+    examples:
+      - input:
+          text: "Podle starosty bude nová silnice hotová do konce roku. Rozpočet stavby zatím nebyl schválen. Kdyby dotace nepřišla, musela by si obec vzít úvěr."
+          statements:
+            "1": "Nová silnice bude hotová do konce roku."
+            "2": "Rozpočet stavby byl schválen."
+            "3": "Obec si vezme úvěr."
+        parameters: {n_statements: 3}
+        target:
+          per_item: {"1": [tvrzení připsané jinému], "2": [text to popírá], "3": [pouze podmínka nebo předpoklad]}
+          label_set: [text to tvrdí, text to popírá, pouze možnost, pouze podmínka nebo předpoklad, názor, tvrzení připsané jinému]
+        representation: per_item_lines
+        output: "1: tvrzení připsané jinému\n2: text to popírá\n3: pouze podmínka nebo předpoklad"
+      - input:
+          text: "Požár možná vznikl od neuhašené lampy ve stodole."
+          statements:
+            "1": "Požár vznikl od neuhašené lampy ve stodole."
+        parameters: {n_statements: 1}
+        target:
+          labels: [pouze možnost]
+          label_set: [text to tvrdí, text to popírá, pouze možnost, pouze podmínka nebo předpoklad, názor, tvrzení připsané jinému]
+        representation: label_only
+        output: "pouze možnost"
+    limitations: Statuses combine (an attributed possibility); the outermost-operator rule makes labels unique but loses information, which the label_with_reason rendering can carry.
+    related: [sem.nli, cls.text_type, ext.quotations, ext.statements]
+
+  - id: sem.multi_passage_qa
+    name: Otázky vyžadující více vět nebo pasáží
+    purpose: Answer questions whose answer requires combining information from two or more sentences or passages (bridging, comparison, aggregation), with the supporting evidence, and recognize when the combination is not possible.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: question, description: question}
+      - {name: passages, description: "2-5 labelled passages (or one longer text) from the same split"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, retriever, wikipedia_markup, teacher_llm, judge_llm]
+      select: {genre: [encyclopedic, news, periodical, nonfiction]}
+      unit: multi_document
+      length_words: [40, 400]
+      notes: >-
+        Bridge pairs: passage 1 mentions an entity that passage 2 describes (Wikipedia links within
+        the same split, or retriever results sharing a named entity). Comparison pairs: two passages
+        with the same attribute (date, number) of two entities. One or two retriever distractors are
+        added. Unanswerable items remove one of the needed passages but keep a distractor about the
+        same entity.
+    parameters:
+      - {name: reasoning, values: [bridge, comparison, aggregation, temporal], default: bridge}
+      - {name: n_passages, values: "2-5", default: 3}
+    canonical_target:
+      type: grounded_answer
+      notes: Evidence contains one span per needed passage (with source_id); answer is a span when possible, otherwise a short phrase (comparison results, counts).
+    representations:
+      default: answer_only
+      supported: [answer_only, json, answer_with_quote, evidence_only]
+    generation:
+      method: hybrid
+      description: Teacher writes the question from the two linked passages and states the answer and evidence; validated by a judge that answers (1) with all passages - must match - and (2) with each single needed passage - must fail; questions answerable from one passage are dropped.
+      resources: [teacher_llm, judge_llm, retriever]
+    validation:
+      target: [evidence verbatim and from >= 2 passages (or sentences), single-passage ablation fails, judge answer matches]
+      format: [representation checks]
+      metric: [exact match / token F1, evidence recall per passage, unanswerable accuracy]
+    edge_cases:
+      description: "One required piece of information is missing: V textu není uvedeno. / null."
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Odpověz na otázku. Odpověď vyžaduje propojit informace z více pasáží; používej pouze je.", style: descriptive}
+      - {text: "Odpověz a uveď doslovné citace ze všech pasáží, ze kterých odpověď skládáš.", style: explicit_output, representation: answer_with_quote}
+    examples:
+      - input:
+          question: "Kde se narodil zakladatel České akademie císaře Františka Josefa?"
+          passages:
+            "1": "Architekt a stavitel Josef Hlávka se narodil 15. února 1831 v Přešticích."
+            "2": "Roku 1890 založil Josef Hlávka Českou akademii císaře Františka Josefa pro vědy, slovesnost a umění."
+            "3": "Česká akademie věd a umění sídlila od roku 1923 v budově na Národní třídě."
+        parameters: {reasoning: bridge, n_passages: 3}
+        target:
+          answerable: true
+          answer: "v Přešticích"
+          answer_is_span: true
+          evidence:
+            - {text: "Josef Hlávka se narodil 15. února 1831 v Přešticích", source_id: "1"}
+            - {text: "založil Josef Hlávka Českou akademii císaře Františka Josefa", source_id: "2"}
+        representation: json
+        output: '{"odpoved": "v Přešticích", "dukaz": ["Josef Hlávka se narodil 15. února 1831 v Přešticích", "založil Josef Hlávka Českou akademii císaře Františka Josefa"]}'
+      - input:
+          question: "Kde se narodil zakladatel České akademie císaře Františka Josefa?"
+          passages:
+            "1": "Roku 1890 založil Josef Hlávka Českou akademii císaře Františka Josefa pro vědy, slovesnost a umění."
+            "2": "Česká akademie věd a umění sídlila od roku 1923 v budově na Národní třídě."
+        parameters: {reasoning: bridge, n_passages: 2}
+        target: {answerable: false, answer: null, answer_is_span: false, evidence: []}
+        representation: answer_only
+        output: "V textu není uvedeno."
+    limitations: >-
+      Public encyclopedic facts (as in the example) may be memorized; unanswerable items test
+      whether the model abstains anyway, and benchmark items prefer local/historical documents
+      whose facts are not common knowledge.
+    related: [ret.grounded_answer, ret.query_decompose, sem.shared_unique]

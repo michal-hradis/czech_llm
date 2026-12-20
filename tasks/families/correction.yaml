@@ -1,0 +1,734 @@
+family: correction
+title: Correction, normalization and historical Czech
+description: |
+  Restoring text to a defined target state. The tasks are deliberately distinct and are never
+  used as interchangeable targets:
+
+  * **OCR correction**: undo recognition errors only. Keep the period orthography, punctuation,
+    the spelling mistakes of the original print, and the layout.
+  * **Spelling correction**: fix misspellings, relative to the orthography of the text's period.
+  * **Grammar correction**: fix grammatical errors. Keep style and vocabulary.
+  * **Orthography normalization**: map historical spelling to current spelling, word by word.
+    Keep the vocabulary, morphology and syntax of the period.
+  * **Modernization**: rewrite into contemporary Czech. Vocabulary, forms and syntax may change;
+    facts and proper names stay.
+
+  Every task includes inputs that are already correct (expected output: the unchanged text or the
+  agreed marker), and instructions always name the kind of correction requested.
+
+tasks:
+
+  - id: corr.ocr_correct
+    name: Oprava chyb OCR
+    purpose: Correct OCR recognition errors in historical print without touching the period orthography, original spelling or layout.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: "OCR passage (or synthetically corrupted clean passage), 30-400 words, original line breaks kept"}
+    sources:
+      resources: [dataset_ocr, dataset_historical, ocr_noise_model, align_tool]
+      select: {period: [pre1800, 1800-1849, 1850-1899, 1900-1944, 1945-1989], text_origin: [ocr, ocr_corrected, transcription]}
+      unit: passage
+      length_words: [30, 400]
+      notes: >-
+        Three input kinds, tracked in the example metadata: (a) real OCR aligned to a manual
+        transcription of the same page (#2 ocr_pair; the reference is the transcription after
+        removing differences that are not OCR errors); (b) clean transcriptions corrupted by the
+        ocr_noise_model (realistic confusions: ſ/f, rn/m, li/h, c/e, diacritics loss, broken
+        hyphenation); (c) real uncorrected OCR with a teacher target, accepted only after
+        validation. (a) and (b) are preferred; (c) is capped at 30 % of the task.
+    parameters:
+      - {name: keep_line_breaks, values: [true, false], default: true, description: "keep the original line breaks or join lines (then de-hyphenation is part of the task)"}
+      - {name: noise_level, values: [clean, light, medium, heavy], description: "character error rate band of the input (clean = already correct input)"}
+      - {name: input_kind, values: [aligned_real, synthetic, teacher], description: provenance of the target}
+    canonical_target:
+      type: text_edit
+      notes: "Edits are character-level, aligned to the OCR input; edit types: substitution, insertion, deletion, split, merge."
+    representations:
+      default: corrected_text
+      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans]
+    generation:
+      method: hybrid
+      description: >-
+        Deterministic for (a) and (b): the target is the clean text and edits come from the
+        character alignment (align_tool). For (c) a teacher corrects; its output is aligned back to
+        the input and rejected if any edit is not explainable as an OCR confusion (edit distance
+        per word > 2, word reordering, inserted words, changed orthography such as "jest"->"je").
+      resources: [ocr_noise_model, align_tool, teacher_llm]
+    validation:
+      target: [edits apply to source and yield text, no edits outside OCR confusion classes, "unchanged words ratio >= 0.7", orthography preserved (historical spellings from a list are never edited)]
+      format: [representation checks]
+      metric: [CER and WER against reference, correction precision/recall on edits, over-correction rate on clean inputs]
+    edge_cases:
+      description: "Already-correct input (noise_level=clean): output is the unchanged text or BEZ ZMĚN."
+      share: 0.12
+    benchmark:
+      initial: true
+      slices: [ocr, historical, applications]
+      notes: Use aligned_real only, never synthetic, in the benchmark.
+    instructions:
+      - {text: "Oprav pouze chyby OCR. Zachovej dobový pravopis, interpunkci a členění textu.", style: terse}
+      - {text: "Následující text vznikl automatickým rozpoznáním tištěné předlohy a obsahuje chyby rozpoznávání. Oprav jen tyto chyby. Dobový pravopis ani chyby původního tisku neopravuj a zachovej konce řádků.", style: descriptive}
+      - {text: "Najdi v textu slova poškozená při rozpoznávání (OCR) a oprav je. Pravopis neopravuj ani nemodernizuj.", style: terse, heldout: true}
+    examples:
+      - input: {text: "Sl. sněm račiž ustanoviti, aby obeční\nzastupitelstvo mělo právo vybírati příspěvky\nna školu, kterouž obec vydržuje."}
+        parameters: {keep_line_breaks: true, noise_level: light, input_kind: synthetic}
+        target:
+          text: "Sl. sněm račiž ustanoviti, aby obecní\nzastupitelstvo mělo právo vybírati příspěvky\nna školu, kterouž obec vydržuje."
+          edits: [{original: "obeční", replacement: "obecní"}]
+        representation: corrected_text
+        output: "Sl. sněm račiž ustanoviti, aby obecní\nzastupitelstvo mělo právo vybírati příspěvky\nna školu, kterouž obec vydržuje."
+      - input: {text: "W Praze dne 12. bŕezna 1868 sešlo se zastnpitelstvo."}
+        parameters: {keep_line_breaks: true, noise_level: medium, input_kind: synthetic}
+        target:
+          text: "W Praze dne 12. března 1868 sešlo se zastupitelstvo."
+          edits: [{original: "bŕezna", replacement: "března"}, {original: "zastnpitelstvo", replacement: "zastupitelstvo"}]
+        representation: edit_list
+        output: "bŕezna → března\nzastnpitelstvo → zastupitelstvo"
+    limitations: >-
+      Whether "ſ"->"s" is an OCR correction or normalization depends on the transcription
+      convention; the catalogue treats long s as normalization (hist.orthography_normalize) unless
+      the reference transcription keeps it. The convention is fixed per input_kind and recorded.
+      "W" (historical spelling of "V") is NOT an OCR error.
+    related: [corr.ocr_flag, hist.orthography_normalize, corr.artifact_cleanup]
+
+  - id: corr.ocr_flag
+    name: Označení podezřelých míst OCR
+    purpose: Detect likely OCR errors without correcting them (useful for human-in-the-loop correction and confidence estimation).
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: OCR passage, 30-300 words}
+    sources:
+      resources: [dataset_ocr, ocr_noise_model, align_tool]
+      select: {text_origin: [ocr, transcription], period: [1800-1849, 1850-1899, 1900-1944, 1945-1989]}
+      unit: passage
+      length_words: [30, 300]
+    parameters:
+      - {name: granularity, values: [word, character_span], default: word}
+    canonical_target:
+      type: text_edit
+      notes: Same target as corr.ocr_correct; only the flagged_spans / span renderings are used, i.e. the edits' source spans.
+    representations:
+      default: flagged_spans
+      supported: [flagged_spans]
+    generation:
+      method: deterministic
+      description: Reuses corr.ocr_correct targets from aligned_real and synthetic inputs; the flagged spans are the source sides of the edits, expanded to whole words when granularity=word.
+      resources: [align_tool]
+    validation:
+      target: [as corr.ocr_correct]
+      format: [stripping tags gives the source exactly]
+      metric: [span-level precision/recall/F1 (word granularity)]
+    edge_cases:
+      description: Clean input - text returned unchanged without marks.
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Označ v textu slova, která jsou pravděpodobně chybně rozpoznána (OCR). Nic neopravuj, jen je obal značkami <chyba></chyba>.", style: explicit_output}
+      - {text: "Kde v tomto přepisu skenu jsou chyby rozpoznávání? Vrať text beze změn s vyznačenými podezřelými slovy.", style: user_request}
+    examples:
+      - input: {text: "Obecní rada se usnesla, že nová škola bnde otevřena v září."}
+        parameters: {granularity: word}
+        target:
+          text: "Obecní rada se usnesla, že nová škola bude otevřena v září."
+          edits: [{original: "bnde", replacement: "bude"}]
+        representation: flagged_spans
+        output: "Obecní rada se usnesla, že nová škola <chyba>bnde</chyba> otevřena v září."
+    limitations: Without the correction, rare historical words and real OCR errors are hard to tell apart; the reference only flags edits confirmed by alignment.
+    related: [corr.ocr_correct]
+
+  - id: corr.spelling_correct
+    name: Oprava překlepů a pravopisu
+    purpose: Correct misspellings and typos in contemporary Czech (i/y, s/z prefixes, mě/mně, capitalization, doubled letters) without other changes.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: contemporary passage, 1-200 words}
+    sources:
+      resources: [dataset_contemporary, akces_gec, align_tool]
+      select: {period: [1990-2009, 2010+], text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [5, 200]
+      notes: >-
+        Synthetic: clean edited text (Wikipedia, news) corrupted with a rule-based model of
+        typical Czech spelling errors (i/y after obojetné souhlásky, vyjmenovaná slova, mě/mně,
+        s-/z-, bje/bě, ú/ů, capitalization, keyboard typos, doubled/missing letters). Real: the
+        spelling subset of AKCES-GEC/GECCC edits. Discussion texts (BUT-LCC idnes_comments) are
+        good real inputs but need a teacher target.
+    parameters:
+      - {name: error_types, values: [typos, orthography, capitalization, all], default: all}
+      - {name: n_errors, values: "0-8"}
+    canonical_target:
+      type: text_edit
+      notes: "Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography."
+    representations:
+      default: corrected_text
+      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans]
+    generation:
+      method: deterministic
+      description: Corrupt clean text with typed error rules; the target is the clean text and the edits are the inverse of the corruption. AKCES-GEC edits of spelling type are used as is.
+      resources: [akces_gec, align_tool]
+    validation:
+      target: [corrupted words are not valid alternative forms (check against morfflex; e.g. "byli"/"bily" both exist -> only if context disambiguates)]
+      format: [representation checks]
+      metric: [word-level precision/recall of corrections, ERRANT-style F0.5]
+    edge_cases:
+      description: Correct input (n_errors=0) - unchanged text.
+      share: 0.12
+    benchmark:
+      initial: true
+      slices: [contemporary]
+    instructions:
+      - {text: "Oprav pravopisné chyby a překlepy. Nic jiného neměň.", style: terse}
+      - {text: "Zkontroluj pravopis následujícího textu. Opravuj jen pravopis a překlepy, ne styl ani slovosled. Pokud je text v pořádku, napiš BEZ ZMĚN.", style: explicit_output}
+      - {text: "Projdi text a oprav v něm překlepy a pravopisné chyby, aniž bys měnil cokoli dalšího.", style: descriptive, heldout: true}
+    examples:
+      - input: {text: "Včera jsme byli s dětmi v zoo a viděli jsme malé lvíčata, které si hráli na slunci."}
+        parameters: {error_types: all, n_errors: 2}
+        target:
+          text: "Včera jsme byli s dětmi v zoo a viděli jsme malá lvíčata, která si hrála na slunci."
+          edits: [{original: "malé", replacement: "malá"}, {original: "které", replacement: "která"}, {original: "hráli", replacement: "hrála"}]
+        representation: edit_list
+        output: "malé → malá\nkteré → která\nhráli → hrála"
+      - input: {text: "Schůze se uskuteční ve středu od 17 hodin v zasedací místnosti."}
+        parameters: {error_types: all, n_errors: 0}
+        target: {text: "Schůze se uskuteční ve středu od 17 hodin v zasedací místnosti.", edits: []}
+        representation: unchanged_marker
+        output: "BEZ ZMĚN"
+    limitations: Agreement errors such as "malé lvíčata" are on the border between spelling and grammar (Czech school tradition counts them as pravopis); the edit type records which rule applied.
+    related: [corr.grammar_correct, corr.diacritics_restore]
+
+  - id: corr.diacritics_restore
+    name: Doplnění diakritiky
+    purpose: Restore missing Czech diacritics (text typed without háčky and čárky).
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: passage stripped of diacritics fully or partially}
+    sources:
+      resources: [dataset_contemporary, dataset_historical]
+      select: {text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [5, 300]
+    parameters:
+      - {name: removal, values: [full, partial, none], default: full, description: "partial = only some words stripped (realistic for OCR and SMS-style text)"}
+      - {name: period, values: [contemporary, historical]}
+    canonical_target:
+      type: text_edit
+      notes: Word-level edits; the target is the original text.
+    representations:
+      default: corrected_text
+      supported: [corrected_text, unchanged_marker, edit_list, inline_corrections]
+    generation:
+      method: deterministic
+      description: Strip diacritics (NFD, drop combining marks) from clean text; the original is the target.
+      resources: [align_tool]
+    validation:
+      target: [the stripped input equals strip(target)]
+      format: [output with diacritics removed must equal the input (no other edits)]
+      metric: [word accuracy, "accuracy on ambiguous words (e.g. byt/být, rad/rád/řad)"]
+    edge_cases:
+      description: Input already with diacritics (removal=none) - unchanged.
+      share: 0.08
+    benchmark:
+      initial: true
+      slices: [contemporary, historical]
+    instructions:
+      - {text: "Doplň do textu chybějící diakritiku.", style: terse}
+      - {text: "Text byl napsán bez háčků a čárek. Doplň je tam, kde patří, a nic jiného neměň – ani slovosled, ani interpunkci.", style: descriptive}
+      - {text: "Potřebuji tenhle text psaný bez diakritiky převést do normální podoby s háčky a čárkami.", style: user_request, heldout: true}
+    examples:
+      - input: {text: "Na schuzi zastupitelstva byl schvalen rozpocet na pristi rok."}
+        parameters: {removal: full, period: contemporary}
+        target: {text: "Na schůzi zastupitelstva byl schválen rozpočet na příští rok.", edits: null}
+        representation: corrected_text
+        output: "Na schůzi zastupitelstva byl schválen rozpočet na příští rok."
+    limitations: Historical text has period-specific diacritics (e.g. "ſ", "ú" inside words); the target keeps them because the target is the original.
+    related: [corr.spelling_correct]
+
+  - id: corr.punctuation_restore
+    name: Doplnění interpunkce
+    purpose: Restore commas, sentence-final punctuation and capitalization in text without punctuation (ASR output, notes).
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: passage with punctuation removed and lowercased (fully or only commas)}
+    sources:
+      resources: [dataset_contemporary]
+      select: {period: [1990-2009, 2010+], text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [10, 250]
+    parameters:
+      - {name: scope, values: [commas_only, all_punctuation, punctuation_and_case], default: punctuation_and_case}
+    canonical_target:
+      type: text_edit
+      notes: Insertions of punctuation and case changes only.
+    representations:
+      default: corrected_text
+      supported: [corrected_text, edit_list]
+    generation:
+      method: deterministic
+      description: Remove punctuation in scope (and lowercase) from edited text; the original is the target. Source texts are filtered for punctuation quality (e.g. Wikipedia, news, UD).
+      resources: [align_tool]
+    validation:
+      target: [removing punctuation from the target gives the input]
+      format: [words and their order unchanged]
+      metric: [comma F1, sentence boundary F1, case accuracy]
+    edge_cases:
+      description: Input already punctuated - unchanged.
+      share: 0.05
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Doplň do textu interpunkci a velká písmena. Slova neměň.", style: terse}
+      - {text: "Do následujícího textu doplň pouze chybějící čárky podle pravidel českého pravopisu.", style: descriptive}
+    examples:
+      - input: {text: "když jsme přijeli na nádraží vlak už odjel a museli jsme čekat do večera"}
+        parameters: {scope: punctuation_and_case}
+        target: {text: "Když jsme přijeli na nádraží, vlak už odjel a museli jsme čekat do večera.", edits: null}
+        representation: corrected_text
+        output: "Když jsme přijeli na nádraží, vlak už odjel a museli jsme čekat do večera."
+    limitations: Some commas are optional (e.g. before "a" in some constructions); metrics count only commas obligatory in the source, which is assumed to be correct.
+    related: [corr.asr_cleanup, seg.split]
+
+  - id: corr.whitespace_hyphenation
+    name: Oprava mezer, dělení slov a zalomení řádků
+    purpose: Restore word boundaries (merged/split words), remove line-break hyphenation and join lines broken by the page layout.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: passage with layout line breaks, hyphenated line ends, missing or extra spaces}
+    sources:
+      resources: [dataset_ocr, dataset_historical, dataset_contemporary]
+      select: {text_origin: [ocr, transcription, born_digital]}
+      unit: passage
+      length_words: [20, 300]
+      notes: >-
+        Synthetic: re-flow clean text into narrow columns with hyphenation (Czech hyphenation
+        patterns), drop/insert spaces at OCR-typical places. Real: OCR text whose transcription is
+        known. Real hyphens ("česko-slovenský") must survive.
+    parameters:
+      - {name: operations, values: [dehyphenate, join_lines, word_boundaries, all], default: all}
+      - {name: keep_paragraphs, values: [true, false], default: true}
+    canonical_target:
+      type: text_edit
+    representations:
+      default: corrected_text
+      supported: [corrected_text, edit_list, inline_corrections]
+    generation:
+      method: deterministic
+      description: Apply layout corruption to clean text; the clean text (with paragraphs) is the target.
+      resources: [align_tool]
+    validation:
+      target: [letters-only projection of input and target are identical (only spaces, hyphens and newlines differ)]
+      format: [same letters-only projection check on the output]
+      metric: [word boundary F1, hyphen precision (real hyphens kept)]
+    edge_cases:
+      description: Text without layout artifacts - unchanged.
+      share: 0.08
+    benchmark:
+      initial: true
+      slices: [ocr]
+    instructions:
+      - {text: "Spoj řádky do souvislých odstavců a odstraň dělení slov na koncích řádků. Skutečné spojovníky zachovej.", style: descriptive}
+      - {text: "Oprav chybějící a nadbytečné mezery mezi slovy. Nic jiného neměň.", style: terse}
+      - {text: "Text pochází z vícesloupcové sazby. Obnov souvislý text: odstraň rozdělení slov na konci řádků a sloučené nebo rozdělené výrazy oprav, ostatní ponech.", style: descriptive, heldout: true}
+    examples:
+      - input: {text: "Obecní zastupitel-\nstvo se usneslo, že\nčesko-německá škola\nbude zrušena."}
+        parameters: {operations: all, keep_paragraphs: true}
+        target: {text: "Obecní zastupitelstvo se usneslo, že česko-německá škola bude zrušena.", edits: null}
+        representation: corrected_text
+        output: "Obecní zastupitelstvo se usneslo, že česko-německá škola bude zrušena."
+    limitations: A hyphen at a line end that is also a real hyphen ("česko-\nslovenský") is ambiguous; the synthetic data marks such cases and the benchmark uses only real transcriptions.
+    related: [corr.ocr_correct, corr.artifact_cleanup]
+
+  - id: corr.grammar_correct
+    name: Oprava gramatických chyb
+    purpose: Correct grammatical errors (agreement, case government, verb forms, word forms) while preserving style, vocabulary and meaning; minimal edits.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: sentence or short passage with 0-5 grammatical errors}
+    sources:
+      resources: [akces_gec, dataset_contemporary, teacher_llm]
+      select: {period: [1990-2009, 2010+]}
+      unit: passage
+      length_words: [5, 150]
+      notes: AKCES-GEC/GECCC provide real errors with references (NC licence). Synthetic errors on clean text use morphology (morfflex) to swap case/number/gender forms in agreement chains.
+    parameters:
+      - {name: error_source, values: [real_learner, real_native_web, synthetic]}
+      - {name: also_spelling, values: [true, false], default: true, description: whether spelling errors are corrected too (must be stated)}
+    canonical_target:
+      type: text_edit
+      notes: "Edit types follow GECCC (e.g. MORPH, SPELL, PUNCT, WO, LEX); minimal edits."
+    representations:
+      default: corrected_text
+      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans]
+    generation:
+      method: hybrid
+      description: Real annotations where available; synthetic morphological corruption (deterministic inverse) for clean text; teacher correction for native web text, validated by a judge for minimality and meaning preservation.
+      resources: [akces_gec, morfflex, teacher_llm, judge_llm]
+    validation:
+      target: [edit ratio <= 0.3 of tokens, judge confirms no meaning/style change for teacher targets]
+      format: [representation checks]
+      metric: [ERRANT-style F0.5 (GECCC scorer), over-correction rate on correct input]
+    edge_cases:
+      description: Grammatically correct input - unchanged / BEZ ZMĚN.
+      share: 0.15
+    benchmark:
+      initial: true
+      slices: [contemporary]
+    instructions:
+      - {text: "Oprav gramatické chyby v textu. Zachovej styl, slovní zásobu a význam; proveď jen nezbytné změny.", style: descriptive}
+      - {text: "Najdi gramatické chyby a vypiš jen nutné opravy ve tvaru „původní → opravené“.", style: explicit_output}
+      - {text: "Uprav text tak, aby byl gramaticky správně. Opravuj co nejméně a neměň slovní zásobu.", style: terse, heldout: true}
+    examples:
+      - input: {text: "Děkuji všem kolegům, kterým se podíleli na přípravě konference."}
+        parameters: {error_source: synthetic, also_spelling: true}
+        target:
+          text: "Děkuji všem kolegům, kteří se podíleli na přípravě konference."
+          edits: [{original: "kterým", replacement: "kteří"}]
+        representation: inline_corrections
+        output: 'Děkuji všem kolegům, <opr puv="kterým">kteří</opr> se podíleli na přípravě konference.'
+    limitations: Several valid corrections may exist; the benchmark uses multiple references where GECCC provides them.
+    related: [corr.spelling_correct, morph.agreement_transform]
+
+  - id: corr.artifact_cleanup
+    name: Odstranění artefaktů OCR a sazby
+    purpose: Remove running heads, page numbers, footers, catchwords, column headers and other layout residue that interrupts the text, without other changes.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: text spanning 2-3 consecutive OCR pages (or a reflowed transcription with injected page furniture)}
+    sources:
+      resources: [dataset_ocr, dataset_historical]
+      select: {text_origin: [ocr, transcription]}
+      unit: multi_page
+      length_words: [150, 900]
+      notes: Synthetic insertion of realistic page furniture (title of the work, page number, signature marks, "Pokračování"); real OCR pages from semANT where running heads repeat across consecutive pages.
+    parameters:
+      - {name: artifact_types, values: [running_head, page_number, footnote_marker, catchword, all], default: all}
+      - {name: return, values: [clean_text, removed_lines], default: clean_text}
+    canonical_target:
+      type: text_edit
+      notes: Deletions only (whole lines or line fragments); plus re-joining of the text around a removed page break when join_lines is requested.
+    representations:
+      default: corrected_text
+      supported: [corrected_text, edit_list, flagged_spans]
+    generation:
+      method: hybrid
+      description: Deterministic for injected artifacts. For real pages, repeated running heads are detected across consecutive pages heuristically and confirmed by a teacher; ambiguous pages are dropped.
+      resources: [align_tool, teacher_llm]
+    validation:
+      target: [only deletions; every deleted line matches an artifact pattern or repeats across pages]
+      format: [output is the input with some lines removed]
+      metric: [line-level precision/recall of removed artifacts, character retention of body text]
+    edge_cases:
+      description: Pages without artifacts - unchanged.
+      share: 0.1
+    benchmark:
+      initial: true
+      slices: [ocr, applications]
+    instructions:
+      - {text: "Odstraň z textu záhlaví, čísla stran a další prvky sazby, které nepatří do souvislého textu. Ostatní text ponech beze změny.", style: descriptive}
+      - {text: "Vypiš řádky, které jsou živým záhlavím nebo číslem stránky.", style: terse}
+      - {text: "Z přepisu několika stran knihy odstraň vše, co nepatří do souvislého textu (opakované názvy, paginaci, kustody).", style: descriptive, heldout: true}
+    examples:
+      - input: {text: "a když se vrátil domů, nalezl dvéře\n— 24 —\nDĚJINY OBCE LIBOCHOVICE\notevřené a světnici prázdnou."}
+        parameters: {artifact_types: all, return: clean_text}
+        target:
+          text: "a když se vrátil domů, nalezl dvéře\notevřené a světnici prázdnou."
+          edits: [{original: "— 24 —\nDĚJINY OBCE LIBOCHOVICE\n", replacement: ""}]
+        representation: corrected_text
+        output: "a když se vrátil domů, nalezl dvéře\notevřené a světnici prázdnou."
+    limitations: Footnotes are content, not artifacts; moving them is out of scope (they are kept in place).
+    related: [corr.whitespace_hyphenation, seg.article_split]
+
+  - id: corr.abbreviation_expand
+    name: Rozepsání zkratek
+    purpose: Expand abbreviations in context, in the correct grammatical form (e.g. "v r. 1920" -> "v roce 1920", "sl. sněm" -> "slavný sněm").
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: passage containing abbreviations}
+    sources:
+      resources: [dataset_historical, dataset_contemporary, abbreviation_list, teacher_llm]
+      unit: passage
+      length_words: [10, 200]
+      notes: Select passages with at least one abbreviation from the list; historical administrative text (psp.cz) is rich in them.
+    parameters:
+      - {name: scope, values: [all, selected], description: "selected = expand only the abbreviations listed in the instruction"}
+      - {name: inflect, values: [true, false], default: true, description: expansion in the form required by context}
+    canonical_target:
+      type: text_edit
+      notes: Edits are exactly the abbreviation spans.
+    representations:
+      default: corrected_text
+      supported: [corrected_text, edit_list, edit_json]
+    generation:
+      method: hybrid
+      description: Candidate expansions from the abbreviation list; the teacher chooses the sense and inflected form; edits outside abbreviation spans are rejected. Contemporary text can be produced in reverse (abbreviate full forms deterministically).
+      resources: [abbreviation_list, teacher_llm, morfflex]
+    validation:
+      target: [edits only at listed abbreviation spans, expansion lemma in the list's expansion set]
+      format: [representation checks]
+      metric: [exact match per abbreviation]
+    edge_cases:
+      description: Text with no abbreviations - unchanged.
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Rozepiš v textu všechny zkratky ve tvaru, který odpovídá větě.", style: terse}
+      - {text: "Nahraď zkratky jejich plným zněním, ale ostatní text, včetně dobového pravopisu, nech beze změny.", style: descriptive}
+    examples:
+      - input: {text: "Posl. dr. Herold navrhl, aby se o věci jednalo v příští schůzi, t. j. ve čtvrtek."}
+        parameters: {scope: all, inflect: true}
+        target:
+          text: "Poslanec doktor Herold navrhl, aby se o věci jednalo v příští schůzi, to jest ve čtvrtek."
+          edits: [{original: "Posl.", replacement: "Poslanec"}, {original: "dr.", replacement: "doktor"}, {original: "t. j.", replacement: "to jest"}]
+        representation: edit_list
+        output: "Posl. → Poslanec\ndr. → doktor\nt. j. → to jest"
+    limitations: Titles before names ("dr.") are conventionally not expanded in modern style; the instruction must state the expectation.
+    related: [corr.numeric_normalize]
+
+  - id: corr.numeric_normalize
+    name: Normalizace dat, čísel a jednotek
+    purpose: Normalize dates, numbers, currencies and units to a requested form (ISO date, digits vs. words, modern units), in context.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: passage with date/number/currency/unit expressions}
+    sources:
+      resources: [dataset_historical, dataset_contemporary, teacher_llm]
+      unit: passage
+      length_words: [10, 200]
+    parameters:
+      - {name: target_form, values: [iso_date, digits, words, written_out_for_speech], description: requested normalization}
+      - {name: expression_types, values: [dates, numbers, currency, units, all]}
+    canonical_target:
+      type: text_edit
+      notes: Each edit replaces one expression; edits carry attrs with the normalized value (e.g. date=1868-03-12).
+    representations:
+      default: corrected_text
+      supported: [corrected_text, edit_list, edit_json]
+    generation:
+      method: hybrid
+      description: Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value.
+      resources: [morfflex, teacher_llm]
+    validation:
+      target: [normalized values parse (date valid, number value equal to the source value)]
+      format: [edits only at expressions]
+      metric: [exact match of normalized values]
+    edge_cases:
+      description: No expressions of the requested type - unchanged.
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Převeď všechna data v textu do formátu RRRR-MM-DD. Jinak text neměň.", style: explicit_output}
+      - {text: "Přepiš číslovky v textu slovy tak, aby se text dal plynule přečíst nahlas.", style: descriptive}
+    examples:
+      - input: {text: "Schůze se konala 12. března 1868 a trvala do 3 hodin odpoledne."}
+        parameters: {target_form: iso_date, expression_types: dates}
+        target:
+          text: "Schůze se konala 1868-03-12 a trvala do 3 hodin odpoledne."
+          edits: [{original: "12. března 1868", replacement: "1868-03-12"}]
+        representation: corrected_text
+        output: "Schůze se konala 1868-03-12 a trvala do 3 hodin odpoledne."
+    limitations: Historical currencies and units are normalized in notation only, never converted to modern values.
+    related: [corr.abbreviation_expand, ext.temporal_expressions]
+
+  - id: corr.asr_cleanup
+    name: Úprava přepisu mluvené řeči
+    purpose: Correct a noisy ASR transcript and, when requested, remove disfluencies (hesitations, repetitions, false starts) while keeping the wording.
+    priority: 3
+    feasibility: medium
+    inputs:
+      - {name: text, description: transcript of speech, lowercased without punctuation or with ASR errors}
+    sources:
+      resources: [dataset_contemporary, ud_czech, teacher_llm]
+      select: {genre: [spoken]}
+      unit: passage
+      length_words: [20, 300]
+      notes: PDTSC (UD PDT spoken part) and psp.cz stenographic records give clean spoken-style text; ASR noise is simulated by phonetically motivated substitutions (ě/je, i/y, assimilation), lowercasing, punctuation removal and inserted hesitations ("ehm", "no", "jako", repetitions).
+    parameters:
+      - {name: remove_disfluencies, values: [true, false], default: false, description: must be explicitly requested}
+      - {name: restore_punctuation, values: [true, false], default: true}
+    canonical_target:
+      type: text_edit
+    representations:
+      default: corrected_text
+      supported: [corrected_text, edit_list]
+    generation:
+      method: deterministic
+      description: Corrupt clean spoken-style text; the clean text is the target (with injected disfluencies removed only when remove_disfluencies=true).
+      resources: [align_tool]
+    validation:
+      target: [corruption inverse is exact]
+      format: [content words of the output match the target]
+      metric: [WER against target, disfluency removal recall]
+    edge_cases:
+      description: Clean transcript - unchanged.
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Oprav chyby automatického přepisu řeči a doplň interpunkci. Výplňková slova a opakování ponech.", style: descriptive}
+      - {text: "Uprav přepis: odstraň zaváhání, opakování a výplňková slova, ale formulace řečníka jinak neměň.", style: descriptive}
+    examples:
+      - input: {text: "no takže ehm já bych chtěl jako říct že ten ten zákon je je špatně napsanej"}
+        parameters: {remove_disfluencies: true, restore_punctuation: true}
+        target: {text: "Já bych chtěl říct, že ten zákon je špatně napsanej.", edits: null}
+        representation: corrected_text
+        output: "Já bych chtěl říct, že ten zákon je špatně napsanej."
+    limitations: Colloquial forms ("napsanej") are not errors and are kept; standardizing them is rw.register_transfer.
+    related: [corr.punctuation_restore, rw.register_transfer]
+
+  - id: hist.orthography_normalize
+    name: Normalizace historického pravopisu
+    purpose: Map historical spelling to current Czech orthography word by word, keeping period vocabulary, word forms and syntax (e.g. "w"->"v", "au"->"ou", "g"->"j", "j"->"í", "ſ"->"s", "jest" stays).
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: passage in pre-1849 (bratrský / early) or 19th-century orthography}
+    sources:
+      resources: [dataset_historical, teacher_llm, align_tool]
+      select: {period: [pre1800, 1800-1849, 1850-1899], text_origin: [transcription, ocr_corrected, ocr]}
+      unit: passage
+      length_words: [20, 300]
+      notes: >-
+        Rule-based transliteration (bratrský pravopis -> modern: w->v, au->ou, g->j, j->í, y->j
+        in onsets, ſ->s, ß->ss, ie->í where regular) produces candidate targets; a teacher fixes
+        rule failures; disagreements between rules and teacher go to manual review in the pilot.
+        Wikisource sometimes provides modernized editions (variants.normalized when available).
+    parameters:
+      - {name: orthography, values: [bratrsky, 19th_century, early_20th_century]}
+      - {name: keep_archaic_forms, values: [true], default: true, description: "always true: archaic forms such as 'jest', 'býti', 'onano' stay"}
+    canonical_target:
+      type: text_edit
+      notes: Word-internal letter edits only (orthographic), no lexical substitutions; edit type graph/digraph/quantity/capitalization/word_separation.
+    representations:
+      default: corrected_text
+      supported: [corrected_text, edit_list, inline_corrections]
+    generation:
+      method: hybrid
+      description: Deterministic transliteration rules + teacher repair; target accepted only if every edit is orthographic (same word, letter-level change consistent with a rule class).
+      resources: [teacher_llm, align_tool]
+    validation:
+      target: [token count equal, every edit maps to an orthographic rule class, lemma (archaic) unchanged]
+      format: [representation checks]
+      metric: [word accuracy, accuracy on rule-ambiguous words]
+    edge_cases:
+      description: Text already in modern orthography (e.g. a 1930 print) - unchanged.
+      share: 0.1
+    benchmark:
+      initial: true
+      slices: [historical]
+    instructions:
+      - {text: "Převeď text do současného pravopisu. Neměň slovní zásobu, tvary slov ani slovosled – uprav jen způsob zápisu.", style: descriptive}
+      - {text: "Normalizuj pravopis tohoto staročeského tisku (w → v, au → ou, g → j apod.). Archaická slova a tvary zachovej.", style: explicit_output}
+      - {text: "Uprav zápis textu podle dnešních pravopisných pravidel, ale ponech dobová slova i jejich tvary.", style: terse, heldout: true}
+    examples:
+      - input: {text: "Kdyż pak přissel do města, nalezl tam weliké množstwj lidu, kteřjž geho očekáwali."}
+        parameters: {orthography: bratrsky}
+        target: {text: "Když pak přišel do města, nalezl tam veliké množství lidu, kteříž jeho očekávali.", edits: null}
+        representation: corrected_text
+        output: "Když pak přišel do města, nalezl tam veliké množství lidu, kteříž jeho očekávali."
+    limitations: Quantity (délka samohlásek) changed over time; the rules only normalize notation, not pronunciation-driven differences. "kteříž" and "jeho" (period forms) are kept.
+    related: [hist.modernize, corr.ocr_correct]
+
+  - id: hist.modernize
+    name: Převod historického textu do současné češtiny
+    purpose: Rewrite historical Czech into contemporary Czech (vocabulary, forms, syntax) without changing the facts or proper names.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: historical passage (transcribed or OCR-corrected), 30-250 words}
+    sources:
+      resources: [dataset_historical, teacher_llm, judge_llm]
+      select: {period: [pre1800, 1800-1849, 1850-1899, 1900-1944], text_origin: [transcription, ocr_corrected]}
+      unit: passage
+      length_words: [30, 250]
+    parameters:
+      - {name: degree, values: [light, full], default: full, description: "light = only archaic forms and words; full = also syntax and style"}
+      - {name: preserve, values: [names, numbers, quotations], description: "always names and numbers; quotations optional"}
+    canonical_target:
+      type: text
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: teacher
+      description: Teacher rewrite with the source; validated by a judge for meaning preservation and contemporariness, and by automatic checks (all proper names and numbers of the source occur, no archaic forms from a list remain).
+      resources: [teacher_llm, judge_llm]
+    validation:
+      target: [names/numbers preserved (string match after normalization), archaic word list not present, judge meaning-equivalence >= threshold, length ratio 0.7-1.4]
+      format: [non-empty plain text]
+      metric: [LLM judge (adequacy, modernity, fluency), chrF against reference]
+    edge_cases:
+      description: A contemporary input (control) - should be returned essentially unchanged.
+      share: 0.05
+    benchmark:
+      initial: true
+      slices: [historical, applications]
+    instructions:
+      - {text: "Přepiš text ze starší češtiny do současné češtiny, ale neměň uvedené skutečnosti ani vlastní jména.", style: descriptive}
+      - {text: "Převeď tuto pasáž do dnešní spisovné češtiny tak, aby jí rozuměl současný čtenář. Zachovej všechna jména, data a čísla.", style: descriptive}
+      - {text: "Zmodernizuj jazyk textu jen mírně: nahraď zastaralá slova a tvary, větnou stavbu ponech.", style: terse, heldout: true}
+    examples:
+      - input: {text: "Kterýž pak list když přečten byl, povstal jest pan purkmistr a pravil, že obec té věci nikoli svoliti nemůže."}
+        parameters: {degree: full}
+        target: {text: "Když byl dopis přečten, pan purkmistr vstal a řekl, že obec s tou věcí nemůže v žádném případě souhlasit."}
+        representation: plain
+        output: "Když byl dopis přečten, pan purkmistr vstal a řekl, že obec s tou věcí nemůže v žádném případě souhlasit."
+    limitations: Modernization of legal and religious language can lose nuance; such sources are allowed but the judge is asked specifically about meaning shifts.
+    related: [hist.orthography_normalize, hist.archaism_explain, rw.simplify]
+
+  - id: hist.archaism_explain
+    name: Vysvětlení zastaralých slov a výrazů
+    purpose: Identify archaic words/expressions in a historical passage and explain their meaning in context in contemporary Czech.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: historical passage}
+      - {name: expressions, description: "optional: the words to explain (otherwise the model finds them)"}
+    sources:
+      resources: [dataset_historical, wiktionary_cs, teacher_llm]
+      select: {period: [pre1800, 1800-1849, 1850-1899, 1900-1944]}
+      unit: passage
+      length_words: [20, 200]
+    parameters:
+      - {name: mode, values: [given_expressions, find_and_explain]}
+      - {name: max_items, values: "1-8"}
+    canonical_target:
+      type: records
+      notes: "Fields: vyraz (verbatim span), vyznam (short contemporary gloss); vyraz is span-anchored."
+    representations:
+      default: lines
+      supported: [lines, json, markdown_table]
+    generation:
+      method: hybrid
+      description: Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present.
+      resources: [wiktionary_cs, teacher_llm, judge_llm]
+    validation:
+      target: [vyraz is a substring of the source, gloss is contemporary Czech and short (<= 12 words), judge agrees with the gloss in context]
+      format: [schema valid]
+      metric: [judge accuracy of glosses, recall of reference archaisms]
+    edge_cases:
+      description: Passage without archaisms (find mode) - "Žádné".
+      share: 0.05
+    benchmark:
+      initial: true
+      slices: [historical]
+    instructions:
+      - {text: "Vypiš z textu zastaralá slova a slovní spojení a ke každému uveď jeho význam v dnešní češtině.", style: descriptive}
+      - {text: "Co v této větě znamená výraz „{expressions}“?", style: user_request}
+      - {text: "Najdi v úryvku výrazy, kterým by dnešní čtenář nemusel rozumět, a stručně je vysvětli.", style: descriptive, heldout: true}
+    examples:
+      - input: {text: "Dal sobě zhotoviti nový kabát u krejčího a zaplatil zaň dva zlaté rýnské.", expressions: null}
+        parameters: {mode: find_and_explain, max_items: 3}
+        target:
+          fields: {vyraz: {type: str, verbatim: true}, vyznam: {type: str}}
+          records: [{vyraz: "zlaté rýnské", vyznam: "zlatky, rakouská měna 18. a 19. století"}]
+        representation: lines
+        output: "zlaté rýnské: zlatky, rakouská měna 18. a 19. století"
+    limitations: What counts as archaic is graded; the reference list is a recall aid, not exhaustive.
+    related: [hist.modernize, lex.expression_explain]

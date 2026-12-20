@@ -1,0 +1,439 @@
+family: composite
+title: Composite tasks (chained operations)
+description: >-
+  Tasks that chain 2-3 operations of atomic tasks in one instruction (variation.yaml,
+  "composition"). `composes` lists the component tasks in execution order. Each component is
+  produced and validated with its own canonical target (as defined in its family file); the final
+  target is derived from the component targets by the composition operators (filter, sort,
+  project, transform, aggregate, render), deterministically wherever possible. A teacher is used
+  only for a genuinely generative step (a summary, a translation, a short description), and then
+  only on the output of the validated earlier steps. Example targets show the final canonical
+  target plus, under `components`, the component targets it was derived from (shorthand; kept as
+  provenance in generated data, never rendered).
+  Composite targets inherit the strictest rules of their components: verbatim fields stay
+  anchored to the unchanged source, empty results are explicit, and constraint combinations are
+  checked for contradictions (at most 3 operations and 4 constraints per instruction).
+  comp.ocr_extract_normalize and comp.translate_extracted are held-out compositions: they are never
+  emitted as training examples (#7-#9), although their components are trained separately.
+
+tasks:
+
+  - id: comp.filter_sort_extract
+    name: Výběr, seřazení a citace událostí podle podmínek
+    purpose: "The issue's composite example: from several documents select events of a given topic within a date range, sort them chronologically and give date, short description and exact quotation for each; skip events without a determinable date."
+    priority: 1
+    feasibility: medium
+    composes: [ext.events, ext.temporal_expressions, cls.custom_categories]
+    inputs:
+      - {name: documents, description: "2-4 documents or passages (chronicles, periodical columns, parliamentary records) with ids, 100-800 words in total"}
+      - {name: topic, description: "natural-language topic condition (e.g. 'vzdělávání a školství')"}
+      - {name: date_condition, description: "date range condition (after / before / between)"}
+    sources:
+      resources: [dataset_historical, dataset_ocr, dataset_contemporary, retriever, teacher_llm, judge_llm]
+      select: {genre: [periodical, news, administrative, nonfiction, encyclopedic], period: [1850-1899, 1900-1944, 1945-1989, 1990-2009], text_origin: [transcription, ocr_corrected, ocr, born_digital]}
+      unit: multi_document
+      length_words: [100, 800]
+      notes: >-
+        Documents are grouped by place or institution (same municipality chronicle years, the same
+        periodical's local news column, consecutive parliamentary sessions) using metadata and the
+        retriever, so that the topic occurs in several documents with dates on both sides of the
+        threshold. Distractors: on-topic events before the threshold, off-topic events after it,
+        on-topic events without a date, and the same event reported twice. Documents come from
+        one split.
+    parameters:
+      - {name: topic, values: "user topic from a pool (vzdělávání, doprava, zdravotnictví, spolkový život, hospodářství, stavby) or a free definition"}
+      - {name: date_condition, values: [after, before, between]}
+      - {name: sort, values: [chronological, reverse_chronological], default: chronological}
+      - {name: fields, values: "subset of [datum, popis, citace, misto, dokument]", default: "[datum, popis, citace]"}
+      - {name: undated, values: [skip, include_null], default: skip}
+    canonical_target:
+      type: records
+      notes: >-
+        Fields: datum (ISO date, from the ext.temporal_expressions value of the event's date
+        expression), popis (ext.events.udalost, non-verbatim), citace (ext.events.citace, verbatim,
+        span-anchored with source_id), optional misto/dokument. Derivation: (1) ext.events records
+        per document; (2) dates normalized by the ext.temporal_expressions normalizer (relative
+        dates resolved within their document); (3) each event classified against the topic
+        (cls.custom_categories over event citations, labels {topic, jiné}); (4) filter: topic label
+        and date condition (partial dates compare by their whole interval: "1938" is after 1935;
+        "193x" is undeterminable and dropped); undated events dropped (undated=skip); (5) sort by
+        date, ties by document order then text order; (6) project to the requested fields.
+        Duplicate reports of one event (same date, citations judged the same event) are merged,
+        keeping the first citation.
+    representations:
+      default: json
+      supported: [json, markdown_table, lines, prose]
+    generation:
+      method: hybrid
+      description: >-
+        Steps 1 and 3 are teacher steps validated as in ext.events and cls.custom_categories (each
+        event classification is a separate short call with the citation only, plus the judge on
+        disagreement between two prompts). Steps 2, 4, 5 and 6 are deterministic; no teacher call
+        produces the final list.
+      resources: [teacher_llm, judge_llm, temporal_normalizer]
+    validation:
+      target: [component targets valid, citace substrings of their documents, filter and sort recomputed from component targets gives the same list, every dropped event has a recorded reason (topic / date / undated), judge spot-check of topic decisions near the boundary]
+      format: [schema valid, order matches the sort key, verbatim fields in source]
+      metric: [record-level F1 (match by citation overlap), order accuracy (Kendall tau over matched records), date exact match, judge score for popis]
+    edge_cases:
+      description: "No event satisfies both conditions (only off-topic or too early events): [] / Žádné. An instruction never presupposes that a matching event exists."
+      share: 0.12
+    benchmark:
+      initial: true
+      slices: [historical, applications, heldout_composition]
+      notes: The specific operator combinations reserved for heldout_composition (e.g. topic filter + reverse chronological + dokument field) are fixed per benchmark version.
+    instructions:
+      - {text: "Z následujících dokumentů vyber události související se vzděláváním, které se odehrály po roce 1935. Seřaď je chronologicky a u každé uveď datum, stručný popis a přesnou citaci z původního textu. Pokud datum nelze určit, událost vynech.", style: explicit_output}
+      - {text: "Projdi tyto zápisy a najdi všechno, co se týká tématu „{topic}“ {date_condition}. Seřaď to podle data a ke každé události přidej doslovnou citaci.", style: user_request}
+      - {text: "Vypiš chronologicky události týkající se tématu „{topic}“ {date_condition}, každou s datem a citací. Události bez data neuváděj.", style: descriptive, heldout: true}
+    examples:
+      - input:
+          documents:
+            D1: "Roku 1932 byla obecná škola rozšířena o čtvrtou třídu. Roku 1934 postavena byla nová hasičská zbrojnice. Dne 1. září 1936 zahájila provoz nová měšťanská škola."
+            D2: "V březnu 1938 byla při škole zřízena žákovská knihovna. Téhož roku byl opraven most přes potok. Později byl při škole založen pěvecký sbor. Roku 1947 byla v obci otevřena mateřská škola."
+          topic: "vzdělávání"
+          date_condition: "po roce 1935"
+        parameters: {topic: vzdělávání, date_condition: after, sort: chronological, fields: "[datum, popis, citace]", undated: skip}
+        target:
+          fields:
+            datum: {type: date}
+            popis: {type: str}
+            citace: {type: str, verbatim: true}
+          records:
+            - {datum: "1936-09-01", popis: "zahájení provozu nové měšťanské školy", citace: "Dne 1. září 1936 zahájila provoz nová měšťanská škola."}
+            - {datum: "1938-03", popis: "zřízení žákovské knihovny při škole", citace: "V březnu 1938 byla při škole zřízena žákovská knihovna."}
+            - {datum: "1947", popis: "otevření mateřské školy", citace: "Roku 1947 byla v obci otevřena mateřská škola."}
+          components:
+            ext.events: "7 events (D1: 3, D2: 4), each with citace"
+            ext.temporal_expressions: "1932, 1934, 1936-09-01 | 1938-03, 1938 (Téhož roku), null (Později), 1947"
+            cls.custom_categories: "vzdělávání: škola 1932, měšťanská škola, knihovna, pěvecký sbor, mateřská škola; jiné: zbrojnice, most"
+            dropped: "1932 škola (date), zbrojnice (topic+date), most (topic), pěvecký sbor (undated)"
+        representation: markdown_table
+        output: "| datum | popis | citace |\n| --- | --- | --- |\n| 1936-09-01 | zahájení provozu nové měšťanské školy | Dne 1. září 1936 zahájila provoz nová měšťanská škola. |\n| 1938-03 | zřízení žákovské knihovny při škole | V březnu 1938 byla při škole zřízena žákovská knihovna. |\n| 1947 | otevření mateřské školy | Roku 1947 byla v obci otevřena mateřská škola. |"
+    limitations: >-
+      Topic membership is a semantic judgement (is a school choir "vzdělávání"? here yes, by the
+      category definition given to the classifier, which is recorded with the item). Partial dates
+      make "after 1935" ambiguous for "1935" itself; the rule is strict inequality on the whole
+      interval, stated in the instruction when such a date occurs. The date shown is the ISO value;
+      rendering the date in the source wording instead is a different field (citace already
+      contains it).
+    related: [ext.events, ext.temporal_expressions, cls.custom_categories, sum.structured, sum.focused]
+
+  - id: comp.ocr_extract_normalize
+    name: Extrakce entit z OCR s opravou tvaru
+    purpose: Extract named entities from noisy OCR text and return each both as it appears in the OCR and in corrected (optionally base) form, combining NER with OCR correction.
+    priority: 2
+    feasibility: high
+    composes: [ext.ner, corr.ocr_correct]
+    inputs:
+      - {name: text, description: "OCR passage (real OCR aligned to a transcription, or synthetically corrupted clean text), 20-300 words"}
+    sources:
+      resources: [dataset_ocr, dataset_historical, ocr_noise_model, align_tool, nametag, teacher_llm, judge_llm]
+      select: {period: [1850-1899, 1900-1944, 1945-1989], text_origin: [ocr, ocr_corrected, transcription], genre: [periodical, news, administrative, nonfiction]}
+      unit: passage
+      length_words: [20, 300]
+      notes: >-
+        Inputs are the corr.ocr_correct inputs of kinds (a) aligned_real (#2 ocr_pair) and (b)
+        synthetic, restricted to passages where at least one entity is corrupted; about 30 % of
+        items have only clean entities (the corrected form equals the OCR form) so that the model
+        does not "correct" correct names.
+    parameters:
+      - {name: normalization, values: [ocr_only, base_form], default: ocr_only, description: "ocr_only: corrected source form (inflection kept); base_form: also the nominative/lemma of the name"}
+      - {name: label_set, values: [all, subset], default: all}
+    canonical_target:
+      type: records
+      notes: >-
+        Fields: text (verbatim OCR span, anchored to the noisy input), opraveno (the corrected
+        form), typ (ext.ner label). Derivation: ext.ner spans are annotated on the CLEAN text
+        (gold for synthetic inputs: the clean source; for aligned_real: the transcription); each
+        span is projected to the OCR input through the corr.ocr_correct character alignment
+        (span start/end mapped through the edit list; a span whose projection crosses an
+        insertion/deletion at its boundary is widened to whole OCR tokens); opraveno is the clean
+        span text. For base_form, opraveno is the nominative produced by a teacher and accepted
+        only if MorphoDiTa/UDPipe lemmas of its tokens equal the lemmas of the clean span.
+    representations:
+      default: json
+      supported: [json, markdown_table, lines]
+    generation:
+      method: hybrid
+      description: >-
+        ocr_only is fully deterministic given the two component targets (NER on clean text +
+        alignment). base_form adds one teacher call per entity, validated by lemma agreement.
+      resources: [align_tool, ocr_noise_model, nametag, teacher_llm, judge_llm]
+    validation:
+      target: [text fields are substrings of the OCR input, opraveno equals the projected clean span (ocr_only), lemma agreement (base_form), component targets valid]
+      format: [schema valid, verbatim fields in source]
+      metric: [entity F1 on (text, typ), correction accuracy of opraveno on matched entities, over-correction rate on clean entities]
+    edge_cases:
+      description: "OCR passage without entities: []. Entities without OCR errors: opraveno equals text."
+      share: 0.08
+    benchmark:
+      initial: true
+      slices: [ocr, heldout_composition]
+      notes: Held-out composition, never in training. Benchmark uses aligned_real inputs only (no synthetic noise).
+    instructions:
+      - {text: "Vypiš z textu, který vznikl rozpoznáním skenu, všechny osoby, místa a organizace. U každé uveď tvar z textu a tvar s opravenými chybami rozpoznávání.", style: explicit_output}
+      - {text: "Najdi v tomto OCR přepisu jména a oprav v nich chyby rozpoznávání.", style: terse}
+      - {text: "Potřebuji seznam všech jmen osob a míst z naskenované stránky, ale správně napsaných, ne s chybami ze skenování.", style: user_request, heldout: true}
+    examples:
+      - input: {text: "Dne 12. bŕezna sešel se w Hradci Kràlové sjezd učitelů, jemuž předsedal Jan Novotuý."}
+        parameters: {normalization: ocr_only, label_set: all}
+        target:
+          fields:
+            text: {type: str, verbatim: true}
+            opraveno: {type: str}
+            typ: {type: enum, enum: [osoba, místo, organizace, událost, datum, dílo, produkt]}
+          records:
+            - {text: "12. bŕezna", opraveno: "12. března", typ: datum}
+            - {text: "Hradci Kràlové", opraveno: "Hradci Králové", typ: místo}
+            - {text: "Jan Novotuý", opraveno: "Jan Novotný", typ: osoba}
+          components:
+            corr.ocr_correct: "edits bŕezna→března, Kràlové→Králové, Novotuý→Novotný (w kept: period spelling)"
+            ext.ner: "on clean text: 12. března (datum), Hradci Králové (místo), Jan Novotný (osoba)"
+        representation: json
+        output: '[{"text": "12. bŕezna", "opraveno": "12. března", "typ": "datum"}, {"text": "Hradci Kràlové", "opraveno": "Hradci Králové", "typ": "místo"}, {"text": "Jan Novotuý", "opraveno": "Jan Novotný", "typ": "osoba"}]'
+    limitations: >-
+      For real OCR without a transcription there is no deterministic target; such pages are not
+      used. Period spellings inside names (e.g. "Wáclaw") are kept in opraveno, exactly as
+      corr.ocr_correct keeps them; normalizing them would be hist.orthography_normalize.
+    related: [ext.ner, corr.ocr_correct, corr.ocr_flag, hist.orthography_normalize]
+
+  - id: comp.translate_extracted
+    name: Extrakce a překlad vybraných údajů
+    purpose: Extract items from a Czech text and give their translation into another language, or extract items from a foreign-language text and give them in Czech.
+    priority: 3
+    feasibility: medium
+    composes: [ext.ner, tr.translate]
+    inputs:
+      - {name: text, description: "Czech passage, or English/German passage (mode foreign_to_cs), 20-300 words"}
+      - {name: item_type, description: "what to extract: entity types (organizations, places, works) or keyphrases"}
+    sources:
+      resources: [wmt, dataset_contemporary, dataset_historical, align_tool, nametag, wikipedia_markup, teacher_llm, judge_llm]
+      select: {genre: [news, encyclopedic, administrative, periodical], requires: [parallel_en]}
+      unit: passage
+      length_words: [20, 300]
+      notes: >-
+        Preferred: WMT document pairs (parallel_en / parallel_de), where the translation of an
+        extracted span can be found in the other side by word alignment. Wikipedia interlanguage
+        links give reference translations of named entities (place and organization names).
+        WMT is benchmark-only by licence, so it can serve only this held-out task's evaluation;
+        any later training variant would use Wikipedia.
+    parameters:
+      - {name: mode, values: [cs_to_foreign, foreign_to_cs]}
+      - {name: target_language, values: [en, de], description: "cs_to_foreign only; foreign_to_cs always outputs Czech"}
+      - {name: item_type, values: [entities, keyphrases]}
+    canonical_target:
+      type: records
+      notes: >-
+        Fields: puvodni (verbatim span of the input, from the ext.ner / ext.keyphrases target),
+        typ (optional label), preklad (translation of the item in isolation, in base form; Czech
+        output in nominative). Derivation: extraction target as in ext.ner; preklad from, in
+        order: (1) the aligned span on the parallel side (align_tool word alignment, accepted only
+        if the aligned span is a contiguous phrase and the alignment is 1:1 at the boundaries),
+        (2) Wikipedia interlanguage title of the entity, (3) teacher translation of the item with
+        its sentence as context.
+    representations:
+      default: json
+      supported: [json, markdown_table, lines]
+    generation:
+      method: hybrid
+      description: >-
+        Extraction step from the ext.ner component (gold or validated silver). Translation step
+        deterministic from alignment or interlanguage links where available; teacher otherwise,
+        validated by the judge and by back-translation agreement.
+      resources: [align_tool, wikipedia_markup, nametag, teacher_llm, judge_llm]
+    validation:
+      target: [puvodni substrings of the input, extraction component valid, preklad matches aligned span or interlanguage title when available, judge adequacy for teacher translations, Czech preklad in nominative (MorphoDiTa tag check)]
+      format: [schema valid, verbatim fields in source]
+      metric: [extraction F1 on puvodni, translation exact match against reference names, judge adequacy]
+    edge_cases:
+      description: "No item of the requested type: []. Names that are not translated (Bratislava) keep their form."
+      share: 0.08
+    benchmark:
+      initial: false
+      notes: Held-out composition (variation.heldout.compositions); reserved for a later heldout_composition benchmark version, never in training.
+    instructions:
+      - {text: "Vypiš z textu všechny organizace a ke každé uveď její anglický název.", style: terse}
+      - {text: "Z anglického textu vypiš všechna zmíněná místa a uveď jejich české názvy v 1. pádě. Odpověz tabulkou se sloupci původní a český název.", style: explicit_output, representation: markdown_table}
+    examples:
+      - input:
+          text: "Ministerstvo zemědělství a Státní zemědělský intervenční fond vyhlásily nový dotační program pro malé farmy."
+          item_type: "organizace"
+        parameters: {mode: cs_to_foreign, target_language: en, item_type: entities}
+        target:
+          fields: {puvodni: {type: str, verbatim: true}, preklad: {type: str}}
+          records:
+            - {puvodni: "Ministerstvo zemědělství", preklad: "Ministry of Agriculture"}
+            - {puvodni: "Státní zemědělský intervenční fond", preklad: "State Agricultural Intervention Fund"}
+          components:
+            ext.ner: "organizace: Ministerstvo zemědělství; Státní zemědělský intervenční fond"
+            tr.translate: "item translations (interlanguage links / teacher)"
+        representation: markdown_table
+        output: "| puvodni | preklad |\n| --- | --- |\n| Ministerstvo zemědělství | Ministry of Agriculture |\n| Státní zemědělský intervenční fond | State Agricultural Intervention Fund |"
+      - input:
+          text: "The delegation travelled from Vienna to Prague and then continued to Bratislava."
+          item_type: "places"
+        parameters: {mode: foreign_to_cs, item_type: entities}
+        target:
+          fields: {puvodni: {type: str, verbatim: true}, preklad: {type: str}}
+          records:
+            - {puvodni: "Vienna", preklad: "Vídeň"}
+            - {puvodni: "Prague", preklad: "Praha"}
+            - {puvodni: "Bratislava", preklad: "Bratislava"}
+        representation: json
+        output: '[{"puvodni": "Vienna", "preklad": "Vídeň"}, {"puvodni": "Prague", "preklad": "Praha"}, {"puvodni": "Bratislava", "preklad": "Bratislava"}]'
+    limitations: >-
+      Foreign-language NER needs an English/German NER component that is not in resources.yaml;
+      until one is added, foreign_to_cs items use teacher extraction validated by substring checks
+      and the judge, and the Czech side of WMT pairs (projected) where available. WMT and CzEng
+      licences restrict use to evaluation / NC research.
+    related: [ext.ner, ext.keyphrases, tr.translate, tr.crosslingual_summary, tr.align]
+
+  - id: comp.retrieve_summarize
+    name: Výběr relevantních pasáží a jejich shrnutí
+    purpose: Given a query and several candidate passages, select the relevant ones and summarize only those, ignoring distractors.
+    priority: 2
+    feasibility: medium
+    composes: [ret.relevance_classify, sum.focused]
+    inputs:
+      - {name: query, description: "short search query or information need"}
+      - {name: candidates, description: "3-8 labelled passages (A, B, ...), 40-200 words each, shuffled"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, retriever, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, encyclopedic, administrative], text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+      unit: multi_document
+      length_words: [150, 1200]
+      notes: >-
+        Candidates are retrieved with the retriever for a query generated from a seed passage
+        (ret.query_generate style), so negatives are realistic: same place different topic, same
+        topic different place or date, keyword overlap without relevance. 10 % of items have no
+        relevant candidate.
+    parameters:
+      - {name: n_candidates, values: "3-8"}
+      - {name: length, values: "1-4 sentences or <= N words"}
+      - {name: show_selection, values: [false, true], default: false, description: "true: the instruction also asks for the ids of the used passages (rendered from the component target)"}
+    canonical_target:
+      type: text
+      notes: >-
+        The summary text. The ret.relevance_classify component target (selected ids, graded
+        labels) is stored with the item; with show_selection=true the output is rendered as the
+        id line "Použité pasáže: A, C" followed by the summary (deterministic from the stored
+        selection). Empty answer when nothing is relevant: "Žádná z pasáží se dotazu netýká."
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: hybrid
+      description: >-
+        Step 1: relevance labels for each candidate from ret.relevance_classify (teacher with
+        two-prompt agreement; the seed passage is relevant by construction). Step 2: the teacher
+        summarizes only the passages labelled relevant, without seeing the distractors (so leakage
+        is impossible by construction), with the query as focus.
+      resources: [retriever, teacher_llm, judge_llm]
+    validation:
+      target: [component relevance labels valid, summary contains no names/numbers/dates that occur only in non-selected passages (string check), judge for faithfulness and query focus, length constraint]
+      format: [non-empty plain text or the fixed empty answer]
+      metric: [selection F1 (when show_selection), judge faithfulness and coverage of the relevant passages, distractor-leakage rate]
+    edge_cases:
+      description: "No relevant candidate: the fixed sentence „Žádná z pasáží se dotazu netýká.“"
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Vyber z pasáží ty, které se týkají dotazu, a shrň je nejvýše ve třech větách. Ostatní pasáže ignoruj.", style: descriptive}
+      - {text: "Dotaz: {query}. Shrň jen to, co k němu říkají relevantní pasáže. Pokud žádná relevantní není, napiš „Žádná z pasáží se dotazu netýká.“", style: explicit_output}
+    examples:
+      - input:
+          query: "otevření nové nemocnice v Kolíně"
+          candidates:
+            A: "Nová budova kolínské nemocnice byla slavnostně otevřena 4. června. Má 120 lůžek a moderní operační sály."
+            B: "V Kolíně byla v pondělí otevřena nová sportovní hala pro dva tisíce diváků."
+            C: "Provoz v nové nemocnici zahájí nejprve interní oddělení, chirurgie se do budovy přestěhuje na podzim."
+        parameters: {n_candidates: 3, length: "2 sentences", show_selection: false}
+        target:
+          text: "Nová budova nemocnice v Kolíně byla otevřena 4. června a má 120 lůžek a moderní operační sály. Jako první v ní začne fungovat interní oddělení, chirurgie se přestěhuje na podzim."
+          components:
+            ret.relevance_classify: "A relevant, B not relevant, C relevant"
+        representation: plain
+        output: "Nová budova nemocnice v Kolíně byla otevřena 4. června a má 120 lůžek a moderní operační sály. Jako první v ní začne fungovat interní oddělení, chirurgie se přestěhuje na podzim."
+    limitations: >-
+      Passage C relates to the query only through the document context ("nová nemocnice" without
+      a place); such implicit relevance is decided by the relevance component and can be
+      contested. The summary step is generative and cannot be checked deterministically beyond
+      the leakage test.
+    related: [ret.relevance_classify, sum.focused, ret.grounded_answer, sem.multi_passage_qa]
+
+  - id: comp.classify_then_extract
+    name: Klasifikace pasáží a extrakce z vybraných
+    purpose: Classify several passages under user-defined categories and extract entities only from the passages in a requested category.
+    priority: 2
+    feasibility: high
+    composes: [cls.custom_categories, ext.ner]
+    inputs:
+      - {name: passages, description: "3-6 numbered passages, 20-150 words each"}
+      - {name: categories, description: "2-5 user categories with short definitions (incl. 'jiné')"}
+      - {name: target_category, description: "the category whose passages are used for extraction"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, cnec, nametag, retriever, teacher_llm, judge_llm]
+      select: {genre: [news, periodical, web, encyclopedic, administrative], text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+      unit: multi_document
+      length_words: [80, 700]
+      notes: >-
+        Passages from one split mixed by topic so that the target category has 0-3 members; at
+        least one passage outside the category mentions an entity related to it (a minister of
+        culture in a budget item, a sports stadium in a construction report) as a hard negative.
+    parameters:
+      - {name: entity_types, values: "subset of ext.ner label_set"}
+      - {name: n_passages, values: "3-6"}
+      - {name: report_classification, values: [false, true], default: false, description: "true: the output also lists the passage ids in the category (from the component target)"}
+    canonical_target:
+      type: spans
+      notes: >-
+        Spans with source_id = passage id. Derivation: cls.custom_categories labels per passage;
+        filter passages with target_category; keep the ext.ner spans of those passages restricted
+        to entity_types. Deterministic given both component targets.
+    representations:
+      default: span_list
+      supported: [span_list, grouped, json_records, json_offsets]
+    generation:
+      method: hybrid
+      description: >-
+        Classification: teacher with two-prompt agreement (+ judge on disagreement) under the
+        given definitions; ext.ner spans as in ext.ner (gold CNEC sentences or validated silver).
+        Filtering and projection are deterministic.
+      resources: [cnec, nametag, teacher_llm, judge_llm]
+    validation:
+      target: [component targets valid, spans belong to passages labelled with target_category, spans are substrings of their passage]
+      format: [representation checks]
+      metric: [span F1, passage-selection F1 (from report_classification or inferred from spans)]
+    edge_cases:
+      description: "No passage in the target category, or no entity of the requested type in its passages: Žádné / []."
+      share: 0.12
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Urči, které pasáže se týkají kultury (umění, divadlo, film, literatura), a jen z nich vypiš jména osob v přesném tvaru z textu.", style: descriptive}
+      - {text: "Roztřiď pasáže do kategorií {categories} a z pasáží v kategorii {target_category} vypiš všechny organizace. Pokud v ní žádná pasáž není, napiš „Žádné“.", style: explicit_output}
+    examples:
+      - input:
+          passages:
+            "1": "Fotbalisté Viktorie Lhota porazili v derby sousední Sokol 2:1, rozhodující gól vstřelil Lukáš Novák."
+            "2": "Herečka Jana Dvořáková převzala z rukou režiséra Tomáše Hrubého cenu za celoživotní dílo."
+            "3": "Ministr kultury Petr Svoboda jednal s odbory o platech ve státní správě."
+          categories: "kultura; sport; politika; jiné"
+          target_category: "kultura"
+        parameters: {entity_types: "[osoba]", n_passages: 3, report_classification: false}
+        target:
+          spans:
+            - {text: "Jana Dvořáková", label: osoba, source_id: "2"}
+            - {text: "Tomáše Hrubého", label: osoba, source_id: "2"}
+          label_set: [osoba]
+          components:
+            cls.custom_categories: "1: sport; 2: kultura; 3: politika"
+            ext.ner: "1: Lukáš Novák, Viktorie Lhota, Sokol; 2: Jana Dvořáková, Tomáše Hrubého; 3: Petr Svoboda"
+        representation: span_list
+        output: "Jana Dvořáková\nTomáše Hrubého"
+    limitations: >-
+      Errors compound: a misclassified passage removes or adds all its entities, so both
+      component targets are validated before composition. Passage 3 (a culture minister in a
+      labour dispute) is a deliberate hard negative whose label depends on the category
+      definition; definitions are stated in the instruction.
+    related: [cls.custom_categories, ext.ner, ext.custom_entities, ret.relevance_classify]

@@ -1,0 +1,643 @@
+family: discourse
+title: Segmentation, ordering and discourse structure
+description: >-
+  Recovering the structure of a text: where sentences, paragraphs, topical sections and
+  independent articles begin, what role a block plays, in which order the parts belong, what does
+  not belong, and how two segments are related. Wherever possible the target comes from the
+  natural structure of the source (paragraph breaks, section headings, article boundaries, the
+  original order of sentences) that is removed or scrambled deterministically, so the reference is
+  the original document. Items keep stable ids assigned when the input is built (assigned in
+  presentation order after shuffling, so the ids never leak the answer), and the same target can
+  be rendered as ids, as tagged/renumbered items or as the original text. Tasks whose intended
+  solution can be ambiguous (topic boundaries, discourse relations, section types) filter
+  ambiguous inputs out of the benchmark and accept meaningful alternatives in their metrics
+  (boundary tolerance, sets of acceptable labels).
+
+tasks:
+
+  - id: seg.split
+    name: Rozdělení textu na věty a odstavce
+    purpose: Split running text into sentences, paragraphs or clauses (unit parameter) without changing the wording, including abbreviations, ordinal numbers, dates, quotations and historical punctuation.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage whose segment boundaries were removed (sentences joined on one line, paragraph breaks removed, or OCR lines joined), 20-300 words"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, ud_czech, sentence_splitter]
+      select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+      unit: passage
+      length_words: [20, 300]
+      notes: >-
+        Sentence boundaries: UD documents (requires ud_annotation; gold sentence segmentation,
+        including hard cases such as "r. 1852", "12. března", "prof.") and edited text split with
+        the sentence_splitter, kept only where splitter and UDPipe agree. Paragraph boundaries:
+        documents with the paragraphs flag (Wikipedia, Wikisource, psp.cz); the original
+        blank-line breaks are the target. Sample passages rich in abbreviations and ordinal
+        numbers (historical administrative text, psp.cz) at least 30 % of the time.
+    parameters:
+      - {name: unit, values: [sentence, paragraph, clause], default: sentence, description: "clause only from UD (dependency-based clause boundaries)"}
+      - {name: input_layout, values: [single_line, ocr_lines], default: single_line, description: "ocr_lines = original line breaks kept, which are not segment boundaries"}
+    canonical_target:
+      type: segmentation
+      notes: "Boundaries are character offsets in the input; segments concatenate to the input up to whitespace. Labels and titles are not used."
+    representations:
+      default: line_per_segment
+      supported: [line_per_segment, blank_line_separated, separator_tag, numbered_segments, json_segments]
+    generation:
+      method: deterministic
+      description: >-
+        Take the gold segmentation (UD sentence ids, source paragraph breaks) and join the
+        segments with a single space (or keep the OCR line breaks); the original segmentation is
+        the target. Clauses come from UD dependency subtrees of finite verbs and are used only
+        when the clause span is contiguous.
+      resources: [ud_czech, sentence_splitter, udpipe]
+    validation:
+      target: [segments concatenate to the input, sentence_splitter and UDPipe agree on non-UD text, no segment shorter than 2 tokens unless the source has it]
+      format: [concatenation_gives_source]
+      metric: [boundary precision/recall/F1, exact match of the whole segmentation]
+    edge_cases:
+      description: "Input that is a single sentence (or a single paragraph) despite containing abbreviations and ordinal numbers: one segment, the input unchanged."
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Rozděl text na jednotlivé věty. Znění textu neměň.", style: terse}
+      - {text: "Text ztratil původní členění na odstavce. Urči, kde začínají jednotlivé odstavce, a text jimi rozděl. Slova, interpunkci ani jejich pořadí neměň.", style: descriptive}
+      - {text: "Potřebuju tenhle přepis rozsekat po větách, ale pozor na zkratky a data, za kterými věta nekončí.", style: user_request}
+    examples:
+      - input: {text: "Prof. Josef Novák přednášel na pražské technice od r. 1852. Zemřel 1. srpna 1887 v Praze. Jeho sbírky převzalo Národní muzeum."}
+        parameters: {unit: sentence, input_layout: single_line}
+        target:
+          segments: ["Prof. Josef Novák přednášel na pražské technice od r. 1852.", "Zemřel 1. srpna 1887 v Praze.", "Jeho sbírky převzalo Národní muzeum."]
+        representation: line_per_segment
+        output: "Prof. Josef Novák přednášel na pražské technice od r. 1852.\nZemřel 1. srpna 1887 v Praze.\nJeho sbírky převzalo Národní muzeum."
+      - input: {text: "Schůze byla zahájena v 9 hodin. Předseda přivítal přítomné a konstatoval, že obecní výbor je schopen se usnášeti. Druhým předmětem jednání byla oprava školní budovy. Obecní rada navrhla vypsati na ni sbírku."}
+        parameters: {unit: paragraph, input_layout: single_line}
+        target:
+          segments: ["Schůze byla zahájena v 9 hodin. Předseda přivítal přítomné a konstatoval, že obecní výbor je schopen se usnášeti.", "Druhým předmětem jednání byla oprava školní budovy. Obecní rada navrhla vypsati na ni sbírku."]
+        representation: separator_tag
+        output: "Schůze byla zahájena v 9 hodin. Předseda přivítal přítomné a konstatoval, že obecní výbor je schopen se usnášeti. <předěl/>Druhým předmětem jednání byla oprava školní budovy. Obecní rada navrhla vypsati na ni sbírku."
+      - input: {text: "Srov. § 5 odst. 2 zák. č. 113/1895 ř. z. a nař. min. z 12. září 1896."}
+        parameters: {unit: sentence, input_layout: single_line}
+        target:
+          segments: ["Srov. § 5 odst. 2 zák. č. 113/1895 ř. z. a nař. min. z 12. září 1896."]
+        representation: numbered_segments
+        output: "1. Srov. § 5 odst. 2 zák. č. 113/1895 ř. z. a nař. min. z 12. září 1896."
+    limitations: >-
+      Paragraph boundaries are partly an author's choice; the paragraph unit is evaluated with a
+      one-sentence tolerance and kept out of exact-match metrics. Historical texts use
+      punctuation differently (e.g. long periods joined by semicolons); the reference is always
+      the source segmentation, never a modern re-segmentation. Abbreviation-final periods that
+      also end a sentence ("… ř. z.") follow the UD convention (one period, sentence ends there).
+    related: [corr.punctuation_restore, seg.topic_segment, seg.structure_restore]
+
+  - id: seg.topic_segment
+    name: Tematické členění textu s nadpisy
+    purpose: Divide a text into topically coherent sections without changing its wording and optionally give each section a short heading (issue example "Rozděl text na tematicky souvislé úseky a pro každý vytvoř krátký nadpis. Zachovej přesné znění původních úseků.").
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: "text of 2-6 sections whose headings and section breaks were removed (paragraph breaks may be kept or removed), 100-1200 words"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, wikipedia_markup, teacher_llm, judge_llm]
+      select: {period: [1800-1849, 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+], text_origin: [born_digital, transcription, ocr_corrected], requires: [headings]}
+      unit: multi_paragraph
+      length_words: [100, 1200]
+      notes: >-
+        Natural structure: consecutive sections of Wikipedia articles and Wikisource works
+        (chapters, numbered sections of regional histories, chronicles, statutes) with their
+        headings removed; the original section breaks are the target and the original headings
+        the extracted titles. Hard variants: sections of the same article whose topics are close
+        (e.g. "Historie" vs. "Školství" of one village), and paragraph breaks removed so that the
+        boundary must be found inside running text. Synthetic multi-document variant: 2-4
+        passages of different documents of the same genre and period concatenated (boundaries
+        known), used for at most 25 % of the task and never in the benchmark. Historical
+        benchmark items come from Wikisource / semANT-transcribed texts of 1800-1944.
+    parameters:
+      - {name: titles, values: [none, generated, original], default: generated, description: "original = the removed source headings are the reference titles (not available for the synthetic multi-document variant); generated = any short fitting heading"}
+      - {name: n_segments, values: [given, free], default: free, description: "given = the instruction states the number of sections"}
+      - {name: paragraph_breaks, values: [kept, removed], default: kept}
+    canonical_target:
+      type: segmentation
+      notes: "unit=topic. Boundaries from the source structure; titles from the source headings (original) or from the teacher (generated)."
+    representations:
+      default: titled_segments
+      supported: [titled_segments, blank_line_separated, separator_tag, numbered_segments, json_segments, first_words]
+    generation:
+      method: hybrid
+      description: >-
+        Boundaries are deterministic (removed section breaks). For titles=generated the teacher
+        writes one short heading per given section (it never chooses the boundaries); for
+        titles=original the source headings are used directly. Sections whose heading is
+        non-topical ("Odkazy", "Reference", "Poznámky", numbered chapters without a title) are
+        dropped before building the input.
+      resources: [wikipedia_markup, teacher_llm, judge_llm]
+    validation:
+      target: [segments concatenate to the input, every section >= 2 sentences, generated titles <= 8 words and judged faithful to their section, judge confirms that adjacent sections differ in topic (otherwise the pair is merged or dropped)]
+      format: [concatenation_gives_source, titles_present]
+      metric: [boundary F1 with a one-sentence tolerance, WindowDiff / Pk, judge score of titles (fit to the section, brevity); ROUGE-L against original headings for titles=original]
+    edge_cases:
+      description: "A text on a single topic (one section of the source): one segment with one heading; models must not invent artificial boundaries."
+      share: 0.07
+    benchmark:
+      initial: true
+      slices: [historical]
+      notes: Benchmark items use only natural section breaks of real documents (no concatenated documents); boundaries judged ambiguous by two annotators or the judge are removed from scoring rather than forced.
+    instructions:
+      - {text: "Rozděl text na tematicky souvislé úseky a pro každý vytvoř krátký nadpis. Zachovej přesné znění původních úseků.", style: descriptive}
+      - {text: "Rozčleň text na části podle témat. Text neměň, jen vyznač, kde začíná nová část.", style: terse}
+      - {text: "Tento text je jeden dlouhý blok bez nadpisů. Potřebuji ho rozdělit na kapitolky podle toho, o čem pojednávají, a každou nadepsat několika slovy. Obsah úseků nepřepisuj.", style: user_request, heldout: true}
+    examples:
+      - input: {text: "Obec Lhota leží v údolí potoka Bělé, as dvě hodiny cesty od Chrudimě. Čítá 64 čísel a 412 obyvatelů, vesměs katolíků. Škola byla v obci zřízena roku 1787. Nejprve se vyučovalo v chalupě č. 12, teprve roku 1846 vystavěna byla nová budova školní."}
+        parameters: {titles: generated, n_segments: free, paragraph_breaks: removed}
+        target:
+          segments: ["Obec Lhota leží v údolí potoka Bělé, as dvě hodiny cesty od Chrudimě. Čítá 64 čísel a 412 obyvatelů, vesměs katolíků.", "Škola byla v obci zřízena roku 1787. Nejprve se vyučovalo v chalupě č. 12, teprve roku 1846 vystavěna byla nová budova školní."]
+          titles: ["Poloha a obyvatelstvo", "Škola"]
+        representation: titled_segments
+        output: "## Poloha a obyvatelstvo\nObec Lhota leží v údolí potoka Bělé, as dvě hodiny cesty od Chrudimě. Čítá 64 čísel a 412 obyvatelů, vesměs katolíků.\n\n## Škola\nŠkola byla v obci zřízena roku 1787. Nejprve se vyučovalo v chalupě č. 12, teprve roku 1846 vystavěna byla nová budova školní."
+      - input: {text: "Rozhledna stojí na vrcholu Kozákova od roku 1935. Je vysoká 22 metrů a za dobré viditelnosti je z ní vidět až na Sněžku.\n\nKozákov je znám také nálezy polodrahokamů. Na jeho svazích se odedávna sbírají acháty, jaspisy a ametysty."}
+        parameters: {titles: none, n_segments: free, paragraph_breaks: kept}
+        target:
+          segments: ["Rozhledna stojí na vrcholu Kozákova od roku 1935. Je vysoká 22 metrů a za dobré viditelnosti je z ní vidět až na Sněžku.", "Kozákov je znám také nálezy polodrahokamů. Na jeho svazích se odedávna sbírají acháty, jaspisy a ametysty."]
+        representation: json_segments
+        output: '[{"text": "Rozhledna stojí na vrcholu Kozákova od roku 1935. Je vysoká 22 metrů a za dobré viditelnosti je z ní vidět až na Sněžku."}, {"text": "Kozákov je znám také nálezy polodrahokamů. Na jeho svazích se odedávna sbírají acháty, jaspisy a ametysty."}]'
+    limitations: >-
+      Topic boundaries are only partly objective: authors' section breaks are one valid
+      segmentation among several, so metrics use tolerance windows and the benchmark drops
+      boundaries the judge marks as ambiguous. Generated titles have no single reference and are
+      scored by a judge. Wikipedia sections can be very short or list-like; such sections are
+      merged or excluded. The facts in the examples are illustrative.
+    related: [seg.split, seg.article_split, sum.title, ret.query_title]
+
+  - id: seg.article_split
+    name: Rozdělení stránky novin na samostatné články
+    purpose: Split the OCR text of a newspaper or magazine page into independent articles, notices and advertisements, including fragments continued from the previous page, without changing the text.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: "OCR text of one page or column sequence of a periodical (reading order as produced by the OCR / layout analysis), 100-1500 words"}
+    sources:
+      resources: [dataset_ocr, dataset_historical, teacher_llm, judge_llm]
+      select: {genre: [news, periodical], period: [1850-1899, 1900-1944, 1945-1989], text_origin: [ocr, ocr_corrected], requires: [multi_article]}
+      unit: page
+      length_words: [100, 1500]
+      notes: >-
+        Real pages: semANT periodical pages (multi_article flag). Where the export provides
+        article or region grouping from layout analysis, it is the reference after a consistency
+        check; otherwise a teacher proposes boundaries and only pages where the boundaries fall
+        at typographic cues (headline lines, "—" separators, rubric names such as "Z Chrudimě.",
+        "Různé zprávy.") and the judge agrees are kept. Synthetic pages: 2-6 single-article OCR
+        documents (or paragraphs of different articles from the same periodical and decade)
+        concatenated in reading order with realistic separators; boundaries are exact. Short
+        news items ("Zprávy místní") are deliberately frequent because their boundaries are the
+        hardest. Truncated first and last fragments (continuations) are kept as segments.
+    parameters:
+      - {name: page_kind, values: [real, synthetic], description: "provenance of the boundaries; the benchmark uses real pages only"}
+      - {name: titles, values: [none, existing], default: none, description: "existing = also return the article's own headline (verbatim first line or rubric), null when there is none"}
+      - {name: include_ads, values: [true, false], default: true, description: "advertisements are segments of their own"}
+    canonical_target:
+      type: segmentation
+      notes: "unit=article. titles (verbatim headline or null) when titles=existing; labels optional (zpráva, inzerát, pokračování) for reuse by seg.section_type."
+    representations:
+      default: blank_line_separated
+      supported: [blank_line_separated, separator_tag, numbered_segments, json_segments, first_words]
+    generation:
+      method: hybrid
+      description: Deterministic for synthetic pages and for pages with layout-analysis article grouping; teacher boundaries otherwise, accepted only when they coincide with typographic cues and the judge agrees.
+      resources: [teacher_llm, judge_llm]
+    validation:
+      target: [segments concatenate to the input, teacher boundaries lie at line starts with a cue, judge agreement on real pages without layout grouping]
+      format: [concatenation_gives_source]
+      metric: [boundary precision/recall/F1 (exact line), share of pages segmented completely correctly, WindowDiff]
+    edge_cases:
+      description: "A page or column containing only one article (or one long continuation): a single segment, the text unchanged."
+      share: 0.08
+    benchmark:
+      initial: true
+      slices: [ocr, applications]
+      notes: Real semANT pages only, boundaries checked manually during benchmark construction (#4).
+    instructions:
+      - {text: "Text pochází ze strany starých novin. Rozděl ho na jednotlivé samostatné články a zprávy. Znění textu neměň, ani chyby rozpoznání neopravuj.", style: descriptive}
+      - {text: "Rozděl stránku na samostatné články.", style: terse}
+      - {text: "Mám přepis celé novinové strany a potřebuju z něj oddělit jednotlivé zprávy a inzeráty. Text, prosím, nijak neupravuj.", style: user_request, heldout: true}
+    examples:
+      - input: {text: "jsou tím povinni. —\nPožár. V noci na středu vypukl\nv Bystřici oheň v hospodářském stavení p. Fr.\nNováka. —\nZ Chrudimě. Výroční trh dobytčí,\nkterý se měl konati 12. t. m., odkládá se\nna neurčito."}
+        parameters: {page_kind: synthetic, titles: none, include_ads: true}
+        target:
+          segments: ["jsou tím povinni. —", "Požár. V noci na středu vypukl\nv Bystřici oheň v hospodářském stavení p. Fr.\nNováka. —", "Z Chrudimě. Výroční trh dobytčí,\nkterý se měl konati 12. t. m., odkládá se\nna neurčito."]
+        representation: blank_line_separated
+        output: "jsou tím povinni. —\n\nPožár. V noci na středu vypukl\nv Bystřici oheň v hospodářském stavení p. Fr.\nNováka. —\n\nZ Chrudimě. Výroční trh dobytčí,\nkterý se měl konati 12. t. m., odkládá se\nna neurčito."
+      - input: {text: "Spolek divadelních ochotníků v Hlinsku sehraje v neděli\ndne 14. února v sále hostince „U Lípy“ veselohru\n„Paní mincmistrová“. Čistý výnos věnuje se na\nzřízení obecní knihovny. Počátek o 7. hod. večer.\nZÁVOD KOLÁŘSKÝ Jan Dvořák v Hlinsku\nodporučuje svůj bohatý sklad vozů všeho druhu\nza ceny nejmírnější."}
+        parameters: {page_kind: real, titles: none, include_ads: true}
+        target:
+          segments: ["Spolek divadelních ochotníků v Hlinsku sehraje v neděli\ndne 14. února v sále hostince „U Lípy“ veselohru\n„Paní mincmistrová“. Čistý výnos věnuje se na\nzřízení obecní knihovny. Počátek o 7. hod. večer.", "ZÁVOD KOLÁŘSKÝ Jan Dvořák v Hlinsku\nodporučuje svůj bohatý sklad vozů všeho druhu\nza ceny nejmírnější."]
+        representation: numbered_segments
+        output: "1. Spolek divadelních ochotníků v Hlinsku sehraje v neděli\ndne 14. února v sále hostince „U Lípy“ veselohru\n„Paní mincmistrová“. Čistý výnos věnuje se na\nzřízení obecní knihovny. Počátek o 7. hod. večer.\n2. ZÁVOD KOLÁŘSKÝ Jan Dvořák v Hlinsku\nodporučuje svůj bohatý sklad vozů všeho druhu\nza ceny nejmírnější."
+    limitations: >-
+      The OCR reading order of multi-column pages is sometimes wrong, so an article can be
+      interleaved with another; such pages are excluded (the task assumes a correct reading
+      order). Whether a short rubric ("Z Chrudimě.") with several items under it is one article or
+      several is a convention: the catalogue treats each item separated by "—" or a new headline
+      as its own segment. numbered_segments puts multi-line segments after their number, so the
+      parser splits on the "n. " prefixes it emitted, not on lines. Real-page coverage depends on
+      the semANT integration (#2).
+    related: [seg.topic_segment, seg.section_type, corr.artifact_cleanup, ext.metadata]
+
+  - id: seg.section_type
+    name: Určení typu úseku dokumentu
+    purpose: Assign a functional type (heading, introduction, body, conclusion, caption, list, advertisement, footnote, quotation, …) to each block of a document.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: blocks, description: "3-12 consecutive blocks (paragraphs, lines or layout regions) of one document, numbered in document order"}
+      - {name: label_set, description: "the section types to use, with short definitions when they are not self-explanatory (always includes jiné)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, wikipedia_markup, teacher_llm, judge_llm]
+      select: {genre: [encyclopedic, news, periodical, administrative, scientific, nonfiction]}
+      unit: document_excerpt
+      length_words: [60, 800]
+      notes: >-
+        Types derivable from markup: Wikipedia lead (úvod), section headings (nadpis), list items
+        (seznam), image captions (popisek), references (poznámka / odkaz). psp.cz records: speaker
+        lines, agenda headings, voting results. semANT pages: region types from the layout
+        analysis when exported (headline, caption, advertisement, footnote), else teacher labels.
+        Conclusions and introductions of non-Wikipedia text and advertisements on real pages
+        need a teacher. Label sets vary per example (subset of a pool of about 15 types, in
+        different wordings) so that the model reads the definitions.
+    parameters:
+      - {name: label_set_kind, values: [default_pool_subset, user_defined], description: "user_defined = types invented for the example with natural-language definitions"}
+      - {name: multi_label, values: [false, true], default: false}
+    canonical_target:
+      type: labels
+      notes: "per_item keyed by block id; label_set given in the input. Ids are the block numbers (document order)."
+    representations:
+      default: per_item_lines
+      supported: [per_item_lines, json, label_list]
+    generation:
+      method: hybrid
+      description: Deterministic from markup / layout region types where available; teacher otherwise, kept only when two teacher runs with different prompts agree and the judge confirms.
+      resources: [wikipedia_markup, teacher_llm, judge_llm]
+    validation:
+      target: [all blocks labelled once, labels in label_set, markup-derived and teacher labels agree on a 5 % overlap sample (>= 0.9)]
+      format: [all_items_once, labels_in_set]
+      metric: [accuracy per block, macro-F1 over types]
+    edge_cases:
+      description: "Blocks that fit none of the listed types: jiné. Also documents consisting only of body text (all blocks the same type)."
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Urči u každého očíslovaného úseku, o jaký typ úseku jde. Použij jen uvedené typy; pokud žádný nesedí, napiš „jiné“.", style: descriptive}
+      - {text: "Přiřaď úsekům typ: {label_set}.", style: terse}
+    examples:
+      - input:
+          blocks: {"1": "Z HISTORIE OBCE", "2": "Obec je poprvé zmiňována roku 1352 v listině Karla IV., jíž byla potvrzena práva zdejšího kostela.", "3": "Na obrázku: kostel sv. Jakuba po opravě v roce 1932.", "4": "Prodám zachovalý šicí stroj Singer. Levně. Adresa v administraci t. l."}
+          label_set: "nadpis, úvod, hlavní text, závěr, popisek, seznam, inzerát, poznámka, jiné"
+        parameters: {label_set_kind: default_pool_subset, multi_label: false}
+        target:
+          per_item: {"1": [nadpis], "2": [hlavní text], "3": [popisek], "4": [inzerát]}
+          label_set: [nadpis, úvod, hlavní text, závěr, popisek, seznam, inzerát, poznámka, jiné]
+        representation: per_item_lines
+        output: "1: nadpis\n2: hlavní text\n3: popisek\n4: inzerát"
+      - input:
+          blocks: {"1": "Předseda: Prohlašuji schůzi za zahájenou.", "2": "Pro návrh hlasovalo 112 poslanců, proti 37.", "3": "Poslanec Kratochvíl: Slavná sněmovno! Dovolte, abych se k osnově vyslovil stručně."}
+          label_set: "výsledek hlasování (počty hlasů pro a proti), procedurální pokyn předsedajícího, projev poslance, jiné"
+        parameters: {label_set_kind: user_defined, multi_label: false}
+        target:
+          per_item: {"1": [procedurální pokyn předsedajícího], "2": [výsledek hlasování], "3": [projev poslance]}
+          label_set: [výsledek hlasování, procedurální pokyn předsedajícího, projev poslance, jiné]
+        representation: json
+        output: '{"1": ["procedurální pokyn předsedajícího"], "2": ["výsledek hlasování"], "3": ["projev poslance"]}'
+    limitations: >-
+      Introduction/body/conclusion are fuzzy outside clearly structured genres; they are used
+      only with definitions and only where the source markup or two agreeing teachers support
+      them. The task labels given blocks; finding the blocks is seg.article_split /
+      seg.topic_segment. Real layout region types depend on what the semANT export provides.
+    related: [seg.article_split, seg.structure_restore, cls.text_type]
+
+  - id: seg.reorder
+    name: Obnovení pořadí přeházených vět a odstavců
+    purpose: Recover the original order of shuffled sentences, text lines, paragraphs or document sections; the same permutation is rendered as ids, tagged or renumbered items or reordered text.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: items, description: "3-8 sentences, lines, paragraphs or sections of one passage in shuffled order, each with a stable id"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, sentence_splitter, judge_llm]
+      select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+      unit: passage
+      length_words: [40, 600]
+      notes: >-
+        Prefer passages with a strong natural order: narratives, chronicles, minutes of meetings
+        (psp.cz, municipal records), news reports, instructions, biographies, argumentative
+        paragraphs with connectives. Lists, enumerations and encyclopedic paragraphs of
+        interchangeable facts are excluded by a filter (see validation). Units: sentence (within
+        one paragraph), line (OCR text lines of a column, unit=line, for the ocr variant),
+        paragraph (within one section), section (sections of one document, headings kept). The
+        first item is not left in place more often than chance.
+    parameters:
+      - {name: unit, values: [sentence, line, paragraph, section], default: sentence}
+      - {name: n_items, values: "3-8"}
+      - {name: id_style, values: [letters, numbers], default: letters, description: "ids are assigned in presentation (shuffled) order, so they carry no information about the answer"}
+      - {name: anchor_first, values: [false, true], default: false, description: "true = the instruction says which item comes first (easier variant)"}
+    canonical_target:
+      type: ordering
+      notes: "order = the item ids in the original document order; items = {id: text}. Ids are never renumbered; renumbered_items is a rendering."
+    representations:
+      default: id_sequence
+      supported: [id_sequence, json_ids, reordered_text, renumbered_items, tagged_items]
+    generation:
+      method: deterministic
+      description: >-
+        Split the passage into units (source paragraph/section breaks, sentence_splitter, OCR
+        lines), shuffle with stable_unit(seed, example_id) until the permutation is not the
+        identity and no more than half of the items keep their position, assign ids in the
+        shuffled order. The original order is the target.
+      resources: [sentence_splitter]
+    validation:
+      target: [order is a permutation of the item ids, ambiguity filter - a judge given the shuffled items proposes the order; items whose order the judge flags as interchangeable are either merged or the passage is dropped from the benchmark (training keeps it but scores partial agreement)]
+      format: [permutation_of_ids, items_verbatim for text renderings]
+      metric: [exact match of the permutation, Kendall tau, share of correctly ordered adjacent pairs, first/last item accuracy]
+    edge_cases:
+      description: "Items that are already in the correct order (shuffle happens to give the identity is avoided, but explicitly presented already-ordered inputs appear rarely): the answer is the presented order."
+      share: 0.03
+    benchmark:
+      initial: true
+      slices: [historical, contemporary]
+      notes: Only passages that passed the ambiguity filter; ordering.tagged_items is a held-out representation and appears only in the heldout_format slice.
+    instructions:
+      - {text: "Věty jsou přeházené. Urči jejich správné pořadí.", style: terse}
+      - {text: "Následující úseky pocházejí z jednoho textu, ale jsou v náhodném pořadí. Seřaď je tak, aby text dával smysl a navazoval. Znění úseků neměň.", style: descriptive}
+      - {text: "Odstavce tohoto zápisu se při kopírování pomíchaly. Dej je, prosím, zpátky do původního pořadí.", style: user_request, heldout: true}
+    examples:
+      - input:
+          items: {"A": "Po delší rozpravě bylo usneseno, aby se náklad uhradil z obecní pokladny.", "B": "Dne 3. května 1868 sešlo se obecní zastupitelstvo k mimořádné schůzi.", "C": "Načež byla schůze ve 4 hodiny odpoledne skončena.", "D": "Starosta oznámil, že c. k. okresní úřad nařídil opravu silnice k mlýnu."}
+        parameters: {unit: sentence, n_items: 4, id_style: letters, anchor_first: false}
+        target: {order: [B, D, A, C]}
+        representation: id_sequence
+        output: "B, D, A, C"
+      - input:
+          items: {"A": "Neúspěšný uchazeč však podal námitku k antimonopolnímu úřadu.", "B": "Stavba proto nezačne dříve než v létě.", "C": "Radnice ve středu zveřejnila výsledky výběrového řízení na rekonstrukci mostu.", "D": "Zakázku získala brněnská firma, která nabídla nejnižší cenu."}
+        parameters: {unit: sentence, n_items: 4, id_style: letters, anchor_first: false}
+        target: {order: [C, D, A, B]}
+        representation: reordered_text
+        output: "Radnice ve středu zveřejnila výsledky výběrového řízení na rekonstrukci mostu. Zakázku získala brněnská firma, která nabídla nejnižší cenu. Neúspěšný uchazeč však podal námitku k antimonopolnímu úřadu. Stavba proto nezačne dříve než v létě."
+      - input:
+          items: {"1": "Potom těsto rozválejte a vykrajujte kolečka.", "2": "Mouku smíchejte s máslem a cukrem.", "3": "Nakonec je pečte 10 minut při 180 °C."}
+        parameters: {unit: sentence, n_items: 3, id_style: numbers, anchor_first: false}
+        target: {order: ["2", "1", "3"]}
+        representation: renumbered_items
+        output: "1. Mouku smíchejte s máslem a cukrem.\n2. Potom těsto rozválejte a vykrajujte kolečka.\n3. Nakonec je pečte 10 minut při 180 °C."
+    limitations: >-
+      The original order is not always the only coherent one (e.g. two independent facts in a
+      biography); the judge-based ambiguity filter and partial-credit metrics (Kendall tau,
+      adjacent pairs) handle this, and exact match is reported only on filtered items. Sentence
+      shuffling removes cues that span sentence boundaries only partly: connectives
+      ("však", "proto", "načež") remain and are a legitimate signal. With id_style=numbers, the
+      ids look like positions; the instruction must say they are only labels.
+    related: [seg.intruder, seg.insertion_point, sem.temporal_causal, rw.expand_notes]
+
+  - id: seg.intruder
+    name: Nalezení úseku, který do textu nepatří
+    purpose: Identify the sentence or paragraph that was inserted into a passage from another document (or report that there is none).
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: items, description: "4-10 sentences or 3-6 paragraphs with ids, in their original order, possibly containing one inserted item"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, retriever, sentence_splitter, judge_llm]
+      select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+      unit: passage
+      length_words: [40, 500]
+      notes: >-
+        The intruder comes from a different document of the SAME split, period, genre and text
+        origin (same orthography and OCR noise, so that surface cues do not give it away).
+        Difficulty levels: easy = random document of the same genre; hard = retriever neighbour
+        on the same topic or with the same entities (another school, another fire, another
+        session of the same body). The intruder is never placed first, and pronouns or
+        connectives at its start are kept (they are realistic distractor cues).
+    parameters:
+      - {name: unit, values: [sentence, paragraph], default: sentence}
+      - {name: difficulty, values: [easy, hard], default: hard}
+      - {name: may_be_none, values: [true, false], default: true, description: "the instruction says that there may be no intruder"}
+    canonical_target:
+      type: item_selection
+      notes: "selected = [id of the intruder] or [] when nothing was inserted."
+    representations:
+      default: ids
+      supported: [ids, json_ids, quoted_items, marked_items]
+    generation:
+      method: deterministic
+      description: Insert one unit from a distractor document at a random non-initial position; ids are assigned after insertion in document order. For may_be_none items without insertion, the target is empty.
+      resources: [retriever, sentence_splitter, judge_llm]
+    validation:
+      target: [judge given the passage without ids confirms the intruder is identifiable (hard items it cannot resolve are dropped), the intruder does not repeat a fact of the host passage verbatim]
+      format: [ids_from_candidates]
+      metric: [accuracy, false-alarm rate on passages without intruder]
+    edge_cases:
+      description: "No intruder (may_be_none=true): empty selection, output Žádný / []."
+      share: 0.12
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Najdi větu, která do textu nepatří, a odpověz jejím identifikátorem. Pokud tam taková věta není, napiš „Žádný“.", style: explicit_output}
+      - {text: "Najdi úsek, který byl do textu vložen odjinud a s ostatními nesouvisí.", style: terse}
+    examples:
+      - input:
+          items: {"1": "Nová škola v Lhotě byla slavnostně vysvěcena 8. září 1885.", "2": "Slavnosti se zúčastnil okresní hejtman i četní hosté z okolních obcí.", "3": "Ve škole v Kostelci se toho roku vyučovalo ve třech třídách a učitel Hlaváček žádal o přidání.", "4": "Po mši promluvil řídící učitel o významu vzdělání pro venkovský lid."}
+        parameters: {unit: sentence, difficulty: hard, may_be_none: true}
+        target: {selected: ["3"]}
+        representation: ids
+        output: "3"
+      - input:
+          items: {"1": "V úterý odpoledne se na dálnici D1 u Humpolce převrátil kamion.", "2": "Řidič vyvázl bez zranění.", "3": "Provoz směrem na Brno byl na tři hodiny omezen."}
+        parameters: {unit: sentence, difficulty: easy, may_be_none: true}
+        target: {selected: []}
+        representation: ids
+        output: "Žádný"
+    limitations: Some hard intruders are coherent with the host passage by accident; the judge filter removes those it can detect, but a residual rate of ambiguous items is expected in training data.
+    related: [seg.reorder, seg.insertion_point, ret.relevance_classify]
+
+  - id: seg.insertion_point
+    name: Určení místa vynechané věty
+    purpose: Given a passage with marked gaps and a sentence that was removed from it, identify the gap where the sentence belongs (or that it belongs nowhere).
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage of 3-10 sentences with gap markers [1] ... [n+1] before the first sentence, between all sentences and after the last one"}
+      - {name: sentence, description: the removed sentence (or, for the none case, a sentence from another document)}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, sentence_splitter, retriever, judge_llm]
+      select: {text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [40, 300]
+      notes: >-
+        Prefer removed sentences that are anchored by their context: anaphora ("k ní", "tento
+        návrh"), connectives ("proto", "však", "potom"), dates in a chronological sequence,
+        definitions followed by use of the term. Sentences that could stand anywhere (general
+        statements) are filtered by the judge. None-case sentences come from a retriever
+        neighbour of the same split.
+    parameters:
+      - {name: unit, values: [sentence, paragraph], default: sentence}
+      - {name: may_be_none, values: [true, false], default: false}
+    canonical_target:
+      type: item_selection
+      notes: "Items are the gap markers; selected = [gap id], position = gap index (1-based like the markers). selected = [] when the sentence belongs nowhere."
+    representations:
+      default: ids
+      supported: [ids, json_ids]
+    generation:
+      method: deterministic
+      description: Remove one sentence (or paragraph) from the passage, insert gap markers; the gap where it was is the target.
+      resources: [sentence_splitter, judge_llm]
+    validation:
+      target: [judge confirms that the original gap is clearly better than every other gap (otherwise the item is dropped from the benchmark and the alternative gaps are recorded as acceptable for training)]
+      format: [ids_from_candidates]
+      metric: [accuracy, accuracy within one gap]
+    edge_cases:
+      description: "may_be_none=true and the sentence comes from another document: empty selection, output Žádný."
+      share: 0.06
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Z textu byla vynechána uvedená věta. Na které z označených míst [1], [2], … patří? Odpověz pouze číslem místa.", style: explicit_output}
+      - {text: "Kam do textu patří tato vynechaná věta?", style: terse}
+    examples:
+      - input:
+          text: "[1] Obecní rada se usnesla vystavět novou hasičskou zbrojnici. [2] Stavbu provedl místní zednický mistr Josef Říha. [3] Zbrojnice byla dokončena na podzim roku 1902. [4]"
+          sentence: "Plány k ní vypracoval stavitel Kubíček z Chrudimě."
+        parameters: {unit: sentence, may_be_none: false}
+        target: {selected: ["2"], position: 2}
+        representation: ids
+        output: "2"
+    limitations: Gap markers make the input slightly artificial; a rendering variant that asks for the sentence after which the removed one belongs (by quoting it) can be added later. Some removed sentences fit two gaps equally; these are recorded as alternatives.
+    related: [seg.reorder, seg.intruder, gen.infill]
+
+  - id: seg.discourse_relation
+    name: Určení vztahu mezi dvěma úseky textu
+    purpose: Identify the discourse relation between two adjacent segments (contrast, cause/explanation, consequence, elaboration, example, temporal sequence, condition, summary, …), with or without an explicit connective.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: segment_a, description: first segment (clause, sentence or short paragraph)}
+      - {name: segment_b, description: the following segment}
+      - {name: label_set, description: "relation names, optionally with one-line definitions; varies per example"}
+    sources:
+      resources: [pdt_c, dataset_contemporary, dataset_historical, udpipe, teacher_llm, judge_llm]
+      select: {text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: sentence_pair
+      length_words: [10, 120]
+      notes: >-
+        (a) PDiT discourse annotation in PDT-C (explicit and implicit relations between
+        clauses/sentences, mapped to the coarse label set). (b) Connective removal: sentence pairs
+        whose second sentence starts with or contains an unambiguous connective ("protože",
+        "proto", "však", "naproti tomu", "například", "potom", "pokud", "tedy"); the connective
+        is removed when the sentence stays grammatical (checked with UDPipe and the judge) and
+        the label comes from the connective. (c) Teacher labels for historical pairs, kept only
+        with judge agreement. Pairs without a relation (unrelated sentences of the same document)
+        are added for the none label.
+    parameters:
+      - {name: connective, values: [kept, removed, implicit], description: "implicit = no connective in the source (PDiT implicit relations)"}
+      - {name: multi_label, values: [false, true], default: false, description: "true = all applicable relations (e.g. temporal sequence + consequence)"}
+    canonical_target:
+      type: labels
+      label_set: [kontrast, příčina, důsledek, rozvedení, příklad, časová následnost, podmínka, shrnutí, bez vztahu]
+      notes: "The default label set; examples may rename or subset it (always with bez vztahu or jiné). acceptable alternatives are stored per item (labels.alternatives) for ambiguous pairs."
+    representations:
+      default: label_only
+      supported: [label_only, label_list, json, label_with_reason]
+    generation:
+      method: hybrid
+      description: Annotation (PDiT) and deterministic connective-based labels where available; teacher for the rest, checked by the judge. Ambiguous pairs get a set of acceptable labels instead of a single one.
+      resources: [pdt_c, udpipe, teacher_llm, judge_llm]
+    validation:
+      target: [connective-derived labels only from an unambiguous connective list, removed-connective sentences are grammatical (judge), teacher and judge agree]
+      format: [label_in_set]
+      metric: [accuracy counting any acceptable label as correct, macro-F1, confusion between neighbouring relations (cause/consequence) reported separately]
+    edge_cases:
+      description: "Two segments without a discourse relation (bez vztahu); and pairs where two relations hold at once (multi_label=true)."
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Jaký je vztah druhého úseku k prvnímu? Vyber jednu z možností: {label_set}.", style: terse}
+      - {text: "Urči, jak na sebe dvě věty významově navazují – zda druhá vyjadřuje například protiklad, příčinu, důsledek nebo rozvedení první. Použij jen uvedené kategorie.", style: descriptive}
+    examples:
+      - input:
+          segment_a: "Letošní úroda obilí byla mimořádně slabá."
+          segment_b: "Celé jaro téměř nepršelo."
+          label_set: "kontrast, příčina, důsledek, rozvedení, příklad, časová následnost, podmínka, shrnutí, bez vztahu"
+        parameters: {connective: removed, multi_label: false}
+        target: {labels: [příčina], label_set: [kontrast, příčina, důsledek, rozvedení, příklad, časová následnost, podmínka, shrnutí, bez vztahu]}
+        representation: label_only
+        output: "příčina"
+      - input:
+          segment_a: "V březnu se rozvodnila Sázava."
+          segment_b: "Voda strhla dřevěný most u Pikovic."
+          label_set: "kontrast, příčina, důsledek, rozvedení, příklad, časová následnost, podmínka, shrnutí, bez vztahu"
+        parameters: {connective: implicit, multi_label: true}
+        target: {labels: [důsledek, časová následnost], label_set: [kontrast, příčina, důsledek, rozvedení, příklad, časová následnost, podmínka, shrnutí, bez vztahu]}
+        representation: label_list
+        output: "důsledek, časová následnost"
+    limitations: >-
+      Discourse relations are often ambiguous (especially implicit ones); the task stores sets of
+      acceptable labels and scores any of them as correct. PDT-C is CC BY-NC-SA and its licence
+      must be verified (pdt_c licence_status: verify); examples derived from it are tracked as NC.
+      Relation direction matters (příčina = segment B gives the cause of A).
+    related: [sem.temporal_causal, seg.reorder, sem.assertion_status]
+
+  - id: seg.structure_restore
+    name: Obnovení struktury dokumentu z plochého textu
+    purpose: Restore headings, paragraphs and lists in text whose layout was flattened (copy-paste from PDF, OCR, stripped markup), without changing the words.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "flattened text: line breaks removed, heading text run into the following sentence, list items joined (bullet characters may remain), 30-500 words"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, wikipedia_markup]
+      select: {genre: [encyclopedic, administrative, nonfiction, web], requires: [headings]}
+      unit: document_excerpt
+      length_words: [30, 500]
+      notes: >-
+        Wikipedia and Wikisource sections with headings and bullet or numbered lists (markup ->
+        Markdown target); psp.cz agenda lists and statutes with numbered paragraphs (§, odst.);
+        web pages from BUT-LCC whose list structure is preserved. Flattening is deterministic:
+        join lines with spaces, drop heading markers, keep or drop list bullets (parameter).
+    parameters:
+      - {name: elements, values: [headings, paragraphs, lists, all], default: all}
+      - {name: bullets_kept, values: [true, false], default: true, description: "false = list items are separated only by commas/semicolons that remain from the source"}
+      - {name: output_markup, values: [markdown], default: markdown, description: "## for headings, - for bullet items, 1. for numbered items, blank line between paragraphs"}
+    canonical_target:
+      type: text_edit
+      notes: "Edits are whitespace and markup insertions only (newlines, '## ', '- '); bullet characters of the input are replaced by the Markdown marker. edits = null (the alignment is recomputed from the letters-only projection)."
+    representations:
+      default: corrected_text
+      supported: [corrected_text, unchanged_marker]
+    generation:
+      method: deterministic
+      description: The Markdown rendering of the source structure is the target; the flattened version is the input.
+      resources: [wikipedia_markup]
+    validation:
+      target: [letters-only projection of input and target identical (markup characters excluded), target parses as Markdown with the same element counts as the source markup]
+      format: [letters-only projection of the output equals the input]
+      metric: [F1 of heading lines, F1 of list items, paragraph boundary F1, exact match of the structure tree]
+    edge_cases:
+      description: "Input that is already correctly structured (or plain prose without any structure): unchanged / BEZ ZMĚN."
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Obnov v textu nadpisy, odstavce a seznamy. Nadpisy uvoď „## “, položky seznamu „- “. Slova textu neměň.", style: explicit_output}
+      - {text: "Tenhle text jsem zkopíroval z PDF a slilo se mi to do jednoho řádku. Dokážeš z něj zase udělat nadpisy a odrážky?", style: user_request}
+    examples:
+      - input: {text: "Podmínky přijetí Uchazeč musí předložit: • přihlášku, • vysvědčení z posledního ročníku, • lékařské potvrzení. Termíny Přihlášky se podávají do 31. března."}
+        parameters: {elements: all, bullets_kept: true, output_markup: markdown}
+        target: {text: "## Podmínky přijetí\nUchazeč musí předložit:\n- přihlášku,\n- vysvědčení z posledního ročníku,\n- lékařské potvrzení.\n\n## Termíny\nPřihlášky se podávají do 31. března.", edits: null}
+        representation: corrected_text
+        output: "## Podmínky přijetí\nUchazeč musí předložit:\n- přihlášku,\n- vysvědčení z posledního ročníku,\n- lékařské potvrzení.\n\n## Termíny\nPřihlášky se podávají do 31. března."
+      - input: {text: "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů."}
+        parameters: {elements: all, bullets_kept: true, output_markup: markdown}
+        target: {text: "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů.", edits: null}
+        representation: unchanged_marker
+        output: "BEZ ZMĚN"
+    limitations: >-
+      Headings run into the following sentence are recoverable only when they lack final
+      punctuation and are short; very ambiguous cases are filtered by requiring the source
+      heading to be <= 8 words. The task uses text_edit because the output is the restored text;
+      a dedicated segmentation rendering with element types (heading / paragraph / list item)
+      would allow element-level scoring without Markdown parsing.
+    related: [seg.split, seg.section_type, corr.whitespace_hyphenation, gen.format_convert]
