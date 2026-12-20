@@ -79,6 +79,7 @@ tasks:
         are dropped.
       resources: [cnec, pdt_c, nametag, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference, silver], notes: "gold CNEC/PDT-C for contemporary, manually checked silver for historical/OCR"}
       target: [every span is a substring of the source at its offsets, no leading/trailing whitespace or punctuation, labels in label_set, no crossing spans, "NameTag agreement (span F1) >= 0.6 on silver items, else judge review", judge spot-check of recall on 5 % of silver items]
       format: [representation checks (lines are substrings, tags strip to the source, JSON parses)]
       metric: [span-level exact-match precision/recall/F1 per type, partial-match F1 (overlap), type accuracy on matched spans]
@@ -170,6 +171,7 @@ tasks:
         programmatically; the first-pass candidates that failed are stored as hard negatives.
       resources: [cnec, nametag, udpipe, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [spans are substrings at their offsets, labels are the given category names, "judge confirms each positive and each stored hard negative against the definition (reject item on any disagreement)", the passage contains a hard negative when category_source=role_constraint]
       format: [representation checks]
       metric: [span-level precision/recall/F1, hard-negative false positive rate]
@@ -255,6 +257,7 @@ tasks:
         whose type is compatible with the relation signature (e.g. narozen_v -> místo).
       resources: [wikipedia_markup, nametag, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [arguments are substrings of the source, relation in relation_set, argument types compatible with relation signature (NameTag), judge confirms each triple is stated (not inferred) in the text]
       format: [schema valid, verbatim fields in source]
       metric: [triple-level precision/recall/F1 (exact arguments), relaxed F1 (argument overlap)]
@@ -330,6 +333,7 @@ tasks:
         the judge.
       resources: [teacher_llm, judge_llm, nametag, temporal_normalizer]
     validation:
+      evaluation: {approach: [silver, judge], notes: "events and fields against silver records; the free-text description by judge"}
       target: [verbatim fields are substrings, citace contains the date and place expressions used, date agrees with the deterministic normalizer, participants overlap NameTag entities or noun phrases, judge checks completeness and that udalost is supported by citace]
       format: [schema valid, verbatim fields in source]
       metric: [event-level F1 (match by citation overlap), field accuracy (date exact, place exact, participants F1), judge score for udalost]
@@ -410,6 +414,7 @@ tasks:
         repeated strings unambiguous.
       resources: [pdt_c, nametag, udpipe, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference, silver]}
       target: [spans anchor in the indicated sentence, no overlapping spans, name mentions agree with NameTag entities of the same lemma, judge confirms each pronoun/description mention and that the distractor entity's mentions are excluded]
       format: [representation checks (tags strip to the source, offsets match)]
       metric: [mention-level precision/recall/F1 (given_entity), MUC/B3/CEAF-e F1 (clusters)]
@@ -485,6 +490,7 @@ tasks:
         reference values.
       resources: [ocr_noise_model, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [verbatim fields are substrings, datum consistent with source metadata year, no value for a field not visible in the text, judge check of teacher-filled fields]
       format: [JSON parses, all requested keys present, null for missing]
       metric: [field-level exact match, normalized match (case/whitespace), null accuracy (no hallucinated values)]
@@ -561,6 +567,7 @@ tasks:
         prompt labels the same ids; only agreeing labels are kept.
       resources: [sentence_splitter, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [spans are source sentences/clauses, two-pass agreement (Cohen kappa per type tracked), judge confirms on a sample]
       format: [representation checks]
       metric: [sentence-level precision/recall/F1 per type]
@@ -627,6 +634,7 @@ tasks:
         sentence, otherwise null.
       resources: [teacher_llm, judge_llm, nametag]
     validation:
+      evaluation: {approach: [silver]}
       target: [verbatim fields are substrings, every quotation-mark span is either a record or explicitly a non-speech quote (title/term) confirmed by the judge, speaker is in the same or preceding sentence, judge checks indirect quotations]
       format: [schema valid]
       metric: [quotation-level F1 (exact and overlap), speaker accuracy]
@@ -691,6 +699,7 @@ tasks:
         used as a recall check.
       resources: [udpipe, wikipedia_markup, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver, judge], notes: "overlap with silver keyphrases; relevance by judge"}
       target: [every keyphrase is a substring of the source, no near-duplicates (same lemmas), exactly k items unless fewer candidates exist, judge rates relevance]
       format: [lines are substrings of the source, count constraint]
       metric: [precision/recall@k against the reference (lemma-level match), judge relevance score]
@@ -756,6 +765,7 @@ tasks:
         order must produce the same records (self-consistency); disagreements go to the judge.
       resources: [teacher_llm, judge_llm, temporal_normalizer]
     validation:
+      evaluation: {approach: [silver]}
       target: [schema valid, verbatim values are substrings, normalized values re-derived deterministically, fields absent from the text are null, self-consistency between two calls, judge checks record completeness on disagreement]
       format: [JSON/table parses, keys exactly the schema fields]
       metric: [record-level exact match, field-level F1, null precision (hallucinated values)]
@@ -842,6 +852,7 @@ tasks:
         returns nothing, and then judge-checked.
       resources: [cnec, teacher_llm, judge_llm, temporal_normalizer]
     validation:
+      evaluation: {approach: [silver]}
       target: [spans are substrings at their offsets, normalizer and teacher agree on value (or judge), values are valid TIMEX-like strings, relative values only with reference_date]
       format: [representation checks, hodnota parses]
       metric: [span F1, value accuracy on matched spans]

@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**99 tasks** in 12 families. Initial benchmark subset: **38 tasks**.
+**99 tasks** in 12 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -22,9 +22,12 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 
 Generation method: annotation 5, deterministic 15, hybrid 66, teacher 12, tool 1.
-Canonical target types: `alignment` 1, `grounded_answer` 3, `item_selection` 3, `labels` 15, `ordering` 1, `ranking` 1, `records` 17, `segmentation` 3, `spans` 9, `text` 18, `text_edit` 15, `text_list` 10, `token_annotation` 3.
+Evaluation approach: judge 14, judge+silver 2, reference 23, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 3, `labels` 15, `ordering` 1, `ranking` 1, `records` 17, `segmentation` 3, `spans` 9, `text` 18, `text_edit` 15, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
-## Initial benchmark subset (#4)
+## Benchmark candidates (#4)
+
+Candidates for a representative teacher-selection benchmark; #4 selects among them by importance, data availability and cost.
 
 | task | slices | target | default representation |
 |---|---|---|---|
@@ -52,7 +55,7 @@ Canonical target types: `alignment` 1, `grounded_answer` 3, `item_selection` 3, 
 | `ret.relevant_span_highlight` | applications, ocr | `spans` | span_list |
 | `ret.grounded_answer` | applications, historical, ocr | `grounded_answer` | answer_only |
 | `sem.nli` | contemporary | `labels` | label_only |
-| `sem.claim_verify` | contemporary, historical | `grounded_answer` | answer_with_quote |
+| `sem.claim_verify` | contemporary, historical | `verdict` | verdict_with_evidence |
 | `sem.version_diff` | contemporary | `records` | lines |
 | `seg.topic_segment` | historical | `segmentation` | titled_segments |
 | `seg.article_split` | ocr, applications | `segmentation` | blank_line_separated |
@@ -110,7 +113,8 @@ Give the base form (lemma) of every word of a passage or of selected words in co
 | Canonical target | `token_annotation` – Tokens with lemma (and UPOS, used for filtering only). Lemmas are written in lexicon case: lowercase except proper nouns; the lemmatized_text rendering does NOT restore sentence- initial capitals. Negation and degree are removed (nejlepší -> dobrý, nepřišel -> přijít) as in UD. Multiword tokens split in UD (abych = aby + bych, naň = na + něj) are kept as one surface word whose lemma is the lemma of its first part plus the rest ("aby být"); sentences with such tokens are excluded from the all_words lemmatized_text rendering. |
 | Representations | **lemmatized_text** (default), word_slash, table, tsv, json_tokens, selected_answer |
 | Generation | **annotation** – UD lemmas converted to the lemma convention (UD and MorfFlex lemma suffixes such as "_^(...)" stripped). Historical text: UDPipe lemma accepted only when MorfFlex lists the form under that lemma and the UDPipe tag is compatible; the dictionary convention maps period lemmas to modern ones with a small list (býti -> být, jest -> být, kterýž -> který). |
-| Initial benchmark | yes (contemporary, historical) – Contemporary items from UD sentences in the test split. Historical items: UDPipe + MorfFlex agreement is not enough for evaluation; the historical benchmark items (selected mode, about 300 words) are checked manually. |
+| Evaluation | reference |
+| Benchmark candidate | yes (contemporary, historical) – Contemporary items from UD sentences in the test split. Historical items: UDPipe + MorfFlex agreement is not enough for evaluation; the historical benchmark items (selected mode, about 300 words) are checked manually. |
 
 **Parameters:** `mode` (all_words, selected); `n_selected` (1-6) – number of words in selected mode; `lemma_convention` (ud, dictionary) – ud = UD lemma (no negation, no comparison, reflexive 'se' separate); dictionary = the same, but the lemma of a historical form is the modern dictionary form (býti -> být); `period` (contemporary, historical)
 
@@ -178,7 +182,8 @@ Assign parts of speech (UD UPOS, shown with Czech names or codes) to all words o
 | Canonical target | `token_annotation` – UPOS per token; the school_10 mapping is a deterministic many-to-one function of UPOS (+ PronType for DET). |
 | Representations | **word_slash** (default), table, tsv, json_tokens, selected_answer |
 | Generation | **annotation** – UD UPOS as is; Czech names and the school_10 mapping applied at rendering time. |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `mode` (all_words, selected); `tag_names` (czech, upos_codes) – czech = names from ud_czech_names (slovní druh); upos_codes = NOUN, VERB, ...; `include_punctuation` (True, False) – whether punctuation tokens are rendered (as interpunkce / PUNCT); `tagset_scope` (upos, school_10) – school_10 = the ten Czech school word classes (AUX -> sloveso, DET -> zájmeno, PROPN -> podstatné jméno, CCONJ/SCONJ -> spojka)
 
@@ -237,7 +242,8 @@ Identify morphological features (case, number, gender, animacy, person, tense, a
 | Canonical target | `token_annotation` – UD feats of the selected tokens, restricted to the requested features. A requested feature that the word does not have in UD (e.g. Case of a finite verb, Person of an l-participle) is rendered as "neurčuje se". Values are rendered with ud_czech_names. |
 | Representations | **selected_answer** (default), json_tokens, table |
 | Generation | **annotation** – UD features of the selected tokens; ambiguity of the form (for sampling) from MorfFlex. |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `features` (Case, Number, Gender, Animacy, Person, Tense, Aspect, Mood, Voice, Degree, Polarity, all) – one or several; 'all' = every feature UD assigns to the word; `n_words` (1-3)
 
@@ -299,7 +305,8 @@ Inflect a word or phrase to a requested form, or generate a full declension/conj
 | Canonical target | `records` – single_form / in_context: one record {tvar}; paradigm: one record per cell {pad, cislo, tvar} for nominals and {osoba, cislo, tvar} for verbs (fields named in the request). Variant forms are joined with " / " in the tvar field in all_standard_variants mode. A non-existent form (pluralia/singularia tantum, defective verbs) gives an empty record list. |
 | Representations | **lines** (default), markdown_table, json, json_object |
 | Generation | **tool** – Generate forms with MorfFlex (lemma + tag -> forms; phrases inflected word by word with the agreement tags taken from the head); in_context mode uses the original form from UD/dataset text as the reference. Colloquial and archaic variants (MorfFlex variant tags 1-9) are excluded. Wiktionary inflection tables are a cross-check for frequent lemmas. |
-| Initial benchmark | yes (contemporary) – Benchmark mixes single_form (60 %), in_context (20 %) and paradigm (20 %); lemmas are disjoint from training lemmas where possible. |
+| Evaluation | reference |
+| Benchmark candidate | yes (contemporary) – Benchmark mixes single_form (60 %), in_context (20 %) and paradigm (20 %); lemmas are disjoint from training lemmas where possible. |
 
 **Parameters:** `mode` (single_form, paradigm, in_context) – in_context = put the phrase into the form required by a sentence with a gap; `pos` (noun_phrase, adjective, pronoun, numeral, verb, proper_name); `paradigm_scope` (singular, plural, both, present, past, imperative, all) – paradigm mode only; `variants` (standard_only, all_standard_variants) – MorfFlex variant forms (e.g. 'písní/písněmi') - either the main one or all standard ones
 
@@ -381,7 +388,8 @@ Rewrite a sentence or passage to a different person, number, gender or tense, ke
 | Canonical target | `text` – The transformed text. A word alignment to the source (from align_tool) is stored as metadata for validation, not rendered. Time adverbs that conflict with a tense change ("včera" with a future tense) are excluded at sampling time rather than rewritten. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Deterministic re-inflection for simple cases: parse with UDPipe (UD gold where available), find the agreement chain of the subject (nsubj, verb, aux, cop, xcomp/amod participles, coreferent pronouns), change the features with MorfFlex. Passages where the rule system is uncertain (pronoun changes such as mu -> jim, svůj, vocabulary that depends on number, e.g. "sám" -> "sami") go to the teacher with the same instruction. Every target is then re-parsed and checked. |
-| Initial benchmark | yes (contemporary) – Benchmark items are checked manually (one reference + accepted alternatives). |
+| Evaluation | silver, judge – exact match to silver reference first; judge only for non-matching outputs |
+| Benchmark candidate | yes (contemporary) – Benchmark items are checked manually (one reference + accepted alternatives). |
 
 **Parameters:** `category` (number, person, gender, tense); `direction` (sg->pl, pl->sg, 1->3, 3->1, 2->1, masc->fem, fem->masc, past->present, present->past, present->future, past->future); `keep` (tense, person, meaning, word_order) – properties the instruction asks to keep (always meaning); `scope` (whole_text, named_subject) – named_subject = change only words referring to a given person
 
@@ -448,7 +456,8 @@ Identify subject, predicate, objects, adverbials, attributes, or clauses (main/s
 | Canonical target | `spans` – Mapping from UD: podmět = nsubj/nsubj:pass (+ conj); přísudek = the predicate head plus its aux/cop/expl:pv dependents, one span per contiguous piece (e.g. "jsme" and "potkali" are two přísudek spans); předmět = obj, iobj, obl:arg; příslovečné určení = advmod and obl except obl:arg; přívlastek = amod, nmod, det (non-predicative); vedlejší věta = subtree of advcl, ccomp, csubj, acl:relcl without the separating comma; hlavní věta = the rest. label_set = the requested constituents in the order of the parameter list. |
 | Representations | **grouped** (default), span_list, json_records, inline_tags, marked_source |
 | Generation | **annotation** – Deterministic conversion of UD dependencies to school constituents with the mapping above. UDPipe parses of unannotated text are used only for training items and only when two UDPipe models agree. |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `constituents` (podmět, přísudek, předmět, příslovečné určení, přívlastek, vedlejší věta, hlavní věta) – one or several requested labels; `extent` (head_word, full_phrase) – head_word = holý podmět / předmět (school 'základ'), full_phrase = the whole subtree (rozvitý)
 
@@ -516,7 +525,8 @@ Give synonyms, antonyms, hypernyms, hyponyms or related words for a word used in
 | Canonical target | `text_list` – Items ordered by judged fit (best first). For context_form the items are generated from lemmas with the word's tag via MorfFlex. |
 | Representations | **comma_separated** (default), bullets, numbered, json_array |
 | Generation | **hybrid** – Candidates from Wiktionary (synonyma, antonyma, hyperonyma, hyponyma sections) and Czech WordNet for the lemma; a teacher filters them for the sense used in the sentence and may add at most two candidates of its own, which must exist in MorfFlex; context forms by MorfFlex inflection. A judge checks substitutability in the sentence. |
-| Initial benchmark | no |
+| Evaluation | silver, judge – recall against filtered resource lists; precision by judge |
+| Benchmark candidate | no |
 
 **Parameters:** `relation` (synonym, antonym, hypernym, hyponym, related); `n_items` (1-5); `form` (lemma, context_form) – context_form = each item inflected to fit the slot of the word in the sentence (substitutable)
 
@@ -592,7 +602,8 @@ Give derivationally related words from DeriNet - the base word, or derivatives o
 | Canonical target | `text_list` – Lemmas, ordered by corpus frequency (most frequent first). |
 | Representations | **comma_separated** (default), bullets, json_array |
 | Generation | **annotation** – DeriNet tree traversal (parent = base word; children with the semantic label or affix pattern of the requested type); frequency filter (>= 3 occurrences in the dataset) removes obscure lemmas. |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `relation` (base_word, root, diminutive, female, adjective, abstract_noun, agent_noun, possessive, aspect_counterpart, all_derivatives); `depth` (direct, all) – all = also derivatives of derivatives of the same type (domek -> domeček); `max_items` (1-6)
 
@@ -665,7 +676,8 @@ Determine the contextual meaning of a polysemous word or homonym by choosing amo
 | Canonical target | `labels` – The label is the number of the sense as shown in the input (after shuffling); explanation (teacher) only when explain=true. |
 | Representations | **label_only** (default), label_with_reason, json |
 | Generation | **hybrid** – Wiktionary example sentences give gold labels directly. Dataset sentences are labelled by the teacher; kept only when an independent judge call agrees. Explanations are teacher-written and judged. |
-| Initial benchmark | yes (contemporary) – Benchmark items only from Wiktionary-labelled examples and manually checked dataset sentences of the test split. |
+| Evaluation | silver |
+| Benchmark candidate | yes (contemporary) – Benchmark items only from Wiktionary-labelled examples and manually checked dataset sentences of the test split. |
 
 **Parameters:** `n_senses` (2-5); `include_correct` (True, False) – false = none of the senses fits (answer 'žádný'); `explain` (True, False) – one-sentence justification (only when requested)
 
@@ -754,7 +766,8 @@ Explain an idiom, fixed expression or unfamiliar/technical term in context, or g
 | Canonical target | `records` – Fields: vyraz (verbatim span of the input), vyznam (gloss or replacement). One record per expression in order of occurrence. |
 | Representations | **lines** (default), json, markdown_table |
 | Generation | **hybrid** – Expression spans from Wiktionary matching (idioms) or term lists (terms); the teacher writes the gloss/replacement in context; the Wiktionary definition is given to the teacher and the judge as a reference. In replace mode the replacement is checked by substituting it into the sentence and re-parsing. |
-| Initial benchmark | no |
+| Evaluation | silver, judge – expression recall automatic; glosses by judge |
+| Benchmark candidate | no |
 
 **Parameters:** `mode` (explain, replace) – replace = vyznam is a substitute inflected to fit the sentence; `expression_type` (idiom, term, any); `given` (True, False) – whether the expressions are listed in the input
 
@@ -852,7 +865,8 @@ Correct OCR recognition errors in historical print without touching the period o
 | Canonical target | `text_edit` – Edits are character-level, aligned to the OCR input; edit types: substitution, insertion, deletion, split, merge. |
 | Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans |
 | Generation | **hybrid** – Deterministic for (a) and (b): the target is the clean text and edits come from the character alignment (align_tool). For (c) a teacher corrects; its output is aligned back to the input and rejected if any edit is not explainable as an OCR confusion (edit distance per word > 2, word reordering, inserted words, changed orthography such as "jest"->"je"). |
-| Initial benchmark | yes (ocr, historical, applications) – Use aligned_real only, never synthetic, in the benchmark. |
+| Evaluation | reference |
+| Benchmark candidate | yes (ocr, historical, applications) – Aligned real OCR/transcription pairs where available, plus synthetic OCR noise (ocr_noise_model) applied to clean historical texts of the test split; both have known references. Scores are reported per input kind. |
 
 **Parameters:** `keep_line_breaks` (True, False) – keep the original line breaks or join lines (then de-hyphenation is part of the task); `noise_level` (clean, light, medium, heavy) – character error rate band of the input (clean = already correct input); `input_kind` (aligned_real, synthetic, teacher) – provenance of the target
 
@@ -911,7 +925,8 @@ Detect likely OCR errors without correcting them (useful for human-in-the-loop c
 | Canonical target | `text_edit` – Same target as corr.ocr_correct; only the flagged_spans / span renderings are used, i.e. the edits' source spans. |
 | Representations | **flagged_spans** (default) |
 | Generation | **deterministic** – Reuses corr.ocr_correct targets from aligned_real and synthetic inputs; the flagged spans are the source sides of the edits, expanded to whole words when granularity=word. |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `granularity` (word, character_span)
 
@@ -952,7 +967,8 @@ Correct misspellings and typos in contemporary Czech (i/y, s/z prefixes, mě/mn�
 | Canonical target | `text_edit` – Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography. |
 | Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans |
 | Generation | **deterministic** – Corrupt clean text with typed error rules; the target is the clean text and the edits are the inverse of the corruption. AKCES-GEC edits of spelling type are used as is. |
-| Initial benchmark | yes (contemporary) |
+| Evaluation | reference |
+| Benchmark candidate | yes (contemporary) |
 
 **Parameters:** `error_types` (typos, orthography, capitalization, all); `n_errors` (0-8)
 
@@ -1008,7 +1024,8 @@ Restore missing Czech diacritics (text typed without háčky and čárky).
 | Canonical target | `text_edit` – Word-level edits; the target is the original text. |
 | Representations | **corrected_text** (default), unchanged_marker, edit_list, inline_corrections |
 | Generation | **deterministic** – Strip diacritics (NFD, drop combining marks) from clean text; the original is the target. |
-| Initial benchmark | yes (contemporary, historical) |
+| Evaluation | reference |
+| Benchmark candidate | yes (contemporary, historical) |
 
 **Parameters:** `removal` (full, partial, none) – partial = only some words stripped (realistic for OCR and SMS-style text); `period` (contemporary, historical)
 
@@ -1050,7 +1067,8 @@ Restore commas, sentence-final punctuation and capitalization in text without pu
 | Canonical target | `text_edit` – Insertions of punctuation and case changes only. |
 | Representations | **corrected_text** (default), edit_list |
 | Generation | **deterministic** – Remove punctuation in scope (and lowercase) from edited text; the original is the target. Source texts are filtered for punctuation quality (e.g. Wikipedia, news, UD). |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `scope` (commas_only, all_punctuation, punctuation_and_case)
 
@@ -1091,7 +1109,8 @@ Restore word boundaries (merged/split words), remove line-break hyphenation and 
 | Canonical target | `text_edit` |
 | Representations | **corrected_text** (default), edit_list, inline_corrections |
 | Generation | **deterministic** – Apply layout corruption to clean text; the clean text (with paragraphs) is the target. |
-| Initial benchmark | yes (ocr) |
+| Evaluation | reference |
+| Benchmark candidate | yes (ocr) |
 
 **Parameters:** `operations` (dehyphenate, join_lines, word_boundaries, all); `keep_paragraphs` (True, False)
 
@@ -1120,7 +1139,7 @@ Output:
 Obecní zastupitelstvo se usneslo, že česko-německá škola bude zrušena.
 ```
 
-**Limitations:** A hyphen at a line end that is also a real hyphen ("česko-\nslovenský") is ambiguous; the synthetic data marks such cases and the benchmark uses only real transcriptions.
+**Limitations:** A hyphen at a line end that is also a real hyphen ("česko-\nslovenský") is ambiguous; the synthetic data marks such cases; benchmark items with this ambiguity are resolved against real transcriptions where available.
 
 Related: `corr.ocr_correct`, `corr.artifact_cleanup`
 
@@ -1136,7 +1155,8 @@ Correct grammatical errors (agreement, case government, verb forms, word forms) 
 | Canonical target | `text_edit` – Edit types follow GECCC (e.g. MORPH, SPELL, PUNCT, WO, LEX); minimal edits. |
 | Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans |
 | Generation | **hybrid** – Real annotations where available; synthetic morphological corruption (deterministic inverse) for clean text; teacher correction for native web text, validated by a judge for minimality and meaning preservation. |
-| Initial benchmark | yes (contemporary) |
+| Evaluation | reference, silver – GECCC references; silver (validated teacher) references for native web text |
+| Benchmark candidate | yes (contemporary) |
 
 **Parameters:** `error_source` (real_learner, real_native_web, synthetic); `also_spelling` (True, False) – whether spelling errors are corrected too (must be stated)
 
@@ -1178,7 +1198,8 @@ Remove running heads, page numbers, footers, catchwords, column headers and othe
 | Canonical target | `text_edit` – Deletions only (whole lines or line fragments); plus re-joining of the text around a removed page break when join_lines is requested. |
 | Representations | **corrected_text** (default), edit_list, flagged_spans |
 | Generation | **hybrid** – Deterministic for injected artifacts. For real pages, repeated running heads are detected across consecutive pages heuristically and confirmed by a teacher; ambiguous pages are dropped. |
-| Initial benchmark | yes (ocr, applications) |
+| Evaluation | reference, silver – reference for injected artifacts, silver for real pages |
+| Benchmark candidate | yes (ocr, applications) |
 
 **Parameters:** `artifact_types` (running_head, page_number, footnote_marker, catchword, all); `return` (clean_text, removed_lines)
 
@@ -1224,7 +1245,8 @@ Expand abbreviations in context, in the correct grammatical form (e.g. "v r. 192
 | Canonical target | `text_edit` – Edits are exactly the abbreviation spans. |
 | Representations | **corrected_text** (default), edit_list, edit_json |
 | Generation | **hybrid** – Candidate expansions from the abbreviation list; the teacher chooses the sense and inflected form; edits outside abbreviation spans are rejected. Contemporary text can be produced in reverse (abbreviate full forms deterministically). |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `scope` (all, selected) – selected = expand only the abbreviations listed in the instruction; `inflect` (True, False) – expansion in the form required by context
 
@@ -1267,7 +1289,8 @@ Normalize dates, numbers, currencies and units to a requested form (ISO date, di
 | Canonical target | `text_edit` – Each edit replaces one expression; edits carry attrs with the normalized value (e.g. date=1868-03-12). |
 | Representations | **corrected_text** (default), edit_list, edit_json |
 | Generation | **hybrid** – Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value. |
-| Initial benchmark | no |
+| Evaluation | silver – values parsed and compared automatically |
+| Benchmark candidate | no |
 
 **Parameters:** `target_form` (iso_date, digits, words, written_out_for_speech) – requested normalization; `expression_types` (dates, numbers, currency, units, all)
 
@@ -1308,7 +1331,8 @@ Correct a noisy ASR transcript and, when requested, remove disfluencies (hesitat
 | Canonical target | `text_edit` |
 | Representations | **corrected_text** (default), edit_list |
 | Generation | **deterministic** – Corrupt clean spoken-style text; the clean text is the target (with injected disfluencies removed only when remove_disfluencies=true). |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `remove_disfluencies` (True, False) – must be explicitly requested; `restore_punctuation` (True, False)
 
@@ -1349,7 +1373,8 @@ Map historical spelling to current Czech orthography word by word, keeping perio
 | Canonical target | `text_edit` – Word-internal letter edits only (orthographic), no lexical substitutions; edit type graph/digraph/quantity/capitalization/word_separation. |
 | Representations | **corrected_text** (default), edit_list, inline_corrections |
 | Generation | **hybrid** – Deterministic transliteration rules + teacher repair; target accepted only if every edit is orthographic (same word, letter-level change consistent with a rule class). |
-| Initial benchmark | yes (historical) |
+| Evaluation | silver |
+| Benchmark candidate | yes (historical) |
 
 **Parameters:** `orthography` (bratrsky, 19th_century, early_20th_century); `keep_archaic_forms` (True) – always true: archaic forms such as 'jest', 'býti', 'onano' stay
 
@@ -1366,16 +1391,18 @@ Map historical spelling to current Czech orthography word by word, keeping perio
 **Example 1** (representation `corrected_text`; orthography: bratrsky):
 
 ```text
-Kdyż pak přissel do města, nalezl tam weliké množstwj lidu, kteřjž geho očekáwali.
+W Holomauci dne 3. máje. Práwě přijíždím po železnici z Prahy a žádostiw widěti, jak asi wypadá nyní Holomauc, kterau jsem jen za starých časů wídáwal, pokud ještě na Morawě ležela.
 ```
+
+Source: wikisource:W Holomauci (Národní Nowiny, 5. května 1848) - K. Havlíček Borovský; transcription of the original print
 
 Output:
 
 ```text
-Když pak přišel do města, nalezl tam veliké množství lidu, kteříž jeho očekávali.
+V Holomouci dne 3. máje. Právě přijíždím po železnici z Prahy a žádostiv viděti, jak asi vypadá nyní Holomouc, kterou jsem jen za starých časů vídával, pokud ještě na Moravě ležela.
 ```
 
-**Limitations:** Quantity (délka samohlásek) changed over time; the rules only normalize notation, not pronunciation-driven differences. "kteříž" and "jeho" (period forms) are kept.
+**Limitations:** Quantity (délka samohlásek) changed over time; the rules only normalize notation, not pronunciation-driven differences. Period forms and names stay ("máje", "žádostiv", "viděti", "Holomouc" - not the modern "Olomouc").
 
 Related: `hist.modernize`, `corr.ocr_correct`
 
@@ -1391,7 +1418,8 @@ Rewrite historical Czech into contemporary Czech (vocabulary, forms, syntax) wit
 | Canonical target | `text` |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **teacher** – Teacher rewrite with the source; validated by a judge for meaning preservation and contemporariness, and by automatic checks (all proper names and numbers of the source occur, no archaic forms from a list remain). |
-| Initial benchmark | yes (historical, applications) |
+| Evaluation | judge, silver – live judge against the source; chrF to a fixed silver reference is secondary |
+| Benchmark candidate | yes (historical, applications) |
 
 **Parameters:** `degree` (light, full) – light = only archaic forms and words; full = also syntax and style; `preserve` (names, numbers, quotations) – always names and numbers; quotations optional
 
@@ -1433,7 +1461,8 @@ Identify archaic words/expressions in a historical passage and explain their mea
 | Canonical target | `records` – Fields: vyraz (verbatim span), vyznam (short contemporary gloss); vyraz is span-anchored. |
 | Representations | **lines** (default), json, markdown_table |
 | Generation | **hybrid** – Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present. |
-| Initial benchmark | yes (historical) |
+| Evaluation | silver, judge – expression recall against silver list automatic; glosses by judge |
+| Benchmark candidate | yes (historical) |
 
 **Parameters:** `mode` (given_expressions, find_and_explain); `max_items` (1-8)
 
@@ -1518,7 +1547,8 @@ Find named entities (persons, places, organizations, events, dates, works, produ
 | Canonical target | `spans` – Spans are the entity mentions as written (inflected forms, OCR errors included). Dates are the date expression without a governing preposition ("1848", not "Roku 1848"). Titles and functions ("Dr.", "starosta") are outside person spans unless part of a name. CNEC mapping: p*->osoba, g*->místo, i*/io->organizace, t*->datum, o*/oa->dílo, op/mn->produkt, events from ia/teacher. |
 | Representations | **span_list** (default), grouped, json_records, json_offsets, inline_tags, marked_source |
 | Generation | **hybrid** – Gold: CNEC / PDT-C annotations converted to source offsets (token offsets -> character offsets on the detokenized sentence). Silver: NameTag proposes typed spans; the teacher receives the passage with NameTag's spans and returns the corrected list as (text, type, left context); offsets are anchored programmatically, every occurrence of the same string with the same reading is added, and nested spans are resolved per allow_nested. Spans where teacher and NameTag disagree on boundary or type are re-asked once with both proposals; persistent disagreements go to the judge, and items with >2 unresolved spans are dropped. |
-| Initial benchmark | yes (contemporary, historical, ocr, applications) – Benchmark uses gold CNEC/PDT-C sentences for contemporary and manually checked silver annotation for historical and OCR passages from the test split. |
+| Evaluation | reference, silver – gold CNEC/PDT-C for contemporary, manually checked silver for historical/OCR |
+| Benchmark candidate | yes (contemporary, historical, ocr, applications) – Benchmark uses gold CNEC/PDT-C sentences for contemporary and manually checked silver annotation for historical and OCR passages from the test split. |
 
 **Parameters:** `label_set` (all, subset) – subset = 1-3 types named in the instruction, the rest are not extracted; `allow_nested` (False, True) – true: e.g. both 'Univerzita Karlova v Praze' (organizace) and 'Praze' (místo); `dedup` (types, occurrences) – list repeated strings once (span_list) or every occurrence (offset/inline renderings)
 
@@ -1587,7 +1617,8 @@ Extract mentions that satisfy arbitrary natural-language categories or constrain
 | Canonical target | `spans` – label_set = the user-given category names (exactly as written in the instruction); single-category examples render without labels. |
 | Representations | **span_list** (default), grouped, json_records, json_offsets, inline_tags, marked_source |
 | Generation | **hybrid** – (a) Deterministic from CNEC fine types. (b, c) Two-pass teacher: pass 1 lists candidate mentions with left context (NameTag/UDPipe noun phrases are supplied as hints for entity categories); pass 2 (separate call) decides for each candidate whether it satisfies the definition and returns a one-line reason (kept only as metadata). Spans are anchored programmatically; the first-pass candidates that failed are stored as hard negatives. |
-| Initial benchmark | yes (historical, ocr, applications) – Role-constraint items with hard negatives are the core of the benchmark slice; all benchmark targets are manually checked. |
+| Evaluation | silver |
+| Benchmark candidate | yes (historical, ocr, applications) – Role-constraint items with hard negatives are the core of the benchmark slice; all benchmark targets are manually checked. |
 
 **Parameters:** `n_categories` (1-4); `category_source` (cnec_fine_type, role_constraint, open_category); `exclusion` (none, explicit) – explicit = the instruction names what must not be extracted; `allow_nested` (False, True)
 
@@ -1649,7 +1680,8 @@ Extract attributes of a given entity (birth date, place, function, owner, ...) o
 | Canonical target | `records` – Fields: subjekt (verbatim), vztah (enum = relation_set), objekt (verbatim). Arguments are span-anchored; a relation whose argument is only implied (pro-drop subject) uses the nearest explicit mention of the entity. |
 | Representations | **json** (default), markdown_table, lines, prose |
 | Generation | **hybrid** – Infobox-matched triples are deterministic (value span located by lemma match, then anchored). Teacher triples: the teacher returns (subjekt, vztah, objekt) with verbatim arguments; arguments are anchored; NameTag must find an entity overlapping each argument whose type is compatible with the relation signature (e.g. narozen_v -> místo). |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `mode` (attributes_of_entity, relations_between_entities); `relation_set` (2-8 relation names from a pool (narozen_v, zemřel_v, datum_narození, funkce, člen_organizace, sídlo, zakladatel, vlastník, příbuzný) or user-defined)
 
@@ -1698,7 +1730,8 @@ Extract events with their date, location, participants and outcome, each anchore
 | Canonical target | `records` – Fields: udalost (short Czech description, non-verbatim, <= 12 words), datum (date, ISO-normalized or null), misto (verbatim or null), ucastnici (list of verbatim strings), vysledek (short, non-verbatim or null), citace (verbatim sentence or clause that states the event; span-anchored with source_id for multi-document input). Records are in order of occurrence; one record per event (mentions of the same event are merged, first citation kept). |
 | Representations | **json** (default), markdown_table, lines, prose |
 | Generation | **teacher** – Teacher extracts events as records with verbatim citace/misto/ucastnici; all verbatim fields are anchored programmatically (citace must contain misto and the date expression when those are given). Dates are normalized by the ext.temporal_expressions normalizer applied to the date expression inside citace (with the document date as reference); the teacher's own date is used only if it matches the normalizer, otherwise the item goes to the judge. |
-| Initial benchmark | yes (historical, applications) |
+| Evaluation | silver, judge – events and fields against silver records; the free-text description by judge |
+| Benchmark candidate | yes (historical, applications) |
 
 **Parameters:** `fields` (subset of [udalost, datum, misto, ucastnici, vysledek, citace]); `event_filter` (none, type, topic); `n_documents` (1-3)
 
@@ -1740,7 +1773,8 @@ Find all mentions of a given entity in a document (names, shortened names, descr
 | Canonical target | `spans` – Every occurrence is a separate span (dedup is never applied; repeated strings such as 'Čapek' inside 'Karel Čapek' and later alone are distinguished by offsets, nested spans are not allowed - the maximal mention wins). Mode given_entity: single label 'zmínka'. Mode clusters: label = cluster id (E1, E2, ...) in order of first mention. Zero subjects are not annotated (no surface span). |
 | Representations | **inline_tags** (default), marked_source, json_offsets, json_records, span_list |
 | Generation | **hybrid** – Gold from PDT-C chains (token offsets -> character offsets). Silver: the teacher receives the text with sentence ids and lists mentions as (sentence id, exact text, occurrence within the sentence); offsets are computed programmatically from the sentence offset, which makes repeated strings unambiguous. |
-| Initial benchmark | no |
+| Evaluation | reference, silver |
+| Benchmark candidate | no |
 
 **Parameters:** `mode` (given_entity, clusters); `include_pronouns` (True, False); `include_descriptions` (True, False) – noun-phrase mentions such as 'spisovatel', 'ministerstvo'
 
@@ -1784,7 +1818,8 @@ Extract document metadata visible in the text (title, author, publisher, volume/
 | Canonical target | `records` – One record. nazev, autor, vydavatel, rocnik, cislo are verbatim (OCR errors included, trailing punctuation stripped); datum is ISO (YYYY, YYYY-MM or YYYY-MM-DD); misto is the nominative of the place (non-verbatim, span-anchored to the source form); typ_dokumentu is an enum (noviny, časopis, kniha, sněmovní tisk, stenoprotokol, úřední dokument, jiné). |
 | Representations | **json_object** (default), lines, markdown_table |
 | Generation | **hybrid** – Deterministic from source metadata: each reference value is located in the input (exact, then case/diacritics-insensitive, then OCR-confusion-tolerant match with the ocr_noise_model); found -> the verbatim source form is the value; not found -> null. The teacher only fills fields without a reference (e.g. publisher in a masthead) and decides typ_dokumentu when the source type is ambiguous; its values are anchored like the reference values. |
-| Initial benchmark | yes (ocr, applications) |
+| Evaluation | silver |
+| Benchmark candidate | yes (ocr, applications) |
 
 **Parameters:** `fields` (subset of [nazev, autor, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]); `noise` (transcription, ocr)
 
@@ -1828,7 +1863,8 @@ Extract the sentences or clauses that are main claims, statements of fact, opini
 | Canonical target | `spans` – Spans are whole sentences (granularity=sentence, boundaries from sentence_splitter) or clauses; labels are the requested types. Repeated identical sentences are anchored to the first occurrence. |
 | Representations | **span_list** (default), json_records, inline_tags, marked_source, grouped |
 | Generation | **teacher** – The text is split into numbered sentences; the teacher labels each sentence id with one of the types or none (classification over ids, never free text), so spans are the sentence strings themselves. Clause granularity: the teacher returns the clause text within a given sentence id, which is anchored in that sentence. A second teacher pass with a different prompt labels the same ids; only agreeing labels are kept. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `statement_type` (main_claim, fact, opinion, argument, definition, instruction) – one or two types per example; with two types the labels are rendered; `granularity` (sentence, clause); `max_items` (none or 1-5) – with main_claim usually 1
 
@@ -1882,7 +1918,8 @@ Extract direct and indirect quotations together with their speakers, in the exac
 | Canonical target | `records` – Fields: citace (verbatim, without the quotation marks), mluvci (verbatim speaker mention or null when unattributed), typ (enum: přímá, nepřímá). Order of occurrence. |
 | Representations | **json** (default), markdown_table, lines |
 | Generation | **hybrid** – Direct quotations: spans between matching quotation marks (deterministic, nested marks handled by a stack; a quote spanning a paragraph break is split per convention). Speaker attribution and indirect quotations: teacher returns (citace, mluvci, typ) with verbatim strings, anchored programmatically; mluvci must be a mention within the same or previous sentence, otherwise null. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `quote_type` (direct, indirect, both); `with_speaker` (True, False)
 
@@ -1923,7 +1960,8 @@ Extract the keywords and keyphrases that characterize a passage, copied verbatim
 | Canonical target | `spans` – Single-label spans, ranked (the order of the target is the importance order, not text order; rendered in that order). Each keyphrase is anchored to its first occurrence; inflected variants elsewhere in the text are not separate items. |
 | Representations | **span_list** (default), json_records, marked_source, inline_tags |
 | Generation | **hybrid** – UDPipe noun-phrase candidates (deterministic, verbatim by construction) are given to the teacher, which selects and ranks the top k; selections outside the candidate list are accepted only if they are substrings of the source. Wikipedia link/category matches are used as a recall check. |
-| Initial benchmark | no |
+| Evaluation | silver, judge – overlap with silver keyphrases; relevance by judge |
+| Benchmark candidate | no |
 
 **Parameters:** `k` (3-10); `phrase_length` (words, phrases, both)
 
@@ -1966,7 +2004,8 @@ Fill records following a JSON schema or table header supplied in the instruction
 | Canonical target | `records` – Field schema copied from the instruction. Verbatim fields are span-anchored. Normalized fields (date, int, enum) keep a value_span to the source expression they came from. Records in order of occurrence; missing optional values null, never guessed. |
 | Representations | **json** (default), json_object, markdown_table, lines |
 | Generation | **teacher** – Teacher fills the schema with verbatim values plus, for each normalized value, the source expression; all expressions are anchored programmatically, dates/numbers are re-derived by deterministic normalizers (ext.temporal_expressions normalizer, numeral parser) and must match the teacher's value. A second teacher call on the same input with shuffled field order must produce the same records (self-consistency); disagreements go to the judge. |
-| Initial benchmark | yes (contemporary, applications) |
+| Evaluation | silver |
+| Benchmark candidate | yes (contemporary, applications) |
 
 **Parameters:** `n_fields` (2-7); `schema_style` (json_schema, field_list, table_header); `verbatim_policy` (verbatim, normalized) – normalized: dates ISO, numbers as numbers, places in nominative (the instruction says so)
 
@@ -2029,7 +2068,8 @@ Find dates and temporal expressions (absolute, relative, durations, periods, his
 | Canonical target | `spans` – attrs.hodnota is a TIMEX3-like normalized value: ISO date/partial date (1918-10-28, 1885-01, 1620), time (T14:00), duration (P3D), period (1880/1889), set (každou středu -> XXXX-WXX-3); "null" when the expression cannot be normalized (e.g. "kdysi"). |
 | Representations | **json_records** (default), json_offsets, span_list, inline_tags |
 | Generation | **hybrid** – Spans: CNEC gold (contemporary) or rule-based Czech date grammar (month names incl. historical and genitive forms, Roman numerals, relative expressions, feast days from a calendar list) + teacher for misses. Values: the deterministic normalizer computes the value from the span and reference_date; teacher values are used only where the normalizer returns nothing, and then judge-checked. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `types` (subset of [datum, čas, doba_trvání, období, opakování]); `resolve_relative` (True, False) – true only when reference_date is given
 
@@ -2106,7 +2146,8 @@ Label one or several passages as relevant, partially relevant or not relevant to
 | Canonical target | `labels` – per_item for several candidates, labels for a single passage. "částečně relevantní" = on the topic of the query and gives part of the requested information or necessary context, but does not answer it. With label_set=binary the partial label is not used and partially relevant candidates are not sampled. Per-candidate hard-negative kind is kept in metadata. |
 | Representations | **per_item_lines** (default), label_only, json, label_with_reason |
 | Generation | **hybrid** – Positive label by construction; labels of retrieved candidates from a teacher that sees the query, the criterion and the candidate (one call per candidate, order-independent), confirmed by a judge; disagreements are dropped. Candidates whose label depends on knowledge outside the passage are dropped. Justifications for label_with_reason come from the teacher and are rendered only on request. |
-| Initial benchmark | yes (applications, historical, ocr) – Benchmark labels are judged by a second judge and spot-checked manually; OCR candidates are uncorrected semANT/psp.cz text. |
+| Evaluation | silver |
+| Benchmark candidate | yes (applications, historical, ocr) – Benchmark labels are judged by a second judge and spot-checked manually; OCR candidates are uncorrected semANT/psp.cz text. |
 
 **Parameters:** `n_candidates` (1-8); `label_set` (binary, graded) – binary = relevantní / nerelevantní; graded adds částečně relevantní; `criteria` (none, user_defined) – user_defined criteria change the target and must appear in the instruction; `query_style` (keywords, question)
 
@@ -2178,7 +2219,8 @@ Compare two passages (pairwise) or order a candidate list (listwise) by relevanc
 | Canonical target | `ranking` – Grades 2 = relevantní, 1 = částečně relevantní, 0 = nerelevantní, from the same labelling procedure as ret.relevance_classify. `ranked` sorts by grade, ties broken by a teacher's pairwise preference; ties that the teacher cannot break are recorded and both orders are accepted. graded_lines lists candidates in input order. |
 | Representations | **id_list** (default), json_ids, graded_lines, reordered_passages |
 | Generation | **hybrid** – Grades per candidate as in ret.relevance_classify (teacher + judge, positive known by construction). Ordering within a grade from teacher pairwise comparisons run in both presentation orders; inconsistent pairs are marked as ties. |
-| Initial benchmark | yes (applications, contemporary, historical) |
+| Evaluation | silver |
+| Benchmark candidate | yes (applications, contemporary, historical) |
 
 **Parameters:** `mode` (pairwise, listwise); `n_candidates` (2-10); `cutoff` (none, relevant_only, top_k) – relevant_only = return only candidates with grade >= 1 (may be empty); top_k = return k ids
 
@@ -2250,7 +2292,8 @@ Rewrite a user query for clarity or for retrieval (keyword form), correct spelli
 | Canonical target | `text` – One rewritten query. goal=spelling changes only spelling/diacritics/capitalization (the clean seed is the target). An already well-formed query is its own target. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Deterministic for spelling (inverse of the corruption) and resolve_context (the original query with the entity restored). retrieval_keywords, clarity and to_czech are teacher rewrites, accepted only if the rewrite retrieves the source document at least as high as the clean seed does (retriever rank check) and a judge confirms the same information need. |
-| Initial benchmark | no |
+| Evaluation | silver, judge – exact match for spelling/context variants; judge for free rewrites |
+| Benchmark candidate | no |
 
 **Parameters:** `goal` (spelling, retrieval_keywords, clarity, resolve_context, to_czech); `query_language` (cs, en, de) – en/de only with goal=to_czech
 
@@ -2323,7 +2366,8 @@ Expand a query term with synonyms, alternative expressions, inflected forms, rel
 | Canonical target | `text_list` – inflected_forms: all distinct forms of the lemma from MorfFlex (excluding the query form unless asked), in paradigm order; deterministic. Other types: teacher list filtered by resources (Wiktionary/WordNet synonyms, attested historical forms); items unordered. |
 | Representations | **bullets** (default), comma_separated, json_array, numbered |
 | Generation | **hybrid** – Deterministic for inflected forms (MorfFlex paradigm); resource lookup plus teacher completion for synonyms, related entities and historical vocabulary, each item validated by a judge for the requested relation. |
-| Initial benchmark | no |
+| Evaluation | silver, judge |
+| Benchmark candidate | no |
 
 **Parameters:** `expansion_type` (inflected_forms, synonyms, related_entities, historical_vocabulary, mixed); `max_items` (3-15)
 
@@ -2382,7 +2426,8 @@ Decompose a complex query into independent subqueries, or list the facets of the
 | Canonical target | `text_list` – Ordered by the order in which the facts are needed (dependencies first). A simple query decomposes into itself. |
 | Representations | **numbered** (default), bullets, json_array |
 | Generation | **hybrid** – Reference decomposition known by construction (the combined simple queries); a teacher normalizes it so that each subquery is self-contained (no pronouns), judged for completeness and non-redundancy. |
-| Initial benchmark | no |
+| Evaluation | judge – plus automatic retrieval check of subqueries |
+| Benchmark candidate | no |
 
 **Parameters:** `mode` (subqueries, need_facets) – need_facets = noun phrases naming the facts the answer must contain
 
@@ -2441,7 +2486,8 @@ Generate realistic search queries that the given passage answers, including para
 | Canonical target | `text_list` – Unordered list of queries; every query must be answerable from the passage alone and specific enough to prefer it over other documents of the split. |
 | Representations | **bullets** (default), numbered, json_array |
 | Generation | **teacher** – Teacher generates candidate queries; each is kept only if (1) a judge confirms the passage answers it, (2) the retriever ranks the source passage in the top 10 of its split (for lexical_overlap=avoid the dense retriever only), (3) for lexical_overlap=avoid, the content-lemma overlap with the passage is zero (UDPipe lemmas, stop words excluded). |
-| Initial benchmark | yes (applications) |
+| Evaluation | judge – plus automatic retrieval success and lexical overlap |
+| Benchmark candidate | yes (applications) |
 
 **Parameters:** `n_queries` (1-5); `style` (keywords, question, mixed); `lexical_overlap` (allowed, avoid) – avoid = no content lemma of the passage (names excepted unless stated) may be used
 
@@ -2496,7 +2542,8 @@ Mark the exact sentences or shorter spans of a passage that are relevant to a qu
 | Canonical target | `spans` – Single-label spans (label "relevantní"); sentence granularity uses sentence_splitter boundaries, so spans are whole sentences exactly as in the input (including OCR errors). |
 | Representations | **span_list** (default), marked_source, json_records, json_offsets |
 | Generation | **hybrid** – The generating sentence is a known positive; a teacher marks any further relevant sentences (or the minimal clause/phrase within them) and a judge confirms each span; spans are anchored to the source and snapped to sentence/clause boundaries. |
-| Initial benchmark | yes (applications, ocr) |
+| Evaluation | silver |
+| Benchmark candidate | yes (applications, ocr) |
 
 **Parameters:** `granularity` (sentence, clause, phrase); `max_spans` (one, all) – one = only the single most relevant span
 
@@ -2557,7 +2604,8 @@ Either extract the existing heading of the section that is relevant to a query, 
 | Canonical target | `text` – extract_heading: the heading verbatim as in the input (validated as a substring and as a heading line). generate_title: a new title about the relevant part only. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Deterministic for extract_heading (the heading of the generating section). Teacher for generate_title, judged for focus (describes the relevant part, not the main topic of the text) and faithfulness. |
-| Initial benchmark | no |
+| Evaluation | reference, judge – extract mode: exact match; generate mode: judge |
+| Benchmark candidate | no |
 
 **Parameters:** `mode` (extract_heading, generate_title); `max_words` (3-12)
 
@@ -2616,7 +2664,8 @@ Answer a query using only the supplied evidence passages, give the shortest supp
 | Canonical target | `grounded_answer` – Evidence is the shortest span (clause or sentence) that supports the answer, with source_id of the passage. The answer is never taken from outside knowledge even if the passages are wrong. |
 | Representations | **answer_only** (default), answer_with_quote, evidence_only, json |
 | Generation | **hybrid** – Answer span known by construction; the teacher shortens the evidence to the minimal supporting span and, for short_free, phrases the answer; a judge (without the source document id) checks that the answer follows from the evidence and that no other passage gives a conflicting answer. Unanswerable by construction, confirmed by the judge. |
-| Initial benchmark | yes (applications, historical, ocr) |
+| Evaluation | silver |
+| Benchmark candidate | yes (applications, historical, ocr) |
 
 **Parameters:** `n_passages` (1-5); `answer_type` (span, short_free) – short_free = the answer needs light inflection or combination of the span
 
@@ -2683,7 +2732,8 @@ Judge the relevance of Czech passages to an English or German query, or of Engli
 | Canonical target | `labels` – Labels are always given in Czech, whatever the query language. |
 | Representations | **per_item_lines** (default), label_only, json |
 | Generation | **hybrid** – Positive known by alignment; labels of retrieved negatives from a teacher on the translated query and confirmed by a judge on the original query. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `query_language` (en, de, cs); `n_candidates` (1-6); `label_set` (binary, graded)
 
@@ -2760,7 +2810,7 @@ Judging meaning relations between texts and within a text: equivalence, entailme
 |---|---|---|---|---|---|
 | [`sem.paraphrase_identify`](#semparaphrase_identify--rozpoznání-parafráze-a-sémantické-podobnosti) | Rozpoznání parafráze a sémantické podobnosti | 2 | `labels` | hybrid |  |
 | [`sem.nli`](#semnli--vyplývání-rozpor-a-nedostatek-informací) | Vyplývání, rozpor a nedostatek informací | 1 | `labels` | hybrid | ✓ |
-| [`sem.claim_verify`](#semclaim_verify--ověření-tvrzení-podle-dodaných-textů) | Ověření tvrzení podle dodaných textů | 1 | `grounded_answer` | hybrid | ✓ |
+| [`sem.claim_verify`](#semclaim_verify--ověření-tvrzení-podle-dodaných-textů) | Ověření tvrzení podle dodaných textů | 1 | `verdict` | hybrid | ✓ |
 | [`sem.version_diff`](#semversion_diff--věcné-rozdíly-mezi-verzemi-textu) | Věcné rozdíly mezi verzemi textu | 1 | `records` | hybrid | ✓ |
 | [`sem.shared_unique`](#semshared_unique--společné-odlišné-a-chybějící-informace) | Společné, odlišné a chybějící informace | 2 | `text_list` | hybrid |  |
 | [`sem.temporal_causal`](#semtemporal_causal--časové-a-příčinné-vztahy-mezi-událostmi) | Časové a příčinné vztahy mezi událostmi | 2 | `labels` | hybrid |  |
@@ -2779,7 +2829,8 @@ Decide whether two sentences or short passages express the same meaning (binary)
 | Canonical target | `labels` – graded mode uses label_set ["0", "1", "2", "3", "4", "5"] (5 = same meaning, 0 = unrelated), set in the example target. |
 | Representations | **label_only** (default), json, label_with_reason |
 | Generation | **hybrid** – Binary labels known by construction (paraphrase vs. single-property edit) and confirmed by a judge; graded scores from a teacher with an STS-style rubric, averaged with a judge score and rounded; pairs where they differ by more than 1 are dropped. The reason (on request) names the differing property, taken from the perturbation metadata. |
-| Initial benchmark | no |
+| Evaluation | silver – labels known by construction for minimal pairs |
+| Benchmark candidate | no |
 
 **Parameters:** `mode` (binary, graded); `perturbation` (none, negation, quantity, name, date, temporal, modality, topic_neighbour) – how text_b was derived (metadata; drives balancing)
 
@@ -2839,7 +2890,8 @@ Decide whether a hypothesis follows from a premise text, contradicts it, or cann
 | Canonical target | `labels` |
 | Representations | **label_only** (default), json, label_with_reason |
 | Generation | **hybrid** – Label fixed when the teacher writes the hypothesis; a judge relabels blind and disagreements are dropped. A hypothesis-only baseline classifier is trained on the pool and items it gets right with high confidence are downsampled. |
-| Initial benchmark | yes (contemporary) |
+| Evaluation | silver |
+| Benchmark candidate | yes (contemporary) |
 
 **Parameters:** `perturbation` (none, negation, quantity, name, date, temporal, modality, unstated_fact) – metadata for balancing
 
@@ -2911,24 +2963,25 @@ Verify a claim solely against supplied evidence passages - supported, refuted or
 | Priority / feasibility | P1 / medium |
 | Inputs | `claim`: one-sentence claim; `passages`: 1-5 labelled evidence passages (contemporary or historical, possibly OCR) |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `retriever`, `teacher_llm`, `judge_llm`, `ctkfacts`; select: genre: news, periodical, encyclopedic, administrative, nonfiction; text_origin: ocr_corrected, transcription, born_digital, ocr; unit: passage; length: 20–200 words. Claims are written from one evidence sentence: supported = paraphrase or combination with a second passage; refuted = minimal edit (date, number, name, negation, temporal order, modality) of a supported claim; not enough information = a plausible claim about the same entity whose fact is absent from all passages. Other passages are retriever hard negatives from the same split (same entity, other event). Historical items use period passages with contemporary-language claims. CTKFacts/CsFEVER are reference/benchmark-only. |
-| Canonical target | `grounded_answer` – The verdict is the answer: "podporováno" or "vyvráceno" (answer_is_span false); not enough information = answerable false. Evidence = the minimal span(s) that support or contradict the claim, with source_id. |
-| Representations | **answer_with_quote** (default), answer_only, evidence_only, json |
+| Canonical target | `verdict` – Three-class verdict. Evidence = the minimal span(s) that support or contradict the claim, each with the id of its passage; "nedostatek informací" has no evidence. |
+| Representations | **verdict_with_evidence** (default), verdict_only, evidence_sources, json |
 | Generation | **hybrid** – Verdict fixed by construction; a judge re-verifies blind; the evidence span is the source sentence of the claim, shortened by a teacher and re-anchored. Items where another passage changes the verdict are dropped. |
-| Initial benchmark | yes (contemporary, historical) |
+| Evaluation | silver |
+| Benchmark candidate | yes (contemporary, historical) |
 
 **Parameters:** `n_passages` (1-5); `claim_kind` (supported, refuted, not_enough_info) – balanced
 
-**Validation:** target – judge verdict agrees; evidence verbatim; refuted claims differ from the evidence in exactly one property. Format – representation checks. Metric – verdict accuracy and macro-F1; evidence F1; accuracy per perturbation type.
+**Validation:** target – judge verdict agrees; evidence verbatim; refuted claims differ from the evidence in exactly one property. Format – representation checks. Metric – verdict accuracy and macro-F1 over the three verdicts; evidence span IoU/F1 and source-id F1; accuracy per perturbation type.
 
-**Empty / no-change cases:** Not enough information - the passages discuss the same entity but not the claimed fact (V textu není uvedeno. / null). (share 0.3)
+**Empty / no-change cases:** Verdict nedostatek informací - the passages discuss the same entity but not the claimed fact; no evidence. (share 0.3)
 
 **Instruction seeds:**
 
-- „Ověř tvrzení pouze podle uvedených textů. Odpověz „podporováno“, nebo „vyvráceno“ a ocituj rozhodující místo. Pokud texty o věci mlčí, napiš „V textu není uvedeno.““ *(explicit_output)*
+- „Ověř tvrzení pouze podle uvedených úryvků. Odpověz „podporováno“, „vyvráceno“, nebo „nedostatek informací“ a ocituj rozhodující místa i s číslem úryvku.“ *(explicit_output)*
 - „Je toto tvrzení v souladu s přiloženými úryvky? Řiď se jen jimi, ne tím, co víš odjinud.“ *(descriptive)*
 - „Potvrzují tyhle záznamy, co se tvrdí v té větě?“ *(user_request, held out)*
 
-**Example 1** (representation `answer_with_quote`; n_passages: 2; claim_kind: refuted):
+**Example 1** (representation `verdict_with_evidence`; n_passages: 2; claim_kind: refuted):
 
 ```text
 {
@@ -2944,14 +2997,14 @@ Output:
 
 ```text
 vyvráceno
-„Nový most přes Labe byl slavnostně otevřen 14. června 1902“
+[1] „Nový most přes Labe byl slavnostně otevřen 14. června 1902“
 ```
 
-**Example 2** (representation `answer_only`; n_passages: 1; claim_kind: not_enough_info):
+**Example 2** (representation `json`; n_passages: 1; claim_kind: not_enough_info):
 
 ```text
 {
- "claim": "Purkmistr s návrhem souhlasil až na druhé schůzi.",
+ "claim": "Purkmistr byl v době schůze nemocen.",
  "passages": {
   "1": "Kterýž pak list když přečten byl, povstal jest pan purkmistr a pravil, že obec té věci nikoli svoliti nemůže."
  }
@@ -2961,10 +3014,10 @@ vyvráceno
 Output:
 
 ```text
-V textu není uvedeno.
+{"vyrok": "nedostatek informací", "dukazy": []}
 ```
 
-**Limitations:** The empty marker of the grounded_answer renderings ("V textu není uvedeno.") stands for the verdict "nedostatek informací"; instructions must name it. CTKFacts texts are restricted.
+**Limitations:** Whether a claim about a related fact counts as refuted or as insufficient evidence can be disputable; such items are dropped when the blind judge disagrees. CTKFacts texts are restricted.
 
 Related: `sem.nli`, `ret.grounded_answer`, `sum.faithfulness_check`
 
@@ -2980,7 +3033,8 @@ List only the factual differences between two versions of a text (edited version
 | Canonical target | `records` – Fields A and B: the verbatim wording of the difference in each version (null when the fact is present only in one version). Paraphrastic differences without a change of facts are not differences. Ordered by position in A. |
 | Representations | **lines** (default), json, markdown_table |
 | Generation | **hybrid** – Differences known from the injected edits (aligned with align_tool to get the verbatim spans in both versions); a judge confirms the paraphrase carries no other factual change. Teacher labels for real version pairs, cross-checked by a second judge. |
-| Initial benchmark | yes (contemporary) |
+| Evaluation | silver |
+| Benchmark candidate | yes (contemporary) |
 
 **Parameters:** `n_differences` (0-4); `kinds` (number, date, name, place, negation, temporal, modality, added_fact, omitted_fact); `compare` (versions, summary_vs_source, translation_vs_source)
 
@@ -3041,7 +3095,8 @@ Given two (or more) passages about the same subject, list the information they s
 | Canonical target | `text_list` – One short declarative sentence per fact, in the order of the first passage that contains it; names, numbers and dates exactly as in the passages. |
 | Representations | **bullets** (default), numbered, json_array |
 | Generation | **hybrid** – Fact sets known by construction; the facts' wording is the teacher's atomic-fact statements; a judge checks each listed fact against both passages. Real pairs are teacher-labelled and double-judged. |
-| Initial benchmark | no |
+| Evaluation | judge – judge matches output facts to silver reference facts |
+| Benchmark candidate | no |
 
 **Parameters:** `mode` (shared, unique_to_a, unique_to_b, missing_in_b); `n_passages` (2-3)
 
@@ -3101,7 +3156,8 @@ Determine the temporal order of two events mentioned in a text, or their causal/
 | Canonical target | `labels` – causal_conditional uses label_set ["A je příčinou B", "B je příčinou A", "A je podmínkou B", "B je podmínkou A", "bez příčinné souvislosti"], set in the example target. |
 | Representations | **label_only** (default), json, label_with_reason |
 | Generation | **hybrid** – Labels from PDiT annotation and explicit dates/connectives (deterministic mapping); teacher labels for implicit relations, kept only with judge agreement. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `relation_type` (temporal, causal_conditional)
 
@@ -3162,7 +3218,8 @@ Decide for statements derived from a text whether the text asserts them as fact,
 | Canonical target | `labels` – The outermost operator wins: "Podle starosty možná ..." is "tvrzení připsané jinému"; "Kdyby ... nepřišla" is "pouze podmínka nebo předpoklad". "názor" = evaluative statement of the author; attributed opinions are "tvrzení připsané jinému". |
 | Representations | **per_item_lines** (default), label_only, json, label_with_reason |
 | Generation | **hybrid** – Cue-based rule labels for single-cue clauses (deterministic from the UD parse); teacher labels for the rest; a judge must agree with either. Statements are written by a teacher as the bare content of the clause and checked for no added information. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `n_statements` (1-5)
 
@@ -3229,7 +3286,8 @@ Answer questions whose answer requires combining information from two or more se
 | Canonical target | `grounded_answer` – Evidence contains one span per needed passage (with source_id); answer is a span when possible, otherwise a short phrase (comparison results, counts). |
 | Representations | **answer_only** (default), json, answer_with_quote, evidence_only |
 | Generation | **hybrid** – Teacher writes the question from the two linked passages and states the answer and evidence; validated by a judge that answers (1) with all passages - must match - and (2) with each single needed passage - must fail; questions answerable from one passage are dropped. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `reasoning` (bridge, comparison, aggregation, temporal); `n_passages` (2-5)
 
@@ -3313,7 +3371,8 @@ Split running text into sentences, paragraphs or clauses (unit parameter) withou
 | Canonical target | `segmentation` – Boundaries are character offsets in the input; segments concatenate to the input up to whitespace. Labels and titles are not used. |
 | Representations | **line_per_segment** (default), blank_line_separated, separator_tag, numbered_segments, json_segments |
 | Generation | **deterministic** – Take the gold segmentation (UD sentence ids, source paragraph breaks) and join the segments with a single space (or keep the OCR line breaks); the original segmentation is the target. Clauses come from UD dependency subtrees of finite verbs and are used only when the clause span is contiguous. |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `unit` (sentence, paragraph, clause) – clause only from UD (dependency-based clause boundaries); `input_layout` (single_line, ocr_lines) – ocr_lines = original line breaks kept, which are not segment boundaries
 
@@ -3381,7 +3440,8 @@ Divide a text into topically coherent sections without changing its wording and 
 | Canonical target | `segmentation` – unit=topic. Boundaries from the source structure; titles from the source headings (original) or from the teacher (generated). |
 | Representations | **titled_segments** (default), blank_line_separated, separator_tag, numbered_segments, json_segments, first_words |
 | Generation | **hybrid** – Boundaries are deterministic (removed section breaks). For titles=generated the teacher writes one short heading per given section (it never chooses the boundaries); for titles=original the source headings are used directly. Sections whose heading is non-topical ("Odkazy", "Reference", "Poznámky", numbered chapters without a title) are dropped before building the input. |
-| Initial benchmark | yes (historical) – Benchmark items use only natural section breaks of real documents (no concatenated documents); boundaries judged ambiguous by two annotators or the judge are removed from scoring rather than forced. |
+| Evaluation | reference, judge – boundaries against natural section breaks; titles by judge |
+| Benchmark candidate | yes (historical) – Benchmark items use only natural section breaks of real documents (no concatenated documents); boundaries judged ambiguous by two annotators or the judge are removed from scoring rather than forced. |
 
 **Parameters:** `titles` (none, generated, original) – original = the removed source headings are the reference titles (not available for the synthetic multi-document variant); generated = any short fitting heading; `n_segments` (given, free) – given = the instruction states the number of sections; `paragraph_breaks` (kept, removed)
 
@@ -3441,9 +3501,10 @@ Split the OCR text of a newspaper or magazine page into independent articles, no
 | Canonical target | `segmentation` – unit=article. titles (verbatim headline or null) when titles=existing; labels optional (zpráva, inzerát, pokračování) for reuse by seg.section_type. |
 | Representations | **blank_line_separated** (default), separator_tag, numbered_segments, json_segments, first_words |
 | Generation | **hybrid** – Deterministic for synthetic pages and for pages with layout-analysis article grouping; teacher boundaries otherwise, accepted only when they coincide with typographic cues and the judge agrees. |
-| Initial benchmark | yes (ocr, applications) – Real semANT pages only, boundaries checked manually during benchmark construction (#4). |
+| Evaluation | reference, silver – known boundaries for assembled pages, manually checked for real pages |
+| Benchmark candidate | yes (ocr, applications) – Real semANT pages with manually checked boundaries where available; pages assembled from real test-split articles (known boundaries) complement them and are reported separately. |
 
-**Parameters:** `page_kind` (real, synthetic) – provenance of the boundaries; the benchmark uses real pages only; `titles` (none, existing) – existing = also return the article's own headline (verbatim first line or rubric), null when there is none; `include_ads` (True, False) – advertisements are segments of their own
+**Parameters:** `page_kind` (real, synthetic) – provenance of the boundaries; the benchmark prefers real pages, assembled pages (known boundaries) are allowed and reported separately; `titles` (none, existing) – existing = also return the article's own headline (verbatim first line or rubric), null when there is none; `include_ads` (True, False) – advertisements are segments of their own
 
 **Validation:** target – segments concatenate to the input; teacher boundaries lie at line starts with a cue; judge agreement on real pages without layout grouping. Format – concatenation_gives_source. Metric – boundary precision/recall/F1 (exact line); share of pages segmented completely correctly; WindowDiff.
 
@@ -3521,7 +3582,8 @@ Assign a functional type (heading, introduction, body, conclusion, caption, list
 | Canonical target | `labels` – per_item keyed by block id; label_set given in the input. Ids are the block numbers (document order). |
 | Representations | **per_item_lines** (default), json, label_list |
 | Generation | **hybrid** – Deterministic from markup / layout region types where available; teacher otherwise, kept only when two teacher runs with different prompts agree and the judge confirms. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `label_set_kind` (default_pool_subset, user_defined) – user_defined = types invented for the example with natural-language definitions; `multi_label` (False, True)
 
@@ -3592,7 +3654,8 @@ Recover the original order of shuffled sentences, text lines, paragraphs or docu
 | Canonical target | `ordering` – order = the item ids in the original document order; items = {id: text}. Ids are never renumbered; renumbered_items is a rendering. |
 | Representations | **id_sequence** (default), json_ids, reordered_text, renumbered_items, tagged_items |
 | Generation | **deterministic** – Split the passage into units (source paragraph/section breaks, sentence_splitter, OCR lines), shuffle with stable_unit(seed, example_id) until the permutation is not the identity and no more than half of the items keep their position, assign ids in the shuffled order. The original order is the target. |
-| Initial benchmark | yes (historical, contemporary) – Only passages that passed the ambiguity filter; ordering.tagged_items is a held-out representation and appears only in the heldout_format slice. |
+| Evaluation | reference |
+| Benchmark candidate | yes (historical, contemporary) – Only passages that passed the ambiguity filter; ordering.tagged_items is a held-out representation and appears only in the heldout_format slice. |
 
 **Parameters:** `unit` (sentence, line, paragraph, section); `n_items` (3-8); `id_style` (letters, numbers) – ids are assigned in presentation (shuffled) order, so they carry no information about the answer; `anchor_first` (False, True) – true = the instruction says which item comes first (easier variant)
 
@@ -3680,7 +3743,8 @@ Identify the sentence or paragraph that was inserted into a passage from another
 | Canonical target | `item_selection` – selected = [id of the intruder] or [] when nothing was inserted. |
 | Representations | **ids** (default), json_ids, quoted_items, marked_items |
 | Generation | **deterministic** – Insert one unit from a distractor document at a random non-initial position; ids are assigned after insertion in document order. For may_be_none items without insertion, the target is empty. |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `unit` (sentence, paragraph); `difficulty` (easy, hard); `may_be_none` (True, False) – the instruction says that there may be no intruder
 
@@ -3746,7 +3810,8 @@ Given a passage with marked gaps and a sentence that was removed from it, identi
 | Canonical target | `item_selection` – Items are the gap markers; selected = [gap id], position = gap index (1-based like the markers). selected = [] when the sentence belongs nowhere. |
 | Representations | **ids** (default), json_ids |
 | Generation | **deterministic** – Remove one sentence (or paragraph) from the passage, insert gap markers; the gap where it was is the target. |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `unit` (sentence, paragraph); `may_be_none` (True, False)
 
@@ -3790,7 +3855,8 @@ Identify the discourse relation between two adjacent segments (contrast, cause/e
 | Canonical target | `labels` – The default label set; examples may rename or subset it (always with bez vztahu or jiné). acceptable alternatives are stored per item (labels.alternatives) for ambiguous pairs. |
 | Representations | **label_only** (default), label_list, json, label_with_reason |
 | Generation | **hybrid** – Annotation (PDiT) and deterministic connective-based labels where available; teacher for the rest, checked by the judge. Ambiguous pairs get a set of acceptable labels instead of a single one. |
-| Initial benchmark | no |
+| Evaluation | reference, silver – PDiT gold where available |
+| Benchmark candidate | no |
 
 **Parameters:** `connective` (kept, removed, implicit) – implicit = no connective in the source (PDiT implicit relations); `multi_label` (False, True) – true = all applicable relations (e.g. temporal sequence + consequence)
 
@@ -3851,7 +3917,8 @@ Restore headings, paragraphs and lists in text whose layout was flattened (copy-
 | Canonical target | `text_edit` – Edits are whitespace and markup insertions only (newlines, '## ', '- '); bullet characters of the input are replaced by the Markdown marker. edits = null (the alignment is recomputed from the letters-only projection). |
 | Representations | **corrected_text** (default), unchanged_marker |
 | Generation | **deterministic** – The Markdown rendering of the source structure is the target; the flattened version is the input. |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `elements` (headings, paragraphs, lists, all); `bullets_kept` (True, False) – false = list items are separated only by commas/semicolons that remain from the source; `output_markup` (markdown) – ## for headings, - for bullet items, 1. for numbered items, blank line between paragraphs
 
@@ -3937,7 +4004,8 @@ Rephrase a sentence or passage with different wording and syntax while keeping i
 | Canonical target | `text` – One paraphrase per (input, degree, preserve set). A second paraphrase of the same input is a new target, not a rendering. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **teacher** – Teacher paraphrases with the constraints spelled out. Several candidates are sampled and the first that passes all automatic checks and the judge is kept. |
-| Initial benchmark | no |
+| Evaluation | judge – plus automatic preserved-item and copy checks |
+| Benchmark candidate | no |
 
 **Parameters:** `degree` (light, strong) – light = mostly lexical substitutions; strong = also restructured sentences; `preserve` (names, numbers, terms, quotations) – items kept verbatim (names and numbers are always kept, possibly inflected); `keep_sentence_count` (True, False)
 
@@ -3982,7 +4050,8 @@ Shorten a passage to at most N words while keeping specified facts (dates, perso
 | Canonical target | `text` – The target satisfies the limit with margin (>= 50 % of N to avoid degenerate one-liners). A shorter limit is not derived by cutting this target; it is generated anew. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **teacher** – Teacher shortens with the limit and keep list in the prompt; the output is checked automatically and regenerated (up to 3 times) on failure, then judged. When the input is already within the limit the target is the input itself (no teacher call). |
-| Initial benchmark | yes (contemporary) – Benchmark limits are fixed per example; constraint satisfaction is scored separately from judge quality. |
+| Evaluation | judge – plus automatic length and preserved-item constraints |
+| Benchmark candidate | yes (contemporary) – Benchmark limits are fixed per example; constraint satisfaction is scored separately from judge quality. |
 
 **Parameters:** `max_words` (30, 50, 80, 100, 150, 200) – hard upper limit; a different limit is a new target; `keep` (dates, persons, places, numbers, main_message) – items the instruction requires to keep (subset, always stated); `no_new_information` (True); `incompatible` (keep all dates/persons when they alone need more than ~70 % of max_words) – excluded combinations (checked on the input before sampling)
 
@@ -4036,7 +4105,8 @@ Turn terse notes (bullet points, keywords, possibly unordered) into a coherent p
 | Canonical target | `text` – For paragraph-derived examples the target is the (possibly trimmed) original paragraph; target_style is then the style of the source and is stated accordingly. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Reverse construction (paragraph -> notes by teacher, original paragraph as target) is the main route; for notes that do not come from a paragraph (gen.data_to_text overlaps) the teacher writes the text and the checks below decide. |
-| Initial benchmark | no |
+| Evaluation | judge – plus automatic note coverage and new-entity checks |
+| Benchmark candidate | no |
 
 **Parameters:** `ordered` (True, False) – false = notes in random order; the text must still be coherent (chronological / logical order); `target_style` (news, report, encyclopedic, neutral); `max_sentences` (2-8)
 
@@ -4080,7 +4150,8 @@ Simplify vocabulary and syntax for a stated audience or reading level, explainin
 | Canonical target | `text` – Each audience is a separate target. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **teacher** – Teacher simplification for the audience; automatic readability and preservation checks, then a judge for meaning and audience fit. |
-| Initial benchmark | no |
+| Evaluation | judge |
+| Benchmark candidate | no |
 
 **Parameters:** `audience` (general_public, children_10_12, non_native_b1, plain_language_official); `terms` (explain, replace, keep) – what to do with technical terms: explain in a short clause, replace by a common word, or keep; `may_split_sentences` (True, False)
 
@@ -4122,7 +4193,8 @@ Rewrite text into a requested register (formal, informal, journalistic, scientif
 | Canonical target | `text` – Each target register is a separate target. The deterministic colloquial variant also has an alignment, but the task keeps text as its target (minimal edit lists belong to correction tasks). |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Deterministic for injected colloquial forms (the standard original is the target). Teacher for real colloquial input and for all other register pairs, validated as below. |
-| Initial benchmark | no |
+| Evaluation | reference, judge – reference for the deterministic colloquial->standard variant |
+| Benchmark candidate | no |
 
 **Parameters:** `target_register` (formal, informal, journalistic, scientific, administrative, standard_from_colloquial); `keep_vocabulary` (True, False) – true = change only grammar forms (standard_from_colloquial with minimal edits)
 
@@ -4176,7 +4248,8 @@ Change exactly one property of a text - direct <-> indirect speech, narrator per
 | Canonical target | `text` – Minimal rewrite; tokens outside the affected constructions are unchanged. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Deterministic for ty_to_vy / vy_to_ty (morphological generation) and for passives built from UD trees where reliable; teacher for speech and narrator perspective, with an alignment check that only the affected clauses changed. |
-| Initial benchmark | no |
+| Evaluation | reference, judge – reference for deterministic variants |
+| Benchmark candidate | no |
 
 **Parameters:** `transformation` (direct_to_indirect, indirect_to_direct, first_to_third_person, third_to_first_person, ty_to_vy, vy_to_ty, active_to_passive, passive_to_active); `referent` (for perspective changes: the name or description of the narrator, e.g. 'Marie')
 
@@ -4230,7 +4303,8 @@ Redact or pseudonymize only the requested types of personal information (persons
 | Canonical target | `text_edit` – Edits are exactly the redacted spans (whole entity mentions, including inflected repetitions); replacement is the placeholder or the inflected pseudonym. Edit type = the information type. Coreferent mentions get the same placeholder number. |
 | Representations | **corrected_text** (default), edit_list, edit_json |
 | Generation | **hybrid** – Spans from annotation / regex (deterministic); a teacher resolves which mentions corefer and rejects spans that are not of the requested type. Placeholders are assigned deterministically in order of first mention; pseudonyms are drawn from name lists and inflected with morfflex to the case/number of the original mention. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `types` (persons, addresses, birth_dates, phone_numbers, emails, id_numbers, institutions, all_personal) – requested types (subset); everything else is kept; `mode` (placeholder, pseudonym) – placeholder = [OSOBA 1], [ADRESA 1] ... (same entity -> same number); pseudonym = consistent fictitious values, inflected to the original case
 
@@ -4310,7 +4384,8 @@ Summarize a passage or document in the requested length (one sentence, N sentenc
 | Canonical target | `text` – Contemporary standard Czech regardless of the input's period or noise; past events in past tense. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Wikipedia lead as a reference where usable (length=one_sentence uses the first lead sentence only when it is a summary rather than a definition); otherwise teacher summaries with the length in the prompt, checked automatically and judged. For OCR input the teacher sees the OCR text and, when available, the corrected transcription (ocr_pair) to avoid propagating recognition errors; the model input remains the OCR text. |
-| Initial benchmark | yes (contemporary, historical, ocr) – Benchmark examples are judged against the source (reference-free) with fixed length variants; references (leads, teacher summaries) are only secondary. |
+| Evaluation | judge – plus automatic length constraints; reference overlap only secondary |
+| Benchmark candidate | yes (contemporary, historical, ocr) – Benchmark examples are judged against the source (reference-free) with fixed length variants; references (leads, teacher summaries) are only secondary. |
 
 **Parameters:** `length` (one_sentence, 2-3_sentences, max_50_words, max_100_words, max_200_words) – always stated; a different length is a new target; `audience` (general, expert, children, none); `language_of_summary` (cs) – always Czech (foreign sources are tr.crosslingual_summary)
 
@@ -4365,7 +4440,8 @@ Select the K sentences that best summarize a text, returned as ids or verbatim.
 | Canonical target | `item_selection` – selected = K sentence ids in document order. |
 | Representations | **ids** (default), json_ids, quoted_items, marked_items |
 | Generation | **hybrid** – Greedy oracle: choose the K sentences maximizing ROUGE-2 + chrF against a reference abstract (Wikipedia lead; otherwise a judge-validated sum.abstractive target of a matching length); ties broken by earlier position. A judge then checks that the selection is not redundant; redundant selections are re-run with a redundancy penalty. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `k` (1-5) – number of sentences; a different K is a new target; `order` (document_order) – selected ids are returned in document order
 
@@ -4435,7 +4511,8 @@ Summarize only what one or several documents say about a given aspect or query, 
 | Canonical target | `text_list` – items = summary points (one sentence each) in source order; ordered=false. Empty list when the input says nothing about the focus. |
 | Representations | **bullets** (default), numbered, json_array |
 | Generation | **teacher** – Teacher first marks the sentences relevant to the focus (as in ret.relevant_span_highlight), then writes the points from those sentences only. Negative focus terms are verified by the teacher and judge (both must agree that nothing relevant is present). |
-| Initial benchmark | yes (applications, historical) |
+| Evaluation | judge |
+| Benchmark candidate | yes (applications, historical) |
 
 **Parameters:** `n_points` (1, 2, 3, 5, up_to_5) – exact or maximum number of points; a different number is a new target; `multi_document` (True, False); `focus_kind` (aspect, query)
 
@@ -4496,7 +4573,8 @@ Produce a title, subtitle, annotation (short description), abstract or lead para
 | Canonical target | `text` – Titles have no final period and are in sentence case (only the first word and proper names capitalized), even when the original headline was in capitals. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Extracted headings / headlines / leads where available (normalized casing); teacher otherwise, with automatic checks and a judge. |
-| Initial benchmark | yes (ocr, applications) – Benchmark uses semANT headlines (OCR, applications) and Wikipedia section headings (contemporary control) with judge scoring. |
+| Evaluation | judge – overlap with the original heading only secondary |
+| Benchmark candidate | yes (ocr, applications) – Benchmark uses semANT headlines (OCR, applications) and Wikipedia section headings (contemporary control) with judge scoring. |
 
 **Parameters:** `kind` (title, subtitle, annotation, abstract, lead) – title <= 12 words, subtitle <= 20 words, annotation 1-2 sentences, abstract / lead 2-5 sentences; `style` (neutral, newspaper, scholarly)
 
@@ -4550,7 +4628,8 @@ Restate a text as key facts, main arguments, the main thesis or a chronological 
 | Canonical target | `text_list` – ordered=true for timeline (chronological) and arguments (as in the text); timeline dates are normalized (YYYY, or 'D. M. YYYY' when the day is known) as the item prefix. |
 | Representations | **bullets** (default), numbered, json_array |
 | Generation | **hybrid** – timeline: dates and event clauses extracted by the teacher with temporal expressions checked against ext.temporal_expressions-style normalization, sorted deterministically by the normalized date. Other modes: teacher, validated. |
-| Initial benchmark | no |
+| Evaluation | judge, silver – timeline dates and order against a silver reference |
+| Benchmark candidate | no |
 
 **Parameters:** `mode` (key_facts, arguments, thesis, timeline) – thesis = exactly one item; timeline items start with the date ('1868 – ...'), sorted chronologically; `max_items` (1-8)
 
@@ -4606,7 +4685,8 @@ Generate keywords or short topic descriptions for a text (normalized, in the nom
 | Canonical target | `text_list` – Items in the nominative singular (or plural for pluralia tantum / category-like labels), lower case except proper names; ordered by importance. |
 | Representations | **comma_separated** (default), bullets, json_array |
 | Generation | **hybrid** – Teacher generation with category hints; lemma normalization of single words via udpipe; deduplication; judge for relevance. |
-| Initial benchmark | no |
+| Evaluation | judge |
+| Benchmark candidate | no |
 
 **Parameters:** `n` (3-10) – number of keywords (exact); `kind` (keywords, topic_labels) – topic_labels = 2-5 word topic descriptions (e.g. 'obecní samospráva', 'stavba vodovodu')
 
@@ -4647,7 +4727,8 @@ Given a source and a summary of it, list information the summary distorts, adds 
 | Canonical target | `records` – Fields: typ (zkresleno \| přidáno \| vynecháno), uryvek (verbatim span of the summary; null for vynecháno), v_textu (what the source says - verbatim span of the source for zkresleno and vynecháno, null for přidáno). Records in summary order, omissions last. |
 | Representations | **json** (default), markdown_table, lines |
 | Generation | **hybrid** – Errors are known from the injection (deterministic target); a teacher only smooths the corrupted summary's grammar (agreement after a swap), and a judge confirms each injected error really changes meaning and that no other error exists. |
-| Initial benchmark | no |
+| Evaluation | reference – errors are injected, so their positions and types are known |
+| Benchmark candidate | no |
 
 **Parameters:** `check_omissions` (True, False) – whether omitted key information is also reported (must be stated); `n_errors` (0-3)
 
@@ -4722,7 +4803,8 @@ Assign one or more topic categories to a text from a label set given in the inst
 | Canonical target | `labels` – labels (single input); hierarchical labels are written as 'oblast > podoblast' paths; jiné when no label applies. |
 | Representations | **label_only** (default), label_list, json, label_with_reason |
 | Generation | **hybrid** – Metadata-mapped labels where the mapping is unambiguous (a page in exactly one mapped top-level category); otherwise two teacher runs with differently ordered label sets, kept only when they agree (multi-label: Jaccard >= 0.8, then the intersection). The label set of an example is sampled from a pool of topic inventories, renamed with synonyms and sometimes given definitions; the escape label is added always and is the gold label in about 8 % of examples (by removing the gold topic from the set). |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `label_mode` (single, multi, hierarchical); `label_source` (metadata_mapped, teacher) – provenance of the label; `definitions` (names_only, with_definitions); `label_set_size` (3-12)
 
@@ -4797,7 +4879,8 @@ Classify a text by genre / document type, register (formal, colloquial, technica
 | Canonical target | `labels` – Genre metadata maps to Czech labels: news=zpravodajství, periodical=časopisecký text, fiction=beletrie, nonfiction=naučná literatura, scientific=odborný text, administrative=úřední a parlamentní text, spoken=mluvený projev nebo diskuse, encyclopedic=encyklopedické heslo, web=webový text. |
 | Representations | **label_only** (default), json, label_with_reason |
 | Generation | **hybrid** – dimension=genre: deterministic from metadata (mapping above), with label sets that contain 4-8 genres including the gold one. document_type (dopis, zápis ze schůze, inzerát, recenze, návod, zákon, kázání, …), register and difficulty: teacher labels with two runs that must agree, plus the readability check for difficulty (a "snadný" label is rejected for texts with very long sentences or rare vocabulary). |
-| Initial benchmark | no |
+| Evaluation | reference, silver – metadata labels where reliable |
+| Benchmark candidate | no |
 
 **Parameters:** `dimension` (genre, document_type, register, difficulty); `label_source` (metadata, teacher); `label_names` (czech_default, paraphrased) – paraphrased = the labels are renamed per example (e.g. 'úřední text' / 'administrativní styl')
 
@@ -4856,7 +4939,8 @@ Classify sentiment (positive / negative / neutral / mixed), emotion, the author'
 | Canonical target | `labels` – Default sets: sentiment [pozitivní, negativní, neutrální, smíšený]; stance [pro, proti, neutrální, nelze určit]; emotion [radost, smutek, hněv, strach, překvapení, znechucení, žádná]; rhetorical_intent [informovat, přesvědčit, kritizovat, vyzvat k činu, pobavit, jiné]. |
 | Representations | **label_only** (default), json, label_with_reason |
 | Generation | **teacher** – Teacher labels from two runs with different prompts and label orders; kept on agreement, disagreements between e.g. negativní and smíšený become smíšený only if a judge confirms that both polarities are present, otherwise dropped. Teacher accuracy is calibrated on czech_sentiment before generation (minimum agreement required to proceed). |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `dimension` (sentiment, emotion, stance, rhetorical_intent); `granularity` (3_way, 5_way, with_mixed)
 
@@ -4917,7 +5001,8 @@ Distinguish factual reporting, opinion, advertising, quotation and other text ty
 | Canonical target | `labels` – per_item for several passages, labels for one. |
 | Representations | **per_item_lines** (default), json, label_only |
 | Generation | **hybrid** – Rubric-derived labels for contemporary news/commentary; layout region types (advertisement) where the semANT export provides them; pattern-based quotation detection; teacher labels for the rest, kept on two-run agreement. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `n_items` (1-8); `multi_label` (False, True) – true allows e.g. a quoted opinion (citace + názor)
 
@@ -4969,7 +5054,8 @@ Classify several passages into one or more categories defined in the instruction
 | Canonical target | `labels` – per_item keyed by passage id; labels in category order; jiné only alone; nelze rozhodnout only alone. |
 | Representations | **per_item_lines** (default), json, label_with_reason |
 | Generation | **hybrid** – Where the categories correspond to known metadata (Wikipedia category mapping, psp.cz agenda type, periodical rubric) the label is deterministic. Otherwise two teacher runs with the category order permuted label each passage independently (one passage per call, so labels do not depend on neighbours); agreement is required (multi-label: same set), disagreements go to the judge with the definitions, and unresolved passages are removed or, when nelze rozhodnout is offered, labelled with it only if the judge confirms that the passage lacks the needed information. |
-| Initial benchmark | yes (applications, historical) – Benchmark category sets are written by hand and do not occur in training; labels are checked manually. |
+| Evaluation | silver |
+| Benchmark candidate | yes (applications, historical) – Benchmark category sets are written by hand and do not occur in training; labels are checked manually. |
 
 **Parameters:** `multi_label` (True, False); `definitions` (names_only, with_definitions, with_exclusions); `uncertain_label` (none, nelze rozhodnout) – if offered, used for passages whose category cannot be decided from the passage itself; `n_items` (2-10)
 
@@ -5041,7 +5127,8 @@ Propose a small set of category labels (a flat or two-level taxonomy) for a coll
 | Canonical target | `records` – One record per category - kategorie (name), popis (one-line description), polozky (list of item ids); every item in exactly one category (or in jiné). |
 | Representations | **json** (default), lines, markdown_table |
 | Generation | **hybrid** – For collections with a known grouping the partition is deterministic and the teacher only names and describes the groups; otherwise the teacher proposes the taxonomy and the assignment. The judge checks that names are distinct, cover their items and do not overlap. |
-| Initial benchmark | no |
+| Evaluation | reference, judge – grouping vs. known sources automatic; category names by judge |
+| Benchmark candidate | no |
 
 **Parameters:** `structure` (flat, two_level); `n_categories` (2-6); `assign_items` (True, False)
 
@@ -5087,11 +5174,12 @@ Estimate the period (or decade) in which a text was written or printed from its 
 |---|---|
 | Priority / feasibility | P1 / high |
 | Inputs | `text`: passage, 30-300 words; explicit years masked when the instruction says so; `label_set`: period buckets (default #2 periods, or coarser / decade buckets) varied per example |
-| Sources | resources: `dataset_historical`, `dataset_contemporary`, `dataset_ocr`; select: period: pre1800, 1800-1849, 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+; text_origin: ocr, ocr_corrected, transcription, born_digital; requires: date; unit: passage; length: 30–300 words. Only documents whose `year` describes the language of the text: exact publication or session years (psp.cz, semANT, BUT-LCC dated news); Wikisource only when the year is the year of the transcribed edition (meta.year_semantics), never for modern re-editions of older works; Wikipedia and UD are used only for the post-1990 buckets. Balance: within every label, mix sources and text origins (OCR vs. transcription), so that OCR noise is not a shortcut for "old". Passages are chosen without boilerplate that names the source. |
+| Sources | resources: `dataset_historical`, `dataset_contemporary`, `dataset_ocr`; select: period: pre1800, 1800-1849, 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+; text_origin: ocr, ocr_corrected, transcription, born_digital; requires: date; unit: passage; length: 30–300 words. The label is the LANGUAGE period of the text, not the publication date of the copy at hand. Only documents whose `year` describes the language of the text are used: exact publication or session years (psp.cz, semANT, BUT-LCC dated news) and Wikisource texts whose transcribed edition is also the original (meta.year_semantics). Editions of older texts are excluded because edition year and language period differ - e.g. Archiv český (1840) prints letters from 1414 in 15th-century Czech with 1840 editorial spelling, and modern re-editions modernize the orthography of older works. Wikipedia and UD are used only for the post-1990 buckets. Balance: within every label, mix sources and text origins (OCR vs. transcription), so that OCR noise is not a shortcut for "old". Passages are chosen without boilerplate that names the source. |
 | Canonical target | `labels` – Labels are Czech bucket names derived from metadata year (e.g. 1900–1944, před rokem 1850, 30. léta 20. století). Graded scoring uses the bucket distance. |
 | Representations | **label_only** (default), json, label_with_reason |
 | Generation | **deterministic** – The label is the bucket of the document's metadata year; years are masked deterministically (regex for four-digit years 1500-2029 and full dates) when years_masked=true. |
-| Initial benchmark | yes (historical, ocr) |
+| Evaluation | reference |
+| Benchmark candidate | yes (historical, ocr) |
 
 **Parameters:** `granularity` (period, coarse, decade) – period = #2 periods; coarse = 3-4 merged buckets; decade = 10-year buckets within 1850-1989; `years_masked` (True, False) – four-digit years and dates are replaced by '[rok]' / '[datum]'
 
@@ -5109,10 +5197,12 @@ Estimate the period (or decade) in which a text was written or printed from its 
 
 ```text
 {
- "text": "Ministerstvo školství a národní osvěty povolilo, aby se při obecné škole v Lhotě zřídila pobočka pro 4. a 5. postupný ročník. Náklad 3.200 Kč uhradí obec.",
+ "text": "přesahovati minimální rentu, ale intensivním zvýšením dopravy v roce [rok]\nobjevil se čistý zisk přes 1 milion Kč, v roce [rok] činil pak 1,245.237 Kč a nějaké\nhaléře. Propočítání průměrného zisku na tomto základě bylo by znamenalo příliš\nvysoké zúročení základního kapitálu a pro stát by to bývalo bylo velice nevýhodno, protože by se to zúročení téměř rovnalo 20 % a bylo\nby se musilo toto zúročení vypláceti až do r. [rok].",
  "label_set": "před rokem 1800, 1800–1849, 1850–1899, 1900–1944, 1945–1989, 1990–2009, po roce 2010"
 }
 ```
+
+Source: psp:1920ns/se/stenprot/166schuz/s166001 (Senát NS RČS, 30. 5. 1923; OCR, unchanged except masked years and a removed stage direction)
 
 Output:
 
@@ -5124,10 +5214,12 @@ Output:
 
 ```text
 {
- "text": "Wšem a každému, komuž náležj, se tjmto na wědomj dáwá, že obecnj pastwiště za mlýnem pronagmuto bude tomu, kdož neywjce podá.",
+ "text": "Nebude drahým wlastencům snad newhod, když gim krátký žiwotopis Cuvierůw podám.\n\nTento slawný přjrody zpytatel narodil se r. [rok] w Montbelliardu w Alsácii, které hrabstwj l. [rok] před francauzskau rewolucj k Wyrtenbergu náleželo.",
  "label_set": "před rokem 1850, 1850–1944, 1945–1989, po roce 1990"
 }
 ```
+
+Source: wikisource:Krátký žiwotopis G. Cuviera (J. S. Presl, 1834; transcription of the original edition)
 
 Output:
 
@@ -5178,7 +5270,8 @@ Translate a passage between Czech and English, German, Slovak or Polish, preserv
 | Canonical target | `text` – Paragraph and line structure identical to the source; numbers in target-language conventions (decimal comma, "1. října") unless preserve=numbers asks for the original notation. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Human references (WMT for benchmark, CzEng for training) where they exist; Czech-original pivot for X -> cs; teacher translation for cs -> X and literal/idiomatic variants that need a second target. Teacher outputs pass the checks below and a COMET-QE / judge threshold; pivot inputs pass a back-translation check (chrF of the teacher's back translation against the Czech original >= threshold). |
-| Initial benchmark | yes (contemporary) – WMT news documents (en-cs, de-cs, cs-en); X -> cs and cs -> X scored separately. |
+| Evaluation | reference, judge – chrF/COMET against human references (WMT); judge for adequacy |
+| Benchmark candidate | yes (contemporary) – WMT news documents (en-cs, de-cs, cs-en); X -> cs and cs -> X scored separately. |
 
 **Parameters:** `direction` (en-cs, de-cs, sk-cs, pl-cs, cs-en, cs-de, cs-sk, cs-pl) – source-target; X -> cs is about 70 % of examples; `style` (default, literal, idiomatic) – literal = close to source structure; idiomatic = natural target-language phrasing; a different style is a new target; `preserve` (structure, names, numbers, terms) – constraints stated in the instruction (always satisfied by the target)
 
@@ -5233,7 +5326,8 @@ Translate while obeying explicit constraints - a terminology glossary, preserved
 | Canonical target | `text` – Glossary terms appear in the grammatical form required by the sentence (inflected on the Czech side). |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Constraint-from-reference: CzEng references with glossary/markup derived from the alignment (deterministic); teacher translation for translate_only_marked and when the pivot is used, checked as below. |
-| Initial benchmark | no |
+| Evaluation | reference, judge – constraint satisfaction automatic |
+| Benchmark candidate | no |
 
 **Parameters:** `constraint` (glossary, markup, layout_lines, translate_only_marked, keep_quotations_original); `direction` (en-cs, de-cs, cs-en, cs-de)
 
@@ -5296,7 +5390,8 @@ Find and correct meaning errors in a translation into Czech (wrong numbers, name
 | Canonical target | `text_edit` – The target is the correct Czech translation; edits (relative to the checked translation) are the inverse of the injected corruptions, typed by error type. Omissions are insertions anchored to the preceding word. |
 | Representations | **unchanged_marker** (default), corrected_text, edit_list, edit_json, inline_corrections, flagged_spans |
 | Generation | **deterministic** – Corrupt the reference translation; the reference is the target and the edits are the inverse of the corruption. A judge filters corruptions that do not change meaning. |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `n_errors` (0-3); `error_types` (number, entity, negation, word_sense, omission, false_friend, all)
 
@@ -5356,7 +5451,8 @@ Align sentences (or clauses) of a Czech text and its translation, including 1:n 
 | Canonical target | `alignment` – pairs sorted by left id then right id; unaligned items appear as [id, null] / [null, id]; rendering pair_lines uses '1 = A' and '-' for the missing side. |
 | Representations | **pair_lines** (default), json_pairs, side_by_side |
 | Generation | **deterministic** – Known alignment of the parallel source plus the deterministic merge/split/drop operations; vecalign/bleualign (align_tool) only checks real document pairs. |
-| Initial benchmark | no |
+| Evaluation | reference |
+| Benchmark candidate | no |
 
 **Parameters:** `language_pair` (en-cs, de-cs, sk-cs, pl-cs); `n_sentences` (3-15); `allow_unaligned` (True, False)
 
@@ -5434,7 +5530,8 @@ Summarize a foreign-language (English, German, Slovak, Polish) text, or extract 
 | Canonical target | `text` – Contemporary Czech; names in Czech exonyms where established (München -> Mnichov), otherwise original spelling; numbers by value. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Czech-side summary (teacher + judge) of a Czech original or of the Czech reference translation; foreign input from the pivot or the human parallel side. |
-| Initial benchmark | no |
+| Evaluation | judge |
+| Benchmark candidate | no |
 
 **Parameters:** `source_language` (en, de, sk, pl); `length` (one_sentence, 2-3_sentences, max_80_words); `mode` (summary, focused_points) – focused_points = only information about the focus (empty if absent), as sentences in the text
 
@@ -5493,7 +5590,8 @@ Fill a masked word, phrase, sentence or paragraph in real text, or complete a se
 | Canonical target | `text` – The original masked text (gap_only; several gaps joined as "1: ...\n2: ...") or the original full passage (full_text). The original is one acceptable answer among many for sentence/paragraph gaps, so evaluation uses it as a reference, not as the only answer. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **deterministic** – Mask spans of real text; the removed span is the target. Span boundaries come from the sentence splitter and UDPipe phrase subtrees. |
-| Initial benchmark | no |
+| Evaluation | reference, judge – exact/lemma match for word gaps; judge for sentence gaps |
+| Benchmark candidate | no |
 
 **Parameters:** `gap_unit` (word, phrase, sentence, paragraph, continuation); `n_gaps` (1-3); `output_scope` (gap_only, full_text) – full_text = the whole passage with the gaps filled
 
@@ -5547,7 +5645,8 @@ Write a question that a given passage answers with a given answer span; optional
 | Canonical target | `records` – One record {otazka, odpoved, distraktory}; odpoved is verbatim from the passage; distraktory is null in question mode. Renderings: lines uses the template "otazka" in question mode (just the question). |
 | Representations | **lines** (default), json_object, markdown_table |
 | Generation | **teacher** – The teacher writes the question (and distractors) for the fixed answer span. A separate QA call (judge model) answers the question from the passage; the target is kept only if its answer matches the given span. Distractors are checked to be the same type (NameTag type / date / number) and not supported by the passage (judge). |
-| Initial benchmark | no |
+| Evaluation | judge – plus automatic round-trip answerability |
+| Benchmark candidate | no |
 
 **Parameters:** `mode` (question, multiple_choice); `n_distractors` (2-4); `question_type` (any, kdo, kdy, kde, kolik, co, proc); `paraphrased` (True, False) – true = the question must not copy the sentence's wording (lexical overlap limit)
 
@@ -5607,7 +5706,8 @@ Write fluent Czech text from a list of facts or a structured record, using all a
 | Canonical target | `text` – Every non-null value is expressed (inflected forms allowed); nothing else is asserted. Null values are not mentioned. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **teacher** – Teacher verbalizes the record. Automatic checks: every value is expressed (string match after lemmatization with MorfFlex; dates and numbers by value), no numbers, dates or named entities absent from the record (NER/number extraction on the output); a judge checks for added claims and fluency. The Wikipedia lead sentence is not used as the target because it contains information outside the infobox. |
-| Initial benchmark | no |
+| Evaluation | judge – plus automatic fact recall |
+| Benchmark candidate | no |
 
 **Parameters:** `input_format` (key_value_lines, json, table_row, fact_list); `length` (one_sentence, short_paragraph); `style` (neutral, encyclopedic, news)
 
@@ -5665,7 +5765,8 @@ Generate words, phrases or sentences that satisfy (or deliberately violate) a na
 | Canonical target | `text_list` – The reference list is one valid answer; outputs are evaluated by the definition checker, not by overlap with the reference. |
 | Representations | **bullets** (default), numbered, comma_separated, json_array |
 | Generation | **hybrid** – Lexicon/UD-checkable definitions: items sampled from DeriNet/MorfFlex or matched UD sentences (deterministic). Others: teacher generates, the checker (UDPipe pattern or judge) filters; items that fail are dropped and the target is kept only with n valid items. |
-| Initial benchmark | no |
+| Evaluation | reference, judge – automatic checker where one exists |
+| Benchmark candidate | no |
 
 **Parameters:** `polarity` (examples, counterexamples, both) – counterexamples = items that look similar but violate the definition; `unit` (word, phrase, sentence); `n` (1-5); `checker` (lexicon, ud_pattern, judge)
 
@@ -5728,7 +5829,8 @@ Change a real sentence in exactly one specified linguistic or semantic property 
 | Canonical target | `records` – One record per input sentence that contains the property: {puvodni (verbatim), zmenena}. Sentences without the property are omitted. |
 | Representations | **json** (default), markdown_table, lines |
 | Generation | **hybrid** – Deterministic for negation (MorfFlex: polarity flip of the finite verb, "ne-" prefix), number and tense of the subject chain (as morph.agreement_transform rules), dates and quantities (value replacement with inflection of the governing noun). Modality, certainty, and irregular cases (negative concord: "někdo" -> "nikdo") by the teacher. |
-| Initial benchmark | no |
+| Evaluation | reference, judge – automatic diff check; judge for semantic properties |
+| Benchmark candidate | no |
 
 **Parameters:** `property` (negation, number, tense, date, quantity, person_name, place, modality, certainty); `n_sentences` (1-3)
 
@@ -5805,7 +5907,8 @@ Convert the same information losslessly between running text, lists, tables and 
 | Canonical target | `records` – The records themselves; input and output are renderings of the same records. Field values are verbatim from the input except for requested type normalization. |
 | Representations | **markdown_table** (default), json, json_object, lines, prose |
 | Generation | **hybrid** – Structured -> structured: deterministic (parse the input rendering, render the target). Text -> structured: the teacher extracts records; accepted only if every value is a verbatim substring of the text and, conversely, every enumerated item of the text (separated by commas/semicolons/conjunctions) is covered. Structured -> prose uses the fixed prose templates (deterministic). |
-| Initial benchmark | no |
+| Evaluation | reference – the input data is the reference |
+| Benchmark candidate | no |
 
 **Parameters:** `from_format` (text, bullets, markdown_table, json, key_value_lines); `to_format` (markdown_table, json, lines, prose) – must differ from from_format; `type_normalization` (none, numbers, dates) – numbers = '1 045' -> 1045 in JSON; stated in the instruction
 
@@ -5884,7 +5987,8 @@ The issue's composite example: from several documents select events of a given t
 | Canonical target | `records` – Fields: datum (ISO date, from the ext.temporal_expressions value of the event's date expression), popis (ext.events.udalost, non-verbatim), citace (ext.events.citace, verbatim, span-anchored with source_id), optional misto/dokument. Derivation: (1) ext.events records per document; (2) dates normalized by the ext.temporal_expressions normalizer (relative dates resolved within their document); (3) each event classified against the topic (cls.custom_categories over event citations, labels {topic, jiné}); (4) filter: topic label and date condition (partial dates compare by their whole interval: "1938" is after 1935; "193x" is undeterminable and dropped); undated events dropped (undated=skip); (5) sort by date, ties by document order then text order; (6) project to the requested fields. Duplicate reports of one event (same date, citations judged the same event) are merged, keeping the first citation. |
 | Representations | **json** (default), markdown_table, lines, prose |
 | Generation | **hybrid** – Steps 1 and 3 are teacher steps validated as in ext.events and cls.custom_categories (each event classification is a separate short call with the citation only, plus the judge on disagreement between two prompts). Steps 2, 4, 5 and 6 are deterministic; no teacher call produces the final list. |
-| Initial benchmark | yes (historical, applications, heldout_composition) – The specific operator combinations reserved for heldout_composition (e.g. topic filter + reverse chronological + dokument field) are fixed per benchmark version. |
+| Evaluation | silver |
+| Benchmark candidate | yes (historical, applications, heldout_composition) – The specific operator combinations reserved for heldout_composition (e.g. topic filter + reverse chronological + dokument field) are fixed per benchmark version. |
 
 **Parameters:** `topic` (user topic from a pool (vzdělávání, doprava, zdravotnictví, spolkový život, hospodářství, stavby) or a free definition); `date_condition` (after, before, between); `sort` (chronological, reverse_chronological); `fields` (subset of [datum, popis, citace, misto, dokument]); `undated` (skip, include_null)
 
@@ -5938,7 +6042,8 @@ Extract named entities from noisy OCR text and return each both as it appears in
 | Canonical target | `records` – Fields: text (verbatim OCR span, anchored to the noisy input), opraveno (the corrected form), typ (ext.ner label). Derivation: ext.ner spans are annotated on the CLEAN text (gold for synthetic inputs: the clean source; for aligned_real: the transcription); each span is projected to the OCR input through the corr.ocr_correct character alignment (span start/end mapped through the edit list; a span whose projection crosses an insertion/deletion at its boundary is widened to whole OCR tokens); opraveno is the clean span text. For base_form, opraveno is the nominative produced by a teacher and accepted only if MorphoDiTa/UDPipe lemmas of its tokens equal the lemmas of the clean span. |
 | Representations | **json** (default), markdown_table, lines |
 | Generation | **hybrid** – ocr_only is fully deterministic given the two component targets (NER on clean text + alignment). base_form adds one teacher call per entity, validated by lemma agreement. |
-| Initial benchmark | yes (ocr, heldout_composition) – Held-out composition, never in training. Benchmark uses aligned_real inputs only (no synthetic noise). |
+| Evaluation | reference, silver |
+| Benchmark candidate | yes (ocr, heldout_composition) – Held-out composition, never in training. Benchmark inputs: aligned real OCR where available plus synthetic OCR noise on clean test-split texts (known reference); reported per input kind. |
 
 **Parameters:** `normalization` (ocr_only, base_form) – ocr_only: corrected source form (inflection kept); base_form: also the nominative/lemma of the name; `label_set` (all, subset)
 
@@ -5981,7 +6086,8 @@ Extract items from a Czech text and give their translation into another language
 | Canonical target | `records` – Fields: puvodni (verbatim span of the input, from the ext.ner / ext.keyphrases target), typ (optional label), preklad (translation of the item in isolation, in base form; Czech output in nominative). Derivation: extraction target as in ext.ner; preklad from, in order: (1) the aligned span on the parallel side (align_tool word alignment, accepted only if the aligned span is a contiguous phrase and the alignment is 1:1 at the boundaries), (2) Wikipedia interlanguage title of the entity, (3) teacher translation of the item with its sentence as context. |
 | Representations | **json** (default), markdown_table, lines |
 | Generation | **hybrid** – Extraction step from the ext.ner component (gold or validated silver). Translation step deterministic from alignment or interlanguage links where available; teacher otherwise, validated by the judge and by back-translation agreement. |
-| Initial benchmark | no – Held-out composition (variation.heldout.compositions); reserved for a later heldout_composition benchmark version, never in training. |
+| Evaluation | silver |
+| Benchmark candidate | no – Held-out composition (variation.heldout.compositions); reserved for a later heldout_composition benchmark version, never in training. |
 
 **Parameters:** `mode` (cs_to_foreign, foreign_to_cs); `target_language` (en, de) – cs_to_foreign only; foreign_to_cs always outputs Czech; `item_type` (entities, keyphrases)
 
@@ -6044,7 +6150,8 @@ Given a query and several candidate passages, select the relevant ones and summa
 | Canonical target | `text` – The summary text. The ret.relevance_classify component target (selected ids, graded labels) is stored with the item; with show_selection=true the output is rendered as the id line "Použité pasáže: A, C" followed by the summary (deterministic from the stored selection). Empty answer when nothing is relevant: "Žádná z pasáží se dotazu netýká." |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Step 1: relevance labels for each candidate from ret.relevance_classify (teacher with two-prompt agreement; the seed passage is relevant by construction). Step 2: the teacher summarizes only the passages labelled relevant, without seeing the distractors (so leakage is impossible by construction), with the query as focus. |
-| Initial benchmark | no |
+| Evaluation | silver, judge – passage selection against silver labels; summary by judge |
+| Benchmark candidate | no |
 
 **Parameters:** `n_candidates` (3-8); `length` (1-4 sentences or <= N words); `show_selection` (False, True) – true: the instruction also asks for the ids of the used passages (rendered from the component target)
 
@@ -6093,7 +6200,8 @@ Classify several passages under user-defined categories and extract entities onl
 | Canonical target | `spans` – Spans with source_id = passage id. Derivation: cls.custom_categories labels per passage; filter passages with target_category; keep the ext.ner spans of those passages restricted to entity_types. Deterministic given both component targets. |
 | Representations | **span_list** (default), grouped, json_records, json_offsets |
 | Generation | **hybrid** – Classification: teacher with two-prompt agreement (+ judge on disagreement) under the given definitions; ext.ner spans as in ext.ner (gold CNEC sentences or validated silver). Filtering and projection are deterministic. |
-| Initial benchmark | no |
+| Evaluation | silver |
+| Benchmark candidate | no |
 
 **Parameters:** `entity_types` (subset of ext.ner label_set); `n_passages` (3-6); `report_classification` (False, True) – true: the output also lists the passage ids in the category (from the component target)
 

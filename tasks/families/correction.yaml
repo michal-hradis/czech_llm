@@ -56,6 +56,7 @@ tasks:
         per word > 2, word reordering, inserted words, changed orthography such as "jest"->"je").
       resources: [ocr_noise_model, align_tool, teacher_llm]
     validation:
+      evaluation: {approach: [reference]}
       target: [edits apply to source and yield text, no edits outside OCR confusion classes, "unchanged words ratio >= 0.7", orthography preserved (historical spellings from a list are never edited)]
       format: [representation checks]
       metric: [CER and WER against reference, correction precision/recall on edits, over-correction rate on clean inputs]
@@ -65,7 +66,7 @@ tasks:
     benchmark:
       initial: true
       slices: [ocr, historical, applications]
-      notes: Use aligned_real only, never synthetic, in the benchmark.
+      notes: Aligned real OCR/transcription pairs where available, plus synthetic OCR noise (ocr_noise_model) applied to clean historical texts of the test split; both have known references. Scores are reported per input kind.
     instructions:
       - {text: "Oprav pouze chyby OCR. Zachovej dobový pravopis, interpunkci a členění textu.", style: terse}
       - {text: "Následující text vznikl automatickým rozpoznáním tištěné předlohy a obsahuje chyby rozpoznávání. Oprav jen tyto chyby. Dobový pravopis ani chyby původního tisku neopravuj a zachovej konce řádků.", style: descriptive}
@@ -117,6 +118,7 @@ tasks:
       description: Reuses corr.ocr_correct targets from aligned_real and synthetic inputs; the flagged spans are the source sides of the edits, expanded to whole words when granularity=word.
       resources: [align_tool]
     validation:
+      evaluation: {approach: [reference]}
       target: [as corr.ocr_correct]
       format: [stripping tags gives the source exactly]
       metric: [span-level precision/recall/F1 (word granularity)]
@@ -170,6 +172,7 @@ tasks:
       description: Corrupt clean text with typed error rules; the target is the clean text and the edits are the inverse of the corruption. AKCES-GEC edits of spelling type are used as is.
       resources: [akces_gec, align_tool]
     validation:
+      evaluation: {approach: [reference]}
       target: [corrupted words are not valid alternative forms (check against morfflex; e.g. "byli"/"bily" both exist -> only if context disambiguates)]
       format: [representation checks]
       metric: [word-level precision/recall of corrections, ERRANT-style F0.5]
@@ -225,6 +228,7 @@ tasks:
       description: Strip diacritics (NFD, drop combining marks) from clean text; the original is the target.
       resources: [align_tool]
     validation:
+      evaluation: {approach: [reference]}
       target: [the stripped input equals strip(target)]
       format: [output with diacritics removed must equal the input (no other edits)]
       metric: [word accuracy, "accuracy on ambiguous words (e.g. byt/být, rad/rád/řad)"]
@@ -272,6 +276,7 @@ tasks:
       description: Remove punctuation in scope (and lowercase) from edited text; the original is the target. Source texts are filtered for punctuation quality (e.g. Wikipedia, news, UD).
       resources: [align_tool]
     validation:
+      evaluation: {approach: [reference]}
       target: [removing punctuation from the target gives the input]
       format: [words and their order unchanged]
       metric: [comma F1, sentence boundary F1, case accuracy]
@@ -320,6 +325,7 @@ tasks:
       description: Apply layout corruption to clean text; the clean text (with paragraphs) is the target.
       resources: [align_tool]
     validation:
+      evaluation: {approach: [reference]}
       target: [letters-only projection of input and target are identical (only spaces, hyphens and newlines differ)]
       format: [same letters-only projection check on the output]
       metric: [word boundary F1, hyphen precision (real hyphens kept)]
@@ -339,7 +345,7 @@ tasks:
         target: {text: "Obecní zastupitelstvo se usneslo, že česko-německá škola bude zrušena.", edits: null}
         representation: corrected_text
         output: "Obecní zastupitelstvo se usneslo, že česko-německá škola bude zrušena."
-    limitations: A hyphen at a line end that is also a real hyphen ("česko-\nslovenský") is ambiguous; the synthetic data marks such cases and the benchmark uses only real transcriptions.
+    limitations: A hyphen at a line end that is also a real hyphen ("česko-\nslovenský") is ambiguous; the synthetic data marks such cases; benchmark items with this ambiguity are resolved against real transcriptions where available.
     related: [corr.ocr_correct, corr.artifact_cleanup]
 
   - id: corr.grammar_correct
@@ -369,6 +375,7 @@ tasks:
       description: Real annotations where available; synthetic morphological corruption (deterministic inverse) for clean text; teacher correction for native web text, validated by a judge for minimality and meaning preservation.
       resources: [akces_gec, morfflex, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference, silver], notes: "GECCC references; silver (validated teacher) references for native web text"}
       target: [edit ratio <= 0.3 of tokens, judge confirms no meaning/style change for teacher targets]
       format: [representation checks]
       metric: [ERRANT-style F0.5 (GECCC scorer), over-correction rate on correct input]
@@ -420,6 +427,7 @@ tasks:
       description: Deterministic for injected artifacts. For real pages, repeated running heads are detected across consecutive pages heuristically and confirmed by a teacher; ambiguous pages are dropped.
       resources: [align_tool, teacher_llm]
     validation:
+      evaluation: {approach: [reference, silver], notes: "reference for injected artifacts, silver for real pages"}
       target: [only deletions; every deleted line matches an artifact pattern or repeats across pages]
       format: [output is the input with some lines removed]
       metric: [line-level precision/recall of removed artifacts, character retention of body text]
@@ -470,6 +478,7 @@ tasks:
       description: Candidate expansions from the abbreviation list; the teacher chooses the sense and inflected form; edits outside abbreviation spans are rejected. Contemporary text can be produced in reverse (abbreviate full forms deterministically).
       resources: [abbreviation_list, teacher_llm, morfflex]
     validation:
+      evaluation: {approach: [silver]}
       target: [edits only at listed abbreviation spans, expansion lemma in the list's expansion set]
       format: [representation checks]
       metric: [exact match per abbreviation]
@@ -516,6 +525,7 @@ tasks:
       description: Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value.
       resources: [morfflex, teacher_llm]
     validation:
+      evaluation: {approach: [silver], notes: "values parsed and compared automatically"}
       target: [normalized values parse (date valid, number value equal to the source value)]
       format: [edits only at expressions]
       metric: [exact match of normalized values]
@@ -563,6 +573,7 @@ tasks:
       description: Corrupt clean spoken-style text; the clean text is the target (with injected disfluencies removed only when remove_disfluencies=true).
       resources: [align_tool]
     validation:
+      evaluation: {approach: [reference]}
       target: [corruption inverse is exact]
       format: [content words of the output match the target]
       metric: [WER against target, disfluency removal recall]
@@ -613,6 +624,7 @@ tasks:
       description: Deterministic transliteration rules + teacher repair; target accepted only if every edit is orthographic (same word, letter-level change consistent with a rule class).
       resources: [teacher_llm, align_tool]
     validation:
+      evaluation: {approach: [silver]}
       target: [token count equal, every edit maps to an orthographic rule class, lemma (archaic) unchanged]
       format: [representation checks]
       metric: [word accuracy, accuracy on rule-ambiguous words]
@@ -627,12 +639,15 @@ tasks:
       - {text: "Normalizuj pravopis tohoto staročeského tisku (w → v, au → ou, g → j apod.). Archaická slova a tvary zachovej.", style: explicit_output}
       - {text: "Uprav zápis textu podle dnešních pravopisných pravidel, ale ponech dobová slova i jejich tvary.", style: terse, heldout: true}
     examples:
-      - input: {text: "Kdyż pak přissel do města, nalezl tam weliké množstwj lidu, kteřjž geho očekáwali."}
+      - input: {text: "W Holomauci dne 3. máje. Práwě přijíždím po železnici z Prahy a žádostiw widěti, jak asi wypadá nyní Holomauc, kterau jsem jen za starých časů wídáwal, pokud ještě na Morawě ležela."}
+        provenance: "wikisource:W Holomauci (Národní Nowiny, 5. května 1848) - K. Havlíček Borovský; transcription of the original print"
         parameters: {orthography: bratrsky}
-        target: {text: "Když pak přišel do města, nalezl tam veliké množství lidu, kteříž jeho očekávali.", edits: null}
+        target:
+          text: "V Holomouci dne 3. máje. Právě přijíždím po železnici z Prahy a žádostiv viděti, jak asi vypadá nyní Holomouc, kterou jsem jen za starých časů vídával, pokud ještě na Moravě ležela."
+          edits: [{original: "W", replacement: "V"}, {original: "Holomauci", replacement: "Holomouci"}, {original: "Práwě", replacement: "Právě"}, {original: "žádostiw", replacement: "žádostiv"}, {original: "widěti", replacement: "viděti"}, {original: "wypadá", replacement: "vypadá"}, {original: "Holomauc,", replacement: "Holomouc,"}, {original: "kterau", replacement: "kterou"}, {original: "wídáwal", replacement: "vídával"}, {original: "Morawě", replacement: "Moravě"}]
         representation: corrected_text
-        output: "Když pak přišel do města, nalezl tam veliké množství lidu, kteříž jeho očekávali."
-    limitations: Quantity (délka samohlásek) changed over time; the rules only normalize notation, not pronunciation-driven differences. "kteříž" and "jeho" (period forms) are kept.
+        output: "V Holomouci dne 3. máje. Právě přijíždím po železnici z Prahy a žádostiv viděti, jak asi vypadá nyní Holomouc, kterou jsem jen za starých časů vídával, pokud ještě na Moravě ležela."
+    limitations: Quantity (délka samohlásek) changed over time; the rules only normalize notation, not pronunciation-driven differences. Period forms and names stay ("máje", "žádostiv", "viděti", "Holomouc" - not the modern "Olomouc").
     related: [hist.modernize, corr.ocr_correct]
 
   - id: hist.modernize
@@ -660,6 +675,7 @@ tasks:
       description: Teacher rewrite with the source; validated by a judge for meaning preservation and contemporariness, and by automatic checks (all proper names and numbers of the source occur, no archaic forms from a list remain).
       resources: [teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [judge, silver], notes: "live judge against the source; chrF to a fixed silver reference is secondary"}
       target: [names/numbers preserved (string match after normalization), archaic word list not present, judge meaning-equivalence >= threshold, length ratio 0.7-1.4]
       format: [non-empty plain text]
       metric: [LLM judge (adequacy, modernity, fluency), chrF against reference]
@@ -709,6 +725,7 @@ tasks:
       description: Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present.
       resources: [wiktionary_cs, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver, judge], notes: "expression recall against silver list automatic; glosses by judge"}
       target: [vyraz is a substring of the source, gloss is contemporary Czech and short (<= 12 words), judge agrees with the gloss in context]
       format: [schema valid]
       metric: [judge accuracy of glosses, recall of reference archaisms]

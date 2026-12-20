@@ -16,6 +16,15 @@ dataset:
     train: training-data generation (#7-#9)
     validation: pilot analysis (#8)
     test: benchmark reserve (#4) - never used for training examples, including as distractors
+  # Source-level restriction that holds regardless of the document split: documents from these
+  # sources (and resources) are never used in training examples (#7-#9) - not as the main input,
+  # not as a distractor or candidate, and not in a demonstration - even when #2 assigns them to
+  # `train`. They may be used only for the benchmark (#4). The #2 split/support correction for
+  # these sources is applied when the dataset is frozen after semANT is added.
+  training_exclusions:
+    sources: [wmt]            # #2 document `source` values
+    resources: [wmt]          # resource ids below (must not have `train` in `use`)
+    applies_to: [main_input, distractor, candidate, demonstration, instruction_paraphrase_context]
   requires_flags:
     ud_annotation: document comes from UD (meta.ud.sent_ids -> CoNLL-U annotation in data/raw/ud)
     parallel_en: variants.en present (WMT)
@@ -31,7 +40,7 @@ resources:
   # ---- source text (#2) ----
   dataset_contemporary:
     kind: source_text
-    description: "#2 documents from 1990+: Wikipedia, BUT-LCC (web, news, discussions), UD, WMT, recent psp.cz"
+    description: "#2 documents from 1990+: Wikipedia, BUT-LCC (web, news, discussions), UD, recent psp.cz. WMT documents are part of the dataset but benchmark-only (dataset.training_exclusions)"
     licence: per document (license.redistribution)
     use: [train, benchmark]
   dataset_historical:
@@ -195,7 +204,10 @@ resources:
     use: [train]
   judge_llm:
     kind: teacher
-    description: LLM judge (#4) for semantic validation where no reference exists; never the same call that produced the target
+    description: >-
+      LLM judge. At generation time (#7) an optional extra check of teacher targets, used only
+      where automatic validation is insufficient. At evaluation time (#4) the live judge for
+      open-ended outputs (approach `judge`)
     licence: depends on the model (#6)
     use: [train, benchmark]
 

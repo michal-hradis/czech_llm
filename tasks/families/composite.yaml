@@ -72,6 +72,7 @@ tasks:
         produces the final list.
       resources: [teacher_llm, judge_llm, temporal_normalizer]
     validation:
+      evaluation: {approach: [silver]}
       target: [component targets valid, citace substrings of their documents, filter and sort recomputed from component targets gives the same list, every dropped event has a recorded reason (topic / date / undated), judge spot-check of topic decisions near the boundary]
       format: [schema valid, order matches the sort key, verbatim fields in source]
       metric: [record-level F1 (match by citation overlap), order accuracy (Kendall tau over matched records), date exact match, judge score for popis]
@@ -161,6 +162,7 @@ tasks:
         alignment). base_form adds one teacher call per entity, validated by lemma agreement.
       resources: [align_tool, ocr_noise_model, nametag, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference, silver]}
       target: [text fields are substrings of the OCR input, opraveno equals the projected clean span (ocr_only), lemma agreement (base_form), component targets valid]
       format: [schema valid, verbatim fields in source]
       metric: [entity F1 on (text, typ), correction accuracy of opraveno on matched entities, over-correction rate on clean entities]
@@ -170,7 +172,7 @@ tasks:
     benchmark:
       initial: true
       slices: [ocr, heldout_composition]
-      notes: Held-out composition, never in training. Benchmark uses aligned_real inputs only (no synthetic noise).
+      notes: 'Held-out composition, never in training. Benchmark inputs: aligned real OCR where available plus synthetic OCR noise on clean test-split texts (known reference); reported per input kind.'
     instructions:
       - {text: "Vypiš z textu, který vznikl rozpoznáním skenu, všechny osoby, místa a organizace. U každé uveď tvar z textu a tvar s opravenými chybami rozpoznávání.", style: explicit_output}
       - {text: "Najdi v tomto OCR přepisu jména a oprav v nich chyby rozpoznávání.", style: terse}
@@ -243,6 +245,7 @@ tasks:
         validated by the judge and by back-translation agreement.
       resources: [align_tool, wikipedia_markup, nametag, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [puvodni substrings of the input, extraction component valid, preklad matches aligned span or interlanguage title when available, judge adequacy for teacher translations, Czech preklad in nominative (MorphoDiTa tag check)]
       format: [schema valid, verbatim fields in source]
       metric: [extraction F1 on puvodni, translation exact match against reference names, judge adequacy]
@@ -331,6 +334,7 @@ tasks:
         is impossible by construction), with the query as focus.
       resources: [retriever, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver, judge], notes: "passage selection against silver labels; summary by judge"}
       target: [component relevance labels valid, summary contains no names/numbers/dates that occur only in non-selected passages (string check), judge for faithfulness and query focus, length constraint]
       format: [non-empty plain text or the fixed empty answer]
       metric: [selection F1 (when show_selection), judge faithfulness and coverage of the relevant passages, distractor-leakage rate]
@@ -402,6 +406,7 @@ tasks:
         Filtering and projection are deterministic.
       resources: [cnec, nametag, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [silver]}
       target: [component targets valid, spans belong to passages labelled with target_category, spans are substrings of their passage]
       format: [representation checks]
       metric: [span F1, passage-selection F1 (from report_classification or inferred from spans)]

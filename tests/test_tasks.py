@@ -68,3 +68,22 @@ def test_edge_cases_covered(cat):
     # each task must demonstrate or at least define its empty / no-change outcome
     for t in cat.tasks:
         assert t["edge_cases"]["description"].strip(), t["id"]
+
+
+def test_benchmark_only_sources_are_excluded_from_training(cat):
+    excl = cat.resources["dataset"]["training_exclusions"]
+    assert "wmt" in excl["sources"]
+    for r in excl["resources"]:
+        assert "train" not in cat.resources["resources"][r]["use"]
+    assert {"distractor", "demonstration"} <= set(excl["applies_to"])
+
+
+def test_every_task_recommends_an_evaluation_approach(cat):
+    for t in cat.tasks:
+        assert set(t["validation"]["evaluation"]["approach"]) <= {"reference", "silver", "judge"}, t["id"]
+
+
+def test_claim_verification_has_three_verdicts(cat):
+    t = cat.task("sem.claim_verify")
+    assert t["canonical_target"]["type"] == "verdict"
+    assert len(t["canonical_target"]["label_set"]) == 3

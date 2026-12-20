@@ -58,6 +58,7 @@ tasks:
         first that passes all automatic checks and the judge is kept.
       resources: [teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [judge], notes: "plus automatic preserved-item and copy checks"}
       target:
         - every name, number and date of the input occurs in the output (lemma / value match)
         - every keep item occurs verbatim
@@ -122,6 +123,7 @@ tasks:
         already within the limit the target is the input itself (no teacher call).
       resources: [teacher_llm, judge_llm, udpipe, nametag]
     validation:
+      evaluation: {approach: [judge], notes: "plus automatic length and preserved-item constraints"}
       target:
         - "word count <= max_words (whitespace tokens, numbers count as words) and >= 0.5 * max_words unless the input is shorter"
         - every required date/person/place/number of the input occurs in the output (lemma or value match; persons by surname lemma)
@@ -196,6 +198,7 @@ tasks:
         teacher writes the text and the checks below decide.
       resources: [teacher_llm, judge_llm, nametag]
     validation:
+      evaluation: {approach: [judge], notes: "plus automatic note coverage and new-entity checks"}
       target:
         - every note is expressed in the text (judge, per note)
         - names, numbers and dates of the notes occur in the text (lemma / value match, e.g. "3. 9. 1925" = "3. září 1925")
@@ -254,6 +257,7 @@ tasks:
       description: Teacher simplification for the audience; automatic readability and preservation checks, then a judge for meaning and audience fit.
       resources: [teacher_llm, judge_llm, udpipe]
     validation:
+      evaluation: {approach: [judge]}
       target:
         - "readability improves: mean sentence length and share of words outside the 20k most frequent lemmas both decrease (udpipe lemmas, frequencies from the dataset)"
         - names, numbers and dates of the input are kept (value match); no new entities or numbers
@@ -317,6 +321,7 @@ tasks:
         for real colloquial input and for all other register pairs, validated as below.
       resources: [morfflex, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference, judge], notes: "reference for the deterministic colloquial->standard variant"}
       target:
         - "standard_from_colloquial: every word form is a standard form in morfflex (no -ej adjectives, no protetické v-, no 'sem' for 'jsem'); edits only where the input was non-standard when keep_vocabulary=true"
         - names, numbers, dates kept; no new entities
@@ -384,6 +389,7 @@ tasks:
         that only the affected clauses changed.
       resources: [udpipe, morfflex, teacher_llm, judge_llm]
     validation:
+      evaluation: {approach: [reference, judge], notes: "reference for deterministic variants"}
       target:
         - "token alignment input/output: unchanged tokens outside the affected constructions (>= 70 % of input tokens identical for sentence-level changes)"
         - "direct_to_indirect: no quotation marks around the former speech, a subordinating 'že/aby/zda' clause, person/deixis shifted (my -> oni, zítra -> následující den only if required)"
@@ -459,6 +465,7 @@ tasks:
         to the case/number of the original mention.
       resources: [cnec, nametag, morfflex, teacher_llm]
     validation:
+      evaluation: {approach: [silver]}
       target:
         - applying the edits to the input gives the target; nothing outside the edited spans changes
         - no remaining mention of a requested type (nametag + regex on the target; for pseudonyms, the original surnames do not occur in any form)

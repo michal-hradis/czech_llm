@@ -443,6 +443,41 @@ target_types:
         empty_output: '{"odpoved": null, "dukaz": []}'
         checks: [json_parse, quotes_are_substrings]
 
+  verdict:
+    description: >-
+      A verdict from a closed label set together with the evidence spans (and their source ids) that
+      justify it - claim verification, fact checking against passages. A verdict such as
+      "insufficient evidence" is a regular label, not a missing answer; the task's
+      `evidence_required` lists the verdicts that must have evidence.
+    schema:
+      verdict: str
+      label_set: [str]
+      evidence: "[{start, end, source_id?}]"
+    invariants:
+      - verdict in label_set
+      - evidence non-empty for verdicts in evidence_required, empty for the others
+      - every evidence span is verbatim in its source (source_id required for multi-passage input)
+    renderings:
+      verdict_only:
+        format_clause: "Odpověz pouze jedním z výroků: {label_set}."
+        empty_output: "<the verdict>"
+        checks: [label_in_set]
+      verdict_with_evidence:
+        description: 'Verdict on the first line, then one line per evidence span: "[source_id] „quote“" (without the id for a single passage).'
+        format_clause: "Na první řádek napiš výrok ({label_set}). Na další řádky uveď doslovné citace, které výrok dokládají, v uvozovkách „ “ a s identifikátorem úryvku v hranatých závorkách."
+        empty_output: "<the verdict alone>"
+        checks: [first_line_label_in_set, quotes_are_substrings_of_their_sources]
+      evidence_sources:
+        description: Only the ids of the passages containing evidence (a projection; the instruction asks for it).
+        format_clause: "Odpověz pouze identifikátory úryvků, které tvrzení potvrzují nebo vyvracejí, oddělenými čárkou. Pokud žádný, napiš „Žádný“."
+        input_format: labelled_items
+        empty_output: "Žádný"
+        checks: [ids_from_candidates]
+      json:
+        format_clause: 'Odpověz pouze objektem JSON {"vyrok": ..., "dukazy": [{"zdroj": ..., "text": ...}]} (text = doslovná citace).'
+        empty_output: '{"vyrok": "<the verdict>", "dukazy": []}'
+        checks: [json_parse, json_schema, label_in_set, quotes_are_substrings_of_their_sources]
+
   alignment:
     description: Correspondences between items of two inputs (parallel sentences, version comparison, mention clusters).
     schema:
@@ -504,3 +539,4 @@ example_target_shorthand:
   records: "{fields: {name: {type, verbatim?, enum?}}, records: [{name: value}]}"
   grounded_answer: "{answerable: bool, answer: str|null, answer_is_span: bool, evidence: [{text: str, source_id?: str}]}"
   alignment: "{pairs: [[left_id|null, right_id|null]]}"
+  verdict: "{verdict: str, label_set: [str], evidence: [{text: str, source_id?: str, occurrence?: int}]}"
