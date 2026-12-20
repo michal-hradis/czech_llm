@@ -2,14 +2,14 @@
 
 ## Status (v0.1, 2026-12-20)
 
-`data/dataset/v0.1`: **51,358 documents, 41.9M words, 266M characters** from BUT-LCC,
-Wikisource, Wikipedia, UD, psp.cz and WMT (see [stats.md](stats.md)). Splits: 48,641 train,
-1,058 validation and 1,659 test (benchmark reserve). The frozen id lists are in `splits/v0.1/`.
+`data/dataset/v0.1`: **51,362 documents, 41.9M words, 266M characters** from BUT-LCC,
+Wikisource, Wikipedia, UD, psp.cz and WMT (see [stats.md](stats.md)). Splits: 48,626 train,
+1,058 validation and 1,678 test.
 
-**semANT is not included yet.** That is why uncorrected OCR is only about 8 % of the words and
-pre-1990 text only about 39 %. Adding the semANT sample (up to 6k excerpts per period) and
-rebuilding as v0.2 with `--freeze-from data/dataset/v0.1` brings historical OCR to the planned
-share and keeps the v0.1 reserve.
+**v0.1 is preliminary and its splits are not frozen.** semANT is not included yet, which is why
+uncorrected OCR is only about 8 % of the words and pre-1990 text only about 39 %. The definitive
+splits, including the benchmark reserve, are built and frozen only after the semANT sample
+(10,000 documents) is integrated. **Do not start benchmark or training-data generation from v0.1.**
 
 ## Purpose and target volume
 
@@ -38,7 +38,7 @@ Per-source budgets (configs/sources.yaml):
 
 | source | budget | expected share |
 |---|---|---|
-| semANT | ≤ 6,000 docs per period × 7 periods, one 8-chunk excerpt (~10k chars) each | largest historical OCR part |
+| semANT | 10,000 documents pre-selected from the semANT export (partially stratified by time and source); integrated in a follow-up | largest historical OCR part |
 | psp.cz | 8 sessions per term (16 before 1945) × 4 pages; v0.1 from cache (terms up to 1993–96) | 1.3k docs, 1850–1995 |
 | Wikisource | all works, ≤ 20 pages each; 15 % of Ottův slovník entries | 11.6k docs, ~100M chars |
 | Wikipedia | 4 % of articles with 1.5k–60k chars | ~10k docs |
@@ -54,7 +54,7 @@ period or genre cell turns out too thin for the task catalogue (#3).
 ```
 scripts/download_public.sh           # Wikipedia, Wikisource, UD, WMT (~1.1 GB raw)
 uv run czech-corpus prepare wikipedia wikisource ud wmt
-uv run czech-corpus prepare psp      # polite crawl, ~1-3 h, cached in data/raw/psp/http_cache
+uv run czech-corpus prepare psp --set cache_only=false   # polite crawl, ~1-3 h, cached in data/raw/psp/http_cache
 uv run czech-corpus prepare semant --set input_dir=/path/to/semant_export
 HF_TOKEN=... uv run czech-corpus prepare butlcc
 uv run czech-corpus build --version v0.1
@@ -68,14 +68,18 @@ uv run czech-corpus build --version v0.1
 * No large corpus is downloaded in full. BUT-LCC is streamed from the beginning of selected shards,
   psp.cz is sampled per term and session, and semANT is read in three streaming passes over a local
   export.
+* `psp.cache_only: true` (the v0.1 setting) only replays the existing page cache in
+  `data/raw/psp/http_cache`. On a fresh machine, run with `cache_only=false` to crawl.
 * `data/` is a symlink to large storage (`/mnt/maia/czech_llm_data`) and is not committed.
 
 ### Expanding later
 
 Raise the quotas and rerun `prepare`, or add an adapter (a module with
-`iter_documents(cfg) -> Iterator[Document]`, registered in `czech_corpus/sources/__init__.py`).
-Then rebuild with `--freeze-from data/dataset/<previous version>` so that every document already
-in test or validation stays there.
+`iter_documents(cfg) -> Iterator[Document]`, registered in `czech_corpus/sources/__init__.py`),
+then rebuild. Split assignment is recomputed on every build. Once the definitive split is frozen,
+extending the dataset needs an explicit freezing mechanism. Such a mechanism must keep the frozen
+documents and their text hashes, carry split constraints through duplicates, and reject
+conflicting or missing frozen assignments. It is deliberately not implemented yet.
 
 ## Build: filtering, deduplication, splits
 
@@ -85,24 +89,38 @@ in test or validation stays there.
    function-word heuristic. Slovak is rejected. Another language is rejected only when the Czech
    signal is also weak, so Czech articles that list foreign titles are kept. Counts per source and
    reason go to `build.json`.
-2. **Exact duplicates** (normalized text) are dropped. Which copy survives follows a source priority.
-3. **Near duplicates:** MinHash LSH over word 5-gram shingles at Jaccard 0.8, across all sources.
-   Duplicates with the same text origin are dropped. Duplicates with a different origin (OCR vs.
-   transcription) are kept, linked and placed in the same split.
-4. **Splits:** documents are joined into components by `group_id` (same work, session, library
-   document, article) and by near-duplicate links. A seeded hash of the component key assigns
-   **test 3 %**, **validation 2 %** and **train 95 %**. A work, a session or two versions of the
-   same text therefore never straddle splits.
-5. **Statistics:** `stats.json` and `stats.md` give size, document count, words and characters by
+2. **Relationships first:** group membership (`group_id`: same work, session, library document,
+   article) and duplicate links are recorded for *all* documents before anything is dropped. A
+   removed duplicate therefore still joins the groups it belonged to.
+3. **Exact duplicates** (normalized text) are dropped. Which copy survives follows a source priority.
+4. **Near duplicates:** MinHash LSH over word 5-gram shingles proposes candidates across all
+   sources. Each candidate is verified by exact shingle Jaccard (≥ 0.8) on the full texts.
+   Verified duplicates with the same text origin are dropped. Those with a different origin (OCR
+   vs. transcription) are kept, linked and placed in the same split.
+5. **Splits:** a seeded hash of each component's key assigns **test 3 %**, **validation 2 %** and
+   **train 95 %**. A work, a session or two versions of the same text never straddle splits.
+6. **Statistics:** `stats.json` and `stats.md` give size, document count, words and characters by
    split, source, period, genre, text origin and redistribution class, a period × genre matrix and
    length percentiles.
 
 ### Benchmark reserve
 
 `test` is the **benchmark reserve for #4**. Its documents, and anything in the same component,
-must not be used for training-data generation (#7–#9). The id lists
-`splits/{test,validation}.ids.txt` are copied to `splits/<version>/` in the repo, so the reserve
-is frozen and visible in Git even though the data is not.
+must not be used for training-data generation (#7–#9). The reserve becomes definitive with the
+first release that includes semANT. Its id lists will then be committed to the repo so that it is
+fixed and visible in Git even though the data is not.
+
+Known limitations, to address before that release (review of PR #10):
+
+* Whole-document Jaccard misses partial overlaps, e.g. a semANT excerpt vs. the full Wikisource
+  transcription of the same work. The MinHash signature uses only the first 30k characters
+  (verification uses the full text). Known Kramerius UUID links across sources should be used for
+  grouping.
+* Source manifests do not yet record immutable input revisions or checksums.
+* Wikisource does not yet use translation licences in the licence record, and treats every CC
+  licence as `allowed` (ignoring NC variants).
+* Statistics do not yet separate online discussions from transcribed speech (both are `spoken`;
+  `meta.subgenre` tells them apart).
 
 Caveats:
 

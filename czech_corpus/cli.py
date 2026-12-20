@@ -72,8 +72,7 @@ def cmd_prepare(args) -> None:
 
 def cmd_build(args) -> None:
     from .build import build
-    build(version=args.version, sources=args.sources, config=load_config(Path(args.config)),
-          freeze_from=Path(args.freeze_from) if args.freeze_from else None)
+    build(version=args.version, sources=args.sources, config=load_config(Path(args.config)))
 
 
 def cmd_stats(args) -> None:
@@ -94,7 +93,6 @@ def main(argv: list[str] | None = None) -> None:
     b = sub.add_parser("build", help="filter, deduplicate, split and describe")
     b.add_argument("--version", required=True)
     b.add_argument("--sources", nargs="*", help="default: all prepared sources")
-    b.add_argument("--freeze-from", help="earlier release dir whose test/validation ids are kept")
     b.set_defaults(func=cmd_build)
 
     s = sub.add_parser("stats", help="recompute statistics of a built dataset")

@@ -1,19 +1,19 @@
 """Build a dataset release from prepared sources: filter -> deduplicate -> split -> stats.
 
 Split policy (see docs/dataset.md):
-* Documents are grouped into components: same ``group_id`` (a work, a session,
-  a Wikipedia article ...) OR near-duplicate text (MinHash Jaccard >= threshold,
-  across sources). A component never crosses split boundaries.
+* Documents are joined into components by shared ``group_id`` (a work, a session,
+  a library document, a Wikipedia article ...) and by exact or near-duplicate
+  text across sources. Relationships are recorded for all documents *before*
+  duplicates are dropped, so a removed duplicate still connects its groups.
+  A component never crosses split boundaries.
 * Each component is assigned by a seeded hash of its key: ``test`` (benchmark
   reserve for issue #4, never used for training-data generation), ``validation``
-  and ``train``. Hash assignment does not depend on other documents, so it stays
-  stable when the dataset is extended.
-* ``freeze_from`` keeps assignments of an earlier release: a component that
-  contains a document previously in test/validation stays there.
-* Near-duplicates with the same text origin are dropped (one copy kept);
-  near-duplicates of different origin (e.g. OCR vs. manual transcription of the
-  same text) are kept and cross-referenced in ``dedup.near_duplicates`` because
-  they are valuable aligned pairs.
+  and ``train``.
+* Near-duplicates (MinHash LSH candidates verified by exact word 5-gram Jaccard)
+  with the same text origin are dropped, one copy kept. Near-duplicates of
+  different origin (e.g. OCR vs. manual transcription of the same text) are
+  kept and cross-referenced in ``dedup.near_duplicates`` because they are
+  valuable aligned pairs.
 """
 
 from __future__ import annotations
@@ -104,18 +104,16 @@ class UnionFind:
             self.parent[rb] = ra
 
 
-def _load_frozen(path: Path | None) -> dict[str, str]:
-    frozen: dict[str, str] = {}
-    if path:
-        for split in ("test", "validation"):
-            f = Path(path) / "splits" / f"{split}.ids.txt"
-            if f.exists():
-                frozen.update({ln.strip(): split for ln in f.open(encoding="utf-8") if ln.strip()})
-    return frozen
+def _shingles(text: str, k: int) -> set[str]:
+    words = _WORD.findall(normalize_for_hash(text))
+    return {" ".join(words[i:i + k]) for i in range(max(1, len(words) - k + 1))}
 
 
-def build(version: str, sources: list[str] | None, config: dict,
-          freeze_from: Path | None = None) -> Path:
+def jaccard(a: set[str], b: set[str]) -> float:
+    return len(a & b) / max(1, len(a | b))
+
+
+def build(version: str, sources: list[str] | None, config: dict) -> Path:
     cfg = {**DEFAULTS, **(config.get("build") or {})}
     out_dir = DATASET_DIR / version
     files = sorted(SOURCES_DIR.glob("*.jsonl.gz"))
@@ -136,38 +134,55 @@ def build(version: str, sources: list[str] | None, config: dict,
                 docs.append(d)
     log(f"{len(docs)} docs pass quality filter; rejected {sum(rejected.values())}")
 
-    # 2) exact duplicates (normalized text) ----------------------------------------
+    # All relationships (group membership, exact and near duplicates) are recorded in the
+    # union-find over *every* document before anything is dropped, so a removed duplicate still
+    # links the groups it belonged to and they end up in one split component.
     prio = {s: i for i, s in enumerate(cfg["source_priority"])}
     docs.sort(key=lambda d: (prio.get(d["source"], 99), d["id"]))
+    uf = UnionFind()
+    for d in docs:
+        uf.union("doc:" + d["id"], "group:" + (d.get("group_id") or d["id"]))
+
+    # 2) exact duplicates (normalized text) ----------------------------------------
     seen: dict[bytes, str] = {}
     exact_dups: Counter = Counter()
     dropped: dict[str, str] = {}  # dropped id -> id of the kept copy
-    unique = []
     for d in docs:
         h = hashlib.sha1(normalize_for_hash(d["text"]).encode("utf-8")).digest()
         if h in seen:
             exact_dups[d["source"]] += 1
             dropped[d["id"]] = seen[h]
-            continue
-        seen[h] = d["id"]
-        unique.append(d)
-    docs = unique
-    log(f"{len(docs)} docs after exact dedup")
+            uf.union("doc:" + d["id"], "doc:" + seen[h])
+        else:
+            seen[h] = d["id"]
+    candidates = [d for d in docs if d["id"] not in dropped]
+    log(f"{len(candidates)} docs after exact dedup")
 
-    # 3) near duplicates (MinHash LSH over word 5-gram shingles) ------------------
+    # 3) near duplicates: MinHash LSH proposes candidates, exact shingle Jaccard on the
+    #    full texts verifies them --------------------------------------------------------
     with Pool() as pool:
         sigs = pool.map(_minhash, [(d["text"], cfg["minhash_perm"], cfg["shingle_words"],
-                                    cfg["max_chars_for_hash"]) for d in docs], chunksize=32)
+                                    cfg["max_chars_for_hash"]) for d in candidates], chunksize=32)
     lsh = MinHashLSH(threshold=cfg["minhash_threshold"], num_perm=cfg["minhash_perm"])
-    origin: dict[str, str] = {}
+    by_id = {d["id"]: d for d in candidates}
+    shingle_cache: dict[str, set[str]] = {}
+
+    def shingles(doc_id: str) -> set[str]:
+        if doc_id not in shingle_cache:
+            shingle_cache[doc_id] = _shingles(by_id[doc_id]["text"], cfg["shingle_words"])
+        return shingle_cache[doc_id]
+
     near: dict[str, set[str]] = defaultdict(set)
-    uf = UnionFind()
     near_dups: Counter = Counter()
-    for d, m in zip(docs, sigs):
+    unverified = 0
+    for d, m in zip(candidates, sigs):
         same_origin = None
-        for other in lsh.query(m):
+        for other in sorted(lsh.query(m)):
+            if jaccard(shingles(d["id"]), shingles(other)) < cfg["minhash_threshold"]:
+                unverified += 1
+                continue
             uf.union("doc:" + d["id"], "doc:" + other)
-            if origin[other] == d["text_origin"] and same_origin is None:
+            if same_origin is None and by_id[other]["text_origin"] == d["text_origin"]:
                 same_origin = other
             else:
                 near[d["id"]].add(other)
@@ -177,24 +192,13 @@ def build(version: str, sources: list[str] | None, config: dict,
             near_dups[d["source"]] += 1
         else:
             lsh.insert(d["id"], m)
-            origin[d["id"]] = d["text_origin"]
-    docs = [d for d in docs if d["id"] not in dropped]
-    log(f"{len(docs)} docs after near-dup removal ({sum(near_dups.values())} dropped)")
+    shingle_cache.clear()
+    docs = [d for d in candidates if d["id"] not in dropped]
+    log(f"{len(docs)} docs after near-dup removal ({sum(near_dups.values())} dropped, "
+        f"{unverified} LSH candidates rejected by exact Jaccard)")
 
-    # 4) components and split assignment ------------------------------------------
-    for d in docs:
-        uf.union("doc:" + d["id"], "group:" + (d.get("group_id") or d["id"]))
-    frozen = _load_frozen(freeze_from)
-    comp_frozen: dict[str, str] = {}
-    for d in docs:
-        if d["id"] in frozen:
-            root = uf.find("doc:" + d["id"])
-            if comp_frozen.get(root) != "test":
-                comp_frozen[root] = frozen[d["id"]]
-
+    # 4) split assignment per component ------------------------------------------------
     def split_of(root: str) -> str:
-        if root in comp_frozen:
-            return comp_frozen[root]
         u = stable_unit(cfg["seed"], "split", root)
         if u < cfg["test_fraction"]:
             return "test"
@@ -232,11 +236,11 @@ def build(version: str, sources: list[str] | None, config: dict,
         "version": version,
         "config": cfg,
         "git_commit": git_commit(),
-        "freeze_from": str(freeze_from) if freeze_from else None,
         "source_manifests": manifests,
         "filtering": {"rejected": dict(sorted(rejected.items())),
                       "exact_duplicates": dict(exact_dups),
-                      "near_duplicates_dropped": dict(near_dups)},
+                      "near_duplicates_dropped": dict(near_dups),
+                      "lsh_candidates_rejected": unverified},
     }
     (out_dir / "build.json").write_text(json.dumps(build_info, ensure_ascii=False, indent=2),
                                         encoding="utf-8")

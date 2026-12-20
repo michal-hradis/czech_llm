@@ -16,6 +16,14 @@ def make_doc(i, text, source="wikipedia", group=None, origin="born_digital", yea
                     text_origin=origin, license=LIC, year=year, group_id=group)
 
 
+def random_text(seed, n=300):
+    import random
+    vocab = ("město hrad řeka les pole kostel škola sněm noviny kniha zákon lid král obec "
+             "starosta poslanec válka mír práce rok den noc cesta voda").split()
+    rnd = random.Random(seed)
+    return "Dokument a jeho příběh je to, že " + " ".join(rnd.choice(vocab) for _ in range(n)) + "."
+
+
 def test_period_boundaries():
     assert period_of(None) == "unknown"
     assert period_of(1799) == "pre1800"
@@ -96,15 +104,7 @@ def test_build_dedup_and_group_splits(tmp_path, monkeypatch):
     src.mkdir()
     monkeypatch.setattr(build_mod, "SOURCES_DIR", src)
     monkeypatch.setattr(build_mod, "DATASET_DIR", out)
-    import random
-    vocab = ("město hrad řeka les pole kostel škola sněm noviny kniha zákon lid král obec "
-             "starosta poslanec válka mír práce rok den noc cesta voda").split()
-
-    def text(i):
-        rnd = random.Random(i)
-        return "Dokument a jeho příběh je to, že " + " ".join(rnd.choice(vocab) for _ in range(300)) + "."
-
-    docs = [make_doc(i, text(i), group=f"g{i // 4}") for i in range(200)]
+    docs = [make_doc(i, random_text(i), group=f"g{i // 4}") for i in range(200)]
     docs.append(make_doc(1000, docs[5].text))                                 # exact duplicate
     docs.append(make_doc(1001, docs[6].text + " Malá změna.", group="other"))  # near duplicate
     docs.append(make_doc(1002, docs[7].text + " Jiný původ.", origin="ocr", group="ocr"))  # cross-origin
@@ -124,13 +124,6 @@ def test_build_dedup_and_group_splits(tmp_path, monkeypatch):
         by_group.setdefault(r["group_id"], set()).add(r["split"])
     assert all(len(v) == 1 for v in by_group.values())
     assert all(rows[s] for s in build_mod.SPLITS)
-    # rebuild with frozen splits from the first release keeps assignments
-    cfg2 = {"build": {"test_fraction": 0.2, "validation_fraction": 0.2, "seed": 7}}
-    d2 = build_mod.build("t2", None, cfg2, freeze_from=d)
-    for s in ("test", "validation"):
-        ids1 = set((d / "splits" / f"{s}.ids.txt").read_text().split())
-        ids2 = set((d2 / "splits" / f"{s}.ids.txt").read_text().split())
-        assert ids1 <= ids2
 
 
 def test_butlcc_prose_fraction():
@@ -139,3 +132,47 @@ def test_butlcc_prose_fraction():
     menu = "Kávovary 354\nMikrovlnné trouby 81\nOdšťavňovače 65\nKontakt"
     assert prose_fraction(prose) == 1.0
     assert prose_fraction(menu) == 0.0
+
+
+def _build_rows(tmp_path, monkeypatch, sources: dict, cfg=None):
+    src, out = tmp_path / "sources", tmp_path / "dataset"
+    src.mkdir(exist_ok=True)
+    monkeypatch.setattr(build_mod, "SOURCES_DIR", src)
+    monkeypatch.setattr(build_mod, "DATASET_DIR", out)
+    for name, docs in sources.items():
+        _write_source(src, name, docs)
+    d = build_mod.build("t", None, cfg or {"build": {"test_fraction": 0.3, "validation_fraction": 0.3}})
+    return {r["id"]: r for s in build_mod.SPLITS
+            for r in (json.loads(x) for x in gzip.open(d / f"{s}.jsonl.gz", "rt"))}
+
+
+@pytest.mark.parametrize("kind", ["exact", "near"])
+def test_dropped_duplicate_still_links_groups(tmp_path, monkeypatch, kind):
+    """A and B share a work; A duplicates C (another source, higher priority, another group).
+    A is dropped, but B and C must still land in the same split."""
+    ud, wiki = [], []
+    for k in range(60):
+        c_text = random_text(1000 + k)
+        a_text = c_text if kind == "exact" else c_text + " Drobná odlišnost na konci."
+        ud.append(make_doc(f"C{k}", c_text, source="ud", group=f"udgroup{k}"))
+        wiki.append(make_doc(f"A{k}", a_text, group=f"work{k}"))
+        wiki.append(make_doc(f"B{k}", random_text(5000 + k), group=f"work{k}"))
+    rows = _build_rows(tmp_path, monkeypatch, {"ud": ud, "wikipedia": wiki})
+    splits = set()
+    for k in range(60):
+        assert f"wikipedia:A{k}" not in rows  # dropped as duplicate of the higher-priority copy
+        b, c = rows[f"wikipedia:B{k}"], rows[f"ud:C{k}"]
+        assert b["split"] == c["split"] and b["component"] == c["component"]
+        splits.add(b["split"])
+    assert len(splits) > 1  # the check is not vacuous
+
+
+def test_lsh_candidates_are_verified(monkeypatch, tmp_path):
+    """Documents below the Jaccard threshold are never merged or dropped."""
+    base = random_text(7, n=400)
+    words = base.split()
+    half = " ".join(words[: len(words) // 2]) + " " + random_text(8, n=200)  # ~1/3 overlap
+    rows = _build_rows(tmp_path, monkeypatch, {"wikipedia": [make_doc(1, base, group="x"),
+                                                              make_doc(2, half, group="y")]})
+    assert {"wikipedia:1", "wikipedia:2"} <= set(rows)
+    assert rows["wikipedia:1"]["component"] != rows["wikipedia:2"]["component"]
