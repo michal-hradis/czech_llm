@@ -1,0 +1,75 @@
+# Sampling configuration for every source (issue #2). Each section is passed to
+# the adapter's iter_documents(cfg). Change seeds/rates here, never in code, so
+# that every release is reproducible from this file + the raw inputs.
+#
+# Target volume (see docs/dataset.md for rationale): roughly 60-100k documents,
+# 150-300M characters (~25-50M words), with at least ~40 % of the text from
+# before 1990 and every period/genre cell that exists in the sources represented.
+
+wikipedia:
+  seed: 0
+  sample_rate: 0.04        # ~4 % of articles that pass the length filter
+  min_chars: 1500
+  max_chars: 60000
+
+wikisource:
+  seed: 0
+  min_chars: 600
+  max_pages_per_work: 20   # cap long works (multi-volume books, collected works)
+  encyclopedia_sample_rate: 0.15  # Ottův slovník naučný entries (27k) sampled individually
+
+ud:
+  seed: 0
+  min_chars: 300
+  sample_rate: 1.0         # small, keep all documents
+
+psp:
+  seed: 0
+  sessions_per_term: 8
+  sessions_per_term_before_1945: 16
+  pages_per_session: 4
+  min_chars: 800
+  min_czech_fraction: 0.2
+  delay: 1.0               # seconds between requests (be polite)
+  cache_only: true         # v0.1: use only pages already fetched (1848-1995); set false to extend
+  skip_terms_regex: "(snr|\\d{4}nr|ssr|ssk)$"   # Slovak legislatures (debates in Slovak)
+
+butlcc:
+  # Selective access: stream shards from the start, stop when all per-part quotas
+  # are filled (no full download). Rare parts set the scan length:
+  # idnes_comments ~0.35 % and cs_media ~1 % of records.
+  shards: [train_0, train_1]
+  max_records_scanned: 1500000
+  min_chars: 800
+  max_chars: 50000
+  min_prose_fraction: 0.75   # drop boilerplate-heavy web pages (not applied to discussions)
+  quotas:
+    CulturaX: 3000
+    hplt: 3000
+    TenTen-cs-2017: 3000
+    bubing-crawl-cz-20200901: 1500
+    bubing-crawl-cz-20230224: 1500
+    cs_media: 3000
+    idnes_comments: 3000
+    historical: 1500         # undated OCR; semANT is the main dated historical source
+    cswiki-20230101: 0       # Wikipedia comes from its own adapter
+
+semant:
+  seed: 0
+  # Directory with the semANT export (documents + chunks), see czech_corpus/sources/semant.py
+  input_dir: null
+  max_docs_per_period: 6000
+  excerpt_chunks: 8         # one excerpt of contiguous chunks (~8-12k chars) per sampled document
+  public_domain_before_year: 1900  # crude licence heuristic; see docs/sources.md
+  min_chars: 1000
+
+wmt:
+  # WMT news test sets (cs<->en), document-level parallel news.
+  years: [2019, 2020]
+
+build:
+  seed: 2026
+  test_fraction: 0.03        # benchmark reserve (issue #4) – never used for training-data generation
+  validation_fraction: 0.02
+  min_chars: 300
+  minhash_threshold: 0.8
