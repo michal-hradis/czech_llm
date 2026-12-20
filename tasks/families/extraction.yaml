@@ -784,7 +784,7 @@ tasks:
             - {predmet: "mlýn", obec: "Bechyni", cena: "4000 zl.", typ: prodej}
             - {predmet: "byt o 2 pokojích", obec: "Táboře", cena: null, typ: pronájem}
         representation: markdown_table
-        output: "| predmet | obec | cena | typ |\n| --- | --- | --- | --- |\n| mlýn | Bechyni | 4000 zl. | prodej |\n| byt o 2 pokojích | Táboře | - | pronájem |"
+        output: "| predmet | obec | cena | typ |\n| --- | --- | --- | --- |\n| mlýn | Bechyni | 4000 zl. | prodej |\n| byt o 2 pokojích | Táboře | – | pronájem |"
       - input:
           text: "Obecní úřad upozorňuje, že ve dnech 12. a 13. května bude z důvodu opravy vodovodu přerušena dodávka vody."
           schema: '{"jmeno": "jméno osoby", "funkce": "funkce osoby"}'

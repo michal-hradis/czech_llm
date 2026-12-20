@@ -501,6 +501,6 @@ example_target_shorthand:
   ranking: "{ranked: [id], grades?: {id: int}}"
   item_selection: "{selected: [id], position?: int}"
   segmentation: "{segments: [verbatim segment text], titles?: [str], labels?: [str]}"
-  records: "{fields: {name: {type, verbatim?, enum?}}, records: [{name: value}]}"
+  records: "{fields: {name: {type, verbatim?, enum?, label?}}, records: [{name: value}]}   # label = column heading in tables"
   grounded_answer: "{answerable: bool, answer: str|null, answer_is_span: bool, evidence: [{text: str, source_id?: str}]}"
   alignment: "{pairs: [[left_id|null, right_id|null]]}"

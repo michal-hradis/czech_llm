@@ -16,7 +16,8 @@ tasks/
   resources.yaml         source text, annotations, lexicons, tools, teachers; licence and allowed use
   variation.yaml         instruction styles, variation dimensions, composition, benchmark slices, held-out items
   families/<family>.yaml task definitions (one file per family)
-czech_tasks/             loader + validator (catalogue.py), Markdown generator (docs.py), CLI
+czech_tasks/             loader + validator (catalogue.py), reference renderers (render.py),
+                         output format checks (checks.py), Markdown generator (docs.py), CLI
 ```
 
 ## Principles
@@ -110,6 +111,23 @@ Rules:
   examples are built, reproducibly from `stable_unit(seed, example_id, part)`, and may be
   resampled per epoch. The full Cartesian product of prompts and formats is never materialized.
   Each task keeps a practical default rendering.
+* **Reference renderers** (`czech_tasks/render.py`) implement every rendering as a function of the
+  canonical target and the input. Task-specific choices are given per task in
+  `representations.options.<rendering>`: a line template, the token field, UD tags vs. Czech names.
+  Column headings of tables come from the `label` of a record field. Renderings that need data the
+  target lacks raise `NotDetermined`: `edit_list` without aligned edits, `label_with_reason` without
+  an explanation. Every catalogue example is rendered in tests and must equal its stated output.
+* **Format checks** (`czech_tasks/checks.py`, `check_output`) validate any output, whether from a
+  teacher or a model under evaluation, in a given rendering without a reference. They check:
+  * that JSON parses;
+  * verbatim spans and quotations;
+  * that ids come from the candidates, and that orderings are permutations;
+  * that the source is unchanged around markup;
+  * that segments reproduce the source;
+  * that labels are from the label set.
+
+  #7 uses them to filter teacher outputs, and #4 uses them to separate format errors from content
+  errors.
 * In catalogue examples, targets use the shorthand in
   `representations.yaml#example_target_shorthand`: spans and edits are given by text, and the
   validator checks that they occur in the input.

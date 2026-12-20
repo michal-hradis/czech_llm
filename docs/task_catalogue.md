@@ -1995,7 +1995,7 @@ Output:
 | predmet | obec | cena | typ |
 | --- | --- | --- | --- |
 | mlýn | Bechyni | 4000 zl. | prodej |
-| byt o 2 pokojích | Táboře | - | pronájem |
+| byt o 2 pokojích | Táboře | – | pronájem |
 ```
 
 **Example 2** (representation `json`; n_fields: 2; schema_style: json_schema; verbatim_policy: verbatim):
@@ -6006,7 +6006,7 @@ Extract items from a Czech text and give their translation into another language
 Output:
 
 ```text
-| puvodni | preklad |
+| původní název | překlad |
 | --- | --- |
 | Ministerstvo zemědělství | Ministry of Agriculture |
 | Státní zemědělský intervenční fond | State Agricultural Intervention Fund |

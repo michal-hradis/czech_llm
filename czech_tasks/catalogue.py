@@ -303,6 +303,9 @@ def validate(cat: Catalogue | None = None) -> list[str]:
             for r in supported:
                 if r not in renderings:
                     errs.append(f"{tid}: representation {r!r} not defined for target type {ttype}")
+            for r in (reps.get("options") or {}):
+                if r not in supported:
+                    errs.append(f"{tid}: options for unsupported representation {r!r}")
 
             src = task.get("sources") or {}
             for r in src.get("resources", []):
