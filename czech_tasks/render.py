@@ -115,18 +115,27 @@ def _pick_source(sources: dict[str, str], sid) -> str:
 
 def _wrap(source: str, spans: list[dict], open_, close) -> str:
     """Insert markers around non-overlapping (or properly nested) spans."""
-    inserts: list[tuple[int, int, str]] = []   # (pos, order, text)
+    # At one position closing markers come first, inner spans (later start) close first and
+    # outer spans (later end) open first, so nested spans sharing an end or a start stay nested.
+    inserts: list[tuple[int, int, int, int, str]] = []   # (pos, kind, tie, index, text)
     for i, s in enumerate(spans):
-        inserts.append((s["start"], 1, open_(s)))
-        inserts.append((s["end"], 0, close(s)))
-    inserts.sort(key=lambda x: (x[0], x[1]))
+        inserts.append((s["start"], 1, -s["end"], i, open_(s)))
+        inserts.append((s["end"], 0, -s["start"], -i, close(s)))
+    inserts.sort(key=lambda x: x[:4])
     out, cur = [], 0
-    for pos, _, txt in inserts:
+    for pos, _, _, _, txt in inserts:
         out.append(source[cur:pos])
         out.append(txt)
         cur = pos
     out.append(source[cur:])
     return "".join(out)
+
+
+def _single_lines(values, rendering: str, sep: str = "\n"):
+    """Line-based renderings cannot carry values that contain the line separator."""
+    if any(isinstance(v, str) and sep in v for v in values):
+        what = "line breaks" if sep == "\n" else "blank lines"
+        raise NotDetermined(f"{rendering} needs values without {what}")
 
 
 # ---------------------------------------------------------------------------- renderers
@@ -144,6 +153,7 @@ def _text_list(rendering, t, source, opts):
         return _dumps(items)
     if not items:
         return EMPTY
+    _single_lines(items, rendering)
     if rendering == "bullets":
         return "\n".join(f"- {x}" for x in items)
     if rendering == "numbered":
@@ -208,6 +218,8 @@ def _spans(rendering, t, source, opts):
         if nested:
             raise NotDetermined("nested spans cannot be marked with [[ ]]")
         return _wrap(source, spans, lambda s: "[[", lambda s: "]]")
+    if rendering in ("span_list", "grouped"):
+        _single_lines([s["text"] for s in spans], rendering)
     if rendering == "span_list":
         if not spans:
             return EMPTY
@@ -407,6 +419,7 @@ def _ordering(rendering, t, source, opts):
         raise NotDetermined("ordering text renderings need the items")
     if rendering == "reordered_text":
         return opts.get("joiner", " ").join(items[i] for i in order)
+    _single_lines(items.values(), rendering)
     if rendering == "renumbered_items":
         return "\n".join(f"{n}. {items[i]}" for n, i in enumerate(order, 1))
     if rendering == "tagged_items":
@@ -429,6 +442,7 @@ def _ranking(rendering, t, source, opts):
     if rendering == "reordered_passages":
         if not items:
             raise NotDetermined("reordered_passages needs the candidate texts")
+        _single_lines(items.values(), rendering, "\n\n")
         return "\n\n".join(items[i] for i in ranked) if ranked else "Žádná"
 
 
@@ -496,6 +510,7 @@ def _item_selection(rendering, t, source, opts):
     items = _items(t, opts)
     if not items:
         raise NotDetermined("needs the item texts")
+    _single_lines(items.values(), rendering)
     if rendering == "quoted_items":
         return "\n".join(items[i] for i in sel) if sel else "Žádný"
     if rendering == "marked_items":
@@ -546,6 +561,8 @@ def _grounded_answer(rendering, t, source, opts):
         return ans if ans is not None else NO_ANSWER
     if ans is not None and not ev and rendering in ("answer_with_quote", "evidence_only"):
         raise NotDetermined("the target has no evidence")
+    if rendering in ("answer_with_quote", "evidence_only"):
+        _single_lines(ev + ([ans] if rendering == "answer_with_quote" and ans else []), rendering)
     if rendering == "answer_with_quote":
         return "\n".join([ans] + [f"„{q}“" for q in ev]) if ans is not None else NO_ANSWER
     if rendering == "evidence_only":
@@ -561,6 +578,7 @@ def _verdict(rendering, t, source, opts):
     if rendering == "verdict_only":
         return verdict
     if rendering == "verdict_with_evidence":
+        _single_lines([e["text"] for e in ev], rendering)
         lines = [verdict]
         for e in ev:
             sid = e.get("source_id")

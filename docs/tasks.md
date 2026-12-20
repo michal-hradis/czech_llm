@@ -124,7 +124,8 @@ Rules:
   * inline tags for unlabelled spans, or for labels that are not valid tag names;
   * overlapping spans in markup;
   * offsets or markup for spans from several documents;
-  * one line per segment when segments contain line breaks;
+  * one line per segment, item, passage or quotation when the value contains line breaks (or
+    blank lines for blank-line-separated passages), which is common in historical OCR;
   * an edit list without aligned edits;
   * a line template that drops fields with values (unless declared in `omits`).
 
@@ -135,7 +136,12 @@ Rules:
   every example.
 * **Format checks** (`czech_tasks/checks.py`, `check_output`) validate any output, whether from a
   teacher or from a model under evaluation, in a given rendering, without a reference. They check:
-  * JSON structure, keys and value types;
+  * JSON structure, keys and value types, including the declared record field types
+    (`str`, `int`, `date`, `enum`, `list`) and required fields;
+  * completeness: a labelled span needs its type; token annotation covers every word of the
+    source unless the task asks about selected tokens (`n_selected`);
+  * the verdict evidence contract: one verdict, evidence for the verdicts in `evidence_required`
+    and none for the others, source ids when there are several passages;
   * verbatim spans and quotations, as exact substrings (of the right source for multi-document
     input);
   * offsets within bounds;
@@ -145,7 +151,9 @@ Rules:
   * label sets.
 
   Malformed outputs give errors, never exceptions. A rendering without a checker reports
-  "no format check implemented" instead of passing. #7 uses the checks to filter teacher
+  "no format check implemented" instead of passing. Soft signals that legitimate text can also
+  trigger, such as a conversational preamble, are not format errors; `quality_warnings` reports
+  them separately. #7 uses the checks to filter teacher
   outputs, and #4 uses them to separate format errors from content errors. Semantic scoring is
   the job of the #4 metrics.
 * **Tests:**

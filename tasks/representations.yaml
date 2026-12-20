@@ -44,7 +44,7 @@ target_types:
         description: The text itself.
         format_clause: ""
         empty_output: ""
-        checks: [non_empty, no_preamble]
+        checks: [non_empty]   # preamble: quality_warnings only
       json_wrapper:
         description: '{"text": "..."} - only when the instruction explicitly asks for JSON.'
         format_clause: 'Odpověz pouze objektem JSON ve tvaru {"text": "..."}.'
@@ -89,7 +89,7 @@ target_types:
         description: The whole corrected text.
         format_clause: "Vrať celý opravený text a nic jiného."
         empty_output: "<the source text unchanged>"
-        checks: [non_empty, length_ratio, no_preamble]
+        checks: [non_empty, length_ratio]   # preamble: quality_warnings only
       unchanged_marker:
         description: Corrected text, or the unchanged marker when there are no edits.
         format_clause: "Vrať opravený text. Pokud text žádnou opravu nepotřebuje, napiš pouze „BEZ ZMĚN“."

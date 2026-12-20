@@ -21,6 +21,13 @@ Context arguments:
     items      {id: text} of the labelled items/candidates (for id-based renderings)
     label_set  allowed labels; grades: allowed grades (ranking.graded_lines)
     allow_nested  nested markup allowed (spans.inline_tags)
+    fields     {name: {type, required, verbatim, in, enum}} of record targets
+    n_selected number of tokens the task asks about (token_annotation); None = every word of
+               the source must be annotated
+    evidence_required  verdicts that must have evidence (verdict); the others must have none
+
+Soft quality signals that are not format errors (e.g. a conversational preamble) are reported
+separately by `quality_warnings`.
 """
 
 from __future__ import annotations
@@ -34,12 +41,13 @@ from .render import EMPTY, NO_ANSWER, UNCHANGED
 EMPTY_LIST = {EMPTY}
 EMPTY_FEM = {"Žádná"}
 EMPTY_MASC = {"Žádný"}
-_PREAMBLE = ("zde je", "jistě", "samozřejmě", "rád ", "ráda ", "here is", "sure", "certainly")
+_PREAMBLE_RE = re.compile(r"^\s*(zde je|tady je|jistě[,!]|samozřejmě[,!]|rád[a]? (ti |vám )?(pomohu|pomůžu)|"
+                          r"here is|sure[,!]|certainly[,!])", re.I)
 
 
 class Ctx:
     def __init__(self, source=None, sources=None, items=None, label_set=None, grades=None,
-                 allow_nested=False, left=None, right=None):
+                 allow_nested=False, left=None, right=None, n_selected=None, evidence_required=None):
         self.source = source
         self.sources = {str(k): v for k, v in (sources or {}).items()}
         self.items = {str(k): v for k, v in (items or {}).items()} if items is not None else None
@@ -48,6 +56,8 @@ class Ctx:
         self.allow_nested = allow_nested
         self.left = {str(k): v for k, v in (left or {}).items()} if left is not None else None
         self.right = {str(k): v for k, v in (right or {}).items()} if right is not None else None
+        self.n_selected = n_selected
+        self.evidence_required = list(evidence_required) if evidence_required is not None else None
 
     def verbatim(self, s: str, sid=None) -> bool:
         """s occurs exactly in the source (or in the source with id sid)."""
@@ -135,9 +145,20 @@ def tags_balanced(text: str) -> bool:
     return not parse_markup(text, allow_attrs=True, allow_nested=True)[2]
 
 
-def _no_preamble(out: str, errs: list[str]):
-    if out.strip().lower().startswith(_PREAMBLE):
-        errs.append("conversational preamble")
+_FREE_TEXT = {("text", "plain"), ("text_edit", "corrected_text"), ("text_edit", "unchanged_marker"),
+              ("token_annotation", "selected_answer"), ("records", "lines"), ("records", "prose"),
+              ("grounded_answer", "answer_only")}
+
+
+def quality_warnings(target_type: str, rendering: str, output) -> list[str]:
+    """Soft signals for free-text renderings (not format errors): a likely conversational preamble.
+
+    Legitimate text can start the same way ("Jistě se dočkám."), so this is never a rejection;
+    data generation may use it to sample outputs for review.
+    """
+    if (target_type, rendering) in _FREE_TEXT and isinstance(output, str) and _PREAMBLE_RE.match(output):
+        return ["possible conversational preamble"]
+    return []
 
 
 # ---------------------------------------------------------------------------- per type
@@ -146,7 +167,6 @@ def _c_text(r, out, c, errs):
     if r == "plain":
         if not out.strip():
             errs.append("empty output")
-        _no_preamble(out, errs)
     elif r == "json_wrapper":
         d = _json(out, errs)
         if d is not _BAD and not (isinstance(d, dict) and set(d) == {"text"} and isinstance(d["text"], str)):
@@ -198,7 +218,6 @@ def _c_text_edit(r, out, c, errs):
             errs.append("empty output")
         elif r == "corrected_text" and src and not 0.5 <= len(out) / max(1, len(src)) <= 2.0:
             errs.append("length differs too much from the source")
-        _no_preamble(out, errs)
     elif r == "edit_list":
         if out.strip() in EMPTY_LIST:
             return
@@ -294,8 +313,12 @@ def _c_spans(r, out, c, errs):
                 continue
             if not c.verbatim(rec["text"], sid):
                 errs.append(f"{rec['text']!r} is not verbatim in the source")
-            if "typ" in rec and rec["typ"] is not None and not c.label_ok(rec["typ"]):
+            if c.label_set is not None and len(c.label_set) > 1 and rec.get("typ") is None:
+                errs.append(f"{rec['text']!r} needs a 'typ' from the label set")
+            elif rec.get("typ") is not None and not c.label_ok(rec["typ"]):
                 errs.append(f"type {rec['typ']!r} not in label set")
+            if c.sources and len(c.sources) > 1 and c.source is None and sid is None:
+                errs.append(f"{rec['text']!r} needs the 'zdroj' of its text")
             if r == "json_offsets":
                 st, en = rec.get("start"), rec.get("end")
                 text = c.sources.get(str(sid)) if sid is not None else c.source
@@ -365,6 +388,21 @@ def _forms_in_order(forms: list[str], c: Ctx, errs: list[str]):
         cur = pos + len(f)
 
 
+_WORD_RE = re.compile(r"\w+")
+
+
+def _token_scope(forms: list[str], c: Ctx, errs: list[str]):
+    """Forms are in source order; all words annotated (full text) or the requested number."""
+    _forms_in_order(forms, c, errs)
+    if c.n_selected is not None:
+        if len(forms) != c.n_selected:
+            errs.append(f"expected {c.n_selected} annotated token(s), got {len(forms)}")
+    elif c.source is not None:
+        got = [w for f in forms for w in _WORD_RE.findall(f)]
+        if got != _WORD_RE.findall(c.source):
+            errs.append("every word of the source must be annotated, in order")
+
+
 def _c_token_annotation(r, out, c, errs):
     if r == "word_slash":
         forms = []
@@ -373,7 +411,8 @@ def _c_token_annotation(r, out, c, errs):
                 errs.append(f"token {tok!r} is not 'slovo/hodnota'")
             else:
                 forms.append(tok.rsplit("/", 1)[0])
-        _forms_in_order(forms, c, errs)
+        if not errs:
+            _token_scope(forms, c, errs)
     elif r == "lemmatized_text":
         if not out.strip():
             errs.append("empty output")
@@ -382,13 +421,19 @@ def _c_token_annotation(r, out, c, errs):
     elif r == "table":
         t = _parse_md_table(out, errs)
         if t:
-            _forms_in_order([row[0] for row in t[1:]], c, errs)
+            if len(t[0]) < 2:
+                errs.append("the table needs a word column and at least one annotation column")
+            if any(not x for row in t[1:] for x in row):
+                errs.append("empty cell")
+            _token_scope([row[0] for row in t[1:]], c, errs)
     elif r == "tsv":
         rows = [line.split("\t") for line in _lines(out.strip())]
         if any(len(x) < 2 or len(x) != len(rows[0]) for x in rows):
             errs.append("TSV rows need the same number (>= 2) of columns")
+        elif any(not v.strip() for x in rows for v in x):
+            errs.append("empty TSV value")
         else:
-            _forms_in_order([x[0] for x in rows], c, errs)
+            _token_scope([x[0] for x in rows], c, errs)
     elif r == "json_tokens":
         d = _json(out, errs)
         if d is _BAD:
@@ -396,11 +441,14 @@ def _c_token_annotation(r, out, c, errs):
         if not isinstance(d, list) or not all(isinstance(x, dict) and isinstance(x.get("slovo"), str) for x in d):
             errs.append('expected a JSON array of objects with "slovo"')
             return
-        _forms_in_order([x["slovo"] for x in d], c, errs)
+        if d and (len(d[0]) < 2 or any(set(x) != set(d[0]) for x in d)):
+            errs.append('every token needs "slovo" and the same annotation keys')
+        if any(v is None or v == "" for x in d for v in x.values()):
+            errs.append("empty annotation value")
+        _token_scope([x["slovo"] for x in d], c, errs)
     elif r == "selected_answer":
         if not out.strip():
             errs.append("empty output")
-        _no_preamble(out, errs)
     else:
         _unknown("token_annotation", r, errs)
 
@@ -694,6 +742,29 @@ def _c_item_selection(r, out, c, errs):
         _unknown("item_selection", r, errs)
 
 
+_DATE_RE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
+_FIELD_TYPES = {
+    "str": (lambda v: isinstance(v, str), "a string"),
+    "int": (_is_int, "an integer"),
+    "date": (lambda v: isinstance(v, str) and bool(_DATE_RE.match(v)), "a date YYYY[-MM[-DD]]"),
+    "enum": (lambda v: isinstance(v, str), "a string"),
+    "list": (lambda v: isinstance(v, list), "a list"),
+}
+
+
+def _field_type(k, v, spec, errs: list[str]):
+    """Declared type and required-ness of one record field (null = not given)."""
+    if not isinstance(spec, dict):
+        return
+    if v is None or v == "" or v == []:
+        if spec.get("required"):
+            errs.append(f"required field {k!r} is empty")
+        return
+    t = spec.get("type")
+    if t in _FIELD_TYPES and not _FIELD_TYPES[t][0](v):
+        errs.append(f"{k}={v!r} is not {_FIELD_TYPES[t][1]}")
+
+
 def _c_records(r, out, c, errs, fields=None):
     o = out.strip()
     if r in ("json", "json_object"):
@@ -717,6 +788,7 @@ def _c_records(r, out, c, errs, fields=None):
                     errs.append(f"missing keys {sorted(missing)}")
                 for k, spec in fields.items():
                     v = rec.get(k)
+                    _field_type(k, v, spec, errs)
                     if isinstance(spec, dict) and spec.get("verbatim") and v is not None:
                         if not isinstance(v, str) or not c.verbatim(v, spec.get("in")):
                             errs.append(f"{k}={v!r} is not verbatim in the source")
@@ -729,18 +801,21 @@ def _c_records(r, out, c, errs, fields=None):
     elif r in ("lines", "prose"):
         if not o:
             errs.append("empty output")
-        _no_preamble(o, errs)
     else:
         _unknown("records", r, errs)
 
 
-def _quote_lines(lines: list[str], c: Ctx, errs: list[str], with_ids: bool = True):
+def _quote_lines(lines: list[str], c: Ctx, errs: list[str], with_ids: bool = True,
+                 ids_required: bool = False):
     for line in lines:
         m = re.match(r"^(?:\[([^\]]+)\] )?„(.+)“$", line)
         if not m:
             errs.append(f"line {line[:40]!r} is not a quotation „…“")
             continue
         sid = m.group(1) if with_ids else None
+        if ids_required and sid is None:
+            errs.append(f"quotation {m.group(2)[:40]!r} needs the [id] of its passage")
+            continue
         if sid is not None and c.sources and sid not in c.sources:
             errs.append(f"unknown source id {sid!r}")
         elif not c.verbatim(m.group(2), sid):
@@ -752,7 +827,6 @@ def _c_grounded_answer(r, out, c, errs):
     if r == "answer_only":
         if not o:
             errs.append("empty output")
-        _no_preamble(o, errs)
     elif r == "answer_with_quote":
         if o == NO_ANSWER:
             return
@@ -789,14 +863,27 @@ def _c_grounded_answer(r, out, c, errs):
         _unknown("grounded_answer", r, errs)
 
 
+def _evidence_contract(verdict, n_evidence: int, c: Ctx, errs: list[str]):
+    if c.evidence_required is None or not isinstance(verdict, str):
+        return
+    if verdict in c.evidence_required and not n_evidence:
+        errs.append(f"verdict {verdict!r} needs evidence")
+    elif verdict not in c.evidence_required and n_evidence:
+        errs.append(f"verdict {verdict!r} must not have evidence")
+
+
 def _c_verdict(r, out, c, errs):
     o = out.strip()
+    multi = c.source is None and c.sources is not None and len(c.sources) > 1
     if r == "verdict_only":
+        if "\n" in o:
+            errs.append("expected a single verdict")
         _labels_from(o, c, errs)
     elif r == "verdict_with_evidence":
         lines = _lines(o)
-        _labels_from(lines[0], c, errs)
-        _quote_lines(lines[1:], c, errs)
+        _labels_from(lines[0].strip(), c, errs)
+        _evidence_contract(lines[0].strip(), len(lines) - 1, c, errs)
+        _quote_lines(lines[1:], c, errs, ids_required=multi)
     elif r == "evidence_sources":
         if o not in EMPTY_MASC:
             _ids_check(_id_list(o), c, errs, False)
@@ -807,12 +894,19 @@ def _c_verdict(r, out, c, errs):
         if not isinstance(d, dict) or set(d) != {"vyrok", "dukazy"} or not isinstance(d["dukazy"], list):
             errs.append('expected {"vyrok": ..., "dukazy": [...]}')
             return
+        if not isinstance(d["vyrok"], str):
+            errs.append("vyrok must be a single verdict (a string)")
+            return
         _labels_from(d["vyrok"], c, errs)
+        _evidence_contract(d["vyrok"], len(d["dukazy"]), c, errs)
         for e in d["dukazy"]:
-            if not isinstance(e, dict) or not isinstance(e.get("text"), str):
-                errs.append("evidence entries need a string 'text'")
+            if not isinstance(e, dict) or not isinstance(e.get("text"), str) or set(e) - {"text", "zdroj"}:
+                errs.append("evidence entries need a string 'text' and optionally 'zdroj'")
                 continue
             sid = e.get("zdroj")
+            if sid is None and multi:
+                errs.append(f"evidence {e['text'][:40]!r} needs the 'zdroj' of its passage")
+                continue
             if sid is not None and c.sources and str(sid) not in c.sources:
                 errs.append(f"unknown source id {sid!r}")
             elif not c.verbatim(e["text"], sid):
@@ -872,12 +966,14 @@ def check_output(target_type: str, rendering: str, output, *, source: str | None
                  sources: dict | None = None, items: dict | None = None,
                  label_set: list[str] | None = None, fields: dict | None = None,
                  grades=None, allow_nested: bool = False, left: dict | None = None,
-                 right: dict | None = None, target_text: str | None = None) -> list[str]:
+                 right: dict | None = None, target_text: str | None = None,
+                 n_selected: int | None = None, evidence_required: list[str] | None = None) -> list[str]:
     if not isinstance(output, str):
         return [f"output must be a string, got {type(output).__name__}"]
     if target_type not in CHECKERS:
         return [f"no format check implemented for target type {target_type!r}"]
-    ctx = Ctx(source, sources, items, label_set, grades, allow_nested, left, right)
+    ctx = Ctx(source, sources, items, label_set, grades, allow_nested, left, right, n_selected,
+              evidence_required)
     errs: list[str] = []
     try:
         if target_type == "records":
@@ -917,8 +1013,12 @@ def example_context(task: dict, example: dict) -> dict:
         sources["text"] = inp
     source = _primary_source(example)
     items = _input_items(inp)
+    sel = tgt.get("selected")
+    ev_req = tgt.get("evidence_required", ct.get("evidence_required"))
     return dict(source=source, sources=sources or None, items=items, label_set=label_set,
-                fields=tgt.get("fields"), allow_nested=bool(tgt.get("allow_nested")), left=left, right=right)
+                fields=tgt.get("fields"), allow_nested=bool(tgt.get("allow_nested")), left=left, right=right,
+                n_selected=len(sel) if isinstance(sel, list) else None,
+                evidence_required=ev_req if isinstance(ev_req, list) else None)
 
 
 def check_example_output(task: dict, example: dict, output: str | None = None,

@@ -3,7 +3,7 @@ import json
 import pytest
 
 from czech_tasks import catalogue
-from czech_tasks.checks import check_example_output, check_output, strip_tags, tags_balanced
+from czech_tasks.checks import check_example_output, check_output, quality_warnings, strip_tags, tags_balanced
 from czech_tasks.render import NotDetermined, matches, render, render_example
 
 CAT = catalogue.load()
@@ -96,7 +96,6 @@ def test_check_output_catches_format_errors():
     assert check_output("labels", "label_only", "kultura", label_set=["sport", "jiné"])
     assert check_output("grounded_answer", "answer_with_quote", "1874\n„narodil se roku 1874“", source=SRC)
     assert check_output("records", "json", "[{'a': 1}]")
-    assert check_output("text", "plain", "Zde je shrnutí: ...")
     assert check_output("segmentation", "line_per_segment", "První věta.\nTřetí věta.", source="První věta. Druhá věta. Třetí věta.")
     # well-formed outputs pass
     assert check_output("spans", "span_list", "Žádné", source=SRC) == []
@@ -151,6 +150,18 @@ APPLICABILITY = [
      "line breaks"),
     ("segmentation", "line_per_segment", {"segments": ["a\nb", "c"]}, "a\nb c", {}, "line breaks"),
     ("grounded_answer", "answer_with_quote", {"answerable": True, "answer": "x", "evidence": []}, "x", {}, "evidence"),
+    # multi-line values in line-based renderings (re-review of PR #12)
+    ("ordering", "tagged_items", {"order": ["B", "A"], "items": {"A": "první\nodstavec", "B": "druhý"}}, None, {},
+     "line breaks"),
+    ("ordering", "renumbered_items", {"order": ["B", "A"], "items": {"A": "první\nodstavec", "B": "druhý"}}, None,
+     {}, "line breaks"),
+    ("ranking", "reordered_passages", {"ranked": ["B", "A"], "items": {"A": "první\n\nodstavec", "B": "druhý"}},
+     None, {}, "blank lines"),
+    ("item_selection", "quoted_items", {"selected": ["A"], "items": {"A": "a\nb", "B": "c"}}, None, {}, "line breaks"),
+    ("text_list", "bullets", {"items": ["a\nb"]}, None, {}, "line breaks"),
+    ("spans", "span_list", {"spans": [{"text": "a\nb"}]}, "a\nb", {}, "line breaks"),
+    ("verdict", "verdict_with_evidence", {"verdict": "ano", "evidence": [{"text": "a\nb"}]}, None, {},
+     "line breaks"),
 ]
 
 
@@ -187,6 +198,31 @@ def test_verdict_renderings():
     assert render("verdict", "verdict_with_evidence", nei) == "nedostatek informací"
 
 
+def test_nested_tags_sharing_an_end_or_start_close_in_order():
+    for src, spans, want in [
+        ("Praha 1", [{"text": "Praha 1", "label": "místo"}, {"text": "1", "label": "číslo"}],
+         "<místo>Praha <číslo>1</číslo></místo>"),
+        ("Praha 1", [{"text": "1", "label": "číslo"}, {"text": "Praha 1", "label": "místo"}],
+         "<místo>Praha <číslo>1</číslo></místo>"),
+        ("Praha 1", [{"text": "Praha", "label": "město"}, {"text": "Praha 1", "label": "místo"}],
+         "<místo><město>Praha</město> 1</místo>"),
+        ("Univerzita Karlova v Praze", [{"text": "Univerzita Karlova v Praze", "label": "instituce"},
+                                       {"text": "Praze", "label": "místo"}],
+         "<instituce>Univerzita Karlova v <místo>Praze</místo></instituce>"),
+    ]:
+        out = render("spans", "inline_tags", {"spans": spans, "allow_nested": True}, src)
+        assert out == want
+        assert check_output("spans", "inline_tags", out, source=src, allow_nested=True) == []
+
+
+def test_preamble_is_a_warning_not_a_format_error():
+    assert check_output("text", "plain", "Jistě se dočkám.") == []
+    assert check_output("text_edit", "corrected_text", "Samozřejmě přijdu.", source="Samozrejme přijdu.") == []
+    assert quality_warnings("text", "plain", "Jistě se dočkám.") == []
+    assert quality_warnings("text", "plain", "Zde je shrnutí: ...") == ["possible conversational preamble"]
+    assert quality_warnings("text", "plain", "Jistě, tady je oprava:") == ["possible conversational preamble"]
+
+
 # ---------------------------------------------------------------------------- malformed outputs
 
 MALFORMED = [
@@ -197,6 +233,34 @@ MALFORMED = [
     ("records", "json", "42", {}),
     ("spans", "json_offsets", '[{"text":"Jan","start":"0","end":3}]', dict(source="Jan")),
     ("text_edit", "edit_json", "[1]", dict(source="Jan")),
+    # from the re-review of PR #12
+    ("records", "json", '[{"pocet":"několik"}]', dict(fields={"pocet": {"type": "int", "required": True}})),
+    ("records", "json", '[{"pocet":null}]', dict(fields={"pocet": {"type": "int", "required": True}})),
+    ("records", "json", '[{"datum":"2. února"}]', dict(fields={"datum": {"type": "date"}})),
+    ("records", "json", '[{"lide":"Jan"}]', dict(fields={"lide": {"type": "list"}})),
+    ("spans", "json_records", '[{"text":"Jan"}]', dict(source="Jan", label_set=["osoba", "místo"])),
+    ("spans", "json_records", '[{"text":"Jan"}]', dict(sources={"1": "Jan", "2": "Petr"})),
+    ("token_annotation", "word_slash", "Psal/VERB", dict(source="Psal jsem sestře.")),
+    ("token_annotation", "json_tokens", '[{"slovo":"Psal"}]', dict(source="Psal jsem sestře.")),
+    ("token_annotation", "json_tokens", '[{"slovo":"Psal","upos":"VERB"}]', dict(source="Psal jsem sestře.")),
+    ("token_annotation", "tsv", "Psal\tVERB", dict(source="Psal jsem sestře.")),
+    ("token_annotation", "word_slash", "Psal/VERB jsem/AUX", dict(source="Psal jsem sestře.", n_selected=1)),
+    ("verdict", "verdict_with_evidence", "podporováno",
+     dict(source="Jan", label_set=["podporováno", "vyvráceno", "nedostatek informací"],
+          evidence_required=["podporováno", "vyvráceno"])),
+    ("verdict", "verdict_with_evidence", "podporováno\n„Jan“",
+     dict(sources={"1": "Jan", "2": "Petr"}, label_set=["podporováno", "vyvráceno", "nedostatek informací"],
+          evidence_required=["podporováno", "vyvráceno"])),
+    ("verdict", "verdict_with_evidence", "nedostatek informací\n„Jan“",
+     dict(source="Jan", label_set=["podporováno", "vyvráceno", "nedostatek informací"],
+          evidence_required=["podporováno", "vyvráceno"])),
+    ("verdict", "json", '{"vyrok":["podporováno","vyvráceno"],"dukazy":[]}',
+     dict(source="Jan", label_set=["podporováno", "vyvráceno", "nedostatek informací"])),
+    ("verdict", "json", '{"vyrok":"podporováno","dukazy":[]}',
+     dict(source="Jan", label_set=["podporováno", "vyvráceno", "nedostatek informací"],
+          evidence_required=["podporováno", "vyvráceno"])),
+    ("verdict", "json", '{"vyrok":"podporováno","dukazy":[{"text":"Jan"}]}',
+     dict(sources={"1": "Jan", "2": "Petr"}, label_set=["podporováno", "vyvráceno", "nedostatek informací"])),
     ("ordering", "reordered_text", "x y x extra", dict(items={"A": "x", "B": "y"})),
     ("ranking", "reordered_passages", "invented passage", dict(items={"A": "x", "B": "y"})),
     ("segmentation", "line_per_segment", "J an jde", dict(source="Jan jde")),
@@ -252,6 +316,18 @@ def test_malformed_outputs_are_rejected_without_exceptions(ttype, rendering, out
     ("spans", "span_list", "Žádné", dict(source="Jan")),
     ("ranking", "id_list", "Žádná", dict(items={"A": "x"})),
     ("labels", "json", '{"A": ["ano"], "B": "ne"}', dict(items={"A": "x", "B": "y"}, label_set=["ano", "ne"])),
+    ("records", "json", '[{"pocet":3,"datum":"1902-06-14","lide":["Jan"],"pozn":null}]',
+     dict(fields={"pocet": {"type": "int", "required": True}, "datum": {"type": "date"}, "lide": {"type": "list"},
+                  "pozn": {"type": "str"}})),
+    ("spans", "json_records", '[{"text":"Jan","typ":"osoba"}]', dict(source="Jan", label_set=["osoba", "místo"])),
+    ("token_annotation", "word_slash", "Psal/VERB jsem/AUX sestře/NOUN", dict(source="Psal jsem sestře.")),
+    ("token_annotation", "word_slash", "sestře/NOUN", dict(source="Psal jsem sestře.", n_selected=1)),
+    ("verdict", "verdict_with_evidence", "podporováno\n[1] „Jan“",
+     dict(sources={"1": "Jan", "2": "Petr"}, label_set=["podporováno", "vyvráceno", "nedostatek informací"],
+          evidence_required=["podporováno", "vyvráceno"])),
+    ("verdict", "verdict_with_evidence", "nedostatek informací",
+     dict(sources={"1": "Jan", "2": "Petr"}, label_set=["podporováno", "vyvráceno", "nedostatek informací"],
+          evidence_required=["podporováno", "vyvráceno"])),
 ])
 def test_well_formed_outputs_pass(ttype, rendering, output, ctx):
     assert check_output(ttype, rendering, output, **ctx) == []
