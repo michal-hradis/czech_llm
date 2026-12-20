@@ -529,7 +529,7 @@ example_target_shorthand:
   text: "{text: str}"
   text_list: "{items: [str]}"
   text_edit: "{text: str, edits: [{original: str, replacement: str, occurrence?: int}] | null}"
-  spans: "{spans: [{text: str, label?: str, occurrence?: int, source_id?: str, attrs?: {}}], label_set?: [str]}"
+  spans: "{spans: [{text: str, label?: str, occurrence?: int, source_id?: str, attrs?: {}}], label_set?: [str], ranked?: bool, allow_nested?: bool}"   # ranked = list order is importance order
   token_annotation: "{tokens: [{form: str, lemma?: str, upos?: str, feats?: {}, head?: int, deprel?: str}], selected?: [int]}"
   labels: "{labels: [str]} or {per_item: {id: [str]}}, plus label_set: [str]"
   ordering: "{order: [id]}"

@@ -5,8 +5,12 @@ rendering options. Targets use the catalogue shorthand (spans/edits given by tex
 offsets; `normalize_target` anchors them first.
 
 `render(target_type, rendering, target, source=None, **opts)` returns the output string, or raises
-`NotDetermined` when the rendering depends on a task-specific template that was not supplied
-(e.g. the line template of `records.lines`). `matches(...)` compares a produced output with an
+`NotDetermined` when the rendering is not applicable to this target: it would drop or change
+information of the canonical target (e.g. one label for a per-item target, one JSON object for
+several records, position-ordered markup of importance-ranked spans), or it needs data or a
+template the target does not have. A format change never silently changes semantic content;
+intentional projections (only the evidence, only ids) are separate renderings that the
+instruction asks for explicitly. `applicability()` exposes the same decision without rendering. `matches(...)` compares a produced output with an
 expected one: JSON renderings are compared after parsing, all others exactly (modulo trailing
 whitespace).
 """
@@ -27,11 +31,13 @@ JSON_RENDERINGS = {
     ("labels", "json"), ("ordering", "json_ids"), ("ranking", "json_ids"),
     ("segmentation", "json_segments"), ("item_selection", "json_ids"), ("records", "json"),
     ("records", "json_object"), ("grounded_answer", "json"), ("alignment", "json_pairs"),
+    ("verdict", "json"),
 }
 
 
 class NotDetermined(Exception):
-    """The rendering needs a task-specific template or field that is not available."""
+    """The rendering is not applicable to this target (it would lose information, or it needs a
+    field or template that is not available)."""
 
 
 def _dumps(obj: Any) -> str:
@@ -40,8 +46,9 @@ def _dumps(obj: Any) -> str:
 
 # ---------------------------------------------------------------------------- anchoring
 
-def anchor_spans(spans: list[dict], sources: dict[str, str] | str) -> list[dict]:
-    """Add start/end to spans given by text (+occurrence, +source_id). Sorted, deduplicated."""
+def anchor_spans(spans: list[dict], sources: dict[str, str] | str, keep_order: bool = False) -> list[dict]:
+    """Add start/end to spans given by text (+occurrence, +source_id) and deduplicate them.
+    Spans are sorted by position unless keep_order (importance-ranked spans keep their order)."""
     if isinstance(sources, str):
         sources = {"text": sources}
     out, seen = [], set()
@@ -58,8 +65,27 @@ def anchor_spans(spans: list[dict], sources: dict[str, str] | str) -> list[dict]
         if key not in seen:
             seen.add(key)
             out.append(s)
-    out.sort(key=lambda s: (str(s.get("source_id") or ""), s["start"], -s["end"]))
+    if not keep_order:
+        out.sort(key=lambda s: (str(s.get("source_id") or ""), s["start"], -s["end"]))
     return out
+
+
+TAG_NAME_RE = __import__("re").compile(r"^[^\W\d][\w-]*$")
+
+
+def _overlaps(spans: list[dict]) -> tuple[bool, bool]:
+    """(any crossing overlap, any nesting) among spans of one source."""
+    crossing = nested = False
+    ss = sorted(spans, key=lambda s: (s["start"], -s["end"]))
+    for i, a in enumerate(ss):
+        for b in ss[i + 1:]:
+            if b["start"] >= a["end"]:
+                break
+            if b["end"] <= a["end"]:
+                nested = True
+            else:
+                crossing = True
+    return crossing, nested
 
 
 def anchor_edits(edits: list[dict], source: str) -> list[dict]:
@@ -135,6 +161,9 @@ def _text_edit(rendering, t, source, opts):
     if edits is None:
         raise NotDetermined("rendering needs aligned edits")
     edits = anchor_edits(edits, source)
+    if rendering == "edit_list" and any("\n" in e["original"] or "\n" in e["replacement"] or not e["original"]
+                                        for e in edits):
+        raise NotDetermined("edit_list cannot express insertions or edits spanning line breaks")
     if rendering == "edit_list":
         return "\n".join(f"{e['original']} → {e['replacement']}" for e in edits) or EMPTY
     if rendering == "edit_json":
@@ -153,12 +182,37 @@ def _text_edit(rendering, t, source, opts):
 
 
 def _spans(rendering, t, source, opts):
-    spans = anchor_spans(t.get("spans", []), opts.get("sources") or source)
+    ranked = bool(t.get("ranked"))
+    spans = anchor_spans(t.get("spans", []), opts.get("sources") or source or "", keep_order=ranked)
     label_set = t.get("label_set")
     labelled = bool(label_set) and len(label_set) > 1 and not opts.get("unlabelled")
+    multi_source = len({s.get("source_id") for s in spans}) > 1 or any(s.get("source_id") for s in spans)
+    if rendering in ("inline_tags", "marked_source", "json_offsets"):
+        if multi_source:
+            raise NotDetermined(f"{rendering} needs spans of a single source text")
+        if source is None:
+            raise NotDetermined(f"{rendering} needs the source text")
+    if rendering in ("inline_tags", "marked_source"):
+        if ranked and len(spans) > 1:
+            raise NotDetermined("markup in text order would lose the importance ranking of the spans")
+        crossing, nested = _overlaps(spans)
+        if crossing or (nested and not t.get("allow_nested")):
+            raise NotDetermined("overlapping spans cannot be marked unambiguously")
+        if rendering == "inline_tags":
+            for sp in spans:
+                if not sp.get("label"):
+                    raise NotDetermined("inline_tags needs a label for every span")
+                if not TAG_NAME_RE.match(sp["label"]):
+                    raise NotDetermined(f"label {sp['label']!r} is not a valid tag name")
+            return _wrap(source, spans, lambda s: f"<{s['label']}>", lambda s: f"</{s['label']}>")
+        if nested:
+            raise NotDetermined("nested spans cannot be marked with [[ ]]")
+        return _wrap(source, spans, lambda s: "[[", lambda s: "]]")
     if rendering == "span_list":
         if not spans:
             return EMPTY
+        if labelled and any(not s.get("label") for s in spans):
+            raise NotDetermined("span_list with labels needs a label for every span")
         lines, seen = [], set()
         for s in spans:
             line = f"{s['label']}: {s['text']}" if labelled else s["text"]
@@ -169,7 +223,12 @@ def _spans(rendering, t, source, opts):
     if rendering == "grouped":
         if not spans:
             return EMPTY
-        order = label_set or sorted({s.get("label") for s in spans})
+        if any(not s.get("label") for s in spans):
+            raise NotDetermined("grouped needs a label for every span")
+        if ranked and len(spans) > 1:
+            raise NotDetermined("grouping would lose the importance ranking of the spans")
+        order = list(label_set or [])
+        order += [lab for lab in dict.fromkeys(s["label"] for s in spans) if lab not in order]
         lines = []
         for lab in order:
             vals = []
@@ -179,14 +238,19 @@ def _spans(rendering, t, source, opts):
             if vals:
                 lines.append(f"{lab}: {'; '.join(vals)}")
         return "\n".join(lines)
+
+    def rec(s, offsets):
+        r = {"text": s["text"], "typ": s.get("label")}
+        if s.get("source_id") is not None:
+            r["zdroj"] = str(s["source_id"])
+        if offsets:
+            r["start"], r["end"] = s["start"], s["end"]
+        r.update(s.get("attrs") or {})
+        return r
     if rendering == "json_records":
-        return _dumps([{"text": s["text"], "typ": s.get("label"), **(s.get("attrs") or {})} for s in spans])
+        return _dumps([rec(s, False) for s in spans])
     if rendering == "json_offsets":
-        return _dumps([{"text": s["text"], "typ": s.get("label"), "start": s["start"], "end": s["end"]} for s in spans])
-    if rendering == "inline_tags":
-        return _wrap(source, spans, lambda s: f"<{s['label']}>", lambda s: f"</{s['label']}>")
-    if rendering == "marked_source":
-        return _wrap(source, spans, lambda s: "[[", lambda s: "]]")
+        return _dumps([rec(s, True) for s in spans])
 
 
 _UD_NAMES: dict | None = None
@@ -303,16 +367,29 @@ def _md_table(head: list[str], rows: list[list[str]]) -> str:
 def _labels(rendering, t, source, opts):
     per = t.get("per_item")
     labels = t.get("labels") or []
-    if rendering == "label_only":
-        return labels[0] if labels else opts.get("none_label", "jiné")
-    if rendering == "label_list":
-        return ", ".join(labels) if labels else opts.get("none_label", "jiné")
+    if per is not None and len(per) == 1 and rendering in ("label_only", "label_list", "label_with_reason"):
+        labels = list(per.values())[0]          # a single item: its id is implied
+        labels = labels if isinstance(labels, list) else [labels]
+        per = None
+    if per is not None:
+        if rendering not in ("per_item_lines", "json"):
+            raise NotDetermined(f"{rendering} cannot express labels of several items")
+        if rendering == "per_item_lines":
+            return "\n".join(f"{k}: {', '.join(v if isinstance(v, list) else [v])}" for k, v in per.items())
+        return _dumps({str(k): v for k, v in per.items()})
     if rendering == "per_item_lines":
-        return "\n".join(f"{k}: {', '.join(v if isinstance(v, list) else [v])}" for k, v in (per or {}).items())
+        raise NotDetermined("per_item_lines needs per-item labels")
+    if not labels:
+        raise NotDetermined("the target has no label (an explicit none/other label is required)")
+    if rendering == "label_only":
+        if len(labels) > 1:
+            raise NotDetermined("label_only cannot express several labels")
+        return labels[0]
+    if rendering == "label_list":
+        return ", ".join(labels)
     if rendering == "json":
-        if per is not None:
-            return _dumps({str(k): v for k, v in per.items()})
-        return _dumps({"kategorie": labels if t.get("multi_label") else (labels[0] if labels else None)})
+        multi = t.get("multi_label") or len(labels) > 1
+        return _dumps({"kategorie": labels if multi else labels[0]})
     if rendering == "label_with_reason":
         if not t.get("explanation"):
             raise NotDetermined("label_with_reason needs an explanation in the target")
@@ -363,6 +440,10 @@ def _segmentation(rendering, t, source, opts):
     segs = t.get("segments")
     if segs is None:
         raise NotDetermined("segments not given")
+    if rendering in ("line_per_segment", "numbered_segments") and any("\n" in x.strip() for x in segs):
+        raise NotDetermined("segments contain line breaks; one line per segment would change them")
+    if rendering in ("blank_line_separated", "titled_segments") and any("\n\n" in x.strip() for x in segs):
+        raise NotDetermined("segments contain blank lines; blank-line separation would be ambiguous")
     if rendering == "line_per_segment":
         return "\n".join(s.strip() for s in segs)
     if rendering == "blank_line_separated":
@@ -427,21 +508,31 @@ def _records(rendering, t, source, opts):
     if rendering == "json":
         return _dumps([{k: r.get(k) for k in keys} for r in recs])
     if rendering == "json_object":
+        if len(recs) > 1:
+            raise NotDetermined("json_object cannot express several records")
         return _dumps({k: (recs[0].get(k) if recs else None) for k in keys})
     fields = t.get("fields") or {}
     if rendering == "markdown_table":
         if not recs:
             return EMPTY
+        if any(isinstance(r.get(k), (dict, list)) and any(isinstance(x, (dict, list)) for x in (r.get(k) if isinstance(r.get(k), list) else [r.get(k)])) for r in recs for k in keys):
+            raise NotDetermined("nested values cannot be put in a table")
         head = [(fields.get(k) or {}).get("label", k) if isinstance(fields.get(k), dict) else k for k in keys]
         return _md_table(head, [["–" if r.get(k) is None else _cellv(r.get(k)) for k in keys] for r in recs])
     if rendering == "lines":
         if not recs:
             return EMPTY
         tmpl = opts.get("line_template")
+        if tmpl is not None:
+            missing = [k for k in keys if "{" + k + "}" not in tmpl and k not in (opts.get("omits") or [])
+                       and any(r.get(k) is not None for r in recs)]
+            if missing:
+                raise NotDetermined(f"line template drops fields with values: {missing}")
         if tmpl is None:   # default "field: value; field: value", null fields omitted
             return "\n".join("; ".join(f"{k}: {_cellv(r[k])}" for k in keys if r.get(k) is not None) for r in recs)
         return "\n".join(tmpl.format(**{k: _cellv(v) for k, v in r.items()}) for r in recs)
-    raise NotDetermined(rendering)
+    if rendering == "prose":
+        raise NotDetermined("records.prose needs a task-specific sentence template")
 
 
 def _cellv(v) -> str:
@@ -453,18 +544,44 @@ def _grounded_answer(rendering, t, source, opts):
     ev = [e["text"] for e in t.get("evidence") or []]
     if rendering == "answer_only":
         return ans if ans is not None else NO_ANSWER
+    if ans is not None and not ev and rendering in ("answer_with_quote", "evidence_only"):
+        raise NotDetermined("the target has no evidence")
     if rendering == "answer_with_quote":
-        return f"{ans}\n„{ev[0]}“" if ans is not None else NO_ANSWER
+        return "\n".join([ans] + [f"„{q}“" for q in ev]) if ans is not None else NO_ANSWER
     if rendering == "evidence_only":
-        return ev[0] if ans is not None and ev else "Žádný"
+        return "\n".join(ev) if ans is not None else "Žádný"
     if rendering == "json":
         return _dumps({"odpoved": ans, "dukaz": ev if ans is not None else []})
+
+
+def _verdict(rendering, t, source, opts):
+    verdict = t["verdict"]
+    ev = t.get("evidence") or []
+    single = len({str(e.get("source_id")) for e in ev}) <= 1 and opts.get("single_source", False)
+    if rendering == "verdict_only":
+        return verdict
+    if rendering == "verdict_with_evidence":
+        lines = [verdict]
+        for e in ev:
+            sid = e.get("source_id")
+            lines.append(f"„{e['text']}“" if sid is None or single else f"[{sid}] „{e['text']}“")
+        return "\n".join(lines)
+    if rendering == "evidence_sources":
+        ids = list(dict.fromkeys(str(e["source_id"]) for e in ev if e.get("source_id") is not None))
+        if ev and not ids:
+            raise NotDetermined("evidence_sources needs source ids")
+        return ", ".join(ids) if ids else "Žádný"
+    if rendering == "json":
+        return _dumps({"vyrok": verdict, "dukazy": [
+            {"zdroj": None if e.get("source_id") is None else str(e["source_id"]), "text": e["text"]} for e in ev]})
 
 
 def _alignment(rendering, t, source, opts):
     pairs = t["pairs"]
     if rendering == "json_pairs":
         return _dumps(pairs)
+    if rendering == "side_by_side":
+        raise NotDetermined("side_by_side needs the texts of both sides")
     if rendering == "pair_lines":
         sep = opts.get("separator", " = ")
         return "\n".join(f"{'-' if l is None else l}{sep}{'-' if r is None else r}" for l, r in pairs) or EMPTY
@@ -476,15 +593,27 @@ RENDERERS = {
     "token_annotation": _token_annotation, "labels": _labels, "ordering": _ordering,
     "ranking": _ranking, "segmentation": _segmentation, "item_selection": _item_selection,
     "records": _records, "grounded_answer": _grounded_answer, "alignment": _alignment,
+    "verdict": _verdict,
 }
 
 
 def render(target_type: str, rendering: str, target: dict, source: str | None = None, **opts) -> str:
-    fn = RENDERERS[target_type]
-    out = fn(rendering, target, source, opts)
+    if target_type not in RENDERERS:
+        raise ValueError(f"unknown target type {target_type!r}")
+    out = RENDERERS[target_type](rendering, target, source, opts)
     if out is None:
-        raise NotDetermined(f"{target_type}.{rendering}")
+        raise ValueError(f"unknown rendering {target_type}.{rendering}")
     return out
+
+
+def applicability(target_type: str, rendering: str, target: dict, source: str | None = None,
+                  **opts) -> str | None:
+    """None if the rendering can express this target without loss, else the reason it cannot."""
+    try:
+        render(target_type, rendering, target, source, **opts)
+    except NotDetermined as e:
+        return str(e)
+    return None
 
 
 def matches(target_type: str, rendering: str, produced: str, expected: str) -> bool:
@@ -508,15 +637,18 @@ def _input_items(inp) -> dict[str, str] | None:
     return None
 
 
-def render_example(task: dict, example: dict) -> str:
-    """Render a catalogue example's canonical target in the example's representation.
+def render_example(task: dict, example: dict, rendering: str | None = None) -> str:
+    """Render a catalogue example's canonical target in the example's representation (or in
+    another `rendering` of the task).
 
-    Options come from the task (`representations.options.<rendering>`) and may be overridden by
-    the example (`render_options`)."""
+    Options come from the task (`representations.options.<rendering>`); the example's own
+    `render_options` apply only to the example's representation."""
     from .catalogue import _example_sources, _primary_source
-    rendering = example["representation"]
+    own = rendering is None or rendering == example["representation"]
+    rendering = rendering or example["representation"]
     opts = dict(((task.get("representations") or {}).get("options") or {}).get(rendering) or {})
-    opts.update(example.get("render_options") or {})
+    if own:
+        opts.update(example.get("render_options") or {})
     items = _input_items(example.get("input"))
     if items is not None:
         opts.setdefault("items", items)

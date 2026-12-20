@@ -123,6 +123,7 @@ tasks:
     representations:
       default: titled_segments
       supported: [titled_segments, blank_line_separated, separator_tag, numbered_segments, json_segments, first_words]
+      default_by: {parameter: titles, values: {none: blank_line_separated}}
     generation:
       method: hybrid
       description: >-
@@ -233,8 +234,8 @@ tasks:
         parameters: {page_kind: real, titles: none, include_ads: true}
         target:
           segments: ["Spolek divadelních ochotníků v Hlinsku sehraje v neděli\ndne 14. února v sále hostince „U Lípy“ veselohru\n„Paní mincmistrová“. Čistý výnos věnuje se na\nzřízení obecní knihovny. Počátek o 7. hod. večer.", "ZÁVOD KOLÁŘSKÝ Jan Dvořák v Hlinsku\nodporučuje svůj bohatý sklad vozů všeho druhu\nza ceny nejmírnější."]
-        representation: numbered_segments
-        output: "1. Spolek divadelních ochotníků v Hlinsku sehraje v neděli\ndne 14. února v sále hostince „U Lípy“ veselohru\n„Paní mincmistrová“. Čistý výnos věnuje se na\nzřízení obecní knihovny. Počátek o 7. hod. večer.\n2. ZÁVOD KOLÁŘSKÝ Jan Dvořák v Hlinsku\nodporučuje svůj bohatý sklad vozů všeho druhu\nza ceny nejmírnější."
+        representation: blank_line_separated
+        output: "Spolek divadelních ochotníků v Hlinsku sehraje v neděli\ndne 14. února v sále hostince „U Lípy“ veselohru\n„Paní mincmistrová“. Čistý výnos věnuje se na\nzřízení obecní knihovny. Počátek o 7. hod. večer.\n\nZÁVOD KOLÁŘSKÝ Jan Dvořák v Hlinsku\nodporučuje svůj bohatý sklad vozů všeho druhu\nza ceny nejmírnější."
     limitations: >-
       The OCR reading order of multi-column pages is sometimes wrong, so an article can be
       interleaved with another; such pages are excluded (the task assumes a correct reading
@@ -549,6 +550,7 @@ tasks:
     representations:
       default: label_only
       supported: [label_only, label_list, json, label_with_reason]
+      default_by: {parameter: multi_label, values: {true: label_list}}
     generation:
       method: hybrid
       description: Annotation (PDiT) and deterministic connective-based labels where available; teacher for the rest, checked by the judge. Ambiguous pairs get a set of acceptable labels instead of a single one.

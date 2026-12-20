@@ -689,7 +689,7 @@ tasks:
         inflected variants elsewhere in the text are not separate items.
     representations:
       default: span_list
-      supported: [span_list, json_records, marked_source, inline_tags]
+      supported: [span_list, json_records, marked_source, inline_tags]   # markup renderings only for k=1 (they would lose the ranking)
     generation:
       method: hybrid
       description: >-
@@ -714,6 +714,7 @@ tasks:
       - input: {text: "Digitalizace historických novin pokračuje. Největší potíže při rozpoznávání textu působí fraktura, kterou dnešní systémy čtou s větší chybovostí než antikvu."}
         parameters: {k: 3, phrase_length: both}
         target:
+          ranked: true
           spans:
             - {text: "Digitalizace historických novin"}
             - {text: "rozpoznávání textu"}

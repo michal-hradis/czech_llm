@@ -107,8 +107,9 @@ tasks:
     representations:
       default: lines
       supported: [lines, json_object, markdown_table]
+      default_by: {parameter: mode, values: {multiple_choice: json_object}}
       options:
-        lines: {line_template: "{otazka}"}
+        lines: {line_template: "{otazka}", omits: [odpoved]}   # the answer is part of the input
     generation:
       method: teacher
       description: >-

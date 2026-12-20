@@ -518,7 +518,7 @@ tasks:
             "1": "Požár vznikl od neuhašené lampy ve stodole."
         parameters: {n_statements: 1}
         target:
-          labels: [pouze možnost]
+          per_item: {"1": [pouze možnost]}
           label_set: [text to tvrdí, text to popírá, pouze možnost, pouze podmínka nebo předpoklad, názor, tvrzení připsané jinému]
         representation: label_only
         output: "pouze možnost"

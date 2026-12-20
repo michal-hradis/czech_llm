@@ -328,6 +328,7 @@ tasks:
     representations:
       default: lines
       supported: [lines, markdown_table, json, json_object]
+      default_by: {parameter: mode, values: {paradigm: markdown_table}}
       options:
         lines: {line_template: "{tvar}"}
     generation:

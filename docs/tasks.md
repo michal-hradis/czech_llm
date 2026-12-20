@@ -114,20 +114,46 @@ Rules:
 * **Reference renderers** (`czech_tasks/render.py`) implement every rendering as a function of the
   canonical target and the input. Task-specific choices are given per task in
   `representations.options.<rendering>`: a line template, the token field, UD tags vs. Czech names.
-  Column headings of tables come from the `label` of a record field. Renderings that need data the
-  target lacks raise `NotDetermined`: `edit_list` without aligned edits, `label_with_reason` without
-  an explanation. Every catalogue example is rendered in tests and must equal its stated output.
-* **Format checks** (`czech_tasks/checks.py`, `check_output`) validate any output, whether from a
-  teacher or a model under evaluation, in a given rendering without a reference. They check:
-  * that JSON parses;
-  * verbatim spans and quotations;
-  * that ids come from the candidates, and that orderings are permutations;
-  * that the source is unchanged around markup;
-  * that segments reproduce the source;
-  * that labels are from the label set.
+  Column headings of tables come from the `label` of a record field.
+* **Applicability.** A rendering applies to a target only if it can express the whole target. A
+  format change must never silently change the semantic content. Otherwise the renderer raises
+  `NotDetermined` (`render.applicability()` reports the reason), and generation must not sample
+  that rendering for that example. Examples:
+  * one label for a per-item target, or one JSON object for several records;
+  * position-ordered markup of importance-ranked spans (`ranked: true`);
+  * inline tags for unlabelled spans, or for labels that are not valid tag names;
+  * overlapping spans in markup;
+  * offsets or markup for spans from several documents;
+  * one line per segment when segments contain line breaks;
+  * an edit list without aligned edits;
+  * a line template that drops fields with values (unless declared in `omits`).
 
-  #7 uses them to filter teacher outputs, and #4 uses them to separate format errors from content
-  errors.
+  Intentional projections, such as only the evidence or only the passage ids, are separate
+  renderings that the instruction asks for explicitly. When the natural default depends on a
+  parameter (single vs. multi-label, single form vs. paradigm), `representations.default_by`
+  picks it, and `catalogue.default_representation()` resolves it. The default must apply to
+  every example.
+* **Format checks** (`czech_tasks/checks.py`, `check_output`) validate any output, whether from a
+  teacher or from a model under evaluation, in a given rendering, without a reference. They check:
+  * JSON structure, keys and value types;
+  * verbatim spans and quotations, as exact substrings (of the right source for multi-document
+    input);
+  * offsets within bounds;
+  * that ids come from the candidates, and that orderings are permutations including
+    multiplicities;
+  * exact reproduction of the source around markup and between segment boundaries;
+  * label sets.
+
+  Malformed outputs give errors, never exceptions. A rendering without a checker reports
+  "no format check implemented" instead of passing. #7 uses the checks to filter teacher
+  outputs, and #4 uses them to separate format errors from content errors. Semantic scoring is
+  the job of the #4 metrics.
+* **Tests:**
+  * every example renders to its stated output;
+  * every supported rendering of every example either passes its format check or is explicitly
+    not applicable;
+  * known lossy cases are rejected;
+  * malformed outputs, including those found in review, are rejected.
 * In catalogue examples, targets use the shorthand in
   `representations.yaml#example_target_shorthand`: spans and edits are given by text, and the
   validator checks that they occur in the input.

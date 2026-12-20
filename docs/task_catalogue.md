@@ -3542,7 +3542,7 @@ který se měl konati 12. t. m., odkládá se
 na neurčito.
 ```
 
-**Example 2** (representation `numbered_segments`; page_kind: real; titles: none; include_ads: True):
+**Example 2** (representation `blank_line_separated`; page_kind: real; titles: none; include_ads: True):
 
 ```text
 Spolek divadelních ochotníků v Hlinsku sehraje v neděli
@@ -3557,11 +3557,12 @@ za ceny nejmírnější.
 Output:
 
 ```text
-1. Spolek divadelních ochotníků v Hlinsku sehraje v neděli
+Spolek divadelních ochotníků v Hlinsku sehraje v neděli
 dne 14. února v sále hostince „U Lípy“ veselohru
 „Paní mincmistrová“. Čistý výnos věnuje se na
 zřízení obecní knihovny. Počátek o 7. hod. večer.
-2. ZÁVOD KOLÁŘSKÝ Jan Dvořák v Hlinsku
+
+ZÁVOD KOLÁŘSKÝ Jan Dvořák v Hlinsku
 odporučuje svůj bohatý sklad vozů všeho druhu
 za ceny nejmírnější.
 ```

@@ -494,7 +494,7 @@ tasks:
           summary: "Obecní rada v Kolíně schválila 5. května stavbu nové školy a tělocvičny."
         parameters: {check_omissions: false, n_errors: 2}
         target:
-          fields: {typ: {type: enum, enum: [zkresleno, přidáno, vynecháno]}, uryvek: {type: str, verbatim: true}, v_textu: {type: str, verbatim: true}}
+          fields: {typ: {type: enum, enum: [zkresleno, přidáno, vynecháno]}, uryvek: {type: str, verbatim: true, in: summary}, v_textu: {type: str, verbatim: true, in: text}}
           records:
             - {typ: zkresleno, uryvek: "5. května", v_textu: "3. května"}
             - {typ: přidáno, uryvek: "a tělocvičny", v_textu: null}
@@ -505,7 +505,7 @@ tasks:
           summary: "Kolínská rada 3. května schválila stavbu nové školy, jejíž náklady odhadla na 2 miliony korun."
         parameters: {check_omissions: false, n_errors: 0}
         target:
-          fields: {typ: {type: enum, enum: [zkresleno, přidáno, vynecháno]}, uryvek: {type: str, verbatim: true}, v_textu: {type: str, verbatim: true}}
+          fields: {typ: {type: enum, enum: [zkresleno, přidáno, vynecháno]}, uryvek: {type: str, verbatim: true, in: summary}, v_textu: {type: str, verbatim: true, in: text}}
           records: []
         representation: lines
         output: "Žádné"

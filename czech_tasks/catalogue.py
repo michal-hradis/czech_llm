@@ -78,6 +78,18 @@ class Catalogue:
         return self.representations["target_types"]
 
 
+def default_representation(task: dict, parameters: dict | None = None) -> str:
+    """The task's default rendering for an example with these parameters (`default_by`)."""
+    reps = task["representations"]
+    dby = reps.get("default_by")
+    if dby and parameters and dby["parameter"] in parameters:
+        v = parameters[dby["parameter"]]
+        for key, r in (dby.get("values") or {}).items():
+            if key == v or str(key).lower() == str(v).lower():
+                return r
+    return reps["default"]
+
+
 def _load(path: Path) -> Any:
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
@@ -235,7 +247,7 @@ def check_example(task: dict, example: dict, cat: Catalogue) -> list[str]:
                     errs.append(f"{tid}: record key {k!r} not in fields")
             for k, spec in fields.items():
                 v = rec.get(k)
-                if isinstance(spec, dict) and spec.get("verbatim") and isinstance(v, str) and not in_source(v):
+                if isinstance(spec, dict) and spec.get("verbatim") and isinstance(v, str) and not in_source(v, spec.get("in")):
                     errs.append(f"{tid}: verbatim field {k}={v!r} not in input")
     elif ttype == "labels":
         label_set = target.get("label_set") or task["canonical_target"].get("label_set")
@@ -315,6 +327,13 @@ def validate(cat: Catalogue | None = None) -> list[str]:
             for r in supported:
                 if r not in renderings:
                     errs.append(f"{tid}: representation {r!r} not defined for target type {ttype}")
+            dby = reps.get("default_by")
+            if dby:
+                if dby.get("parameter") not in {p.get("name") for p in task.get("parameters") or []}:
+                    errs.append(f"{tid}: default_by refers to unknown parameter {dby.get('parameter')!r}")
+                for r in (dby.get("values") or {}).values():
+                    if r not in supported:
+                        errs.append(f"{tid}: default_by rendering {r!r} not supported")
             for r in (reps.get("options") or {}):
                 if r not in supported:
                     errs.append(f"{tid}: options for unsupported representation {r!r}")
