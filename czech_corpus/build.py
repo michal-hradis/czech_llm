@@ -2,8 +2,11 @@
 
 Split policy (see docs/dataset.md):
 * Documents are joined into components by shared ``group_id`` (a work, a session,
-  a library document, a Wikipedia article ...) and by exact or near-duplicate
-  text across sources. Relationships are recorded for all documents *before*
+  a library document, a Wikipedia article ...), by shared Kramerius uuids (a
+  semANT document or its parent volume, the scans a Wikisource page cites), by
+  exact or near-duplicate text across sources, and by partial overlap (much of a
+  shorter document's text inside a longer one, e.g. an OCR excerpt of a book that
+  Wikisource transcribes chapter by chapter). Relationships are recorded for all documents *before*
   duplicates are dropped, so a removed duplicate still connects its groups.
   A component never crosses split boundaries.
 * Each component is assigned by a seeded hash of its key: ``test`` (benchmark
@@ -44,6 +47,15 @@ DEFAULTS = {
     "minhash_threshold": 0.8,
     "shingle_words": 5,
     "max_chars_for_hash": 30000,
+    # partial overlap (an excerpt inside a longer text, e.g. a semANT OCR excerpt of a book that
+    # Wikisource transcribes chapter by chapter): documents sharing >= containment_threshold of the
+    # smaller one's sampled word 5-grams (1 in containment_sample, at least containment_min_hits of
+    # them) are linked into one split component; nothing is dropped. 5-grams found in more than
+    # containment_max_postings documents (boilerplate) are ignored.
+    "containment_sample": 8,
+    "containment_threshold": 0.1,
+    "containment_min_hits": 8,
+    "containment_max_postings": 5,
     # which copy survives when same-origin duplicates are dropped (earlier wins)
     "source_priority": ["ud", "wikisource", "psp", "semant", "wikipedia", "butlcc", "wmt"],
 }
@@ -81,6 +93,71 @@ def quality_reason(doc: dict, cfg: dict) -> str | None:
         # Czech docs quoting many foreign titles keep a solid Czech function-word rate
         return f"language_{lang}"
     return None
+
+
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def kramerius_uuids(doc: dict) -> set[str]:
+    """Kramerius object uuids a document comes from or cites (the semANT document and its parent,
+    the scans a Wikisource transcription links to). Documents sharing one share a split."""
+    prov, meta = doc.get("provenance") or {}, doc.get("meta") or {}
+    vals = [prov.get("kramerius_uuid"), prov.get("parent_uuid"), *(meta.get("kramerius_uuids") or [])]
+    found = {u for v in vals if isinstance(v, str) for u in _UUID.findall(v.lower())}
+    # OCR records whose id embeds the Kramerius object, i.e. BUT-LCC historical "uuid:<uuid>-r000"
+    # (other BUT-LCC parts use the same form for their own record ids)
+    if doc.get("text_origin") == "ocr":
+        found.update(m[5:] for m in re.findall(r"uuid:" + _UUID.pattern, str(doc.get("source_id", "")).lower()))
+    return found
+
+
+def _sampled_shingles(args) -> list[int]:
+    """Word 5-gram hashes (stable across runs) kept when hash % sample == 0."""
+    text, k, sample = args
+    words = _WORD.findall(normalize_for_hash(text))
+    out = set()
+    for i in range(max(1, len(words) - k + 1)):
+        h = int.from_bytes(hashlib.blake2b(" ".join(words[i:i + k]).encode("utf-8"),
+                                           digest_size=8).digest(), "big")
+        if h % sample == 0:
+            out.add(h)
+    return sorted(out)
+
+
+def containment_links(texts: list[str], cfg: dict) -> list[tuple[int, int, float]]:
+    """Pairs (i, j, containment) whose shared sampled 5-grams cover >= the threshold of the
+    smaller side's (i is the side it is measured on)."""
+    with Pool() as pool:
+        sh = pool.map(_sampled_shingles, [(t, cfg["shingle_words"], cfg["containment_sample"])
+                                          for t in texts], chunksize=32)
+    cap = cfg["containment_max_postings"]
+    post: dict[int, int | list[int]] = {}
+    for i, hs in enumerate(sh):
+        for h in hs:
+            p = post.get(h)
+            if p is None:
+                post[h] = i
+            elif isinstance(p, int):
+                post[h] = [p, i]
+            elif len(p) <= cap:
+                p.append(i)
+    links = []
+    for i, hs in enumerate(sh):
+        if len(hs) < cfg["containment_min_hits"]:
+            continue
+        hits: Counter = Counter()
+        for h in hs:
+            p = post[h]
+            if isinstance(p, int):
+                continue  # only in this document
+            if len(p) <= cap:
+                hits.update(j for j in p if j != i)
+        for j, n in hits.items():
+            c = n / len(hs)
+            if n >= cfg["containment_min_hits"] and c >= cfg["containment_threshold"] \
+                    and len(hs) <= len(sh[j]):
+                links.append((i, j, round(c, 3)))
+    return links
 
 
 class UnionFind:
@@ -142,6 +219,8 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
     uf = UnionFind()
     for d in docs:
         uf.union("doc:" + d["id"], "group:" + (d.get("group_id") or d["id"]))
+        for u in kramerius_uuids(d):
+            uf.union("doc:" + d["id"], "kramerius:" + u)
 
     # 2) exact duplicates (normalized text) ----------------------------------------
     seen: dict[bytes, str] = {}
@@ -197,6 +276,18 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
     log(f"{len(docs)} docs after near-dup removal ({sum(near_dups.values())} dropped, "
         f"{unverified} LSH candidates rejected by exact Jaccard)")
 
+    # 3b) partial overlap: link (never drop) a document to the longer ones containing much of it
+    overlaps: dict[str, set[str]] = defaultdict(set)
+    n_links = 0
+    for i, j, _ in containment_links([d["text"] for d in docs], cfg):
+        a, b = docs[i], docs[j]
+        uf.union("doc:" + a["id"], "doc:" + b["id"])
+        if (a.get("group_id") or a["id"]) != (b.get("group_id") or b["id"]):
+            overlaps[a["id"]].add(b["id"])
+            overlaps[b["id"]].add(a["id"])
+            n_links += 1
+    log(f"{n_links} partial-overlap links across groups")
+
     # 4) split assignment per component ------------------------------------------------
     def split_of(root: str) -> str:
         u = stable_unit(cfg["seed"], "split", root)
@@ -211,7 +302,8 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
         root = uf.find("doc:" + d["id"])
         d["split"] = split_of(root)
         d["component"] = root
-        d["dedup"] = {"near_duplicates": sorted(near.get(d["id"], ()))[:20]}
+        d["dedup"] = {"near_duplicates": sorted(near.get(d["id"], ()))[:20],
+                      "overlaps": sorted(overlaps.get(d["id"], ()))[:20]}
         by_split[d["split"]].append(d)
 
     # 5) write -------------------------------------------------------------------
@@ -240,7 +332,8 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
         "filtering": {"rejected": dict(sorted(rejected.items())),
                       "exact_duplicates": dict(exact_dups),
                       "near_duplicates_dropped": dict(near_dups),
-                      "lsh_candidates_rejected": unverified},
+                      "lsh_candidates_rejected": unverified,
+                      "partial_overlap_links": n_links},
     }
     (out_dir / "build.json").write_text(json.dumps(build_info, ensure_ascii=False, indent=2),
                                         encoding="utf-8")

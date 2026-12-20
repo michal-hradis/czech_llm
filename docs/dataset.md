@@ -1,15 +1,21 @@
 # Czech source-text dataset: target, sampling, splits, workflow
 
-## Status (v0.1, 2026-12-20)
+## Status (v0.2, 2026-12-20)
 
-`data/dataset/v0.1`: **51,362 documents, 41.9M words, 266M characters** from BUT-LCC,
-Wikisource, Wikipedia, UD, psp.cz and WMT (see [stats.md](stats.md)). Splits: 48,626 train,
-1,058 validation and 1,678 test.
+`data/dataset/v0.2`: **60,805 documents, 56.7M words, 359M characters** from semANT, BUT-LCC,
+Wikisource, Wikipedia, UD, psp.cz and WMT (see [stats.md](stats.md)). Splits: 57,624 train,
+1,163 validation and 2,018 test.
 
-**v0.1 is preliminary and its splits are not frozen.** semANT is not included yet, which is why
-uncorrected OCR is only about 8 % of the words and pre-1990 text only about 39 %. The definitive
-splits, including the benchmark reserve, are built and frozen only after the semANT sample
-(10,000 documents) is integrated. **Do not start benchmark or training-data generation from v0.1.**
+v0.2 adds the semANT sample: 9,443 excerpts of uncorrected OCR from Czech digital libraries,
+1500s–2020s, mostly 1800–1945. With it, uncorrected OCR is 32 % of the words (8 % in v0.1) and
+text from before 1990 is 53 % (39 % in v0.1). Documents are also linked into one split
+component by shared Kramerius uuids and by partial text overlap. Of the 700 overlap links found,
+138 join a semANT excerpt to a Wikisource or BUT-LCC text of the same work.
+
+**The splits are not frozen yet.** v0.2 is the candidate for the definitive release, including
+the benchmark reserve. It becomes definitive, with its id lists committed, once the remaining
+limitations listed under [Benchmark reserve](#benchmark-reserve) are resolved or accepted.
+v0.1 is superseded.
 
 ## Purpose and target volume
 
@@ -38,7 +44,7 @@ Per-source budgets (configs/sources.yaml):
 
 | source | budget | expected share |
 |---|---|---|
-| semANT | 10,000 documents pre-selected from the semANT export (partially stratified by time and source); integrated in a follow-up | largest historical OCR part |
+| semANT | the stratified 9,864-document sample `sample.cz.2` (books, periodicals and other items × historical periods, many periodical titles); one excerpt of 12 contiguous OCR chunks (about 10k characters) per document | 9.4k docs, ~93M chars, largest historical OCR part |
 | psp.cz | 8 sessions per term (16 before 1945) × 4 pages; v0.1 from cache (terms up to 1993–96) | 1.3k docs, 1850–1995 |
 | Wikisource | all works, ≤ 20 pages each; 15 % of Ottův slovník entries | 11.6k docs, ~100M chars |
 | Wikipedia | 4 % of articles with 1.5k–60k chars | ~10k docs |
@@ -55,9 +61,9 @@ period or genre cell turns out too thin for the task catalogue (#3).
 scripts/download_public.sh           # Wikipedia, Wikisource, UD, WMT (~1.1 GB raw)
 uv run czech-corpus prepare wikipedia wikisource ud wmt
 uv run czech-corpus prepare psp --set cache_only=false   # polite crawl, ~1-3 h, cached in data/raw/psp/http_cache
-uv run czech-corpus prepare semant --set input_dir=/path/to/semant_export
+uv run czech-corpus prepare semant          # reads data/raw/semant (sample copied from the semANT export)
 HF_TOKEN=... uv run czech-corpus prepare butlcc
-uv run czech-corpus build --version v0.1
+uv run czech-corpus build --version v0.2
 ```
 
 * `prepare` runs one adapter (`czech_corpus/sources/*.py`) and writes
@@ -66,8 +72,9 @@ uv run czech-corpus build --version v0.1
   hash, so the same raw inputs and config always give the same documents. Changing a rate only
   adds or removes the documents near the threshold.
 * No large corpus is downloaded in full. BUT-LCC is streamed from the beginning of selected shards,
-  psp.cz is sampled per term and session, and semANT is read in three streaming passes over a local
-  export.
+  psp.cz is sampled per term and session, and semANT reads only the documents of a pre-drawn
+  sample (`data/raw/semant/sample.cz.2`, selection described in
+  `data/raw/semant/sample.cz.README.md` and [sources.md](sources.md)).
 * `psp.cache_only: true` (the v0.1 setting) only replays the existing page cache in
   `data/raw/psp/http_cache`. On a fresh machine, run with `cache_only=false` to crawl.
 * `data/` is a symlink to large storage (`/mnt/maia/czech_llm_data`) and is not committed.
@@ -90,16 +97,24 @@ conflicting or missing frozen assignments. It is deliberately not implemented ye
    signal is also weak, so Czech articles that list foreign titles are kept. Counts per source and
    reason go to `build.json`.
 2. **Relationships first:** group membership (`group_id`: same work, session, library document,
-   article) and duplicate links are recorded for *all* documents before anything is dropped. A
-   removed duplicate therefore still joins the groups it belonged to.
+   article), shared Kramerius uuids (a semANT document or its parent volume, the scans a
+   Wikisource page cites, the uuid in a BUT-LCC historical record id) and duplicate links are
+   recorded for *all* documents before anything is dropped. A removed duplicate therefore still
+   joins the groups it belonged to.
 3. **Exact duplicates** (normalized text) are dropped. Which copy survives follows a source priority.
 4. **Near duplicates:** MinHash LSH over word 5-gram shingles proposes candidates across all
    sources. Each candidate is verified by exact shingle Jaccard (≥ 0.8) on the full texts.
    Verified duplicates with the same text origin are dropped. Those with a different origin (OCR
    vs. transcription) are kept, linked and placed in the same split.
-5. **Splits:** a seeded hash of each component's key assigns **test 3 %**, **validation 2 %** and
+5. **Partial overlap:** a document is linked to every longer document that contains at least
+   10 % of its word 5-grams (a 1-in-8 hash sample, at least 8 sampled hits; 5-grams found in more
+   than 5 documents are ignored as boilerplate). This catches what whole-document Jaccard misses,
+   e.g. a semANT OCR excerpt of a book that Wikisource transcribes chapter by chapter, or two
+   anthologies printing the same poems. Nothing is dropped; the link is recorded in
+   `dedup.overlaps` and puts both documents in one component.
+6. **Splits:** a seeded hash of each component's key assigns **test 3 %**, **validation 2 %** and
    **train 95 %**. A work, a session or two versions of the same text never straddle splits.
-6. **Statistics:** `stats.json` and `stats.md` give size, document count, words and characters by
+7. **Statistics:** `stats.json` and `stats.md` give size, document count, words and characters by
    split, source, period, genre, text origin and redistribution class, a period × genre matrix and
    length percentiles.
 
@@ -107,20 +122,24 @@ conflicting or missing frozen assignments. It is deliberately not implemented ye
 
 `test` is the **benchmark reserve for #4**. Its documents, and anything in the same component,
 must not be used for training-data generation (#7–#9). The reserve becomes definitive with the
-first release that includes semANT. Its id lists will then be committed to the repo so that it is
-fixed and visible in Git even though the data is not.
+first release that includes semANT (v0.2 is the candidate). Its id lists will then be committed
+to the repo so that it is fixed and visible in Git even though the data is not.
 
-Known limitations, to address before that release (review of PR #10):
+Known limitations (review of PR #10):
 
-* Whole-document Jaccard misses partial overlaps, e.g. a semANT excerpt vs. the full Wikisource
-  transcription of the same work. The MinHash signature uses only the first 30k characters
-  (verification uses the full text). Known Kramerius UUID links across sources should be used for
-  grouping.
+* Resolved in v0.2: partial overlaps (step 5) and Kramerius uuid links across sources (step 2).
+  The near-duplicate MinHash signature still uses only the first 30k characters (verification
+  uses the full text), but partial-overlap linking covers whole documents.
+Still open before freezing:
+
 * Source manifests do not yet record immutable input revisions or checksums.
 * Wikisource does not yet use translation licences in the licence record, and treats every CC
   licence as `allowed` (ignoring NC variants).
 * Statistics do not yet separate online discussions from transcribed speech (both are `spoken`;
   `meta.subgenre` tells them apart).
+* semANT books have no genre in the catalogue, so all 2.7k book excerpts are `nonfiction`, which
+  includes novels and poetry (see [sources.md](sources.md)). Per-genre benchmark slices of the
+  historical material need a better genre signal first.
 
 Caveats:
 

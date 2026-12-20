@@ -56,10 +56,13 @@ butlcc:
 
 semant:
   seed: 0
-  # Directory with the semANT export (documents + chunks), see czech_corpus/sources/semant.py
-  input_dir: null
-  max_docs_per_period: 6000
-  excerpt_chunks: 8         # one excerpt of contiguous chunks (~8-12k chars) per sampled document
+  # semANT document sample (stratified by class x period, many periodical titles; see
+  # data/raw/semant/sample.cz.README.md and czech_corpus/sources/semant.py). Relative to the repo.
+  input_dir: data/raw/semant
+  sample: sample.cz.2
+  excerpt_chunks: 12        # one excerpt of 12 contiguous OCR chunks (~10k chars) per document
+  min_window_czech_fraction: 0.9   # excerpt start drawn among windows at least this Czech
+  min_document_czech_fraction: 0.5 # skip the document if no window reaches this
   public_domain_before_year: 1900  # crude licence heuristic; see docs/sources.md
   min_chars: 1000
 
