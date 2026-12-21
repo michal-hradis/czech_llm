@@ -27,6 +27,7 @@ import json
 import math
 import random
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import Callable, Iterable
@@ -53,8 +54,15 @@ LETTERS = "ABCDEFGHIJ"
 
 
 def load_spec(path: Path = SPEC_PATH) -> dict:
+    """The spec; `include: other.yaml` first takes all tasks of another spec (same directory)."""
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        spec = yaml.safe_load(f)
+    if spec.get("include"):
+        base = load_spec(Path(path).parent / spec["include"])
+        spec["tasks"] = {**base["tasks"], **(spec.get("tasks") or {})}
+        spec["included_spec_sha256"] = __import__("hashlib").sha256(
+            (Path(path).parent / spec["include"]).read_bytes()).hexdigest()
+    return spec
 
 
 def period_group(period: str | None) -> str:
@@ -138,6 +146,7 @@ class Ctx:
         self._vocab_fn = vocab_fn
         self._vocab: dict[int, set[str]] = {}
         self.used_components: dict[str, Counter] = {}
+        self.silver: list[dict] | None = None
 
     def vocab(self, min_count: int) -> set[str]:
         if min_count not in self._vocab:
@@ -206,9 +215,19 @@ def format_clause(cat: catmod.Catalogue, target_type: str, rendering: str, fill:
     return clause
 
 
+# input kinds of the silver tasks: (heading of the query, heading of the passages)
+QUERY_INPUTS = {"query_items": ("Dotaz", "Pasáže"), "question_items": ("Otázka", "Pasáže"),
+                "claim_items": ("Tvrzení", "Úryvky"), "query_text": ("Dotaz", None)}
+
+
 def input_block(inp: dict, kind: str) -> str:
     if kind == "items":
         return "Úseky:\n" + "\n".join(f"[{k}] {v}" for k, v in inp["items"].items())
+    if kind in QUERY_INPUTS:
+        q, head = QUERY_INPUTS[kind]
+        if head is None:
+            return f"{q}: {inp['query']}\n\nText:\n{inp['text']}"
+        return f"{q}: {inp['query']}\n\n{head}:\n" + "\n".join(f"[{k}] {v}" for k, v in inp["items"].items())
     return "Text:\n" + inp["text"]
 
 
@@ -223,7 +242,21 @@ CLAUSE_FILL = {
     ("labels", "json"): {"json_shape": '{"kategorie": "..."}'},
     ("token_annotation", "word_slash"): {"field_name": "základní tvar", "example": "psy/pes"},
     ("token_annotation", "json_tokens"): {"json_keys": '"slovo" a "lemma"'},
+    ("ranking", "id_list"): {"cutoff_clause": ""},
+    ("spans", "inline_tags"): {"tag_examples": "<osoba>…</osoba>, <místo>…</místo> a podobně podle kategorie"},
+    ("verdict", "verdict_with_evidence"): {"label_set": "podporováno, vyvráceno, nebo nedostatek informací"},
 }
+# placeholders that depend on the task, not only on the rendering
+TASK_CLAUSE_FILL = {
+    ("ext.ner", "span_list"): {"label_clause": " a před něj napiš kategorii a dvojtečku (např. „osoba: Karel Čapek“); "
+                                               "pokud v textu žádná entita není, napiš „Žádné“"},
+    ("ret.relevant_span_highlight", "span_list"): {"label_clause": ""},
+}
+
+
+def clause_fill(task_id: str, ttype: str, rendering: str) -> dict | None:
+    f = {**CLAUSE_FILL.get((ttype, rendering), {}), **TASK_CLAUSE_FILL.get((task_id, rendering), {})}
+    return f or None
 
 
 def finish_case(ctx: Ctx, task: dict, tspec: dict, *, doc: dict | list[dict], inp: dict, target: dict,
@@ -235,13 +268,13 @@ def finish_case(ctx: Ctx, task: dict, tspec: dict, *, doc: dict | list[dict], in
     rep = tspec["representation"]
     ins_spec = tspec["instruction"][ins_key] if ins_key else tspec["instruction"]
     ins = instruction_core(task, ins_spec, fill)
-    clause = format_clause(ctx.cat, ttype, rep, CLAUSE_FILL.get((ttype, rep)))
+    clause = format_clause(ctx.cat, ttype, rep, clause_fill(task["id"], ttype, rep))
     ins["format_clause"] = clause
     return {
         "task_id": task["id"], "family": catmod.PREFIXES[task["id"].split(".")[0]], "target_type": ttype,
         "representation": rep, "variant": "main", "base_case_id": None,
         "parameters": parameters, "slices": slices, "strata": strata,
-        "documents": [doc_ref(d) for d in docs],
+        "documents": [doc_ref(d) for d in docs],     # (silver items carry refs already)
         "input": inp, "input_kind": input_kind, "target": target, "check": check,
         "instruction": ins, "messages": make_messages(ins, clause, input_block(inp, input_kind)),
         "max_output_tokens": None,              # set by output_budget() once the case is complete
@@ -269,7 +302,14 @@ def output_budget(case: dict) -> int:
             return SUMMARY_BUDGET
         hi = (case["scoring"].get("constraints") or {}).get("length_ratio", [1, 1.5])[1]
         return _round16(len(case["input"]["text"]) * hi / CHARS_PER_TOKEN_BUDGET + 32)
-    return _round16(len(reference_output(case)) / CHARS_PER_TOKEN_BUDGET + 32)
+    ref = _round16(len(reference_output(case)) / CHARS_PER_TOKEN_BUDGET + 32)
+    if case["scoring"]["approach"] == "silver":
+        # a correct answer may differ from the silver one in length (more spans, a longer
+        # answer or quotation): a span answer may list the whole text, the others get 256
+        if case["target_type"] == "spans":
+            return max(ref, _round16(len(case["input"]["text"]) / CHARS_PER_TOKEN_BUDGET + 32))
+        return max(ref, 256)
+    return ref
 
 
 # ------------------------------------------------------------------------------ passages
@@ -714,11 +754,68 @@ def b_modernize(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
     return fill_quotas(ctx, task["id"], tspec["quotas"], ctx.docs, stratum, make)
 
 
+SILVER_INPUT = {"ext.ner": "text", "ret.relevance_classify": "query_items", "ret.rerank": "query_items",
+                "ret.relevant_span_highlight": "query_text", "ret.grounded_answer": "question_items",
+                "sem.claim_verify": "claim_items"}
+
+
+def silver_check(task_id: str, f: dict) -> dict:
+    """check_output context of a silver case."""
+    inp, t = f["input"], f["target"]
+    if task_id == "ext.ner":
+        return {"source": inp["text"], "label_set": t["label_set"]}
+    if task_id == "ret.relevant_span_highlight":
+        return {"source": inp["text"]}
+    if task_id in ("ret.relevance_classify",):
+        return {"items": inp["items"], "label_set": t["label_set"]}
+    if task_id == "ret.rerank":                  # no cut-off: every candidate must be ranked
+        return {"items": inp["items"], "n_selected": len(inp["items"])}
+    if task_id == "ret.grounded_answer":
+        return {"sources": inp["items"]}
+    return {"sources": inp["items"], "label_set": t["label_set"], "evidence_required": ["podporováno", "vyvráceno"]}
+
+
+def b_silver(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
+    """Cases from frozen silver annotations (silver.py), in hash order per quota key."""
+    from .silver import silver_dir
+    path = silver_dir(ctx.spec["version"]) / "frozen.jsonl.gz"
+    if ctx.silver is None:
+        if not path.exists():
+            raise FileNotFoundError(f"{path}: freeze the silver annotations first (czech-bench silver-freeze)")
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            ctx.silver = [json.loads(x) for x in f]
+    from .silver import _quota_key, pick
+    rejected = (ctx.spec.get("silver") or {}).get("rejected") or {}
+    out = []
+    sel = pick(ctx.silver, task["id"], tspec, ctx.seed, rejected)
+    for f in sel:
+        k = _quota_key(f, tspec)
+        tgt = dict(f["target"])
+        if f.get("ignore"):
+            tgt["ignore"] = f["ignore"]
+        if f.get("ignore_spans"):
+            tgt["ignore_spans"] = f["ignore_spans"]
+        params = {k2: v for k2, v in {"kind": f.get("kind"), "n_items": len(f["input"].get("items") or {}) or None,
+                                       "origin": f.get("candidate_origin") or f.get("passage_origin")}.items() if v}
+        c = finish_case(ctx, task, tspec, doc=f["documents"], inp=f["input"], target=tgt,
+                        input_kind=SILVER_INPUT[task["id"]], parameters=params,
+                        strata={**f["strata"], "stratum_silver": f["stratum"]}, slices=f["slices"],
+                        check=silver_check(task["id"], f),
+                        scoring={"approach": "silver", "silver_item": f["item_id"], "annotation": f.get("annotation")})
+        c["strata"]["stratum"] = k
+        out.append(c)
+    got = Counter(_quota_key(f, tspec) for f in sel)
+    short = {k: v - got[k] for k, v in tspec["quotas"].items() if got[k] < v}
+    if short:
+        print(f"WARNING: {task['id']}: fewer reliable silver items than the quota, short by {short}", file=sys.stderr)
+    return out
+
+
 BUILDERS = {
     "ocr_correct": b_ocr_correct, "diacritics_restore": b_diacritics_restore,
     "spelling_correct": b_spelling_correct, "whitespace_hyphenation": b_whitespace_hyphenation,
     "reorder": b_reorder, "lemmatize": b_lemmatize, "period_estimate": b_period_estimate,
-    "translate": b_translate, "summarize": b_summarize, "modernize": b_modernize,
+    "translate": b_translate, "summarize": b_summarize, "modernize": b_modernize, "silver": b_silver,
 }
 
 
@@ -735,7 +832,7 @@ def format_variant(ctx: Ctx, base: dict, rendering: str) -> dict:
     v["variant"] = "format"
     v["base_case_id"] = base["case_id"]
     v["case_id"] = f"{base['case_id']}@{rendering}"
-    clause = format_clause(ctx.cat, ttype, rendering, CLAUSE_FILL.get((ttype, rendering)))
+    clause = format_clause(ctx.cat, ttype, rendering, clause_fill(base["task_id"], ttype, rendering))
     v["instruction"]["format_clause"] = clause
     v["messages"] = make_messages(v["instruction"], clause, input_block(v["input"], v["input_kind"]))
     v["slices"] = list(v["slices"]) + (["heldout_format"] if rendering in heldout else []) + ["format_robustness"]
@@ -759,8 +856,10 @@ def reference_output(case: dict) -> str | None:
     if case["scoring"]["approach"] == "judge":
         return None
     opts = {}
-    if case["input_kind"] == "items":
+    if case["input_kind"] == "items" or case["input_kind"] in ("query_items",):
         opts["items"] = case["input"]["items"]
+    if case["input_kind"] in ("question_items", "claim_items"):
+        opts["sources"] = case["input"]["items"]
     if case["target_type"] == "token_annotation":
         opts["field"] = "lemma"
     return render(case["target_type"], case["representation"], case["target"], case["input"].get("text"), **opts)

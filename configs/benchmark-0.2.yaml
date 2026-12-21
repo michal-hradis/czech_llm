@@ -1,0 +1,109 @@
+# Benchmark specification bench-0.2 (#4): bench-0.1 unchanged plus six tasks with silver
+# references (docs/benchmark.md, "bench-0.2: silver references").
+#
+# `include` takes every task of bench-0.1 as it is (same seeds, same cases; only the version
+# label differs). The silver tasks are built from frozen annotations
+# (data/benchmark/bench-0.2/silver/frozen.jsonl.gz, `czech-bench silver-freeze`), prepared by the
+# two annotators below. Neither may be an evaluated teacher candidate.
+
+version: bench-0.2
+dataset_version: v0.2
+seed: 0
+max_per_component: 2
+include: benchmark.yaml
+
+silver:
+  # Every answer must come from the configured model and provider of its role (`model`,
+  # `provider` of the exported record; the model that actually answered may only be a dated alias
+  # of it). The runner config of each role sets the remaining settings (reasoning effort, the
+  # extra output budget for reasoning); they are recorded with every answer and in stats.json.
+  annotators:
+    primary: {model: openai/gpt-6.2-sol, provider: openrouter, config: configs/inference/openrouter_primary.yaml}
+    secondary: {model: google/gemini-3.8-flash, provider: openrouter, config: configs/inference/openrouter_secondary.yaml}
+  max_output_tokens: 2048           # the answer; the runner config adds room for reasoning
+  pilot_per_kind: 2                 # pilot items per task and kind (silver-next --pilot)
+  # Items rejected in the spot check (review.md): `<item_id>: <reason>`; the build takes the next
+  # frozen item instead.
+  rejected:
+    ret.relevant_span_highlight/s042: "OCR sentence split merges an advertisement fragment into the target sentence"
+  # items drafted per stratum (more than the cases needed: items are dropped on disagreement)
+  tasks:
+    ext.ner:
+      draft: {contemporary: 30, historical: 30, ocr: 30}
+      words: [40, 150]
+      max_unsure: 2                 # more "nejisté" mentions after adjudication: item dropped
+    ret.relevance_classify:
+      draft: {contemporary: 25, historical: 15, ocr: 25}
+      candidates: 5                 # the seed passage, its neighbours, retrieved passages (silver.assemble)
+      same_document: 2              # neighbours of the seed passage in its document (same subject)
+      min_candidates: 3             # after dropping candidates the annotators grade differently
+      no_relevant_share: 0.1        # items without the positive candidate
+    ret.rerank:
+      draft: {contemporary: 25, historical: 15, ocr: 25}
+      candidates: 6
+      same_document: 2
+      min_candidates: 4
+    ret.relevant_span_highlight:
+      draft: {contemporary: 15, historical: 15, ocr: 35}
+      words: [60, 200]
+      empty_share: 0.15             # passage paired with a query of another document
+      max_disputed: 1               # sentences marked by one annotator only (not scored)
+    ret.grounded_answer:
+      draft: {contemporary: 30, historical: 30, ocr: 30}
+      distractors: 2                # retrieved passages added to the source passage
+      unanswerable_share: 0.25
+    sem.claim_verify:
+      draft: {contemporary: 25, historical: 25, ocr: 25}
+      distractors: 1
+
+# The silver cases (the bench-0.1 tasks come from `include`). `quota_key`: stratum or kind.
+tasks:
+  ext.ner:
+    builder: silver
+    n: 60
+    quotas: {contemporary: 20, historical: 20, ocr: 20}
+    instruction: {seed: 0, add: "Kategorie: osoba, místo, organizace, událost, datum, dílo, produkt. Data uváděj bez předložky; tituly a funkce do jmen nepatří."}
+    representation: span_list
+    format_variants: {n: 15, representations: [json_records, inline_tags]}
+
+  ret.relevance_classify:
+    builder: silver
+    n: 40
+    quotas: {contemporary: 15, historical: 10, ocr: 15}
+    instruction: {seed: 3, add: "Možnosti jsou relevantní, částečně relevantní a nerelevantní; částečně relevantní je úryvek o téže věci (osobě, místě, události…), na kterou se dotaz ptá, který ale hledanou informaci neobsahuje nebo obsahuje jen její část; nerelevantní je úryvek o něčem jiném."}
+    representation: per_item_lines
+
+  ret.rerank:
+    builder: silver
+    n: 40
+    quotas: {contemporary: 15, historical: 10, ocr: 15}
+    instruction: {seed: 0}
+    representation: id_list
+    format_variants: {n: 15, representations: [json_ids]}
+
+  ret.relevant_span_highlight:
+    builder: silver
+    n: 40
+    quota_key: kind
+    quotas: {positive: 34, empty: 6}
+    instruction: {seed: 1, add: "Uveď jen věty, které obsahují hledanou informaci. Pokud taková věta v textu není, napiš „Žádné“."}
+    representation: span_list
+
+  ret.grounded_answer:
+    builder: silver
+    n: 50
+    quota_key: kind
+    quotas: {answerable: 40, unanswerable: 10}
+    # catalogue seed 0 without its last sentence, which the format clause repeats
+    instruction: {text: "Odpověz na otázku pouze na základě uvedených pasáží."}
+    representation: answer_only
+    format_variants: {n: 15, representations: [json]}
+
+  sem.claim_verify:
+    builder: silver
+    n: 45
+    quota_key: kind
+    quotas: {supported: 15, refuted: 15, nei: 15}
+    instruction: {seed: 0}
+    representation: verdict_with_evidence
+    format_variants: {n: 15, representations: [json]}

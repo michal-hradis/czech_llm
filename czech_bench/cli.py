@@ -30,6 +30,7 @@ from pathlib import Path
 from czech_corpus.utils import DATA_ROOT, DATASET_DIR, REPO_ROOT
 
 from . import cases as C
+from .text import split_sentences
 
 MANIFEST_DIR = REPO_ROOT / "benchmark"
 DATA_DIR = DATA_ROOT / "benchmark"
@@ -121,6 +122,8 @@ def cmd_build(args) -> None:
         "dataset_build_sha256": _sha256(build_json) if build_json.exists() else None,
         "spec": str(Path(args.spec).resolve().relative_to(REPO_ROOT)) if Path(args.spec).resolve().is_relative_to(REPO_ROOT) else args.spec,
         "spec_sha256": _sha256(Path(args.spec)),
+        "included_spec_sha256": spec.get("included_spec_sha256"),
+        "silver_frozen_sha256": _silver_sha(spec),
         "catalogue_sha256": _catalogue_digest(),
         "git_commit": _git_commit(),
         "cases_file": str(out_cases.relative_to(DATA_ROOT)) if out_cases.is_relative_to(DATA_ROOT) else str(out_cases),
@@ -159,6 +162,14 @@ def cmd_build(args) -> None:
     print(f"wrote {out_cases} and {mdir}/manifest.json, exclusions.json")
 
 
+def _silver_sha(spec: dict) -> str | None:
+    if "silver" not in spec:
+        return None
+    from .silver import silver_dir
+    p = silver_dir(spec["version"]) / "frozen.jsonl.gz"
+    return _sha256(p) if p.exists() else None
+
+
 # ----------------------------------------------------------------------------- requests / baselines
 
 def _select(cases: list[dict], args) -> list[dict]:
@@ -180,7 +191,7 @@ def cmd_requests(args) -> None:
 
 def baseline_output(case: dict, kind: str) -> str | None:
     if kind == "oracle":
-        return C.reference_output(case) if case["scoring"]["approach"] == "reference" else case["input"]["text"]
+        return C.reference_output(case) if case["scoring"]["approach"] != "judge" else case["input"]["text"]
     if kind == "empty":
         return ""
     # copy: the least-effort answer in the rendering
@@ -200,6 +211,19 @@ def baseline_output(case: dict, kind: str) -> str | None:
         if r == "word_slash":
             return " ".join(f"{w}/{w}" for w in ws)
         return json.dumps([{"slovo": w, "lemma": w} for w in ws], ensure_ascii=False)
+    if t == "spans":                                # nothing found / every sentence of the text
+        if len(case["target"]["label_set"]) > 1:
+            return "Žádné" if r == "span_list" else "[]" if r.startswith("json") else case["input"]["text"]
+        return "\n".join(s.strip() for s in split_sentences(case["input"]["text"]))
+    if t == "labels" and case["target"].get("per_item") is not None:     # every candidate relevant
+        return "\n".join(f"{k}: relevantní" for k in case["input"]["items"])
+    if t == "ranking":                              # the presented order
+        ids = list(case["input"]["items"])
+        return ", ".join(ids) if r == "id_list" else json.dumps(ids)
+    if t == "grounded_answer":                      # always "not in the text"
+        return "V textu není uvedeno." if r != "json" else '{"odpoved": null, "dukaz": []}'
+    if t == "verdict":                              # always "not enough information"
+        return "nedostatek informací" if r != "json" else '{"vyrok": "nedostatek informací", "dukazy": []}'
     if t == "labels":
         lab = case["target"]["label_set"][-1]       # always the most recent period
         return lab if r == "label_only" else json.dumps({"kategorie": lab}, ensure_ascii=False)
@@ -373,6 +397,116 @@ def cmd_check_budgets(args) -> None:
         sys.exit(f"{bad} reference outputs exceed their budget")
 
 
+# ----------------------------------------------------------------------------- silver references
+
+def _silver_ctx(args):
+    from . import silver as S
+    spec = C.load_spec(Path(args.spec))
+    if "silver" not in spec:
+        sys.exit(f"{args.spec} has no silver section")
+    sdir = S.silver_dir(spec["version"])
+    docs = C.load_documents(spec["dataset_version"])
+    return S, spec, sdir, docs, S.Pool(docs)
+
+
+def _answers(S, spec, sdir: Path, extra: list[str] | None):
+    paths = sorted((sdir / "results").glob("*.jsonl*")) + [Path(p) for p in extra or []]
+    return S.Answers(S.read_results(paths), spec), paths
+
+
+def _next_round(sdir: Path, paths: list[Path]) -> int:
+    from .silver import ROUND
+    done = [int(m.group(1)) for p in paths if (m := ROUND.search(p.name))]
+    return max(done, default=0) + 1
+
+
+def _print_status(answers) -> None:
+    print(f"{'request kind:role':<28} {'requests':>8} {'accepted':>8} {'compl.tok':>10} {'reas.tok':>9} {'cost $':>8}  problems")
+    tot = Counter()
+    for k, d in answers.summary().items():
+        print(f"{k:<28} {d['requests']:>8} {d['accepted']:>8} {d['completion_tokens']:>10} {d['reasoning_tokens']:>9} "
+              f"{d['cost']:>8.3f}  {d['problems'] or ''}")
+        tot.update({"requests": d["requests"], "accepted": d["accepted"]})
+        tot.update(d["problems"])
+    for rid, probs in list(answers.problems.items())[:10]:
+        print(f"  invalid {rid}: {'; '.join(probs)[:160]}")
+    bad = {k: v for k, v in tot.items() if k in ("wrong_annotator", "model_substituted", "stale")}
+    if bad:
+        print(f"WARNING: {bad}: answers from another annotator or for other request contents are never used")
+
+
+def _write_round(sdir: Path, n: int, reqs: list[dict]) -> None:
+    for role in ("primary", "secondary"):
+        path = sdir / "requests" / f"round{n}.{role}.jsonl.gz"
+        rr = [r for r in reqs if r["role"] == role]
+        if path.exists():
+            path.unlink()
+        if rr:
+            write_jsonl(path, rr)
+            print(f"round {n}: {len(rr)} requests for the {role} annotator ({rr[0]['annotator']['model']}): {path}")
+
+
+def cmd_silver_select(args) -> None:
+    S, spec, sdir, docs, pool = _silver_ctx(args)
+    if (sdir / "items.jsonl.gz").exists() and not args.force:
+        sys.exit(f"{sdir / 'items.jsonl.gz'} exists (use --force before any annotation was run)")
+    items = S.select(spec, docs, pool)
+    write_jsonl(sdir / "items.jsonl.gz", items)
+    print(f"selected {len(items)} items: {dict(Counter(i['task_id'] for i in items))}, "
+          f"{sum(bool(i.get('pilot')) for i in items)} of them pilot items; next: czech-bench silver-next [--pilot]")
+
+
+def cmd_silver_next(args) -> None:
+    """Evaluate every result against the current requests; write the requests of the next round
+    (all current requests without an accepted answer)."""
+    S, spec, sdir, docs, pool = _silver_ctx(args)
+    items = read_jsonl(sdir / "items.jsonl.gz")
+    answers, paths = _answers(S, spec, sdir, args.results)
+    frozen, stats, log = S.freeze(items, answers, pool, spec)
+    _print_status(answers)
+    print("kept so far: " + json.dumps({t: d["kept"] for t, d in stats["tasks"].items()}))
+    todo = answers.todo()
+    if args.pilot:
+        pilot = {i["item_id"] for i in items if i.get("pilot")}
+        todo = [r for r in todo if r["item_id"] in pilot]
+    n = _next_round(sdir, paths)
+    _write_round(sdir, n, todo)
+    if not todo:
+        print("nothing to run" + ("" if args.pilot else "; next: czech-bench silver-freeze"))
+    else:
+        print(f"run them and export the results to {sdir / 'results'}/round{n}.<role>.jsonl (see docs/benchmark.md)")
+
+
+def cmd_silver_freeze(args) -> None:
+    S, spec, sdir, docs, pool = _silver_ctx(args)
+    items = read_jsonl(sdir / "items.jsonl.gz")
+    answers, paths = _answers(S, spec, sdir, args.results)
+    refs = {d["id"]: C.doc_ref(d) for d in docs}
+    frozen, stats, log = S.freeze(items, answers, pool, spec, refs)
+    todo = answers.todo()
+    _print_status(answers)
+    if todo and not args.final:
+        sys.exit(f"{len(todo)} requests have no accepted answer: run czech-bench silver-next and the next round, "
+                 "or freeze with --final (their items are dropped)")
+    stats["requests"] = answers.summary()
+    stats["annotators"] = {"configured": spec["silver"]["annotators"], "answered": answers.annotators()}
+    stats["result_files"] = [{"file": p.name, "sha256": _sha256(p)} for p in paths]
+    write_jsonl(sdir / "frozen.jsonl.gz", frozen)
+    (sdir / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    (sdir / "review.md").write_text(S.review_sample(frozen, spec, args.review_n), encoding="utf-8")
+    mdir = MANIFEST_DIR / spec["version"]
+    mdir.mkdir(parents=True, exist_ok=True)
+    summary = {"stats": stats, "frozen_sha256": _sha256(sdir / "frozen.jsonl.gz"),
+               "rejected_in_review": spec["silver"].get("rejected") or {},
+               "items": [{"id": f["item_id"], "task": f["task_id"], "stratum": f["stratum"], "kind": f.get("kind"),
+                          "documents": [d["id"] for d in f["documents"]], "sha1": case_digest(f)} for f in frozen]}
+    (mdir / "silver.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(json.dumps({t: {k: d[k] for k in ("drafted", "kept", "dropped", "short_of_quota")} for t, d in stats["tasks"].items()},
+                     ensure_ascii=False, indent=1))
+    print(f"froze {len(frozen)} items to {sdir / 'frozen.jsonl.gz'}; review sample {sdir / 'review.md'}; "
+          f"summary {mdir / 'silver.json'}")
+
+
 def cmd_ocr_stats(args) -> None:
     """Most frequent character differences between semANT OCR and the Wikisource transcription of
     the same text, in the train split (the evidence for corrupt.OCR_CONFUSIONS)."""
@@ -477,6 +611,21 @@ def main(argv=None) -> None:
     p.add_argument("requests")
     p.add_argument("judgements")
     p.set_defaults(fn=cmd_judge_validation_report)
+    for name, fn, help_ in (("silver-select", cmd_silver_select, "select the items to annotate"),
+                            ("silver-next", cmd_silver_next, "check the results, write the requests of the next round"),
+                            ("silver-freeze", cmd_silver_freeze, "freeze the silver references")):
+        p = sub.add_parser(name, help=help_)
+        p.add_argument("--spec", default=str(C.SPEC_PATH.parent / "benchmark-0.2.yaml"))
+        if name == "silver-select":
+            p.add_argument("--force", action="store_true")
+        else:
+            p.add_argument("--results", nargs="*", help="result files besides <silver dir>/results/*.jsonl*")
+        if name == "silver-next":
+            p.add_argument("--pilot", action="store_true", help="only the requests of the pilot items")
+        if name == "silver-freeze":
+            p.add_argument("--final", action="store_true", help="freeze although some answers are missing (items dropped)")
+            p.add_argument("--review-n", type=int, default=8)
+        p.set_defaults(fn=fn)
     p = sub.add_parser("check-budgets")
     common(p)
     p.add_argument("--tokenizer", action="append", required=True, help="tokenizer.json (repeatable)")
