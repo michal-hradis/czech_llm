@@ -27,6 +27,7 @@ import json
 import math
 import random
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import Callable, Iterable
@@ -780,18 +781,15 @@ def b_silver(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
     path = silver_dir(ctx.spec["version"]) / "frozen.jsonl.gz"
     if ctx.silver is None:
         if not path.exists():
-            raise FileNotFoundError(f"{path}: freeze the silver annotations first (czech-bench silver freeze)")
+            raise FileNotFoundError(f"{path}: freeze the silver annotations first (czech-bench silver-freeze)")
         with gzip.open(path, "rt", encoding="utf-8") as f:
             ctx.silver = [json.loads(x) for x in f]
-    key = tspec.get("quota_key", "stratum")
-    left = dict(tspec["quotas"])
+    from .silver import _quota_key, pick
+    rejected = (ctx.spec.get("silver") or {}).get("rejected") or {}
     out = []
-    frozen = [f for f in ctx.silver if f["task_id"] == task["id"]]
-    for f in sorted(frozen, key=lambda f: ctx.u(task["id"], "pick", f["item_id"])):
-        k = f["stratum"] if key == "stratum" else f.get("kind")
-        if left.get(k, 0) <= 0:
-            continue
-        left[k] -= 1
+    sel = pick(ctx.silver, task["id"], tspec, ctx.seed, rejected)
+    for f in sel:
+        k = _quota_key(f, tspec)
         tgt = dict(f["target"])
         if f.get("ignore"):
             tgt["ignore"] = f["ignore"]
@@ -806,9 +804,10 @@ def b_silver(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
                         scoring={"approach": "silver", "silver_item": f["item_id"], "annotation": f.get("annotation")})
         c["strata"]["stratum"] = k
         out.append(c)
-    short = {k: v for k, v in left.items() if v > 0}
+    got = Counter(_quota_key(f, tspec) for f in sel)
+    short = {k: v - got[k] for k, v in tspec["quotas"].items() if got[k] < v}
     if short:
-        raise ValueError(f"{task['id']}: not enough frozen silver items for {short}")
+        print(f"WARNING: {task['id']}: fewer reliable silver items than the quota, short by {short}", file=sys.stderr)
     return out
 
 

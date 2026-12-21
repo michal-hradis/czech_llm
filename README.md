@@ -58,7 +58,7 @@ uv run czech-bench build                               # cases -> data/benchmark
 uv run czech-bench requests --out requests.jsonl       # chat requests for a model run
 uv run czech-bench score predictions.jsonl --out results.json
 uv run czech-bench report results_a.json results_b.json
-uv run czech-bench silver-select                       # bench-0.2: annotation requests (then silver-check, silver-freeze)
+uv run czech-bench silver-select                       # bench-0.2: items to annotate (then silver-next rounds, silver-freeze)
 ```
 
 ## Inference runner (#5)

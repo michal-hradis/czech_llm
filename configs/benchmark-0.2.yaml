@@ -3,7 +3,7 @@
 #
 # `include` takes every task of bench-0.1 as it is (same seeds, same cases; only the version
 # label differs). The silver tasks are built from frozen annotations
-# (data/benchmark/bench-0.2/silver/frozen.jsonl.gz, `czech-bench silver freeze`), prepared by the
+# (data/benchmark/bench-0.2/silver/frozen.jsonl.gz, `czech-bench silver-freeze`), prepared by the
 # two annotators below. Neither may be an evaluated teacher candidate.
 
 version: bench-0.2
@@ -13,10 +13,18 @@ max_per_component: 2
 include: benchmark.yaml
 
 silver:
-  annotators:                       # recorded and checked against the result records
-    primary: {model: openai/gpt-6.2-sol, provider: openrouter}
-    secondary: {model: google/gemini-3.8-flash, provider: openrouter}
-  max_output_tokens: 2048
+  # Every answer must come from the configured model and provider of its role (`model`,
+  # `provider` of the exported record; the model that actually answered may only be a dated alias
+  # of it). The runner config of each role sets the remaining settings (reasoning effort, the
+  # extra output budget for reasoning); they are recorded with every answer and in stats.json.
+  annotators:
+    primary: {model: openai/gpt-6.2-sol, provider: openrouter, config: configs/inference/openrouter_primary.yaml}
+    secondary: {model: google/gemini-3.8-flash, provider: openrouter, config: configs/inference/openrouter_secondary.yaml}
+  max_output_tokens: 2048           # the answer; the runner config adds room for reasoning
+  pilot_per_kind: 2                 # pilot items per task and kind (silver-next --pilot)
+  # Items rejected in the spot check (review.md): `<item_id>: <reason>`; the build takes the next
+  # frozen item instead.
+  rejected: {}
   # items drafted per stratum (more than the cases needed: items are dropped on disagreement)
   tasks:
     ext.ner:
@@ -38,10 +46,9 @@ silver:
       empty_share: 0.15             # passage paired with a query of another document
       max_disputed: 1               # sentences marked by one annotator only (not scored)
     ret.grounded_answer:
-      draft: {contemporary: 25, historical: 25, ocr: 25}
+      draft: {contemporary: 30, historical: 30, ocr: 30}
       distractors: 2                # retrieved passages added to the source passage
-      unanswerable_share: 0.2
-      min_answer_f1: 0.5            # blind answer vs. the drafted answers (token F1)
+      unanswerable_share: 0.25
     sem.claim_verify:
       draft: {contemporary: 25, historical: 25, ocr: 25}
       distractors: 1

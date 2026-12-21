@@ -409,21 +409,41 @@ def _silver_ctx(args):
     return S, spec, sdir, docs, S.Pool(docs)
 
 
-def _results(sdir: Path, extra: list[str] | None) -> dict:
-    from .silver import read_results
+def _answers(S, spec, sdir: Path, extra: list[str] | None):
     paths = sorted((sdir / "results").glob("*.jsonl*")) + [Path(p) for p in extra or []]
-    if not paths:
-        sys.exit(f"no result files in {sdir / 'results'} (copy the runner's outputs there or pass --results)")
-    return read_results(paths)
+    return S.Answers(S.read_results(paths), spec), paths
 
 
-def _write_by_role(sdir: Path, name: str, reqs: list[dict]) -> None:
+def _next_round(sdir: Path, paths: list[Path]) -> int:
+    from .silver import ROUND
+    done = [int(m.group(1)) for p in paths if (m := ROUND.search(p.name))]
+    return max(done, default=0) + 1
+
+
+def _print_status(answers) -> None:
+    print(f"{'request kind:role':<28} {'requests':>8} {'accepted':>8} {'compl.tok':>10} {'reas.tok':>9} {'cost $':>8}  problems")
+    tot = Counter()
+    for k, d in answers.summary().items():
+        print(f"{k:<28} {d['requests']:>8} {d['accepted']:>8} {d['completion_tokens']:>10} {d['reasoning_tokens']:>9} "
+              f"{d['cost']:>8.3f}  {d['problems'] or ''}")
+        tot.update({"requests": d["requests"], "accepted": d["accepted"]})
+        tot.update(d["problems"])
+    for rid, probs in list(answers.problems.items())[:10]:
+        print(f"  invalid {rid}: {'; '.join(probs)[:160]}")
+    bad = {k: v for k, v in tot.items() if k in ("wrong_annotator", "model_substituted", "stale")}
+    if bad:
+        print(f"WARNING: {bad}: answers from another annotator or for other request contents are never used")
+
+
+def _write_round(sdir: Path, n: int, reqs: list[dict]) -> None:
     for role in ("primary", "secondary"):
+        path = sdir / "requests" / f"round{n}.{role}.jsonl.gz"
         rr = [r for r in reqs if r["role"] == role]
+        if path.exists():
+            path.unlink()
         if rr:
-            path = sdir / "requests" / f"{name}.{role}.jsonl.gz"
             write_jsonl(path, rr)
-            print(f"wrote {len(rr)} requests for the {role} annotator ({rr[0]['annotator']['model']}) to {path}")
+            print(f"round {n}: {len(rr)} requests for the {role} annotator ({rr[0]['annotator']['model']}): {path}")
 
 
 def cmd_silver_select(args) -> None:
@@ -432,53 +452,57 @@ def cmd_silver_select(args) -> None:
         sys.exit(f"{sdir / 'items.jsonl.gz'} exists (use --force before any annotation was run)")
     items = S.select(spec, docs, pool)
     write_jsonl(sdir / "items.jsonl.gz", items)
-    print(f"selected {len(items)} items: {dict(Counter(i['task_id'] for i in items))}")
-    _write_by_role(sdir, "draft", S.draft_requests(items, spec))
+    print(f"selected {len(items)} items: {dict(Counter(i['task_id'] for i in items))}, "
+          f"{sum(bool(i.get('pilot')) for i in items)} of them pilot items; next: czech-bench silver-next [--pilot]")
 
 
-def cmd_silver_check(args) -> None:
+def cmd_silver_next(args) -> None:
+    """Evaluate every result against the current requests; write the requests of the next round
+    (all current requests without an accepted answer)."""
     S, spec, sdir, docs, pool = _silver_ctx(args)
     items = read_jsonl(sdir / "items.jsonl.gz")
-    results = _results(sdir, args.results)
-    reqs, assembled, log = S.check_requests(items, results, pool, spec)
-    bad = S.bad_ids(log)
-    if bad:
-        retry = [r for r in S.draft_requests(items, spec) if r["id"] in bad]
-        _write_by_role(sdir, "draft-retry", retry)
-        print(f"{len(bad)} draft answers are missing or invalid ({log['missing']} missing, {log['invalid']} invalid); "
-              "re-run draft-retry, or go on: their items are dropped", file=sys.stderr)
-    write_jsonl(sdir / "assembled.jsonl.gz", [{"item_id": k, **v} for k, v in assembled.items()])
-    _write_by_role(sdir, "check", reqs)
+    answers, paths = _answers(S, spec, sdir, args.results)
+    frozen, stats, log = S.freeze(items, answers, pool, spec)
+    _print_status(answers)
+    print("kept so far: " + json.dumps({t: d["kept"] for t, d in stats["tasks"].items()}))
+    todo = answers.todo()
+    if args.pilot:
+        pilot = {i["item_id"] for i in items if i.get("pilot")}
+        todo = [r for r in todo if r["item_id"] in pilot]
+    n = _next_round(sdir, paths)
+    _write_round(sdir, n, todo)
+    if not todo:
+        print("nothing to run" + ("" if args.pilot else "; next: czech-bench silver-freeze"))
+    else:
+        print(f"run them and export the results to {sdir / 'results'}/round{n}.<role>.jsonl (see docs/benchmark.md)")
 
 
 def cmd_silver_freeze(args) -> None:
     S, spec, sdir, docs, pool = _silver_ctx(args)
     items = read_jsonl(sdir / "items.jsonl.gz")
-    results = _results(sdir, args.results)
-    assembled = {r.pop("item_id"): r for r in read_jsonl(sdir / "assembled.jsonl.gz")}
+    answers, paths = _answers(S, spec, sdir, args.results)
     refs = {d["id"]: C.doc_ref(d) for d in docs}
-    frozen, stats, log = S.freeze(items, results, assembled, spec, refs)
-    bad = S.bad_ids(log)
-    if bad and not args.final:
-        reqs, _, _ = S.check_requests(items, results, pool, spec)
-        retry = [r for r in reqs if r["id"] in bad]
-        _write_by_role(sdir, "check-retry", retry)
-        sys.exit(f"{len(bad)} check answers are missing or invalid; re-run check-retry, or freeze with --final "
-                 "(their items are dropped)")
-    stats["annotators"] = spec["silver"]["annotators"]
-    stats["annotator_records"] = sorted({json.dumps({k: r.get(k) for k in ("model", "provider", "settings")}, sort_keys=True)
-                                         for r in results.values() if r.get("id", "").startswith("silver/")})
-    stats["annotator_records"] = [json.loads(x) for x in stats["annotator_records"]]
+    frozen, stats, log = S.freeze(items, answers, pool, spec, refs)
+    todo = answers.todo()
+    _print_status(answers)
+    if todo and not args.final:
+        sys.exit(f"{len(todo)} requests have no accepted answer: run czech-bench silver-next and the next round, "
+                 "or freeze with --final (their items are dropped)")
+    stats["requests"] = answers.summary()
+    stats["annotators"] = {"configured": spec["silver"]["annotators"], "answered": answers.annotators()}
+    stats["result_files"] = [{"file": p.name, "sha256": _sha256(p)} for p in paths]
     write_jsonl(sdir / "frozen.jsonl.gz", frozen)
     (sdir / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    (sdir / "review.md").write_text(S.review_sample(frozen, args.review_n), encoding="utf-8")
+    (sdir / "review.md").write_text(S.review_sample(frozen, spec, args.review_n), encoding="utf-8")
     mdir = MANIFEST_DIR / spec["version"]
     mdir.mkdir(parents=True, exist_ok=True)
     summary = {"stats": stats, "frozen_sha256": _sha256(sdir / "frozen.jsonl.gz"),
+               "rejected_in_review": spec["silver"].get("rejected") or {},
                "items": [{"id": f["item_id"], "task": f["task_id"], "stratum": f["stratum"], "kind": f.get("kind"),
                           "documents": [d["id"] for d in f["documents"]], "sha1": case_digest(f)} for f in frozen]}
     (mdir / "silver.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(json.dumps(stats["tasks"], ensure_ascii=False, indent=1))
+    print(json.dumps({t: {k: d[k] for k in ("drafted", "kept", "dropped", "short_of_quota")} for t, d in stats["tasks"].items()},
+                     ensure_ascii=False, indent=1))
     print(f"froze {len(frozen)} items to {sdir / 'frozen.jsonl.gz'}; review sample {sdir / 'review.md'}; "
           f"summary {mdir / 'silver.json'}")
 
@@ -587,17 +611,19 @@ def main(argv=None) -> None:
     p.add_argument("requests")
     p.add_argument("judgements")
     p.set_defaults(fn=cmd_judge_validation_report)
-    for name, fn, help_ in (("silver-select", cmd_silver_select, "select items, write the draft requests"),
-                            ("silver-check", cmd_silver_check, "read the draft results, write the check requests"),
-                            ("silver-freeze", cmd_silver_freeze, "read all results, freeze the silver references")):
+    for name, fn, help_ in (("silver-select", cmd_silver_select, "select the items to annotate"),
+                            ("silver-next", cmd_silver_next, "check the results, write the requests of the next round"),
+                            ("silver-freeze", cmd_silver_freeze, "freeze the silver references")):
         p = sub.add_parser(name, help=help_)
         p.add_argument("--spec", default=str(C.SPEC_PATH.parent / "benchmark-0.2.yaml"))
         if name == "silver-select":
             p.add_argument("--force", action="store_true")
         else:
             p.add_argument("--results", nargs="*", help="result files besides <silver dir>/results/*.jsonl*")
+        if name == "silver-next":
+            p.add_argument("--pilot", action="store_true", help="only the requests of the pilot items")
         if name == "silver-freeze":
-            p.add_argument("--final", action="store_true", help="freeze although some answers are invalid (items dropped)")
+            p.add_argument("--final", action="store_true", help="freeze although some answers are missing (items dropped)")
             p.add_argument("--review-n", type=int, default=8)
         p.set_defaults(fn=fn)
     p = sub.add_parser("check-budgets")

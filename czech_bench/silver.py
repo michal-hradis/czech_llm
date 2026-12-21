@@ -6,7 +6,7 @@ The references are prepared once by two independent annotator models (configured
 checked automatically, spot-checked and then frozen. Evaluated models are afterwards scored
 against the frozen references without any model call.
 
-Pipeline (file based; the model calls are run by the inference runner of #5):
+Pipeline (file based; the model calls are run by the inference runner of #5, `czech-infer`):
 
 0. `select`   - inputs chosen deterministically from the v0.2 test split (items.jsonl.gz).
 1. `draft`    - requests: the primary writes the query / question / claim of an item; for NER
@@ -20,23 +20,29 @@ Pipeline (file based; the model calls are run by the inference runner of #5):
                 `ignore` (not scored either way). Agreement statistics and a review sample are
                 written next to the frozen items.
 
-Every request has a stable id `silver/<task>/<item>#<stage>:<role>[:<k>]`; results are JSONL
-records {id, output, model?, provider?, settings?, error?} as written by the #5 runner.
+Every request has a stable id `silver/<task>/<item>#<stage>:<role>[:<k>]`. The work proceeds in
+rounds: each round's request files hold every current request without an accepted answer (all
+drafts first, then the checks of the valid drafts, then retries). Results are the records
+exported by `czech-infer export` into `silver/results/round<N>.<role>.jsonl`. An answer is
+accepted only if it answers the current content of its request (`request_sha256`), completed
+(`status: ok`), comes from the configured annotator, and passes the strict validation; among
+several acceptable answers the latest round wins (`Answers`).
 """
 
 from __future__ import annotations
 
 import json
 import math
+import os
 import random
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
 from czech_corpus.utils import DATA_ROOT, guess_language, stable_hash, stable_unit
+from czech_infer.store import request_sha256
 
 from .judge import find_spans
-from .metrics import token_f1
 from .parse import unfence
 from .text import letter_ratio, looks_clean, nfc, paragraphs, split_sentences, strip_diacritics, words
 
@@ -209,8 +215,9 @@ def select(spec: dict, docs: list[dict], pool: Pool) -> list[dict]:
                 lo, hi = ts.get("words", [60, 200])
                 pars = passage_paragraphs(d, u, (lo, hi), single_line=False)
                 text = collapse(" ".join(pars)) if pars else None
-                if text and passage_ok(text):
-                    sents = _sentence_spans(text)
+                sents = _sentence_spans(text) if text and passage_ok(text) else []
+                # a repeated sentence could not be told apart in an answer listing sentences
+                if len({_nspan_text(text[a:b]) for a, b in sents}) == len(sents):
                     mid = [i for i, (a, b) in enumerate(sents) if len(words(text[a:b])) >= 8]
                     if len(sents) >= 4 and mid:
                         empty = stable_unit(seed, task_id, d["id"], "empty") < ts.get("empty_share", 0.15)
@@ -243,7 +250,36 @@ def select(spec: dict, docs: list[dict], pool: Pool) -> list[dict]:
             items.append(it)
             if all(v <= 0 for v in left.values()):
                 break
+    _donors_and_pilot(items, spec)
     return items
+
+
+def _nspan_text(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip().casefold()
+
+
+def _donors_and_pilot(items: list[dict], spec: dict) -> None:
+    """Fix the donor query of every empty highlight item (a positive item of the same stratum and
+    another component) and mark the pilot items: `pilot_per_kind` items of every task and kind,
+    plus the donors they need, so that a pilot covers every request type."""
+    seed = spec.get("seed", 0)
+    pos = [x for x in items if x["task_id"] == "ret.relevant_span_highlight" and x.get("kind") == "positive"]
+    for it in items:
+        if it["task_id"] == "ret.relevant_span_highlight" and it.get("kind") == "empty":
+            comp = it["documents"][0]["component"]
+            ds = [x for x in pos if x["stratum"] == it["stratum"] and x["documents"][0]["component"] != comp] or \
+                 [x for x in pos if x["documents"][0]["component"] != comp]
+            it["donor"] = ds[stable_hash(seed, "donor", it["item_id"]) % len(ds)]["item_id"] if ds else None
+    n = spec["silver"].get("pilot_per_kind", 2)
+    seen: Counter = Counter()
+    by_id = {x["item_id"]: x for x in items}
+    for it in items:
+        key = (it["task_id"], it.get("kind"), it.get("style"))
+        if seen[key] < n:
+            seen[key] += 1
+            it["pilot"] = True
+            if it.get("donor"):
+                by_id[it["donor"]]["pilot"] = True
 
 
 def _sentence_spans(text: str) -> list[tuple[int, int]]:
@@ -595,57 +631,159 @@ def validate(kind: str, raw: str | None, ctx: dict) -> tuple[dict | None, list[s
         if not isinstance(ev, list) or not all(isinstance(e, dict) and str(e.get("passage")) in ctx["passages"]
                                               and _str(e.get("quote")) for e in ev):
             return None, ["evidence must be a list of {passage, quote}"]
-        quotes = [(str(e["passage"]), e["quote"]) for e in ev]
+        quotes = [(str(e["passage"]), e["quote"].strip()) for e in ev]
+        for pid, q in quotes:
+            if not find_spans(q.strip("„“\"'"), ctx["passages"][pid]):
+                return None, [f"quotation {q[:60]!r} is not in passage {pid}"]
         if kind == "qa_check":
-            a = d.get("answer")
+            if "answer" not in d:
+                return None, ["answer required (null if the passages do not answer the question)"]
+            a = d["answer"]
             if a is not None and not _str(a):
-                return None, ["answer must be a string or null"]
-            return {"answer": a, "evidence": quotes}, []
+                return None, ["answer must be a non-empty string or null"]
+            if (a is None) != (not quotes):
+                return None, ["an answer needs quotations; no answer, no quotations"]
+            return {"answer": a.strip() if a else None, "evidence": quotes}, []
         if d.get("verdict") not in VERDICTS:
             return None, [f"verdict {d.get('verdict')!r}"]
+        if (d["verdict"] == "nedostatek informací") != (not quotes):
+            return None, ["podporováno and vyvráceno need quotations, nedostatek informací none"]
         return {"verdict": d["verdict"], "evidence": quotes}, []
     raise ValueError(kind)
 
 
 # ----------------------------------------------------------------------------- results
 
-def read_results(paths: list[Path]) -> dict[str, dict]:
-    """Result records by request id; a later successful record replaces an earlier one (reruns)."""
+ROUND = re.compile(r"round(\d+)")
+
+
+def read_results(paths: list[Path]) -> dict[str, list[dict]]:
+    """All result records by request id, each with its round (`round<N>` in the file name, else
+    0) and file order. Which one is used is decided by `Answers`, not by the order of files."""
     import gzip
-    out: dict[str, dict] = {}
-    for p in paths:
+    out: dict[str, list[dict]] = defaultdict(list)
+    for i, p in enumerate(paths):
         with open(p, "rb") as fb:
-            gz = fb.read(2) == b"\x1f\x8b"           # runners may or may not compress
+            gz = fb.read(2) == b"\x1f\x8b"           # exports may or may not be compressed
+        m = ROUND.search(Path(p).name)
         with (gzip.open(p, "rt", encoding="utf-8") if gz else open(p, encoding="utf-8")) as f:
-            recs = [json.loads(x) for x in f if x.strip()]
-        for r in recs:
-            if r.get("output") is None and r["id"] in out:
-                continue
-            out[r["id"]] = r
-    return out
+            for j, x in enumerate(f):
+                if x.strip():
+                    r = json.loads(x)
+                    r["_order"] = (int(m.group(1)) if m else 0, i, j)
+                    r["_file"] = Path(p).name
+                    out[r["id"]].append(r)
+    return dict(out)
 
 
-def _answer(results: dict, rid: str, kind: str, ctx: dict, log: Counter, spec: dict) -> dict | None:
-    r = results.get(rid)
-    if r is None:
-        log["missing"] += 1
-        log["_bad:" + rid] += 1
+class Answers:
+    """The annotator answers, each bound to the current content of its request.
+
+    A record is acceptable only if (in this order):
+    * it answers the current request: its `request_sha256` equals the hash of the request as
+      generated now (a changed draft changes the check requests built from it: `stale`);
+    * it completed: `status` is `ok` (`truncated` and `failed` answers are never used, even if
+      their text parses);
+    * it comes from the configured annotator: `model` and `provider` of the role; the model that
+      actually answered (`response_model`) must be that model or a dated alias of it
+      (`wrong_annotator`, `model_substituted`);
+    * it passes `validate` (`invalid`).
+    Among acceptable records the latest round wins (then the later file, then the later line).
+    A request without one is listed with the reason of its latest record (or `missing`) and goes
+    into the next round."""
+
+    def __init__(self, records: dict[str, list[dict]], spec: dict):
+        self.records = records
+        self.spec = spec
+        self.requests: dict[str, dict] = {}
+        self.status: dict[str, str] = {}
+        self.kind: dict[str, str] = {}
+        self.accepted: dict[str, dict] = {}
+        self.problems: dict[str, list[str]] = {}
+        self._val: dict[str, dict | None] = {}
+
+    def _problem(self, r: dict, req: dict) -> str | None:
+        if r.get("request_sha256") != request_sha256(req):
+            return "stale"
+        if r.get("status") != "ok":
+            return str(r.get("status") or "no_status")
+        ann = self.spec["silver"]["annotators"][req["role"]]
+        if r.get("model") != ann["model"] or (ann.get("provider") and r.get("provider") != ann["provider"]):
+            return "wrong_annotator"
+        rm = r.get("response_model")
+        if rm and not str(rm).startswith(ann["model"].split("/", 1)[-1]) and not str(rm).startswith(ann["model"]):
+            return "model_substituted"
         return None
-    role = rid.split("#")[1].split(":")[1]
-    want = spec["silver"]["annotators"][role]["model"]
-    if r.get("model") and not str(r["model"]).startswith(want):
-        raise ValueError(f"{rid}: answered by {r['model']!r}, the {role} annotator is {want!r}")
-    a, probs = validate(kind, r.get("output"), ctx)
-    if a is None:
-        log["invalid"] += 1
-        log["invalid:" + kind] += 1
-        log["_bad:" + rid] += 1
-    return a
 
+    def get(self, req: dict, kind: str, ctx: dict) -> dict | None:
+        rid = req["id"]
+        if rid in self._val:
+            return self._val[rid]
+        self.requests[rid] = req
+        self.kind[rid] = kind
+        recs = sorted(self.records.get(rid, []), key=lambda r: r["_order"], reverse=True)
+        out, reason = None, "missing"
+        for i, r in enumerate(recs):
+            why = self._problem(r, req)
+            if why is None:
+                a, probs = validate(kind, r.get("output"), ctx)
+                if a is not None:
+                    out = a
+                    self.accepted[rid] = r
+                    break
+                why = "invalid"
+                if i == 0:
+                    self.problems[rid] = probs
+            if i == 0:
+                reason = why
+        self.status[rid] = "ok" if out is not None else reason
+        self._val[rid] = out
+        return out
 
-def bad_ids(log: Counter) -> set[str]:
-    """Request ids whose answer is missing or invalid (to re-run)."""
-    return {k[5:] for k in log if k.startswith("_bad:")}
+    def todo(self) -> list[dict]:
+        """The current requests without an accepted answer (the next round)."""
+        return [self.requests[i] for i, st in self.status.items() if st != "ok"]
+
+    def summary(self) -> dict:
+        """Counts by request kind and role: accepted and problems; usage of the accepted answers."""
+        out: dict = {}
+        for rid, st in sorted(self.status.items()):
+            key = f"{self.kind[rid]}:{self.requests[rid]['role']}"
+            d = out.setdefault(key, {"requests": 0, "accepted": 0, "problems": Counter(),
+                                     "completion_tokens": 0, "reasoning_tokens": 0, "cost": 0.0})
+            d["requests"] += 1
+            if st == "ok":
+                d["accepted"] += 1
+                u = self.accepted[rid].get("usage") or {}
+                d["completion_tokens"] += u.get("completion_tokens") or 0
+                d["reasoning_tokens"] += u.get("reasoning_tokens") or 0
+                d["cost"] += u.get("cost") or 0.0
+            else:
+                d["problems"][st] += 1
+        for d in out.values():
+            d["problems"] = dict(d["problems"])
+            d["cost"] = round(d["cost"], 4)
+        return out
+
+    def provenance(self, item_id: str) -> list[dict]:
+        """The accepted answers of an item: who answered and with which settings."""
+        pre = f"silver/{item_id}#"
+        return [{"id": rid, "round": r["_order"][0], "response_model": r.get("response_model"),
+                 "upstream_provider": r.get("upstream_provider"), "config_fingerprint": r.get("config_fingerprint")}
+                for rid, r in sorted(self.accepted.items()) if rid.startswith(pre)]
+
+    def annotators(self) -> list[dict]:
+        """Distinct annotator configurations and actual models of the accepted answers."""
+        seen: dict[str, dict] = {}
+        n: Counter = Counter()
+        for rid, r in self.accepted.items():
+            d = {"role": self.requests[rid]["role"], "model": r.get("model"), "provider": r.get("provider"),
+                 "config_fingerprint": r.get("config_fingerprint"), "settings": r.get("settings"),
+                 "response_model": r.get("response_model"), "upstream_provider": r.get("upstream_provider")}
+            k = json.dumps(d, sort_keys=True, ensure_ascii=False)
+            seen[k] = d
+            n[k] += 1
+        return [{**seen[k], "answers": n[k]} for k in sorted(seen)]
 
 
 # ----------------------------------------------------------------------------- stage 2: check
@@ -694,16 +832,12 @@ def assemble(it: dict, draft: dict, pool: Pool, seed: int, spec: dict) -> dict |
     return {}
 
 
-def check_requests(items: list[dict], results: dict, pool: Pool, spec: dict) -> tuple[list[dict], dict]:
-    """Stage-2 requests from the draft results; returns (requests, assembled inputs by item)."""
+def check_requests(items: list[dict], answers: Answers, pool: Pool, spec: dict) -> tuple[list[dict], dict]:
+    """Stage-2 requests of the items whose drafts are accepted; returns (requests, assembled
+    inputs by item). Deterministic given the drafts, so it is recomputed whenever needed."""
     seed = spec.get("seed", 0)
-    log: Counter = Counter()
     out, assembled = [], {}
-    drafts = {it["item_id"]: draft_of(it, results, log, spec) for it in items}
-    hl_donors = defaultdict(list)          # stratum -> positive highlight items with a query
-    for it in items:
-        if it["task_id"] == "ret.relevant_span_highlight" and it["kind"] == "positive" and drafts[it["item_id"]]:
-            hl_donors[it["stratum"]].append(it)
+    drafts = {it["item_id"]: draft_of(it, answers, spec) for it in items}
     for it in items:
         t, dr = it["task_id"], drafts[it["item_id"]]
         if t == "ext.ner":
@@ -717,18 +851,15 @@ def check_requests(items: list[dict], results: dict, pool: Pool, spec: dict) -> 
             continue
         if t == "ret.relevant_span_highlight":
             if it["kind"] == "empty":
-                donors = [x for x in hl_donors[it["stratum"]] if x["documents"][0]["component"] != it["documents"][0]["component"]]
-                if not donors:
-                    continue
-                donor = donors[stable_hash(seed, "donor", it["item_id"]) % len(donors)]
-                query = drafts[donor["item_id"]]["query"]
-                assembled[it["item_id"]] = {"query": query, "donor": donor["item_id"]}
+                dq = drafts.get(it.get("donor") or "")
+                if not dq:
+                    continue                   # waits for the donor's query
+                assembled[it["item_id"]] = {"query": dq["query"], "donor": it["donor"]}
             elif dr:
-                query = dr["query"]
-                assembled[it["item_id"]] = {"query": query}
+                assembled[it["item_id"]] = {"query": dr["query"]}
             else:
                 continue
-            p = HL_MARK_PROMPT.format(query=query, numbered=_numbered(it["text"], it["sentences"]))
+            p = HL_MARK_PROMPT.format(query=assembled[it["item_id"]]["query"], numbered=_numbered(it["text"], it["sentences"]))
             for role in ("primary", "secondary"):
                 out.append(_req(it, "check", role, p, spec))
             continue
@@ -749,26 +880,65 @@ def check_requests(items: list[dict], results: dict, pool: Pool, spec: dict) -> 
             p = CLAIM_CHECK_PROMPT.format(claim=dr["claim"],
                                           passages=_passages_block({k: v["text"] for k, v in a["passages"].items()}))
             out.append(_req(it, "check", "secondary", p, spec))
-    return out, assembled, log
+    return out, assembled
 
 
-def draft_of(it: dict, results: dict, log: Counter, spec: dict) -> dict | None:
+def draft_of(it: dict, answers: Answers, spec: dict) -> dict | None:
+    """The accepted draft of an item ({} for an empty highlight item, which has none)."""
     t = it["task_id"]
+    reqs = {r["id"]: r for r in draft_requests([it], spec)}
     rid = f"silver/{it['item_id']}#draft:primary"
     if t == "ext.ner":
-        a = _answer(results, rid, "ner", {"text": it["text"]}, log, spec)
-        b = _answer(results, f"silver/{it['item_id']}#draft:secondary", "ner", {"text": it["text"]}, log, spec)
+        a = answers.get(reqs[rid], "ner", {"text": it["text"]})
+        b = answers.get(reqs[f"silver/{it['item_id']}#draft:secondary"], "ner", {"text": it["text"]})
         return {"primary": a["entities"], "secondary": b["entities"]} if a and b else None
-    if t in ("ret.relevance_classify", "ret.rerank"):
-        return _answer(results, rid, "query", {"text": it["seed_text"]}, log, spec)
-    if t == "ret.relevant_span_highlight":
-        return _answer(results, rid, "hl_query", {}, log, spec) if it["kind"] == "positive" else {}
-    if t == "ret.grounded_answer":
-        kind = "qa" if it["kind"] == "answerable" else "qa_unans"
-        return _answer(results, rid, kind, {"text": it["seed_text"]}, log, spec)
-    if t == "sem.claim_verify":
-        return _answer(results, rid, "claim", {"text": it["seed_text"], "kind": it["kind"]}, log, spec)
-    return None
+    if t == "ret.relevant_span_highlight" and it["kind"] == "empty":
+        return {}
+    kind, ctx = {
+        "ret.relevance_classify": ("query", {"text": it.get("seed_text")}),
+        "ret.rerank": ("query", {"text": it.get("seed_text")}),
+        "ret.relevant_span_highlight": ("hl_query", {}),
+        "ret.grounded_answer": ("qa" if it.get("kind") == "answerable" else "qa_unans", {"text": it.get("seed_text")}),
+        "sem.claim_verify": ("claim", {"text": it.get("seed_text"), "kind": it.get("kind")}),
+    }[t]
+    return answers.get(reqs[rid], kind, ctx)
+
+
+# QA agreement: the blind answer must be one of the accepted forms up to inflection
+_LEAD = {"v", "ve", "na", "do", "z", "ze", "od", "k", "ke", "u", "o", "po", "při", "roku", "roce", "r", "dne", "asi"}
+
+
+def _answer_tokens(s: str) -> list[str]:
+    t = re.findall(r"\w+", nfc(s).casefold())
+    while t and t[0] in _LEAD and len(t) > 1:
+        t = t[1:]
+    return t
+
+
+def answers_match(a: str, b: str) -> bool:
+    """Same answer: the same number of words, numbers identical, other words identical or
+    differing only in their ending (at least four letters, a common stem of at least three and
+    at most two letters different at the end: Praha / Prahy, Novák / Nováka; Karel / Josef,
+    1920 / 1921 do not match). Leading prepositions and "roku" are ignored. Anything less
+    clear does not match (the item is dropped)."""
+    ta, tb = _answer_tokens(a), _answer_tokens(b)
+    if not ta or len(ta) != len(tb):
+        return False
+    for x, y in zip(ta, tb):
+        if x == y:
+            continue
+        if not (x.isalpha() and y.isalpha()) or min(len(x), len(y)) < 4:
+            return False
+        k = len(os.path.commonprefix([x, y]))
+        if k < 3 or k < max(len(x), len(y)) - 2:
+            return False
+    return True
+
+
+def _supported_by(answer: str, quotes: list[tuple[str, str]]) -> bool:
+    """Every word of the answer occurs, up to its ending, in the answerer's own quotations."""
+    qt = [w for _, q in quotes for w in _answer_tokens(q)]
+    return all(any(answers_match(w, x) for x in qt) for w in _answer_tokens(answer))
 
 
 def ner_disputes(a: list, b: list) -> list[tuple[str, str | None, str | None]]:
@@ -798,16 +968,26 @@ def _anchor_all(text: str, s: str) -> list[tuple[int, int]]:
     return out
 
 
-def freeze_item(it: dict, results: dict, assembled: dict, spec: dict, log: Counter) -> dict | None:
-    """The frozen silver item with its canonical target, or None (dropped; reason in log)."""
+def freeze_item(it: dict, answers: Answers, assembled: dict, creqs: dict, spec: dict, log: Counter) -> dict | None:
+    """The frozen silver item with its canonical target, or None (dropped; reason in log). Every
+    answer of the item is evaluated before it is dropped, so that the next round re-runs all of
+    its missing answers at once."""
     t = it["task_id"]
     ts = spec["silver"]["tasks"][t]
-    dr = draft_of(it, results, log, spec) if t != "ret.relevant_span_highlight" or it["kind"] == "positive" else {}
+    iid = it["item_id"]
+    dr = draft_of(it, answers, spec)
     base = {k: it[k] for k in ("item_id", "task_id", "stratum", "documents", "strata", "slices")}
 
     def drop(reason: str):
         log[f"{t}:dropped:{reason}"] += 1
         return None
+
+    def done(f: dict) -> dict:
+        f["provenance"] = answers.provenance(iid)
+        return f
+
+    def chk(rid: str, kind: str, ctx: dict):
+        return answers.get(creqs[rid], kind, ctx) if rid in creqs else None
 
     if dr is None:
         return drop("draft_invalid")
@@ -819,7 +999,7 @@ def freeze_item(it: dict, results: dict, assembled: dict, spec: dict, log: Count
         ignore: list[str] = []
         final = list(agreed)
         if disputes:
-            adj = _answer(results, f"silver/{it['item_id']}#check:primary", "adjudicate", {"n": len(disputes)}, log, spec)
+            adj = chk(f"silver/{iid}#check:primary", "adjudicate", {"n": len(disputes)})
             if adj is None:
                 return drop("adjudication_invalid")
             for i, (x, _, _) in enumerate(disputes, 1):
@@ -835,32 +1015,33 @@ def freeze_item(it: dict, results: dict, assembled: dict, spec: dict, log: Count
             occ = _anchor_all(it["text"], x) or [(it["text"].find(x), it["text"].find(x) + len(x))]
             spans += [{"start": a, "end": b, "text": x, "label": lab} for a, b in occ]
         spans.sort(key=lambda s: (s["start"], -s["end"]))
-        return {**base, "input": {"text": it["text"]},
-                "target": {"spans": spans, "label_set": NER_LABELS}, "ignore": sorted(set(ignore)),
-                "annotation": {"agreed": len(agreed), "disputed": len(disputes), "unsure": len(ignore)}}
+        return done({**base, "input": {"text": it["text"]},
+                     "target": {"spans": spans, "label_set": NER_LABELS}, "ignore": sorted(set(ignore)),
+                     "annotation": {"agreed": len(agreed), "disputed": len(disputes), "unsure": len(ignore)}})
+    a = assembled.get(iid)
+    if a is None:
+        return drop("no_query")                # an empty highlight item whose donor has no query
     if t in ("ret.relevance_classify", "ret.rerank"):
-        a = assembled[it["item_id"]]
+        pairs = {cid: (chk(f"silver/{iid}#check:primary:{cid}", "grade", {}),
+                       chk(f"silver/{iid}#check:secondary:{cid}", "grade", {})) for cid in a["candidates"]}
+        if any(ga is None or gb is None for ga, gb in pairs.values()):
+            return drop("grade_invalid")
         grades, n_disagree = {}, 0
-        for cid, c in a["candidates"].items():
-            ga = _answer(results, f"silver/{it['item_id']}#check:primary:{cid}", "grade", {}, log, spec)
-            gb = _answer(results, f"silver/{it['item_id']}#check:secondary:{cid}", "grade", {}, log, spec)
-            if ga is None or gb is None:
-                return drop("grade_invalid")
+        for cid, (ga, gb) in pairs.items():
             log[f"{t}:grade_pairs"] += 1
             if ga["label"] == gb["label"]:
                 grades[cid] = GRADE[ga["label"]]
                 log[f"{t}:grade_agree"] += 1
             else:
                 n_disagree += 1
-                if c["origin"] == "positive":
-                    return drop("positive_disputed")
         pos = [cid for cid, c in a["candidates"].items() if c["origin"] == "positive"]
+        if pos and pos[0] not in grades:
+            return drop("positive_disputed")
         if pos and grades.get(pos[0]) != 2:
             return drop("positive_not_relevant")
         if it.get("kind") == "no_relevant" and any(g == 2 for g in grades.values()):
             return drop("no_relevant_has_relevant")
-        min_n = ts.get("min_candidates", 3)
-        if len(grades) < min_n:
+        if len(grades) < ts.get("min_candidates", 3):
             return drop("too_few_candidates")
         if t == "ret.rerank" and len(set(grades.values())) < 2:
             return drop("one_grade_only")
@@ -876,15 +1057,12 @@ def freeze_item(it: dict, results: dict, assembled: dict, spec: dict, log: Count
         else:
             ranked = sorted(g2, key=lambda k: (-g2[k], k))
             target = {"ranked": ranked, "grades": g2, "cutoff": None}
-        return {**base, "input": inp, "target": target, "candidate_origin": origin,
-                "annotation": {"dropped_candidates": n_disagree}}
+        return done({**base, "input": inp, "target": target, "candidate_origin": origin, "kind": it.get("kind"),
+                     "annotation": {"dropped_candidates": n_disagree}})
     if t == "ret.relevant_span_highlight":
-        if it["item_id"] not in assembled:
-            return drop("no_query")
-        q = assembled[it["item_id"]]["query"]
         n = len(it["sentences"])
-        ma = _answer(results, f"silver/{it['item_id']}#check:primary", "mark", {"n": n}, log, spec)
-        mb = _answer(results, f"silver/{it['item_id']}#check:secondary", "mark", {"n": n}, log, spec)
+        ma = chk(f"silver/{iid}#check:primary", "mark", {"n": n})
+        mb = chk(f"silver/{iid}#check:secondary", "mark", {"n": n})
         if ma is None or mb is None:
             return drop("marks_invalid")
         A, B = set(ma["relevant"]), set(mb["relevant"])
@@ -899,44 +1077,44 @@ def freeze_item(it: dict, results: dict, assembled: dict, spec: dict, log: Count
             return drop("too_many_disputed")
         sp = lambda i: {"start": it["sentences"][i][0], "end": it["sentences"][i][1],
                         "text": it["text"][it["sentences"][i][0]:it["sentences"][i][1]], "label": "relevantní"}
-        return {**base, "input": {"query": q, "text": it["text"]},
-                "target": {"spans": [sp(i) for i in gold], "label_set": ["relevantní"]},
-                "ignore_spans": [sp(i) for i in ignore], "kind": it["kind"],
-                "annotation": {"marked_primary": sorted(A), "marked_secondary": sorted(B)}}
+        return done({**base, "input": {"query": a["query"], "text": it["text"]},
+                     "target": {"spans": [sp(i) for i in gold], "label_set": ["relevantní"]},
+                     "ignore_spans": [sp(i) for i in ignore], "kind": it["kind"],
+                     "annotation": {"marked_primary": sorted(A), "marked_secondary": sorted(B)}})
+    passages = {k: v["text"] for k, v in a["passages"].items()}
+    src = next(k for k, v in a["passages"].items() if v["origin"] == "source")
+    origin = {k: v["origin"] for k, v in a["passages"].items()}
     if t == "ret.grounded_answer":
-        a = assembled[it["item_id"]]
-        passages = {k: v["text"] for k, v in a["passages"].items()}
-        src = next(k for k, v in a["passages"].items() if v["origin"] == "source")
-        chk = _answer(results, f"silver/{it['item_id']}#check:secondary", "qa_check", {"passages": passages}, log, spec)
-        if chk is None:
+        c = chk(f"silver/{iid}#check:secondary", "qa_check", {"passages": passages})
+        if c is None:
             return drop("check_invalid")
         if it["kind"] == "answerable":
-            f1 = max(token_f1(chk["answer"] or "", g) for g in dr["answers"])
             log[f"{t}:answerable_checked"] += 1
-            if chk["answer"] is None or f1 < ts.get("min_answer_f1", 0.5):
+            if c["answer"] is None:
+                return drop("blind_no_answer")
+            if not any(answers_match(c["answer"], g) for g in dr["answers"]):
                 return drop("blind_answer_differs")
+            if not _supported_by(c["answer"], c["evidence"]):
+                return drop("blind_answer_not_in_its_quotations")
             log[f"{t}:answerable_agree"] += 1
             a0 = passages[src].find(dr["evidence"])
             target = {"answer": dr["answers"][0], "answers": dr["answers"], "answer_is_span": True, "answerable": True,
                       "evidence": [{"source_id": src, "start": a0, "end": a0 + len(dr["evidence"]), "text": dr["evidence"]}]}
         else:
             log[f"{t}:unanswerable_checked"] += 1
-            if chk["answer"] is not None:
+            if c["answer"] is not None:
                 return drop("blind_answered_unanswerable")
             log[f"{t}:unanswerable_agree"] += 1
             target = {"answer": None, "answers": [], "answer_is_span": False, "answerable": False, "evidence": []}
-        return {**base, "input": {"query": dr["question"], "items": passages}, "target": target, "kind": it["kind"],
-                "passage_origin": {k: v["origin"] for k, v in a["passages"].items()},
-                "annotation": {"blind_answer": chk["answer"]}}
+        return done({**base, "input": {"query": dr["question"], "items": passages}, "target": target, "kind": it["kind"],
+                     "passage_origin": origin,
+                     "annotation": {"blind_answer": c["answer"], "blind_evidence": c["evidence"]}})
     if t == "sem.claim_verify":
-        a = assembled[it["item_id"]]
-        passages = {k: v["text"] for k, v in a["passages"].items()}
-        src = next(k for k, v in a["passages"].items() if v["origin"] == "source")
-        chk = _answer(results, f"silver/{it['item_id']}#check:secondary", "claim_check", {"passages": passages}, log, spec)
-        if chk is None:
+        c = chk(f"silver/{iid}#check:secondary", "claim_check", {"passages": passages})
+        if c is None:
             return drop("check_invalid")
         log[f"{t}:checked:{it['kind']}"] += 1
-        if chk["verdict"] != KIND_VERDICT[it["kind"]]:
+        if c["verdict"] != KIND_VERDICT[it["kind"]]:
             return drop("blind_verdict_differs")
         log[f"{t}:agree:{it['kind']}"] += 1
         ev = []
@@ -944,36 +1122,63 @@ def freeze_item(it: dict, results: dict, assembled: dict, spec: dict, log: Count
             a0 = passages[src].find(dr["evidence"])
             ev = [{"source_id": src, "start": a0, "end": a0 + len(dr["evidence"]), "text": dr["evidence"]}]
         target = {"verdict": KIND_VERDICT[it["kind"]], "evidence": ev, "label_set": VERDICTS}
-        return {**base, "input": {"query": dr["claim"], "items": passages}, "target": target, "kind": it["kind"],
-                "passage_origin": {k: v["origin"] for k, v in a["passages"].items()},
-                "annotation": {"blind_verdict": chk["verdict"], "blind_evidence": chk["evidence"]}}
+        return done({**base, "input": {"query": dr["claim"], "items": passages}, "target": target, "kind": it["kind"],
+                     "passage_origin": origin,
+                     "annotation": {"blind_verdict": c["verdict"], "blind_evidence": c["evidence"]}})
     raise ValueError(t)
 
 
-def freeze(items: list[dict], results: dict, assembled: dict, spec: dict,
+def freeze(items: list[dict], answers: Answers, pool: Pool, spec: dict,
            doc_refs: dict[str, dict] | None = None) -> tuple[list[dict], dict, Counter]:
-    """Frozen items, agreement statistics and the log (bad_ids(log) = answers to re-run)."""
+    """Frozen items, statistics and the log. Evaluates every current request: afterwards
+    `answers.todo()` lists the requests of the next round."""
     log: Counter = Counter()
+    creqs, assembled = check_requests(items, answers, pool, spec)
+    creqs = {r["id"]: r for r in creqs}
     out = []
     for it in items:
-        f = freeze_item(it, results, assembled, spec, log)
+        f = freeze_item(it, answers, assembled, creqs, spec, log)
         if f is not None:
             log[f"{it['task_id']}:kept"] += 1
             if doc_refs:                     # every document a passage of the case comes from
-                pids = [c["pid"] for c in (assembled.get(it["item_id"]) or {}).get("candidates", {}).values()] + \
-                       [c["pid"] for c in (assembled.get(it["item_id"]) or {}).get("passages", {}).values()]
+                a = assembled.get(it["item_id"]) or {}
+                pids = [c["pid"] for c in a.get("candidates", {}).values()] + \
+                       [c["pid"] for c in a.get("passages", {}).values()]
                 have = {d["id"] for d in f["documents"]}
                 for doc_id in dict.fromkeys(pid.rsplit("#", 1)[0] for pid in pids):
                     if doc_id not in have and doc_id in doc_refs:
                         f["documents"].append(doc_refs[doc_id])
                         have.add(doc_id)
             out.append(f)
-    return out, agreement_stats(log, items), log
+    return out, agreement_stats(log, items, out, spec), log
 
 
-def agreement_stats(log: Counter, items: list[dict]) -> dict:
+def pick(frozen: list[dict], task_id: str, tspec: dict, seed: int, rejected: dict | None = None) -> list[dict]:
+    """The frozen items a task's cases are built from: in hash order, up to the quota of each
+    stratum or kind, without the items rejected in the spot check. A quota that cannot be
+    filled is left short (a smaller reliable task rather than dubious references)."""
+    key = tspec.get("quota_key", "stratum")
+    left = dict(tspec["quotas"])
+    out = []
+    fs = [f for f in frozen if f["task_id"] == task_id and f["item_id"] not in (rejected or {})]
+    for f in sorted(fs, key=lambda f: stable_unit(seed, task_id, "pick", f["item_id"])):
+        k = f["stratum"] if key == "stratum" else f.get("kind")
+        if left.get(k, 0) > 0:
+            left[k] -= 1
+            out.append(f)
+    return out
+
+
+def _quota_key(f: dict, tspec: dict) -> str:
+    return f["stratum"] if tspec.get("quota_key", "stratum") == "stratum" else f.get("kind")
+
+
+def agreement_stats(log: Counter, items: list[dict], frozen: list[dict], spec: dict) -> dict:
+    """Agreement (a diagnostic of reference reliability, not a model metric), the reasons items
+    were dropped, and the coverage of the frozen and of the selected (benchmark) items."""
     by_task = Counter(it["task_id"] for it in items)
-    st: dict = {"answers_missing": log["missing"], "answers_invalid": log["invalid"], "tasks": {}}
+    st: dict = {"tasks": {}}
+    rejected = spec["silver"].get("rejected") or {}
     for t, n in sorted(by_task.items()):
         d = {"drafted": n, "kept": log[f"{t}:kept"],
              "dropped": {k.split(":dropped:")[1]: v for k, v in log.items() if k.startswith(f"{t}:dropped:")}}
@@ -990,23 +1195,61 @@ def agreement_stats(log: Counter, items: list[dict]) -> dict:
             d["blind_agreement_unanswerable"] = r(f"{t}:unanswerable_agree", f"{t}:unanswerable_checked")
         elif t == "sem.claim_verify":
             d["blind_agreement"] = {k: r(f"{t}:agree:{k}", f"{t}:checked:{k}") for k in KIND_VERDICT}
+        tspec = spec["tasks"].get(t) or {"quotas": {}}
+        fs = [f for f in frozen if f["task_id"] == t]
+        sel = pick(frozen, t, tspec, spec.get("seed", 0), rejected) if tspec.get("quotas") else []
+        d["by_stratum"] = {s: {"drafted": sum(i["task_id"] == t and i["stratum"] == s for i in items),
+                               "kept": sum(f["stratum"] == s for f in fs), "selected": sum(f["stratum"] == s for f in sel)}
+                           for s in ("contemporary", "historical", "ocr")}
+        kinds = sorted({i.get("kind") for i in items if i["task_id"] == t and i.get("kind")})
+        if kinds:
+            d["by_kind"] = {k: {"drafted": sum(i["task_id"] == t and i.get("kind") == k for i in items),
+                                "kept": sum(f.get("kind") == k for f in fs), "selected": sum(f.get("kind") == k for f in sel)}
+                            for k in kinds}
+        if tspec.get("quotas"):
+            got = Counter(_quota_key(f, tspec) for f in sel)
+            d["short_of_quota"] = {k: v - got[k] for k, v in tspec["quotas"].items() if got[k] < v}
+        d["rejected_in_review"] = sum(1 for f in fs if f["item_id"] in rejected)
+        d["coverage_selected"] = _coverage(t, sel)
         st["tasks"][t] = d
     return st
 
 
-def review_sample(frozen: list[dict], per_task: int = 8, seed: int = 0) -> str:
-    """A Markdown sample of frozen items per task for reading (spot check)."""
-    by: dict[str, list] = defaultdict(list)
-    for f in frozen:
-        by[f["task_id"]].append(f)
+def _coverage(t: str, fs: list[dict]) -> dict:
+    if t == "ext.ner":
+        c = Counter(s["label"] for f in fs for s in f["target"]["spans"])
+        return {"mentions_by_type": dict(c), "cases_without_entity": sum(not f["target"]["spans"] for f in fs)}
+    if t == "ret.relevance_classify":
+        return {"grades": dict(Counter(v[0] for f in fs for v in f["target"]["per_item"].values())),
+                "cases_without_relevant": sum("relevantní" not in [v[0] for v in f["target"]["per_item"].values()] for f in fs)}
+    if t == "ret.rerank":
+        return {"grades": dict(Counter(g for f in fs for g in f["target"]["grades"].values())),
+                "candidates": dict(Counter(len(f["target"]["grades"]) for f in fs))}
+    if t == "ret.relevant_span_highlight":
+        return {"relevant_sentences": dict(Counter(len(f["target"]["spans"]) for f in fs)),
+                "with_disputed_sentence": sum(bool(f.get("ignore_spans")) for f in fs)}
+    if t in ("ret.grounded_answer", "sem.claim_verify"):
+        return {"kinds": dict(Counter(f.get("kind") for f in fs)),
+                "source_passage_position": dict(Counter(next(k for k, v in f["passage_origin"].items() if v == "source")
+                                                        for f in fs))}
+    return {}
+
+
+def review_sample(frozen: list[dict], spec: dict, per_task: int = 8) -> str:
+    """The spot-check sheet: per task the first `per_task` items the benchmark is built from (in
+    their pick order, so a rejected item is replaced by the next one, which then appears here)."""
+    rejected = spec["silver"].get("rejected") or {}
     lines = ["# Silver references: review sample", "",
-             "Mark each item OK or describe the problem. Problems found here are fixed by dropping the item "
-             "(or by a guideline change and a re-run before freezing).", ""]
-    for t, fs in sorted(by.items()):
-        rng = random.Random(stable_hash(seed, "review", t))
+             "These are items the benchmark will use. Read each; to reject an item, add it to "
+             "`silver.rejected` in the spec with a short reason (`<item_id>: <reason>`), then freeze "
+             "and build again: the next frozen item takes its place and appears here.", ""]
+    for t, tspec in spec["tasks"].items():
+        if tspec.get("builder") != "silver":
+            continue
+        sel = pick(frozen, t, tspec, spec.get("seed", 0), rejected)
         lines += [f"## {t}", ""]
-        for f in sorted(rng.sample(fs, min(per_task, len(fs))), key=lambda x: x["item_id"]):
-            lines += [f"### {f['item_id']} ({f['stratum']})", ""]
+        for f in sel[:per_task]:
+            lines += [f"### {f['item_id']} ({f['stratum']}{', ' + f['kind'] if f.get('kind') else ''})", ""]
             inp = f["input"]
             if "query" in inp:
                 lines += [f"**{'Tvrzení' if t == 'sem.claim_verify' else 'Dotaz'}:** {inp['query']}", ""]
@@ -1014,7 +1257,7 @@ def review_sample(frozen: list[dict], per_task: int = 8, seed: int = 0) -> str:
                 lines += ["```", inp["text"], "```", ""]
             for k, v in (inp.get("items") or {}).items():
                 lines += [f"- **[{k}]** {v}"]
-            lines += ["", "**Reference:** `" + json.dumps(_brief_target(f), ensure_ascii=False) + "`", "", "- [ ] OK", ""]
+            lines += ["", "**Reference:** `" + json.dumps(_brief_target(f), ensure_ascii=False) + "`", ""]
     return "\n".join(lines)
 
 
@@ -1029,5 +1272,7 @@ def _brief_target(f: dict):
     if f["task_id"] == "ret.rerank":
         return t["grades"]
     if f["task_id"] == "ret.grounded_answer":
-        return {"answers": t["answers"], "evidence": [e["text"] for e in t["evidence"]]}
-    return {"verdict": t["verdict"], "evidence": [e["text"] for e in t["evidence"]]}
+        return {"answers": t["answers"], "evidence": [e["text"] for e in t["evidence"]],
+                "blind answer": f["annotation"]["blind_answer"]}
+    return {"verdict": t["verdict"], "evidence": [e["text"] for e in t["evidence"]],
+            "blind evidence": f["annotation"]["blind_evidence"]}

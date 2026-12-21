@@ -248,8 +248,10 @@ def span_set_scores(gold: list[dict], pred: list[dict] | None, ignore: list[str]
     overlap (a predicted mention containing, or contained in, a gold mention of the same type;
     one-to-one). Mentions marked `ignore` (unresolved in the silver annotation) are not scored."""
     ign = {_nspan(x) for x in ignore or []}
-    G = {(_nspan(s["text"]), s.get("label")) for s in gold if _nspan(s["text"]) not in ign}
-    P = {(_nspan(s["text"]), s.get("label")) for s in pred or [] if _nspan(s.get("text") or "")}
+    lab = lambda s: s.get("label") if isinstance(s.get("label"), str) else None    # malformed: no type
+    G = {(_nspan(s["text"]), lab(s)) for s in gold if _nspan(s["text"]) not in ign}
+    P = {(_nspan(s["text"]), lab(s)) for s in pred or [] if isinstance(s, dict) and isinstance(s.get("text"), str)
+         and _nspan(s["text"])}
     P = {x for x in P if x[0] not in ign}
     Gt, Pt = {t for t, _ in G}, {t for t, _ in P}
     used, ov = set(), 0
@@ -369,7 +371,7 @@ def ranking_scores(grades: dict[str, int], ranked: list[str] | None) -> Score:
     pos = {i: r for r, i in enumerate(full)}
     pairs = [(a, b) for a in grades for b in grades if grades[a] > grades[b]]
     if pairs:
-        out["pairwise"] = (sum(a in pos and (b not in pos or pos[a] < pos[b]) for a, b in pairs), len(pairs))
+        out["pairwise"] = (sum(a in pos and b in pos and pos[a] < pos[b] for a, b in pairs), len(pairs))
     out["top1"] = (float(bool(full) and grades[full[0]] == max(grades.values())), 1)
     return out
 

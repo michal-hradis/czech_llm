@@ -425,48 +425,115 @@ differs), so results of the two versions on the bench-0.1 tasks are directly com
 ### How the references are made
 
 Two annotators, configured in the spec: **primary** `openai/gpt-6.2-sol` and **secondary**
-`google/gemini-3.8-flash` through OpenRouter. Neither may be an evaluated teacher candidate. The
-model, provider and settings that the runner records with each result are checked against the
-spec and stored with the frozen references. Their prompts (English instructions, Czech texts,
-JSON answers) are in `silver.py`. Every answer is validated strictly: valid JSON of the required
-shape, labels from the set, quotations verbatim in the text. An invalid or missing answer is
-listed for a re-run and never read as an empty annotation; if it stays invalid, the item is
-dropped.
+`google/gemini-3.8-flash` through OpenRouter, run with the runner configs
+`configs/inference/openrouter_{primary,secondary}.yaml`. Neither may be an evaluated teacher
+candidate. Their prompts (English instructions, Czech texts, JSON answers) are in `silver.py`.
 
 | task | draft (primary, unless stated) | check (blind) | kept when | not scored |
 |---|---|---|---|---|
 | NER | both annotators annotate the passage independently | the primary resolves the mentions they disagree on: a type, „žádný“ or „nejisté“ | at most 2 mentions „nejisté“ | „nejisté“ mentions (neither required nor penalized) |
 | relevance, rerank | a search query (keywords or a question, alternating) for a seed passage, with the sentence that answers it | both grade every query–candidate pair separately (relevantní / částečně / nerelevantní) | both grade the seed passage relevantní; ≥ 3 (4 for rerank) candidates graded alike; rerank: ≥ 2 grades | candidates graded differently are removed |
-| highlight | a query for a chosen target sentence of the passage | both mark the relevant sentences (numbered) | both mark the target sentence; ≤ 1 sentence marked by one only. Items without a relevant sentence: a query of another document, and neither marks anything | a sentence marked by one annotator only |
-| grounded QA | a question with a short answer span, accepted answer forms and the evidence; or (20 %) a question about an entity of the passage whose answer it does not give | the secondary answers from the passages | blind answer matches an accepted form (token F1 ≥ 0.5); unanswerable: blind answer null | – |
-| claims | a claim of a given verdict (supported paraphrase, one-detail change, unstated fact) with its evidence sentence | the secondary verifies it from the passages | the blind verdict is the intended one | – |
+| highlight | a query for a chosen target sentence of the passage | both mark the relevant sentences (numbered) | both mark the target sentence; ≤ 1 sentence marked by one only. Items without a relevant sentence: the query of another document (fixed at selection), and neither marks anything | a sentence marked by one annotator only |
+| grounded QA | a question with a short answer span, accepted answer forms and the evidence; or (25 %) a question about an entity of the passage whose answer it does not give | the secondary answers from the passages and quotes its evidence | answerable: the blind answer is one of the accepted forms (`answers_match`, below) and each of its words is in its own quotations; unanswerable: blind answer null | – |
+| claims | a claim of a given verdict (supported paraphrase, one-detail change, unstated fact) with its evidence sentence | the secondary verifies it from the passages and quotes its evidence | the blind verdict is the intended one (its evidence may differ from the primary's) | – |
 
-* **Candidates and passages** come from all test-split passages of the same stratum (15,099 passages of 40–120 words). The candidates are the seed passage, another passage of the same document, BM25 hard negatives from other split components (matched on the query and the answer sentence) and one random passage, shuffled. Line breaks of OCR passages are removed (hyphenated line ends joined) because candidates are shown one per line.
-* **Agreement statistics** (`stats.json`, committed in `silver.json`): NER mention agreement before adjudication, grade agreement, sentence agreement, blind QA agreement (answerable and unanswerable) and claim agreement per verdict, plus the reasons items were dropped. They are the main quality signal of the references.
-* **Spot check.** `review.md` contains 8 frozen items per task, rendered for reading. They are read before freezing. A systematic problem leads to a guideline change and a re-run; individual wrong items are dropped. The disagreement rules already remove the items on which two strong models differ, so the spot check looks for errors that both models make.
-* **Scoring.** NER mentions and highlighted sentences are compared position-free, by text, so all renderings of a case get the same metric (a list cannot say which occurrence of a repeated string it means). Mention sets are case-insensitive and whitespace-normalized; overlap F1 accepts a mention that contains, or is contained in, a gold mention of the same type (one-to-one). Highlights are scored per character. A missing candidate in a ranking gains nothing and loses its pairs; an empty or invalid answer scores 0 everywhere. The ranking check requires every candidate (no cut-off). A refusal is recognized strictly („V textu není uvedeno.“); the lenient diagnostic also accepts paraphrases such as „není uvedeno“.
-* **Budgets.** Answers of the silver tasks may legitimately be longer than the silver one, so their `max_output_tokens` is at least 256, and for span answers enough to list the whole text.
+**Which answers are used.** Every answer is checked before it is used. An answer that fails any
+check is never read as an empty annotation: its request goes into the next round, and if it
+never passes, the item is dropped.
+
+1. **Current request.** The `request_sha256` that `czech-infer export` records must equal the
+   hash of the request as generated from the current drafts. When a draft changes (a retry, a
+   new query), the check requests built from it change under the same ids; their old answers
+   are `stale` and the checks are run again. This also covers the candidates and passages
+   assembled from the draft.
+2. **Completed.** `status: ok`. A `truncated` or `failed` answer is never used, even if its
+   text parses.
+3. **The configured annotator.** `model` and `provider` of the role. The model that actually
+   answered (`response_model`) must be that model or a dated alias of it. Otherwise the answer
+   is `wrong_annotator` or `model_substituted`.
+4. **Valid.** JSON of the required shape and labels from the set. Quotations must be verbatim in
+   the text or in the passage they name. The blind checks must contain the `answer`/`verdict`
+   field; they must quote evidence for an answer and for podporováno/vyvráceno, and quote none
+   for null and for nedostatek informací.
+
+Among acceptable answers to one request, the one from the latest round wins (the round is the
+`round<N>` of the result file name, then the file, then the line). An invalid retry therefore
+never replaces an earlier valid answer, and a valid retry always replaces an invalid one,
+whatever the order of the files. Each frozen item records the answers it uses: request id,
+round, actual model, upstream provider and config fingerprint. `stats.json` lists the distinct
+annotator configurations and settings.
+
+**QA agreement** (`answers_match`) is normalized exact matching, not token F1:
+
+* the same number of words;
+* numbers identical;
+* other words identical, or differing only in their ending: at least 4 letters, a common stem
+  of at least 3 letters, and at most 2 letters different at the end. So Praha / Prahy / Praze
+  and Karel Čapek / Karla Čapka match;
+* leading prepositions and "roku" are ignored.
+
+"15. května 1920" / "15. května 1921" and "Karel Čapek" / "Josef Čapek" do not match. An item
+whose match is less clear is dropped rather than accepted.
+
+* **Candidates and passages** come from all test-split passages of the same stratum (15,099 passages of 40–120 words). The candidates are the seed passage, another passage of the same document, BM25 hard negatives from other split components (matched on the query and the answer sentence) and one random passage, shuffled. Line breaks of OCR passages are removed (hyphenated line ends joined) because candidates are shown one per line. Highlight passages with a repeated sentence are not selected (an answer listing sentences could not say which one it means).
+* **Agreement and coverage** (`stats.json`, committed in `silver.json`):
+  * agreement: NER mentions before adjudication, grades, sentences, blind QA (answerable and unanswerable), claims per verdict;
+  * the reasons items were dropped;
+  * drafted / kept / selected items per stratum and kind, and the shortfall against each quota;
+  * coverage of the selected items: NER types, the relevance grade distribution (particularly částečně relevantní), answerable and unanswerable counts, the position of the source passage;
+  * requests, accepted answers, problems, tokens and cost per request kind.
+
+  Agreement is a diagnostic of reference reliability, not a model metric, and no minimum is required. Dropping disagreements favours easier cases, so the coverage numbers show what is left. A quota that cannot be filled is left short: a slightly smaller reliable task is preferable to dubious references. The build warns, and the manifest records the cases actually built.
+* **Spot check.** `review.md` lists, per task, the first 8 items the benchmark is built from, in build order. A wrong item is rejected in the spec (`silver.rejected: {<item_id>: <reason>}`, committed and covered by the spec hash). The build then takes the next frozen item, which then appears in `review.md` to be read too. A systematic problem leads to a prompt change and a re-run instead. The disagreement rules already remove the items on which the two models differ, so the spot check looks for errors that both models make.
+* **Scoring.**
+  * NER mentions and highlighted sentences are compared by text, not position, so all renderings of a case get the same metric. A list cannot say which occurrence of a repeated string it means.
+  * Mention sets are case-insensitive and whitespace-normalized. Overlap F1 accepts a mention that contains, or is contained in, a gold mention of the same type (one-to-one). A malformed record, such as a type that is not a string, makes the output invalid; it never crashes the scorer.
+  * Highlights are scored per character on the cases with a relevant sentence. The cases without one are scored by `empty_correct`, reported next to it.
+  * In a ranking, a missing candidate gains nothing and loses every pair it is part of, in strict and lenient scoring alike. The ranking check requires every candidate (no cut-off).
+  * An empty or invalid answer scores 0 everywhere.
+  * A refusal is recognized strictly („V textu není uvedeno.“). The lenient diagnostic also accepts paraphrases such as „není uvedeno“.
+* **Budgets.** An answer to a silver task may legitimately be longer than the silver one, so its `max_output_tokens` is at least 256. For span answers it is enough to list the whole text.
 * **Copy baseline** (least-effort answers): NER „Žádné“, every candidate relevantní, the presented order, every sentence highlighted, always „V textu není uvedeno.“, always „nedostatek informací“.
 
 ### Workflow (annotation runs with the #5 runner)
 
+The annotation runs in **rounds**. `silver-next` checks every exported result against the
+current requests. It writes the requests of the next round: every current request without an
+accepted answer, which means first the drafts, then the checks of the valid drafts, then
+retries and stale checks. A round's requests are run with the runner into a **new run
+directory** and exported to `silver/results/round<N>.<role>.jsonl`. The raw run directories
+are kept elsewhere (`silver/runs/`). A new directory is needed because a run directory
+counts `truncated` answers as done and refuses changed request contents. Only exported results
+are read.
+
 ```bash
-uv run czech-bench silver-select            # items + data/benchmark/bench-0.2/silver/requests/draft.{primary,secondary}.jsonl.gz
-# run draft.primary with the primary annotator and draft.secondary with the secondary (#5 runner);
-# put the result files ({id, output, model, provider, settings, error?} per line) in silver/results/
-uv run czech-bench silver-check             # validates the drafts, assembles candidates, writes check.{role}.jsonl.gz
-                                            # (and draft-retry.* for answers to re-run)
-# run check.primary / check.secondary the same way
-uv run czech-bench silver-freeze            # frozen.jsonl.gz, stats.json, review.md, benchmark/bench-0.2/silver.json
-                                            # (writes check-retry.* and stops while answers are missing or invalid;
-                                            #  --final freezes anyway and drops those items)
-# read review.md; then
+S=data/benchmark/bench-0.2/silver
+uv run czech-bench silver-select                     # items.jsonl.gz (incl. ~30 pilot items covering every request kind)
+uv run czech-bench silver-next --pilot               # -> $S/requests/round1.{primary,secondary}.jsonl.gz
+for role in primary secondary; do                    # (a role without requests in this round is skipped)
+  uv run czech-infer run --config configs/inference/openrouter_$role.yaml \
+      --requests $S/requests/round1.$role.jsonl.gz --out $S/runs/round1.$role
+  uv run czech-infer export $S/runs/round1.$role --requests $S/requests/round1.$role.jsonl.gz \
+      --out $S/results/round1.$role.jsonl
+done
+uv run czech-bench silver-next --pilot               # status table (accepted, problems, tokens, cost per
+                                                     # request kind) and round 2 (the pilot's checks); run it the same way
+# inspect the pilot: answers, schema problems, truncation, actual models, tokens and cost; adjust the
+# runner configs if needed (a changed config gives other settings: start again from round 1)
+uv run czech-bench silver-next                       # round 3: all remaining drafts; then round 4: their checks;
+                                                     # then retries, until it reports nothing to run
+uv run czech-bench silver-freeze                     # frozen.jsonl.gz, stats.json, review.md, benchmark/bench-0.2/silver.json
+                                                     # (refuses while requests are unanswered; --final drops their items)
+# read review.md; reject wrong items in the spec (silver.rejected), freeze again; then
 uv run czech-bench build --spec configs/benchmark-0.2.yaml
 ```
 
-Requests follow the benchmark request format (`id`, `messages`, `response_format`,
-`temperature` 0, `max_output_tokens` 2048) plus `role` and `annotator` (the configured model of
-that role). Roughly 520 draft and 1,750 check requests in total.
+The requests follow the benchmark request format: `id`, `messages`, `response_format`
+(`json_object`), `temperature` 0 and `max_output_tokens` 2048, to which the runner config adds
+room for reasoning. They also carry `role`, `annotator`, `item_id`, `task_id` and `stage` as
+metadata. With the mock annotator on the real test split the run takes four rounds and 2,264
+requests: 66 adjudications, 180 NER annotations, 1,392 grades, 130 queries, 56 highlight queries,
+130 sentence markings, 90 questions and 90 blind answers, 75 claims and 75 blind verdicts.
 
 ## Limitations
 

@@ -7,6 +7,8 @@ annotation leaves out one entity, so that adjudication is exercised too."""
 import json
 import re
 
+from czech_infer.store import request_sha256
+
 CAP = re.compile(r"(?<=[a-zá-ž,] )([A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ][a-zá-ž]{3,})")
 
 
@@ -68,10 +70,17 @@ def answer(req: dict) -> str:
     if t == "sem.claim_verify":
         kind = re.search(r"CLAIM: \[(\w+)\]", p).group(1)
         v = {"supported": "podporováno", "refuted": "vyvráceno", "nei": "nedostatek informací"}[kind]
-        return json.dumps({"verdict": v, "evidence": []}, ensure_ascii=False)
+        pid, txt = next(iter(_numbered(p).items()))
+        ev = [] if kind == "nei" else [{"passage": pid, "quote": re.split(r"(?<=[.!?]) ", txt)[0]}]
+        return json.dumps({"verdict": v, "evidence": ev}, ensure_ascii=False)
     raise ValueError(req["id"])
 
 
 def run(requests: list[dict]) -> list[dict]:
-    return [{"id": r["id"], "output": answer(r), "model": r["annotator"]["model"], "provider": "mock"}
+    """Records as `czech-infer export` writes them."""
+    return [{"id": r["id"], "output": answer(r), "status": "ok", "error": None,
+             "model": r["annotator"]["model"], "provider": r["annotator"].get("provider", "mock"),
+             "response_model": r["annotator"]["model"], "upstream_provider": "Mock",
+             "settings": {"model": r["annotator"]["model"]}, "config_fingerprint": "mock",
+             "request_sha256": request_sha256(r), "usage": {"completion_tokens": 10, "cost": 0.001}}
             for r in requests]

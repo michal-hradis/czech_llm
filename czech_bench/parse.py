@@ -251,6 +251,8 @@ def _parse_spans(case: dict, out: str, rep: str, lenient: bool) -> tuple[dict | 
         d = _json(o)
         if not isinstance(d, list) or not all(isinstance(x, dict) and isinstance(x.get("text"), str) for x in d):
             return None, ["expected a JSON array of objects with 'text'"]
+        if labelled and not all(isinstance(x.get("typ"), str) for x in d):
+            return None, ["every object needs a string 'typ'"]
         return {"spans": [{"text": x["text"], "label": x.get("typ") if labelled else (labels[0] if labels else None)}
                           for x in d]}, []
     if rep == "inline_tags":
