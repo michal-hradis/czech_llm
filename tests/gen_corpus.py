@@ -81,6 +81,13 @@ def exclusions_dict() -> dict:
             "non_test_documents": ["wmt:synthetic-060"]}
 
 
+def manifest_dict(build_sha: str) -> dict:
+    return {"benchmark_version": "bench-test", "dataset_version": "vtest", "dataset_build_sha256": build_sha,
+            "counts": {"documents": 2, "components": 2},
+            "cases": [{"id": "t/1", "documents": ["wikisource:synthetic-050"]},
+                      {"id": "t/2", "documents": ["wikisource:synthetic-051", "wmt:synthetic-060"]}]}
+
+
 def write_dataset(root: Path, version: str = "vtest") -> Path:
     """data/dataset/<version>/{split}.jsonl.gz + build.json, and a benchmark dir with the
     exclusions and a manifest recording the build hash. Returns the exclusions path."""
@@ -96,5 +103,5 @@ def write_dataset(root: Path, version: str = "vtest") -> Path:
     bench = root / "benchmark"
     bench.mkdir(parents=True, exist_ok=True)
     (bench / "exclusions.json").write_text(json.dumps(exclusions_dict()))
-    (bench / "manifest.json").write_text(json.dumps({"dataset_build_sha256": build_sha}))
+    (bench / "manifest.json").write_text(json.dumps(manifest_dict(build_sha)))
     return bench / "exclusions.json"

@@ -91,7 +91,8 @@ def cmd_validate(args) -> None:
     n = 0
     for rec in read_records(args.out).values():
         n += 1
-        problems = check_record(rec, run.pool, run.cat, run.generators.get(rec["task_id"]))
+        problems = check_record(rec, run.pool, run.cat, run.generators.get(rec["task_id"]),
+                                run.expected_provenance())
         if problems:
             bad[rec["task_id"]] += 1
             print(f"{rec['record_id']}: {problems}", file=sys.stderr)

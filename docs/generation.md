@@ -36,11 +36,20 @@ and any other context all come from the pool, and nothing else reads the dataset
   * the documents and split components the benchmark uses.
 
   A document without split or component information is excluded.
-* **What it checks.** It compares the dataset's `build.json` with the build hash in the
-  benchmark manifest; another build is an error. A production configuration without the
-  manifest is an error too.
-* **Smoke tests.** Only these may use an explicit `exclusions_fixture`, with `mode: smoke`.
-  Their records carry `provenance.mode: smoke`.
+* **What it checks.** The exclusion file is refused if any of these fails:
+  * it excludes the test split and WMT;
+  * a `manifest.json` sits next to it;
+  * that manifest agrees with it: same benchmark and dataset version, every document of every
+    benchmark case excluded, and the document and component counts it records.
+
+  The pool also compares the dataset's `build.json` with the manifest's build hash; another
+  build is an error.
+* **Run mode.** Every run config states `mode: production` or `mode: smoke`.
+  * A production run needs the definitive manifest.
+  * A smoke run (a temporary teacher, tests) may use the manifest or an explicit
+    `exclusions_fixture`.
+  * The mode is part of the run fingerprint and of every record's provenance, so an export for
+    training can refuse smoke records (#24).
 * **Second check.** Validation checks every source span of every record against the pool again,
   whatever its role. A sampler that bypassed the pool is caught.
 
@@ -54,10 +63,21 @@ The fields are documented in `czech_gen/schema.py`. The main rules:
 
 * **Input fields** use the task's input names from the catalogue (`text`, `items`, `query`,
   `candidates`, ...), as in the catalogue examples.
-* **Every input text has a source.** It is either the exact span `doc.text[start:end]` (original
-  OCR, line breaks and hyphenation kept) or a recorded deterministic transform of that span
-  (`derived: [{field, transform, params}]`, e.g. `strip_diacritics` with its seed). Validation
-  recomputes both.
+* **Every input text has a provenance.** This applies to texts at any depth of the input, such
+  as `candidates.k1` or `candidates.k1.text`. A text is one of three kinds:
+  * **extracted:** the exact span `doc.text[start:end]`, with the original OCR, line breaks and
+    hyphenation kept;
+  * **transformed:** a recorded deterministic transform of its span
+    (`derived: [{field, kind: "transform", transform, params}]`, e.g. `strip_diacritics` with its
+    seed);
+  * **generated:** for example a retrieval query, a question or a false claim
+    (`derived: [{field, kind: "generated", generator, generator_version, method, model,
+    prompt_sha256, request_sha256, from: [source fields]}]`). Its originating contexts are
+    source spans with role `context`, so the exclusions apply to them as well.
+
+  Validation recomputes extracted and transformed texts and checks the generator record of
+  generated ones. A text without a provenance is a problem, and so is a source span that explains
+  no input.
 * **Sources.** `sources` lists every span used:
   * the document and its split component, split, source, period, genre, text origin and
     redistribution class;
@@ -101,6 +121,11 @@ renderings.
 * every input text is its span or the recorded transform of it.
 
 `validate.check_record` checks a record:
+* its id matches its instance and generation key;
+* the source metadata it copies (split, component, source, period, genre, text origin,
+  redistribution) equals the document's;
+* its provenance matches the run that validates it: fingerprint, dataset build, mode and
+  exclusion manifest;
 * the status and target agree;
 * the generation method is one the catalogue allows for the task (a `hybrid` task allows any;
   a `deterministic` task, only a deterministic one);
@@ -157,11 +182,14 @@ tasks:
     whose catalogue names no dataset source.
   * **Unit:** a task whose unit is not a single text (items, candidates, several documents) needs
     its own sampler.
-* **Order and quotas.** Documents are taken in a seeded hash order, one instance per split
-  component and task by default. Each mixture cell gets the quota `round(n · w / Σw)`. Cells
-  without enough eligible documents are reported as `short`.
+* **Order and quotas.** Documents are taken in a seeded hash order. Each mixture cell gets the
+  quota `round(n · w / Σw)`. Cells without enough eligible documents are reported as `short`.
+* **Component cap.** Each split component offers only its first `max_per_component` documents
+  (default 1) of that order, whatever their cell. Every cell therefore takes a prefix of a fixed
+  candidate list.
 * **Determinism.** The same pool, seed and spec give the same instances. A larger `n` only adds
-  instances.
+  instances and never exceeds the cap, even when a component spans several cells. Extending a
+  run also checks the cap over the stored and new instances together.
 * **Passages.** A passage is a run of whole paragraph blocks with the requested word count. If
   no block run fits (OCR or web text without blank lines), it is a run of lines inside one
   block, preferably starting and ending at a sentence boundary. Passages are contiguous, so the
@@ -174,7 +202,7 @@ uv run czech-gen sample           --config configs/generation/smoke.yaml --out d
 uv run czech-gen generate         --config configs/generation/smoke.yaml --out data/generation/smoke
 uv run czech-gen teacher-requests --config configs/generation/smoke.yaml --out data/generation/smoke
 OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrouter_secondary.yaml \
-    --requests data/generation/smoke/teacher/requests/sum.abstractive.summary_teacher.jsonl \
+    --requests data/generation/smoke/teacher/requests/sum.abstractive.summary_teacher.batch-001.jsonl \
     --out data/generation/smoke/teacher/runs/r1
 uv run czech-infer export data/generation/smoke/teacher/runs/r1 --requests ... --out answers.jsonl
 uv run czech-gen teacher-collect  --config ... --out data/generation/smoke answers.jsonl
@@ -201,17 +229,24 @@ uv run czech-gen status data/generation/smoke
   `attempt` counted up.
 * **Done.** An instance counts as done for a generator when it has a record of that generator,
   version and prompt.
+* **Request batches.** Teacher requests are written as immutable numbered batches
+  (`teacher/requests/<task>.<generator>.batch-NNN.jsonl`). A later batch with only the pending
+  requests never overwrites an earlier one.
 
 ## Smoke run (2026-12-21)
 
-The run used `configs/generation/smoke.yaml` on v0.2 train with the bench-0.2 exclusions.
+The run used `configs/generation/smoke.yaml` (`mode: smoke`) on v0.2 train with the bench-0.2
+exclusions, in `data/generation/smoke-21d`. The earlier runs are renamed `*.superseded-smoke` and
+marked with a `SUPERSEDED.txt`. Two of them predate run modes, so their records say production;
+one used an older sampler version.
 
 * **Pool and sample:** 57,291 documents in the pool, loaded in 9 s with 1.1 GB of memory. 119
   instances were sampled and every quota cell was filled.
 * **Deterministic targets:** 60 diacritics and 39 reorder records were accepted.
 * **Teacher target:** 20 summary requests went through the #5 runner (google/gemini-3.8-flash,
   a temporary teacher, under $0.01). All 20 were accepted.
-* **Validation:** `validate` found no problems in the 119 records.
+* **Validation:** `validate` found no problems in the 119 records, including the record-id,
+  source-metadata and provenance checks. Every record carries `mode: smoke`.
 * **Fingerprint:** a sampler change refused the old run directory (`changed: ['samplers']`).
 
 ## Fixtures

@@ -32,7 +32,7 @@ from czech_gen.pool import SourcePool  # noqa: E402
 from czech_gen.render import render_target  # noqa: E402
 from czech_gen.run import Run  # noqa: E402
 
-CONFIG = {"name": "fixtures", "dataset_version": "vtest", "splits": ["train"], "seed": 0, "tasks": {
+CONFIG = {"name": "fixtures", "mode": "smoke", "dataset_version": "vtest", "splits": ["train"], "seed": 0, "tasks": {
     "corr.diacritics_restore": {"n": 4, "sampler": "diacritics_passage", "generator": "diacritics_restore",
                                 "length_words": [20, 60],
                                 "parameters": {"removal": {"choice": {"full": 1, "partial": 1}}},

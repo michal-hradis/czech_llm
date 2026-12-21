@@ -84,7 +84,7 @@ class SourcePool:
             raise ExclusionError(f"exclusions are for dataset {exclusions.dataset_version}, not {dataset_version}")
         build = root / "build.json"
         build_sha = file_sha256(build) if build.exists() else None
-        if exclusions.mode == "production":
+        if not exclusions.fixture_only:
             if build_sha is None:
                 raise ExclusionError(f"{build} not found: cannot check the dataset build")
             if exclusions.dataset_build_sha256 is None:

@@ -25,7 +25,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "gen"
 
 
 def config(**over) -> dict:
-    cfg = {"name": "test", "dataset_version": "vtest", "splits": ["train"], "seed": 0, "tasks": {
+    cfg = {"name": "test", "mode": "production", "dataset_version": "vtest", "splits": ["train"], "seed": 0, "tasks": {
         "corr.diacritics_restore": {"n": 6, "sampler": "diacritics_passage", "generator": "diacritics_restore",
                                     "length_words": [20, 60], "parameters": {"removal": {"choice": {"full": 2, "partial": 1}}},
                                     "mixture": {"by": "period_group", "weights": {"historical": 1, "contemporary": 1}}},
@@ -93,7 +93,7 @@ def test_pool_refuses_another_dataset_build(data):
         SourcePool.from_dataset("vtest", Exclusions.load(excl), dataset_dir=root / "dataset")
     # a smoke fixture is not tied to a build, and is marked as such
     fx = Exclusions.fixture("vtest", splits=["test"], sources=["wmt"])
-    assert SourcePool.from_dataset("vtest", fx, dataset_dir=root / "dataset").exclusions.mode == "smoke"
+    assert SourcePool.from_dataset("vtest", fx, dataset_dir=root / "dataset").exclusions.fixture_only
 
 
 def test_production_config_needs_the_manifest(pool):
@@ -102,7 +102,15 @@ def test_production_config_needs_the_manifest(pool):
         load_exclusions(config())
     with pytest.raises(ExclusionError, match="only allowed with mode: smoke"):
         load_exclusions(config(exclusions_fixture={"splits": ["test"]}))
-    assert load_exclusions(config(mode="smoke", exclusions_fixture={"splits": ["test"]})).mode == "smoke"
+    assert load_exclusions(config(mode="smoke", exclusions_fixture={"splits": ["test"]})).fixture_only
+    with pytest.raises(ValueError, match="must state mode"):
+        load_exclusions({k: v for k, v in config().items() if k != "mode"})
+    # a production run cannot use a fixture; a smoke run may use the definitive manifest
+    fx_pool = SourcePool(pool.docs(), Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
+    with pytest.raises(ExclusionError, match="production run"):
+        Run(config(), fx_pool, CAT)
+    smoke = Run(config(mode="smoke"), pool, CAT)
+    assert smoke.fingerprint_parts()["mode"] == "smoke" != Run(config(), pool, CAT).fingerprint_parts()["mode"]
 
 
 # ----------------------------------------------------------------------------- sampling
@@ -343,7 +351,7 @@ def test_cli_end_to_end(data, tmp_path, monkeypatch, capsys):
     st = json.loads(capsys.readouterr().out)
     assert st == {"corr.diacritics_restore": {"instances": 6, "accepted": 6}, "seg.reorder": {"instances": 4, "accepted": 4},
                   "sum.abstractive": {"instances": 3}}
-    reqs = [json.loads(x) for x in (out / "teacher" / "requests" / "sum.abstractive.summary_teacher.jsonl").read_text().splitlines()]
+    reqs = [json.loads(x) for x in (out / "teacher" / "requests" / "sum.abstractive.summary_teacher.batch-001.jsonl").read_text().splitlines()]
     ans = tmp_path / "answers.jsonl"
     ans.write_text("".join(json.dumps(_answer(q, "Obec schválila opravu silnice.")) + "\n" for q in reqs))
     cli.main(["teacher-collect", "--config", str(cfg_path), "--out", str(out), str(ans)])
@@ -360,3 +368,125 @@ def test_line_passages_prefer_sentence_boundaries():
         a, b = units.passage(text, k / 10, (5, 12))
         assert a == 0 or text[a - 2] in ".!?", text[a:b]
         assert text[b - 1] in ".!?", text[a:b]
+
+
+# ----------------------------------------------------------------------------- review of #25
+
+@pytest.mark.parametrize("change, match", [
+    (lambda e, m: e.update(sources=[]), "benchmark-only sources"),
+    (lambda e, m: e.update(documents=["wikisource:synthetic-050"]), "not excluded"),
+    (lambda e, m: m["counts"].update(components=5), "manifest counts"),
+    (lambda e, m: m.update(benchmark_version="bench-other"), "benchmark_version"),
+    (lambda e, m: m.update(cases=[]), "no case documents"),
+])
+def test_exclusions_must_agree_with_the_benchmark_manifest(data, change, match):
+    _, path = data
+    e = json.loads(path.read_text())
+    m = json.loads((path.parent / "manifest.json").read_text())
+    change(e, m)
+    path.write_text(json.dumps(e))
+    (path.parent / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(ExclusionError, match=match):
+        Exclusions.load(path)
+
+
+def test_exclusions_need_the_manifest(data):
+    _, path = data
+    (path.parent / "manifest.json").unlink()
+    with pytest.raises(ExclusionError, match="manifest.json not found"):
+        Exclusions.load(path)
+
+
+def _shared_component_pool() -> SourcePool:
+    """Documents of two sources (the mixture cells) whose components span both cells."""
+    docs = []
+    for i, d in enumerate(gen_corpus.documents()[:30]):
+        docs.append({**d, "id": f"x:{i}", "source": "wikisource" if i % 2 else "wikipedia",
+                     "component": f"comp:{i // 3}"})
+    return SourcePool(docs, Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_growing_n_keeps_instances_and_the_component_cap(seed):
+    pool = _shared_component_pool()
+    spec = resolve_spec(CAT, "corr.diacritics_restore", {**config()["tasks"]["corr.diacritics_restore"],
+                        "mixture": {"by": "source", "weights": {"wikisource": 1, "wikipedia": 1}}})
+    prev: set = set()
+    for n in range(2, 22, 2):
+        insts, _ = sample_task(SampleCtx(pool, CAT, seed), {**spec, "n": n}, fixtures.SAMPLERS["diacritics_passage"])
+        ids = {i["instance_id"] for i in insts}
+        assert prev <= ids, n
+        comps = [i["sources"][0]["component"] for i in insts]
+        assert len(comps) == len(set(comps)), n
+        prev = ids
+
+
+def test_extending_a_run_checks_the_cap_over_stored_instances(pool, tmp_path):
+    run = make_run(pool)
+    with run.open(tmp_path / "run", "s") as st:
+        run.sample(st)
+        inst = next(i for i in st.instances() if i["task_id"] == "corr.diacritics_restore")
+        other_span = [{**inst["sources"][0], "start": inst["sources"][0]["start"] + 1}]   # same component
+        twin = make_instance(**{**{k: inst[k] for k in ("task_id", "parameters", "input", "sources", "sampler", "seed",
+                                                        "strata", "derived")}, "sources": other_span})
+        with pytest.raises(StoreError, match="max_per_component"):
+            run._check_cap(st, "corr.diacritics_restore", run.specs["corr.diacritics_restore"], [twin])
+
+
+def _rerank_with_generated_query(pool, ctx_doc=None, **gen_over):
+    docs = pool.docs()[:3]
+    spans = [(0, 60), (0, 60), (0, 60)]
+    ids = [f"k{i}" for i in range(3)]
+    cands = {k: d["text"][a:b] for k, d, (a, b) in zip(ids, docs, spans)}
+    sources = [source_ref(d, sp, "candidate", f"candidates.{k}") for k, d, sp in zip(ids, docs, spans)]
+    sources.append(source_ref(ctx_doc or docs[0], (0, 120), "context", "query@context"))
+    gen = {"field": "query", "kind": "generated", "generator": "query_teacher", "generator_version": "1",
+           "method": "teacher", "model": "teacher-x", "prompt_sha256": "p1", "request_sha256": "r1",
+           "from": ["query@context"], **gen_over}
+    return make_instance(task_id="ret.rerank", parameters={}, input={"query": "Kdy se sešlo zastupitelstvo?",
+                         "candidates": cands}, sources=sources, sampler={"name": "fixture", "version": "1"},
+                         seed=0, derived=[gen])
+
+
+def test_generated_inputs_and_candidates(pool):
+    inst = _rerank_with_generated_query(pool)
+    assert check_instance(inst, pool, CAT) == []
+    assert any("without model" in p for p in check_instance(_rerank_with_generated_query(pool, model=None), pool, CAT))
+    assert any("not a source" in p for p in check_instance(_rerank_with_generated_query(pool, **{"from": ["nowhere"]}),
+                                                           pool, CAT))
+    test_doc = next(d for d in gen_corpus.documents() if d["split"] == "test")
+    excluded_ctx = _rerank_with_generated_query(pool, ctx_doc=test_doc)
+    assert any("not in the pool" in p for p in check_instance(excluded_ctx, pool, CAT))
+
+
+def test_nested_input_texts_are_checked(pool):
+    inst = _rerank_with_generated_query(pool)
+    nested = make_instance(**{**{k: inst[k] for k in ("task_id", "parameters", "sources", "sampler", "seed", "derived")},
+                              "input": {**inst["input"], "candidates": {k: {"text": v} for k, v in inst["input"]["candidates"].items()}}})
+    problems = check_instance(nested, pool, CAT)
+    assert any("candidates.k0.text: no source span" in p for p in problems)
+    assert any("neither an input text" in p for p in problems)
+
+
+def test_record_level_provenance_checks(pool, tmp_path):
+    run = make_run(pool)
+    with run.open(tmp_path / "run", "s") as st:
+        run.sample(st)
+        run.generate(st)
+        rec = next(r for r in st.records().values() if r["task_id"] == "seg.reorder")
+    prov = run.expected_provenance()
+    assert check_record(rec, pool, CAT, run.generators["seg.reorder"], prov) == []
+    assert any("record_id" in p for p in check_record({**rec, "record_id": rec["record_id"][:-1] + "0"}, pool, CAT))
+    meta = {**rec, "sources": [{**rec["sources"][0], "period": "2010+"}] + rec["sources"][1:]}
+    assert any("period" in p for p in check_record(meta, pool, CAT))
+    assert any("run_fingerprint" in p for p in check_record(rec, pool, CAT, provenance=make_run(pool, seed=3).expected_provenance()))
+
+
+def test_teacher_request_batches_are_immutable(pool, tmp_path):
+    run = make_run(pool)
+    with run.open(tmp_path / "run", "s") as st:
+        run.sample(st)
+        a = Path(run.teacher_requests(st, tmp_path / "req")["sum.abstractive"]["file"])
+        first = a.read_text()
+        b = Path(run.teacher_requests(st, tmp_path / "req")["sum.abstractive"]["file"])
+    assert a.name.endswith("batch-001.jsonl") and b.name.endswith("batch-002.jsonl") and a.read_text() == first

@@ -32,7 +32,7 @@ from .interfaces import LocalGenerator, Reject, Skip, TeacherGenerator
 from .pool import SourcePool
 from .sample import SampleCtx, resolve_spec, sample_task
 from .schema import SCHEMA_VERSION, make_record, sha16
-from .store import RunStore
+from .store import RunStore, StoreError
 from .teacher import collect, requests_for
 from .validate import check_instance, check_record
 
@@ -50,8 +50,21 @@ def load_config(path: str | Path) -> dict:
     return cfg
 
 
+MODES = ("production", "smoke")
+
+
+def run_mode(cfg: dict) -> str:
+    """The run mode, stated explicitly in the config: production (definitive exclusions only) or
+    smoke (definitive exclusions or an explicit fixture; temporary teachers). Records carry it,
+    and production exports must refuse smoke records."""
+    mode = cfg.get("mode")
+    if mode not in MODES:
+        raise ValueError(f"the run config must state mode: production | smoke (got {mode!r})")
+    return mode
+
+
 def load_exclusions(cfg: dict) -> Exclusions:
-    mode = cfg.get("mode", "production")
+    mode = run_mode(cfg)
     if "exclusions_fixture" in cfg:
         if mode != "smoke":
             raise ExclusionError("exclusions_fixture is only allowed with mode: smoke")
@@ -66,6 +79,9 @@ class Run:
     def __init__(self, cfg: dict, pool: SourcePool, cat: catmod.Catalogue | None = None, samplers=None,
                  generators=None):
         self.cfg = cfg
+        self.mode = run_mode(cfg)
+        if self.mode == "production" and pool.exclusions.fixture_only:
+            raise ExclusionError("a production run needs the definitive exclusion manifest, not a fixture")
         self.pool = pool
         self.cat = cat or catmod.load()
         self.seed = int(cfg.get("seed", 0))
@@ -99,7 +115,8 @@ class Run:
             "dataset_build_sha256": self.pool.dataset_build_sha256,
             "splits": list(self.pool.splits),
             "exclusions_sha256": self.pool.exclusions.sha256,
-            "mode": self.pool.exclusions.mode,
+            "mode": self.mode,
+            "exclusions_fixture": self.pool.exclusions.fixture_only,
             "seed": self.seed,
             "specs": specs,
             "tasks": {tid: sha16({k: self.cat.task(tid).get(k) for k in TASK_SEMANTICS}) for tid in self.specs},
@@ -112,7 +129,14 @@ class Run:
                 "dataset_build_sha256": self.pool.dataset_build_sha256, "splits": list(self.pool.splits),
                 "exclusions": {"origin": self.pool.exclusions.origin, "sha256": self.pool.exclusions.sha256,
                                "benchmark_version": self.pool.exclusions.benchmark_version},
-                "mode": self.pool.exclusions.mode, "git_commit": git_commit()}
+                "mode": self.mode, "exclusions_fixture": self.pool.exclusions.fixture_only,
+                "git_commit": git_commit()}
+
+    def expected_provenance(self) -> dict:
+        p = {"run_fingerprint": sha16(self.fingerprint_parts()), "dataset_version": self.pool.dataset_version,
+             "dataset_build_sha256": self.pool.dataset_build_sha256, "mode": self.mode,
+             "exclusions_fixture": self.pool.exclusions.fixture_only}
+        return p
 
     def open(self, out: str | Path, command: str) -> RunStore:
         return RunStore(out).open(self.fingerprint_parts(), self.cfg, command)
@@ -123,6 +147,7 @@ class Run:
         report = {}
         for tid, spec in self.specs.items():
             insts, stats = sample_task(ctx, spec, self.samplers[spec["sampler"]])
+            self._check_cap(store, tid, spec, insts)
             new = invalid = 0
             for inst in insts:
                 problems = check_instance(inst, self.pool, self.cat)
@@ -133,6 +158,17 @@ class Run:
                 new += store.add_instance(inst)
             report[tid] = {**stats, "new": new, "invalid": invalid}
         return report
+
+    @staticmethod
+    def _check_cap(store: RunStore, tid: str, spec: dict, new: list[dict]) -> None:
+        """Stored and new instances together respect max_per_component (the component of an
+        instance is that of its first main source)."""
+        insts = {i["instance_id"]: i for i in store.instances() if i["task_id"] == tid}
+        insts.update({i["instance_id"]: i for i in new})
+        used = Counter(next(s["component"] for s in i["sources"] if s["role"] == "main") for i in insts.values())
+        over = {c: k for c, k in used.items() if k > spec["max_per_component"]}
+        if over:
+            raise StoreError(f"{tid}: extending the run would exceed max_per_component for {len(over)} components")
 
     def _pending(self, store: RunStore, tid: str) -> list[dict]:
         """Instances of the task without a record of this generator (name, version, prompt). The
@@ -164,7 +200,7 @@ class Run:
                                       problems=[str(e)], provenance=prov)
                 else:
                     rec = make_record(inst, target=target, generation=generation, status="accepted", provenance=prov)
-                    problems = check_record(rec, self.pool, self.cat, gen)
+                    problems = check_record(rec, self.pool, self.cat, gen, self.expected_provenance())
                     if problems:
                         rec = make_record(inst, target=target, generation=generation, status="rejected",
                                           problems=problems, provenance=prov)
@@ -180,8 +216,12 @@ class Run:
             if not isinstance(gen, TeacherGenerator):
                 continue
             reqs = requests_for(self._pending(store, tid), gen)
-            path = out / f"{tid}.{gen.name}.jsonl"
-            with open(path, "w", encoding="utf-8") as f:
+            # immutable batches: every call writes a new numbered file, never overwriting one
+            k = 1
+            while (out / f"{tid}.{gen.name}.batch-{k:03d}.jsonl").exists():
+                k += 1
+            path = out / f"{tid}.{gen.name}.batch-{k:03d}.jsonl"
+            with open(path, "x", encoding="utf-8") as f:
                 for r in reqs:
                     f.write(json.dumps(r, ensure_ascii=False) + "\n")
             report[tid] = {"requests": len(reqs), "file": str(path)}
@@ -194,7 +234,8 @@ class Run:
             if not isinstance(gen, TeacherGenerator):
                 continue
             recs, stats = collect(self._pending(store, tid), answers, gen, prov,
-                                  check=lambda r: check_record(r, self.pool, self.cat))
+                                  check=lambda r: check_record(r, self.pool, self.cat,
+                                                               provenance=self.expected_provenance()))
             for r in recs:
                 store.add_record(r)
             report[tid] = dict(stats)

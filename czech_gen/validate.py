@@ -6,8 +6,12 @@ An instance is valid when:
   input field is one of the task's inputs;
 * every source span is a span of a document of the pool (so it passes the exclusions, whatever
   its role), the document text has the recorded hash, and the offsets are inside it;
-* every input text is covered: a field is exactly its source span, or the recorded transform of
-  it (`derived`). An input text that comes from nowhere is a problem.
+* every input text, at any depth of the input, is covered: *extracted* (exactly its source
+  span), *transformed* (the recorded transform of its span, `derived` kind `transform`) or
+  *generated* (`derived` kind `generated`: generator, version, method, and for a teacher the
+  model, prompt and request hashes; `from` names the source fields of its contexts, which are
+  checked against the exclusions like any source). An input text that comes from nowhere, and a
+  source that explains no input, are problems.
 
 A record is valid when its instance is, its status and target agree, its generation method is
 one the catalogue allows for the task, and its target renders in the task's default
@@ -23,25 +27,51 @@ from . import transforms
 from .pool import ExcludedDocument, SourcePool
 from .render import check_rendered, render_target
 from .sample import param_allowed
-from .schema import INSTANCE_FIELDS, ROLES, SCHEMA_VERSION, STATES, make_instance
+from .schema import INSTANCE_FIELDS, ROLES, SCHEMA_VERSION, STATES, generation_key, make_instance
 
+SOURCE_META = ("component", "split", "source", "period", "genre", "text_origin")
+# record provenance fields that must equal the run's (validate against the run that made them)
+PROVENANCE_KEYS = ("run_fingerprint", "dataset_version", "dataset_build_sha256", "mode", "exclusions_fixture")
 # catalogue generation.method -> methods a record of the task may use
 METHODS_ALLOWED = {"deterministic": {"deterministic"}, "annotation": {"annotation", "deterministic"},
                    "tool": {"tool"}, "teacher": {"teacher"},
                    "hybrid": {"deterministic", "annotation", "tool", "teacher", "hybrid"}}
 
 
-def _leaves(inp: dict) -> dict[str, str]:
-    """Input text leaves by path: "text", "items.k3f9a1", "passages.0"."""
+def _leaves(value, path: str = "") -> dict[str, str]:
+    """Input text leaves at any depth, by path: "text", "items.k3f9a1", "passages.0",
+    "candidates.k1.text". Non-text scalars (numbers, booleans, null) are not texts."""
     out = {}
-    for k, v in inp.items():
-        if isinstance(v, str):
-            out[k] = v
-        elif isinstance(v, dict):
-            out.update({f"{k}.{kk}": vv for kk, vv in v.items() if isinstance(vv, str)})
-        elif isinstance(v, list):
-            out.update({f"{k}.{i}": vv for i, vv in enumerate(v) if isinstance(vv, str)})
+    if isinstance(value, str):
+        out[path] = value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            out.update(_leaves(v, f"{path}.{k}" if path else str(k)))
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            out.update(_leaves(v, f"{path}.{i}" if path else str(i)))
     return out
+
+
+GENERATED_REQUIRED = ("generator", "generator_version", "method")
+GENERATED_TEACHER = ("model", "prompt_sha256", "request_sha256")
+
+
+def _check_generated(path: str, value: str, d: dict, source_fields: set[str]) -> list[str]:
+    """A generated input text (a query, question or false claim made by a generator from source
+    contexts): its generator is recorded, and its contexts are source spans of the instance, so
+    the exclusions apply to them."""
+    p = []
+    if not value.strip():
+        p.append(f"input {path}: empty generated text")
+    p += [f"input {path}: generated without {k}" for k in GENERATED_REQUIRED if not d.get(k)]
+    if d.get("method") == "teacher":
+        p += [f"input {path}: teacher-generated without {k}" for k in GENERATED_TEACHER if not d.get(k)]
+    ctx = d.get("from") or []
+    if not ctx:
+        p.append(f"input {path}: generated from no source context")
+    p += [f"input {path}: context {c!r} is not a source of the instance" for c in ctx if c not in source_fields]
+    return p
 
 
 def check_sources(inst: dict, pool: SourcePool) -> list[str]:
@@ -57,6 +87,12 @@ def check_sources(inst: dict, pool: SourcePool) -> list[str]:
         why = pool.exclusions.reason(doc)
         if why:
             problems.append(f"source {s['doc_id']}: excluded ({why})")
+        for k in SOURCE_META:
+            if s.get(k) != doc.get(k):
+                problems.append(f"source {s['doc_id']}: {k} {s.get(k)!r} differs from the document's {doc.get(k)!r}")
+        red = (doc.get("license") or {}).get("redistribution")
+        if s.get("redistribution") != red:
+            problems.append(f"source {s['doc_id']}: redistribution {s.get('redistribution')!r} differs from {red!r}")
         if s.get("text_sha1") != doc.get("text_sha1"):
             problems.append(f"source {s['doc_id']}: the document text changed")
         if not (0 <= s["start"] < s["end"] <= len(doc["text"])):
@@ -89,38 +125,67 @@ def check_instance(inst: dict, pool: SourcePool, cat: catmod.Catalogue) -> list[
     problems += check_sources(inst, pool)
     if problems:
         return problems
-    # every input text is its source span, or a recorded transform of it
+    # every input text is extracted (its source span), transformed (a recorded transform of its
+    # span) or generated (recorded generator, from source contexts); every source is used
     spans: dict[str, list[dict]] = {}
     for s in inst["sources"]:
         spans.setdefault(s["field"], []).append(s)
     derived = {d["field"]: d for d in inst.get("derived") or []}
-    for path, value in _leaves(inst["input"]).items():
+    leaves = _leaves(inst["input"])
+    used_fields: set[str] = set()
+    for path, value in leaves.items():
+        d = derived.get(path)
+        kind = (d or {}).get("kind", "transform") if d else "extracted"
+        if kind == "generated":
+            if path in spans:
+                problems.append(f"input {path}: generated, but also has a source span")
+            problems += _check_generated(path, value, d, set(spans))
+            used_fields.update(d.get("from") or [])
+            continue
+        if kind != "transform" and d:
+            problems.append(f"input {path}: unknown derivation kind {kind!r}")
+            continue
         ss = spans.get(path)
         if not ss:
             problems.append(f"input {path}: no source span")
             continue
+        used_fields.add(path)
         if len(ss) > 1:
             problems.append(f"input {path}: several source spans")
             continue
         s = ss[0]
         raw = pool.get(s["doc_id"])["text"][s["start"]:s["end"]]
-        if path in derived:
-            d = derived[path]
+        if d:
             try:
                 expected = transforms.apply(d["transform"], raw, d.get("params"))
-            except (ValueError, TypeError) as e:
+            except (KeyError, ValueError, TypeError) as e:
                 problems.append(f"input {path}: {e}")
                 continue
         else:
             expected = raw
         if value != expected:
-            problems.append(f"input {path}: differs from its source span" + (" transform" if path in derived else ""))
+            problems.append(f"input {path}: differs from its source span" + (" transform" if d else ""))
+    problems += [f"derived {f}: not an input text" for f in derived if f not in leaves]
+    problems += [f"source field {f!r}: neither an input text nor a generation context"
+                 for f in spans if f not in used_fields]
     return problems
 
 
-def check_record(rec: dict, pool: SourcePool, cat: catmod.Catalogue, generator=None) -> list[str]:
+def check_record(rec: dict, pool: SourcePool, cat: catmod.Catalogue, generator=None,
+                 provenance: dict | None = None) -> list[str]:
+    """`provenance`: the expected run provenance (Run.expected_provenance()); the record's must
+    agree, including the exclusion manifest hash."""
     problems = check_instance({"schema_version": rec.get("schema_version"),
                                **{k: rec.get(k) for k in INSTANCE_FIELDS}}, pool, cat)
+    if rec.get("record_id") != f"{rec.get('instance_id')}@{generation_key(rec.get('generation') or {})}":
+        problems.append("record_id does not match the instance and generation")
+    if provenance is not None:
+        prov = rec.get("provenance") or {}
+        for k in PROVENANCE_KEYS:
+            if prov.get(k) != provenance.get(k):
+                problems.append(f"provenance.{k} {prov.get(k)!r} differs from the run's {provenance.get(k)!r}")
+        if (prov.get("exclusions") or {}).get("sha256") != pool.exclusions.sha256:
+            problems.append("provenance: another exclusion manifest")
     status = (rec.get("validation") or {}).get("status")
     if status not in STATES:
         problems.append(f"unknown status {status!r}")

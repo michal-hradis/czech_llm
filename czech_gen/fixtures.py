@@ -31,7 +31,7 @@ _WORD = re.compile(r"\w+")
 
 class DiacriticsSampler(GenericSampler):
     name = "diacritics_passage"
-    version = "2"
+    version = "3"
     SHARE = {"full": 1.0, "partial": 0.5}
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -44,7 +44,7 @@ class DiacriticsSampler(GenericSampler):
         derived = []
         if params["removal"] != "none":
             tparams = {"share": self.SHARE[params["removal"]], "seed": int(ctx.u(task["id"], "strip", doc["id"]) * 2**31)}
-            derived = [{"field": "text", "transform": "strip_diacritics", "params": tparams}]
+            derived = [{"field": "text", "kind": "transform", "transform": "strip_diacritics", "params": tparams}]
             text = apply_transform("strip_diacritics", text, tparams)
         return make_instance(task_id=task["id"], parameters=params, input={"text": text}, sources=base["sources"],
                              sampler=self.info(), seed=ctx.seed, strata=stratum, derived=derived)

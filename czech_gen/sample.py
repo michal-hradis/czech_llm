@@ -15,9 +15,10 @@ A task spec (configs/generation/*.yaml, `tasks.<task_id>`):
     min_letter_ratio: 0.6
 
 Sampling goes through the eligible documents in a seeded hash order and fills a quota per
-mixture cell (`round(n * w / sum(w))`). A document is taken or skipped independently of later
-documents, so a larger n keeps every earlier instance (incremental runs) and the same seed and
-pool always give the same instances.
+mixture cell (`round(n * w / sum(w))`). Each split component offers only its first
+`max_per_component` documents of that order, whatever their cell, so each cell takes a prefix
+of a fixed candidate list: a larger n keeps every earlier instance (incremental runs) without
+exceeding the cap, and the same seed and pool always give the same instances.
 """
 
 from __future__ import annotations
@@ -167,20 +168,27 @@ def sample_task(ctx: SampleCtx, spec: dict, sampler) -> tuple[list[dict], dict]:
     want = dict(left)
     eligible = ctx.pool.eligible(spec["select"])
     order = sorted(eligible, key=lambda d: ctx.u(task["id"], "order", d["id"]))
-    used: Counter = Counter()
-    out, tried, no_input = [], 0, 0
+    # A component contributes its first max_per_component documents of the order, whatever their
+    # cell. The candidates therefore do not depend on n or on other cells' quotas, and each cell
+    # takes a prefix of its own candidates: a larger n only adds instances, within the cap.
+    per_comp: Counter = Counter()
+    candidates = []
     for d in order:
+        if per_comp[d["component"]] < spec["max_per_component"]:
+            per_comp[d["component"]] += 1
+            candidates.append(d)
+    out, tried, no_input = [], 0, 0
+    for d in candidates:
         if all(v <= 0 for v in left.values()):
             break
         cell = stratum_of(d, mixture)
-        if cell is None or left.get(cell, 0) <= 0 or used[d["component"]] >= spec["max_per_component"]:
+        if cell is None or left.get(cell, 0) <= 0:
             continue
         tried += 1
         inst = sampler.make(ctx, task, spec, d, {"cell": cell, **({"by": mixture["by"]} if mixture else {})})
         if inst is None:
             no_input += 1
             continue
-        used[d["component"]] += 1
         left[cell] -= 1
         out.append(inst)
     got = Counter(i["strata"]["cell"] for i in out)

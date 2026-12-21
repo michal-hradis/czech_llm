@@ -9,8 +9,10 @@ An **instance** is a task input with its semantic parameters, before any target 
                   genre, text_origin, redistribution, role (main | candidate | distractor |
                   demonstration | context), field (the input field it fills, e.g. "text" or
                   "items.k3f9"), start, end (character offsets in the document text), text_sha1
-    derived       input fields that are a deterministic transform of their source span(s)
-                  ([{field, transform, params}]); every other field is the verbatim span
+    derived       input texts that are not verbatim spans: kind "transform" ({field, transform,
+                  params}: recomputed from its span) or kind "generated" ({field, generator,
+                  generator_version, method, model, prompt_sha256, request_sha256, from: [source
+                  fields of its contexts]}); every other input text is its verbatim source span
     sampler       {name, version}; seed; strata (the mixture cell it was drawn for)
 
 A **canonical record** is an instance plus one canonical target:

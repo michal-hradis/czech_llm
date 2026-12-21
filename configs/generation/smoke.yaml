@@ -2,6 +2,7 @@
 # exclusions. The samplers and generators are the fixtures of czech_gen/fixtures.py; the teacher
 # step needs a runner config (temporary teacher, see docs/generation.md).
 name: smoke
+mode: smoke                    # temporary teacher: never production data
 dataset_version: v0.2
 exclusions: benchmark/bench-0.2/exclusions.json
 splits: [train]

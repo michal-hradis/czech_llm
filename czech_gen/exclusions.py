@@ -4,11 +4,11 @@ Training generation must not use, as main input or as any auxiliary context (can
 distractor, demonstration ...), a document of an excluded split, of an excluded source (any
 split), a listed document, or any document of a listed split component.
 
-Production runs load the definitive manifest with `Exclusions.load` and fail closed: a missing
-manifest, another dataset version or another dataset build is an error, and so is a manifest
-that does not exclude the test split. Smoke tests may build an explicit fixture
-(`Exclusions.fixture`); records made with it are marked `mode: smoke` and cannot be exported as
-production data.
+`Exclusions.load` fails closed: the manifest must exclude the test split and WMT, and it must
+agree with the benchmark manifest next to it (benchmark and dataset version, every case document
+excluded, the recorded document and component counts); the pool then checks the dataset build.
+Smoke runs may instead use an explicit fixture (`Exclusions.fixture`); a production run may not
+(run.py).
 """
 
 from __future__ import annotations
@@ -18,7 +18,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-REQUIRED = ("dataset_version", "splits", "sources", "components", "documents")
+REQUIRED = ("benchmark_version", "dataset_version", "splits", "sources", "components", "documents")
+REQUIRED_SOURCES = ("wmt",)          # benchmark-only sources: never training material
 
 
 class ExclusionError(RuntimeError):
@@ -40,7 +41,7 @@ class Exclusions:
     sha256: str                        # of the manifest file (fixture: of its canonical JSON)
     benchmark_version: str | None = None
     dataset_build_sha256: str | None = None   # from the benchmark manifest next to the exclusions
-    mode: str = "production"           # production | smoke
+    fixture_only: bool = False         # an explicit test fixture (allowed only in smoke runs)
     extra: dict = field(default_factory=dict, compare=False)
 
     @classmethod
@@ -55,15 +56,43 @@ class Exclusions:
             raise ExclusionError(f"{path}: missing {missing}")
         if "test" not in data["splits"]:
             raise ExclusionError(f"{path}: the test split is not excluded")
-        build_sha = None
-        manifest = path.parent / "manifest.json"
-        if manifest.exists():
-            build_sha = json.loads(manifest.read_text(encoding="utf-8")).get("dataset_build_sha256")
+        missing_src = [s for s in REQUIRED_SOURCES if s not in data["sources"]]
+        if missing_src:
+            raise ExclusionError(f"{path}: benchmark-only sources {missing_src} are not excluded")
+        build_sha = cls._check_manifest(path, data)
         return cls(dataset_version=data["dataset_version"], splits=frozenset(data["splits"]),
                    sources=frozenset(data["sources"]), components=frozenset(data["components"]),
                    documents=frozenset(data["documents"]) | frozenset(data.get("non_test_documents", [])),
                    origin=str(path), sha256=file_sha256(path),
                    benchmark_version=data.get("benchmark_version"), dataset_build_sha256=build_sha)
+
+    @staticmethod
+    def _check_manifest(path: Path, data: dict) -> str:
+        """The benchmark manifest next to the exclusions must exist and agree with them: same
+        benchmark and dataset version, every document of every case excluded, and the document and
+        component counts it records. Returns the dataset build hash it records."""
+        mpath = path.parent / "manifest.json"
+        if not mpath.exists():
+            raise ExclusionError(f"{mpath} not found: cannot check the exclusions against the benchmark")
+        m = json.loads(mpath.read_text(encoding="utf-8"))
+        for k in ("benchmark_version", "dataset_version"):
+            if m.get(k) != data.get(k):
+                raise ExclusionError(f"{path}: {k} {data.get(k)!r} differs from the manifest's {m.get(k)!r}")
+        if not m.get("dataset_build_sha256"):
+            raise ExclusionError(f"{mpath}: no dataset_build_sha256")
+        listed = set(data["documents"]) | set(data.get("non_test_documents", []))
+        used = {d for c in m.get("cases", []) for d in c.get("documents", [])}
+        if not used:
+            raise ExclusionError(f"{mpath}: no case documents to check the exclusions against")
+        if used - listed:
+            raise ExclusionError(f"{path}: {len(used - listed)} benchmark documents are not excluded, e.g. "
+                                 f"{sorted(used - listed)[:3]}")
+        counts = m.get("counts") or {}
+        if counts.get("documents") != len(set(data["documents"])) or \
+                counts.get("components") != len(set(data["components"])):
+            raise ExclusionError(f"{path}: {len(set(data['documents']))} documents / {len(set(data['components']))} "
+                                 f"components, the manifest counts {counts.get('documents')} / {counts.get('components')}")
+        return m["dataset_build_sha256"]
 
     @classmethod
     def fixture(cls, dataset_version: str, splits=("test",), sources=(), components=(), documents=()) -> "Exclusions":
@@ -72,7 +101,7 @@ class Exclusions:
                             "components": sorted(components), "documents": sorted(documents)}, sort_keys=True)
         return cls(dataset_version=dataset_version, splits=frozenset(splits), sources=frozenset(sources),
                    components=frozenset(components), documents=frozenset(documents), origin="fixture",
-                   sha256=hashlib.sha256(canon.encode()).hexdigest(), mode="smoke")
+                   sha256=hashlib.sha256(canon.encode()).hexdigest(), fixture_only=True)
 
     def reason(self, doc: dict) -> str | None:
         """Why the document may not be used for training generation, or None if it may."""
@@ -89,7 +118,7 @@ class Exclusions:
         return None
 
     def summary(self) -> dict:
-        return {"origin": self.origin, "sha256": self.sha256, "mode": self.mode,
+        return {"origin": self.origin, "sha256": self.sha256, "fixture": self.fixture_only,
                 "benchmark_version": self.benchmark_version, "dataset_version": self.dataset_version,
                 "dataset_build_sha256": self.dataset_build_sha256,
                 "counts": {"splits": sorted(self.splits), "sources": sorted(self.sources),
