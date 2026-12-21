@@ -475,7 +475,15 @@ annotator configurations and settings.
 "15. května 1920" / "15. května 1921" and "Karel Čapek" / "Josef Čapek" do not match. An item
 whose match is less clear is dropped rather than accepted.
 
-* **Candidates and passages** come from all test-split passages of the same stratum (15,099 passages of 40–120 words). The candidates are the seed passage, another passage of the same document, BM25 hard negatives from other split components (matched on the query and the answer sentence) and one random passage, shuffled. Line breaks of OCR passages are removed (hyphenated line ends joined) because candidates are shown one per line. Highlight passages with a repeated sentence are not selected (an answer listing sentences could not say which one it means).
+* **Candidates and passages** come from all test-split passages of the same stratum (15,099 passages of 40–120 words). The candidates, shuffled, are:
+  * the seed passage;
+  * its two nearest neighbours in the same document: the same subject, usually without the answer, which makes them the main source of „částečně relevantní“;
+  * BM25 passages of other split components, retrieved by the query alone (its subject) and then by the query with the answer sentence;
+  * a random passage only if too few were found.
+
+  In the pilot, the first version (one random passage of the document, retrieval on query + answer, one random passage) gave almost only clearly irrelevant candidates (1 „částečně“ in 12 items). The grades define „částečně relevantní“ as the same specific subject without the requested information (or with only part of it), and „nerelevantní“ as another subject. The evaluated models get the same definition.
+
+  Further notes: Line breaks of OCR passages are removed (hyphenated line ends joined) because candidates are shown one per line. Highlight passages with a repeated sentence are not selected (an answer listing sentences could not say which one it means).
 * **Agreement and coverage** (`stats.json`, committed in `silver.json`):
   * agreement: NER mentions before adjudication, grades, sentences, blind QA (answerable and unanswerable), claims per verdict;
   * the reasons items were dropped;

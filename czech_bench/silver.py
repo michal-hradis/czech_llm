@@ -371,11 +371,12 @@ COLLECTION = {"ocr": "an OCR-scanned historical Czech newspaper, book or parliam
 
 GRADE_PROMPT = """Grade how relevant the Czech passage is to the search query.
 
-- "relevantní": the passage answers the query or gives the requested information.
-- "částečně relevantní": the passage is on the topic of the query and gives part of the requested
-  information or necessary context, but does not answer it.
-- "nerelevantní": anything else, including passages that share words with the query but are about
-  another person, place, event or time.
+- "relevantní": the passage contains the answer or the requested information.
+- "částečně relevantní": the passage is about the same specific subject the query asks about (the
+  same person, place, organization, event, object or issue) but does not contain the requested
+  information, or contains only part of it. Such a passage gives useful context.
+- "nerelevantní": the passage is about another subject, even within the same general field or if it
+  shares words with the query.
 
 Judge only from the passage (OCR errors do not matter); do not use outside knowledge.
 
@@ -796,24 +797,32 @@ def assemble(it: dict, draft: dict, pool: Pool, seed: int, spec: dict) -> dict |
     rng = random.Random(stable_hash(seed, "silver-assemble", it["item_id"]))
     comp = it["documents"][0]["component"] or it["documents"][0]["id"]
     if t in ("ret.relevance_classify", "ret.rerank"):
+        # Candidates (shuffled): the seed passage (unless the item has no relevant one); the
+        # passages next to it in its document (the same subject, usually without the answer:
+        # the source of "částečně relevantní"); passages of other documents retrieved by the
+        # query alone (its subject), then by the query and the answer sentence; a random
+        # passage of the stratum only as a filler.
         n = ts.get("candidates", 5)
+        idx = lambda p: int(p["pid"].rsplit("#", 1)[1])
+        k0 = idx({"pid": it["seed_pid"]})
         own = [p for p in pool.of_doc(it["documents"][0]["id"]) if p["pid"] != it["seed_pid"]]
         cands = []
         if it.get("kind") != "no_relevant":
             cands.append({"pid": it["seed_pid"], "text": it["seed_text"], "origin": "positive"})
-        if own:
-            p = own[rng.randrange(len(own))]
+        for p in sorted(own, key=lambda p: (abs(idx(p) - k0), idx(p)))[:ts.get("same_document", 2)]:
             cands.append({"pid": p["pid"], "text": p["text"], "origin": "same_document"})
         seen_comp = {comp}
-        for p in pool.similar(draft["query"] + " " + draft["answer_sentence"], 4 * n, it["stratum"], seen_comp):
-            if len(cands) >= n - 1:
-                break
-            if p["component"] in seen_comp:
-                continue
+        for key in (draft["query"], draft["query"] + " " + draft["answer_sentence"]):
+            for p in pool.similar(key, 4 * n, it["stratum"], seen_comp):
+                if len(cands) >= n:
+                    break
+                if p["component"] not in seen_comp:
+                    seen_comp.add(p["component"])
+                    cands.append({"pid": p["pid"], "text": p["text"], "origin": "retrieved"})
+        while len(cands) < n:
+            p = pool.random(rng, it["stratum"], seen_comp)
             seen_comp.add(p["component"])
-            cands.append({"pid": p["pid"], "text": p["text"], "origin": "retrieved"})
-        p = pool.random(rng, it["stratum"], seen_comp)
-        cands.append({"pid": p["pid"], "text": p["text"], "origin": "random"})
+            cands.append({"pid": p["pid"], "text": p["text"], "origin": "random"})
         rng.shuffle(cands)
         return {"query": draft["query"], "candidates": {"ABCDEFGH"[i]: c for i, c in enumerate(cands)}}
     if t in ("ret.grounded_answer", "sem.claim_verify"):

@@ -33,12 +33,14 @@ silver:
       max_unsure: 2                 # more "nejisté" mentions after adjudication: item dropped
     ret.relevance_classify:
       draft: {contemporary: 25, historical: 15, ocr: 25}
-      candidates: 5                 # positive, same-document, retrieved hard negatives, random
+      candidates: 5                 # the seed passage, its neighbours, retrieved passages (silver.assemble)
+      same_document: 2              # neighbours of the seed passage in its document (same subject)
       min_candidates: 3             # after dropping candidates the annotators grade differently
       no_relevant_share: 0.1        # items without the positive candidate
     ret.rerank:
       draft: {contemporary: 25, historical: 15, ocr: 25}
       candidates: 6
+      same_document: 2
       min_candidates: 4
     ret.relevant_span_highlight:
       draft: {contemporary: 15, historical: 15, ocr: 35}
@@ -67,7 +69,7 @@ tasks:
     builder: silver
     n: 40
     quotas: {contemporary: 15, historical: 10, ocr: 15}
-    instruction: {seed: 3, add: "Možnosti jsou relevantní, částečně relevantní a nerelevantní; částečně relevantní je úryvek k tématu dotazu, který dává jen část hledané informace nebo nutný kontext."}
+    instruction: {seed: 3, add: "Možnosti jsou relevantní, částečně relevantní a nerelevantní; částečně relevantní je úryvek o téže věci (osobě, místě, události…), na kterou se dotaz ptá, který ale hledanou informaci neobsahuje nebo obsahuje jen její část; nerelevantní je úryvek o něčem jiném."}
     representation: per_item_lines
 
   ret.rerank:
