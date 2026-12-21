@@ -552,3 +552,84 @@ def write_report(run_dirs: list[str], out: str | Path, gpus: dict[str, float] | 
         for r in sample:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     return rep
+
+
+# ---------------------------------------------------------------- silver morphology against gold
+
+def morph_agreement(records: list[dict], pool, max_examples: int = 15) -> dict:
+    """Teacher-route morphology records on UD sentences (pilot_morph_check.yaml) compared with the
+    treebank annotation of the same tokens: token coverage, UPOS and lemma accuracy (lemma_convention
+    ud: the treebank lemma; dictionary: its modern lemma), and the requested features of the
+    selected word. Records whose instance is not a UD span are left out."""
+    from .det.morphology import UdAnnotation
+    from .interfaces import Reject
+    gold_gen = UdAnnotation(pool)
+    per = defaultdict(lambda: {"records": Counter(), "tokens": 0, "matched": 0, "upos_ok": 0, "upos_n": 0,
+                               "upos_ok_nopunct": 0, "upos_n_nopunct": 0, "lemma_ok": 0, "lemma_ok_ci": 0,
+                               "lemma_n": 0, "feat_ok": 0, "feat_n": 0, "word_all_ok": 0, "words": 0,
+                               "upos_confusions": Counter(), "lemma_errors": [], "feat_errors": Counter()})
+    for r in records:
+        if (r.get("generation") or {}).get("route") != "teacher":
+            continue
+        p = per[r["task_id"]]
+        st = _status(r)
+        p["records"][st] += 1
+        if st != "accepted":
+            continue
+        try:
+            gold = gold_gen.target(r)
+        except Reject as e:
+            p["records"]["no_gold:" + str(e)[:40]] += 1
+            continue
+        g_by = {(t["start"], t["end"]): t for t in gold["tokens"]}
+        p["tokens"] += len(gold["tokens"])
+        for t in r["target"]["tokens"]:
+            g = g_by.get((t["start"], t["end"]))
+            if g is None:
+                continue
+            p["matched"] += 1
+            p["upos_n"] += 1
+            p["upos_ok"] += t["upos"] == g["upos"]
+            if g["upos"] != "PUNCT":
+                p["upos_n_nopunct"] += 1
+                p["upos_ok_nopunct"] += t["upos"] == g["upos"]
+            if t["upos"] != g["upos"]:
+                p["upos_confusions"][f"{g['upos']}→{t['upos']}"] += 1
+            if "lemma" in g and "lemma" in t:
+                p["lemma_n"] += 1
+                p["lemma_ok"] += t["lemma"] == g["lemma"]
+                p["lemma_ok_ci"] += t["lemma"].lower() == g["lemma"].lower()
+                if t["lemma"].lower() != g["lemma"].lower() and len(p["lemma_errors"]) < max_examples:
+                    p["lemma_errors"].append(f"{t['form']}: {g['lemma']} → {t['lemma']}")
+        for k in gold.get("selected") or []:
+            g, t = gold["tokens"][k], r["target"]["tokens"][k] if k < len(r["target"]["tokens"]) else {}
+            if "feats" not in g:
+                continue
+            p["words"] += 1
+            all_ok = True
+            for f, v in g["feats"].items():
+                p["feat_n"] += 1
+                got = (t.get("feats") or {}).get(f)
+                if got == v:
+                    p["feat_ok"] += 1
+                else:
+                    all_ok = False
+                    p["feat_errors"][f"{f}: {v}→{got}"] += 1
+            p["word_all_ok"] += all_ok
+
+    def rate(a, b):
+        return round(a / b, 4) if b else None
+    out = {}
+    for tid, p in sorted(per.items()):
+        out[tid] = {"records": dict(p["records"]), "gold_tokens": p["tokens"],
+                    "token_coverage": rate(p["matched"], p["tokens"]),
+                    "upos_accuracy": rate(p["upos_ok"], p["upos_n"]),
+                    "upos_accuracy_without_punct": rate(p["upos_ok_nopunct"], p["upos_n_nopunct"]),
+                    "lemma_accuracy": rate(p["lemma_ok"], p["lemma_n"]),
+                    "lemma_accuracy_ignoring_case": rate(p["lemma_ok_ci"], p["lemma_n"]),
+                    "feature_accuracy": rate(p["feat_ok"], p["feat_n"]),
+                    "words_with_all_features_right": rate(p["word_all_ok"], p["words"]),
+                    "upos_confusions": p["upos_confusions"].most_common(12),
+                    "feature_errors": p["feat_errors"].most_common(12),
+                    "lemma_error_examples": p["lemma_errors"]}
+    return out

@@ -1,0 +1,48 @@
+# Pilot dataset (#8): quality of the silver morphology route measured against gold. The teacher
+# route's generator (morph_teacher, Gemma 4 31B, the same prompt as pilot_teacher.yaml) annotates
+# UD Czech sentences sampled exactly like the gold route (ud_sentences, as in pilot_local.yaml);
+# `czech-gen morph-agreement` then compares every answer with the treebank annotation of the same
+# tokens. An evaluation run: its records are never exported as training data (the gold records
+# of the same sentences exist).
+#
+#   D=$CZECH_CORPUS_DATA/generation/pilot-morph-check
+#   uv run czech-gen sample          --config configs/generation/pilot_morph_check.yaml --out $D
+#   uv run czech-gen teacher-run     --config configs/generation/pilot_morph_check.yaml --out $D
+#   uv run czech-gen morph-agreement --config configs/generation/pilot_morph_check.yaml --out $D
+name: pilot-morph-check
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 8
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.nothink.yaml
+    concurrency: 96
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  morph.lemmatize:
+    n: 300
+    route: teacher
+    sampler: ud_sentences
+    generator: morph_teacher
+    length_words: [5, 60]
+    parameters:
+      mode: all_words
+      lemma_convention: ud
+  morph.pos_tag:
+    n: 300
+    route: teacher
+    sampler: ud_sentences
+    generator: morph_teacher
+    length_words: [5, 50]
+    parameters: {mode: all_words}
+  morph.feature_identify:
+    n: 300
+    route: teacher
+    sampler: ud_sentences
+    generator: morph_teacher
+    length_words: [4, 40]
+    sentences: [1, 2]

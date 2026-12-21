@@ -30,6 +30,7 @@ and seed 8. Each part is its own run directory, for two reasons:
 | `configs/generation/pilot_local.yaml` | 15 tasks: deterministic and UD annotation (gold) | `$CZECH_CORPUS_DATA/generation/pilot-local` |
 | `configs/generation/pilot_teacher.yaml` | 8 teacher tasks, the rerank projection, the morphology teacher route (silver) | `…/pilot-teacher` |
 | `configs/generation/pilot_teacher_alt.yaml` | the #6 alternative teachers for two families, on the first 300 instances of each | `…/pilot-teacher-alt` |
+| `configs/generation/pilot_morph_check.yaml` | evaluation only: the morphology teacher route on 900 UD sentences, against the gold | `…/pilot-morph-check` |
 
 The run directories hold source text, some of it restricted, so they stay in the data area and
 are not committed.
@@ -208,8 +209,18 @@ instances and 22,779 accepted records (99.8 %); 36 were rejected and none skippe
   - the paired teacher comparison;
   - whether the diagnostic notes (language ID, numbers, length ratio) predict real errors
     found by inspection, before any of them becomes a filter.
-- **Silver morphology against gold:** run the teacher route on held-out UD sentences (gold
-  known) to measure its lemma, POS and feature accuracy. This sets the route weight.
+- **Silver morphology against gold:** `pilot_morph_check.yaml` runs the teacher route's
+  generator on UD sentences, sampled as by the gold route (300 per task).
+  - `czech-gen morph-agreement --config configs/generation/pilot_morph_check.yaml --out $D`
+    compares each accepted answer with the treebank annotation of the same tokens.
+  - It reports token coverage, UPOS accuracy (with and without punctuation), lemma accuracy
+    (exact and ignoring case), the accuracy of the requested features, UPOS confusions and
+    lemma error examples.
+  - About 10 % of the UD sentences cannot be tokenized one word per whitespace token
+    (hyphenated compounds, decimals). The teacher route skips them, as it does on general
+    text.
+  - The result sets the weight of the silver route against the gold one. These records are
+    never exported: the same sentences have gold records.
 - **Rendering, after #24:**
   - distinct cores per task, sampled and unused;
   - concentration and near-duplicates;

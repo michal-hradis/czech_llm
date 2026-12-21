@@ -10,6 +10,7 @@
     czech-gen status DIR
     czech-gen coverage                                  supported generators, their checks and limitations
     czech-gen report DIR ... --out REPORT              pilot analysis of runs and an inspection sample (#8)
+    czech-gen morph-agreement --config C --out DIR     teacher-route morphology on UD sentences vs. the gold
 
 DIR is a run directory (store.py); every step can be repeated and continues where it stopped.
 """
@@ -145,6 +146,14 @@ def cmd_report(args) -> None:
         sys.exit(1)
 
 
+def cmd_morph_agreement(args) -> None:
+    from .pilot import morph_agreement
+    run = _run(args)
+    rep = morph_agreement(list(read_records(args.out).values()), run.pool)
+    Path(args.out, "morph_agreement.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    _print(rep)
+
+
 def cmd_status(args) -> None:
     _print(status(args.dir))
 
@@ -185,6 +194,10 @@ def main(argv=None) -> None:
     p.add_argument("--gpus", nargs="*", help="GPUs per teacher profile, e.g. gemma-31b=1")
     p.add_argument("--per-cell", type=int, default=3, help="inspection records per task/route/status/period cell")
     p.set_defaults(fn=cmd_report)
+    p = sub.add_parser("morph-agreement")
+    p.add_argument("--config", required=True)
+    p.add_argument("--out", required=True, help="run directory of pilot_morph_check.yaml")
+    p.set_defaults(fn=cmd_morph_agreement)
     p = sub.add_parser("coverage")
     p.set_defaults(fn=cmd_coverage)
     args = ap.parse_args(argv)
