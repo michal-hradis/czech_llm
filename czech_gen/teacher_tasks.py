@@ -364,12 +364,11 @@ TEXT:
 
 class ModernizeTeacher(TeacherGenerator):
     name = "modernize"
-    version = "3"
+    version = "4"
     prompt_version = "mod-2"
     max_output_tokens = 600
     SUPPORTED = {"preserve": ("names", "numbers")}     # the prompt always asks for both
-    checks = ("non-empty plain text without commentary; a label, list or note line is kept when the "
-              "source has one",)
+    checks = ("non-empty text, kept as the teacher gave it (only reasoning and a code fence removed)",)
     diagnostics = ("language id, numbers of the source missing, word-count ratio, paragraph count, "
                    "unchanged text (notes, not gates: an unchanged rewrite is valid)",)
     limitations = ("meaning preservation and modernity are the teacher's; assessed on the pilot sample (#8)",
@@ -424,14 +423,13 @@ TEXT:
 
 class TranslateTeacher(TeacherGenerator):
     name = "translate"
-    version = "3"
+    version = "4"
     prompt_version = "tr-2"
     max_output_tokens = 600
     SUPPORTED = {"direction": ("cs-en", "cs-de", "cs-sk", "cs-pl"), "preserve": ("structure", "names", "numbers")}
     REQUIRED_PARAMS = ("direction",)
     checks = ("only cs -> X directions (X -> cs targets are human or pivot references)",
-              "non-empty plain text without commentary; a label, list or note line is kept when the source "
-              "has one",
+              "non-empty text, kept as the teacher gave it (only reasoning and a code fence removed)",
               "preserve=structure: the same paragraphs and lines as the source")
     diagnostics = ("output language id, numbers of the source missing, character-length ratio (notes, not "
                    "gates)",)
@@ -500,23 +498,24 @@ Requirements:
 - {overlap}
 - The queries ask for different information.
 - For each query quote the evidence from the passage exactly: one or more verbatim passages (a
-  sentence or a part of one) that contain the answer.
+  sentence or a part of one) that contain the answer.{style_field}
 
 PASSAGE:
 <<<
 {text}
 >>>
 
-JSON: {"queries": [{"query": "...", "evidence": ["..."]}]}"""
+JSON: {"queries": [{"query": "...", "evidence": ["..."]{style_json}}]}"""
 
 
 class QueryTeacher(TeacherGenerator):
     name = "query_teacher"
-    version = "3"
-    prompt_version = "query-2"
+    version = "4"
+    prompt_version = "query-3"
     max_output_tokens = 800
     checks = ("exactly n_queries non-empty, distinct queries",
-              "each query has one or more evidence quotes, each found verbatim in the passage")
+              "each query has one or more evidence quotes, each found verbatim in the passage",
+              "style=mixed: the teacher's style (keywords / question) of each query, kept in the target")
     diagnostics = ("lexical_overlap=avoid: content words shared with the passage (a note, not a gate)",)
     limitations = ("style, specificity and answerability are the teacher's; assessed on the pilot sample (#8)",
                    "no retriever check that the passage ranks in the top 10 of its split",
@@ -527,8 +526,12 @@ class QueryTeacher(TeacherGenerator):
 
     def request(self, inst):
         p = inst["parameters"]
+        mixed = p.get("style", "mixed") == "mixed"
         prompt = fill(QUERY_PROMPT, n=p.get("n_queries", 3), style=STYLE_Q[p.get("style", "mixed")],
-                      overlap=OVERLAP_Q[p.get("lexical_overlap", "allowed")], text=inst["input"]["text"])
+                      overlap=OVERLAP_Q[p.get("lexical_overlap", "allowed")], text=inst["input"]["text"],
+                      style_field='\n- For each query say whether it is a keyword query ("keywords") or a question '
+                                  '("question").' if mixed else "",
+                      style_json=', "style": "keywords|question"' if mixed else "")
         return {"messages": [{"role": "system", "content": SYSTEM_JSON}, {"role": "user", "content": prompt}],
                 "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
                 "temperature": self.temperature}
@@ -545,7 +548,8 @@ class QueryTeacher(TeacherGenerator):
         problems = []
         if len(qs) != n:
             problems.append(f"{len(qs)} queries given, exactly {n} required")
-        items = []
+        items, styles = [], []
+        mixed = p.get("style", "mixed") == "mixed"
         names = {w.casefold() for w in words(text) if w[:1].isupper()}
         src_terms = set(terms(" ".join(w for w in words(text) if w.casefold() not in names)))
         for q in qs:
@@ -563,12 +567,16 @@ class QueryTeacher(TeacherGenerator):
                 shared = sorted(set(terms(" ".join(w for w in words(query) if w.casefold() not in names))) & src_terms)
                 if shared:
                     self.note(f"diagnostic: lexical_overlap=avoid query shares {', '.join(shared[:5])}")
+            if mixed:
+                if q.get("style") not in ("keywords", "question"):
+                    problems.append(f'{query!r} needs "style": "keywords" or "question"')
+                styles.append(q.get("style"))
             items.append(query)
         if len({q.casefold() for q in items}) != len(items):
             problems.append("the queries are not all different")
         if problems:
             raise Reject("; ".join(problems))
-        return {"items": items, "ordered": False}
+        return {"items": items, "ordered": False, **({"styles": styles} if mixed else {})}
 
 
 def _query_of(rec: dict, ctx, tid: str) -> str | None:
@@ -576,6 +584,18 @@ def _query_of(rec: dict, ctx, tid: str) -> str | None:
     if not items:
         return None
     return items[int(ctx.u(tid, "query", rec["record_id"]) * len(items))]
+
+
+def query_style(rec: dict, query: str) -> str | None:
+    """The style of a generated query from its ret.query_generate record: the record's style
+    parameter, or for style=mixed the style the teacher gave the query (target `styles`); None if
+    unknown (older records). Never inferred from punctuation."""
+    style = rec["parameters"].get("style", "mixed")
+    if style in ("keywords", "question"):
+        return style
+    styles = (rec.get("target") or {}).get("styles") or []
+    items = rec["target"]["items"]
+    return styles[items.index(query)] if len(styles) == len(items) and query in items else None
 
 
 def _generated_query(rec: dict, context_field: str) -> dict:
@@ -642,8 +662,10 @@ class RelevanceCandidates(Sampler):
         lo, hi = spec["length_words"]
         if not lo <= len(words(doc["text"][pos_span[0]:pos_span[1]])) <= hi:
             return None
-        style = "question" if query.endswith("?") else "keywords"
-        if not _allowed(spec, task, "query_style", style, explicit=True):
+        style = query_style(rec, query)
+        if style is None and "query_style" in (spec.get("parameters") or {}):
+            return None                           # a configured style needs a known one
+        if style is not None and not _allowed(spec, task, "query_style", style, explicit=True):
             return None                           # the configured query style, not another one
         rng = ctx.rng(task["id"], "cands", rec["record_id"])
         conf_n = configured_values(spec, task, "n_candidates") if "n_candidates" in (spec.get("parameters") or {}) else None
@@ -665,6 +687,8 @@ class RelevanceCandidates(Sampler):
         sources = [source_ref(doc, pos_span, "context", "query@context")]
         sources += [source_ref(cands[i]["doc"], cands[i]["span"], "candidate", f"candidates.{ids[i]}") for i in order]
         params = ctx.parameters(task, spec, doc, n_candidates=len(cands), query_style=style)
+        if style is None:                         # unknown: not the catalogue default
+            params.pop("query_style", None)
         return make_instance(task_id=task["id"], parameters=params, input=inp, sources=sources, sampler=self.info(),
                              seed=ctx.seed, strata={**stratum, "from_record": rec["record_id"]},
                              derived=[_generated_query(rec, "query@context")])

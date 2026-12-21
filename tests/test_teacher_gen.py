@@ -383,15 +383,22 @@ def test_requested_structure_is_a_gate(pool, tmp_path):
             assert "paragraphs" in " ".join(rec["validation"]["problems"])
 
 
-def test_source_content_is_kept_in_rewrites():
+def test_rewrites_and_translations_are_kept_as_given():
+    """A faithful rendering of the source can look like a label or a comment (review of #26):
+    only unambiguous wrappers are removed from a rewrite or translation."""
     from czech_gen.answers import plain_text
-    src = "Poznámka: obec byla založena roku 1250.\n\n- první bod\n- druhý bod"
-    out = "Poznámka: obec byla založena v roce 1250.\n\n- první bod\n- druhý bod"
-    assert plain_text(out, source=src) == (out, [])
-    with pytest.raises(Reject, match="note"):                     # not in the source: commentary
-        plain_text("Obec byla založena.\nPoznámka: přeloženo volně.", source="Obec byla založena.")
-    assert plain_text("Text: Obec byla založena.", source="Text: Obec byla založena.")[0].startswith("Text:")
+    src = "Zde je návod k použití přístroje."
+    assert plain_text("Here is a guide to using the device.", source=src) == \
+        ("Here is a guide to using the device.", [])
+    src = "Znění: obec byla založena roku 1250."
+    assert plain_text("Text: The village was founded in 1250.", source=src)[0] == \
+        "Text: The village was founded in 1250."
+    assert plain_text("Poznámka: x\n\n- a\n- b", source="Poznámka: x\n\n- a\n- b")[0] == "Poznámka: x\n\n- a\n- b"
+    assert plain_text("<think>hm</think>```\nThe text.\n```", source="Text.")[0] == "The text."
+    # new text (a summary) is still cleaned
     assert plain_text("Shrnutí: Obec byla založena.")[0] == "Obec byla založena."
+    with pytest.raises(Reject, match="comment"):
+        plain_text("Here is the summary: obec byla založena.")
 
 
 # ----------------------------------------------------------------------------- retrieval chain
@@ -505,15 +512,47 @@ def test_natural_queries_and_several_evidence_quotes(pool, tmp_path):
         ws = text.split()
         sents = re.split(r"(?<=[.!?])\s+", text)
         return json.dumps({"queries": [
-            {"query": ws[0], "evidence": [sents[0]]},
-            {"query": " ".join(ws[:6]), "evidence": [sents[0], sents[-1]]},
-            {"query": "kdy se to stalo", "evidence": [" ".join(ws[1:4])]}]}, ensure_ascii=False)
+            {"query": ws[0], "evidence": [sents[0]], "style": "keywords"},
+            {"query": " ".join(ws[:6]), "evidence": [sents[0], sents[-1]], "style": "keywords"},
+            {"query": "kdy se to stalo", "evidence": [" ".join(ws[1:4])], "style": "question"}]},
+                          ensure_ascii=False)
     with run.open(out, "s") as st:
         run.sample(st)
         run.teacher_run(st, out / "teacher", send=Mock(respond))
         (rec,) = st.records().values()
     assert rec["validation"]["status"] == "accepted", rec["validation"]
     assert len(rec["target"]["items"]) == 3
+    # the style of a mixed query is the teacher's, not guessed from punctuation
+    from czech_gen.teacher_tasks import query_style
+    assert query_style(rec, "kdy se to stalo") == "question"
+    assert rec["target"]["styles"] == ["keywords", "keywords", "question"]
+
+
+def test_query_style_comes_from_the_query_record(pool, tmp_path):
+    """Relevance items take the query style of the upstream record (a question without '?' stays a
+    question); a configured style keeps only queries of that style."""
+    up = {**RET["ret.query_generate"], "parameters": {"n_queries": 2, "style": "question"}}
+    tasks = {"ret.query_generate": up,
+             "ret.relevance_classify": {**RET["ret.relevance_classify"], "parameters": {"query_style": "question"}}}
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    teacher = RetrievalTeacher()
+
+    def respond(req, attempt):          # questions without a question mark
+        o = teacher(req, attempt)
+        return o.replace("?", "") if "realistic search" in req["messages"][1]["content"] else o
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=Mock(respond))
+        rep = run.sample(st)
+        insts = [i for i in st.instances() if i["task_id"] == "ret.relevance_classify"]
+    assert insts, rep["ret.relevance_classify"]
+    assert all(i["parameters"]["query_style"] == "question" and not i["input"]["query"].endswith("?")
+               for i in insts)
+    with pytest.raises(Reject, match="style"):           # mixed: the teacher must say which
+        from czech_gen.teacher_tasks import QueryTeacher
+        QueryTeacher(None).parse({"parameters": {"n_queries": 1, "style": "mixed"}, "input": {"text": "Obec."}},
+                                 json.dumps({"queries": [{"query": "obec", "evidence": ["Obec."]}]}))
 
 
 def test_highlight_negatives_and_empty_answers(pool, tmp_path):

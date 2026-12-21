@@ -96,10 +96,12 @@ wording, format or id scheme never calls the teacher again.
   started, is the outcome `no_answer`. The ledger keeps only the final answer text,
   and records keep none.
 * **Preambles.** A JSON value surrounded by prose is accepted and the removed text noted. Two
-  JSON values, or no JSON at all, are a reject. In free text, a leading label ("Shrnutí:") is
-  removed and noted; comments to the user ("Here is…"), notes, Markdown headings and emphasis,
-  and lists where prose was asked for are rejects. In a rewrite or translation, a label, note
-  line, heading, list or emphasis that the source itself has is content and is kept.
+  JSON values, or no JSON at all, are a reject. In new free text (a summary), a leading label
+  ("Shrnutí:") is removed and noted; comments to the user ("Here is…"), notes, Markdown headings
+  and emphasis, and lists where prose was asked for are rejects. A rewrite or translation is
+  kept as the teacher gave it, apart from the reasoning and a fence around the whole answer: a
+  faithful translation can look like a comment ("Zde je návod" → "Here is a guide") or a label
+  ("Znění:" → "Text:").
 * **Malformed answers.** An answer of an unexpected shape (`"upos": ["NOUN"]`, a string id, a
   list instead of an object) is a per-item rejection and is retried; a parser, validator or
   renderer exception never stops the run (`teacher.MALFORMED`).
@@ -126,9 +128,9 @@ not-applicable answers are valid where the task allows them.
 |---|---|---|
 | `ner_teacher` | JSON with known types (the instance's types for `label_set: subset`); every listed occurrence found in its sentence (exactly, or up to whitespace and OCR line-break hyphenation, still as exact source offsets); a repeated string needs its occurrence index; nested spans dropped unless `allow_nested`; one mention with two types, or crossing mentions, rejected | – |
 | `summary` | non-empty, one paragraph without label, list, Markdown or comment; the requested sentence count or word limit | language id; digit groups added or missing; not shorter than the source |
-| `modernize` | non-empty plain text without commentary (an unchanged text is valid) | language id; digit groups; word ratio outside 0.7–1.4; paragraph count; unchanged |
-| `translate` | only cs → X; non-empty plain text without commentary; with `preserve: structure`, the same paragraphs and line breaks (asked for in the prompt only then) | language id (not for Polish); digit groups; character ratio outside 0.5–2.0 |
-| `query_teacher` | exactly `n_queries` non-empty, distinct queries; each with one or more evidence quotes found verbatim in the passage | `lexical_overlap: avoid`: content words shared with the passage |
+| `modernize` | non-empty text, kept as given (an unchanged text is valid) | language id; digit groups; word ratio outside 0.7–1.4; paragraph count; unchanged |
+| `translate` | only cs → X; non-empty text, kept as given; with `preserve: structure`, the same paragraphs and line breaks (asked for in the prompt only then) | language id (not for Polish); digit groups; character ratio outside 0.5–2.0 |
+| `query_teacher` | exactly `n_queries` non-empty, distinct queries; each with one or more evidence quotes found verbatim in the passage; for `style: mixed`, the teacher's style of each query (kept in the target as `styles`) | `lexical_overlap: avoid`: content words shared with the passage |
 | `relevance_grades` | one request per candidate, so no candidate can be skipped; labels from the parameter's label set | the query's own passage graded other than relevantní |
 | `highlight_teacher` | known sentence numbers, no repeats; at most one for `max_spans: one`; an empty list is valid | – |
 | `rank_from_grades` | ranking sorted by grade (2, 1, 0) and consistent with the grades; the order within a grade is arbitrary, and the grades are part of the target | – |
@@ -136,7 +138,9 @@ not-applicable answers are valid where the task allows them.
 
 Queries may be a surname, an exact title or phrase, or a question without a question mark; the
 style and overlap variants are asked for in the prompt, not checked by length, punctuation or
-n-gram rules. Numbers are compared as digit groups; this is approximate (a repeated number or a
+n-gram rules. A derived relevance item takes its `query_style` from the query record (its
+`style`, or the teacher's per-query style for `mixed`), never from punctuation; with an unknown
+style the parameter is left unset, and a configured `query_style` uses only queries of that style. Numbers are compared as digit groups; this is approximate (a repeated number or a
 changed relation between numbers is not found), which is one reason it is a diagnostic.
 
 ## Retries and resumable state

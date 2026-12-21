@@ -11,9 +11,11 @@ again, because a target must never contain teacher thinking:
 * `parse_json` reads a JSON value of the expected type. A preamble or epilogue around one JSON
   value ("Here is the JSON: {...}") is tolerated and reported in `notes`; anything else is a
   Reject with the reason, which the retry feeds back to the teacher.
-* `plain_text` checks a free-text answer: no label line ("Shrnutí:"), no Markdown headings or
-  bullets where the task wants prose, no meta commentary ("Poznámka:", "Here is ..."). For a
-  rewrite or translation, a label, note, heading or list that the source has is content and kept.
+* `plain_text` checks a free-text answer that is new text (a summary): no label line
+  ("Shrnutí:"), no Markdown headings or bullets where the task wants prose, no meta commentary
+  ("Poznámka:", "Here is ..."). A rewrite or translation of a source is kept as given (only
+  reasoning and a code fence around it are removed): regular expressions cannot tell its
+  content from commentary.
 """
 
 from __future__ import annotations
@@ -108,28 +110,31 @@ MD_BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+\S", re.M)
 
 def plain_text(output: str, *, allow_lines: bool = True, allow_bullets: bool = False,
                source: str | None = None) -> tuple[str, list[str]]:
-    """(text, notes) of a free-text answer. A leading label ("Shrnutí:") is removed and noted;
-    meta commentary, notes and Markdown are rejected. With `source` (a rewrite or translation of
-    it), what the source itself has is legitimate content and kept: a label or note line, a
-    heading, a list, emphasis."""
+    """(text, notes) of a free-text answer. Without `source` (a summary: new text), a leading
+    label ("Shrnutí:") is removed and noted, and meta commentary, notes and Markdown are rejected.
+    With `source` (a rewrite or translation of it) the answer is kept as the teacher gave it:
+    only unambiguous wrappers (reasoning, a code fence around the whole answer) are removed,
+    because a faithful rendering of the source can look like a label or a comment ("Zde je
+    návod" -> "Here is a guide"; "Znění:" -> "Text:")."""
     text = final_answer(output)
+    if source is not None:
+        return text, []
     notes = []
-    src = source or ""
     m = LABEL_LINE.match(text)
-    if m and not LABEL_LINE.match(src.lstrip()):
+    if m:
         text = text[m.end():].strip()
         notes.append(f"label {m.group(1)!r} removed")
         if not text:
             raise Reject("the answer is only a label")
-    if META.match(text) and not META.match(src):
+    if META.match(text):
         raise Reject("the answer starts with a comment to the user instead of the requested text")
-    if NOTE_LINE.search(text) and not NOTE_LINE.search(src):
+    if NOTE_LINE.search(text):
         raise Reject("the answer contains a note or explanation besides the requested text")
-    if MD_HEADING.search(text) and not MD_HEADING.search(src):
+    if MD_HEADING.search(text):
         raise Reject("the answer contains Markdown headings")
-    if not (allow_bullets or MD_BULLET.search(src)) and MD_BULLET.search(text):
+    if not allow_bullets and MD_BULLET.search(text):
         raise Reject("the answer contains a list where running text was requested")
-    if text.count("**") >= 2 and "**" not in src:
+    if text.count("**") >= 2:
         raise Reject("the answer contains Markdown emphasis")
     if not allow_lines and "\n" in text:
         raise Reject("the answer has several lines where one paragraph was requested")
