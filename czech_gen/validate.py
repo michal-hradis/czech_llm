@@ -10,8 +10,10 @@ An instance is valid when:
   span), *transformed* (the recorded transform of its span, `derived` kind `transform`) or
   *generated* (`derived` kind `generated`: generator, version, method, and for a teacher the
   model, prompt and request hashes; `from` names the source fields of its contexts, which are
-  checked against the exclusions like any source). An input text that comes from nowhere, and a
-  source that explains no input, are problems.
+  checked against the exclusions like any source) or *given* (`derived` kind `given`: a text the
+  task configuration sets, such as a label set, with its rule). An input text that comes from
+  nowhere, and a source that explains no input (other than a `reference` source, which the
+  target generator reads), are problems.
 
 A record is valid when its instance is, its status and target agree, its generation method is
 one the catalogue allows for the task, and its target renders in the task's default
@@ -144,6 +146,12 @@ def check_instance(inst: dict, pool: SourcePool, cat: catmod.Catalogue) -> list[
             problems += _check_generated(path, value, d, set(spans))
             used_fields.update(d.get("from") or [])
             continue
+        if kind == "given":
+            if path in spans:
+                problems.append(f"input {path}: given, but also has a source span")
+            if not value.strip() or not d.get("rule"):
+                problems.append(f"input {path}: a given text needs a value and its rule")
+            continue
         if kind != "transform" and d:
             problems.append(f"input {path}: unknown derivation kind {kind!r}")
             continue
@@ -169,7 +177,7 @@ def check_instance(inst: dict, pool: SourcePool, cat: catmod.Catalogue) -> list[
             problems.append(f"input {path}: differs from its source span" + (" transform" if d else ""))
     problems += [f"derived {f}: not an input text" for f in derived if f not in leaves]
     problems += [f"source field {f!r}: neither an input text nor a generation context"
-                 for f in spans if f not in used_fields]
+                 for f, ss in spans.items() if f not in used_fields and any(s["role"] != "reference" for s in ss)]
     return problems
 
 

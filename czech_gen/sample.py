@@ -89,6 +89,8 @@ def param_allowed(pdef: dict, value) -> bool:
     if vals is None:
         return True
     if isinstance(vals, list):
+        if isinstance(value, list):        # a multi-valued parameter (e.g. requested features)
+            return bool(value) and all(v in vals for v in value)
         return value in vals
     if isinstance(vals, str) and "-" in vals:              # "3-8": an integer range
         lo, _, hi = vals.partition("-")

@@ -26,7 +26,7 @@ import yaml
 from czech_corpus.cli import git_commit
 from czech_tasks import catalogue as catmod
 
-from . import fixtures
+from . import registry
 from .exclusions import ExclusionError, Exclusions
 from .interfaces import LocalGenerator, Reject, Skip, TeacherGenerator
 from .pool import SourcePool
@@ -85,13 +85,16 @@ class Run:
         self.pool = pool
         self.cat = cat or catmod.load()
         self.seed = int(cfg.get("seed", 0))
-        self.samplers = samplers or fixtures.SAMPLERS
-        self.generator_classes = generators or fixtures.GENERATORS
+        self.samplers = samplers or registry.SAMPLERS
+        self.generator_classes = generators or registry.GENERATORS
         self.specs = {tid: resolve_spec(self.cat, tid, spec) for tid, spec in cfg["tasks"].items()}
         self.generators = {}
         for tid, spec in self.specs.items():
             if spec.get("sampler") not in self.samplers:
                 raise ValueError(f"{tid}: unknown sampler {spec.get('sampler')!r}")
+            check = getattr(self.samplers[spec["sampler"]], "check_spec", None)
+            if check:                      # settings the sampler cannot generate are refused up front
+                check(self.cat.task(tid), spec)
             gname = spec.get("generator")
             if gname is not None:
                 if gname not in self.generator_classes:
