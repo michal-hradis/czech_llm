@@ -203,7 +203,7 @@ def check_record(rec: dict, pool: SourcePool, cat: catmod.Catalogue, generator=N
     if gen.get("method") not in allowed:
         problems.append(f"generation method {gen.get('method')!r} not allowed for a "
                         f"{task['generation']['method']} task")
-    if gen.get("method") == "teacher" and not gen.get("model"):
+    if gen.get("method") == "teacher" and status != "skipped" and not gen.get("model"):
         problems.append("a teacher record needs generation.model")
     if status != "accepted":
         if rec.get("target") is not None:
@@ -219,11 +219,29 @@ def check_record(rec: dict, pool: SourcePool, cat: catmod.Catalogue, generator=N
 
 def check_target(rec: dict, cat: catmod.Catalogue) -> list[str]:
     """The target renders in the default representation and the rendering passes the format
-    validator in the record's input context (spans in the source, valid permutation, ...)."""
+    validator in the record's input context (spans in the source, valid permutation, ...).
+
+    If the default representation cannot express this target (e.g. a span across an OCR line
+    break in a one-line-per-span list), another supported representation must render and pass
+    instead; which renderings apply to a record is for the export to choose
+    (render.applicable_renderings)."""
+    first = _check_rendering(rec, None, cat)
+    if first is None or not first[0].startswith("not renderable"):
+        return [] if first is None else first
+    task = cat.task(rec["task_id"])
+    for r in task["representations"]["supported"]:
+        if _check_rendering(rec, r, cat) is None:
+            return []
+    return [f"target {first[0]} (nor in any other supported representation)"]
+
+
+def _check_rendering(rec: dict, rendering: str | None, cat: catmod.Catalogue) -> list[str] | None:
     try:
-        out = render_target(rec, None, cat)
+        out = render_target(rec, rendering, cat)
     except NotDetermined as e:
-        return [f"target not renderable in the default representation: {e}"]
+        return [f"not renderable in the {'default' if rendering is None else rendering} representation: {e}"]
     except (KeyError, ValueError, TypeError) as e:
         return [f"target does not match its type: {type(e).__name__}: {e}"]
-    return [f"default rendering: {p}" for p in check_rendered(rec, out, None, cat)]
+    problems = [f"{'default' if rendering is None else rendering} rendering: {p}"
+                for p in check_rendered(rec, out, rendering, cat)]
+    return problems or None

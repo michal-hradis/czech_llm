@@ -309,19 +309,24 @@ def test_teacher_path(pool, tmp_path):
     stale = dict(reqs[0], max_output_tokens=10)
     with run.open(out, "collect") as st:
         r = run.teacher_collect(st, {**answers, "x": _answer(stale, good)})
-        assert r["sum.abstractive"] == {"accepted": 1, "rejected": 1, "not_ok:truncated": 1}
+        # one accepted; the rejected and the truncated answer wait for a retry (#23)
+        assert r["sum.abstractive"] == {"answer:ok": 1, "answer:rejected": 1, "answer:truncated": 1, "accepted": 1}
         recs = {x["instance_id"]: x for x in st.records().values()}
         acc = recs[reqs[0]["id"]]
         assert acc["target"] == {"text": good} and acc["generation"]["model"] == "teacher-x"
         assert acc["generation"]["request_sha256"] == request_sha256(reqs[0])
-        assert recs[reqs[1]["id"]]["validation"]["candidate"] == {"text": "První věta. Druhá věta. Třetí věta."}
-        # only the truncated one is still pending
+        assert set(recs) == {reqs[0]["id"]}
         again = run.teacher_requests(st, out / "teacher" / "requests2")
-        assert again["sum.abstractive"]["requests"] == 1
+        assert again["sum.abstractive"]["requests"] == 2
+        retry = {json.loads(x)["id"]: json.loads(x) for x in Path(again["sum.abstractive"]["file"]).read_text().splitlines()}
+        fb = retry[reqs[1]["id"] + "~a2"]
+        assert fb["messages"][-2] == {"role": "assistant", "content": "První věta. Druhá věta. Třetí věta."}
+        assert "sentences" in fb["messages"][-1]["content"]
+        assert retry[reqs[2]["id"] + "~a2"]["max_output_tokens"] == 2 * reqs[2]["max_output_tokens"]
         # a stale answer (another request under the same id) is ignored
-        third = next(q for q in reqs if q["id"] == reqs[2]["id"])
+        third = retry[reqs[2]["id"] + "~a2"]
         r = run.teacher_collect(st, {third["id"]: _answer(dict(third, temperature=1.0), good)})
-        assert r["sum.abstractive"] == {"stale": 1}
+        assert r["sum.abstractive"] == {"stale": 1, "no_answer_yet": 1}
 
 
 # ----------------------------------------------------------------------------- fixtures for #22-#24

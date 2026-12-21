@@ -132,7 +132,8 @@ renderings.
 * the generation method is one the catalogue allows for the task (a `hybrid` task allows any;
   a `deterministic` task, only a deterministic one);
 * a teacher record names its model;
-* the target renders in the task's default representation;
+* the target renders in the task's default representation, or, if the default cannot express it
+  (a span across an OCR line break in a one-line list), in another supported representation;
 * that rendering passes the #3 format validator in the record's own input context. This catches
   spans not in the source, a non-permutation and invalid JSON.
 
@@ -144,17 +145,19 @@ length matches the parameter; the summary is not in another language.
 ```python
 class Sampler:                      # make(ctx, task, spec, doc, stratum) -> instance | None
 class LocalGenerator:               # target(instance) -> target; raise Reject / Skip; validate(record, target)
-class TeacherGenerator:             # prompt_template(); request(instance) -> runner request;
-                                    # parse(instance, output) -> target; validate(record, target)
+class TeacherGenerator:             # prompt_template(); request(instance) or requests(instance) -> {part: request};
+                                    # parse / parse_part -> value; combine(instance, values) -> target;
+                                    # validate(record, target); feedback(problems) (#23)
 ```
 
 * **Samplers** get documents only from `ctx.pool`. They get positions and parameters from
   `ctx.u(...)`, `ctx.rng(...)` and `ctx.parameters(task, spec, doc, **fixed)`. They build
   instances with `schema.make_instance` and `schema.source_ref`, and spans with `units` (passage,
   sentence run, document start, whole document).
-* **Teacher answers.** A teacher's answer is used only if it answers the current request
-  (`request_sha256`). An answer to an older prompt or input is stale and ignored. A truncated or
-  failed answer gets no record and stays pending.
+* **Teacher answers.** A teacher's answer is used only if it answers the issued request
+  (`request_sha256`); an answer to an older prompt or input is stale and ignored. Multi-part
+  requests, bounded retries (feedback, larger budget, resend), the attempt ledger and the runner
+  loop are described in [teacher_generation.md](teacher_generation.md) (#23).
 * **Rendering (#24).** `render.as_example(record)` turns a record into a catalogue example, so
   `czech_tasks.render` and `czech_tasks.checks` apply unchanged. `render.render_target(record,
   rendering)` renders it, `render.check_rendered(...)` validates an output, and
@@ -273,5 +276,6 @@ are reproducible.
   order of the tasks.
 * **Memory.** The pool holds the train split in memory (about 1.1 GB). A lazy text store can
   replace it behind the same interface if the dataset grows.
-* **Fixture generators are examples.** The final task samplers and generators, teacher prompts,
-  retries and adjudication belong to #22 and #23.
+* **Fixture generators are examples.** The final task samplers and generators belong to #22 and
+  #23; the teacher adapters, prompts and retries of #23 are in `czech_gen/teacher_tasks.py`
+  (registered with the fixtures in `czech_gen/registry.py`).

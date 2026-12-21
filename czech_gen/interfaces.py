@@ -69,6 +69,7 @@ class _Generator:
 
     def __init__(self, pool=None):
         self.pool = pool                # the SourcePool, for generators that read the source documents
+        self.records = {}               # record_id -> stored record (set by the run; projections read it)
 
     def generation(self) -> dict:
         return {"method": self.method, "generator": self.name, "generator_version": self.version}
@@ -88,8 +89,22 @@ class LocalGenerator(_Generator):
 
 
 class TeacherGenerator(_Generator):
+    """A teacher target (#23). An instance needs one request (`request`) or several independent
+    parts (`requests`, e.g. one grade per retrieval candidate). Each answer is parsed on its own
+    (`parse_part`; Reject with the reason, which a retry feeds back to the teacher), and the parts
+    are combined into the canonical target (`combine`). Offsets and item ids are computed in code
+    (anchor.py), never copied from the teacher."""
     method = "teacher"
     prompt_version = "0"
+    max_output_tokens = 1024        # budget of one request; the run config may override it
+    temperature = 0.0
+    checks: tuple = ()              # what the generator checks beyond the common validation (coverage)
+    limitations: tuple = ()
+
+    def configure(self, settings: dict) -> None:
+        """Per-task teacher settings from the run config (max_output_tokens, ...)."""
+        if settings.get("max_output_tokens"):
+            self.max_output_tokens = int(settings["max_output_tokens"])
 
     def prompt_template(self) -> str:
         """Everything of the prompt that does not depend on the instance (hashed into the
@@ -100,8 +115,39 @@ class TeacherGenerator(_Generator):
         return {**super().generation(), "prompt_version": self.prompt_version,
                 "prompt_sha256": sha16(self.prompt_template())}
 
+    def budget(self, n_words: int, per_word: float = 3.0, floor: int | None = None) -> int:
+        """An output budget for a rewrite of an `n_words` input: `per_word` tokens a word, at
+        least the configured max_output_tokens (or `floor`)."""
+        return max(floor or self.max_output_tokens, int(n_words * per_word))
+
     def request(self, instance: dict) -> dict:
         raise NotImplementedError
 
+    def requests(self, instance: dict) -> dict[str, dict]:
+        """part -> runner request (without id). One part, "main", unless overridden."""
+        return {"main": self.request(instance)}
+
     def parse(self, instance: dict, output: str) -> dict:
         raise NotImplementedError
+
+    def parse_part(self, instance: dict, part: str, output: str):
+        return self.parse(instance, output)
+
+    def combine(self, instance: dict, values: dict) -> dict:
+        """The canonical target from the parsed parts (raise Reject / Skip)."""
+        return values["main"]
+
+    def feedback(self, problems: list[str]) -> str:
+        """The follow-up message of a retry after a rejected answer."""
+        listed = "\n".join(f"- {p}" for p in problems)
+        return ("Your answer does not meet the requirements:\n" + listed +
+                "\n\nWrite the whole answer again, corrected, following all instructions above and in the "
+                "same output format. Answer with the corrected answer only.")
+
+    # notes about an answer (e.g. a removed preamble), recorded with the attempt
+    def note(self, msg: str) -> None:
+        self._notes = getattr(self, "_notes", []) + [msg]
+
+    def take_notes(self) -> list[str]:
+        notes, self._notes = getattr(self, "_notes", []), []
+        return notes

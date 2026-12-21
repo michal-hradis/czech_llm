@@ -4,8 +4,11 @@
     czech-gen generate         --config C --out DIR     targets of the local generators
     czech-gen teacher-requests --config C --out DIR     runner requests for the teacher generators
     czech-gen teacher-collect  --config C --out DIR A.jsonl ...   records from runner answers
+    czech-gen teacher-run      --config C --out DIR     issue, send (#5 runner), collect and retry until done
+    czech-gen teacher-status   --config C --out DIR     open / accepted / rejected / skipped teacher jobs
     czech-gen validate         --config C --out DIR     re-validate every stored record
     czech-gen status DIR
+    czech-gen coverage                                  supported generators, their checks and limitations
 
 DIR is a run directory (store.py); every step can be repeated and continues where it stopped.
 """
@@ -85,6 +88,33 @@ def cmd_teacher_collect(args) -> None:
     _print(rep)
 
 
+def cmd_teacher_run(args) -> None:
+    run = _run(args)
+    store = run.open(args.out, "teacher-run")
+    overrides = {k: v for k, v in (("base_url", args.base_url), ("concurrency", args.concurrency)) if v}
+    rep = None
+    try:
+        rep = run.teacher_run(store, Path(args.out) / "teacher", set(args.tasks or []) or None,
+                              max_rounds=args.max_rounds, overrides=overrides)
+    finally:
+        store.close(rep or {"interrupted": True})
+    _print(rep)
+
+
+def cmd_teacher_status(args) -> None:
+    run = _run(args)
+    store = run.open(args.out, "teacher-status")
+    try:
+        _print(run.teacher_progress(store))
+    finally:
+        store.close()
+
+
+def cmd_coverage(args) -> None:
+    from .registry import coverage
+    _print(coverage())
+
+
 def cmd_validate(args) -> None:
     run = _run(args)
     bad: Counter = Counter()
@@ -123,6 +153,20 @@ def main(argv=None) -> None:
     p = sub.add_parser("status")
     p.add_argument("dir")
     p.set_defaults(fn=cmd_status)
+    p = sub.add_parser("teacher-run")
+    p.add_argument("--config", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--tasks", nargs="*", help="only these tasks")
+    p.add_argument("--max-rounds", type=int, default=10)
+    p.add_argument("--base-url", help="override the endpoint of every teacher profile (e.g. a local vLLM port)")
+    p.add_argument("--concurrency", type=int)
+    p.set_defaults(fn=cmd_teacher_run)
+    p = sub.add_parser("teacher-status")
+    p.add_argument("--config", required=True)
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_teacher_status)
+    p = sub.add_parser("coverage")
+    p.set_defaults(fn=cmd_coverage)
     args = ap.parse_args(argv)
     args.fn(args)
 

@@ -1,0 +1,151 @@
+"""Offsets and item ids are computed by code, never taken from the teacher (#23).
+
+* `occurrences` finds every exact occurrence of a mention in the source, at word boundaries (a
+  mention "Novák" does not match inside "Nováková"); `find` falls back to occurrences up to
+  whitespace and OCR line-break hyphenation, still as exact source offsets.
+* `anchor_mentions` turns teacher mentions (text, label) into labelled spans at every occurrence,
+  removes duplicates and resolves overlaps: without nesting, a span inside a longer one is
+  dropped; crossing spans and one span with two labels are a Reject.
+* `IdMap` shows canonical item ids to the teacher as consecutive numbers (or letters) and maps
+  the teacher's answer back; an unknown or repeated id is a Reject.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .interfaces import Reject
+
+
+def _is_word(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def occurrences(source: str, mention: str) -> list[tuple[int, int]]:
+    """(start, end) of every occurrence of `mention` in `source` that does not start or end
+    inside a word (a mention that itself starts or ends with punctuation needs no boundary
+    there)."""
+    out, pos = [], source.find(mention)
+    n = len(mention)
+    while pos >= 0 and n:
+        end = pos + n
+        left_ok = pos == 0 or not (_is_word(source[pos - 1]) and _is_word(mention[0]))
+        right_ok = end == len(source) or not (_is_word(source[end]) and _is_word(mention[-1]))
+        if left_ok and right_ok:
+            out.append((pos, end))
+        pos = source.find(mention, pos + 1)
+    return out
+
+
+_LINE_HYPHEN = re.compile(r"-[ \t]*\n\s*")
+
+
+def _loose(s: str, hyphen: str) -> tuple[str, list[int]]:
+    """`s` with whitespace runs as one space and line-break hyphens ("povodňo-\nvých") joined
+    (hyphen="") or kept as a plain hyphen (hyphen="-"), and the original index of every char."""
+    out, idx, i = [], [], 0
+    while i < len(s):
+        m = _LINE_HYPHEN.match(s, i) if s[i] == "-" else None
+        if m and i > 0 and s[i - 1].isalpha() and m.end() < len(s) and s[m.end()].isalpha():
+            if hyphen:
+                out.append("-")
+                idx.append(i)
+            i = m.end()
+            continue
+        if s[i].isspace():
+            j = i
+            while j < len(s) and s[j].isspace():
+                j += 1
+            out.append(" ")
+            idx.append(i)
+            i = j
+            continue
+        out.append(s[i])
+        idx.append(i)
+        i += 1
+    return "".join(out), idx
+
+
+def loose_occurrences(source: str, mention: str) -> list[tuple[int, int]]:
+    """Occurrences up to whitespace (a line break for a space) and OCR line-break hyphenation
+    (the teacher writes "povodňových" or "povodňo-vých" for "povodňo-\nvých"); the spans are
+    exact source offsets, so their text is the source text with its line breaks."""
+    m = " ".join(mention.split())
+    found = set()
+    for hy in ("", "-"):
+        norm, idx = _loose(source, hy)
+        for a, b in occurrences(norm, m):
+            found.add((idx[a], idx[b - 1] + 1))
+    return sorted(found)
+
+
+def find(source: str, mention: str) -> list[tuple[int, int]]:
+    """Exact occurrences, else loose ones (whitespace, line-break hyphenation)."""
+    return occurrences(source, mention) or loose_occurrences(source, mention)
+
+
+def anchor_mentions(source: str, mentions: list[tuple[str, str | None]], allow_nested: bool = False) -> list[dict]:
+    """Spans {start, end, text, label} for every occurrence of every (text, label) mention,
+    sorted by (start, -end). Raises Reject for a mention that does not occur, a span with two
+    labels, or crossing spans."""
+    missing = [t for t, _ in mentions if not find(source, t)]
+    if missing:
+        raise Reject("not found verbatim in the text (copy each mention exactly, including its form and spelling): "
+                     + "; ".join(repr(m) for m in missing[:10]))
+    by_span: dict[tuple[int, int], set] = {}
+    for text, label in mentions:
+        for a, b in find(source, text):
+            by_span.setdefault((a, b), set()).add(label)
+    clash = [(source[a:b], sorted(map(str, ls))) for (a, b), ls in by_span.items() if len(ls) > 1]
+    if clash:
+        raise Reject("the same mention is listed with different types: "
+                     + "; ".join(f"{t!r} as {', '.join(ls)}" for t, ls in clash[:5]))
+    spans = sorted(({"start": a, "end": b, "text": source[a:b], "label": next(iter(ls))}
+                    for (a, b), ls in by_span.items()), key=lambda s: (s["start"], -s["end"]))
+    kept: list[dict] = []
+    for s in spans:
+        outer = [k for k in kept if k["start"] <= s["start"] and s["end"] <= k["end"]]
+        crossing = [k for k in kept if k["start"] < s["start"] < k["end"] < s["end"]]
+        if crossing:
+            raise Reject(f"mentions overlap without one containing the other: {crossing[0]['text']!r} and {s['text']!r}")
+        if outer and not allow_nested:
+            continue
+        kept.append(s)
+    return kept
+
+
+LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+class IdMap:
+    """Canonical item ids <-> the ids shown to the teacher (1, 2, ... or A, B, ...), in the
+    presentation order of the items."""
+
+    def __init__(self, canonical: list[str], scheme: str = "numeric"):
+        if scheme == "numeric":
+            shown = [str(i) for i in range(1, len(canonical) + 1)]
+        elif scheme == "letters":
+            if len(canonical) > len(LETTERS):
+                raise ValueError("too many items for letter ids")
+            shown = list(LETTERS[:len(canonical)])
+        else:
+            raise ValueError(f"unknown id scheme {scheme!r}")
+        self.to_shown = dict(zip(canonical, shown))
+        self.to_canonical = dict(zip(shown, canonical))
+
+    def shown(self, cid: str) -> str:
+        return self.to_shown[cid]
+
+    def canonical(self, values: list, *, allow_empty: bool = True) -> list[str]:
+        """The canonical ids of the teacher's ids (numbers may come as int or str)."""
+        out = []
+        for v in values:
+            k = str(v).strip().strip("[]()")
+            if k not in self.to_canonical:
+                raise Reject(f"unknown item id {v!r} (valid: {', '.join(self.to_canonical)})")
+            out.append(self.to_canonical[k])
+        if len(set(out)) != len(out):
+            raise Reject("an item id is listed more than once")
+        if not out and not allow_empty:
+            raise Reject("no item id given")
+        return out

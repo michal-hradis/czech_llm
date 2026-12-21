@@ -1,0 +1,480 @@
+"""Teacher-based canonical targets (#23): answer cleaning, anchoring, the retry ledger (valid,
+rejected, truncated, failed, stale, resumed, raised attempt limit), multi-part jobs, derived
+instances (generated queries -> relevance candidates, highlights), the rerank projection, and
+rendering of the records in several formats without another teacher call. Mock teachers only."""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from czech_gen.anchor import IdMap, anchor_mentions, occurrences
+from czech_gen.answers import final_answer, parse_json, plain_text
+from czech_gen.exclusions import Exclusions
+from czech_gen.interfaces import Reject
+from czech_gen.pool import SourcePool
+from czech_gen.render import applicable_renderings, check_rendered, render_target
+from czech_gen.run import Run
+from czech_gen.teacher import Ledger, resolve_settings
+from czech_gen.validate import check_record
+from czech_infer.store import request_sha256
+from czech_tasks import catalogue as catmod
+
+import gen_corpus
+
+CAT = catmod.load()
+
+
+@pytest.fixture
+def pool(tmp_path):
+    excl = gen_corpus.write_dataset(tmp_path / "data")
+    return SourcePool.from_dataset("vtest", Exclusions.load(excl), dataset_dir=tmp_path / "data" / "dataset")
+
+
+def config(tasks: dict, **over) -> dict:
+    cfg = {"name": "t23", "mode": "smoke", "dataset_version": "vtest", "splits": ["train"], "seed": 0,
+           "teachers": {"mock": {"endpoint": "unused.yaml"}}, "teacher": {"profile": "mock", "max_attempts": 3},
+           "tasks": tasks}
+    cfg.update(over)
+    return cfg
+
+
+NER = {"ext.ner": {"n": 3, "sampler": "generic_text", "generator": "ner_teacher", "length_words": [40, 160]}}
+
+
+def _text_of(req: dict) -> str:
+    content = req["messages"][1]["content"] if len(req["messages"]) > 1 else req["messages"][0]["content"]
+    m = re.search(r"<<<\n(.*?)\n>>>", content, re.S)
+    return m.group(1) if m else ""
+
+
+class Mock:
+    """A teacher: `respond(request, attempt) -> output | (status, output)`; records the calls."""
+
+    def __init__(self, respond):
+        self.respond = respond
+        self.calls = []
+
+    def __call__(self, profile, reqs):
+        out = {}
+        for r in reqs:
+            self.calls.append(r)
+            attempt = int(r["id"].rsplit("~a", 1)[1]) if "~a" in r["id"] else 1
+            res = self.respond(r, attempt)
+            status, output = res if isinstance(res, tuple) else ("ok", res)
+            out[r["id"]] = {"id": r["id"], "status": status, "output": output,
+                            "finish_reason": "length" if status == "truncated" else "stop",
+                            "error": "HTTP 500" if status == "failed" else None,
+                            "usage": {"prompt_tokens": 100, "completion_tokens": 20, "cost": 0.001},
+                            "model": "mock-teacher", "provider": "mock", "config_fingerprint": "m0",
+                            "response_model": "mock-teacher", "request_sha256": request_sha256(r)}
+        return out
+
+
+def ner_answer(text: str) -> str:
+    ents = [{"text": t, "typ": typ} for t, typ in (("Josef Novák", "osoba"), ("Karel Dvořák", "osoba"),
+                                                   ("U Zlatého lva", "místo")) if t in text]
+    return json.dumps({"entities": ents}, ensure_ascii=False)
+
+
+# ----------------------------------------------------------------------------- answers, anchoring
+
+def test_answer_cleaning():
+    assert final_answer("<think>hmm</think>\n\nVýsledek") == "Výsledek"
+    assert final_answer("úvaha...</think>Výsledek") == "Výsledek"
+    with pytest.raises(Reject, match="reasoning"):
+        final_answer("<think>still thinking")
+    assert final_answer("```json\n{\"a\": 1}\n```") == '{"a": 1}'
+    assert parse_json('{"a": 1}') == ({"a": 1}, [])
+    v, notes = parse_json('Here is the JSON:\n{"a": [1, 2]}\nHope it helps.')
+    assert v == {"a": [1, 2]} and notes
+    with pytest.raises(Reject, match="more than one"):
+        parse_json('{"a": 1} {"b": 2}')
+    with pytest.raises(Reject, match="not valid JSON"):
+        parse_json("no json here")
+    assert plain_text("Shrnutí: Obec opravila most.") == ("Obec opravila most.", ["label 'Shrnutí' removed"])
+    for bad in ("Here is the summary: Obec opravila most.", "Obec opravila most.\n\nPoznámka: zkráceno.",
+                "## Shrnutí\nObec opravila most.", "- bod jedna\n- bod dva"):
+        with pytest.raises(Reject):
+            plain_text(bad)
+    with pytest.raises(Reject, match="one paragraph"):
+        plain_text("Řádek.\nDruhý.", allow_lines=False)
+
+
+def test_anchoring_and_id_maps():
+    src = "Novák a Nováková šli do Prahy. Univerzita Karlova v Praze. V Praze pršelo."
+    assert occurrences(src, "Novák") == [(0, 5)]
+    spans = anchor_mentions(src, [("Univerzita Karlova v Praze", "organizace"), ("Praze", "místo")])
+    assert [(s["text"], s["label"]) for s in spans] == [("Univerzita Karlova v Praze", "organizace"), ("Praze", "místo")]
+    assert all(src[s["start"]:s["end"]] == s["text"] for s in spans)
+    nested = anchor_mentions(src, [("Univerzita Karlova v Praze", "organizace"), ("Praze", "místo")], allow_nested=True)
+    assert len(nested) == 3
+    with pytest.raises(Reject, match="different types"):
+        anchor_mentions(src, [("Praze", "místo"), ("Praze", "organizace")])
+    with pytest.raises(Reject, match="not found verbatim"):
+        anchor_mentions(src, [("Praha", "místo")])
+    with pytest.raises(Reject, match="overlap"):
+        anchor_mentions("abc def ghi", [("abc def", None), ("def ghi", None)])
+    m = IdMap(["kx", "ky", "kz"])
+    assert m.shown("ky") == "2" and m.canonical([3, "[1]"]) == ["kz", "kx"]
+    with pytest.raises(Reject, match="unknown item id"):
+        m.canonical([4])
+    with pytest.raises(Reject, match="more than once"):
+        m.canonical([1, 1])
+
+
+def test_teacher_settings_resolution():
+    cfg = config({}, teachers={"a": {"endpoint": "x"}, "b": {"endpoint": "y"}}, teacher={"profile": "a"},
+                 families={"ret": {"profile": "b", "max_attempts": 5}})
+    assert resolve_settings(cfg, "ext.ner", {})["profile"] == "a"
+    s = resolve_settings(cfg, "ret.rerank", {"teacher": {"max_output_tokens": 50}})
+    assert s["profile"] == "b" and s["max_attempts"] == 5 and s["max_output_tokens"] == 50
+    with pytest.raises(ValueError, match="unknown teacher profile"):
+        resolve_settings(cfg, "ext.ner", {"teacher": "zzz"})
+    with pytest.raises(ValueError, match="unknown teacher settings"):
+        resolve_settings(cfg, "ext.ner", {"teacher": {"temprature": 1}})
+
+
+# ----------------------------------------------------------------------------- the retry ledger
+
+def test_valid_rejected_retry_and_exhausted(pool, tmp_path):
+    run = Run(config(NER), pool, CAT)
+    out = tmp_path / "run"
+    insts_by_attempts = {}
+
+    def respond(req, attempt):
+        text = _text_of(req)
+        iid = req["id"].split("~")[0]
+        kind = insts_by_attempts.setdefault(iid, len(insts_by_attempts) % 3)
+        if kind == 0:                                     # valid at once
+            return ner_answer(text)
+        if kind == 1:                                     # not verbatim first, corrected after feedback
+            return ner_answer(text) if attempt > 1 else json.dumps({"entities": [{"text": "Josefa Nováka", "typ": "osoba"}]})
+        return "<think>thinking</think>not json"          # never valid
+    mock = Mock(respond)
+    with run.open(out, "s") as st:
+        run.sample(st)
+        rep = run.teacher_run(st, out / "teacher", send=mock)
+        recs = list(st.records().values())
+    status = sorted(r["validation"]["status"] for r in recs)
+    assert status == ["accepted", "accepted", "rejected"]
+    assert rep["progress"]["ext.ner"] == {"accepted": 2, "rejected": 1}
+    by = {r["validation"]["status"]: r for r in recs}
+    rejected = next(r for r in recs if r["validation"]["status"] == "rejected")
+    assert rejected["generation"]["attempts"] == 3 and "after 3 attempts" in rejected["validation"]["problems"][0]
+    retried = [r for r in recs if r["generation"]["attempts"] == 2]
+    assert len(retried) == 1 and retried[0]["validation"]["status"] == "accepted"
+    fb = next(c for c in mock.calls if c["id"] == retried[0]["instance_id"] + "~a2")
+    assert fb["messages"][-2]["content"].startswith('{"entities"') and "not found verbatim" in fb["messages"][-1]["content"]
+    acc = by["accepted"]
+    text = acc["input"]["text"]
+    assert all(text[s["start"]:s["end"]] == s["text"] for s in acc["target"]["spans"])
+    for s in acc["target"]["spans"]:                       # every occurrence is anchored
+        assert len([x for x in acc["target"]["spans"] if x["text"] == s["text"]]) == text.count(s["text"])
+    assert acc["generation"]["usage"]["cost"] > 0 and acc["generation"]["teacher_profile"] == "mock"
+    # the ledger keeps final answers only, never the reasoning
+    ledger = (out / "teacher" / "ledger.jsonl").read_text()
+    assert "thinking" not in ledger
+    # nothing left: a second run sends nothing
+    with run.open(out, "again") as st:
+        assert run.teacher_run(st, out / "teacher", send=mock)["rounds"] == []
+        # every stored record passes the common validation
+        for r in st.records().values():
+            assert check_record(r, pool, CAT, run.generators["ext.ner"], run.expected_provenance()) == [] or \
+                r["validation"]["status"] == "rejected"
+
+
+def test_truncated_failed_stale_and_resume(pool, tmp_path):
+    run = Run(config(NER), pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+        first = run.teacher_requests(st, out / "req")["ext.ner"]
+        reqs = [json.loads(x) for x in Path(first["file"]).read_text().splitlines()]
+    assert len(reqs) == 3
+    # the session stops here; a new one re-issues the outstanding attempts unchanged
+    with run.open(out, "resume") as st:
+        again = run.teacher_requests(st, out / "req")["ext.ner"]
+        assert [json.loads(x) for x in Path(again["file"]).read_text().splitlines()] == reqs
+        mock = Mock(lambda r, a: ner_answer(_text_of(r)))
+        good = mock("mock", reqs[:1])
+        trunc = {reqs[1]["id"]: {**Mock(lambda r, a: ("truncated", '{"entities": ['))("mock", [reqs[1]])[reqs[1]["id"]]}}
+        failed = Mock(lambda r, a: ("failed", None))("mock", [reqs[2]])
+        stale = Mock(lambda r, a: ner_answer(_text_of(r)))("mock", [dict(reqs[2], temperature=0.7)])
+        rep = run.teacher_collect(st, {**good, **trunc, **stale})
+        assert rep["ext.ner"] == {"answer:ok": 1, "answer:truncated": 1, "stale": 1, "accepted": 1}
+        rep = run.teacher_collect(st, failed)
+        assert rep["ext.ner"] == {"answer:failed": 1}
+        nxt = run.teacher_requests(st, out / "req")["ext.ner"]
+        retry = {json.loads(x)["id"]: json.loads(x) for x in Path(nxt["file"]).read_text().splitlines()}
+        assert set(retry) == {reqs[1]["id"] + "~a2", reqs[2]["id"] + "~a2"}
+        assert retry[reqs[1]["id"] + "~a2"]["max_output_tokens"] == 2 * reqs[1]["max_output_tokens"]
+        assert retry[reqs[2]["id"] + "~a2"]["messages"] == reqs[2]["messages"]     # resent unchanged
+        run.teacher_collect(st, Mock(lambda r, a: ner_answer(_text_of(r)))("mock", list(retry.values())))
+        assert sorted(r["validation"]["status"] for r in st.records().values()) == ["accepted"] * 3
+        assert run.teacher_requests(st, out / "req")["ext.ner"]["requests"] == 0
+
+
+def test_raising_max_attempts_resumes_rejected_jobs(pool, tmp_path):
+    out = tmp_path / "run"
+    bad = Mock(lambda r, a: '{"entities": "none"}')
+    run1 = Run(config(NER, teacher={"profile": "mock", "max_attempts": 1}), pool, CAT)
+    with run1.open(out, "s") as st:
+        run1.sample(st)
+        run1.teacher_run(st, out / "teacher", send=bad)
+        assert {r["validation"]["status"] for r in st.records().values()} == {"rejected"}
+    run2 = Run(config(NER, teacher={"profile": "mock", "max_attempts": 2}), pool, CAT)
+    with run2.open(out, "more") as st:
+        run2.teacher_run(st, out / "teacher", send=Mock(lambda r, a: ner_answer(_text_of(r))))
+        recs = st.records()
+        assert {r["validation"]["status"] for r in recs.values()} == {"accepted"} and len(recs) == 3
+        assert all(r["attempt"] == 2 and r["generation"]["attempts"] == 2 for r in recs.values())
+
+
+def test_skipped_without_a_request(pool, tmp_path):
+    tasks = {"tr.translate": {"n": 2, "sampler": "generic_text", "generator": "translate", "length_words": [20, 200],
+                              "parameters": {"direction": "en-cs"}}}
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    mock = Mock(lambda r, a: "x")
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        recs = list(st.records().values())
+    assert mock.calls == [] and len(recs) == 2 and all(r["validation"]["status"] == "skipped" for r in recs)
+    assert "only from Czech" in recs[0]["validation"]["problems"][0]
+
+
+# ----------------------------------------------------------------------------- text tasks
+
+def _first_sentence(text: str) -> str:
+    return re.split(r"(?<=\.)\s", text.strip())[0]
+
+
+def text_teacher(req, attempt):
+    content = req["messages"][1]["content"]
+    text = _text_of(req)
+    if content.startswith("Summarize"):
+        return _first_sentence(text)
+    if content.startswith("Rewrite the historical"):
+        return text.replace("Dne ", "Dne  ".strip() + " ", 1).replace(" a ", " i ", 1) if " a " in text else text + " Tak."
+    if content.startswith("Translate the Czech text below into English"):
+        return "\n\n".join(" ".join("The council of the village met and it was decided that the road is repaired."
+                                    for _ in re.split(r"(?<=\.)\s", par)) for par in text.split("\n\n"))
+    raise AssertionError(content[:80])
+
+
+def test_text_tasks_and_renderings(pool, tmp_path):
+    tasks = {"sum.abstractive": {"n": 2, "sampler": "generic_text", "generator": "summary", "length_words": [80, 200],
+                                 "parameters": {"length": "one_sentence"}},
+             "hist.modernize": {"n": 2, "sampler": "generic_text", "generator": "modernize", "length_words": [30, 200]},
+             "tr.translate": {"n": 2, "sampler": "generic_text", "generator": "translate", "length_words": [20, 200],
+                              "parameters": {"direction": "cs-en"}}}
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+        rep = run.teacher_run(st, out / "teacher", send=Mock(text_teacher))
+        recs = list(st.records().values())
+    assert rep["progress"] == {t: {"accepted": 2} for t in tasks}, rep
+    for r in recs:
+        assert check_record(r, pool, CAT, run.generators[r["task_id"]], run.expected_provenance()) == []
+        # several renderings of one record, no teacher call
+        rends = [k for k, v in applicable_renderings(r, CAT).items() if v is None]
+        assert len(rends) >= 2
+        for k in rends:
+            assert check_rendered(r, render_target(r, k, CAT), k, CAT) == []
+
+
+def test_text_checks_reject(pool, tmp_path):
+    tasks = {"sum.abstractive": {"n": 1, "sampler": "generic_text", "generator": "summary", "length_words": [80, 200],
+                                 "parameters": {"length": "one_sentence"}},
+             "tr.translate": {"n": 1, "sampler": "generic_text", "generator": "translate", "length_words": [20, 200],
+                              "parameters": {"direction": "cs-de"}}}
+    run = Run(config(tasks, teacher={"profile": "mock", "max_attempts": 1}), pool, CAT)
+    out = tmp_path / "run"
+
+    def respond(req, a):
+        if req["messages"][1]["content"].startswith("Summarize"):
+            return "Obec opravila 12 mostů. Pak slavila."           # two sentences, a number not in the text
+        return "The village repaired the road."                    # English, one paragraph
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=Mock(respond))
+        recs = {r["task_id"]: r for r in st.records().values()}
+    p = " ".join(recs["sum.abstractive"]["validation"]["problems"])
+    assert "2 sentences" in p and "numbers not in the text: 12" in p
+    p = " ".join(recs["tr.translate"]["validation"]["problems"])
+    assert "not in German" in p and "times the characters" in p
+    assert recs["sum.abstractive"]["validation"]["candidate"] == {"text": "Obec opravila 12 mostů. Pak slavila."}
+
+
+# ----------------------------------------------------------------------------- retrieval chain
+
+RET = {"ret.query_generate": {"n": 6, "sampler": "generic_text", "generator": "query_teacher", "length_words": [50, 150],
+                              "parameters": {"n_queries": 2, "style": "question"}},
+       "ret.relevance_classify": {"n": 4, "from_task": "ret.query_generate", "sampler": "relevance_candidates",
+                                  "generator": "relevance_grades", "length_words": [15, 150], "n_candidates": [3, 4]},
+       "ret.rerank": {"n": 4, "from_task": "ret.relevance_classify", "sampler": "rerank_from_relevance",
+                      "generator": "rank_from_grades"},
+       "ret.relevant_span_highlight": {"n": 3, "from_task": "ret.query_generate", "sampler": "highlight_from_query",
+                                       "generator": "highlight_teacher", "length_words": [50, 500]}}
+
+
+class RetrievalTeacher:
+    def __init__(self, bad_grade_for=None):
+        self.answers = {}                                   # query -> answer sentence
+        self.bad = bad_grade_for
+
+    def __call__(self, req, attempt):
+        c = req["messages"][1]["content"]
+        if "realistic search" in c:
+            sent = _first_sentence(_text_of(req))
+            qs = [f"Co uvádí zpráva číslo {k} o události {len(self.answers)}?" for k in (1, 2)]
+            for q in qs:
+                self.answers[q] = sent
+            return json.dumps({"queries": [{"query": q, "answer_sentence": sent} for q in qs]}, ensure_ascii=False)
+        q = re.search(r"QUERY: (.*)", c).group(1)
+        if "Grade how relevant" in c:
+            rel = self.answers[q] in _text_of(req) and q != self.bad
+            return json.dumps({"label": "relevantní" if rel else "nerelevantní", "reason": "x"}, ensure_ascii=False)
+        if "List the numbers" in c:
+            nums = [int(n) for n, s in re.findall(r"^\[(\d+)\] (.*)$", c, re.M) if s == self.answers[q]]
+            return json.dumps({"relevant": nums or [1]})
+        raise AssertionError(c[:60])
+
+
+def test_retrieval_chain_derived_instances_and_projection(pool, tmp_path):
+    run = Run(config(RET), pool, CAT)
+    out = tmp_path / "run"
+    teacher = RetrievalTeacher()
+    mock = Mock(teacher)
+    with run.open(out, "s") as st:
+        rep = run.sample(st)                              # no upstream records yet
+        assert rep["ret.relevance_classify"]["sampled"] == {"all": 0}
+        run.teacher_run(st, out / "teacher", send=mock)
+        rep = run.sample(st)                              # now from the accepted queries
+        assert rep["ret.relevance_classify"]["new"] == 4 and rep["ret.relevant_span_highlight"]["new"] == 3
+        run.teacher_run(st, out / "teacher", send=mock)
+        run.sample(st)                                    # rerank instances from the graded records
+        run.generate(st)
+        recs = list(st.records().values())
+    by_task = {}
+    for r in recs:
+        by_task.setdefault(r["task_id"], []).append(r)
+    assert {t: sorted({r["validation"]["status"] for r in rs}) for t, rs in by_task.items()} == \
+        {t: ["accepted"] for t in RET}, {t: [r["validation"] for r in rs if r["validation"]["status"] != "accepted"] for t, rs in by_task.items()}
+    rel = by_task["ret.relevance_classify"][0]
+    grade_calls = [c for c in mock.calls if c["id"].startswith(rel["instance_id"] + "#c:")]
+    assert len(grade_calls) == len(rel["input"]["candidates"]) == len(rel["target"]["per_item"])
+    assert rel["derived"][0]["kind"] == "generated" and rel["derived"][0]["model"] == "mock-teacher"
+    assert set(rel["generation"]["requests"]) == {f"c:{k}" for k in rel["input"]["candidates"]}
+    for r in recs:
+        assert check_record(r, pool, CAT, run.generators[r["task_id"]], run.expected_provenance()) == [], r["task_id"]
+        for k, why in applicable_renderings(r, CAT).items():
+            if why is None:
+                assert check_rendered(r, render_target(r, k, CAT), k, CAT) == []
+    rr = by_task["ret.rerank"][0]
+    up = next(r for r in recs if r["record_id"] == rr["strata"]["from_record"])
+    assert rr["target"]["grades"] == {k: 2 if v == ["relevantní"] else 0 for k, v in up["target"]["per_item"].items()}
+    assert rr["generation"]["method"] == "deterministic"
+    assert not [c for c in mock.calls if "ret.rerank/" in c["id"]]        # no teacher call for the projection
+    hl = by_task["ret.relevant_span_highlight"][0]
+    assert all(hl["input"]["text"][s["start"]:s["end"]] == s["text"] for s in hl["target"]["spans"])
+
+
+def test_positive_graded_irrelevant_rejects_the_item(pool, tmp_path):
+    tasks = {k: RET[k] for k in ("ret.query_generate", "ret.relevance_classify")}
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    teacher = RetrievalTeacher()
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=Mock(teacher))
+        run.sample(st)
+        inst = next(i for i in st.instances() if i["task_id"] == "ret.relevance_classify")
+        teacher.bad = inst["input"]["query"]
+        run.teacher_run(st, out / "teacher", send=Mock(teacher))
+        rec = next(r for r in st.records().values() if r["instance_id"] == inst["instance_id"])
+    assert rec["validation"]["status"] == "rejected" and "query does not fit" in rec["validation"]["problems"][0]
+
+
+def test_ledger_survives_a_cut_line(pool, tmp_path):
+    run = Run(config(NER), pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_requests(st, out / "req")
+    path = out / "teacher" / "ledger.jsonl"
+    path.write_bytes(path.read_bytes() + b'{"type": "attempt", "jo')
+    with run.open(out, "again") as st:
+        led = Ledger(st)
+        assert len(led.by_request) == 3 and path.read_bytes().endswith(b"\n")
+
+
+def test_teacher_run_through_the_runner(pool, tmp_path):
+    """The real #5 runner with a mocked HTTP endpoint: a truncated answer is retried with a larger
+    budget, results land in a resumable runner directory, and a second run sends nothing."""
+    import httpx
+    ep = tmp_path / "ep.yaml"
+    ep.write_text("name: mock\nprovider: vllm\nbase_url: http://mock.invalid/v1\napi_key_env: null\n"
+                  "model: test/model\ngeneration: {temperature: 0.0, max_tokens: request}\n"
+                  "client: {concurrency: 2, max_retries: 0}\n")
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        text = re.search(r"<<<\n(.*?)\n>>>", body["messages"][1]["content"], re.S).group(1)
+        first = body["max_tokens"] == 1500 and len(calls) == 1
+        return httpx.Response(200, json={"id": "x", "model": "test/model", "choices": [{
+            "index": 0, "finish_reason": "length" if first else "stop",
+            "message": {"role": "assistant", "content": '{"entities": [' if first else ner_answer(text)}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}})
+    cfg = config(NER, teachers={"mock": {"endpoint": str(ep)}})
+    run = Run(cfg, pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+        rep = run.teacher_run(st, out / "teacher", transport=httpx.MockTransport(handler))
+        recs = list(st.records().values())
+    assert rep["progress"]["ext.ner"] == {"accepted": 3} and len(calls) == 4
+    assert sorted(c["max_tokens"] for c in calls) == [1500, 1500, 1500, 3000]
+    assert {r["generation"]["model"] for r in recs} == {"test/model"}
+    assert all(r["generation"]["settings"]["model"] == "test/model" for r in recs)
+    runs = list((out / "teacher" / "runs").iterdir())
+    assert len(runs) == 1 and (runs[0] / "results.jsonl").exists()
+    with run.open(out, "again") as st:
+        assert run.teacher_run(st, out / "teacher", transport=httpx.MockTransport(handler))["rounds"] == []
+    assert len(calls) == 4
+
+
+def test_loose_anchoring_over_ocr_line_breaks():
+    from czech_gen.anchor import find
+    src = "zvýšen příděl cementu Ko-\nšické dráze a Shakes-\npearem\nv Praze"
+    for m in ("Košické dráze", "Ko-šické dráze", "příděl cementu Košické"):
+        (a, b), = find(src, m)
+        assert src[a:b].replace("-\n", "").replace("\n", " ").replace("-", "") == m.replace("-", "")
+    assert find(src, "Shakespearem") == find(src, "Shakes-pearem") == [(src.index("Shakes"), src.index("pearem") + 6)]
+    assert find(src, "pearem v Praze") and not find(src, "Kosicke")
+    spans = anchor_mentions(src, [("Shakespearem", "osoba")])
+    assert spans[0]["text"] == "Shakes-\npearem"
+
+
+def test_span_across_a_line_break_is_kept_in_other_renderings(pool, tmp_path):
+    def respond(req, attempt):
+        text = _text_of(req)
+        i = text.index("\n\n")
+        before, after = text[:i].split()[-1].rstrip("."), text[i:].split()[0]
+        return json.dumps({"entities": [{"text": f"{before}. {after}", "typ": "dílo"}]}, ensure_ascii=False)
+    run = Run(config({"ext.ner": dict(NER["ext.ner"], n=1, length_words=[110, 200])}), pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=Mock(respond))
+        rec = next(iter(st.records().values()))
+    assert rec["validation"]["status"] == "accepted", rec["validation"]
+    assert "\n" in rec["target"]["spans"][0]["text"]
+    app = applicable_renderings(rec, CAT)
+    assert app["span_list"] is not None and app["json_records"] is None and app["inline_tags"] is None

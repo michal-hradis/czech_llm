@@ -1,0 +1,79 @@
+# Smoke run of the teacher path (#23) on dataset v0.2 with the definitive bench-0.2 exclusions.
+# Teacher: Gemma 4 31B IT, non-thinking, served locally (the initial #6 choice for most families;
+# docs/teachers.md). A temporary configuration: production choices are made in #8.
+#
+#   GPUS=6 PORT=8016 MODEL=google/gemma-4-31B-it MAX_LEN=16384 REVISION=842da379... \
+#       VLLM=../vllm-venv/bin/vllm scripts/serve_vllm.sh --reasoning-parser gemma4
+#   uv run czech-gen sample      --config configs/generation/teacher_smoke.yaml --out DIR
+#   uv run czech-gen teacher-run --config configs/generation/teacher_smoke.yaml --out DIR
+#   uv run czech-gen sample      ...      # derived tasks: relevance and highlights from the queries
+#   uv run czech-gen teacher-run ...
+#   uv run czech-gen sample      ...      # rerank instances from the graded candidates
+#   uv run czech-gen generate    ...      # the rerank projection (no teacher)
+#   uv run czech-gen validate    ...
+name: teacher-smoke
+mode: smoke                    # temporary teacher: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 0
+
+teachers:                      # profiles: a #5 endpoint config plus overrides
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.nothink.yaml
+    concurrency: 64
+teacher: {profile: gemma-31b, max_attempts: 3}
+# families: {ret: {profile: other}}     # per family (task-id prefix); tasks may set teacher: too
+
+tasks:
+  ext.ner:
+    n: 24
+    sampler: generic_text
+    generator: ner_teacher
+    length_words: [40, 200]
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 1}}
+  sum.abstractive:
+    n: 12
+    sampler: generic_text
+    generator: summary
+    length_words: [120, 500]
+    parameters: {length: {choice: {one_sentence: 1, 2-3_sentences: 1, max_50_words: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  hist.modernize:
+    n: 12
+    sampler: generic_text
+    generator: modernize
+    length_words: [40, 200]
+    parameters: {degree: {choice: {light: 1, full: 1}}}
+  tr.translate:
+    n: 12
+    sampler: generic_text
+    generator: translate
+    length_words: [30, 200]
+    parameters: {direction: {choice: {cs-en: 1, cs-de: 1, cs-sk: 1}}}
+  ret.query_generate:
+    n: 24
+    sampler: generic_text
+    generator: query_teacher
+    length_words: [50, 150]
+    parameters: {n_queries: 2, style: {choice: {question: 1, keywords: 1}}}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 1}}
+  ret.relevance_classify:
+    n: 16
+    from_task: ret.query_generate
+    sampler: relevance_candidates
+    generator: relevance_grades
+    length_words: [15, 150]
+    n_candidates: [3, 6]
+    retrieval_docs: 4000
+  ret.rerank:
+    n: 16
+    from_task: ret.relevance_classify
+    sampler: rerank_from_relevance
+    generator: rank_from_grades
+  ret.relevant_span_highlight:
+    n: 10
+    from_task: ret.query_generate
+    sampler: highlight_from_query
+    generator: highlight_teacher
+    length_words: [50, 500]

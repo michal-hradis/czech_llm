@@ -1,0 +1,116 @@
+"""Teacher answers -> the final answer text and structured values (#23).
+
+The runner (#5) already separates reasoning from the answer when the endpoint reports it
+(`reasoning_content`, `reasoning`, or `<think>` tags with `strip_think`). Answers are cleaned here
+again, because a target must never contain teacher thinking:
+
+* `final_answer` removes a `<think>...</think>` block left in the content; an unterminated one
+  means that the model gave no final answer (Reject). Code fences around the whole answer are
+  removed.
+* `parse_json` reads a JSON value of the expected type. A preamble or epilogue around one JSON
+  value ("Here is the JSON: {...}") is tolerated and reported in `notes`; anything else is a
+  Reject with the reason, which the retry feeds back to the teacher.
+* `plain_text` checks a free-text answer: no label line ("Shrnutí:"), no Markdown headings or
+  bullets where the task wants prose, no meta commentary ("Poznámka:", "Here is ...").
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+from .interfaces import Reject
+
+_FENCE = re.compile(r"^\s*```[\w-]*[ \t]*\n(.*?)\n?```\s*$", re.S)
+_THINK_OPEN = re.compile(r"<think>|<thinking>|<reasoning>", re.I)
+_THINK_BLOCK = re.compile(r"^\s*(?:<(think|thinking|reasoning)>)?.*?</(think|thinking|reasoning)>\s*", re.S | re.I)
+
+
+def final_answer(output: str | None) -> str:
+    if output is None:
+        raise Reject("no answer")
+    text = output
+    if re.search(r"</(think|thinking|reasoning)>", text, re.I):
+        text = _THINK_BLOCK.sub("", text, count=1)
+    elif _THINK_OPEN.search(text):
+        raise Reject("the answer is an unterminated reasoning trace, without a final answer")
+    m = _FENCE.match(text)
+    if m:
+        text = m.group(1)
+    text = text.strip()
+    if not text:
+        raise Reject("empty answer")
+    return text
+
+
+def _raw_decode_at(text: str, i: int):
+    try:
+        return json.JSONDecoder().raw_decode(text, i)
+    except json.JSONDecodeError:
+        return None
+
+
+def parse_json(output: str, kind: type = dict) -> tuple[object, list[str]]:
+    """(value, notes). The whole answer is one JSON value of `kind`; otherwise one JSON value of
+    that kind surrounded by prose (noted), else Reject."""
+    text = final_answer(output)
+    try:
+        value = json.loads(text)
+        if isinstance(value, kind):
+            return value, []
+        raise Reject(f"the answer is JSON but not a {'JSON object' if kind is dict else 'JSON array'}")
+    except json.JSONDecodeError:
+        pass
+    opener = "{" if kind is dict else "["
+    found = []
+    for i, ch in enumerate(text):
+        if ch != opener:
+            continue
+        r = _raw_decode_at(text, i)
+        if r is not None and isinstance(r[0], kind):
+            found.append((i, r[1], r[0]))
+            break
+    if not found:
+        raise Reject("the answer is not valid JSON")
+    start, end, value = found[0]
+    after = text[end:]
+    j = after.find(opener)
+    if j >= 0 and _raw_decode_at(after, j) is not None:
+        raise Reject("the answer contains more than one JSON value")
+    rest = (text[:start] + after).strip()
+    return value, ([f"text around the JSON removed ({len(rest)} chars)"] if rest else [])
+
+
+LABEL_LINE = re.compile(r"^\s*(?:\*\*)?(shrnutí|souhrn|překlad|translation|summary|přepis|text|odpověď|answer|"
+                        r"modernizovaný text|modernizace|výsledek|übersetzung|preklad)(?:\*\*)?\s*:\s*", re.I)
+META = re.compile(r"^\s*(here is|here's|here are|sure[,!]|certainly[,!]|below is|hier ist)", re.I)
+NOTE_LINE = re.compile(r"^\s*(?:\*\*)?(poznámka|pozn\.|note|vysvětlení|explanation|komentář|anmerkung)"
+                       r"(?:\*\*)?\s*:", re.I | re.M)
+MD_HEADING = re.compile(r"^\s*#{1,6}\s", re.M)
+MD_BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+\S", re.M)
+
+
+def plain_text(output: str, *, allow_lines: bool = True, allow_bullets: bool = False) -> tuple[str, list[str]]:
+    """(text, notes) of a free-text answer. A leading label ("Shrnutí:") is removed and noted;
+    meta commentary, notes and Markdown are rejected."""
+    text = final_answer(output)
+    notes = []
+    m = LABEL_LINE.match(text)
+    if m:
+        text = text[m.end():].strip()
+        notes.append(f"label {m.group(1)!r} removed")
+        if not text:
+            raise Reject("the answer is only a label")
+    if META.match(text):
+        raise Reject("the answer starts with a comment to the user instead of the requested text")
+    if NOTE_LINE.search(text):
+        raise Reject("the answer contains a note or explanation besides the requested text")
+    if MD_HEADING.search(text):
+        raise Reject("the answer contains Markdown headings")
+    if not allow_bullets and MD_BULLET.search(text):
+        raise Reject("the answer contains a list where running text was requested")
+    if text.count("**") >= 2:
+        raise Reject("the answer contains Markdown emphasis")
+    if not allow_lines and "\n" in text:
+        raise Reject("the answer has several lines where one paragraph was requested")
+    return text, notes

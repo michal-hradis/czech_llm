@@ -1,80 +1,457 @@
-"""Teacher path: instances -> runner requests (#5) -> canonical records.
+"""Teacher path (#23): instances -> runner requests (#5) -> validated canonical records, with
+bounded retries, resumable state and per-task teacher configuration.
 
-`requests_for` writes one request per instance (id = instance_id) with the generator's prompt.
-`collect` turns runner answers (`czech-infer export` records, or results.jsonl records of a run
-directory) into records:
+**Jobs, parts, attempts.** A job is one instance and one teacher generator (name, version,
+prompt). It has one part ("main") or several independent parts (e.g. one relevance grade per
+candidate). Each part is sent as an attempt, a runner request with a stable id:
 
-* an answer counts only if it answers the **current** request (`request_sha256`); an answer to
-  an older prompt or input is `stale` and ignored;
-* only `ok` answers are parsed; truncated and failed ones are left for a retry (no record);
-* the parsed target is validated (generator and common checks): accepted or rejected.
+    <instance_id>                  attempt 1 of the main part
+    <instance_id>#<part>           attempt 1 of another part
+    <id>~a<k>                      attempt k
 
-Retries, adjudication and per-family teacher configuration are #23.
+**Ledger.** `<run>/teacher/ledger.jsonl` (append-only, written under the run's lock) holds one
+line per issued attempt (request id, request hash, the hash of the part's base request, the
+reason) and one per collected answer (runner status, outcome, problems, the final answer text,
+model, usage). The final answer is needed to build a feedback retry; reasoning is never kept.
+The state of every job is a fold over the ledger, so every step can be repeated and resumes where
+it stopped.
+
+**Outcomes and retries** (at most `max_attempts` per part, default 3):
+
+* `ok`: the answer parses (`parse_part`), and for a one-part job it also passes `combine`, the
+  common record validation and the generator's checks;
+* `rejected`: malformed or demonstrably wrong; the retry repeats the request with the previous
+  answer and the list of problems (`feedback`);
+* `truncated`: the output limit was hit; the retry doubles the output budget (at most
+  `budget_cap` times the base budget);
+* `failed` / `no_answer`: a transport failure after the runner's own retries, or an answer with
+  only a reasoning trace; the retry resends the request;
+* `skip`: the instance is not applicable (the generator raised Skip).
+
+An answer counts only for the attempt it answers: its `request_sha256` must equal the issued
+request's. A part's attempts count only while its base request is unchanged (a changed budget or
+prompt makes them outdated, and the part starts again under new attempt numbers).
+
+**Records.** A job ends with one record: accepted (all parts ok, combined and validated),
+rejected (a part ran out of attempts, or the parts do not combine) or skipped. The record carries
+the model, the request hashes, the number of attempts, the token usage and the cost; the rejected
+candidate is kept for analysis. Raising `max_attempts` later resumes rejected jobs; their new
+record replaces the old one.
 """
 
 from __future__ import annotations
 
+import asyncio
+import copy
+import json
+import sys
 from collections import Counter
+from pathlib import Path
 
 from czech_infer.store import request_sha256
 
+from . import answers as ans_mod
 from .interfaces import Reject, Skip, TeacherGenerator
-from .schema import make_record
+from .schema import make_record, sha16
+from .store import RunStore, _read, _repair, now_iso
 
-ANSWER_FIELDS = ("model", "provider", "config_fingerprint", "settings", "response_model", "upstream_provider")
+DEFAULTS = {"max_attempts": 3, "budget_cap": 4}
+RUNNER_FIELDS = ("model", "provider", "config_fingerprint", "settings", "response_model", "upstream_provider")
+TERMINAL = ("ok", "exhausted", "skip")
 
 
-def requests_for(instances: list[dict], gen: TeacherGenerator) -> list[dict]:
-    out = []
-    for inst in instances:
-        req = gen.request(inst)
-        req["id"] = inst["instance_id"]
+def part_request_id(instance_id: str, part: str, attempt: int) -> str:
+    base = instance_id if part == "main" else f"{instance_id}#{part}"
+    return base if attempt == 1 else f"{base}~a{attempt}"
+
+
+def job_key(instance_id: str, gen: TeacherGenerator) -> str:
+    g = gen.generation()
+    return f"{instance_id}|{sha16({k: g.get(k) for k in ('generator', 'generator_version', 'prompt_sha256')})}"
+
+
+# ----------------------------------------------------------------------------- ledger
+
+class Ledger:
+    """Attempts and answers of the teacher jobs of a run directory (see the module docstring)."""
+
+    def __init__(self, store: RunStore):
+        self.store = store
+        self.path = store.root / "teacher" / "ledger.jsonl"
+        self.attempts: dict[tuple[str, str], list[dict]] = {}    # (job, part) -> attempts by number
+        self.by_request: dict[str, dict] = {}
+        _repair(self.path)
+        for ev in _read(self.path):
+            self._index(ev)
+
+    def _index(self, ev: dict) -> None:
+        if ev["type"] == "attempt":
+            a = dict(ev, result=None)
+            self.attempts.setdefault((ev["job"], ev["part"]), []).append(a)
+            self.by_request[ev["request_id"]] = a
+        elif ev["type"] == "result":
+            a = self.by_request.get(ev["request_id"])
+            if a is not None and a["request_sha256"] == ev["request_sha256"]:
+                a["result"] = ev
+
+    def _append(self, ev: dict) -> None:
+        self.store._require_session()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.store._append(self.path, ev)
+        self._index(ev)
+
+    def add_attempt(self, **ev) -> None:
+        self._append({"type": "attempt", "at": now_iso(), **ev})
+
+    def add_result(self, **ev) -> None:
+        self._append({"type": "result", "at": now_iso(), **ev})
+
+    def of(self, job: str, part: str) -> list[dict]:
+        return self.attempts.get((job, part), [])
+
+    def has_job(self, job: str) -> bool:
+        return any(k[0] == job for k in self.attempts)
+
+
+# ----------------------------------------------------------------------------- attempts
+
+def base_requests(gen: TeacherGenerator, inst: dict) -> dict[str, dict]:
+    out = {}
+    for part, req in gen.requests(inst).items():
+        req = dict(req)
         req.setdefault("task_id", inst["task_id"])
-        out.append(req)
+        out[part] = req
     return out
 
 
-def collect(instances: list[dict], answers: dict[str, dict], gen: TeacherGenerator, provenance: dict,
-            check=None) -> tuple[list[dict], Counter]:
-    """Records for the instances that have a usable answer, and counts of what happened.
-    `check(record) -> problems` adds the common validation (validate.check_record)."""
-    stats: Counter = Counter()
-    out = []
-    for inst in instances:
-        ans = answers.get(inst["instance_id"])
-        if ans is None:
-            stats["no_answer"] += 1
-            continue
-        req = gen.request(inst)
-        req["id"] = inst["instance_id"]
-        req.setdefault("task_id", inst["task_id"])
-        if ans.get("request_sha256") != request_sha256(req):
-            stats["stale"] += 1
-            continue
-        if ans.get("status") != "ok" or not isinstance(ans.get("output"), str):
-            stats[f"not_ok:{ans.get('status')}"] += 1
-            continue
-        generation = {**gen.generation(), **{k: ans.get(k) for k in ANSWER_FIELDS},
-                      "request_sha256": ans["request_sha256"]}
-        try:
-            target = gen.parse(inst, ans["output"])
-        except Reject as e:
-            out.append(make_record(inst, target=None, generation=generation, status="rejected",
-                                   problems=[f"parse: {e}"], provenance=provenance))
-            stats["rejected"] += 1
-            continue
-        except Skip as e:
-            out.append(make_record(inst, target=None, generation=generation, status="skipped",
-                                   problems=[str(e)], provenance=provenance))
-            stats["skipped"] += 1
-            continue
-        rec = make_record(inst, target=target, generation=generation, status="accepted", provenance=provenance)
-        problems = (check(rec) if check else []) + gen.validate(rec, target)
-        if problems:
-            rec = make_record(inst, target=target, generation=generation, status="rejected", problems=problems,
-                              provenance=provenance)
-            stats["rejected"] += 1
+def build_attempt(base: dict, history: list[dict], cap: int) -> dict:
+    """The request of the attempt after `history` (earlier attempts with their results)."""
+    if not history:
+        return copy.deepcopy(base)
+    prev = build_attempt(base, history[:-1], cap)
+    res = history[-1]["result"]
+    out = res["outcome"]
+    if out == "truncated":
+        limit = base.get("max_output_tokens")
+        if limit:
+            prev["max_output_tokens"] = min(int(limit) * cap, int(prev.get("max_output_tokens") or limit) * 2)
+        return prev
+    if out == "rejected":
+        req = copy.deepcopy(base)
+        req["max_output_tokens"] = prev.get("max_output_tokens", base.get("max_output_tokens"))
+        if req["max_output_tokens"] is None:
+            req.pop("max_output_tokens")
+        req["messages"] = base["messages"] + [{"role": "assistant", "content": res["output"]},
+                                              {"role": "user", "content": res["feedback"]}]
+        return req
+    return prev                                     # failed / no_answer: resend
+
+
+def job_state(gen: TeacherGenerator, inst: dict, ledger: Ledger, settings: dict) -> dict:
+    """{part: {state, ...}} with state new | outstanding | retry (with the request to send and its
+    attempt number), ok | exhausted | skip (with the last result); plus `attempts`, the number of
+    attempts of the current base requests."""
+    job = job_key(inst["instance_id"], gen)
+    cap = int(settings.get("budget_cap", DEFAULTS["budget_cap"]))
+    max_attempts = int(settings.get("max_attempts", DEFAULTS["max_attempts"]))
+    parts, total = {}, 0
+    try:
+        bases = base_requests(gen, inst)
+    except Skip as e:                               # not applicable: no request is sent
+        return {"job": job, "parts": {}, "attempts": 0, "skip": str(e)}
+    for part, base in bases.items():
+        base_sha = request_sha256(base)
+        every = ledger.of(job, part)
+        cur = [a for a in every if a["base_sha256"] == base_sha]
+        total += len(cur)
+        nxt = (every[-1]["attempt"] + 1) if every else 1
+        st = {"base_sha256": base_sha, "attempts": cur}
+        if not cur:
+            st.update(state="new", attempt=nxt, request=build_attempt(base, [], cap), reason="new")
+        elif cur[-1]["result"] is None:
+            last = cur[-1]
+            st.update(state="outstanding", attempt=last["attempt"], request=build_attempt(base, cur[:-1], cap),
+                      reason=last["reason"])
         else:
-            stats["accepted"] += 1
-        out.append(rec)
-    return out, stats
+            res = cur[-1]["result"]
+            if res["outcome"] in ("ok", "skip"):
+                st.update(state=res["outcome"], result=res)
+            elif len(cur) < max_attempts:
+                st.update(state="retry", attempt=nxt, request=build_attempt(base, cur, cap),
+                          reason=f"retry:{res['outcome']}")
+            else:
+                st.update(state="exhausted", result=res)
+        parts[part] = st
+    return {"job": job, "parts": parts, "attempts": total}
+
+
+def _terminal(state: dict) -> bool:
+    if state.get("skip"):
+        return True
+    ps = state["parts"].values()
+    return any(p["state"] in ("exhausted", "skip") for p in ps) or all(p["state"] == "ok" for p in ps)
+
+
+# ----------------------------------------------------------------------------- the generator's view
+
+class TeacherJobs:
+    """Issue and collect the teacher jobs of one task (one generator) in a run directory."""
+
+    def __init__(self, gen: TeacherGenerator, settings: dict, provenance: dict, check=None):
+        self.gen = gen
+        self.settings = {**DEFAULTS, **(settings or {})}
+        self.provenance = provenance
+        self.check = check                      # check(record) -> problems (validate.check_record)
+
+    # -------------------------------------------------------------- records
+    def _records_of(self, store: RunStore, inst: dict) -> list[dict]:
+        g = self.gen.generation()
+        keys = ("generator", "generator_version", "prompt_sha256")
+        return [r for r in store.records().values() if r["instance_id"] == inst["instance_id"]
+                and all(r["generation"].get(k) == g.get(k) for k in keys)]
+
+    def finished(self, store: RunStore, ledger: Ledger, inst: dict, state: dict | None = None) -> bool:
+        """A job is finished when a record matches its current state: an accepted or skipped
+        record, or a rejected one written after the same number of attempts (a legacy record
+        without a ledger also counts)."""
+        recs = self._records_of(store, inst)
+        if not recs:
+            return False
+        if any(r["validation"]["status"] in ("accepted", "skipped") for r in recs):
+            return True
+        state = state or job_state(self.gen, inst, ledger, self.settings)
+        if not ledger.has_job(state["job"]) and not state.get("skip"):
+            return True
+        return _terminal(state) and any(r["generation"].get("attempts") == state["attempts"] for r in recs)
+
+    def _parse_all(self, inst: dict, results: dict[str, dict]) -> dict:
+        values = {part: self.gen.parse_part(inst, part, res["output"]) for part, res in results.items()}
+        self.gen.take_notes()
+        return self.gen.combine(inst, values)
+
+    def _generation(self, inst: dict, state: dict) -> dict:
+        finals = {p: s["attempts"][-1] for p, s in state["parts"].items() if s["attempts"]}
+        res = [a["result"] for a in finals.values() if a.get("result")]
+        first = res[0] if res else {}
+        shas = {p: a["request_sha256"] for p, a in finals.items()}
+        usage: Counter = Counter()
+        for s in state["parts"].values():
+            for a in s["attempts"]:
+                for k, v in ((a.get("result") or {}).get("usage") or {}).items():
+                    if isinstance(v, (int, float)) and v is not None:
+                        usage[k] += v
+        notes = sorted({n for r in res for n in r.get("notes") or []})
+        g = {**self.gen.generation(), **{k: first.get(k) for k in RUNNER_FIELDS},
+             "request_sha256": shas.get("main") if list(shas) == ["main"] else sha16(shas),
+             "attempts": state["attempts"], "teacher_profile": self.settings.get("profile"),
+             "usage": {k: round(v, 6) for k, v in usage.items()} or None}
+        if list(shas) != ["main"]:
+            g["requests"] = shas
+        if notes:
+            g["notes"] = notes
+        return g
+
+    def finalize(self, store: RunStore, ledger: Ledger, inst: dict, state: dict) -> str | None:
+        """Write the record of a terminal job that has no matching record yet."""
+        if not _terminal(state) or self.finished(store, ledger, inst, state):
+            return None
+        parts = state["parts"]
+        generation = self._generation(inst, state)
+        target, problems, status = None, [], "accepted"
+        if state.get("skip"):
+            status, problems = "skipped", [state["skip"]]
+        elif any(p["state"] == "skip" for p in parts.values()):
+            status = "skipped"
+            problems = [pr for p in parts.values() if p["state"] == "skip" for pr in p["result"].get("problems") or []]
+        elif any(p["state"] == "exhausted" for p in parts.values()):
+            status = "rejected"
+            for name, p in parts.items():
+                if p["state"] == "exhausted":
+                    r = p["result"]
+                    problems += [f"{name}: {r['outcome']} after {len(p['attempts'])} attempts"] + \
+                        [f"{name}: {x}" for x in r.get("problems") or []]
+            try:                                    # the last candidate, for analysis
+                target = self._parse_all(inst, {n: p["attempts"][-1]["result"] for n, p in parts.items()})
+            except (Reject, Skip, KeyError, TypeError, ValueError):
+                target = None
+        else:
+            try:
+                target = self._parse_all(inst, {n: p["result"] for n, p in parts.items()})
+            except Reject as e:
+                status, problems = "rejected", [f"combine: {e}"]
+            except Skip as e:
+                status, problems = "skipped", [str(e)]
+            if status == "accepted":
+                rec = make_record(inst, target=target, generation=generation, status="accepted",
+                                  provenance=self.provenance)
+                problems = (self.check(rec) if self.check else []) + self.gen.validate(rec, target)
+                if problems:
+                    status = "rejected"
+        rec = make_record(inst, target=target if status != "skipped" else None, generation=generation,
+                          status=status, problems=problems, provenance=self.provenance)
+        store.add_record(rec, replace=store.has_record(rec["record_id"]))
+        return status
+
+    # -------------------------------------------------------------- issue
+    def issue(self, store: RunStore, ledger: Ledger, insts: list[dict], batch: str) -> list[dict]:
+        """The requests to send now: new parts, retries and outstanding attempts (re-sent with the
+        same id and content). New attempts are entered in the ledger."""
+        out = []
+        for inst in insts:
+            state = job_state(self.gen, inst, ledger, self.settings)
+            if self.finished(store, ledger, inst, state):
+                continue
+            if _terminal(state):                        # e.g. a session stopped before writing it
+                self.finalize(store, ledger, inst, state)
+                continue
+            for part, p in state["parts"].items():
+                if p["state"] not in ("new", "retry", "outstanding"):
+                    continue
+                req = dict(p["request"], id=part_request_id(inst["instance_id"], part, p["attempt"]))
+                if p["state"] == "outstanding" and request_sha256(req) != p["attempts"][-1]["request_sha256"]:
+                    raise RuntimeError(f"{req['id']}: the outstanding request cannot be rebuilt (the generator "
+                                       f"{self.gen.name} changed without a version bump?)")
+                if p["state"] != "outstanding":
+                    ledger.add_attempt(job=state["job"], instance_id=inst["instance_id"], task_id=inst["task_id"],
+                                       generator=self.gen.name, part=part, attempt=p["attempt"],
+                                       request_id=req["id"], request_sha256=request_sha256(req),
+                                       base_sha256=p["base_sha256"], reason=p["reason"], batch=batch,
+                                       profile=self.settings.get("profile"),
+                                       max_output_tokens=req.get("max_output_tokens"))
+                out.append(req)
+        return out
+
+    # -------------------------------------------------------------- collect
+    def _outcome(self, inst: dict, part: str, single: bool, ans: dict) -> tuple[str, list[str], str | None, list[str]]:
+        """(outcome, problems, final answer text, notes) of one runner answer."""
+        status = ans.get("status")
+        if status == "failed":
+            return "failed", [str(ans.get("error") or "failed")], None, []
+        if status == "truncated" or ans.get("finish_reason") == "length":
+            return "truncated", ["the output limit was reached"], ans.get("output"), []
+        if status != "ok" or not isinstance(ans.get("output"), str):
+            return "failed", [f"runner status {status!r}"], None, []
+        out = ans["output"]
+        try:
+            text = ans_mod.final_answer(out)
+        except Reject as e:
+            return "no_answer", [str(e)], None, []
+        self.gen.take_notes()
+        try:
+            value = self.gen.parse_part(inst, part, out)
+            if single:
+                target = self.gen.combine(inst, {part: value})
+                rec = make_record(inst, target=target, generation=self.gen.generation() | {"model": ans.get("model")},
+                                  status="accepted", provenance=self.provenance)
+                problems = (self.check(rec) if self.check else []) + self.gen.validate(rec, target)
+                if problems:
+                    return "rejected", problems, text, self.gen.take_notes()
+        except Reject as e:
+            return "rejected", [str(e)], text, self.gen.take_notes()
+        except Skip as e:
+            return "skip", [str(e)], text, self.gen.take_notes()
+        return "ok", [], text, self.gen.take_notes()
+
+    def collect(self, store: RunStore, ledger: Ledger, insts: list[dict], answers: dict[str, dict]) -> Counter:
+        stats: Counter = Counter()
+        by_id = {i["instance_id"]: i for i in insts}
+        touched: dict[str, None] = {}          # insertion order: records are written deterministically
+        for inst in insts:
+            state = job_state(self.gen, inst, ledger, self.settings)
+            if self.finished(store, ledger, inst, state):
+                continue
+            single = list(state["parts"]) == ["main"]
+            for part, p in state["parts"].items():
+                if p["state"] != "outstanding":
+                    continue
+                att = p["attempts"][-1]
+                ans = answers.get(att["request_id"])
+                if ans is None:
+                    stats["no_answer_yet"] += 1
+                    continue
+                if ans.get("request_sha256") != att["request_sha256"]:
+                    stats["stale"] += 1
+                    continue
+                outcome, problems, text, notes = self._outcome(inst, part, single, ans)
+                ledger.add_result(job=state["job"], part=part, attempt=att["attempt"], request_id=att["request_id"],
+                                  request_sha256=att["request_sha256"], status=ans.get("status"), outcome=outcome,
+                                  problems=problems, notes=notes, output=text,
+                                  feedback=self.gen.feedback(problems) if outcome == "rejected" else None,
+                                  finish_reason=ans.get("finish_reason"), usage=ans.get("usage"),
+                                  **{k: ans.get(k) for k in RUNNER_FIELDS})
+                stats[f"answer:{outcome}"] += 1
+                touched[inst["instance_id"]] = None
+        for iid in touched:
+            inst = by_id[iid]
+            status = self.finalize(store, ledger, inst, job_state(self.gen, inst, ledger, self.settings))
+            if status:
+                stats[status] += 1
+        return stats
+
+    def progress(self, store: RunStore, ledger: Ledger, insts: list[dict]) -> Counter:
+        c: Counter = Counter()
+        for inst in insts:
+            state = job_state(self.gen, inst, ledger, self.settings)
+            if self.finished(store, ledger, inst, state):
+                recs = self._records_of(store, inst)
+                c[recs[-1]["validation"]["status"] if recs else "finished"] += 1
+            else:
+                c["open"] += 1
+        return c
+
+
+# ----------------------------------------------------------------------------- teacher profiles
+
+def resolve_settings(cfg: dict, task_id: str, spec: dict) -> dict:
+    """Teacher settings of a task: defaults < `teacher:` < `families.<family>` < the task's
+    `teacher:` (a profile name, or a mapping with `profile` and overrides)."""
+    def as_map(v):
+        return {"profile": v} if isinstance(v, str) else dict(v or {})
+    family = task_id.split(".", 1)[0]
+    out = dict(DEFAULTS)
+    for layer in (cfg.get("teacher"), (cfg.get("families") or {}).get(family), spec.get("teacher")):
+        out.update(as_map(layer))
+    allowed = {"profile", "max_attempts", "budget_cap", "max_output_tokens"}
+    bad = set(out) - allowed
+    if bad:
+        raise ValueError(f"{task_id}: unknown teacher settings {sorted(bad)}")
+    if out.get("profile") and out["profile"] not in (cfg.get("teachers") or {}):
+        raise ValueError(f"{task_id}: unknown teacher profile {out['profile']!r}")
+    return out
+
+
+def load_profile(cfg: dict, name: str, overrides: dict | None = None):
+    """The #5 endpoint config of a teacher profile:
+    teachers: {<name>: {endpoint: configs/teachers/x.yaml, base_url: ..., concurrency: ...}}."""
+    from czech_infer.config import load_config
+    prof = dict((cfg.get("teachers") or {})[name])
+    path = prof.pop("endpoint")
+    over = {**prof, **(overrides or {})}
+    return load_config(path, over)
+
+
+def run_requests(endpoint, requests: list[dict], out_dir: Path, label: str = "", transport=None) -> dict[str, dict]:
+    """Send requests through the #5 runner (resumable output directory); the latest result of
+    each request id. `transport`: an httpx transport replacing the network (tests)."""
+    from czech_infer.runner import execute
+    from czech_infer.store import RunStore as InferStore, read_results
+
+    store = InferStore(out_dir)
+    done = store.open(endpoint.settings(), endpoint.fingerprint(),
+                      {"requests": label, "endpoint": endpoint.base_url, "label": endpoint.label,
+                       "concurrency": endpoint.client["concurrency"], "selection": None})
+    summary = None
+    try:
+        async def go():
+            if transport is None:
+                return await execute(endpoint, requests, store.write, done, progress_s=30.0, total=len(requests))
+            import httpx
+            async with httpx.AsyncClient(transport=transport) as http:
+                return await execute(endpoint, requests, store.write, done, progress_s=0, total=len(requests),
+                                     http_client=http)
+        summary = asyncio.run(go())
+    finally:
+        store.close(summary or {"interrupted": True})
+    print(f"{endpoint.label}: {json.dumps(summary)}", file=sys.stderr)
+    ids = {r["id"] for r in requests}
+    return {k: {**v, "settings": endpoint.settings()} for k, v in read_results(store.results_path).items() if k in ids}
