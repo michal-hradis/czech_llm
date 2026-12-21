@@ -1,0 +1,374 @@
+# Student-facing presentation of canonical records (#24): per task, how an instruction is composed
+# and which output renderings a record may be shown in. docs/instructions.md explains the model.
+#
+# An instruction is composed from independent parts:
+#   core           a task instruction from the task's pool (tasks/presentation/pools/<task>.yaml),
+#                  compatible with the record's `partition` values
+#   stated         wording of the semantic parameters the instruction must state (the target
+#                  depends on them), unless the core states them itself (core `states`)
+#   format         the clause of the output rendering (tasks/presentation/formats.yaml)
+#   layout         how the input is shown (tasks/presentation/layouts.yaml) and item identifiers
+#
+# Conditions (`when`) match record parameters or derived values:
+#   _items     number of input items or candidates;   _selected  number of selected tokens
+#   _gaps      one | several (gen.infill: n_gaps 1 or more)
+#   _period    contemporary | historical (morphology)
+# A value list matches when the parameter's value is in it (lists compare as wholes);
+# {contains: v} matches a list-valued parameter that contains v.
+#
+# Fields:
+#   partition   parameters whose values need different core wording; one core pool cell per
+#               combination of the listed values (the cells the pool must cover)
+#   stated      [{param, when?, note?, text: [variants]}]: appended in order when `when` matches and the
+#               core does not state `param`; {placeholders} are filled by the presenter
+#   input       [{field, kind}] in display order. kind: text | items | candidates | query |
+#               sentence. Fields used only in stated wording (word, words, features, label_set)
+#               are not listed.
+#   shuffle     the item order is not semantic: the presenter may present items in another
+#               (seeded) order and re-derives order-dependent parts of the target
+#   renderings  allow: renderings offered for training (the catalogue's supported minus held-out
+#               representations by default); exclude: {rendering: why}; require: {rendering: condition}; options:
+#               [{when?, set}] render options
+#   unstated    {param: why}: catalogue parameters the instruction need not state
+#   supported   {param: [values]}: values that can be presented; a record with another value is
+#               never presented (every catalogue parameter is partition, stated, unstated or
+#               supported: checked by czech_gen.present.compose.spec_problems)
+#   fill        fixed placeholder values of the task's format clauses
+#   fixed_ids   identifiers are part of the input text (insertion markers): no display scheme
+#   empty       true, or a condition: the answer may be empty / unchanged, so the format's
+#               `empty` clause (what to answer then) is added
+
+version: 1
+
+tasks:
+
+  # ------------------------------------------------------------------ correction
+  corr.diacritics_restore:
+    empty: true
+    partition: {}
+    stated: []
+    unstated: {removal: the input shows it, period: the input shows it}
+    input: [{field: text, kind: text}]
+
+  corr.ocr_correct:
+    empty: true
+    partition: {}
+    stated:
+      - param: keep_line_breaks
+        when: {keep_line_breaks: [true]}
+        text: ["Zalomení řádků ponech tak, jak je.", "Konce řádků zachovej.", "Řádky nespojuj, jejich konce ponech na místě."]
+      - param: keep_line_breaks
+        when: {keep_line_breaks: [false]}
+        text: ["Řádky spoj do souvislého textu a rozdělená slova na koncích řádků spoj.", "Konce řádků odstraň a slova rozdělená na konci řádku spoj."]
+    unstated: {noise_level: the input shows it, input_kind: provenance of the target}
+    input: [{field: text, kind: text}]
+
+  corr.ocr_flag:
+    empty: true
+    partition: {}
+    stated: []
+    supported: {granularity: [word]}
+    input: [{field: text, kind: text}]
+
+  corr.punctuation_restore:
+    empty: true
+    partition: {scope: [commas_only, all_punctuation, punctuation_and_case]}
+    stated: []
+    input: [{field: text, kind: text}]
+
+  corr.spelling_correct:
+    empty: true
+    partition: {}
+    stated: []
+    unstated: {error_types: the kinds of errors injected; the instruction asks to correct every error, n_errors: the input shows it}
+    input: [{field: text, kind: text}]
+
+  corr.whitespace_hyphenation:
+    empty: true
+    partition: {operations: [dehyphenate, join_lines, word_boundaries, all]}
+    stated:
+      - param: keep_paragraphs
+        when: {keep_paragraphs: [true], operations: [join_lines, all]}
+        text: ["Hranice odstavců zachovej.", "Odstavce oddělené prázdným řádkem ponech.", "Členění na odstavce neměň."]
+    input: [{field: text, kind: text}]
+
+  # ------------------------------------------------------------------ generation
+  gen.infill:
+    partition: {gap_unit: [word, phrase, sentence, paragraph], _gaps: [one, several]}
+    stated:
+      - param: output_scope
+        when: {output_scope: [gap_only], n_gaps: [1]}
+        text: ["Napiš jen doplněný text, bez zbytku textu.", "Vypiš pouze to, co patří na vynechané místo.", "Odpověz jen doplněným textem."]
+      - param: output_scope
+        when: {output_scope: [gap_only], n_gaps: [2, 3]}
+        text: ["Pro každé vynechané místo napiš na samostatný řádek jeho číslo, dvojtečku a doplněný text.", "Doplněné úseky vypiš každý na zvláštní řádek ve tvaru „číslo: text“ podle čísla značky."]
+      - param: output_scope
+        when: {output_scope: [full_text]}
+        text: ["Vrať celý text s doplněnými místy, jinak ho neměň.", "Vypiš celý text, ve kterém značky nahradíš doplněným textem; ostatní text ponech beze změny."]
+    unstated: {n_gaps: the input shows the markers}
+    input: [{field: text, kind: text}]
+
+  # ------------------------------------------------------------------ classification
+  cls.period_estimate:
+    partition: {}
+    stated:
+      - param: label_set
+        text: ["Vyber jednu z možností: {label_set}.", "Možnosti: {label_set}.", "Na výběr máš tato období: {label_set}."]
+      - param: years_masked
+        when: {years_masked: [true]}
+        text: ["Letopočty jsou v textu skryté.", "Roky a data jsou v textu nahrazeny značkami.", ""]
+    unstated: {granularity: the stated label set shows it}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: text, kind: text}]
+
+  # ------------------------------------------------------------------ morphology
+  morph.lemmatize:
+    partition: {mode: [all_words, selected]}
+    stated:
+      - param: words
+        when: {mode: [selected], _selected: [1]}
+        text: ["Slovo: {words}.", "Jde o slovo {words}.", "Urči to u slova {words}."]
+      - param: words
+        when: {mode: [selected], _selected: [2, 3, 4, 5, 6]}
+        text: ["Slova: {words}.", "Jde o tato slova: {words}.", "Urči to u slov {words}."]
+      - param: lemma_convention
+        when: {_period: [historical], lemma_convention: [dictionary]}
+        text: ["U zastaralých tvarů uveď dnešní slovníkový tvar (např. „býti“ → „být“).", "Historické tvary převeď na současný slovníkový tvar."]
+      - param: lemma_convention
+        when: {_period: [historical], lemma_convention: [ud]}
+        text: ["Základní tvar uváděj v pravopisu textu, zastaralé tvary nemodernizuj (např. „býti“ zůstane „býti“).", "U historických tvarů ponech dobový pravopis i v základním tvaru."]
+    unstated: {n_selected: the stated words show it, period: the input shows it}
+    input: [{field: text, kind: text}]
+    renderings:
+      require:
+        lemmatized_text: {mode: [all_words]}
+        selected_answer: {_selected: [1]}
+      options: [{set: {field: lemma}}]
+
+  morph.pos_tag:
+    partition: {mode: [all_words, selected]}
+    stated:
+      - param: words
+        when: {mode: [selected]}
+        text: ["Slovo: {words}.", "Jde o slovo {words}.", "Urči to u slova {words}."]
+      - param: tag_names
+        when: {tag_names: [czech]}
+        text: ["Slovní druhy uváděj česky (podstatné jméno, sloveso, …).", "Používej české názvy slovních druhů."]
+      - param: tag_names
+        when: {tag_names: [upos_codes]}
+        text: ["Slovní druhy uváděj značkami UD (NOUN, VERB, ADJ, …).", "Použij značky Universal Dependencies (NOUN, VERB, …)."]
+      - param: include_punctuation
+        when: {include_punctuation: [false], mode: [all_words]}
+        text: ["Interpunkci vynech.", "Interpunkční znaménka neuváděj."]
+      - param: include_punctuation
+        when: {include_punctuation: [true], mode: [all_words]}
+        text: ["Uveď i interpunkci.", "Interpunkční znaménka také označ."]
+    supported: {tagset_scope: [upos]}          # school_10 is not generated; it would need its own clause
+    input: [{field: text, kind: text}]
+    renderings:
+      require:
+        selected_answer: {_selected: [1]}
+      options:
+        - set: {field: upos, values: czech}
+        - when: {tag_names: [upos_codes]}
+          set: {values: ud}
+        - when: {include_punctuation: [true]}
+          set: {keep_punct: true}
+
+  morph.feature_identify:
+    partition: {}
+    stated:
+      - param: features
+        when: {features: [[all]]}
+        text: ["Slovo: „{word}“. Urči všechny jeho mluvnické kategorie, které lze určit.", "Jde o slovo „{word}“; uveď všechny kategorie, které se u něj určují."]
+      - param: features
+        text: ["Slovo: „{word}“. Kategorie: {features}.", "Jde o slovo „{word}“; urči u něj {features}.", "U slova „{word}“ urči: {features}."]
+      - param: not_applicable
+        note: true
+        text: ["Pokud některá kategorie u slova neexistuje, napiš „neurčuje se“.", "Kategorii, která se u slova neurčuje, označ „neurčuje se“."]
+    unstated: {n_words: the stated word shows it}
+    input: [{field: text, kind: text}]
+
+  # ------------------------------------------------------------------ segmentation
+  seg.reorder:
+    partition: {unit: [sentence, line, paragraph]}
+    stated:
+      - param: anchor_first
+        when: {anchor_first: [true]}
+        text: ["Úsek {first_id} je první.", "Text začíná úsekem {first_id}.", "Prvním úsekem je {first_id}."]
+    unstated: {n_items: the input shows it, id_style: superseded by the displayed identifier scheme}
+    input: [{field: items, kind: items}]
+    shuffle: true
+    renderings:
+      options:
+        - when: {unit: [paragraph]}
+          set: {joiner: "\n\n"}
+        - when: {unit: [line]}
+          set: {joiner: "\n"}
+
+  seg.intruder:
+    empty: {may_be_none: [true]}
+    partition: {unit: [sentence, paragraph]}
+    stated:
+      - param: may_be_none
+        when: {may_be_none: [true]}
+        text: ["Je možné, že tam žádný takový úsek není.", "Pokud do textu patří všechny úseky, odpověz, že žádný.", "Může se stát, že takový úsek v textu není."]
+    unstated: {difficulty: the input shows it}
+    input: [{field: items, kind: items}]
+
+  seg.insertion_point:
+    empty: {may_be_none: [true]}
+    partition: {unit: [sentence, paragraph]}
+    stated:
+      - param: may_be_none
+        when: {may_be_none: [true]}
+        text: ["Pokud do textu nepatří nikam, odpověz, že nikam.", "Je možné, že do textu nepatří vůbec."]
+    input: [{field: sentence, kind: sentence}, {field: text, kind: text}]
+    fixed_ids: true
+
+  seg.split:
+    partition: {unit: [sentence, paragraph]}
+    stated: []
+    unstated: {input_layout: the input shows it}
+    input: [{field: text, kind: text}]
+
+  # ------------------------------------------------------------------ extraction
+  ext.ner:
+    empty: true
+    fill: {span_noun: výraz, span_noun_pl: výrazy}
+    partition: {}
+    stated:
+      - param: label_set
+        when: {label_set: [subset]}
+        text: ["Hledej jen tyto typy: {types}.", "Zajímají mě pouze tyto kategorie: {types}; ostatní vynech.", "Vypisuj jen entity typu {types}."]
+      - param: label_set
+        when: {label_set: [all]}
+        text: ["Kategorie: {types}.", "Rozlišuj tyto typy: {types}.", "Použij kategorie {types}."]
+      - param: allow_nested
+        when: {allow_nested: [true]}
+        text: ["Uveď i entity vnořené do jiných (např. „Praze“ v „Univerzita Karlova v Praze“).", "Vnořené entity uváděj také."]
+      - param: allow_nested
+        when: {allow_nested: [false]}
+        text: ["U vnořených entit uveď jen tu nejširší.", ""]
+    unstated: {dedup: a property of the renderings (span_list lists a string once)}
+    input: [{field: text, kind: text}]
+
+  # ------------------------------------------------------------------ summarization / rewriting / translation
+  sum.abstractive:
+    partition: {}
+    stated:
+      - param: length
+        when: {length: [one_sentence]}
+        text: ["Shrnutí má mít jednu větu.", "Vejdi se do jedné věty.", "Napiš ho jednou větou."]
+      - param: length
+        when: {length: [2-3_sentences]}
+        text: ["Shrnutí má mít dvě až tři věty.", "Použij dvě nebo tři věty."]
+      - param: length
+        when: {length: [max_50_words]}
+        text: ["Shrnutí má mít nejvýše 50 slov.", "Nepřekroč 50 slov."]
+      - param: length
+        when: {length: [max_100_words]}
+        text: ["Shrnutí má mít nejvýše 100 slov.", "Nepřekroč 100 slov."]
+      - param: length
+        when: {length: [max_200_words]}
+        text: ["Shrnutí má mít nejvýše 200 slov.", "Nepřekroč 200 slov."]
+      - param: audience
+        when: {audience: [general]}
+        text: ["Piš pro běžného čtenáře.", "Shrnutí je určeno široké veřejnosti."]
+      - param: audience
+        when: {audience: [expert]}
+        text: ["Piš pro odborníka, odborné termíny zachovej.", "Shrnutí je pro odborné čtenáře."]
+      - param: audience
+        when: {audience: [children]}
+        text: ["Piš tak, aby to pochopilo dítě: jednoduchá slova a krátké věty.", "Shrnutí je pro děti kolem deseti let."]
+    supported: {language_of_summary: [cs]}
+    input: [{field: text, kind: text}]
+
+  hist.modernize:
+    partition: {}
+    stated:
+      - param: degree
+        when: {degree: [light]}
+        text: ["Změň jen zastaralé tvary, pravopis a slova; větnou stavbu ponech.", "Modernizuj jen mírně: nahraď zastaralé tvary a slova, styl zachovej."]
+      - param: degree
+        when: {degree: [full]}
+        text: ["Text převeď do přirozené současné češtiny včetně větné stavby a stylu.", "Přepiš ho tak, aby zněl jako současný text, klidně i se změnou slovosledu a stylu."]
+      - param: preserve
+        text: ["Zachovej všechna jména, čísla a data.", "Vlastní jména, čísla ani data neměň.", ""]
+    input: [{field: text, kind: text}]
+
+  tr.translate:
+    partition: {}
+    stated:
+      - param: style
+        when: {style: [literal]}
+        text: ["Překládej co nejdoslovněji, jak to cílový jazyk dovolí.", "Drž se co nejvíce stavby původních vět."]
+      - param: style
+        when: {style: [idiomatic]}
+        text: ["Překládej volně a přirozeně, jak by to napsal rodilý mluvčí.", "Dej přednost přirozenému vyjádření před doslovností."]
+      - param: preserve
+        when: {preserve: {contains: structure}}
+        text: ["Zachovej odstavce a zalomení řádků.", "Členění na odstavce a řádky ponech stejné."]
+    unstated: {direction: "the core's {to_lang} placeholder or the seed states it"}
+    input: [{field: text, kind: text}]
+    core_placeholders: [to_lang]
+
+  # ------------------------------------------------------------------ retrieval
+  ret.query_generate:
+    partition: {}
+    stated:
+      - param: n_queries
+        text: ["Napiš {n_queries_phrase}.", "Chci {n_queries_phrase}.", "Počet: {n_queries_phrase}."]
+      - param: style
+        when: {style: [keywords]}
+        text: ["Dotazy piš jako klíčová slova do vyhledávače.", "Ať jsou to krátké dotazy z klíčových slov."]
+      - param: style
+        when: {style: [question]}
+        text: ["Dotazy formuluj jako otázky.", "Ať jsou to přirozené otázky."]
+      - param: style
+        when: {style: [mixed]}
+        text: ["Kombinuj klíčová slova a otázky.", "Některé dotazy ať jsou otázky, jiné klíčová slova."]
+      - param: lexical_overlap
+        when: {lexical_overlap: [avoid]}
+        text: ["Nepoužívej slova z textu, jen vlastní jména jsou povolena.", "Formuluj je vlastními slovy, bez výrazů z textu (kromě jmen)."]
+    input: [{field: text, kind: text}]
+
+  ret.relevance_classify:
+    partition: {_single: [true, false]}
+    stated:
+      - param: label_set
+        when: {label_set: [graded]}
+        text: ["Hodnocení: relevantní, částečně relevantní, nebo nerelevantní.", "Použij stupně relevantní / částečně relevantní / nerelevantní."]
+      - param: label_set
+        when: {label_set: [binary]}
+        text: ["Hodnocení: relevantní, nebo nerelevantní.", "Použij jen „relevantní“ a „nerelevantní“."]
+    unstated: {n_candidates: the input shows it, query_style: the input shows it}
+    supported: {criteria: [none]}             # user_defined criteria would have to be stated
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
+    shuffle: true
+
+  ret.rerank:
+    partition: {mode: [pairwise, listwise]}
+    stated: []
+    unstated: {n_candidates: the input shows it}
+    supported: {cutoff: [none]}               # relevant_only / top_k would have to be stated
+    input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
+    shuffle: true
+    renderings:
+      options: [{set: {grade_names: "2 = relevantní, 1 = částečně relevantní, 0 = nerelevantní"}}]
+
+  ret.relevant_span_highlight:
+    empty: true
+    fill: {span_noun: úsek, span_noun_pl: úseky}
+    partition: {}
+    stated:
+      - param: max_spans
+        when: {max_spans: [one]}
+        text: ["Uveď jen jeden, nejdůležitější úsek.", "Vyber jedinou nejrelevantnější větu."]
+      - param: granularity
+        when: {granularity: [sentence]}
+        text: ["Vybírej celé věty.", "Úseky jsou celé věty.", ""]
+    input: [{field: query, kind: query}, {field: text, kind: text}]

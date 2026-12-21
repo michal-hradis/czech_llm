@@ -1,0 +1,216 @@
+# Output specifications of the renderings used in training (#24, docs/instructions.md).
+#
+# Each rendering (target_type.rendering of tasks/representations.yaml) has interchangeable
+# clauses that specify the same output exactly; the first is the catalogue's format_clause.
+# {placeholders} are filled by the presenter from the record and its displayed identifiers
+# (e.g. {example} is an id sequence in the displayed scheme, drawn independently of the answer).
+# `empty`: clauses that say what to answer when there is nothing to report; added when the
+# record's task allows an empty answer (tasks.yaml `empty`). `optional: true`: the clause may be
+# left out in terse and user_request styles because the output is unambiguous (plain text).
+
+version: 1
+
+renderings:
+
+  text.plain:
+    optional: true
+    clauses: ["", "Odpověz jen požadovaným textem.", "Napiš pouze výsledný text, bez komentáře."]
+  text.json_wrapper:
+    clauses:
+      - 'Odpověz pouze objektem JSON ve tvaru {"text": "..."}.'
+      - 'Výsledek vrať jako JSON objekt s jediným klíčem "text".'
+      - 'Odpověď zabal do JSON: {"text": "<výsledek>"}; nic dalšího nepiš.'
+
+  text_list.bullets:
+    clauses:
+      - "Každou položku uveď na samostatném řádku uvozeném pomlčkou."
+      - "Napiš je pod sebe, každou na nový řádek začínající „- “."
+      - "Odpověz odrážkovým seznamem (každý řádek začíná pomlčkou)."
+  text_list.numbered:
+    clauses:
+      - "Položky očísluj (1., 2., ...), každou na samostatném řádku."
+      - "Napiš je jako číslovaný seznam: „1. …“, „2. …“ a tak dále."
+      - "Každou uveď na nový řádek s pořadovým číslem a tečkou."
+  text_list.json_array:
+    clauses:
+      - "Odpověz pouze polem JSON řetězců."
+      - "Vrať je jako JSON seznam řetězců a nic jiného."
+      - 'Výstup: pole JSON, např. ["…", "…"].'
+
+  text_edit.corrected_text:
+    optional: true
+    clauses:
+      - "Vrať celý opravený text a nic jiného."
+      - "Napiš celý text po opravě, bez komentářů."
+      - "Výstupem je celý upravený text."
+  text_edit.unchanged_marker:
+    clauses:
+      - "Vrať opravený text. Pokud text žádnou opravu nepotřebuje, napiš pouze „BEZ ZMĚN“."
+      - "Vypiš opravený text; jestliže v něm není co opravit, odpověz jen „BEZ ZMĚN“."
+      - "Pokud je text v pořádku, napiš „BEZ ZMĚN“, jinak vrať celý opravený text."
+  text_edit.edit_list:
+    clauses:
+      - "Vypiš pouze provedené opravy, každou na samostatném řádku ve tvaru „původní → opravené“."
+      - "Neuváděj celý text, jen seznam oprav: na každý řádek „původní → opravené“."
+      - "Každou změnu zapiš na nový řádek jako „chybný tvar → správný tvar“."
+    empty: ["Pokud není co opravit, napiš „Žádné“.", "Bez oprav odpověz „Žádné“."]
+  text_edit.edit_json:
+    clauses:
+      - 'Odpověz pouze polem JSON objektů s klíči "puvodni", "oprava" a "start" (pozice znaku v původním textu, počítáno od 0).'
+      - 'Opravy vrať jako JSON pole objektů {"puvodni": …, "oprava": …, "start": …}, kde start je pozice prvního znaku v původním textu (od 0).'
+    empty: ["Pokud není co opravit, vrať prázdné pole []."]
+  text_edit.inline_corrections:
+    clauses:
+      - 'Vrať původní text, ve kterém každou opravu označíš značkou <opr puv="původní">opraveno</opr>. Jinak text neměň.'
+      - 'Vypiš celý text a každé opravené místo zapiš jako <opr puv="původní znění">nové znění</opr>; zbytek ponech beze změny.'
+  text_edit.flagged_spans:
+    clauses:
+      - "Vrať původní text beze změn a podezřelá místa pouze označ značkou <chyba>...</chyba>. Nic neopravuj."
+      - "Text vrať tak, jak je, jen chybná místa obal značkami <chyba> a </chyba>; neopravuj je."
+      - "Nic neopravuj: vypiš text beze změny a místa s chybou uzavři do <chyba>…</chyba>."
+
+  spans.span_list:
+    clauses:
+      - "Každý nalezený {span_noun} uveď na samostatném řádku v přesném znění z textu{label_clause}."
+      - "Nalezené {span_noun_pl} vypiš pod sebe přesně tak, jak jsou napsány v textu{label_clause}."
+      - "Na každý řádek napiš jeden {span_noun} doslovně z textu{label_clause}."
+    empty: ["Pokud nic nenajdeš, napiš „Žádné“.", "Když v textu nic takového není, odpověz „Žádné“."]
+  spans.grouped:
+    clauses:
+      - "Výsledek seskup podle kategorií: na každý řádek uveď kategorii, dvojtečku a výrazy oddělené středníkem."
+      - "Pro každou kategorii napiš jeden řádek ve tvaru „kategorie: výraz; výraz“."
+    empty: ["Pokud nic nenajdeš, napiš „Žádné“."]
+  spans.json_records:
+    clauses:
+      - 'Odpověz pouze polem JSON objektů s klíči "text" a "typ".'
+      - 'Vrať JSON pole, kde každý prvek je {"text": přesný výraz z textu, "typ": kategorie}.'
+    empty: ["Pokud nic nenajdeš, vrať prázdné pole []."]
+  spans.json_offsets:
+    clauses:
+      - 'Odpověz pouze polem JSON objektů s klíči "text", "typ", "start" a "end" (pozice znaků v textu počítané od 0, konec nezahrnut).'
+      - 'Vrať JSON pole objektů {"text", "typ", "start", "end"}; start a end jsou pozice znaků v textu od 0, end už do výrazu nepatří.'
+    empty: ["Pokud nic nenajdeš, vrať []."]
+  spans.inline_tags:
+    clauses:
+      - "Vrať celý původní text a nalezené výrazy v něm označ značkami {tag_examples}. Text jinak neměň."
+      - "Vypiš text beze změn a každý výraz obal značkou jeho kategorie: {tag_examples}."
+  spans.marked_source:
+    clauses:
+      - "Vrať celý původní text a hledané úseky v něm označ dvojitými hranatými závorkami [[ ]]. Text jinak neměň."
+      - "Zopakuj text beze změny a vybrané úseky uzavři do [[ a ]]."
+
+  token_annotation.lemmatized_text:
+    clauses:
+      - "Vrať text, ve kterém je každé slovo nahrazeno svým základním tvarem. Interpunkci a pořadí slov zachovej."
+      - "Přepiš text tak, že každé slovo nahradíš jeho základním tvarem; interpunkci ponech."
+  token_annotation.word_slash:
+    clauses:
+      - "Ke každému slovu připoj za lomítko {field_name}, např. „{example}“."
+      - "Odpověz ve tvaru slovo/{field_name} pro každé slovo, oddělené mezerou (např. „{example}“)."
+  token_annotation.table:
+    clauses:
+      - "Odpověz tabulkou se sloupci {columns}, jeden řádek pro každé slovo."
+      - "Výsledek dej do tabulky (Markdown) se sloupci {columns}; každé slovo na vlastní řádek."
+  token_annotation.tsv:
+    clauses:
+      - "Odpověz ve formátu TSV: jedno slovo na řádek, sloupce {columns} oddělené tabulátorem."
+      - "Na každý řádek napiš jedno slovo a za ním, oddělené tabulátorem, {columns_rest}."
+  token_annotation.json_tokens:
+    clauses:
+      - "Odpověz pouze polem JSON objektů s klíči {json_keys}."
+      - "Vrať JSON pole, jeden objekt pro každé slovo, s klíči {json_keys}."
+  token_annotation.selected_answer:
+    clauses:
+      - "Odpověz pouze požadovanými údaji."
+      - "Napiš jen výsledek, bez vysvětlení."
+      - "Uveď pouze to, na co se ptám."
+
+  labels.label_only:
+    clauses:
+      - "Odpověz pouze názvem kategorie."
+      - "Napiš jen zvolenou možnost."
+      - "Odpověz jedním označením, bez zdůvodnění."
+  labels.per_item_lines:
+    clauses:
+      - "Pro každou položku uveď na samostatný řádek její identifikátor, dvojtečku a kategorii."
+      - "Na každý řádek napiš identifikátor, dvojtečku a hodnocení, např. „{example_id}: …“."
+  labels.json:
+    clauses:
+      - "Odpověz pouze objektem JSON {json_shape}."
+      - "Výsledek vrať jako JSON objekt ve tvaru {json_shape}."
+
+  ordering.id_sequence:
+    clauses:
+      - "Odpověz pouze pořadím identifikátorů oddělených čárkou, např. {example}."
+      - "Napiš identifikátory ve správném pořadí, oddělené čárkou (třeba {example})."
+      - "Vypiš jen označení úseků ve správném pořadí, oddělená čárkami."
+  ordering.json_ids:
+    clauses:
+      - "Odpověz pouze polem JSON s identifikátory ve správném pořadí."
+      - "Vrať JSON pole identifikátorů seřazených správně."
+  ordering.reordered_text:
+    clauses:
+      - "Vrať úseky ve správném pořadí bez identifikátorů a bez jakýchkoli úprav jejich znění."
+      - "Napiš celý text se správně seřazenými úseky; jejich znění neměň a označení vynech."
+  ordering.renumbered_items:
+    clauses:
+      - "Vrať úseky ve správném pořadí a nově je očísluj od 1."
+      - "Vypiš úseky ve správném pořadí jako číslovaný seznam od 1 (původní označení vynech)."
+
+  ranking.id_list:
+    clauses:
+      - "Odpověz pouze identifikátory pasáží seřazenými od nejrelevantnější, oddělenými čárkou{cutoff_clause}."
+      - "Vypiš označení všech pasáží od nejrelevantnější po nejméně relevantní, oddělená čárkou."
+  ranking.json_ids:
+    clauses:
+      - "Odpověz pouze polem JSON s identifikátory seřazenými od nejrelevantnější."
+      - "Vrať JSON pole identifikátorů všech pasáží, nejrelevantnější první."
+  ranking.graded_lines:
+    clauses:
+      - "Pro každou pasáž uveď na řádek identifikátor a hodnocení ({grade_names})."
+      - "Na každý řádek napiš identifikátor pasáže, dvojtečku a stupeň relevance ({grade_names})."
+  ranking.reordered_passages:
+    clauses:
+      - "Vypiš relevantní pasáže v plném znění seřazené od nejrelevantnější."
+      - "Zopakuj pasáže v plném znění, seřazené od nejrelevantnější."
+
+  segmentation.line_per_segment:
+    clauses:
+      - "Každý úsek ({unit_name}) uveď na samostatném řádku. Znění textu neměň."
+      - "Napiš každou {unit_acc} na nový řádek a text jinak neměň."
+  segmentation.blank_line_separated:
+    clauses:
+      - "Úseky odděl prázdným řádkem. Znění textu neměň."
+      - "Mezi jednotlivé úseky vlož prázdný řádek, jinak text ponech."
+  segmentation.separator_tag:
+    clauses:
+      - "Na každé místo, kde začíná nový úsek, vlož značku <předěl/>. Text jinak neměň."
+      - "Vrať text beze změn a před začátek každého dalšího úseku vlož <předěl/>."
+  segmentation.numbered_segments:
+    clauses:
+      - "Vypiš úseky očíslované od 1, každý na samostatném řádku."
+      - "Úseky napiš pod sebe a očísluj je 1., 2., …"
+  segmentation.json_segments:
+    clauses:
+      - 'Odpověz pouze polem JSON objektů s klíči {json_keys} (text úseku v přesném znění).'
+      - 'Vrať JSON pole objektů {"text": …}, jeden pro každý úsek, se zněním beze změny.'
+
+  item_selection.ids:
+    clauses:
+      - "Odpověz pouze identifikátorem (nebo identifikátory oddělenými čárkou)."
+      - "Napiš jen jeho označení."
+    empty: ["Pokud žádný takový není, napiš „Žádný“.", "Když žádný nevyhovuje, odpověz „Žádný“."]
+  item_selection.json_ids:
+    clauses:
+      - "Odpověz pouze polem JSON s identifikátory."
+      - "Vrať JSON pole s označením vybraných úseků."
+    empty: ["Pokud žádný nevyhovuje, vrať []."]
+  item_selection.quoted_items:
+    clauses:
+      - "Vypiš vybrané úseky v přesném znění."
+      - "Zopakuj doslovně vybraný úsek."
+    empty: ["Pokud žádný takový není, napiš „Žádný“."]
+  item_selection.marked_items:
+    clauses:
+      - "Vrať všechny úseky a vybrané označ hvězdičkou na začátku."
+      - "Vypiš všechny úseky pod sebe (bez označení) a před vybraný dej hvězdičku."

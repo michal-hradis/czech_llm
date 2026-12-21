@@ -1,0 +1,569 @@
+"""Student-facing training examples from canonical records (#24): the rendering API.
+
+    p = Presenter()                                   # catalogue + tasks/presentation
+    ex = p.example(record, seed=0, epoch=3)           # one example, or None
+    ex["messages"]   [{"role": "user", ...}, {"role": "assistant", "content": output}]
+    ex["meta"]       record_id, task_id, epoch, core (id, style, origin), rendering, format clause
+                     id, stated clauses, layout (position, wrapper, labels, id scheme, decoration),
+                     demonstration record, presentation and pool versions
+
+Every choice is a pure function of (seed, record_id, epoch, part): the same call always gives the
+same example, another epoch another presentation of the same canonical target, without
+materializing combinations or calling a teacher. A record's semantics never change here: the
+parameters select compatible cores and the wording that states them; the rendering must express
+the target losslessly (catalogue renderer) and the rendered answer must pass the #3 format
+validator in the displayed input's context. See docs/instructions.md.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from czech_bench.cases import period_group
+from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
+from czech_tasks import catalogue as catmod
+from czech_tasks.checks import check_output
+from czech_tasks.render import NotDetermined, _field_name, _json_key, render
+
+from .ids import IdView, remap_target
+
+PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
+ITEM_KINDS = ("items", "candidates")
+LANG_TO = {"cs": "do češtiny", "en": "do angličtiny", "de": "do němčiny", "sk": "do slovenštiny", "pl": "do polštiny"}
+LANG_FROM = {"cs": "z češtiny", "en": "z angličtiny", "de": "z němčiny", "sk": "ze slovenštiny", "pl": "z polštiny"}
+LENGTH_GEN = {"one_sentence": "jedné věty", "2-3_sentences": "dvou až tří vět", "max_50_words": "nejvýše 50 slov",
+              "max_100_words": "nejvýše 100 slov", "max_200_words": "nejvýše 200 slov"}
+NUMERALS = {1: "jeden", 2: "dva", 3: "tři", 4: "čtyři", 5: "pět", 6: "šest", 7: "sedm", 8: "osm"}
+UNIT = {"sentence": ("věta", "větu"), "paragraph": ("odstavec", "odstavec"), "line": ("řádek", "řádek"),
+        "clause": ("klauze", "klauzi")}
+
+
+def query_phrase(n: int) -> str:
+    """"tři dotazy", "pět dotazů" (Czech numeral agreement)."""
+    word = NUMERALS.get(n, str(n))
+    return f"{word} {'dotaz' if n == 1 else 'dotazy' if 2 <= n <= 4 else 'dotazů'}"
+
+
+# ----------------------------------------------------------------------------- the specification
+
+@dataclass
+class Spec:
+    tasks: dict
+    layouts: dict
+    formats: dict
+    seeds: dict
+    pools: dict = field(default_factory=dict)       # task id -> {version, cores}
+    version: str = ""
+
+
+def load_spec(root: Path = PRESENTATION_DIR, with_pools: bool = True) -> Spec:
+    def y(name):
+        with open(root / name, encoding="utf-8") as f:
+            return yaml.safe_load(f)
+    tasks, layouts, formats, seeds = y("tasks.yaml"), y("layouts.yaml"), y("formats.yaml"), y("seeds.yaml")
+    pools = {}
+    for p in sorted((root / "pools").glob("*.yaml")) if with_pools else []:
+        with open(p, encoding="utf-8") as f:
+            d = yaml.safe_load(f)
+        pools[d["task_id"]] = d
+    version = stable_hash(json.dumps([tasks, layouts, formats, seeds, {k: v.get("version") for k, v in pools.items()}],
+                                     sort_keys=True, ensure_ascii=False)) % 16**8
+    return Spec(tasks["tasks"], layouts, formats["renderings"], seeds["seeds"], pools, f"{version:08x}")
+
+
+def matches(cond: dict | None, values: dict) -> bool:
+    """A `when` condition: every listed parameter's value is among the given ones ({contains: v}:
+    a list-valued parameter contains v). A parameter the record lacks does not match."""
+    for k, allowed in (cond or {}).items():
+        if k not in values:
+            return False
+        v = values[k]
+        if isinstance(allowed, dict):
+            if allowed.get("contains") not in (v if isinstance(v, list) else [v]):
+                return False
+        elif not any(v == a or (not isinstance(v, (list, dict)) and str(v).lower() == str(a).lower())
+                     for a in allowed):
+            return False
+    return True
+
+
+def seed_cores(cat: catmod.Catalogue, spec: Spec, task_id: str) -> list[dict]:
+    """The catalogue's instruction seeds of a task as cores (seeds.yaml annotations)."""
+    ann = spec.seeds.get(task_id) or {}
+    out = []
+    for i, s in enumerate(cat.task(task_id)["instructions"]):
+        a = ann.get(i) or {}
+        if a.get("exclude"):
+            continue
+        out.append({"id": f"seed{i}", "text": s["text"], "style": s.get("style", "descriptive"),
+                    "origin": "catalogue", "heldout": bool(s.get("heldout")),
+                    **{k: a[k] for k in ("when", "states", "renderings", "format") if k in a}})
+    return out
+
+
+# ----------------------------------------------------------------------------- the presenter
+
+class Presenter:
+    def __init__(self, cat: catmod.Catalogue | None = None, spec: Spec | None = None, config: dict | None = None):
+        self.cat = cat or catmod.load()
+        self.spec = spec or load_spec()
+        c = config or {}
+        self.default_share = float(c.get("default_share", 0.4))
+        self.demo_share = float(c.get("demo_share", self.cat.variation["instruction_styles"]["with_demonstration"]["share"]))
+        styles = {k: v["share"] for k, v in self.cat.variation["instruction_styles"].items() if k != "with_demonstration"}
+        self.styles = c.get("styles", styles)
+        held = self.cat.variation.get("heldout", {}).get("representations", [])
+        self.heldout_renderings = set(held)
+        self._cores = {}
+
+    def supported(self, rec: dict) -> bool:
+        """The record's task and parameter values can be presented (tasks.yaml `supported`)."""
+        tspec = self.spec.tasks.get(rec["task_id"])
+        if tspec is None:
+            return False
+        p = rec["parameters"]
+        return all(p.get(k) in vs for k, vs in (tspec.get("supported") or {}).items() if k in p)
+
+    # -------------------------------------------------------------- pools
+    def cores(self, task_id: str) -> list[dict]:
+        """Training cores of a task: the pool (generated + seeds) or, without a pool, the seeds."""
+        if task_id not in self._cores:
+            pool = self.spec.pools.get(task_id)
+            cores = pool["cores"] if pool else seed_cores(self.cat, self.spec, task_id)
+            self._cores[task_id] = [c for c in cores if not c.get("heldout")]
+        return self._cores[task_id]
+
+    def pool_version(self, task_id: str) -> str:
+        pool = self.spec.pools.get(task_id)
+        return str(pool["version"]) if pool else "seeds"
+
+    # -------------------------------------------------------------- record facts
+    def values(self, rec: dict) -> dict:
+        """Parameters plus derived values (_items, _selected, _single, _gaps, _period)."""
+        v = dict(rec["parameters"])
+        items = self._items_field(rec)
+        if items:
+            v["_items"] = len(rec["input"][items])
+            v["_single"] = v["_items"] == 1
+        sel = (rec.get("target") or {}).get("selected")
+        if isinstance(sel, list):
+            v["_selected"] = len(sel)
+        if isinstance(v.get("n_gaps"), int):
+            v["_gaps"] = "one" if v["n_gaps"] == 1 else "several"
+        per = rec["parameters"].get("period")
+        if per in ("contemporary", "historical"):
+            v["_period"] = per
+        else:
+            v["_period"] = "contemporary" if period_group((rec["sources"][0] or {}).get("period")) in \
+                ("contemporary", "1945-1989") else "historical"
+        return v
+
+    def _tspec(self, rec: dict) -> dict:
+        return self.spec.tasks[rec["task_id"]]
+
+    def _items_field(self, rec: dict) -> str | None:
+        for f in self.spec.tasks.get(rec["task_id"], {}).get("input", []):
+            if f["kind"] in ITEM_KINDS:
+                return f["field"]
+        return None
+
+    # -------------------------------------------------------------- renderings
+    def offered(self, rec: dict) -> list[str]:
+        """Renderings the task offers for training given the record's parameters (before the
+        lossless-rendering check)."""
+        task = self.cat.task(rec["task_id"])
+        ttype = task["canonical_target"]["type"]
+        rs = self._tspec(rec).get("renderings") or {}
+        allow = [r for r in rs.get("allow") or task["representations"]["supported"] if r not in (rs.get("exclude") or {})]
+        vals = self.values(rec)
+        out = []
+        for r in allow:
+            if f"{ttype}.{r}" in self.heldout_renderings or f"{ttype}.{r}" not in self.spec.formats:
+                continue
+            if not matches((rs.get("require") or {}).get(r), vals) and r in (rs.get("require") or {}):
+                continue
+            out.append(r)
+        return out
+
+    def render_options(self, rec: dict, rendering: str) -> dict:
+        task = self.cat.task(rec["task_id"])
+        opts = dict(((task["representations"].get("options") or {}).get(rendering)) or {})
+        vals = self.values(rec)
+        for o in (self._tspec(rec).get("renderings") or {}).get("options") or []:
+            if matches(o.get("when"), vals):
+                opts.update(o["set"])
+        return opts
+
+    # -------------------------------------------------------------- the example
+    def example(self, rec: dict, *, seed: int = 0, epoch: int = 0, rendering: str | None = None,
+                demos: list[dict] | None = None) -> dict | None:
+        """One training example of an accepted record (None if no compatible rendering or core)."""
+        if rec.get("target") is None or not self.supported(rec):
+            return None
+        u = lambda *part: stable_unit(seed, rec["record_id"], epoch, *part)          # noqa: E731
+        rng = lambda *part: random.Random(stable_hash(seed, rec["record_id"], epoch, *part))   # noqa: E731
+        layout = self._layout(u, len(self._tspec(rec)["input"]))
+        shown = self._shown(rec, layout, rng)
+        offered = self.offered(rec)
+        if rendering is not None:
+            offered = [r for r in offered if r == rendering]
+        default = catmod.default_representation(self.cat.task(rec["task_id"]), rec["parameters"])
+        order = sorted(offered, key=lambda r: u("rendering", r))
+        if default in order and u("default") < self.default_share:
+            order.remove(default)
+            order.insert(0, default)
+        for r in order:
+            out = self._output(rec, r, shown)
+            if out is None:
+                continue
+            ex = self._compose(rec, r, out, shown, layout, u, rng)
+            if ex is None:
+                continue
+            if demos and u("demo") < self.demo_share:
+                self._add_demo(ex, rec, r, demos, layout, seed, epoch)
+            ex["meta"].update(record_id=rec["record_id"], task_id=rec["task_id"], epoch=epoch, seed=seed,
+                              presentation_version=self.spec.version, pool_version=self.pool_version(rec["task_id"]))
+            return strip_private(ex)
+        return None
+
+    # -------------------------------------------------------------- layout and identifiers
+    def _draw(self, shares: dict, x: float, ok=lambda k: True) -> str:
+        items = [(k, (v if isinstance(v, (int, float)) else v.get("share", 0))) for k, v in shares.items() if ok(k)]
+        total = sum(w for _, w in items)
+        acc = 0.0
+        for k, w in items:
+            acc += w / total
+            if x < acc:
+                return k
+        return items[-1][0]
+
+    def _layout(self, u, n_fields: int = 1) -> dict:
+        L = self.spec.layouts
+        scheme = self._draw(L["id_schemes"], u("ids"))
+        deco = self._draw(L["id_decorations"], u("deco"),
+                          lambda k: scheme not in (L["id_decorations"][k].get("not_with") or []))
+        return {"position": self._draw(L["position"], u("position")),
+                "wrapper": self._draw(L["text_wrappers"], u("wrapper"),
+                                      lambda k: n_fields == 1 or not L["text_wrappers"][k].get("single_field_only")),
+                "label_draw": u("labels"), "scheme": scheme, "decoration": deco}
+
+    def _shown(self, rec: dict, layout: dict, rng) -> dict:
+        """The displayed input: items in presentation order with displayed ids, and the target
+        in displayed ids."""
+        task = self.cat.task(rec["task_id"])
+        ttype = task["canonical_target"]["type"]
+        field_ = self._items_field(rec)
+        inp, tgt = dict(rec["input"]), rec["target"]
+        view = None
+        if field_ and not self._tspec(rec).get("fixed_ids"):
+            canon = list(rec["input"][field_])
+            if self._tspec(rec).get("shuffle"):
+                rng("order").shuffle(canon)
+            view = IdView(canon, layout["scheme"], rng("codes"))
+            inp[field_] = view.items(rec["input"][field_])
+            tgt = remap_target(ttype, tgt, view)
+        return {"input": inp, "target": tgt, "view": view, "items_field": field_}
+
+    # -------------------------------------------------------------- output
+    def _context(self, rec: dict, shown: dict) -> dict:
+        task = self.cat.task(rec["task_id"])
+        inp, tgt = shown["input"], shown["target"]
+        sources = {k: v for k, v in inp.items() if isinstance(v, str)}
+        items = inp.get(shown["items_field"]) if shown["items_field"] else None
+        if items:
+            sources.update(items)
+        ls = tgt.get("label_set") or task["canonical_target"].get("label_set")
+        sel = tgt.get("selected")
+        n_sel = len(sel) if isinstance(sel, list) and task["canonical_target"]["type"] == "token_annotation" else None
+        if task["canonical_target"]["type"] == "ranking":
+            n_sel = len(tgt["ranked"])
+        return dict(source=inp.get("text"), sources=sources or None, items=items,
+                    label_set=ls if isinstance(ls, list) else None, allow_nested=bool(tgt.get("allow_nested")),
+                    n_selected=n_sel)
+
+    def _output(self, rec: dict, rendering: str, shown: dict) -> str | None:
+        task = self.cat.task(rec["task_id"])
+        ttype = task["canonical_target"]["type"]
+        opts = self.render_options(rec, rendering)
+        if shown["items_field"]:
+            opts.setdefault("items", shown["input"][shown["items_field"]])
+        try:
+            out = render(ttype, rendering, shown["target"], shown["input"].get("text"), **opts)
+        except NotDetermined:
+            return None
+        if check_output(ttype, rendering, out, **self._context(rec, shown)):
+            return None
+        return out
+
+    # -------------------------------------------------------------- instruction
+    def fill_values(self, rec: dict, shown: dict, rendering: str) -> dict:
+        """Placeholder values of cores, stated clauses and format clauses."""
+        task = self.cat.task(rec["task_id"])
+        ttype = task["canonical_target"]["type"]
+        inp, tgt, p = rec["input"], rec["target"], rec["parameters"]
+        f = {}
+        ls = inp.get("label_set") if isinstance(inp.get("label_set"), str) else None
+        if ls is None and isinstance(tgt.get("label_set"), list):
+            ls = ", ".join(tgt["label_set"])
+        if ls:
+            f["label_set"] = ls
+            f["types"] = ls
+        if inp.get("word"):
+            f["word"] = inp["word"]
+        if inp.get("words"):
+            f["words"] = ", ".join(f"„{w}“" for w in inp["words"])
+        if inp.get("features"):
+            f["features"] = inp["features"]
+        if "n_queries" in p:
+            f["n_queries_phrase"] = query_phrase(int(p["n_queries"]))
+        if "direction" in p:
+            src, _, dst = p["direction"].partition("-")
+            f["to_lang"], f["from_lang"] = LANG_TO[dst], LANG_FROM[src]
+        if p.get("length") in LENGTH_GEN:
+            f["length"] = LENGTH_GEN[p["length"]]
+        if ttype == "ordering" and shown["target"].get("order"):
+            f["first_id"] = shown["target"]["order"][0]
+        if p.get("unit") in UNIT:
+            f["unit_name"], f["unit_acc"] = UNIT[p["unit"]]
+        opts = self.render_options(rec, rendering)
+        view = shown["view"]
+        if view is not None:
+            ids = list(view.to_canonical)
+            ex = random.Random(stable_hash(rec["record_id"], "example")).sample(ids, min(3, len(ids)))
+            f["example"] = ", ".join(ex)          # independent of the answer
+            f["example_id"] = ids[0]
+            if ttype == "labels":
+                f["json_shape"] = "{" + ", ".join(f'"{i}": ["…"]' for i in ids[:2]) + (", …}" if len(ids) > 2 else "}")
+        if ttype == "labels" and "json_shape" not in f:
+            f["json_shape"] = '{"kategorie": "…"}'
+        if ttype == "token_annotation":
+            fields = self._token_fields(rec, opts)
+            names = [_field_name(x) for x in fields]
+            f["columns"] = ", ".join(["slovo"] + names)
+            f["columns_rest"] = ", ".join(names)
+            f["json_keys"] = " a ".join(", ".join(f'"{k}"' for k in ["slovo"] + [_json_key(x) for x in fields])
+                                        .rsplit(", ", 1))
+            if fields == ["lemma"]:
+                f["field_name"], f["example"] = "základní tvar", "psy/pes"
+            elif fields == ["upos"] and opts.get("values") == "ud":
+                f["field_name"], f["example"] = "značku UD", "psy/NOUN"
+            elif fields == ["upos"]:
+                f["field_name"], f["example"] = "slovní druh", "psy/podstatné jméno"
+        if ttype == "spans":
+            labelled = isinstance(tgt.get("label_set"), list) and len(tgt["label_set"]) > 1
+            first = tgt["label_set"][0] if labelled else ""
+            f["label_clause"] = (f" a před něj napiš kategorii a dvojtečku (např. „{first}: …“)" if labelled else "")
+            if labelled:
+                f["tag_examples"] = ", ".join(f"<{x}>…</{x}>" for x in tgt["label_set"])
+        if ttype == "segmentation":
+            f["json_keys"] = '"text"'
+        f.update(self._tspec(rec).get("fill") or {})
+        f["grade_names"] = opts.get("grade_names", "2 = relevantní, 1 = částečně relevantní, 0 = nerelevantní")
+        f["cutoff_clause"] = ""
+        return f
+
+    def _token_fields(self, rec: dict, opts: dict) -> list[str]:
+        if opts.get("fields"):
+            return list(opts["fields"])
+        if opts.get("field"):
+            return [opts["field"]]
+        sel = rec["target"].get("selected") or []
+        feats = []
+        for k in sel:
+            for x in rec["target"]["tokens"][k].get("feats") or {}:
+                if x not in feats:
+                    feats.append(x)
+        return feats or ["lemma"]
+
+    @staticmethod
+    def fill(text: str, values: dict) -> str | None:
+        """The text with its {placeholders} filled; None if a placeholder has no value."""
+        import re
+        missing = [k for k in re.findall(r"\{(\w+)\}", text) if k not in values]
+        if missing:
+            return None
+        return re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)]), text)
+
+    def eligible_cores(self, rec: dict, rendering: str, values: dict | None = None) -> list[dict]:
+        tspec = self._tspec(rec)
+        vals = self.values(rec)
+        fills = values or {}
+        required = tspec.get("core_placeholders") or []
+        out = []
+        for c in self.cores(rec["task_id"]):
+            if not matches(c.get("when"), vals):
+                continue
+            if c.get("renderings") and rendering not in c["renderings"]:
+                continue
+            states = set(c.get("states") or [])
+            if any("{" + ph + "}" not in c["text"] for ph in required) and "direction" not in states:
+                continue
+            if values is not None and self.fill(c["text"], fills) is None:
+                continue
+            out.append(c)
+        return out
+
+    def _compose(self, rec, rendering, output, shown, layout, u, rng) -> dict | None:
+        task = self.cat.task(rec["task_id"])
+        ttype = task["canonical_target"]["type"]
+        tspec = self._tspec(rec)
+        vals = self.values(rec)
+        fills = self.fill_values(rec, shown, rendering)
+        cores = self.eligible_cores(rec, rendering, fills)
+        if not cores:
+            return None
+        style = self._draw(self.styles, u("style"))
+        of_style = [c for c in cores if c.get("style") == style] or cores
+        core = of_style[int(u("core") * len(of_style))]
+        parts = [self.fill(core["text"], fills)]
+        stated_meta = []
+        states = set(core.get("states") or [])
+        for i, st in enumerate(tspec.get("stated") or []):
+            if st["param"] in states or not matches(st.get("when"), vals):
+                continue
+            k = int(u("stated", i) * len(st["text"]))
+            txt = self.fill(st["text"][k], fills)
+            if txt is None:
+                return None
+            stated_meta.append(f"{i}.{k}")
+            if txt:
+                parts.append(txt)
+        fmt = self.spec.formats[f"{ttype}.{rendering}"]
+        own = core.get("format") == "own"
+        k = int(u("format") * len(fmt["clauses"]))
+        clause = "" if own else fmt["clauses"][k]
+        if fmt.get("optional") and core.get("style") in ("terse", "user_request") and u("omit_format") < 0.5:
+            clause = ""
+        clause_txt = self.fill(clause, fills)
+        if clause_txt is None:
+            return None
+        if clause_txt:
+            parts.append(clause_txt)
+        empty = tspec.get("empty")
+        empty_k = None
+        if not own and fmt.get("empty") and (empty is True or (isinstance(empty, dict) and matches(empty, vals))):
+            empty_k = int(u("empty") * len(fmt["empty"]))
+            parts.append(fmt["empty"][empty_k])
+        instruction = " ".join(p.strip() for p in parts if p and p.strip())
+        block, labels = self._input_block(rec, shown, layout)
+        if layout["position"] == "after":
+            content = f"{block}\n\n{instruction}"
+        else:
+            content = f"{instruction}\n\n{block}"
+        meta = {"core": {"id": core["id"], "style": core.get("style"), "origin": core.get("origin")},
+                "rendering": rendering, "format": {"clause": None if own else k, "own": own,
+                                                    "omitted": not clause_txt, "empty": empty_k},
+                "stated": stated_meta, "layout": {**{x: layout[x] for x in ("position", "wrapper")},
+                                                   "labels": labels},
+                "ids": ({"scheme": layout["scheme"], "decoration": layout["decoration"],
+                         "shown": shown["view"].to_shown} if shown["view"] else None)}
+        return {"messages": [{"role": "user", "content": content}, {"role": "assistant", "content": output}],
+                "meta": meta, "_shown": shown, "_instruction": instruction}
+
+    # -------------------------------------------------------------- input display
+    def _input_block(self, rec: dict, shown: dict, layout: dict) -> tuple[str, dict]:
+        L = self.spec.layouts
+        blocks, labels = [], {}
+        for i, f in enumerate(self._tspec(rec)["input"]):
+            kind, value = f["kind"], shown["input"].get(f["field"])
+            if value is None:
+                continue
+            lab = L["labels"][kind]
+            label = lab["labels"][int(((layout["label_draw"] * 7919 * (i + 1)) % 1) * len(lab["labels"]))]
+            labels[f["field"]] = label
+            if kind in ITEM_KINDS:
+                tmpl = L["id_decorations"][layout["decoration"]]["template"]
+                sep = "\n\n" if any("\n" in v for v in value.values()) or rec["parameters"].get("unit") == "paragraph" \
+                    else "\n"
+                text = sep.join(tmpl.format(id=k, text=v) for k, v in value.items())
+            else:
+                text = value
+            blocks.append(self._wrap(text, label, lab["tag"], layout["wrapper"], len(self._tspec(rec)["input"]) > 1))
+        return "\n\n".join(blocks), labels
+
+    def _wrap(self, text: str, label: str, tag: str, wrapper: str, several: bool = False) -> str:
+        """One input field in the drawn wrapper; with several fields, every field is named (a
+        label or a named tag)."""
+        W = self.spec.layouts["text_wrappers"]
+        w = W[wrapper]
+        if (w.get("single_line_only") and "\n" in text) or (w.get("no_backticks_inside") and "```" in text) \
+                or (wrapper == "triple_quotes" and '"""' in text) or (several and w.get("single_field_only")):
+            w = W["label_colon"]
+        out = w["template"].replace("{label}", label).replace("{tag}", tag).replace("{text}", text)
+        if several and "{label}" not in w["template"] and "{tag}" not in w["template"]:
+            out = f"{label}:\n{out}"
+        return out
+
+    # -------------------------------------------------------------- demonstrations
+    def _add_demo(self, ex: dict, rec: dict, rendering: str, demos: list[dict], layout: dict, seed: int,
+                  epoch: int) -> None:
+        """One worked example of the same task, the same stated parameters and the same
+        rendering, from another document, in the same layout (its own displayed ids)."""
+        tspec = self._tspec(rec)
+        keys = {st["param"] for st in tspec.get("stated") or []} | set(tspec.get("partition") or {})
+        mine = self.values(rec)
+        comp = rec["sources"][0].get("component")
+        cands = [d for d in demos if d["task_id"] == rec["task_id"] and d["record_id"] != rec["record_id"]
+                 and d["sources"][0].get("component") != comp and d.get("target") is not None
+                 and all(self.values(d).get(k) == mine.get(k) for k in keys)]
+        cands.sort(key=lambda d: stable_unit(seed, rec["record_id"], epoch, "demo", d["record_id"]))
+        for d in cands[:5]:
+            drng = lambda *part, _d=d: random.Random(stable_hash(seed, _d["record_id"], epoch, "as_demo", *part))  # noqa: E731
+            dshown = self._shown(d, layout, drng)
+            out = self._output(d, rendering, dshown)
+            if out is None:
+                continue
+            block, _ = self._input_block(d, dshown, layout)
+            mine_block, _ = self._input_block(rec, ex["_shown"], layout)
+            ex["messages"][0]["content"] = (f"{ex['_instruction']}\n\nPříklad:\n{block}\nOdpověď:\n{out}\n\n"
+                                            f"Úloha:\n{mine_block}")
+            ex["meta"]["demonstration"] = d["record_id"]
+            ex["meta"]["layout"]["position"] = "before"
+            return
+
+
+def spec_problems(cat: catmod.Catalogue | None = None, spec: Spec | None = None) -> list[str]:
+    """Consistency of tasks/presentation with the catalogue."""
+    cat = cat or catmod.load()
+    spec = spec or load_spec()
+    held = set(cat.variation.get("heldout", {}).get("representations", []))
+    errs = []
+    for tid, t in spec.tasks.items():
+        try:
+            task = cat.task(tid)
+        except KeyError:
+            errs.append(f"{tid}: not in the catalogue")
+            continue
+        params = {p["name"] for p in task["parameters"]}
+        inputs = {i["name"] for i in task.get("inputs") or []}
+        covered = set(t.get("partition") or {}) | {x["param"] for x in t.get("stated") or []} | \
+            set(t.get("unstated") or {}) | set(t.get("supported") or {})
+        for k in sorted(params - covered):
+            errs.append(f"{tid}: parameter {k} is neither partition, stated, unstated nor supported")
+        notes = {x["param"] for x in t.get("stated") or [] if x.get("note")}
+        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period"}):
+            errs.append(f"{tid}: unknown parameter {k}")
+        ttype = task["canonical_target"]["type"]
+        rs = t.get("renderings") or {}
+        for r in rs.get("allow") or task["representations"]["supported"]:
+            if f"{ttype}.{r}" not in spec.formats and f"{ttype}.{r}" not in held and r not in (rs.get("exclude") or {}):
+                errs.append(f"{tid}: no format clauses for {ttype}.{r}")
+        for f in t["input"]:
+            if f["kind"] not in spec.layouts["labels"]:
+                errs.append(f"{tid}: no labels for input kind {f['kind']}")
+    for tid, seeds in spec.seeds.items():
+        n = len(cat.task(tid)["instructions"])
+        for k in seeds:
+            if not 0 <= int(k) < n:
+                errs.append(f"seeds.yaml {tid}: no seed {k}")
+    return errs
+
+
+def strip_private(ex: dict) -> dict:
+    """The example without the presenter's working fields."""
+    return {k: v for k, v in ex.items() if not k.startswith("_")}
