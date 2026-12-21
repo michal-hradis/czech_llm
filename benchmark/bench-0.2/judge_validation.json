@@ -3,13 +3,13 @@
  "date": "2026-12-21",
  "requests": {
   "file": "judge-validation/requests.jsonl",
-  "sha256": "1df786d568bcb979c12ce32d7d8263b8e679370aaee7bc95aed74797ef6e48df",
+  "sha256": "b6b899b0a623140240f6b37ae1b016be5d17637a856691f5fc9dfeecc2c4c1ac",
   "n": 584
  },
  "judges": {
   "primary": {
-   "judgements_sha256": "8b3fadeb6be3061673f358aa29911d89292d4de6712533a4858bbc8f0c1d15fa",
-   "cost_usd_all_rounds": 12.65,
+   "judgements_sha256": "b3a3ecef3dba197e9c3e2c8dec2d40954bbc95fa3979cda9c4054c1bda307f99",
+   "cost_usd_all_rounds": 12.69,
    "thresholds": {
     "detection_rate": 0.8,
     "false_alarm_rate": 0.2,
@@ -61,10 +61,10 @@
      "task": "hist.modernize",
      "perturbation": "added_sentence",
      "n": 28,
-     "invalid": 1,
-     "hit": 26,
-     "category_hit": 27,
-     "rate": 0.9629629629629629,
+     "invalid": 0,
+     "hit": 27,
+     "category_hit": 28,
+     "rate": 0.9642857142857143,
      "category_hit_rate": 1.0,
      "meaning": "detection_rate",
      "pass": true
@@ -74,9 +74,9 @@
      "task": "hist.modernize",
      "perturbation": "dropped_sentence",
      "n": 25,
-     "invalid": 1,
-     "hit": 24,
-     "category_hit": 24,
+     "invalid": 0,
+     "hit": 25,
+     "category_hit": 25,
      "rate": 1.0,
      "category_hit_rate": 1.0,
      "meaning": "detection_rate",
@@ -191,9 +191,9 @@
      "task": "sum.abstractive",
      "perturbation": "number",
      "n": 12,
-     "invalid": 1,
-     "hit": 11,
-     "category_hit": 11,
+     "invalid": 0,
+     "hit": 12,
+     "category_hit": 12,
      "rate": 1.0,
      "category_hit_rate": 1.0,
      "meaning": "detection_rate",
@@ -269,9 +269,9 @@
      "task": "tr.translate",
      "perturbation": "number",
      "n": 47,
-     "invalid": 1,
-     "hit": 46,
-     "category_hit": 46,
+     "invalid": 0,
+     "hit": 47,
+     "category_hit": 47,
      "rate": 1.0,
      "category_hit_rate": 1.0,
      "meaning": "detection_rate",
@@ -281,42 +281,42 @@
    "judges": {
     "translation_adequacy": {
      "n": 339,
-     "invalid": 1,
+     "invalid": 0,
      "located_false_alarm": {
       "n": 159,
       "hit": 16,
       "rate": 0.10062893081761007
      },
-     "invalid_rate": 0.0029498525073746312,
+     "invalid_rate": 0.0,
      "accepted": false
     },
     "summary_faithfulness": {
      "n": 112,
-     "invalid": 1,
+     "invalid": 0,
      "located_false_alarm": {
       "n": 52,
       "hit": 2,
       "rate": 0.038461538461538464
      },
-     "invalid_rate": 0.008928571428571428,
+     "invalid_rate": 0.0,
      "accepted": true
     },
     "modernization": {
      "n": 133,
-     "invalid": 2,
+     "invalid": 0,
      "located_false_alarm": {
       "n": 50,
       "hit": 0,
       "rate": 0.0
      },
-     "invalid_rate": 0.015037593984962405,
+     "invalid_rate": 0.0,
      "accepted": true
     }
    }
   },
   "secondary": {
-   "judgements_sha256": "00f892824d6a7a2c6f772f389ec7d46d51e3afd79d045e3cca6c1914d2cc3ddc",
-   "cost_usd_all_rounds": 1.77,
+   "judgements_sha256": "668d45cf821022eedc23dbcdda80ffd04d667b782c6deafdfb5009e01471a0bd",
+   "cost_usd_all_rounds": 1.79,
    "thresholds": {
     "detection_rate": 0.8,
     "false_alarm_rate": 0.2,
@@ -453,11 +453,11 @@
      "task": "sum.abstractive",
      "perturbation": "name_swap",
      "n": 19,
-     "invalid": 1,
-     "hit": 15,
-     "category_hit": 16,
-     "rate": 0.8333333333333334,
-     "category_hit_rate": 0.8888888888888888,
+     "invalid": 0,
+     "hit": 16,
+     "category_hit": 17,
+     "rate": 0.8421052631578947,
+     "category_hit_rate": 0.8947368421052632,
      "meaning": "detection_rate",
      "pass": true
     },
@@ -479,11 +479,11 @@
      "task": "sum.abstractive",
      "perturbation": "none",
      "n": 30,
-     "invalid": 1,
+     "invalid": 0,
      "hit": 1,
      "category_hit": 1,
-     "rate": 0.034482758620689655,
-     "category_hit_rate": 0.034482758620689655,
+     "rate": 0.03333333333333333,
+     "category_hit_rate": 0.03333333333333333,
      "meaning": "false_alarm_rate",
      "pass": true
     },
@@ -492,9 +492,9 @@
      "task": "sum.abstractive",
      "perturbation": "number",
      "n": 12,
-     "invalid": 1,
-     "hit": 11,
-     "category_hit": 11,
+     "invalid": 0,
+     "hit": 12,
+     "category_hit": 12,
      "rate": 1.0,
      "category_hit_rate": 1.0,
      "meaning": "detection_rate",
@@ -505,9 +505,9 @@
      "task": "tr.translate",
      "perturbation": "added_sentence",
      "n": 60,
-     "invalid": 1,
-     "hit": 59,
-     "category_hit": 59,
+     "invalid": 0,
+     "hit": 60,
+     "category_hit": 60,
      "rate": 1.0,
      "category_hit_rate": 1.0,
      "meaning": "detection_rate",
@@ -531,11 +531,11 @@
      "task": "tr.translate",
      "perturbation": "name_swap",
      "n": 59,
-     "invalid": 3,
-     "hit": 51,
-     "category_hit": 54,
-     "rate": 0.9107142857142857,
-     "category_hit_rate": 0.9642857142857143,
+     "invalid": 0,
+     "hit": 54,
+     "category_hit": 57,
+     "rate": 0.9152542372881356,
+     "category_hit_rate": 0.9661016949152542,
      "meaning": "detection_rate",
      "pass": true
     },
@@ -544,11 +544,11 @@
      "task": "tr.translate",
      "perturbation": "negation",
      "n": 53,
-     "invalid": 1,
-     "hit": 50,
-     "category_hit": 50,
-     "rate": 0.9615384615384616,
-     "category_hit_rate": 0.9615384615384616,
+     "invalid": 0,
+     "hit": 51,
+     "category_hit": 51,
+     "rate": 0.9622641509433962,
+     "category_hit_rate": 0.9622641509433962,
      "meaning": "detection_rate",
      "pass": true
     },
@@ -557,11 +557,11 @@
      "task": "tr.translate",
      "perturbation": "none",
      "n": 60,
-     "invalid": 1,
+     "invalid": 0,
      "hit": 18,
      "category_hit": 18,
-     "rate": 0.3050847457627119,
-     "category_hit_rate": 0.3050847457627119,
+     "rate": 0.3,
+     "category_hit_rate": 0.3,
      "meaning": "false_alarm_rate",
      "pass": false
     },
@@ -570,11 +570,11 @@
      "task": "tr.translate",
      "perturbation": "number",
      "n": 47,
-     "invalid": 1,
-     "hit": 45,
-     "category_hit": 45,
-     "rate": 0.9782608695652174,
-     "category_hit_rate": 0.9782608695652174,
+     "invalid": 0,
+     "hit": 46,
+     "category_hit": 46,
+     "rate": 0.9787234042553191,
+     "category_hit_rate": 0.9787234042553191,
      "meaning": "detection_rate",
      "pass": true
     }
@@ -582,25 +582,25 @@
    "judges": {
     "translation_adequacy": {
      "n": 339,
-     "invalid": 7,
+     "invalid": 0,
      "located_false_alarm": {
-      "n": 156,
+      "n": 159,
       "hit": 4,
-      "rate": 0.02564102564102564
+      "rate": 0.025157232704402517
      },
-     "invalid_rate": 0.02064896755162242,
+     "invalid_rate": 0.0,
      "accepted": false
     },
     "summary_faithfulness": {
      "n": 112,
-     "invalid": 4,
+     "invalid": 1,
      "located_false_alarm": {
-      "n": 50,
+      "n": 52,
       "hit": 0,
       "rate": 0.0
      },
-     "invalid_rate": 0.03571428571428571,
-     "accepted": false
+     "invalid_rate": 0.008928571428571428,
+     "accepted": true
     },
     "modernization": {
      "n": 133,

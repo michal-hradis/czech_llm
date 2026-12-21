@@ -426,10 +426,27 @@ def test_perturbations_inject_known_errors():
         d = judge.perturb(t, "dropped_sentence", random.Random(k), "")
         assert ". ." not in d["text"] and not d["text"].startswith(".") and d["text"].strip()[-1] == "."
     assert judge.find_spans(".", "Ano. Ne") == [(3, 4)] and judge.find_spans("„Ne.“", "Ano. Ne") == [(5, 7)]
+    # a quoted sentence goes with its quotation marks, wherever it is
+    q = "První věta. „Druhá věta.“ Třetí věta."
+    left = {judge.perturb(q, "dropped_sentence", random.Random(k), "")["text"] for k in range(20)}
+    assert left == {"„Druhá věta.“ Třetí věta.", "První věta. Třetí věta.", "První věta. „Druhá věta.“"}, left
     add = judge.perturb(t, "added_sentence", rng, SENTS[0])
     assert add["text"].endswith(SENTS[0]) and add["text"][slice(*add["output_spans"][0])] == SENTS[0]
     lines = judge.perturb("a b.\nc d.\ne f.", "dropped_sentence", random.Random(0), "", lines=True)
     assert lines["text"].count("\n") == 1 and "line" in lines
+
+
+def test_punctuation_only_quotation_is_valid():
+    """A judge that quotes a stray period: the judgement is valid and the quotation is found."""
+    src, out = "Byl tu dům. Stál dlouho.", "Byl tu dům. . Stál dlouho."
+    ans = json.dumps({"meaning_errors": [], "archaisms_left": [], "unnecessary_changes": [],
+                      "language_errors": [{"output": "."}]})
+    ann, problems = judge.parse_judgement("modernization", ans, src, out)
+    assert problems == [] and ann["language_errors"][0]["_quote_ok"] == {"output": True}
+    for empty in ("", "  "):
+        bad = json.dumps({"meaning_errors": [], "archaisms_left": [], "unnecessary_changes": [],
+                          "language_errors": [{"output": empty}]})
+        assert judge.parse_judgement("modernization", bad, src, out)[0] is None
 
 
 def _validation_answer(x, located: bool):

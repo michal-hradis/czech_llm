@@ -199,6 +199,8 @@ def judge_requests(cases: list[dict], predictions: dict[str, dict], tasks: set[s
 # ----------------------------------------------------------------------------- parsing
 
 _QUOTE_STRIP = "„“\"'…. "
+_OPENING = "„‚“\"'«("                 # what may open a sentence / close it (dropped_sentence)
+_CLOSING = ".!?…“”‘’\"'»)"
 
 
 def _norm_map(text: str) -> tuple[str, list[int]]:
@@ -297,7 +299,7 @@ def parse_judgement(judge: str, raw: str | None, source: str, output: str) -> tu
                     optional = isinstance(key, str) and key in cond[1]
                     if v is None and optional:
                         continue
-                    if not isinstance(v, str) or not v.strip(_QUOTE_STRIP + " \n"):
+                    if not isinstance(v, str) or not v.strip():     # "." is a quotation too
                         problems.append(f"{where}.{f} must be a quotation from the {rule['quote']}")
                         continue
                     item.setdefault("_quote_ok", {})[f] = quote_found(v, texts[rule["quote"]])
@@ -525,11 +527,17 @@ def perturb(text: str, kind: str, rng: random.Random, foreign: str, lines: bool 
         if not sp:
             return None
         a, b = sp[0]
-        # find_spans leaves out the sentence's final punctuation and quotation marks: drop them too
-        while b < len(text) and text[b] in _QUOTE_STRIP.replace(" ", "") + "!?":
+        # find_spans leaves out the sentence's quotation marks and final punctuation: drop the
+        # whole sentence with them, and the space after it (or before it, at the end of the text)
+        while a > 0 and text[a - 1] in _OPENING:
+            a -= 1
+        while b < len(text) and text[b] in _CLOSING:
             b += 1
         while b < len(text) and text[b] in " \t":
             b += 1
+        if b == len(text):
+            while a > 0 and text[a - 1] in " \t":
+                a -= 1
         return {"text": text[:a] + text[b:], "output_spans": [], "base_span": (a, b), "old": ss[k], "new": None}
     raise ValueError(kind)
 

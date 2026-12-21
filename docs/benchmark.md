@@ -324,25 +324,29 @@ alarm, it does not assume that the rest of the known-good output is free of erro
 
 All 584 requests of bench-0.2 (identical to bench-0.1 for these tasks) went to the two configured
 judges: `openai/gpt-6.2-sol`, reasoning effort medium (primary), and `google/gemini-3.8-flash`,
-reasoning effort low (secondary). Every request was answered `ok`. The run took three rounds:
-round 1 exposed a bug and a prompt problem, and rounds 2 and 3 re-ran the requests whose
-contents changed. Total cost: $12.65 (Sol) and $1.77 (Gemini). The committed summary is
+reasoning effort low (secondary). Every request was answered `ok`. The run took four rounds:
+round 1 exposed a bug and a prompt problem, and rounds 2–4 re-ran only the requests whose
+contents changed. Total cost: $12.69 (Sol) and $1.79 (Gemini). The committed summary is
 `benchmark/bench-0.2/judge_validation.json`. It holds rates, configurations and hashes, no texts.
 
 | judge | Sol: detection | Sol: false alarm (located) | Sol: invalid | Sol | Gemini: detection | Gemini: false alarm (located) | Gemini: invalid | Gemini |
 |---|---|---|---|---|---|---|---|---|
-| summary | 0.83–1.00 | 0.03 (0.04) | 0.9 % | ✅ | 0.83–1.00 | 0.03 (0) | 3.6 % | ❌ |
-| modernization | 0.96–1.00 | 0 (0) | 1.5 % | ✅ | 0.96–1.00 | 0 (0) | 0 % | ✅ |
-| translation | 0.95–1.00 | **0.93** (0.10) | 0.3 % | ❌ | 0.91–1.00 | **0.31** (0.03) | 2.1 % | ❌ |
+| summary | 0.83–1.00 | 0.03 (0.04) | 0 % | ✅ | 0.84–1.00 | 0.03 (0) | 0.9 % | ✅ |
+| modernization | 0.96–1.00 | 0 (0) | 0 % | ✅ | 0.96–1.00 | 0 (0) | 0 % | ✅ |
+| translation | 0.95–1.00 | **0.93** (0.10) | 0 % | ❌ | 0.92–1.00 | **0.30** (0.03) | 0 % | ❌ |
 
-* **Sol is the accepted judge** for summaries and modernization, the two tasks scored by a judge.
-  Gemini serves only for the favouritism check. Its invalid judgements are inexact quotations
-  and an off-schema error type, which `judge-score --retry-out` re-runs.
-* **Fixes found by round 1.**
-  * The dropped-sentence perturbation left the sentence's final period behind (". "). Both judges
-    reported the stray period, and their quotation "." stripped to nothing and failed validation:
-    12 of 25 modernization judgements per judge were invalid. The perturbation now removes the
-    punctuation, and a quotation of punctuation alone is matched as it is.
+* **Sol is the primary judge** for summaries and modernization, the two tasks scored by a judge.
+  Gemini, which also passes both, serves for the favouritism check. Its one invalid judgement
+  uses an off-schema error type; `judge-score --retry-out` re-runs such judgements.
+* **Fixes found by the run.**
+  * The dropped-sentence perturbation left the sentence's final period behind (". ") and, for a
+    quoted sentence, its opening quotation mark. Both judges reported the stray period, and their
+    quotation "." failed validation: 12 of 25 modernization judgements per judge were invalid.
+    The perturbation now removes the whole sentence with its quotation marks and punctuation.
+  * The judgement parser rejected any quotation of punctuation alone ("." , "“", an OCR run of
+    dots). These were genuine quotations of stray punctuation and caused almost all remaining
+    invalid judgements. They are now valid; an empty or whitespace-only quotation is still
+    invalid.
   * The translation prompt defined "major" only as "changes or loses information". It now means
     that a reader learns a different or incomplete fact. It also lists what is not an error:
     translated institution names, paraphrase, a changed sentence structure, a subject made explicit,
