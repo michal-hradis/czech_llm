@@ -49,7 +49,7 @@ Each result record has these fields:
 |---|---|
 | `id`, `meta`, `request_sha256` | the stable request id, its metadata, a hash of the request |
 | `status` | `ok`, `truncated` (the output limit was hit: `finish_reason: length`), or `failed` |
-| `output` | the final answer, without reasoning. A truncated answer is kept as it is. It is null if the request failed, or if the limit was hit before any answer (e.g. during reasoning) |
+| `output` | the final answer, without reasoning. A truncated answer is kept as it is. It is null if the request failed, or if the limit was hit before any answer (e.g. during reasoning). When reasoning was split off, the line breaks that separate it from the answer in the chat format (`</think>\n\n`) are removed from the start of the answer: a server's reasoning parser leaves them there, and they would break line-based answer formats |
 | `reasoning` | the reasoning, kept separate from the answer: vLLM `reasoning_content`/`reasoning`, OpenRouter `reasoning`, or a `<think>` block split from the content (`strip_think`) |
 | `finish_reason`, `error`, `http_status`, `retry_errors`, `attempts` | the outcome |
 | `usage` | `prompt_tokens`, `completion_tokens`, `reasoning_tokens`, `cached_tokens`, `cost` (OpenRouter: the actual cost) where the endpoint returns them |
@@ -60,6 +60,13 @@ Each result record has these fields:
 
 API keys are read from the environment variable named by `api_key_env` when a request is sent.
 They are never written to configs, results or logs, and a config that contains a key is refused.
+
+**Re-parsing.** Every record keeps the complete response (`raw`), so a fix of the response
+parser can be applied to finished runs without sending anything again:
+`czech-infer reparse RUN --config C.yaml --note "..."` (the config's fingerprint must match the
+run). All records are rewritten atomically under the run's lock; the previous file stays as
+`results.jsonl.bak.<n>`, and `run.json` records the change under `reparses`. Records without a
+raw response (HTTP errors) are kept as they are.
 
 ### Resuming and failures
 

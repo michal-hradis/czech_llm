@@ -76,3 +76,13 @@ uv run czech-infer run --config configs/inference/vllm_local.yaml --requests run
 uv run czech-infer export run/gen --requests run/requests.jsonl --out run/predictions.jsonl --strict
 uv run czech-infer status run/gen
 ```
+
+## Teacher selection (#6)
+
+Candidate teacher models and settings evaluated on bench-0.2 with a validated LLM judge, with
+throughput and GPU cost, and the recommended teachers per task family.
+
+* [docs/teachers.md](docs/teachers.md): results, recommendations, method, workflow
+* `configs/teachers/`: one runner config per model and setting, and the judge config
+* `scripts/run_teachers.sh` (serve, run, export, score), `scripts/judge_teachers.sh` (judge, retries, second judge)
+* `czech-bench teacher-report`, `teacher-inspect`, `judge-subset`, `judge-agreement`

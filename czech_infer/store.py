@@ -161,6 +161,45 @@ class RunStore:
             self._lock.close()
             self._lock = None
 
+    def reparse(self, fn, note: str) -> dict:
+        """Re-derive the stored records with `fn(record) -> record` (e.g. the current response
+        parser applied to the stored raw response) and rewrite results.jsonl atomically, under the
+        lock. Every line is rewritten (not only the latest per id); the previous file is kept as
+        results.jsonl.bak.<n>. The change is recorded in run.json (`reparses`)."""
+        self._lock = open(self.dir / ".lock", "w")
+        try:
+            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise StoreError(f"{self.dir} is in use by another runner")
+        try:
+            meta = self.read_meta()
+            if meta is None or not self.results_path.exists():
+                raise StoreError(f"{self.dir} has no run")
+            self._repair_tail()
+            lines = self.results_path.read_text(encoding="utf-8").splitlines()
+            out, changed = [], 0
+            for line in lines:
+                if not line.strip():
+                    continue
+                rec = json.loads(line)
+                new = fn(rec)
+                changed += new != rec
+                out.append(json.dumps(new, ensure_ascii=False))
+            n = len(list(self.dir.glob("results.jsonl.bak.*")))
+            backup = self.dir / f"results.jsonl.bak.{n}"
+            tmp = self.dir / "results.jsonl.tmp"
+            tmp.write_text("".join(x + "\n" for x in out), encoding="utf-8")
+            os.replace(self.results_path, backup)
+            os.replace(tmp, self.results_path)
+            info = {"at": now_iso(), "note": note, "records": len(out), "changed": changed, "backup": backup.name}
+            meta.setdefault("reparses", []).append(info)
+            self._write_meta(meta)
+            return info
+        finally:
+            fcntl.flock(self._lock, fcntl.LOCK_UN)
+            self._lock.close()
+            self._lock = None
+
     # ------------------------------------------------------------------ meta
 
     def read_meta(self) -> dict | None:

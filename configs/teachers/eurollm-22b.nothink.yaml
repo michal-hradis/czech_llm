@@ -1,0 +1,21 @@
+# Teacher selection (#6), docs/teachers.md. EuroLLM-22B-Instruct-2512 (no reasoning mode).
+# Server: scripts/run_teachers.sh eurollm-22b (base_url is overridden with the GPU's port).
+name: eurollm-22b.nothink
+provider: vllm
+base_url: http://127.0.0.1:8016/v1
+api_key_env: null
+model: utter-project/EuroLLM-22B-Instruct-2512
+model_revision: e689d865bb4ef02485e6f61a2035cbcd79592abe
+generation:
+  temperature: 0.0
+  seed: 0
+  max_tokens: request
+  extra_max_tokens: 0
+strip_think: true
+response_format: null
+request_params: allow
+require_model_match: true
+client:
+  concurrency: 128
+  timeout_s: 3600
+  max_retries: 3

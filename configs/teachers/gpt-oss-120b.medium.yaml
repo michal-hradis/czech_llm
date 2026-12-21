@@ -1,0 +1,24 @@
+# Teacher selection (#6), docs/teachers.md. gpt-oss-120b, reasoning effort medium.
+# Server: scripts/run_teachers.sh gpt-oss-120b (base_url is overridden with the GPU's port).
+name: gpt-oss-120b.medium
+provider: vllm
+base_url: http://127.0.0.1:8016/v1
+api_key_env: null
+model: openai/gpt-oss-120b
+model_revision: b5c939de8f754692c1647ca79fbf85e8c1e70f8a
+generation:
+  temperature: 1.0
+  top_p: 1.0
+  seed: 0
+  max_tokens: request
+  extra_max_tokens: 16384
+reasoning:
+  effort: medium
+strip_think: true
+response_format: null
+request_params: allow
+require_model_match: true
+client:
+  concurrency: 128
+  timeout_s: 3600
+  max_retries: 3

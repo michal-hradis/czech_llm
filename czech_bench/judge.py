@@ -193,6 +193,7 @@ def judge_requests(cases: list[dict], predictions: dict[str, dict], tasks: set[s
 # ----------------------------------------------------------------------------- parsing
 
 _QUOTE_STRIP = "„“\"'…. "
+_QUOTE_MARKS = "„“\"' "          # what is never a quotation by itself (punctuation such as "." can be)
 
 
 def _norm_map(text: str) -> tuple[str, list[int]]:
@@ -223,7 +224,7 @@ def find_spans(quote: str | None, text: str) -> list[tuple[int, int]]:
     reflow lines) and surrounding quotation marks or ellipses."""
     if not quote:
         return []
-    q = _norm(quote).strip(_QUOTE_STRIP)
+    q = _norm(quote).strip(_QUOTE_STRIP) or _norm(quote).strip(_QUOTE_MARKS)   # "." quotes a stray period
     if not q:
         return []
     n, idx = _norm_map(text)
@@ -290,7 +291,9 @@ def parse_judgement(judge: str, raw: str | None, source: str, output: str) -> tu
                     optional = isinstance(key, str) and key in cond[1]
                     if v is None and optional:
                         continue
-                    if not isinstance(v, str) or not v.strip(_QUOTE_STRIP + " \n"):
+                    # a quotation of punctuation only (a stray "." of the output) counts only where it occurs
+                    if not isinstance(v, str) or not (v.strip(_QUOTE_STRIP + "\n\t") or
+                                                      (v.strip(_QUOTE_MARKS + "\n\t") and quote_found(v, texts[rule["quote"]]))):
                         problems.append(f"{where}.{f} must be a quotation from the {rule['quote']}")
                         continue
                     item.setdefault("_quote_ok", {})[f] = quote_found(v, texts[rule["quote"]])
@@ -518,6 +521,8 @@ def perturb(text: str, kind: str, rng: random.Random, foreign: str, lines: bool 
         if not sp:
             return None
         a, b = sp[0]
+        while b < len(text) and text[b] in _QUOTE_STRIP.strip():  # find_spans leaves out the final "." or quote mark
+            b += 1
         while b < len(text) and text[b] in " \t":
             b += 1
         return {"text": text[:a] + text[b:], "output_spans": [], "base_span": (a, b), "old": ss[k], "new": None}

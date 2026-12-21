@@ -392,6 +392,26 @@ def test_judge_answer_optional_quotes():
     assert ann and not probs and ann["meaning_errors"][0]["_quote_ok"] == {"output": True}
 
 
+def test_judge_punctuation_quote_counts_where_it_occurs():
+    def ans(q):
+        return json.dumps({"meaning_errors": [], "archaisms_left": [], "unnecessary_changes": [],
+                           "language_errors": [{"output": q}]})
+    out = "Věta první.\n\n."                                      # a stray period in the output
+    ann, probs = judge.parse_judgement("modernization", ans("."), "Věta první.", out)
+    assert ann and not probs and ann["language_errors"][0]["_quote_ok"] == {"output": True}
+    for q in ("…", '"', "  "):                                     # a placeholder is not a quotation
+        assert judge.parse_judgement("modernization", ans(q), "Věta první.", out)[0] is None
+    assert judge.parse_judgement("modernization", ans("."), "Věta první", "Věta první")[0] is None   # no "." there
+
+
+def test_dropped_sentence_leaves_no_stray_period():
+    t = "První věta je zde. Druhá věta je tady. Třetí věta končí."
+    for seed in range(6):
+        d = judge.perturb(t, "dropped_sentence", random.Random(seed), "")
+        assert d["old"] not in d["text"] and ". ." not in d["text"] and not d["text"].startswith(".")
+        assert t[slice(*d["base_span"])].strip() == d["old"]
+
+
 def test_judge_summary_counts_every_case_and_marks_incomplete(built):
     cs = [c for c in built if c["task_id"] == "sum.abstractive" and c["variant"] == "main"]
     assert len(cs) >= 2
