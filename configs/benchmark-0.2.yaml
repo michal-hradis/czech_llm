@@ -24,7 +24,8 @@ silver:
   pilot_per_kind: 2                 # pilot items per task and kind (silver-next --pilot)
   # Items rejected in the spot check (review.md): `<item_id>: <reason>`; the build takes the next
   # frozen item instead.
-  rejected: {}
+  rejected:
+    ret.relevant_span_highlight/s042: "OCR sentence split merges an advertisement fragment into the target sentence"
   # items drafted per stratum (more than the cases needed: items are dropped on disagreement)
   tasks:
     ext.ner:

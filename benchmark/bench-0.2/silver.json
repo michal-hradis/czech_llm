@@ -1,0 +1,5480 @@
+{
+ "stats": {
+  "tasks": {
+   "ext.ner": {
+    "drafted": 90,
+    "kept": 82,
+    "dropped": {
+     "mention_across_line_break": 6,
+     "draft_invalid": 2
+    },
+    "mention_agreement": 0.838,
+    "by_stratum": {
+     "contemporary": {
+      "drafted": 30,
+      "kept": 30,
+      "selected": 20
+     },
+     "historical": {
+      "drafted": 30,
+      "kept": 29,
+      "selected": 20
+     },
+     "ocr": {
+      "drafted": 30,
+      "kept": 23,
+      "selected": 20
+     }
+    },
+    "short_of_quota": {},
+    "rejected_in_review": 0,
+    "coverage_selected": {
+     "mentions_by_type": {
+      "místo": 110,
+      "datum": 52,
+      "osoba": 75,
+      "událost": 7,
+      "organizace": 35,
+      "produkt": 4,
+      "dílo": 20
+     },
+     "cases_without_entity": 15
+    }
+   },
+   "ret.grounded_answer": {
+    "drafted": 90,
+    "kept": 85,
+    "dropped": {
+     "blind_answer_differs": 3,
+     "blind_answer_not_in_its_quotations": 2
+    },
+    "blind_agreement_answerable": 0.923,
+    "blind_agreement_unanswerable": 1.0,
+    "by_stratum": {
+     "contemporary": {
+      "drafted": 30,
+      "kept": 27,
+      "selected": 20
+     },
+     "historical": {
+      "drafted": 30,
+      "kept": 28,
+      "selected": 10
+     },
+     "ocr": {
+      "drafted": 30,
+      "kept": 30,
+      "selected": 20
+     }
+    },
+    "by_kind": {
+     "answerable": {
+      "drafted": 65,
+      "kept": 60,
+      "selected": 40
+     },
+     "unanswerable": {
+      "drafted": 25,
+      "kept": 25,
+      "selected": 10
+     }
+    },
+    "short_of_quota": {},
+    "rejected_in_review": 0,
+    "coverage_selected": {
+     "kinds": {
+      "answerable": 40,
+      "unanswerable": 10
+     },
+     "source_passage_position": {
+      "2": 20,
+      "3": 15,
+      "1": 15
+     }
+    }
+   },
+   "ret.relevance_classify": {
+    "drafted": 65,
+    "kept": 62,
+    "dropped": {
+     "too_few_candidates": 2,
+     "positive_disputed": 1
+    },
+    "grade_agreement": 0.88,
+    "by_stratum": {
+     "contemporary": {
+      "drafted": 25,
+      "kept": 23,
+      "selected": 15
+     },
+     "historical": {
+      "drafted": 15,
+      "kept": 15,
+      "selected": 10
+     },
+     "ocr": {
+      "drafted": 25,
+      "kept": 24,
+      "selected": 15
+     }
+    },
+    "by_kind": {
+     "no_relevant": {
+      "drafted": 12,
+      "kept": 11,
+      "selected": 8
+     },
+     "positive": {
+      "drafted": 53,
+      "kept": 51,
+      "selected": 32
+     }
+    },
+    "short_of_quota": {},
+    "rejected_in_review": 0,
+    "coverage_selected": {
+     "grades": {
+      "nerelevantní": 118,
+      "relevantní": 39,
+      "částečně relevantní": 23
+     },
+     "cases_without_relevant": 8
+    }
+   },
+   "ret.relevant_span_highlight": {
+    "drafted": 65,
+    "kept": 64,
+    "dropped": {
+     "target_not_marked_by_both": 1
+    },
+    "sentence_agreement": 0.987,
+    "by_stratum": {
+     "contemporary": {
+      "drafted": 15,
+      "kept": 15,
+      "selected": 10
+     },
+     "historical": {
+      "drafted": 15,
+      "kept": 15,
+      "selected": 10
+     },
+     "ocr": {
+      "drafted": 35,
+      "kept": 34,
+      "selected": 20
+     }
+    },
+    "by_kind": {
+     "empty": {
+      "drafted": 9,
+      "kept": 9,
+      "selected": 6
+     },
+     "positive": {
+      "drafted": 56,
+      "kept": 55,
+      "selected": 34
+     }
+    },
+    "short_of_quota": {},
+    "rejected_in_review": 1,
+    "coverage_selected": {
+     "relevant_sentences": {
+      "1": 33,
+      "0": 6,
+      "2": 1
+     },
+     "with_disputed_sentence": 3
+    }
+   },
+   "ret.rerank": {
+    "drafted": 65,
+    "kept": 64,
+    "dropped": {
+     "too_few_candidates": 1
+    },
+    "grade_agreement": 0.926,
+    "by_stratum": {
+     "contemporary": {
+      "drafted": 25,
+      "kept": 25,
+      "selected": 15
+     },
+     "historical": {
+      "drafted": 15,
+      "kept": 14,
+      "selected": 10
+     },
+     "ocr": {
+      "drafted": 25,
+      "kept": 25,
+      "selected": 15
+     }
+    },
+    "short_of_quota": {},
+    "rejected_in_review": 0,
+    "coverage_selected": {
+     "grades": {
+      "2": 44,
+      "0": 156,
+      "1": 21
+     },
+     "candidates": {
+      "6": 24,
+      "4": 3,
+      "5": 13
+     }
+    }
+   },
+   "sem.claim_verify": {
+    "drafted": 75,
+    "kept": 73,
+    "dropped": {
+     "blind_verdict_differs": 2
+    },
+    "blind_agreement": {
+     "supported": 0.96,
+     "refuted": 0.96,
+     "nei": 1.0
+    },
+    "by_stratum": {
+     "contemporary": {
+      "drafted": 25,
+      "kept": 25,
+      "selected": 13
+     },
+     "historical": {
+      "drafted": 25,
+      "kept": 24,
+      "selected": 14
+     },
+     "ocr": {
+      "drafted": 25,
+      "kept": 24,
+      "selected": 18
+     }
+    },
+    "by_kind": {
+     "nei": {
+      "drafted": 25,
+      "kept": 25,
+      "selected": 15
+     },
+     "refuted": {
+      "drafted": 25,
+      "kept": 24,
+      "selected": 15
+     },
+     "supported": {
+      "drafted": 25,
+      "kept": 24,
+      "selected": 15
+     }
+    },
+    "short_of_quota": {},
+    "rejected_in_review": 0,
+    "coverage_selected": {
+     "kinds": {
+      "nei": 15,
+      "refuted": 15,
+      "supported": 15
+     },
+     "source_passage_position": {
+      "2": 24,
+      "1": 21
+     }
+    }
+   }
+  },
+  "requests": {
+   "ner:primary": {
+    "requests": 90,
+    "accepted": 89,
+    "problems": {
+     "invalid": 1
+    },
+    "completion_tokens": 12056,
+    "reasoning_tokens": 3620,
+    "cost": 0.2168
+   },
+   "ner:secondary": {
+    "requests": 90,
+    "accepted": 89,
+    "problems": {
+     "invalid": 1
+    },
+    "completion_tokens": 8659,
+    "reasoning_tokens": 461,
+    "cost": 0.0694
+   },
+   "adjudicate:primary": {
+    "requests": 31,
+    "accepted": 31,
+    "problems": {},
+    "completion_tokens": 3149,
+    "reasoning_tokens": 1806,
+    "cost": 0.0613
+   },
+   "qa_check:secondary": {
+    "requests": 90,
+    "accepted": 90,
+    "problems": {},
+    "completion_tokens": 6790,
+    "reasoning_tokens": 1388,
+    "cost": 0.0743
+   },
+   "qa:primary": {
+    "requests": 65,
+    "accepted": 65,
+    "problems": {},
+    "completion_tokens": 6891,
+    "reasoning_tokens": 580,
+    "cost": 0.1228
+   },
+   "qa_unans:primary": {
+    "requests": 25,
+    "accepted": 25,
+    "problems": {},
+    "completion_tokens": 1355,
+    "reasoning_tokens": 261,
+    "cost": 0.0301
+   },
+   "grade:primary": {
+    "requests": 715,
+    "accepted": 715,
+    "problems": {},
+    "completion_tokens": 37596,
+    "reasoning_tokens": 2540,
+    "cost": 0.9953
+   },
+   "grade:secondary": {
+    "requests": 715,
+    "accepted": 715,
+    "problems": {},
+    "completion_tokens": 41986,
+    "reasoning_tokens": 6726,
+    "cost": 0.3861
+   },
+   "query:primary": {
+    "requests": 130,
+    "accepted": 130,
+    "problems": {},
+    "completion_tokens": 11900,
+    "reasoning_tokens": 440,
+    "cost": 0.224
+   },
+   "mark:primary": {
+    "requests": 65,
+    "accepted": 65,
+    "problems": {},
+    "completion_tokens": 1415,
+    "reasoning_tokens": 555,
+    "cost": 0.0728
+   },
+   "mark:secondary": {
+    "requests": 65,
+    "accepted": 65,
+    "problems": {},
+    "completion_tokens": 3007,
+    "reasoning_tokens": 2515,
+    "cost": 0.0331
+   },
+   "hl_query:primary": {
+    "requests": 56,
+    "accepted": 56,
+    "problems": {},
+    "completion_tokens": 2144,
+    "reasoning_tokens": 0,
+    "cost": 0.0662
+   },
+   "claim_check:secondary": {
+    "requests": 75,
+    "accepted": 75,
+    "problems": {},
+    "completion_tokens": 6765,
+    "reasoning_tokens": 2419,
+    "cost": 0.0585
+   },
+   "claim:primary": {
+    "requests": 75,
+    "accepted": 75,
+    "problems": {},
+    "completion_tokens": 6615,
+    "reasoning_tokens": 271,
+    "cost": 0.1174
+   }
+  },
+  "annotators": {
+   "configured": {
+    "primary": {
+     "model": "openai/gpt-6.2-sol",
+     "provider": "openrouter",
+     "config": "configs/inference/openrouter_primary.yaml"
+    },
+    "secondary": {
+     "model": "google/gemini-3.8-flash",
+     "provider": "openrouter",
+     "config": "configs/inference/openrouter_secondary.yaml"
+    }
+   },
+   "answered": [
+    {
+     "role": "primary",
+     "model": "openai/gpt-6.2-sol",
+     "provider": "openrouter",
+     "config_fingerprint": "2a0c3b67e75d1494",
+     "settings": {
+      "provider": "openrouter",
+      "model": "openai/gpt-6.2-sol",
+      "model_revision": null,
+      "generation": {
+       "seed": 0,
+       "max_tokens": "request",
+       "extra_max_tokens": 4096
+      },
+      "reasoning": {
+       "effort": "medium"
+      },
+      "chat_template_kwargs": null,
+      "response_format": null,
+      "extra_body": {
+       "provider": {
+        "require_parameters": true,
+        "allow_fallbacks": true
+       },
+       "usage": {
+        "include": true
+       }
+      },
+      "request_params": "allow",
+      "strip_think": false,
+      "drop_params": [
+       "temperature"
+      ],
+      "require_model_match": false
+     },
+     "response_model": "openai/gpt-6.2-sol",
+     "upstream_provider": "OpenAI",
+     "answers": 1251
+    },
+    {
+     "role": "secondary",
+     "model": "google/gemini-3.8-flash",
+     "provider": "openrouter",
+     "config_fingerprint": "ea72ff98c7aacb6b",
+     "settings": {
+      "provider": "openrouter",
+      "model": "google/gemini-3.8-flash",
+      "model_revision": null,
+      "generation": {
+       "temperature": 0.0,
+       "max_tokens": "request",
+       "extra_max_tokens": 2048
+      },
+      "reasoning": {
+       "effort": "low"
+      },
+      "chat_template_kwargs": null,
+      "response_format": null,
+      "extra_body": {
+       "provider": {
+        "require_parameters": true
+       }
+      },
+      "request_params": "allow",
+      "strip_think": false,
+      "drop_params": [],
+      "require_model_match": false
+     },
+     "response_model": "google/gemini-3.8-flash",
+     "upstream_provider": "Google AI Studio",
+     "answers": 1034
+    }
+   ]
+  },
+  "result_files": [
+   {
+    "file": "round1.primary.jsonl",
+    "sha256": "665e9eacd10dc7a960e87dca2c1e8c2ccff1044b76cf57b80ecbca96b92a748f"
+   },
+   {
+    "file": "round1.secondary.jsonl",
+    "sha256": "e8884e66c46fa00fdf4b09821bc2ecfa60ad013becb3f8a7fb43311df4747c04"
+   },
+   {
+    "file": "round2.primary.jsonl",
+    "sha256": "8050252f8fabe754d8760665b21f9bc1dcc50dae1bac349cf5c38da58c1518af"
+   },
+   {
+    "file": "round2.secondary.jsonl",
+    "sha256": "6f7e65e6297a22f5bf9a2c2f9e9844479114cdf0f89d991cd185bcb5cd5ca725"
+   },
+   {
+    "file": "round3.primary.jsonl",
+    "sha256": "8cb7677b9f1aa465b267b3d33ebb1e7b9a7d1dc9208572c23f5b8fbb5edf6867"
+   },
+   {
+    "file": "round3.secondary.jsonl",
+    "sha256": "98430c173e8e94249842f729929406ee1f79050b7ee05fb07be04336d2e49812"
+   },
+   {
+    "file": "round4.primary.jsonl",
+    "sha256": "078f999f792d7ebf9bb1bbd2d0b693319fe932f8315902d8d8383ef87655a832"
+   },
+   {
+    "file": "round4.secondary.jsonl",
+    "sha256": "516a8c363ec7ab810e66a5c9cc453aa59596a226712fb48c3d06a63e1489a028"
+   },
+   {
+    "file": "round5.primary.jsonl",
+    "sha256": "73fe1d50daf2ffe646ccd3954d1e87a34797b2eefd16ecfe9193841643396362"
+   },
+   {
+    "file": "round5.secondary.jsonl",
+    "sha256": "bd6ac9efcec90e27ae055153f2f624ce0564b1e2523ed2e9a6d06470eb729670"
+   },
+   {
+    "file": "round6.primary.jsonl",
+    "sha256": "41c55ef75f10371aa63ddc6b6ebe3d5b484df173a3381406ef363f8083fec4a0"
+   },
+   {
+    "file": "round6.secondary.jsonl",
+    "sha256": "70e346663706e24b26175c083420ab4967062f62e30a1324343cc53d25a85dd7"
+   },
+   {
+    "file": "round7.primary.jsonl",
+    "sha256": "5ed08ee789186e1cd4751ec4611dbc17224269cb15f932b85932f775304cf3ba"
+   },
+   {
+    "file": "round7.secondary.jsonl",
+    "sha256": "94da72c58d740e08f01ad1b4817345341364d8ef0f4a0000235235a754115f8f"
+   }
+  ]
+ },
+ "frozen_sha256": "d620168901b1d4b7721eaba9bd3066d44297e489ca15d605abbea24ec226c3bb",
+ "rejected_in_review": {
+  "ret.relevant_span_highlight/s042": "OCR sentence split merges an advertisement fragment into the target sentence"
+ },
+ "items": [
+  {
+   "id": "ext.ner/s001",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:88d83c71-d709-4e7a-adb6-ca76eaf51676:151"
+   ],
+   "sha1": "507ff5e4c86548a7a9174e415fbb042951e9ca4d"
+  },
+  {
+   "id": "ext.ner/s002",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Ze srdce k srdcím/Štědrý den"
+   ],
+   "sha1": "e981b4a38ed4d8cb8df027373a9d1f4aef741f09"
+  },
+  {
+   "id": "ext.ner/s003",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/mf920923-089"
+   ],
+   "sha1": "8f98a00184373f663b213a38a8898de3f4a7c887"
+  },
+  {
+   "id": "ext.ner/s004",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "psp:1954ns/stenprot/002schuz/s002009"
+   ],
+   "sha1": "a4598eb9c20b25c533e5370891a37c17930b18bc"
+  },
+  {
+   "id": "ext.ner/s005",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Česká čítanka pro druhou třídu škol středních/Vyšehrad"
+   ],
+   "sha1": "ec68c74738135debad29091a83e38a6a89fb84a3"
+  },
+  {
+   "id": "ext.ner/s006",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:825153c0-0d22-11dd-94d6-000d606f5dc6:17"
+   ],
+   "sha1": "4bd28f21b99d803acf5ba374fdea091bdde8803a"
+  },
+  {
+   "id": "ext.ner/s007",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/mf920901-078"
+   ],
+   "sha1": "10bf07f01a56db5e5c053c6b4c7ee096a48e17bd"
+  },
+  {
+   "id": "ext.ner/s008",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:S poctivostí nezahyneš/14."
+   ],
+   "sha1": "fc5e18283f9cdb84722a97c9519e7b75bd163aac"
+  },
+  {
+   "id": "ext.ner/s009",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/wsj0902-001"
+   ],
+   "sha1": "ca9186cfc577c28da81f9c1a9dca516bbf5376d1"
+  },
+  {
+   "id": "ext.ner/s010",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:1660815"
+   ],
+   "sha1": "ec69b6f04bd8f1647d76bf7a03c3a81c7c07dee1"
+  },
+  {
+   "id": "ext.ner/s011",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:324373"
+   ],
+   "sha1": "c1099010cea8e81f01d0286f2aaafc01290ced54"
+  },
+  {
+   "id": "ext.ner/s012",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/vesm9301-003"
+   ],
+   "sha1": "0d5c6083d03d683689476c8e93fe6304666f7804"
+  },
+  {
+   "id": "ext.ner/s014",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:717637"
+   ],
+   "sha1": "fd838631516260f7addafb9e904a6f7958fb16c7"
+  },
+  {
+   "id": "ext.ner/s015",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:3e216ab0-b074-11ee-b61f-ebc030ae6445"
+   ],
+   "sha1": "71795610f0ce4acba1a610b186e58ccd0259e27c"
+  },
+  {
+   "id": "ext.ner/s016",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:a32f0fb1-1272-4b75-97dc-34671e77e9c5:78"
+   ],
+   "sha1": "9c2d38f89f1486d4166f461e3f2feb6f2f29b00b"
+  },
+  {
+   "id": "ext.ner/s017",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:500403"
+   ],
+   "sha1": "eb00f6e51087d3fa7ce35250aaff9106f74561e5"
+  },
+  {
+   "id": "ext.ner/s018",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:581863"
+   ],
+   "sha1": "6a80d214b0ba1b2f2d75cad23f01f9404e5caef2"
+  },
+  {
+   "id": "ext.ner/s019",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:663457"
+   ],
+   "sha1": "29048815822ce0c5401c8fc6ce3cfc51a1fb52f7"
+  },
+  {
+   "id": "ext.ner/s020",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:a290f252-0a96-4f55-9c1c-338dfaca64a7:9"
+   ],
+   "sha1": "a7c1991263c97a28b9ce424aa8a90a10da0f2ec8"
+  },
+  {
+   "id": "ext.ner/s021",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Jan Cimbura/Druhá část/III"
+   ],
+   "sha1": "3e2691c7469b1b70988bf06b16565c6ebbabce3d"
+  },
+  {
+   "id": "ext.ner/s022",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:504f728a-6268-4e11-885f-62efa8f9818e:26"
+   ],
+   "sha1": "7d3a29b4d76c94624e54225fd731ce2386c413b9"
+  },
+  {
+   "id": "ext.ner/s023",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:fc837fa0-e0bd-11dd-a07c-000d606f5dc6:87"
+   ],
+   "sha1": "f5e4b6a05953b11637239574e3ea642af1f57fb3"
+  },
+  {
+   "id": "ext.ner/s024",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:1135688"
+   ],
+   "sha1": "2fc75285335859a2356140cf539470a4bbc84eb9"
+  },
+  {
+   "id": "ext.ner/s025",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:e356db64-f5bd-11ed-8beb-e3e243f9796b"
+   ],
+   "sha1": "bf5a4e0325ed51e4a6c6bfe8df2df823d73d29fd"
+  },
+  {
+   "id": "ext.ner/s026",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/ln95047-049"
+   ],
+   "sha1": "9bbfe26771fc186753eaac78727a0d0b7eab1184"
+  },
+  {
+   "id": "ext.ner/s028",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:1169081"
+   ],
+   "sha1": "dd528743cc1db6ac9541461b9e622041f27d9aee"
+  },
+  {
+   "id": "ext.ner/s029",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/wsj0133-001"
+   ],
+   "sha1": "94a90ad3f3150dbd975ae6ad64dfb9c70191ab14"
+  },
+  {
+   "id": "ext.ner/s030",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola X."
+   ],
+   "sha1": "f1bfd62ac06ee0c052edbb7a1b71994e20cf5d2e"
+  },
+  {
+   "id": "ext.ner/s032",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:2b688576-6515-11ea-b53a-00155d012102-r001"
+   ],
+   "sha1": "72c26fafa62443cafb9f8dd05ad54030ba79708f"
+  },
+  {
+   "id": "ext.ner/s033",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikisource:Programové prohlášení vlády Petra Nečase/III. Zahraniční politika, Evropská unie, obrana"
+   ],
+   "sha1": "cc02f1dea78232252d7e2f90a6952e37d84ca0d1"
+  },
+  {
+   "id": "ext.ner/s034",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Na památku"
+   ],
+   "sha1": "ee9546f1dd097e4121c2d7d61d60b70212503c40"
+  },
+  {
+   "id": "ext.ner/s035",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:315434"
+   ],
+   "sha1": "529301b980914ea6fdb2d15737e199dba1530653"
+  },
+  {
+   "id": "ext.ner/s036",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:1687207"
+   ],
+   "sha1": "a5530556b6377f32dc753830885dff0e3c155133"
+  },
+  {
+   "id": "ext.ner/s037",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/mf920901-111"
+   ],
+   "sha1": "7d2337c9c2c2b20cecf64843eda89ead85215bee"
+  },
+  {
+   "id": "ext.ner/s038",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:1363396"
+   ],
+   "sha1": "5e43e875114416dbef6292ce654c4fcc607e2ef5"
+  },
+  {
+   "id": "ext.ner/s040",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:ce2aee44-42c7-11e1-5015-001143e3f55c:215"
+   ],
+   "sha1": "7fad5cde7185776c86fb8ec995528dcc00ea2c8e"
+  },
+  {
+   "id": "ext.ner/s041",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:8317183a-6166-4864-85c4-a9d5098794e1:16"
+   ],
+   "sha1": "349434109ec461c554b3531f2a7e889ca54cb65c"
+  },
+  {
+   "id": "ext.ner/s042",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:e631ef58-4692-44ac-bf0a-7510d6e6d90b:191"
+   ],
+   "sha1": "651d641f0e37a60b853911182c3559e603a5eb3f"
+  },
+  {
+   "id": "ext.ner/s043",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:0222af04-e945-4483-93be-073ba3856e32:56"
+   ],
+   "sha1": "7321174ed47865b6796bf27ef0f490736a70feb7"
+  },
+  {
+   "id": "ext.ner/s044",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/wsj1042-001"
+   ],
+   "sha1": "fdd4f29e5fe1046342190ccae6de64809e82fc7f"
+  },
+  {
+   "id": "ext.ner/s045",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/Na vary Karlovy"
+   ],
+   "sha1": "d8a06a74982e3e58b60080e5bb08edd5955a1e52"
+  },
+  {
+   "id": "ext.ner/s046",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/ln94203-111"
+   ],
+   "sha1": "3d99f1141d75572e36b702437b789b7f8185d08e"
+  },
+  {
+   "id": "ext.ner/s047",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/ln94200-102"
+   ],
+   "sha1": "d685b10c7998aaf91a584e92a5d2317368851153"
+  },
+  {
+   "id": "ext.ner/s049",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Ottův slovník naučný/Líčení"
+   ],
+   "sha1": "889ce95fec1720d9bee03310c208203b4a27f76b"
+  },
+  {
+   "id": "ext.ner/s051",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Jan Cimbura/První část/IV"
+   ],
+   "sha1": "1f9378f25c93007298296f3498d1635b67e2a2c9"
+  },
+  {
+   "id": "ext.ner/s052",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:cf6b5f39-6956-4b02-8cbc-41a09e0b9062:29"
+   ],
+   "sha1": "f2248324ba0e2857578ca0998f8ed54f5fd78528"
+  },
+  {
+   "id": "ext.ner/s053",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:0b2c8ba4-4483-4ddb-b7ee-e8e71bd9b404:0"
+   ],
+   "sha1": "b555a7f9e9dd6765b96860a0517ec7001dc88fdb"
+  },
+  {
+   "id": "ext.ner/s054",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Šlechetnosť, ozdoba dítek/Přední ctnosť dítek"
+   ],
+   "sha1": "2db6e4c854a5c3d26616588b6c02fe0c65a9608e"
+  },
+  {
+   "id": "ext.ner/s055",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:15bcab50-9506-11ea-a86c-5ef3fc9ae867:95"
+   ],
+   "sha1": "02a0a0231d611c8c24712c645d2a9f532a1c7089"
+  },
+  {
+   "id": "ext.ner/s057",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Sekáči/X."
+   ],
+   "sha1": "bf0550abea78c75548624bcdce62470088cb1bf4"
+  },
+  {
+   "id": "ext.ner/s058",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:a04daf00-1e98-11eb-a034-5ef3fc9bb22f:109"
+   ],
+   "sha1": "ab4e0936ec113db1dab9e73327c8a9235c3e7055"
+  },
+  {
+   "id": "ext.ner/s059",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/wsj1300-001"
+   ],
+   "sha1": "d6931c80a75bcef93c43eb890aa99fff9040acd0"
+  },
+  {
+   "id": "ext.ner/s060",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:259849"
+   ],
+   "sha1": "5024ec12c9b284c289115ccb81a0d80d6f22b209"
+  },
+  {
+   "id": "ext.ner/s061",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:be70aaa0-383a-4152-9f36-31443a6c4912:4"
+   ],
+   "sha1": "4235e879619e33dd0b24b2e178c00567350edeb9"
+  },
+  {
+   "id": "ext.ner/s062",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:395075"
+   ],
+   "sha1": "5a559861e2a60c09be07f4f7677f89cd7e79401d"
+  },
+  {
+   "id": "ext.ner/s063",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:1257156"
+   ],
+   "sha1": "de8dca1fc9558c4a114f4c5c90b4f5a718cc1333"
+  },
+  {
+   "id": "ext.ner/s064",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:a634271a-90f0-11ee-b961-43d15c586e38"
+   ],
+   "sha1": "d4bc295758ddd4fcd8522fa4d320cbf53556a2af"
+  },
+  {
+   "id": "ext.ner/s065",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:4e7c0853-4023-11e1-3085-001143e3f55c:19"
+   ],
+   "sha1": "7efc320a334b00bcc1ffa263b1955817d994504f"
+  },
+  {
+   "id": "ext.ner/s066",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:9c208d13-d133-4cfb-ac8b-bfce60cb8175:3"
+   ],
+   "sha1": "1f7631ba4dcfdb5b1a022eedcfd886a7b8ad36f3"
+  },
+  {
+   "id": "ext.ner/s067",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:4e7c08d2-4023-11e1-3085-001143e3f55c:17"
+   ],
+   "sha1": "f6ba257b6609158211e8f3d2196e29dd25da5fed"
+  },
+  {
+   "id": "ext.ner/s068",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:b19900ca-4334-11e1-1431-001143e3f55c:7"
+   ],
+   "sha1": "b58d80faef5478c5a61731240e80758c4eb1246b"
+  },
+  {
+   "id": "ext.ner/s069",
+   "task": "ext.ner",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/ln95044-056"
+   ],
+   "sha1": "43d96f6249c75cf62a1510c6294b5a129740f796"
+  },
+  {
+   "id": "ext.ner/s070",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Šlechetnosť, ozdoba dítek/Vyslyšená modlitba"
+   ],
+   "sha1": "00bead4ed2d3455708813b7a686e864d23e38b98"
+  },
+  {
+   "id": "ext.ner/s071",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:ffa833b2-f7ad-4771-9b64-fd74b7d937f8:47"
+   ],
+   "sha1": "16274558ac0202ebd8d605bcc7a9e7c4cb946f6c"
+  },
+  {
+   "id": "ext.ner/s072",
+   "task": "ext.ner",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:3baa9bf0-4176-11e3-9c86-005056827e51:1137"
+   ],
+   "sha1": "be0d06ea8d4ea93164fd9d04f5d588c64936e37f"
+  },
+  {
+   "id": "ext.ner/s073",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Mistr Jan Hus (Karafiát)/VII. Hus velikán co kněz a kazatel"
+   ],
+   "sha1": "54439f41f0b7ba4d7e0bbeabd74f722ca0aa8a6d"
+  },
+  {
+   "id": "ext.ner/s074",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Ottův slovník naučný/Aceton"
+   ],
+   "sha1": "1d7d2e734ebaf0d5ba09b096e2c50c8193eec92b"
+  },
+  {
+   "id": "ext.ner/s075",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Ottův slovník naučný/Champollion"
+   ],
+   "sha1": "8600ed31f86a5f277a744a0799d9a8c6449f2e13"
+  },
+  {
+   "id": "ext.ner/s076",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:První láska/III."
+   ],
+   "sha1": "bb43314d018341db5b208f170e55436d1a9ff337"
+  },
+  {
+   "id": "ext.ner/s077",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:S poctivostí nezahyneš/9."
+   ],
+   "sha1": "1089085bec16bb8077813ccef3c449232d5e7173"
+  },
+  {
+   "id": "ext.ner/s078",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola III."
+   ],
+   "sha1": "96935f776c66bf27d8b5e19fd9b37594c324043c"
+  },
+  {
+   "id": "ext.ner/s079",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Bodláčí z Parnassu/Z lomů"
+   ],
+   "sha1": "29aaf53368f620a1ea41ff97a8e461281af1f1b5"
+  },
+  {
+   "id": "ext.ner/s080",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Sekáči/VIII."
+   ],
+   "sha1": "4426ae68625b3686b0af2212cf5c32fe60a63f45"
+  },
+  {
+   "id": "ext.ner/s081",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Ottův slovník naučný/Plymouth Sound"
+   ],
+   "sha1": "9e1c0fd36ee49f7ef7223095edbb11bc79c401c9"
+  },
+  {
+   "id": "ext.ner/s082",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Bodláčí z Parnassu/Vrátilo se…"
+   ],
+   "sha1": "9fae3affc6569cafe91a8b1bf16d249ba3e5aa90"
+  },
+  {
+   "id": "ext.ner/s083",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Mistr Jan Hus (Karafiát)/VI. Hus velikán co mistr"
+   ],
+   "sha1": "e08aff3539ecf603a44d4d2e4612fc04658e0cd0"
+  },
+  {
+   "id": "ext.ner/s084",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:První láska/II."
+   ],
+   "sha1": "b890aedf56de23a2660ac6236a6b7c24eb44955a"
+  },
+  {
+   "id": "ext.ner/s085",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Dobrač"
+   ],
+   "sha1": "8a1dea614466b40ffe6b548ccfd835f2e672e45d"
+  },
+  {
+   "id": "ext.ner/s086",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/Na vynalezení děl a tisku"
+   ],
+   "sha1": "9647d553979bc9cc0eb89ad2e2adf4aac3f0e153"
+  },
+  {
+   "id": "ext.ner/s087",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Ottův slovník naučný/Polehradice"
+   ],
+   "sha1": "1ef4aabb56791c730e3b6230355166f139b6dce6"
+  },
+  {
+   "id": "ext.ner/s088",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Ottův slovník naučný/Forma"
+   ],
+   "sha1": "7631828ce6f46faecaa7426719d8a04b77c7da77"
+  },
+  {
+   "id": "ext.ner/s090",
+   "task": "ext.ner",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Studium žen na české vysoké škole technické v Praze"
+   ],
+   "sha1": "c0e3e692fa8fda6ced2041fc1fe4739557c0a2b7"
+  },
+  {
+   "id": "ret.relevance_classify/s001",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "butlcc:uuid:f817b2fa-b072-11ee-ba1d-ab6a8a340ff6",
+    "butlcc:uuid:6559b667-90ed-11ee-81ea-2fc6dd2d9541",
+    "butlcc:uid:6d7d7460-53ff-da00-1ec1-0d13cbcaeb4d"
+   ],
+   "sha1": "0937c69e5d86930ed90ee7b1ca600929cd978813"
+  },
+  {
+   "id": "ret.relevance_classify/s002",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "butlcc:uuid:8fa97e5c-12bd-11ed-bf8c-579a73dd6571",
+    "butlcc:uuid:b8a5042f-b073-11ee-ba44-ab6a8a340ff6",
+    "ud:PDT/wsj0445-001",
+    "wikipedia:749735"
+   ],
+   "sha1": "9507316fd33b0479998e8dd2727a84281a6f1d36"
+  },
+  {
+   "id": "ret.relevance_classify/s003",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "no_relevant",
+   "documents": [
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/Sokovi",
+    "wikisource:Šlechetnosť, ozdoba dítek/Do půl noci v lese",
+    "wikisource:S poctivostí nezahyneš/17.",
+    "wikisource:Jan Cimbura/Druhá část/IV",
+    "wikisource:O poesii Jana Nerudy"
+   ],
+   "sha1": "d9ba574c73dc83e7ee602dbcc99427cd1ec90db4"
+  },
+  {
+   "id": "ret.relevance_classify/s004",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Hora (obce)",
+    "wikisource:Dobrač",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola XIV."
+   ],
+   "sha1": "b7c57915ab5464ef5563cb2f806ebaac6c1ef0d8"
+  },
+  {
+   "id": "ret.relevance_classify/s005",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "no_relevant",
+   "documents": [
+    "butlcc:uid:628c78c5-288c-2c21-d926-aaa5b766dbf1",
+    "ud:PDT/ln95047-085",
+    "butlcc:uuid:eb56d95a-90ee-11ee-966b-093856aaa656",
+    "butlcc:uid:9afc1ad1-5824-5677-6bf6-d31e84dd04f2",
+    "butlcc:uuid:582928f9-f5be-11ed-9976-7b0c73d327c6"
+   ],
+   "sha1": "056887274ca8e25e948f3c32bc10f3dbb44a872e"
+  },
+  {
+   "id": "ret.relevance_classify/s006",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/V srdce zpátky!",
+    "wikisource:Jan Cimbura/Druhá část/IX",
+    "wikisource:J. S. Machar"
+   ],
+   "sha1": "4222212689df966d34590ac8beda593682d34217"
+  },
+  {
+   "id": "ret.relevance_classify/s007",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "butlcc:uuid:2e0aa028-b074-11ee-9335-9d77f2834357",
+    "wikipedia:575341",
+    "butlcc:uuid:063341e0-9a56-11eb-8aaf-ac1f6b2de7ee"
+   ],
+   "sha1": "40a33d8e0c554c9ee092d0d2ee6ab65ae7274374"
+  },
+  {
+   "id": "ret.relevance_classify/s009",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "psp:1895skc/1/stenprot/013schuz/s013004",
+    "semant:4e7c08c3-4023-11e1-3085-001143e3f55c:25",
+    "semant:0bd286a0-3952-11eb-b577-005056827e52:150"
+   ],
+   "sha1": "12f65fe9a3fabe0ebb2fec1d073d1c7830db195e"
+  },
+  {
+   "id": "ret.relevance_classify/s010",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "no_relevant",
+   "documents": [
+    "butlcc:uuid:3aea3c30-90f0-11ee-9f2c-4d1434a1c4d2",
+    "wikipedia:460270",
+    "butlcc:uuid:8bb7ca19-f5bd-11ed-801d-51db5fcc32bc",
+    "wikisource:Projev předsedy vlády V. Klause při příležitosti otevření nového Burzovního paláce"
+   ],
+   "sha1": "4aa9e0c9555fdfbb3bbb4c88ccf4ed870b98c190"
+  },
+  {
+   "id": "ret.relevance_classify/s011",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Champollion",
+    "wikisource:Jan Cimbura/Druhá část/II",
+    "wikisource:Ottův slovník naučný/Péreire",
+    "wikisource:Ottův slovník naučný/Augustales"
+   ],
+   "sha1": "e65a8ad41a6f1922b3fd9af3b8bee21287c7f214"
+  },
+  {
+   "id": "ret.relevance_classify/s012",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "no_relevant",
+   "documents": [
+    "ud:PDT/cmpr9413-047",
+    "wikipedia:352849",
+    "ud:PDT/mf920902-023",
+    "wikisource:Koaliční smlouva mezi ODS, KDU-ČSL a SZ (prosinec 2006)"
+   ],
+   "sha1": "25bb69aa10d9024ca52eda0d2779730e6a417908"
+  },
+  {
+   "id": "ret.relevance_classify/s013",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "no_relevant",
+   "documents": [
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/Jak se líčily staročeské panny a paní",
+    "wikisource:Jan Cimbura/Druhá část/VII",
+    "wikisource:Božena Němcová (Hálek)",
+    "wikisource:Čistota tělesná v novém světle"
+   ],
+   "sha1": "3170754104767f4c4c34eb031a732631202d966d"
+  },
+  {
+   "id": "ret.relevance_classify/s014",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:1471301",
+    "wikipedia:370133",
+    "butlcc:uuid:6313ad89-b072-11ee-b5c6-cd764c86111f",
+    "butlcc:uuid:bdfa98bf-b073-11ee-a802-d3e0029b591e",
+    "butlcc:uuid:745d046b-b072-11ee-8549-c5a1a7253648"
+   ],
+   "sha1": "569ba4360a0da3da20588bf79587b1dee03529b5"
+  },
+  {
+   "id": "ret.relevance_classify/s015",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "butlcc:uuid:31ac126b-90ed-11ee-81df-2fc6dd2d9541",
+    "butlcc:uuid:f3a0ba14-b073-11ee-9328-9d77f2834357",
+    "wikipedia:1848079"
+   ],
+   "sha1": "af7935078f6e96a63164b109fdfe4c07a2523c81"
+  },
+  {
+   "id": "ret.relevance_classify/s016",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "psp:1976fs/slsn/stenprot/012schuz/s012010",
+    "psp:1976fs/slsn/stenprot/019schuz/s019013",
+    "semant:4e72aac3-4029-11e1-8339-001143e3f55c:1640"
+   ],
+   "sha1": "1427b4b49da5e41992a0be5907a7d5c9ad0629ad"
+  },
+  {
+   "id": "ret.relevance_classify/s017",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:c5a11351-435d-11dd-b505-00145e5790ea:5",
+    "semant:51d79e20-0a65-11e8-a0cf-005056827e52:74",
+    "psp:1960ns/stenprot/005schuz/s005002"
+   ],
+   "sha1": "18e408f5f6984b461f5ce0d3c36ab832962abfef"
+  },
+  {
+   "id": "ret.relevance_classify/s018",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:»jv«",
+    "wikisource:Mistr Jan Hus (Karafiát)/V. Hus velikán co Čech",
+    "wikisource:Veliké dni/Část druhá/V."
+   ],
+   "sha1": "20194a45c6f3eb63793431647fa62cc2bffed401"
+  },
+  {
+   "id": "ret.relevance_classify/s019",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "butlcc:uuid:072f85e4-ca83-4b09-88f4-76e0e5641e73-r010",
+    "semant:358708b0-afa8-11ea-9b5d-005056825209:74",
+    "semant:ceebf444-8ec0-43d9-adcf-f7dd1e93d447:2420",
+    "semant:b5b796a0-448f-4d1e-9c95-8a15ee958896:33"
+   ],
+   "sha1": "8ce483a46950e2c7590c2ba09bf6889522dfbe92"
+  },
+  {
+   "id": "ret.relevance_classify/s020",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "ud:PDT/wsj0779-001",
+    "wikipedia:1687207",
+    "wikisource:Programové prohlášení vlády Petra Nečase/VII. Podnikání a jeho podpora, rozvoj infrastruktury"
+   ],
+   "sha1": "c95b9ec07d7f77b5ed2ea3725952baedc4d90005"
+  },
+  {
+   "id": "ret.relevance_classify/s021",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:782941",
+    "ud:PDT/ln94206-136",
+    "butlcc:uuid:5df01749-3f82-11ed-bf8d-579a73dd6571"
+   ],
+   "sha1": "d431bcc86f1bf52cf6c4b52749c86e3d8c896e50"
+  },
+  {
+   "id": "ret.relevance_classify/s022",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "no_relevant",
+   "documents": [
+    "ud:PDT/wsj1369-001",
+    "ud:PDT/wsj2122-001",
+    "ud:PDT/ln95040-107",
+    "ud:PDT/wsj0445-001",
+    "ud:PDT/wsj0330-001",
+    "ud:PDT/wsj1201-001"
+   ],
+   "sha1": "d230b89416f94cda79413a28f806ac11eb7643a8"
+  },
+  {
+   "id": "ret.relevance_classify/s023",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:0ee31be0-7a98-11e4-93df-005056825209:440",
+    "semant:c359e3d4-33a3-4fc1-a4d8-d9415392c6f3:1",
+    "semant:576a8f10-7987-11dd-a1d9-0013d398622b:0"
+   ],
+   "sha1": "5c93a04af3b2cbcbc025b2159331de35fb4af3b6"
+  },
+  {
+   "id": "ret.relevance_classify/s025",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "ud:PDT/lnd91303-030",
+    "wikisource:Programové prohlášení vlády Mirka Topolánka (2007)",
+    "wikipedia:1501397",
+    "wikipedia:182867",
+    "ud:PDT/ln94209-22"
+   ],
+   "sha1": "f81a7da4e5c1132faec19f517eaac89c5fc0707e"
+  },
+  {
+   "id": "ret.relevance_classify/s026",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "ud:PDT/ln94206-149",
+    "wikipedia:50857",
+    "ud:PDT/ln94200-23",
+    "ud:PDT/ln94200-63"
+   ],
+   "sha1": "8286c4ad4442aa482c57963de65ffc4bc1e6109c"
+  },
+  {
+   "id": "ret.relevance_classify/s027",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:3f354162-d232-46f6-9e33-a1bb056ec03f:58",
+    "semant:b19901a4-4334-11e1-1431-001143e3f55c:153",
+    "semant:ffa833b2-f7ad-4771-9b64-fd74b7d937f8:47"
+   ],
+   "sha1": "da5961394c8035e8951783b3df2933513d8f6b7a"
+  },
+  {
+   "id": "ret.relevance_classify/s028",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "butlcc:uuid:937883a7-f5bd-11ed-af6a-0fcda13576af",
+    "wikipedia:1263475",
+    "wikipedia:654998",
+    "wikipedia:460270"
+   ],
+   "sha1": "db2f3fee3e1e2c5d2779fc0fb010fec7f824383b"
+  },
+  {
+   "id": "ret.relevance_classify/s029",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:967036",
+    "ud:PDT/lnd94104-092",
+    "wikipedia:899410"
+   ],
+   "sha1": "7592901ddfbb969169160a879f5fc7d9f6cfb52b"
+  },
+  {
+   "id": "ret.relevance_classify/s030",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:a2851432-7f03-4e0e-bd5c-bfb00c2873c0:12",
+    "psp:1872skc/4/stenprot/022schuz/s022001",
+    "psp:1976fs/slsn/stenprot/012schuz/s012002"
+   ],
+   "sha1": "4bdcf15970ca7b14d5192996b98417317d63bbb4"
+  },
+  {
+   "id": "ret.relevance_classify/s031",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Contio",
+    "wikisource:Jan Cimbura/Třetí část/III",
+    "wikisource:Mistr Jan Hus (Karafiát)/VII. Hus velikán co kněz a kazatel",
+    "wikisource:Česká čítanka pro druhou třídu škol středních/O Coriolanovi",
+    "wikisource:Rybář Gulaj"
+   ],
+   "sha1": "27ad229813f7abb38543bfd2713196ad1f9e6f2b"
+  },
+  {
+   "id": "ret.relevance_classify/s032",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola III.",
+    "wikisource:Čistota tělesná v novém světle",
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/Dvě Malorusky"
+   ],
+   "sha1": "a199722e4ab0cf9ba7ab375e605bdad72c33f084"
+  },
+  {
+   "id": "ret.relevance_classify/s033",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:1295797",
+    "wikipedia:1307498",
+    "ud:PDT/ln94202-11"
+   ],
+   "sha1": "46c8a7da999a282bee78d8d5b63caeb58053c62f"
+  },
+  {
+   "id": "ret.relevance_classify/s034",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Pozdě k ránu/Upír",
+    "wikipedia:324373",
+    "butlcc:uuid:9820760b-b072-11ee-b6b0-27418f5e301f"
+   ],
+   "sha1": "077d8c7574264d5d5e9cf1a7fe2ffe61e59eb367"
+  },
+  {
+   "id": "ret.relevance_classify/s035",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "no_relevant",
+   "documents": [
+    "butlcc:uid:cafd7223-4449-5c15-dc0a-3ca6d4986f85",
+    "butlcc:uuid:9c68579f-f5bd-11ed-a9d9-ed7e15a84c4a",
+    "butlcc:uuid:94409a5e-b073-11ee-a140-079420bfc379",
+    "wikisource:Programové prohlášení vlády Petra Nečase/IV. Právo, spravedlnost, veřejná správa, byrokracie a korupce"
+   ],
+   "sha1": "f560cd14d122e3264c60d87d059239ad41093e72"
+  },
+  {
+   "id": "ret.relevance_classify/s036",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:06be5fe0-a356-4898-9ab2-0639269a8657:0",
+    "semant:429f650a-bc1c-43f2-a653-2cd6c178bcfb:402",
+    "semant:302c4300-18b1-11e0-bbf2-0013d398622b:5"
+   ],
+   "sha1": "8683a41b365cb28747896d15cc66b78ed8f5952f"
+  },
+  {
+   "id": "ret.relevance_classify/s037",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola VIII.",
+    "wikisource:Česká čítanka pro druhou třídu škol středních/Vyšehrad",
+    "wikisource:Z pohanského Vyšehradu"
+   ],
+   "sha1": "1821f72fa418a73821ebae86b98c8a1cae4a1753"
+  },
+  {
+   "id": "ret.relevance_classify/s038",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "ud:PDT/mf920923-089",
+    "butlcc:uuid:5415ded6-b5a3-11ea-9f96-ac1f6b2de7ee",
+    "ud:PDT/ln94209-67",
+    "wikipedia:752671",
+    "wikipedia:993781"
+   ],
+   "sha1": "be51162e377c51ef8ca261b955eb4352d48b4447"
+  },
+  {
+   "id": "ret.relevance_classify/s039",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "ud:PDT/wsj0319-001",
+    "wikisource:Programové prohlášení vlády Petra Nečase/I. Veřejné rozpočty, mandatorní výdaje, sociální a důchodový systém",
+    "butlcc:uuid:d289c06b-b072-11ee-8407-955c8d984f3b"
+   ],
+   "sha1": "3be0149298b0794e05b9f0c3ddb9ded8fdf5075a"
+  },
+  {
+   "id": "ret.relevance_classify/s040",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "ud:PUD/w01052",
+    "wikipedia:289454",
+    "wikipedia:1047158",
+    "butlcc:uuid:31ad3555-90f1-11ee-9946-dd9503bf4578",
+    "wikipedia:1374645"
+   ],
+   "sha1": "fc890a7087761f5ead69f3460246796dbb09f12f"
+  },
+  {
+   "id": "ret.relevance_classify/s041",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:1863741",
+    "butlcc:uuid:33360bca-f5be-11ed-8d5a-9f8bfc1d2bfd",
+    "ud:PDT/vesm9303-031"
+   ],
+   "sha1": "50fb0f48769226bc0044074de65d164ce7d14033"
+  },
+  {
+   "id": "ret.relevance_classify/s042",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:S poctivostí nezahyneš/6.",
+    "wikisource:Ottův slovník naučný/Zap",
+    "wikisource:Vzpomínky na paměť třicetileté činnosti Umělecké besedy 1863—1893/Umělecká beseda 1863—1893"
+   ],
+   "sha1": "418690ec4d4e3b3ab42ecde815162fa9b38ef0c3"
+  },
+  {
+   "id": "ret.relevance_classify/s043",
+   "task": "ret.relevance_classify",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "ud:PDT/mf920923-028",
+    "ud:PDT/ln95044-014",
+    "ud:PDT/ln95043-113"
+   ],
+   "sha1": "f29daa376e35bf16b089b73d872ede44c6c74c94"
+  },
+  {
+   "id": "ret.relevance_classify/s044",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:b75a0e13-6162-417b-916f-0836eb3c8ffa:11",
+    "psp:1986cnr/stenprot/003schuz/s003004",
+    "semant:f9168bd1-1e0b-11eb-a034-5ef3fc9bb22f:69"
+   ],
+   "sha1": "556688ba795a86358fbd76dc06d91d585ea0029e"
+  },
+  {
+   "id": "ret.relevance_classify/s045",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:První láska/V.",
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/Na jitřní",
+    "wikisource:Jan Cimbura/Třetí část/IV"
+   ],
+   "sha1": "07ca78fde7d83994cec8715a3f7af2ed8a2ba088"
+  },
+  {
+   "id": "ret.relevance_classify/s046",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "no_relevant",
+   "documents": [
+    "butlcc:uuid:1bbe5cfc-435e-11dd-b505-00145e5790ea-r004",
+    "psp:1960ns/stenprot/017schuz/s017018",
+    "semant:32834395-f236-4651-9cd9-16b6d20fe51d:36",
+    "psp:1960ns/stenprot/005schuz/s005002"
+   ],
+   "sha1": "7a7cb3355d78edbf1fdb0aa1bfe99a2d54126dc5"
+  },
+  {
+   "id": "ret.relevance_classify/s047",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "no_relevant",
+   "documents": [
+    "semant:3313cd9b-5ca4-400d-bbb7-b37414e223bd:100",
+    "semant:b1990055-4334-11e1-1431-001143e3f55c:2",
+    "semant:993d8e10-1aaf-11dd-a8cf-000d606f5dc6:105",
+    "semant:e8d1ede0-afa8-11ea-9b5d-005056825209:17"
+   ],
+   "sha1": "51686790a7554111d9f678f42f7e13b257749150"
+  },
+  {
+   "id": "ret.relevance_classify/s048",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Shannon",
+    "wikisource:Jan Cimbura/První část/IV",
+    "wikisource:Mistr Jan Hus (Karafiát)/II. Víra a Písmo"
+   ],
+   "sha1": "3a6eac63bedcb1f9d0ac30b4cfef9116bb98d9e8"
+  },
+  {
+   "id": "ret.relevance_classify/s049",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "no_relevant",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Pospíchal",
+    "wikisource:Ottův slovník naučný/Piasecki",
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/Umělecká Beseda",
+    "wikisource:Ottův slovník naučný/Kresl z Kvaltenberka",
+    "wikisource:»jv«"
+   ],
+   "sha1": "ed1a988cb49d847db59d3a332a5bd4a291ab39d4"
+  },
+  {
+   "id": "ret.relevance_classify/s050",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:4e17f520-1e97-11eb-a034-5ef3fc9bb22f:115",
+    "semant:1a2b1a10-328d-11e8-b3ce-5ef3fc9bb22f:4",
+    "semant:383e84c0-5915-11ed-8756-005056827e51:156"
+   ],
+   "sha1": "b37e90fd25b38f9b1973c6333e99c291e7604a3f"
+  },
+  {
+   "id": "ret.relevance_classify/s051",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:ad9f7682-bac8-11e1-4047-001143e3f55c:0",
+    "semant:c34e68fe-fa0e-4266-961d-87783a5c6ed2:77",
+    "semant:15bcab50-9506-11ea-a86c-5ef3fc9ae867:95"
+   ],
+   "sha1": "0453f82824a408b4805098e66613816c75a8a81f"
+  },
+  {
+   "id": "ret.relevance_classify/s052",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:204b10c0-99a7-11ea-b6e0-005056827e51:66",
+    "semant:b19900ca-4334-11e1-1431-001143e3f55c:7",
+    "psp:1960ns/stenprot/017schuz/s017002"
+   ],
+   "sha1": "62eb3830e988f86cdbaabd74c841a930e388b76a"
+  },
+  {
+   "id": "ret.relevance_classify/s054",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:45d68dd0-2efb-11eb-979b-005056827e52:166",
+    "psp:1960ns/stenprot/005schuz/s005002",
+    "semant:7dbd92e5-16d7-4ce4-af6f-93ae1950cd50:7"
+   ],
+   "sha1": "622dab4c0ffe5bde4bd13d36db0c7afdd035bd8e"
+  },
+  {
+   "id": "ret.relevance_classify/s055",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Na jih",
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/„Větrně“",
+    "wikisource:Mistr Jan Hus (Karafiát)/I. Kdo to?"
+   ],
+   "sha1": "d20d78fd1f8eef6d426b4396c0d813ab961e1023"
+  },
+  {
+   "id": "ret.relevance_classify/s056",
+   "task": "ret.relevance_classify",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Chraštice",
+    "wikisource:Vzpomínky na paměť třicetileté činnosti Umělecké besedy 1863—1893/Vzpomínka o Vilému Blodkovi",
+    "wikisource:Jan Cimbura/Třetí část/III",
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/Návrat do vlasti z Budína",
+    "wikisource:Šlechetnosť, ozdoba dítek/Sám se potrestal"
+   ],
+   "sha1": "8ff57b5c203b055415a0ccc6896ce363ea5fa3a0"
+  },
+  {
+   "id": "ret.relevance_classify/s057",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:23c52e30-c1d6-11dd-8ed3-0013d398622b:28",
+    "semant:b27b285b-40a5-4fcc-bd59-4223f677f13d:45",
+    "semant:e631ef58-4692-44ac-bf0a-7510d6e6d90b:191"
+   ],
+   "sha1": "0431db699d00c14e26cb298b92ccfea10320bc1f"
+  },
+  {
+   "id": "ret.relevance_classify/s058",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:5a6e9fbc-27bb-45c9-a777-89a1158ebe8c:194",
+    "semant:177e0520-7248-11ed-a417-005056827e52:30",
+    "semant:2f150560-eb51-11e0-9882-000d606f5dc6:1"
+   ],
+   "sha1": "ee6b3a6c6fc3c41a61faf2faca0d0774693a1cd4"
+  },
+  {
+   "id": "ret.relevance_classify/s059",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:066d0810-b252-11e6-bf7b-005056825209:0",
+    "semant:07bf6bf0-6370-11e4-8b87-001018b5eb5c:140",
+    "semant:45d68dd0-2efb-11eb-979b-005056827e52:166",
+    "semant:576a8f10-7987-11dd-a1d9-0013d398622b:0",
+    "semant:a9262d01-276b-429d-be81-ddf3939cc8f6:15"
+   ],
+   "sha1": "299c1c8fd71973b274ce2a0c9c206929a73bac25"
+  },
+  {
+   "id": "ret.relevance_classify/s060",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:1a2b1a10-328d-11e8-b3ce-5ef3fc9bb22f:4",
+    "semant:b1c3332c-1818-4be0-ad1c-78771a9a005a:60",
+    "semant:50233990-6365-11e4-8b87-001018b5eb5c:14"
+   ],
+   "sha1": "75b997304aa8a9e642754ca972709de438ba7bb4"
+  },
+  {
+   "id": "ret.relevance_classify/s061",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "psp:1908skc/1/stenprot/011schuz/s011003",
+    "semant:429f650a-bc1c-43f2-a653-2cd6c178bcfb:402",
+    "psp:1986cnr/stenprot/003schuz/s003004",
+    "semant:4d019c60-69f4-11eb-85f5-5ef3fc9ae867:60",
+    "semant:b5b796a0-448f-4d1e-9c95-8a15ee958896:33"
+   ],
+   "sha1": "7cb17f11dd7df61177c3fbbda265f4402541dd57"
+  },
+  {
+   "id": "ret.relevance_classify/s062",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "no_relevant",
+   "documents": [
+    "semant:a80d48c7-3bc0-4f30-9239-6508c903a821:22",
+    "semant:4195f860-29e3-11e4-8e0d-005056827e51:107",
+    "semant:f3ccee00-e3f2-4e3b-a0ba-b1b710440735:107",
+    "semant:33350c60-5756-11ea-80dc-5ef3fc9bb22f:13"
+   ],
+   "sha1": "a1d943857a37959b9eecb741ac55e79a63d061ef"
+  },
+  {
+   "id": "ret.relevance_classify/s063",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "butlcc:uuid:7ccb259f-a2b0-11e5-8c1a-001b63bd97ba-r000",
+    "semant:e631ef58-4692-44ac-bf0a-7510d6e6d90b:191",
+    "semant:b7548c47-5389-4926-ba5d-a8c407f9a5d2:60"
+   ],
+   "sha1": "bbd0de5ebd8fc9a1d5ee1830c5fd889b3b0560ab"
+  },
+  {
+   "id": "ret.relevance_classify/s064",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "psp:1960ns/stenprot/005schuz/s005006",
+    "semant:4d019c60-69f4-11eb-85f5-5ef3fc9ae867:60",
+    "psp:1895skc/1/stenprot/013schuz/s013005"
+   ],
+   "sha1": "0d788ca70a1d6571126637444023c0bd37573fbe"
+  },
+  {
+   "id": "ret.relevance_classify/s065",
+   "task": "ret.relevance_classify",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:23d53e64-398a-40ee-9943-4b9835ebdd5a:493",
+    "semant:f9ca09e8-435d-11dd-b505-00145e5790ea:148",
+    "semant:eb6b7840-e6de-11dd-a7d6-0013d398622b:26"
+   ],
+   "sha1": "7a58df6b5b411a251b13c88873b1b74a556533db"
+  },
+  {
+   "id": "ret.rerank/s001",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:bc366b30-aeb9-11df-8abe-000d606f5dc6:149",
+    "psp:1895skc/1/stenprot/013schuz/s013005",
+    "semant:31e016a0-4c78-11ee-b8f0-005056827e52:528",
+    "psp:1960ns/stenprot/005schuz/s005002"
+   ],
+   "sha1": "1ec5becf3adb21fb6468e434b6b09a918efdec3e"
+  },
+  {
+   "id": "ret.rerank/s002",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:097fcdcb-2c47-43a7-ae6e-9632ccb27073:27",
+    "semant:00bd4140-f67f-11e4-92a1-5ef3fc9bb22f:148",
+    "semant:0bfae9f0-443d-11dd-aafa-000d606f5dc6:98",
+    "semant:2c98bcbf-2e06-45e6-9c6f-c1b398c5e8d8:122"
+   ],
+   "sha1": "fc86bf437e6ad2a1c0af2e5f8a745d8814b9c5ac"
+  },
+  {
+   "id": "ret.rerank/s003",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:S poctivostí nezahyneš/7.",
+    "wikisource:Ottův slovník naučný/Hora (obce)",
+    "wikisource:Šlechetnosť, ozdoba dítek/Nepatrný dárek",
+    "wikisource:První láska/I."
+   ],
+   "sha1": "1f8734e9433124e6e748c4558a9e419fe3457b4e"
+  },
+  {
+   "id": "ret.rerank/s004",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:332968e0-ec21-11dc-bf9b-000d606f5dc6:63",
+    "semant:51d79e20-0a65-11e8-a0cf-005056827e52:74",
+    "semant:8de650c0-1e15-11eb-a034-5ef3fc9bb22f:127",
+    "semant:a29bd5a8-05b9-4db1-be5f-5d52789a43a5:0"
+   ],
+   "sha1": "1ea5d0739d1a073b5c9e7c8b1c23cea43c03d570"
+  },
+  {
+   "id": "ret.rerank/s005",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:5bc9c246-69d0-11e3-93fe-d485646517a0:0",
+    "semant:c694459c-4b14-4f9f-b37c-0574c7d2a653:0",
+    "psp:1895skc/1/stenprot/013schuz/s013004",
+    "semant:accd9890-3a11-470e-b07c-0d355f688057:194"
+   ],
+   "sha1": "53c9da9e529efedc82a0afa9678e6a982a0e7dfa"
+  },
+  {
+   "id": "ret.rerank/s006",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/ln94208-52",
+    "wikisource:Programové prohlášení vlády Mirka Topolánka (2007)",
+    "butlcc:uuid:93980a54-6a67-11eb-8aaa-ac1f6b2de7ee",
+    "butlcc:uuid:1b9ddf50-90ed-11ee-b661-0b08096951e1",
+    "butlcc:uuid:5f507255-f5be-11ed-9050-7b0f104046db",
+    "wikipedia:182867"
+   ],
+   "sha1": "96ad9334d3cca99cccec58181908985c7ebbe64e"
+  },
+  {
+   "id": "ret.rerank/s007",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Šlechetnosť, ozdoba dítek/Pohádka o třech přítelkyních",
+    "wikisource:Druhé vydání »Bílých stínů«",
+    "wikisource:Jan Cimbura/Druhá část/IV",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola XIII."
+   ],
+   "sha1": "97019d9444f1064ac034ae2c955215ac5ce36444"
+  },
+  {
+   "id": "ret.rerank/s008",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/ln95044-017",
+    "wikipedia:1694560",
+    "ud:PDT/lnd91301-088",
+    "wikipedia:749806"
+   ],
+   "sha1": "dbda6988a10650672f38d61b08b98fd5e41ec8a6"
+  },
+  {
+   "id": "ret.rerank/s009",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:62104f37-84fd-41b1-a810-525d8bb344fa:150",
+    "semant:b199013f-4334-11e1-1431-001143e3f55c:39",
+    "semant:a80d48c7-3bc0-4f30-9239-6508c903a821:22",
+    "semant:e1330f7f-a64f-4cdf-b0c5-943b1df3e6cd:408"
+   ],
+   "sha1": "04c3dfca56cc5df4e98fabf94a7fd9cfb63361aa"
+  },
+  {
+   "id": "ret.rerank/s010",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:32834395-f236-4651-9cd9-16b6d20fe51d:36",
+    "psp:1872skc/4/stenprot/022schuz/s022003",
+    "semant:c7e00d60-a226-11de-98c6-000d606f5dc6:44",
+    "semant:c4349be3-a40f-4e23-897e-1c844ca557cf:111"
+   ],
+   "sha1": "a27f2c9639e4c4281113fe318930ed8e33ed7658"
+  },
+  {
+   "id": "ret.rerank/s011",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:81241e06-608c-11ed-bf90-579a73dd6571",
+    "wikipedia:150562",
+    "wikipedia:189441",
+    "butlcc:uuid:cb7fa4c5-f5bd-11ed-aaa1-5b098f61c312",
+    "ud:PDT/ln94209-22"
+   ],
+   "sha1": "4aae6f88ed38594a378edb6bc952f7581ddbbe06"
+  },
+  {
+   "id": "ret.rerank/s012",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:f817b2fa-b072-11ee-ba1d-ab6a8a340ff6",
+    "butlcc:uid:10297fe0-4673-5116-236b-0d4190716054",
+    "wikipedia:258019",
+    "butlcc:uuid:fd8441f6-90eb-11ee-ab17-73bdc14024f0"
+   ],
+   "sha1": "3ae781a4b9d62958c5922f0ebe8f32862631b43e"
+  },
+  {
+   "id": "ret.rerank/s013",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Mistr Jan Hus (Karafiát)/IX. Hus muž Boží",
+    "wikisource:J. S. Machar",
+    "wikisource:Výklad posvátných žalmů",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola XIII."
+   ],
+   "sha1": "95d3b053c95ad1947dae6e7ded390e2ae20c0b71"
+  },
+  {
+   "id": "ret.rerank/s014",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/wsj0442-001",
+    "ud:PDT/wsj0319-001",
+    "ud:PDT/wsj1992-001",
+    "wikisource:Programové prohlášení vlády Petra Nečase/I. Veřejné rozpočty, mandatorní výdaje, sociální a důchodový systém"
+   ],
+   "sha1": "b011f8e571265fd3a4e9dd88efc2090ca8818231"
+  },
+  {
+   "id": "ret.rerank/s015",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uid:628c78c5-288c-2c21-d926-aaa5b766dbf1",
+    "butlcc:uuid:eb56d95a-90ee-11ee-966b-093856aaa656",
+    "butlcc:uid:9afc1ad1-5824-5677-6bf6-d31e84dd04f2",
+    "butlcc:uuid:582928f9-f5be-11ed-9976-7b0c73d327c6",
+    "ud:PDT/ln95047-085"
+   ],
+   "sha1": "a1ca915403713e9fc0ea4810b19c1a6dd63888d6"
+  },
+  {
+   "id": "ret.rerank/s016",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uid:908c9b3d-806c-6656-737c-082d3fbda401",
+    "butlcc:uuid:b89d23f9-b073-11ee-bb99-b5ea019de65a",
+    "wikipedia:352849",
+    "butlcc:uuid:a9d28142-f5be-11ed-b804-ef7c9537fba1",
+    "butlcc:uuid:8eff504c-f5be-11ed-80b1-852d1a40a594",
+    "wikipedia:504832"
+   ],
+   "sha1": "b977a9ef1e063dbf404646c319fbf9a603f6e084"
+  },
+  {
+   "id": "ret.rerank/s017",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Bodláčí z Parnassu/Z lomů",
+    "wikisource:Jan Cimbura/Třetí část/IV",
+    "wikisource:Sekáči/X.",
+    "wikisource:Mistr Jan Hus (Karafiát)/VI. Hus velikán co mistr"
+   ],
+   "sha1": "b6e63335d520fb4c6b01ebf9e83938d79895ebe0"
+  },
+  {
+   "id": "ret.rerank/s018",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:1374645",
+    "ud:PDT/ln95047-049",
+    "butlcc:uuid:02d4f538-293e-11eb-887c-ac1f6b2de7ee",
+    "butlcc:uuid:b7d3546c-f5bd-11ed-97cf-91fd767b08b1"
+   ],
+   "sha1": "ad572a822d4d685a4b87b89db69ba6595a31e8a5"
+  },
+  {
+   "id": "ret.rerank/s019",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Ottův slovník naučný/Alkidamas z Elaie",
+    "wikisource:Veliké dni/Část první/IV.",
+    "wikisource:Mistr Jan Hus (Karafiát)/VIII. Hus velikán co reformátor",
+    "wikisource:Ze srdce k srdcím/České děvče",
+    "wikisource:Jan Cimbura/Druhá část/II"
+   ],
+   "sha1": "760eb7084695da48024a24d67c367d65c5bab988"
+  },
+  {
+   "id": "ret.rerank/s020",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:cf6b5f39-6956-4b02-8cbc-41a09e0b9062:29",
+    "semant:f371635e-a1f6-49bd-a056-aa2fffe2cafb:57",
+    "butlcc:uuid:4baa00b9-44e0-4dc7-b28f-af72dcd3e655-r000",
+    "semant:b5b796a0-448f-4d1e-9c95-8a15ee958896:33"
+   ],
+   "sha1": "e48b521118a4610c0018021b00681d3a8c0683f7"
+  },
+  {
+   "id": "ret.rerank/s021",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:1191305",
+    "wikipedia:1227777",
+    "ud:PDT/wsj1158-001",
+    "wikipedia:1687207",
+    "wikipedia:847110"
+   ],
+   "sha1": "58156c2fcbfd6f260de2f6c89a31e02ac52d3269"
+  },
+  {
+   "id": "ret.rerank/s023",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:3edc0c90-c26b-11dc-bf6d-000d606f5dc6:136",
+    "semant:c41ec933-1649-40ca-83fb-cbf7ea3d2800:42",
+    "semant:c7e00d60-a226-11de-98c6-000d606f5dc6:44",
+    "semant:f9168bd1-1e0b-11eb-a034-5ef3fc9bb22f:69"
+   ],
+   "sha1": "9e7898aa9bbd039bce390be7871b5720711964bb"
+  },
+  {
+   "id": "ret.rerank/s024",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Veliké dni/Část první/V.",
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/Dvě Malorusky",
+    "wikisource:Ottův slovník naučný/Algebraické křivky",
+    "wikisource:Sekáči/XV."
+   ],
+   "sha1": "fb60de94a7a00b91f04d5921130e1cef50b7222c"
+  },
+  {
+   "id": "ret.rerank/s025",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:30dc4f6d-e585-48eb-9d4e-269a6f6544f8-r013",
+    "psp:1976fs/slsn/stenprot/012schuz/s012009",
+    "semant:d4c9b520-e6de-11dd-807e-0013d398622b:38",
+    "semant:c2b3fe50-b182-4004-977e-973866b1f245:80"
+   ],
+   "sha1": "6934819631da4876061a883e36596c2c243152ba"
+  },
+  {
+   "id": "ret.rerank/s026",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:1438765",
+    "wikipedia:778097",
+    "wikipedia:6517",
+    "butlcc:uuid:3670fe3a-90ed-11ee-a6e3-7fdbe1079ce5"
+   ],
+   "sha1": "c3db54a97683db9e700020db5aa93f6e99d0c431"
+  },
+  {
+   "id": "ret.rerank/s027",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:5fce8a3a-b073-11ee-b4dc-377b0f79206f",
+    "butlcc:uid:fea63aab-8d31-438b-1983-ba317c14152e",
+    "wikisource:Programové prohlášení vlády Petra Nečase/III. Zahraniční politika, Evropská unie, obrana",
+    "wikipedia:1227777",
+    "wikipedia:1104201"
+   ],
+   "sha1": "a2ccbb5e5652b7419702c99291b173724ee10054"
+  },
+  {
+   "id": "ret.rerank/s028",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:c911badc-90ef-11ee-9696-093856aaa656",
+    "ud:PDT/ln94205-42",
+    "ud:PDT/mf930709-023",
+    "ud:PDT/mf920924-032",
+    "butlcc:uuid:50f64b2a-90ec-11ee-b357-e770cc70532e"
+   ],
+   "sha1": "345e2c5a53b421f959b2bb465cf6e71e794b4092"
+  },
+  {
+   "id": "ret.rerank/s029",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:302927",
+    "ud:PDT/vesm9301-028",
+    "wikipedia:1215664",
+    "butlcc:uuid:6d4c17f2-c5ba-11ec-bf86-579a73dd6571"
+   ],
+   "sha1": "c34ad368087211ddb09acbdc8d5f0ed176851ffd"
+  },
+  {
+   "id": "ret.rerank/s030",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Šlechetnosť, ozdoba dítek/Nedbalá chůvička",
+    "wikisource:Sekáči/XV.",
+    "wikisource:Slasti a strasti cestujícího Čecha/Liberec. Psací tobolka. Fridland",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola XIV."
+   ],
+   "sha1": "106b5a7dff9a6df84bd5632c84b47eefa4d32faa"
+  },
+  {
+   "id": "ret.rerank/s031",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Moravské nápěvy",
+    "wikisource:Jan Cimbura/První část/VI",
+    "wikisource:Filologický důkaz, že „Moravské národní písně“ jsou podvrženým dílem Františka Sušila",
+    "wikisource:S poctivostí nezahyneš/3.",
+    "wikisource:Zpěvy páteční/Jen dál!",
+    "wikisource:Veliké dni/Část první/IV."
+   ],
+   "sha1": "de2a5b3f36759442de49eb9ecd933be23713aa3c"
+  },
+  {
+   "id": "ret.rerank/s032",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:b65fada0-e231-11ea-804d-005056827e51-r000",
+    "psp:1976fs/slsn/stenprot/019schuz/s019008",
+    "semant:e0d2ddae-1bfa-4714-b131-b6d3193faef5:161",
+    "semant:511b4f52-c31d-4143-a229-2080329a2aa4:42",
+    "psp:1976fs/slsn/stenprot/012schuz/s012010"
+   ],
+   "sha1": "e70cd2831b883186f4b5a1aca57e95c56381094d"
+  },
+  {
+   "id": "ret.rerank/s033",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:1337702",
+    "butlcc:uuid:9820760b-b072-11ee-b6b0-27418f5e301f",
+    "wikipedia:1295797",
+    "wikipedia:971654"
+   ],
+   "sha1": "ddf86f066925b07dbf49bb13dc6533445f95b954"
+  },
+  {
+   "id": "ret.rerank/s034",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:1c83d261-90ee-11ee-a71e-7fdbe1079ce5",
+    "wikipedia:82429",
+    "butlcc:uuid:143b2060-f5be-11ed-b63e-cb692bca5e84",
+    "wikipedia:1369638"
+   ],
+   "sha1": "8176bd77f9acafb3c4e0381781b7c5a57535cef4"
+  },
+  {
+   "id": "ret.rerank/s035",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:d8ef4ac0-5d4c-11ea-9076-005056827e52:3490",
+    "semant:51d79e20-0a65-11e8-a0cf-005056827e52:74",
+    "semant:48971b90-e1ca-11ee-bbf2-5ef3fc9bb22f:197",
+    "semant:3f354162-d232-46f6-9e33-a1bb056ec03f:58"
+   ],
+   "sha1": "a3ce84e8e1cd4b44a2ce480d61a3125f99cbfbe4"
+  },
+  {
+   "id": "ret.rerank/s036",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:537141",
+    "wikipedia:358062",
+    "wikipedia:1368927",
+    "butlcc:uuid:bdaf3c0e-b072-11ee-b6b6-27418f5e301f"
+   ],
+   "sha1": "d59cf7b1439870d1a480cfc9e5f752ee5f9009cb"
+  },
+  {
+   "id": "ret.rerank/s037",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:7611e0bf-435f-11dd-b505-00145e5790ea-r005",
+    "semant:f9cf88a7-435d-11dd-b505-00145e5790ea:60",
+    "psp:1895skc/1/stenprot/013schuz/s013007",
+    "semant:4e17f520-1e97-11eb-a034-5ef3fc9bb22f:115"
+   ],
+   "sha1": "e90d72f819a9e2f8423014336a5742b0dcfd310e"
+  },
+  {
+   "id": "ret.rerank/s038",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:661882",
+    "butlcc:uuid:856b3e06-90ee-11ee-a72d-7fdbe1079ce5",
+    "wikipedia:352849",
+    "ud:PDT/wsj0445-001"
+   ],
+   "sha1": "4296ee3bb58299665a54b77a1cbbdd3edbc651bf"
+  },
+  {
+   "id": "ret.rerank/s039",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Vzpomínky na paměť třicetileté činnosti Umělecké besedy 1863—1893/Miroslav Tyrš ve styku s českou produkcí výtvarnou",
+    "wikisource:Veliké dni/Část druhá/XX.",
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/Žalozpěv o smrti Jana Zajíce z Hasenburku. † 1495",
+    "wikisource:Jan Cimbura/Druhá část/IX"
+   ],
+   "sha1": "8f9fc2e2eb9f9e5da892072d3f6ee4a3c8f091cb"
+  },
+  {
+   "id": "ret.rerank/s040",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "ud:PDT/wsj0445-001",
+    "ud:PDT/wsj0090-001",
+    "ud:PDT/wsj0274-001",
+    "ud:PDT/wsj1845-001"
+   ],
+   "sha1": "ff977adbf8d1246ee2c074d3578782c803b946e5"
+  },
+  {
+   "id": "ret.rerank/s041",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:2a440432-f5be-11ed-a1a6-ac1f6b2de7ee",
+    "ud:PDT/ln94202-71",
+    "butlcc:uuid:835f8fd9-f5bd-11ed-bfc8-09cd9243a36a",
+    "ud:PDT/wsj2102-001"
+   ],
+   "sha1": "b91b803ee63f72b922cd6275b5679fc61a1bdab1"
+  },
+  {
+   "id": "ret.rerank/s042",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:624c0c12-f5be-11ed-89c3-8bae0e128054",
+    "wikipedia:575341",
+    "wikipedia:1766766",
+    "wikipedia:963392"
+   ],
+   "sha1": "38d49098cd9fd1d5b88583d443775fd47ce90114"
+  },
+  {
+   "id": "ret.rerank/s043",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Zpěvy páteční/Anděl strážce",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola XIII.",
+    "wikisource:Rybář Gulaj",
+    "wikisource:Jan Cimbura/Třetí část/II"
+   ],
+   "sha1": "931e1dd1be3cf7918d869f4159d004a9d55d21f8"
+  },
+  {
+   "id": "ret.rerank/s044",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:285471",
+    "wikipedia:575341",
+    "wikipedia:749806",
+    "wikipedia:860282"
+   ],
+   "sha1": "dde48336303c12d55c7d4beef44092fb6252428b"
+  },
+  {
+   "id": "ret.rerank/s045",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:9bf0295b-bcb5-11ea-9f96-ac1f6b2de7ee",
+    "wikipedia:550951",
+    "butlcc:uuid:e65f9b63-5ce7-11ea-8269-ac1f6b2de7ee",
+    "wikipedia:1711328",
+    "butlcc:uuid:c839d86c-f5be-11ed-8c1f-e3e243f9796b",
+    "wikipedia:285471"
+   ],
+   "sha1": "cf9511e10c8217b2a7569c8a04e44cdbd9868ba7"
+  },
+  {
+   "id": "ret.rerank/s046",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Bodláčí z Parnassu/Bodláčí s Parnassu",
+    "wikisource:Dni a noci/Ku sté ročnici revoluce francouzské",
+    "wikisource:První láska/III.",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola II.",
+    "wikisource:S poctivostí nezahyneš/6.",
+    "wikisource:Jan Cimbura/Druhá část/II"
+   ],
+   "sha1": "214d43bfc0970e7b4875165ce6726dff534cfae2"
+  },
+  {
+   "id": "ret.rerank/s047",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:1591749",
+    "wikipedia:886975",
+    "wikipedia:121955",
+    "butlcc:uuid:ea168564-b073-11ee-bad3-43d15c586e38"
+   ],
+   "sha1": "79fa0ddd1c945cbc112bb1d628f8e27536b3bdcd"
+  },
+  {
+   "id": "ret.rerank/s048",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "wikipedia:817072",
+    "ud:PDT/wsj1562-001",
+    "wikipedia:1104201",
+    "wikisource:Programové prohlášení vlády Mirka Topolánka (2007)",
+    "wikipedia:171648"
+   ],
+   "sha1": "f195b2794977319dd90f1349ebbcd8f551dd26e5"
+  },
+  {
+   "id": "ret.rerank/s049",
+   "task": "ret.rerank",
+   "stratum": "contemporary",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:868b07b3-5379-11ea-8269-ac1f6b2de7ee",
+    "wikipedia:1687207",
+    "butlcc:uuid:f36e5592-f5bd-11ed-b3fb-7fae67e3ae41",
+    "wikipedia:98586",
+    "butlcc:uuid:0423a3cd-90ed-11ee-b8ac-43d15c586e38"
+   ],
+   "sha1": "e37b7d9e78a372b14fccd1a2943d9680b238cdd8"
+  },
+  {
+   "id": "ret.rerank/s050",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "butlcc:uuid:613f671f-ebac-11ec-90b7-00155d01210b-r003",
+    "semant:a04daf00-1e98-11eb-a034-5ef3fc9bb22f:109",
+    "semant:f9cf88a7-435d-11dd-b505-00145e5790ea:60",
+    "semant:e1499e1e-6c69-46da-afda-b2cdb43a9ee9:75",
+    "semant:26b31e90-239e-11eb-bd18-005056827e51:215"
+   ],
+   "sha1": "245c711bdf5adc3072894acea25ed83e60ccf14c"
+  },
+  {
+   "id": "ret.rerank/s051",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:645c9d60-7dd5-11ec-8ca2-005056827e52:362",
+    "butlcc:uuid:3bb251f4-9900-11e5-8438-001b63bd97ba-r002",
+    "semant:af012940-e6de-11dd-9bd7-0013d398622b:45",
+    "semant:6a58b04c-8dfe-4311-805a-193cb12c637b:14"
+   ],
+   "sha1": "f7498c39308a201c27a66a74877e2f54e01f94ca"
+  },
+  {
+   "id": "ret.rerank/s052",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Dva „Hvězdáři“",
+    "wikisource:Jan Cimbura/První část/VI",
+    "wikisource:Slasti a strasti cestujícího Čecha/Snídaně",
+    "wikisource:Mistr Jan Hus (Karafiát)/VII. Hus velikán co kněz a kazatel"
+   ],
+   "sha1": "1b5b978a24b681b14ac201ef4b6182b489d287e6"
+  },
+  {
+   "id": "ret.rerank/s053",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Jan Cimbura/První část/VIII",
+    "wikisource:Dni a noci/Ku sté ročnici revoluce francouzské",
+    "wikisource:Mistr Jan Hus (Karafiát)/VI. Hus velikán co mistr",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola XII."
+   ],
+   "sha1": "462d2fdb74e875a5e19d664d8036d31114514cf5"
+  },
+  {
+   "id": "ret.rerank/s054",
+   "task": "ret.rerank",
+   "stratum": "historical",
+   "kind": null,
+   "documents": [
+    "wikisource:Eukleidovy Základy",
+    "wikisource:O poesii Jana Nerudy",
+    "wikisource:Ottův slovník naučný/Algebraické křivky",
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/Svatým čtrnácti Pomocníkům po vykonaných cestách, r. 1492",
+    "wikisource:P. František Doucha (Vodička)",
+    "wikisource:Ottův slovník naučný/Forma"
+   ],
+   "sha1": "d0f712c72cdef1a4ba006217552f785ae490183f"
+  },
+  {
+   "id": "ret.rerank/s055",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:81523906-3351-4b71-95c4-6a164957cbda:503",
+    "semant:c7e9f320-183a-11eb-979b-005056827e52:9",
+    "psp:1976fs/slsn/stenprot/019schuz/s019008",
+    "semant:07bf6bf0-6370-11e4-8b87-001018b5eb5c:140"
+   ],
+   "sha1": "1adcd43e8fdbc3442fc1dd562c0325c4eed62858"
+  },
+  {
+   "id": "ret.rerank/s056",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:b199013f-4334-11e1-1431-001143e3f55c:39",
+    "semant:3313cd9b-5ca4-400d-bbb7-b37414e223bd:100",
+    "semant:33350c60-5756-11ea-80dc-5ef3fc9bb22f:13",
+    "semant:b89700c6-4620-4863-b0b1-181a86a47480:98"
+   ],
+   "sha1": "963d369b722b100bc665cf6cdbbbae211483187f"
+  },
+  {
+   "id": "ret.rerank/s057",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:993d8e10-1aaf-11dd-a8cf-000d606f5dc6:105",
+    "semant:44505c10-9089-11de-b00b-000d606f5dc6:98",
+    "semant:be70aaa0-383a-4152-9f36-31443a6c4912:4",
+    "semant:0222af04-e945-4483-93be-073ba3856e32:56"
+   ],
+   "sha1": "eff721da07d739438d9bfe11ff1212196d9dc38b"
+  },
+  {
+   "id": "ret.rerank/s058",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:302c4300-18b1-11e0-bbf2-0013d398622b:5",
+    "semant:46931b50-384b-11ea-8f9e-005056827e51:173",
+    "semant:7f94a000-02f2-11eb-8183-005056827e52:55",
+    "semant:511b4f52-c31d-4143-a229-2080329a2aa4:42"
+   ],
+   "sha1": "4ab65856c63c7f07c3d1c51c7170202fb35f3385"
+  },
+  {
+   "id": "ret.rerank/s059",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:dd77347e-6538-4aa3-b2a1-bbd37ad70df3:48",
+    "psp:1960ns/stenprot/005schuz/s005008",
+    "semant:e0c73543-6f3f-11e1-1726-001143e3f55c:213",
+    "semant:d057031b-c52c-4ca9-b914-59a96bc6403a:525"
+   ],
+   "sha1": "963f57f65aa49601ad2a3ab0f3827f0ffa0844b3"
+  },
+  {
+   "id": "ret.rerank/s060",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:a32f0fb1-1272-4b75-97dc-34671e77e9c5:78",
+    "semant:6c40e510-c1d5-11dd-a9a6-0013d398622b:33",
+    "semant:665d1cd9-81fe-4292-af82-c24d71717a89:12",
+    "semant:1caa5900-1590-11e8-8ee4-005056825209:31"
+   ],
+   "sha1": "eac6492211058910c126f9b5a56a9615ca6b0b76"
+  },
+  {
+   "id": "ret.rerank/s061",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:c8d6ce70-a1ef-11de-99a8-000d606f5dc6:45",
+    "semant:4fc2eb6b-712c-11e2-83a5-005056a60003:320",
+    "psp:1867_69skc/2/stenprot/015schuz/s015003",
+    "semant:6a58b04c-8dfe-4311-805a-193cb12c637b:14"
+   ],
+   "sha1": "b8db2be5b66de8a92d446172822725e31d65b838"
+  },
+  {
+   "id": "ret.rerank/s062",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:ec4b3fbd-4154-4ec9-9e71-f5bae70b5072:45",
+    "semant:d36128ef-e106-4f61-aec0-f9a0a96d8bde:11",
+    "semant:3d833553-3dcb-11e1-1331-001143e3f55c:5",
+    "semant:f9244a21-6bbf-4e41-a03d-21cf98e1a29d:163"
+   ],
+   "sha1": "230b1b7322a30e365b0e1ac9466bc907713a2a4d"
+  },
+  {
+   "id": "ret.rerank/s063",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:ffa833b2-f7ad-4771-9b64-fd74b7d937f8:47",
+    "psp:1960ns/stenprot/005schuz/s005008",
+    "semant:c5a11351-435d-11dd-b505-00145e5790ea:5",
+    "semant:3f354162-d232-46f6-9e33-a1bb056ec03f:58"
+   ],
+   "sha1": "55061490781aaf7207f10b082b72af95997cc64e"
+  },
+  {
+   "id": "ret.rerank/s064",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "semant:03151000-134c-44e8-98d2-1570f4caff31:0",
+    "semant:f3ccee00-e3f2-4e3b-a0ba-b1b710440735:107",
+    "semant:d4c9b520-e6de-11dd-807e-0013d398622b:38",
+    "psp:1976fs/slsn/stenprot/012schuz/s012010",
+    "semant:ea141e34-4290-48e3-94d3-2619308f8149:0"
+   ],
+   "sha1": "5fffd9cb9e47d4b27abccce02aa6fccfd9351e05"
+  },
+  {
+   "id": "ret.rerank/s065",
+   "task": "ret.rerank",
+   "stratum": "ocr",
+   "kind": null,
+   "documents": [
+    "psp:1960ns/stenprot/017schuz/s017018",
+    "semant:07bf6bf0-6370-11e4-8b87-001018b5eb5c:140",
+    "semant:4e7c0885-4023-11e1-3085-001143e3f55c:15",
+    "semant:e83bcfec-1069-4fb6-97b2-cbf99fabbd13:21"
+   ],
+   "sha1": "0e9317839e4edb3956d2e2fb6418c050ff888a40"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s001",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:1668982"
+   ],
+   "sha1": "9aa7c8f6619ee2e4a19b1103285589c52a4f6a7f"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s002",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "empty",
+   "documents": [
+    "wikisource:Balady a romance/Romance helgolandská"
+   ],
+   "sha1": "4169bf5d20a2e9b1a6c4fb211ce5499172fe53d3"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s003",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "psp:1872skc/4/stenprot/022schuz/s022006"
+   ],
+   "sha1": "3a4ec65d28e1dcf11935f9d9679c27de91226157"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s004",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:1774710"
+   ],
+   "sha1": "18ff70195d09c29cd1e6d96cf24b2d85439b2414"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s005",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "ud:PDT/ln94209-5"
+   ],
+   "sha1": "bf8e734fb038f497d7dee86f3e92c3fe946c8f13"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s006",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Forma"
+   ],
+   "sha1": "52a974b70f1583ea50f5fc3913a3f9d6568019ac"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s007",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "empty",
+   "documents": [
+    "butlcc:uuid:0f713dce-f5be-11ed-907a-0ddb885ededd"
+   ],
+   "sha1": "4174aefb2c529f3d85911121091c828e8fac07cb"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s008",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Kteří jsou?"
+   ],
+   "sha1": "5effb6f94182d1a8591251cb0a0e2ddf0e06a96a"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s009",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:1471688"
+   ],
+   "sha1": "1e943f431178374d199f24d6b83488db46f715f0"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s010",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:1447076"
+   ],
+   "sha1": "a76c862fecec56dd957228a1b15ed610671dbc4e"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s011",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Dni a noci/Píšťala Panova"
+   ],
+   "sha1": "31f163e758bbedcfe9f43c2dc8e99d33ed403a40"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s012",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Mistr Jan Hus (Karafiát)/IX. Hus muž Boží"
+   ],
+   "sha1": "60d672ff1aef33dcdd2b2349cda33e0e29d6b448"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s013",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:ea8b8940-7afd-11dc-a752-000d606f5dc6:1"
+   ],
+   "sha1": "aa92182c1ad1f8a636c08cccf8a26f8dcc60edff"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s014",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Chraštice"
+   ],
+   "sha1": "43dc9ae620395b5bd61413fbe6be8fc2b640c795"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s015",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "psp:1895skc/1/stenprot/013schuz/s013005"
+   ],
+   "sha1": "6bb31d2ec66fd6a8ba45ccd3c38fbc1327293ab6"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s016",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "empty",
+   "documents": [
+    "wikipedia:358062"
+   ],
+   "sha1": "128b68b394c9b1803bc4da80fb1760281c42f944"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s017",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Husí osada na Libuši"
+   ],
+   "sha1": "25cb52aaa9c752ed2f9e8d47002d96813d584629"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s018",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:42b76e10-f3b0-11e6-85e6-5ef3fc9ae867:22"
+   ],
+   "sha1": "63f96dc75c088e9f07052b5513613a5d60f3661e"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s019",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Sekáči/VII."
+   ],
+   "sha1": "96bbe10f8739f524bb20e75b326f7b4d76facbff"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s020",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "ud:PDT/ln94203-15"
+   ],
+   "sha1": "9b07441504c759b5a43d243c7777993ac998725a"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s021",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Veliké dni/Část druhá/XV."
+   ],
+   "sha1": "c440f7737491ab7ba44cfcf06b0281be6ed4da8e"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s022",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:První láska/III."
+   ],
+   "sha1": "3338758a6f544a21f5b0356532c8612d974cbb1f"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s023",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:c4349be3-a40f-4e23-897e-1c844ca557cf:111"
+   ],
+   "sha1": "cffb86f4c3d586565dcab4367a05418cb00581d6"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s024",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "empty",
+   "documents": [
+    "semant:3baa9bf0-4176-11e3-9c86-005056827e51:1137"
+   ],
+   "sha1": "c33c91f6e84909cbc2402d4fd429a9be3708cdbc"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s025",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Veliké dni/Část druhá/V."
+   ],
+   "sha1": "a0993e097098fd4005d08a0e37228e3b51795311"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s026",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:4f206520-99a8-11ea-b6e0-005056827e51:18"
+   ],
+   "sha1": "75161e2b585867c35bc52bbf343dbf1302678336"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s027",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:a32f0fb1-1272-4b75-97dc-34671e77e9c5:78"
+   ],
+   "sha1": "40ff5cb08c93c439016980e3cd47a4635f9707fb"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s028",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:07538940-cfce-11dc-9067-000d606f5dc6:149"
+   ],
+   "sha1": "6f94f26ec35bf020459a8ae1514ef738cb51e5f5"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s029",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Šlechetnosť, ozdoba dítek/Každý zlý čin vyzradí se"
+   ],
+   "sha1": "204ba6ba941a27d37402c1a8b4ebd65ed6542006"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s030",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "ud:PDT/vesm9301-003"
+   ],
+   "sha1": "690dcbc3a10c354714008bb520663ae5a07acd3e"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s031",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Nebušice"
+   ],
+   "sha1": "9faef49b0155a0b8f25b5a4e214502eba301f4ad"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s032",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Bóže sedleško"
+   ],
+   "sha1": "fe728b4f57f31693100cd9b4563eb094d849b52d"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s033",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "empty",
+   "documents": [
+    "semant:20fd06a0-049a-11eb-98c2-5ef3fc9ae867:78"
+   ],
+   "sha1": "23afffa9bd66dca4a9a19e38be08040c7f741816"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s034",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "empty",
+   "documents": [
+    "ud:PDT/lnd94105-065"
+   ],
+   "sha1": "4b469c7b4f7f087c4601ee25af826d812d713d65"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s035",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "historical",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Alkidamas z Elaie"
+   ],
+   "sha1": "9f454d12c6508592963abbe4fe969fcb8dca4382"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s036",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:1363396"
+   ],
+   "sha1": "b1107e43dcb4e76d20005dfe262b4c6c80c0aac0"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s037",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:9b4705e0-1e1d-11eb-a034-5ef3fc9bb22f:62"
+   ],
+   "sha1": "93c7c969fff50e5a042ae3cd0ad8f52206c1944b"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s038",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:1231177"
+   ],
+   "sha1": "545a9fd38e004eaf96a69113e883a1871cad4566"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s039",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:00bd4140-f67f-11e4-92a1-5ef3fc9bb22f:148"
+   ],
+   "sha1": "994d0a242076823467adfe8bd1562902ca6eb86b"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s040",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "empty",
+   "documents": [
+    "psp:1960ns/stenprot/005schuz/s005006"
+   ],
+   "sha1": "7309619f9762e81a2147d3df96341b3f32d67b20"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s041",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:863b4bd0-239e-11eb-bd18-005056827e51:13"
+   ],
+   "sha1": "ff1cc504f77c73b8b02ca7d75ae440aa2cdbd3cf"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s042",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:b78fd9e5-c441-43d7-b2a4-7a41484c7ffa:23"
+   ],
+   "sha1": "edf00665811b49ef6fe55c7c4f302d6e3cdeac43"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s043",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikisource:Pozdě k ránu/Subtilnost smutku"
+   ],
+   "sha1": "cc8e6a14b821fb6e71f58625ac3943b6038d3eee"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s044",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:1441234"
+   ],
+   "sha1": "0a791b1ef47be3e95f36c8b6204ba092edf8bcd2"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s045",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "contemporary",
+   "kind": "positive",
+   "documents": [
+    "wikipedia:848669"
+   ],
+   "sha1": "992c9184ef9f193d60b302671da4e577e1b01899"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s046",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:c7e00d60-a226-11de-98c6-000d606f5dc6:44"
+   ],
+   "sha1": "7f7664cae898a4406f68e26ecaa9daf0644915f1"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s047",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:a2851432-7f03-4e0e-bd5c-bfb00c2873c0:12"
+   ],
+   "sha1": "0a96c1a3900f2f7f5512fa464f525cf80fadcf49"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s048",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "empty",
+   "documents": [
+    "semant:156a2d50-a394-11ec-adf7-5ef3fc9bb22f:392"
+   ],
+   "sha1": "999a1023bcdb089b2568f0ebca07a36c99aee171"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s049",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:22b7c5f4-fda6-4676-bc73-91f33bfa5f35:11"
+   ],
+   "sha1": "5b7d8a7df8bf1cc000d88bab8c0fe1ba5ba941be"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s050",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:40852e40-ac4d-11e9-9209-005056827e51:65"
+   ],
+   "sha1": "80727bf88b8d7fc38f1a835c2c269bfe1fef8139"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s051",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:6a58b04c-8dfe-4311-805a-193cb12c637b:14"
+   ],
+   "sha1": "19385032d7815f289bcf85e6d12b82000f3d2a15"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s052",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:4e7c0897-4023-11e1-3085-001143e3f55c:2"
+   ],
+   "sha1": "79255c2e8fbc7323a770bbd26f57a0e446a4df68"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s053",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:3edc0c90-c26b-11dc-bf6d-000d606f5dc6:136"
+   ],
+   "sha1": "6687ff3354a6f93e197816221f6612c1e557b602"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s054",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:b7548c47-5389-4926-ba5d-a8c407f9a5d2:60"
+   ],
+   "sha1": "49168512122a4b20267f2d7864f8715cf2350483"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s055",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:aaf24b16-8451-4e23-a8f2-4b1405d10474:42"
+   ],
+   "sha1": "15338c8a071fcac10d34c87a96901be1b913d5a2"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s056",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:a4ab206f-ef29-4f40-b56f-23f554b09288:43"
+   ],
+   "sha1": "003699a405a591702c9c0ce071b91b9fe233e35c"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s057",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:33350c60-5756-11ea-80dc-5ef3fc9bb22f:13"
+   ],
+   "sha1": "5d57a20f8c655e2bf4338bf486d11ea9bbc93642"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s059",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "psp:1872skc/4/stenprot/022schuz/s022002"
+   ],
+   "sha1": "0dc289c005e88c2ab49d330ff8a0aea85c05fcbc"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s060",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "psp:1960ns/stenprot/017schuz/s017004"
+   ],
+   "sha1": "bee0d695fcd7552b0fcf39ec9df8a81bbcad7ab9"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s061",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "empty",
+   "documents": [
+    "semant:2108bd90-b5b0-11e4-a7a2-005056827e51:311"
+   ],
+   "sha1": "397ad10a18b34aa60ef3525244b90ab4fe3a62f7"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s062",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:4b1a86b0-0d4b-11eb-8a5d-005056825209:20"
+   ],
+   "sha1": "b40315e44b49b6d76914a2c05b256351859d722c"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s063",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:645c9d60-7dd5-11ec-8ca2-005056827e52:362"
+   ],
+   "sha1": "6e804ae53b8f66afd475f88e2d8d7cc9435c7106"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s064",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:b33ad670-435d-11dd-b505-00145e5790ea:15"
+   ],
+   "sha1": "128abadde42ff0161fce6593f66ab9bfa86334ac"
+  },
+  {
+   "id": "ret.relevant_span_highlight/s065",
+   "task": "ret.relevant_span_highlight",
+   "stratum": "ocr",
+   "kind": "positive",
+   "documents": [
+    "semant:746ef290-183a-11eb-979b-005056827e52:0"
+   ],
+   "sha1": "5492fb0553434d094c000ea0bffdc72295e6992b"
+  },
+  {
+   "id": "ret.grounded_answer/s001",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uuid:c6799f17-7688-11ed-ab37-51db5fcc32bc",
+    "wikipedia:1487319",
+    "wikipedia:1441234"
+   ],
+   "sha1": "f9d388f657b4d06586a02cb4adb7920189548ded"
+  },
+  {
+   "id": "ret.grounded_answer/s002",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "wikipedia:1340309",
+    "wikipedia:1522572",
+    "wikipedia:1154852"
+   ],
+   "sha1": "72b6293f5da40f935b3b0cf788a678573f5d19b3"
+  },
+  {
+   "id": "ret.grounded_answer/s003",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:9dadfe50-e868-11ea-9a6f-5ef3fc9ae867:10",
+    "semant:4e7c08dc-4023-11e1-3085-001143e3f55c:26",
+    "semant:204b10c0-99a7-11ea-b6e0-005056827e51:66"
+   ],
+   "sha1": "8d5e29afba007ddc322bcdc3cdf9d28a82dcbf06"
+  },
+  {
+   "id": "ret.grounded_answer/s004",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uuid:31ad3555-90f1-11ee-9946-dd9503bf4578",
+    "wikipedia:1821952",
+    "wikipedia:607642"
+   ],
+   "sha1": "00986e023b68d6aa72a46dcb396d39c0e28c92a2"
+  },
+  {
+   "id": "ret.grounded_answer/s005",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Plymouth Sound",
+    "wikisource:Veliké dni/Část první/I.",
+    "wikisource:Dni a noci/Ku sté ročnici revoluce francouzské"
+   ],
+   "sha1": "acae9f2bac997d204f066ee74fc64e7e837f7595"
+  },
+  {
+   "id": "ret.grounded_answer/s007",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "unanswerable",
+   "documents": [
+    "wikipedia:112564",
+    "wikipedia:189441",
+    "wikipedia:182867"
+   ],
+   "sha1": "0fb8d47b0abc0306b8d227873637befe6b84dcae"
+  },
+  {
+   "id": "ret.grounded_answer/s008",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uuid:481233cd-f5be-11ed-89b2-8bae0e128054",
+    "wikipedia:899410",
+    "wikipedia:112564"
+   ],
+   "sha1": "3f40f3995394b76c425cd308935eabb4145e769f"
+  },
+  {
+   "id": "ret.grounded_answer/s009",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Česká čítanka pro druhou třídu škol středních/Všem se nelze zachovati",
+    "wikisource:Jan Cimbura/Druhá část/IX",
+    "wikisource:Čistota tělesná v novém světle"
+   ],
+   "sha1": "65b73585a76905ceaecb04e2fc241de73b892d90"
+  },
+  {
+   "id": "ret.grounded_answer/s010",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uuid:87241b1b-b073-11ee-882c-df26a9a59492",
+    "wikipedia:749806",
+    "ud:PDT/ln94202-13"
+   ],
+   "sha1": "20621aa683e964c957ebbd88d6d31ac5f888a0d4"
+  },
+  {
+   "id": "ret.grounded_answer/s011",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Šlechetnosť, ozdoba dítek/Kdo tobě kamenem, ty jemu chlebem",
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/Dvě Malorusky",
+    "wikisource:S poctivostí nezahyneš/15."
+   ],
+   "sha1": "c1d6a18fc119486f5a3644a5824df103deec3fbe"
+  },
+  {
+   "id": "ret.grounded_answer/s012",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "wikipedia:366018",
+    "wikipedia:1215664",
+    "wikipedia:1505913"
+   ],
+   "sha1": "5a1f599ef203c10b8bded6e64b2fdcfdd89613d7"
+  },
+  {
+   "id": "ret.grounded_answer/s013",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uuid:30dc4f6d-e585-48eb-9d4e-269a6f6544f8-r013",
+    "semant:f9ca09e8-435d-11dd-b505-00145e5790ea:148",
+    "psp:1960ns/stenprot/017schuz/s017002"
+   ],
+   "sha1": "2133ddfabdf08b538b32ff1bd8e8490bd852cd6c"
+  },
+  {
+   "id": "ret.grounded_answer/s014",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Staré obrazy Vyšehradu",
+    "wikisource:Z pohanského Vyšehradu",
+    "wikisource:Plavec Viktora"
+   ],
+   "sha1": "b30986d6afb94137c295981ea6b7fd26194590e3"
+  },
+  {
+   "id": "ret.grounded_answer/s015",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Moravské nápěvy",
+    "wikisource:Dni a noci/Ku sté ročnici revoluce francouzské",
+    "wikisource:S poctivostí nezahyneš/14."
+   ],
+   "sha1": "9ed3389980bee8bb97eed97a83148226e9afa3ab"
+  },
+  {
+   "id": "ret.grounded_answer/s016",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:07bf6bf0-6370-11e4-8b87-001018b5eb5c:140",
+    "semant:4da14393-2c90-4df9-bab4-79dab5a87baf:819",
+    "psp:1960ns/stenprot/017schuz/s017018"
+   ],
+   "sha1": "5cc7be92b3a99fd56eb7b10e03ebfe91f3bd745c"
+  },
+  {
+   "id": "ret.grounded_answer/s017",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uuid:2b6aee24-90f0-11ee-8438-c5a1a7253648",
+    "butlcc:uuid:87efbdc2-ea40-11e9-b67a-ac1f6b2de7ee",
+    "butlcc:uid:a6f4ee18-5c94-24d3-eeeb-496d6e04ad28"
+   ],
+   "sha1": "933bfaf40dfd59668c3e5f662ba822c4c75028c6"
+  },
+  {
+   "id": "ret.grounded_answer/s018",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "ud:PDT/wsj0133-001",
+    "ud:PDT/wsj0445-001",
+    "ud:PDT/wsj0330-001"
+   ],
+   "sha1": "025ea45184627685d15b9b1b55650f2ecbc87be1"
+  },
+  {
+   "id": "ret.grounded_answer/s019",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "wikipedia:1154852",
+    "wikipedia:357597",
+    "wikipedia:886975"
+   ],
+   "sha1": "6830562d87b573047002effb8f35323461d7cc87"
+  },
+  {
+   "id": "ret.grounded_answer/s020",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:ceebf444-8ec0-43d9-adcf-f7dd1e93d447:2420",
+    "semant:d98f855c-574f-493e-a5e7-96afc8e9585a:168",
+    "semant:4b1a86b0-0d4b-11eb-8a5d-005056825209:20"
+   ],
+   "sha1": "02172c48dce036151ca21e0bbf126df60e9e8e86"
+  },
+  {
+   "id": "ret.grounded_answer/s021",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "unanswerable",
+   "documents": [
+    "butlcc:uuid:27e2538c-f5be-11ed-8af3-d95306200231",
+    "ud:PDT/ln95043-014",
+    "butlcc:uuid:c0c42dbe-f5bd-11ed-9cec-4b41dce27ebe"
+   ],
+   "sha1": "9866aecc456a28c7768eb4ad9b825c676ce35a64"
+  },
+  {
+   "id": "ret.grounded_answer/s022",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "wikipedia:1676529",
+    "ud:PDT/mf930713-138",
+    "butlcc:uuid:cb7fa4c5-f5bd-11ed-aaa1-5b098f61c312"
+   ],
+   "sha1": "1d6658b553b90dd9ce1093a81483b743e94c22fb"
+  },
+  {
+   "id": "ret.grounded_answer/s023",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Falun",
+    "wikisource:Jan Cimbura/Druhá část/IV",
+    "wikisource:Vzpomínky na paměť třicetileté činnosti Umělecké besedy 1863—1893/Umělecká beseda 1863—1893"
+   ],
+   "sha1": "745a23c49967968330a750710e882ebe91f8aad0"
+  },
+  {
+   "id": "ret.grounded_answer/s024",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uid:2ff2049f-d6d0-e1d2-7467-ef95a4eebd6b",
+    "wikipedia:799209",
+    "butlcc:uuid:c839d86c-f5be-11ed-8c1f-e3e243f9796b"
+   ],
+   "sha1": "80a3f32b2ebf80f1a5e8882ab9a0c3cad351ed72"
+  },
+  {
+   "id": "ret.grounded_answer/s025",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uuid:c9b49e6b-f5bd-11ed-b238-d544c676cfb7",
+    "butlcc:uuid:4462c585-b073-11ee-8546-99096727feb8",
+    "butlcc:uuid:31ac126b-90ed-11ee-81df-2fc6dd2d9541"
+   ],
+   "sha1": "adcde5cecc914c8665328b30951d8c5f4e6921e6"
+  },
+  {
+   "id": "ret.grounded_answer/s026",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uuid:8c45d3c5-90ef-11ee-9fe5-079420bfc379",
+    "wikipedia:1231177",
+    "wikisource:Programové prohlášení vlády Mirka Topolánka (2007)"
+   ],
+   "sha1": "ae3da3b0694a159c735795bb9c869c94991fd334"
+  },
+  {
+   "id": "ret.grounded_answer/s027",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "psp:1908skc/1/stenprot/011schuz/s011003",
+    "semant:4d019c60-69f4-11eb-85f5-5ef3fc9ae867:60",
+    "psp:1872skc/4/stenprot/022schuz/s022006"
+   ],
+   "sha1": "c8ad4049945ca147f2d3e0c0a0767d480f94e724"
+  },
+  {
+   "id": "ret.grounded_answer/s028",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "unanswerable",
+   "documents": [
+    "butlcc:uuid:388e7ad8-4048-11e1-1331-001143e3f55c-r001",
+    "semant:cd86d3e6-641c-43af-82b7-91955e376488:32",
+    "butlcc:uuid:7611e0bf-435f-11dd-b505-00145e5790ea-r005"
+   ],
+   "sha1": "7aa19537643900ba38d536f3bfb79269cb93344f"
+  },
+  {
+   "id": "ret.grounded_answer/s029",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Přemyslovci/Břetislav na Velehradě",
+    "wikisource:Plavec Viktora",
+    "wikisource:Mistr Jan Hus (Karafiát)/IV. Hus velikán co člověk"
+   ],
+   "sha1": "d65427ce537272d27ec3a895e655970449dec72a"
+  },
+  {
+   "id": "ret.grounded_answer/s030",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:První láska/VII.",
+    "wikisource:Jan Cimbura/Třetí část/III",
+    "wikisource:S poctivostí nezahyneš/15."
+   ],
+   "sha1": "6dcc56c748620891006e2882790559d32513929e"
+  },
+  {
+   "id": "ret.grounded_answer/s031",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "ud:PDT/ln94200-23",
+    "ud:PDT/ln94203-140",
+    "butlcc:uuid:6f9c3c75-b072-11ee-9a2f-cb349f32c72d"
+   ],
+   "sha1": "9663452d6dd3dd3a6a2b81b55fa0730f826d5184"
+  },
+  {
+   "id": "ret.grounded_answer/s032",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uuid:9bb7fbd5-b072-11ee-b515-e770cc70532e",
+    "ud:PDT/wsj1980-001",
+    "wikipedia:395075"
+   ],
+   "sha1": "29ebef24545f9afa62fa963fac9ddf473d4815f8"
+  },
+  {
+   "id": "ret.grounded_answer/s033",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:18482d50-b250-11e6-bf7b-005056825209:2",
+    "semant:ec5d1850-8f49-4d38-b169-19951ec9ec6f:5",
+    "semant:34c67ac5-7aee-4e22-a779-974400c71837:2"
+   ],
+   "sha1": "8ed205e5bbdd9c899bb68a3814f7d921426dad81"
+  },
+  {
+   "id": "ret.grounded_answer/s034",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "ud:PDT/wsj0772-001",
+    "wikipedia:1885800",
+    "wikipedia:1631735"
+   ],
+   "sha1": "87897833340d0defc19e8cc423f845ea0d0beaa7"
+  },
+  {
+   "id": "ret.grounded_answer/s035",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Mistr Jan Hus (Karafiát)/X. Hus, jak rostl",
+    "wikisource:Ze srdce k srdcím/Rok „v Němcích“",
+    "wikisource:Tragický skon profesora V. Junga na c. k. státní průmyslové škole"
+   ],
+   "sha1": "2abe624afa149f24f06b8b84e5bb8f6250b25843"
+  },
+  {
+   "id": "ret.grounded_answer/s037",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "unanswerable",
+   "documents": [
+    "wikipedia:1544400",
+    "butlcc:uuid:1b8db2b0-b074-11ee-90fd-2bb275bd12d8",
+    "wikipedia:1766766"
+   ],
+   "sha1": "dc22a469e487a05258f828e1cdd5c540fd22046e"
+  },
+  {
+   "id": "ret.grounded_answer/s038",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "wikipedia:302927",
+    "wikisource:Projev předsedy vlády V. Klause při příležitosti otevření nového Burzovního paláce",
+    "butlcc:uuid:55308551-f5be-11ed-805f-51db5fcc32bc"
+   ],
+   "sha1": "88aa4321952049e0d0b7b055373c12d4b7aee6de"
+  },
+  {
+   "id": "ret.grounded_answer/s039",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uuid:12c2bd15-90ec-11ee-84b8-63b601a134fe",
+    "butlcc:uuid:05802874-b074-11ee-a154-079420bfc379",
+    "butlcc:uuid:94d8bb91-b073-11ee-949a-1d160d20b9e0"
+   ],
+   "sha1": "f51dbb4073e37755662b03645209b3d6af574d1b"
+  },
+  {
+   "id": "ret.grounded_answer/s040",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:018eccc1-23b2-11ed-9d0b-005056825209:2023",
+    "psp:1872skc/4/stenprot/022schuz/s022006",
+    "semant:f23f14a6-6dce-47bb-89f9-27977afc2e60:61"
+   ],
+   "sha1": "270bc76b27893b859d56c7aecf0ab7a104f85fd6"
+  },
+  {
+   "id": "ret.grounded_answer/s041",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "ud:PDT/cmpr9417-037",
+    "wikipedia:1885800",
+    "wikipedia:500403"
+   ],
+   "sha1": "d61c3a24a11174c7038274b4dbed1a448da8126e"
+  },
+  {
+   "id": "ret.grounded_answer/s042",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:aec592f4-803f-414f-b4af-f5aea012b175:31",
+    "semant:eb6b7840-e6de-11dd-a7d6-0013d398622b:26",
+    "semant:4d74a360-328c-11e8-b3ce-5ef3fc9bb22f:121"
+   ],
+   "sha1": "55fd22f011a03340d7cfd7cd2c912c8a779be2c5"
+  },
+  {
+   "id": "ret.grounded_answer/s043",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uid:0de685fa-ca96-a4a8-7dd2-719b10827ad8",
+    "butlcc:uuid:f36e5592-f5bd-11ed-b3fb-7fae67e3ae41",
+    "wikipedia:182867"
+   ],
+   "sha1": "b096a4c72ad7187ae95f4ac968129a886ee5db24"
+  },
+  {
+   "id": "ret.grounded_answer/s044",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "unanswerable",
+   "documents": [
+    "semant:2c23f750-08ed-11ee-86bd-005056827e52:163",
+    "psp:1976fs/slsn/stenprot/019schuz/s019010",
+    "semant:f9cf88a7-435d-11dd-b505-00145e5790ea:60"
+   ],
+   "sha1": "19ed57fb57e95ef2957293160ed9ac1cf6d506a3"
+  },
+  {
+   "id": "ret.grounded_answer/s045",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:07d3a3d0-2380-11ed-af34-5ef3fc9bb22f:130",
+    "semant:34c67ac5-7aee-4e22-a779-974400c71837:2",
+    "semant:46931b50-384b-11ea-8f9e-005056827e51:173"
+   ],
+   "sha1": "ed1c4ad78d063e7a5070cb3f3e9e580f048617fa"
+  },
+  {
+   "id": "ret.grounded_answer/s047",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "butlcc:uuid:e3ac2228-b035-434f-835b-bd4eda075f91-r004",
+    "psp:1960ns/stenprot/005schuz/s005008",
+    "psp:1960ns/stenprot/017schuz/s017001"
+   ],
+   "sha1": "f0b6bd3de943fa69b8fa96654f727119a31df03d"
+  },
+  {
+   "id": "ret.grounded_answer/s048",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "wikipedia:1471688",
+    "wikipedia:98586",
+    "wikipedia:1676529"
+   ],
+   "sha1": "a081a3029c9e3df72c13a62b5d72043e0c88cf27"
+  },
+  {
+   "id": "ret.grounded_answer/s049",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "wikipedia:1522572",
+    "wikipedia:1711328",
+    "wikipedia:1154852"
+   ],
+   "sha1": "6a2ed74dda1ff96c5af7d13e19717c5310df8987"
+  },
+  {
+   "id": "ret.grounded_answer/s050",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:eeb142b0-ff16-11dc-a90f-000d606f5dc6:336",
+    "butlcc:uuid:7611e0bf-435f-11dd-b505-00145e5790ea-r005",
+    "semant:c1c00a4b-0f0e-45a5-af91-0f35b09bd695:51"
+   ],
+   "sha1": "cddb285cf15e1fa94b1d5914abb16b30180da4f6"
+  },
+  {
+   "id": "ret.grounded_answer/s051",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:2487bc20-3283-11e8-9567-5ef3fc9ae867:91",
+    "semant:39d037e0-0150-11ea-a20e-005056827e51:671",
+    "semant:22a1e08a-85b5-46cb-84c5-2f6c4246f539:12"
+   ],
+   "sha1": "c9618c692ea182d1e2cee013acfc2c1cfb203bcd"
+  },
+  {
+   "id": "ret.grounded_answer/s052",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "unanswerable",
+   "documents": [
+    "butlcc:uuid:38925421-f5be-11ed-b20b-23e6e61e2cbd",
+    "wikipedia:1711293",
+    "butlcc:uuid:1b23a56f-bd16-11ec-bf85-579a73dd6571"
+   ],
+   "sha1": "d46cb44cc902769b4ac1ff596736b0bbf3ab3544"
+  },
+  {
+   "id": "ret.grounded_answer/s053",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:S poctivostí nezahyneš/13.",
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/Dvě Malorusky",
+    "wikisource:Pražští novináři a Prušáci za okupace Prahy r. 1866"
+   ],
+   "sha1": "db731e088a5c4850e00454773e24a5e135e291e7"
+  },
+  {
+   "id": "ret.grounded_answer/s054",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:4d74a360-328c-11e8-b3ce-5ef3fc9bb22f:121",
+    "semant:07d3a3d0-2380-11ed-af34-5ef3fc9bb22f:130",
+    "semant:c359e3d4-33a3-4fc1-a4d8-d9415392c6f3:1"
+   ],
+   "sha1": "e8ff358da36bda17e245f8ed2ca644cf775292f1"
+  },
+  {
+   "id": "ret.grounded_answer/s055",
+   "task": "ret.grounded_answer",
+   "stratum": "contemporary",
+   "kind": "answerable",
+   "documents": [
+    "ud:PDT/ln94209-22",
+    "ud:PDT/wsj0274-001",
+    "ud:PDT/cmpr9410-046"
+   ],
+   "sha1": "e2fd90ccf19288d869a5244bcad61e64b23cc694"
+  },
+  {
+   "id": "ret.grounded_answer/s056",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:b33ad670-435d-11dd-b505-00145e5790ea:15",
+    "semant:22575ff0-fa50-11e9-979f-5ef3fc9ae867:33",
+    "semant:d4a04fb1-aa17-4a43-bca7-b58adc21aa17:4"
+   ],
+   "sha1": "2acaa33c0a6df8c2f42f7f6a528d2687c4aab990"
+  },
+  {
+   "id": "ret.grounded_answer/s057",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "unanswerable",
+   "documents": [
+    "semant:2f8f305f-f84b-46c5-a4e8-16e8354200e3:55",
+    "psp:1976fs/slsn/stenprot/019schuz/s019006",
+    "semant:6a58b04c-8dfe-4311-805a-193cb12c637b:14"
+   ],
+   "sha1": "021c4008e5afa83a556b1403f8a10b376899b377"
+  },
+  {
+   "id": "ret.grounded_answer/s058",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "unanswerable",
+   "documents": [
+    "semant:e631ef58-4692-44ac-bf0a-7510d6e6d90b:191",
+    "semant:d4a04fb1-aa17-4a43-bca7-b58adc21aa17:4",
+    "semant:a6ee8e64-dd9d-44b8-b519-9bdf9b659380:240"
+   ],
+   "sha1": "91da77fe021f48131f644c5f4dd52ccc2b962da7"
+  },
+  {
+   "id": "ret.grounded_answer/s059",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:4e7c0885-4023-11e1-3085-001143e3f55c:15",
+    "semant:ce2aecfb-42c7-11e1-5015-001143e3f55c:625",
+    "semant:3d833553-3dcb-11e1-1331-001143e3f55c:5"
+   ],
+   "sha1": "585b1fc99fafd4f791bfa726a5444ad7d11dcf92"
+  },
+  {
+   "id": "ret.grounded_answer/s060",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Piasecki",
+    "wikisource:Ottův slovník naučný/Aleman",
+    "wikisource:S poctivostí nezahyneš/18."
+   ],
+   "sha1": "d541d9ae0579efe14c887b8cc71f478353b298bd"
+  },
+  {
+   "id": "ret.grounded_answer/s061",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Jan Cimbura/Druhá část/III",
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/Žalozpěv o smrti královny Anny",
+    "wikisource:O poesii Jana Nerudy"
+   ],
+   "sha1": "09d84abad143ae7776c13a5bd8819109aa45b3d6"
+  },
+  {
+   "id": "ret.grounded_answer/s062",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:f9cf88a7-435d-11dd-b505-00145e5790ea:60",
+    "semant:429f650a-bc1c-43f2-a653-2cd6c178bcfb:402",
+    "semant:d4c9b520-e6de-11dd-807e-0013d398622b:38"
+   ],
+   "sha1": "83756f59425309432078306467f9f8203b6680ac"
+  },
+  {
+   "id": "ret.grounded_answer/s063",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "unanswerable",
+   "documents": [
+    "semant:3baa9bf0-4176-11e3-9c86-005056827e51:1137",
+    "psp:1986cnr/stenprot/003schuz/s003006",
+    "semant:14133fe0-d789-11ec-8f8a-5ef3fc9bb22f:238"
+   ],
+   "sha1": "b6df1d4ef18812eca954b41d7be9d37d7e2f4fd1"
+  },
+  {
+   "id": "ret.grounded_answer/s064",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:7dfc5612-138c-48a7-8409-8f915670c9eb:28",
+    "semant:4307f190-1593-11e8-8ee4-005056825209:47",
+    "semant:ed912345-be5c-444b-a35e-8eb142b79050:25"
+   ],
+   "sha1": "cf6b4c1b11a7d6737068430bc58ea6cc379ab975"
+  },
+  {
+   "id": "ret.grounded_answer/s065",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:5a6e9fbc-27bb-45c9-a777-89a1158ebe8c:194",
+    "semant:ad9f7682-bac8-11e1-4047-001143e3f55c:0",
+    "psp:1960ns/stenprot/017schuz/s017004"
+   ],
+   "sha1": "61dad6a816ee3c218d62ab6aceccc019b9cecb67"
+  },
+  {
+   "id": "ret.grounded_answer/s066",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:4fc2eb6b-712c-11e2-83a5-005056a60003:320",
+    "semant:b19901a4-4334-11e1-1431-001143e3f55c:153",
+    "semant:eb062153-4cb3-11e1-1331-001143e3f55c:273"
+   ],
+   "sha1": "c3d464d32fac3e143243e2ad3f1e23a46973b24e"
+  },
+  {
+   "id": "ret.grounded_answer/s067",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:aa361f7a-2cf1-4713-945c-dad9494e052c:468",
+    "butlcc:uuid:e3ac2228-b035-434f-835b-bd4eda075f91-r004",
+    "semant:c89b3297-eb88-4ac5-baa3-45d595a69bcb:2"
+   ],
+   "sha1": "0ae7988de00fad1d249de0bc85ac27c397e1c496"
+  },
+  {
+   "id": "ret.grounded_answer/s068",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "unanswerable",
+   "documents": [
+    "semant:0f48b6a1-634e-11e4-8b87-001018b5eb5c:386",
+    "semant:d4a04fb1-aa17-4a43-bca7-b58adc21aa17:4",
+    "semant:332968e0-ec21-11dc-bf9b-000d606f5dc6:63"
+   ],
+   "sha1": "1a6c691c49639dcefc6f9ecc80a5004c279df33f"
+  },
+  {
+   "id": "ret.grounded_answer/s069",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "unanswerable",
+   "documents": [
+    "semant:f1eadf7a-a664-4924-b6fd-d1db22682676:8",
+    "semant:c89b3297-eb88-4ac5-baa3-45d595a69bcb:2",
+    "semant:ec4b3fbd-4154-4ec9-9e71-f5bae70b5072:45"
+   ],
+   "sha1": "284bdc8c5438006439609d2e32bf7815e81a00e3"
+  },
+  {
+   "id": "ret.grounded_answer/s070",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:21f48340-86e5-11ef-b350-5ef3fc9bb22f:225",
+    "semant:d36128ef-e106-4f61-aec0-f9a0a96d8bde:11",
+    "semant:c5a11351-435d-11dd-b505-00145e5790ea:5"
+   ],
+   "sha1": "1afc906c5ad9717ae81b3fda7376dc715844ee54"
+  },
+  {
+   "id": "ret.grounded_answer/s071",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "answerable",
+   "documents": [
+    "semant:0bfae9f0-443d-11dd-aafa-000d606f5dc6:98",
+    "semant:e0d2ddae-1bfa-4714-b131-b6d3193faef5:161",
+    "semant:4307f190-1593-11e8-8ee4-005056825209:47"
+   ],
+   "sha1": "84eb740b66237efcdcbe539a58e6eb1f0381c707"
+  },
+  {
+   "id": "ret.grounded_answer/s072",
+   "task": "ret.grounded_answer",
+   "stratum": "ocr",
+   "kind": "unanswerable",
+   "documents": [
+    "psp:1872skc/4/stenprot/022schuz/s022006",
+    "semant:c34e68fe-fa0e-4266-961d-87783a5c6ed2:77",
+    "psp:1908skc/1/stenprot/011schuz/s011004"
+   ],
+   "sha1": "022911e239f3dcc5878ec8ab97eddfa4d7ba5ffb"
+  },
+  {
+   "id": "ret.grounded_answer/s073",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:S poctivostí nezahyneš/8.",
+    "wikisource:Jan Cimbura/První část/X",
+    "wikisource:První láska/IV."
+   ],
+   "sha1": "cfd0b620bd1506a68efeecc68aa13b7b9d99d0fc"
+  },
+  {
+   "id": "ret.grounded_answer/s074",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Jan Cimbura/První část/IX",
+    "wikisource:První láska/V.",
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/Vesecký"
+   ],
+   "sha1": "836180ec6abf41bc8a4d7f514d84794320e8baf0"
+  },
+  {
+   "id": "ret.grounded_answer/s075",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola VI.",
+    "wikisource:P. František Doucha (Vodička)",
+    "wikisource:Ottův slovník naučný/Aemilianus"
+   ],
+   "sha1": "742308d453907284f9cff2fbf2693d76d5d33b6c"
+  },
+  {
+   "id": "ret.grounded_answer/s076",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Veliké dni/Část druhá/XXI.",
+    "wikisource:Bodláčí z Parnassu/Vrátilo se…",
+    "wikisource:S poctivostí nezahyneš/2."
+   ],
+   "sha1": "45974c3d7f573e017c46c4cc9fe82c554f550841"
+  },
+  {
+   "id": "ret.grounded_answer/s077",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/Stanislav Polský",
+    "wikisource:První láska/I.",
+    "wikisource:Přemyslovci/Zhasnutí"
+   ],
+   "sha1": "ad49a81678b27b31bd2db159b4da0e7b2faee643"
+  },
+  {
+   "id": "ret.grounded_answer/s078",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/Na vary Karlovy",
+    "wikisource:Rybář Gulaj",
+    "wikisource:Vzpomínky na paměť třicetileté činnosti Umělecké besedy 1863—1893/Mé prvé setkání s V. Hálkem"
+   ],
+   "sha1": "c6a21becc7c1ef78ccf7f89525ec8f953fa856d4"
+  },
+  {
+   "id": "ret.grounded_answer/s079",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Nové úkoly pro Čechy i pro Němce",
+    "wikisource:Čech a Lech",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola VIII."
+   ],
+   "sha1": "fff13f41ac25f5ae63c3c43e7521258afc4d4a16"
+  },
+  {
+   "id": "ret.grounded_answer/s080",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Mistr Jan Hus (Karafiát)/IV. Hus velikán co člověk",
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/O táboru Budínském",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola II."
+   ],
+   "sha1": "93b3c50577a071092bd53c5fe5694264b56b850b"
+  },
+  {
+   "id": "ret.grounded_answer/s082",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola XIII.",
+    "wikisource:Jan Cimbura/První část/VII",
+    "wikisource:Šlechetnosť, ozdoba dítek/Pohádka o třech přítelkyních"
+   ],
+   "sha1": "b4e6a9e2f1e58145a9935af338de91ac2f391513"
+  },
+  {
+   "id": "ret.grounded_answer/s083",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Slasti a strasti cestujícího Čecha/Hořelice",
+    "wikisource:Šlechetnosť, ozdoba dítek/Nepatrný dárek",
+    "wikisource:Vzpomínky na paměť třicetileté činnosti Umělecké besedy 1863—1893/F. Z. Skuherský"
+   ],
+   "sha1": "b67c8146f12da008f98c91a8a7adf20e70c784de"
+  },
+  {
+   "id": "ret.grounded_answer/s084",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Vlasta Burian půjde světem",
+    "wikisource:Ottův slovník naučný/Forma",
+    "wikisource:Jan Cimbura/Druhá část/II"
+   ],
+   "sha1": "0add5c1a7a2f89ad0d8eab7081c56740f86ec844"
+  },
+  {
+   "id": "ret.grounded_answer/s085",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Na jih",
+    "wikisource:Bodláčí z Parnassu/Dál!",
+    "wikisource:Vzpomínky na paměť třicetileté činnosti Umělecké besedy 1863—1893/Umělecká beseda 1863—1893"
+   ],
+   "sha1": "597592fa2dae88aeecd389e8b6c62c15bcdb119d"
+  },
+  {
+   "id": "ret.grounded_answer/s086",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "answerable",
+   "documents": [
+    "wikisource:Rybář Gulaj",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola VIII.",
+    "wikisource:Pamětní spis panství Libochovického se týkající"
+   ],
+   "sha1": "daca5714ff5b639e13108fa1290c9dc522124cad"
+  },
+  {
+   "id": "ret.grounded_answer/s088",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Duumviri",
+    "wikisource:Česká čítanka pro druhou třídu škol středních/Hry olympijské",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola III."
+   ],
+   "sha1": "11371ee2ecf969eac5de91bb12c9ff051d79c44d"
+  },
+  {
+   "id": "ret.grounded_answer/s089",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Veliké dni/Část druhá/V.",
+    "wikisource:Ottův slovník naučný/Shannon",
+    "wikisource:Jan Cimbura/První část/IV"
+   ],
+   "sha1": "c2aa67de4b1e31d011c65d617177651101dab780"
+  },
+  {
+   "id": "ret.grounded_answer/s090",
+   "task": "ret.grounded_answer",
+   "stratum": "historical",
+   "kind": "unanswerable",
+   "documents": [
+    "wikisource:Šlechetnosť, ozdoba dítek/Pohádka o třech přítelkyních",
+    "wikisource:Jan Cimbura/První část/I",
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/Vesecký"
+   ],
+   "sha1": "c6987b9ff4f2e60f027d31266b9e71b88ef54694"
+  },
+  {
+   "id": "sem.claim_verify/s001",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "supported",
+   "documents": [
+    "wikisource:Ze srdce k srdcím/Pouť",
+    "wikisource:S poctivostí nezahyneš/14."
+   ],
+   "sha1": "4ef6543b0bc55e2a403c54defe7c19335c6e07b8"
+  },
+  {
+   "id": "sem.claim_verify/s002",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "refuted",
+   "documents": [
+    "wikipedia:1357827",
+    "wikipedia:1862205"
+   ],
+   "sha1": "d19a6f15a5210d761f9a77a255a95e3bd4025334"
+  },
+  {
+   "id": "sem.claim_verify/s003",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "nei",
+   "documents": [
+    "wikisource:Česká čítanka pro druhou třídu škol středních/Strom vánoční",
+    "wikisource:Jan Cimbura/První část/VII"
+   ],
+   "sha1": "c4ced7851044f39675f22c987d9ee5604cacf834"
+  },
+  {
+   "id": "sem.claim_verify/s004",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "supported",
+   "documents": [
+    "wikipedia:998170",
+    "wikipedia:504832"
+   ],
+   "sha1": "f443a15d22e12367f60b3dde6aadbabb15079dea"
+  },
+  {
+   "id": "sem.claim_verify/s005",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "refuted",
+   "documents": [
+    "butlcc:uuid:94484daa-a300-11eb-8aaf-ac1f6b2de7ee",
+    "butlcc:uuid:1c2122ab-e68d-11eb-8ab8-ac1f6b2de7ee"
+   ],
+   "sha1": "dfcf9c1a22722dcf8c5d0717314422e938e52967"
+  },
+  {
+   "id": "sem.claim_verify/s006",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "nei",
+   "documents": [
+    "wikipedia:1438765",
+    "wikipedia:690303"
+   ],
+   "sha1": "bbe0aa3e62676feca72ea28f4f8b6f42bbda8d66"
+  },
+  {
+   "id": "sem.claim_verify/s007",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "supported",
+   "documents": [
+    "butlcc:uuid:0032af37-90ed-11ee-9927-2163fad87e08",
+    "ud:PDT/wsj1562-001"
+   ],
+   "sha1": "be60b3e682a602b518a4c6265fc218db9bbfd5c7"
+  },
+  {
+   "id": "sem.claim_verify/s008",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "refuted",
+   "documents": [
+    "ud:PDT/ln95046-083",
+    "ud:PDT/ln94200-127"
+   ],
+   "sha1": "f2e9a2ed0f5375a3b9cdfd2ef639fe81c00551f6"
+  },
+  {
+   "id": "sem.claim_verify/s009",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "nei",
+   "documents": [
+    "wikisource:Koaliční smlouva mezi ODS, KDU-ČSL a SZ (prosinec 2006)",
+    "wikipedia:654998"
+   ],
+   "sha1": "9a1c1e47e233c00c61f5089bea1cd1f52dcc78a2"
+  },
+  {
+   "id": "sem.claim_verify/s010",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "supported",
+   "documents": [
+    "butlcc:uid:121e5e02-1080-7ed2-06c1-2de9a35d6cd3",
+    "butlcc:uuid:06cdb7c3-f5bf-11ed-89c3-8bae0e128054"
+   ],
+   "sha1": "9d8f811a6ed51aedaf900a7fffe5445be76dc267"
+  },
+  {
+   "id": "sem.claim_verify/s011",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "refuted",
+   "documents": [
+    "wikisource:Krátký žiwotopis G. Cuviera",
+    "wikisource:Ottův slovník naučný/Pathologie"
+   ],
+   "sha1": "2bd0c504f2a45cc1ae6a0825020716af5816248c"
+  },
+  {
+   "id": "sem.claim_verify/s012",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "nei",
+   "documents": [
+    "ud:PDT/ln94209-5",
+    "ud:PDT/wsj2405-001"
+   ],
+   "sha1": "784badd53521c09da80e812a2c98e399acadb00f"
+  },
+  {
+   "id": "sem.claim_verify/s013",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "supported",
+   "documents": [
+    "ud:PDT/wsj1300-001",
+    "ud:PDT/wsj1841-001"
+   ],
+   "sha1": "2bf6fbb309677a55bdd4bcff19f736f5e41f3456"
+  },
+  {
+   "id": "sem.claim_verify/s014",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "refuted",
+   "documents": [
+    "semant:4b2f480f-7402-4a7b-842f-04ccb9f2714a:8",
+    "semant:1e8515a0-d795-11ec-8f8a-5ef3fc9bb22f:223"
+   ],
+   "sha1": "93c27afc6bf87164b00cc67f7fabd804916b8b8a"
+  },
+  {
+   "id": "sem.claim_verify/s015",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "nei",
+   "documents": [
+    "wikisource:Jan Cimbura/Třetí část/VII",
+    "wikisource:Vzpomínky na paměť třicetileté činnosti Umělecké besedy 1863—1893/Z mých vzpomínek o Jaroslavu Čermákovi"
+   ],
+   "sha1": "490c7de8178f8940cf54839a69da2a391b45ad13"
+  },
+  {
+   "id": "sem.claim_verify/s016",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "supported",
+   "documents": [
+    "semant:504f728a-6268-4e11-885f-62efa8f9818e:26",
+    "semant:4b1a86b0-0d4b-11eb-8a5d-005056825209:20"
+   ],
+   "sha1": "26337ce35a1f9b5f5b3bdf36671495891a99ddd9"
+  },
+  {
+   "id": "sem.claim_verify/s017",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "refuted",
+   "documents": [
+    "wikisource:Eukleidovy Základy",
+    "wikisource:Vzpomínky na paměť třicetileté činnosti Umělecké besedy 1863—1893/Umělecká beseda 1863—1893"
+   ],
+   "sha1": "d1e40fe1d516cc60239feaee1b0229cc4ba54b12"
+  },
+  {
+   "id": "sem.claim_verify/s018",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "nei",
+   "documents": [
+    "butlcc:uuid:dc13023d-b072-11ee-891a-73962d2c445d",
+    "ud:PDT/cmpr9406-005"
+   ],
+   "sha1": "b0ead18c1abc5563d6a7f9efd1ed1a967837688a"
+  },
+  {
+   "id": "sem.claim_verify/s019",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "supported",
+   "documents": [
+    "wikipedia:1591749",
+    "wikipedia:1407776"
+   ],
+   "sha1": "4befa9aa2c87574adac6ad1ebfdedbea5fc885f5"
+  },
+  {
+   "id": "sem.claim_verify/s020",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "refuted",
+   "documents": [
+    "wikipedia:121168",
+    "wikipedia:1000682"
+   ],
+   "sha1": "3ea49491ffeaa9e22832010b0daefaa2124e7712"
+  },
+  {
+   "id": "sem.claim_verify/s021",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "nei",
+   "documents": [
+    "wikisource:Veliké dni/Část první/I.",
+    "wikisource:Šlechetnosť, ozdoba dítek/Nepatrný dárek"
+   ],
+   "sha1": "81b2d960d4ad2b529d164708a0acebc7522dcf64"
+  },
+  {
+   "id": "sem.claim_verify/s022",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "supported",
+   "documents": [
+    "ud:PDT/ln94202-71",
+    "wikipedia:1687207"
+   ],
+   "sha1": "d36597c77133f859e67694f3d1a783923c2a8623"
+  },
+  {
+   "id": "sem.claim_verify/s023",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "refuted",
+   "documents": [
+    "semant:c5d4d7ee-a149-4fa0-96ff-fb0e8fb19d0b:59",
+    "semant:9dadfe50-e868-11ea-9a6f-5ef3fc9ae867:10"
+   ],
+   "sha1": "d3fa856a5f7974b6105674b3b6f4096425d08347"
+  },
+  {
+   "id": "sem.claim_verify/s024",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "nei",
+   "documents": [
+    "ud:PDT/vesm9301-010",
+    "wikipedia:1037542"
+   ],
+   "sha1": "b2e8cba4bced482619c1695481ccb14a0817fa87"
+  },
+  {
+   "id": "sem.claim_verify/s025",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "supported",
+   "documents": [
+    "wikipedia:1505091",
+    "ud:PDT/wsj0508-001"
+   ],
+   "sha1": "77ef48a63014da1dc3962804260c31251b3b2c68"
+  },
+  {
+   "id": "sem.claim_verify/s026",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "refuted",
+   "documents": [
+    "butlcc:uuid:5f507255-f5be-11ed-9050-7b0f104046db",
+    "ud:PDT/mf930709-150"
+   ],
+   "sha1": "05b0647c852d79ca64f87db787d6c43eb8900757"
+  },
+  {
+   "id": "sem.claim_verify/s027",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "nei",
+   "documents": [
+    "butlcc:uuid:a38f1c58-f5bd-11ed-8025-51db5fcc32bc",
+    "butlcc:uuid:ecc2343d-9632-11ea-9f96-ac1f6b2de7ee"
+   ],
+   "sha1": "594079e452d3a180d60e3470d3543534eec31cda"
+  },
+  {
+   "id": "sem.claim_verify/s028",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "supported",
+   "documents": [
+    "butlcc:uuid:31ac126b-90ed-11ee-81df-2fc6dd2d9541",
+    "butlcc:uuid:1b8db2b0-b074-11ee-90fd-2bb275bd12d8"
+   ],
+   "sha1": "bc90efaa415da9c40192b26d8a606d8b2587e2a6"
+  },
+  {
+   "id": "sem.claim_verify/s029",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "refuted",
+   "documents": [
+    "wikipedia:258019",
+    "wikisource:Programové prohlášení vlády Petra Nečase/IV. Právo, spravedlnost, veřejná správa, byrokracie a korupce"
+   ],
+   "sha1": "ed6c818d77a4450c171544d9d68b19d9f1e1e50e"
+  },
+  {
+   "id": "sem.claim_verify/s030",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "nei",
+   "documents": [
+    "wikipedia:366018",
+    "wikipedia:989983"
+   ],
+   "sha1": "3a3ee8cb4f4f58aaffefde6fdc19fa86d8e56042"
+  },
+  {
+   "id": "sem.claim_verify/s031",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "supported",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Augustales",
+    "wikisource:Bodláčí z Parnassu/Na starém hřbitově židovském"
+   ],
+   "sha1": "b1372341ad6045bda75a052591f53d5d904ac121"
+  },
+  {
+   "id": "sem.claim_verify/s032",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "refuted",
+   "documents": [
+    "psp:1867_69skc/2/stenprot/015schuz/s015004",
+    "psp:1908skc/1/stenprot/011schuz/s011002"
+   ],
+   "sha1": "13cb772052d69d05f999b738ce0ac3e867f52319"
+  },
+  {
+   "id": "sem.claim_verify/s033",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "nei",
+   "documents": [
+    "wikipedia:1048454",
+    "wikipedia:765885"
+   ],
+   "sha1": "76fcb3e972421c345a0408688666237730b2982c"
+  },
+  {
+   "id": "sem.claim_verify/s034",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "supported",
+   "documents": [
+    "butlcc:uuid:29dbe469-b074-11ee-9d34-6908db6d2149",
+    "wikipedia:1863741"
+   ],
+   "sha1": "ce26d381aed23c26d0db44204efff52c442272fa"
+  },
+  {
+   "id": "sem.claim_verify/s035",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "refuted",
+   "documents": [
+    "wikipedia:255704",
+    "butlcc:uuid:2e0aa028-b074-11ee-9335-9d77f2834357"
+   ],
+   "sha1": "012e87aeda838dc9aa89d89f6c82e3ce97c3788b"
+  },
+  {
+   "id": "sem.claim_verify/s036",
+   "task": "sem.claim_verify",
+   "stratum": "contemporary",
+   "kind": "nei",
+   "documents": [
+    "butlcc:uuid:87d97283-f5be-11ed-80ae-852d1a40a594",
+    "butlcc:uuid:dc13749a-b072-11ee-94f7-8bafe7ce77bf"
+   ],
+   "sha1": "ad8031a52f0b4f430b4f9d6d2e4ce506564a05b1"
+  },
+  {
+   "id": "sem.claim_verify/s037",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "supported",
+   "documents": [
+    "semant:576a8f10-7987-11dd-a1d9-0013d398622b:0",
+    "semant:4cb643f0-882d-11e9-852b-005056827e51:18"
+   ],
+   "sha1": "842500fa42b69ed50f8d38305ee64e437c85b779"
+  },
+  {
+   "id": "sem.claim_verify/s039",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "nei",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Patroklos",
+    "wikisource:Sekáči/XI."
+   ],
+   "sha1": "901b37f9e87734e67b4aaeb579df09686106a4e2"
+  },
+  {
+   "id": "sem.claim_verify/s040",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "supported",
+   "documents": [
+    "semant:14133fe0-d789-11ec-8f8a-5ef3fc9bb22f:238",
+    "semant:ea141e34-4290-48e3-94d3-2619308f8149:0"
+   ],
+   "sha1": "cb06d9f16dd095bce6bc1e22dd863eddb8127219"
+  },
+  {
+   "id": "sem.claim_verify/s041",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "refuted",
+   "documents": [
+    "semant:aa361f7a-2cf1-4713-945c-dad9494e052c:468",
+    "semant:978e9550-4f3f-11eb-b4d1-005056827e51:85"
+   ],
+   "sha1": "780c5495970602155d01b2471967a0da8cdc397a"
+  },
+  {
+   "id": "sem.claim_verify/s042",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "nei",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Plymouth Sound",
+    "wikisource:Literární premie Umělecké Besedy v Praze na rok 1888/Na jitřní"
+   ],
+   "sha1": "2917ba32fd096f4a1b74cb4c67fac2d0c6fb43e2"
+  },
+  {
+   "id": "sem.claim_verify/s043",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "supported",
+   "documents": [
+    "semant:d4c9b520-e6de-11dd-807e-0013d398622b:38",
+    "semant:c7e00d60-a226-11de-98c6-000d606f5dc6:44"
+   ],
+   "sha1": "19482fb868b1a17c5c6cdd58ca3ee4a567094309"
+  },
+  {
+   "id": "sem.claim_verify/s044",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "refuted",
+   "documents": [
+    "wikisource:Veliké dni/Část druhá/V.",
+    "wikisource:Prohlášení nezávislosti československého národa jeho prozatímní vládou československou"
+   ],
+   "sha1": "3a1bb0f9227ac0a2d8a0a6880f7b97d1438ec31d"
+  },
+  {
+   "id": "sem.claim_verify/s045",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "nei",
+   "documents": [
+    "butlcc:uuid:4492b694-7ebe-430c-8d62-6aa4bec20635-r002",
+    "semant:993d8e10-1aaf-11dd-a8cf-000d606f5dc6:105"
+   ],
+   "sha1": "d66ab46c35767893a86dae63d3fe4bf76c3a95a2"
+  },
+  {
+   "id": "sem.claim_verify/s046",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "supported",
+   "documents": [
+    "semant:3f60b450-1e19-11eb-a034-5ef3fc9bb22f:33",
+    "psp:1895skc/1/stenprot/013schuz/s013004"
+   ],
+   "sha1": "eecfb59abfac958ab4fed0ad60d513ae99e455cc"
+  },
+  {
+   "id": "sem.claim_verify/s047",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "refuted",
+   "documents": [
+    "semant:cd86d3e6-641c-43af-82b7-91955e376488:32",
+    "semant:7f76e02d-ea46-43e3-b4ad-8a1e6f929963:82"
+   ],
+   "sha1": "eafc1c385c6b5fc06d048146dc4a7f261b296ce3"
+  },
+  {
+   "id": "sem.claim_verify/s048",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "nei",
+   "documents": [
+    "semant:be30b6a0-5a27-11eb-9496-005056827e52:477",
+    "semant:22b7c5f4-fda6-4676-bc73-91f33bfa5f35:11"
+   ],
+   "sha1": "a7124bf0e54b2f4338a214e6ef49c579e0190fa5"
+  },
+  {
+   "id": "sem.claim_verify/s049",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "supported",
+   "documents": [
+    "semant:07d3a3d0-2380-11ed-af34-5ef3fc9bb22f:130",
+    "semant:eb6b7840-e6de-11dd-a7d6-0013d398622b:26"
+   ],
+   "sha1": "120570dc74839b66d91001141f49d9853f76af8a"
+  },
+  {
+   "id": "sem.claim_verify/s050",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "refuted",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Teutoburský les",
+    "wikisource:Jan Cimbura/První část/VIII"
+   ],
+   "sha1": "dece00998e113cf767629e0e560fd5c21bfd9084"
+  },
+  {
+   "id": "sem.claim_verify/s051",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "nei",
+   "documents": [
+    "semant:af012940-e6de-11dd-9bd7-0013d398622b:45",
+    "semant:20351eb0-a227-11de-a82d-000d606f5dc6:21"
+   ],
+   "sha1": "f33759d367c39941c16c9ebe4f1d11e8822345f8"
+  },
+  {
+   "id": "sem.claim_verify/s053",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "refuted",
+   "documents": [
+    "psp:1954ns/stenprot/002schuz/s002007",
+    "semant:e1499e1e-6c69-46da-afda-b2cdb43a9ee9:75"
+   ],
+   "sha1": "10067b8212a64ebd7c4f1ae40a1c73238e244cbc"
+  },
+  {
+   "id": "sem.claim_verify/s054",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "nei",
+   "documents": [
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/Svatým čtrnácti Pomocníkům po vykonaných cestách, r. 1492",
+    "wikisource:Jan Cimbura/Třetí část/VII"
+   ],
+   "sha1": "a45dd107382a468c7e5c0de32bcfe12bcb2d5bdb"
+  },
+  {
+   "id": "sem.claim_verify/s055",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "supported",
+   "documents": [
+    "semant:e8d1ede0-afa8-11ea-9b5d-005056825209:17",
+    "psp:1976fs/slsn/stenprot/012schuz/s012002"
+   ],
+   "sha1": "48bd58d896a0d3759e7b9dccc77080158ae5bb36"
+  },
+  {
+   "id": "sem.claim_verify/s056",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "refuted",
+   "documents": [
+    "semant:07bf6bf0-6370-11e4-8b87-001018b5eb5c:140",
+    "semant:ce2aecfb-42c7-11e1-5015-001143e3f55c:625"
+   ],
+   "sha1": "cf1a4dae631f1a3544a38022b01bbe4e67074b26"
+  },
+  {
+   "id": "sem.claim_verify/s057",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "nei",
+   "documents": [
+    "semant:0d4900b3-60ec-4427-8584-309b196a00d9:43",
+    "butlcc:uuid:4492b694-7ebe-430c-8d62-6aa4bec20635-r002"
+   ],
+   "sha1": "6971ae9bea22509b31d8467cc6e96a034857ab3a"
+  },
+  {
+   "id": "sem.claim_verify/s058",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "supported",
+   "documents": [
+    "semant:5f660176-f809-11e1-1817-001143e3f55c:186",
+    "butlcc:uuid:579db122-420f-11e1-1586-001143e3f55c-r001"
+   ],
+   "sha1": "8a9a0a3444fafaaeab516df984957815f8f0a4c0"
+  },
+  {
+   "id": "sem.claim_verify/s059",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "refuted",
+   "documents": [
+    "semant:9def7100-ebd2-11e1-a1af-000d606f5dc6:75",
+    "psp:1976fs/slsn/stenprot/019schuz/s019013"
+   ],
+   "sha1": "db51e597dd3fdae1fe5d30bd27068bce7475f358"
+  },
+  {
+   "id": "sem.claim_verify/s060",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "nei",
+   "documents": [
+    "wikisource:Pamětní spis panství Libochovického se týkající",
+    "wikisource:Ottův slovník naučný/Hora (obce)"
+   ],
+   "sha1": "de2d12a0774ee34fe576e4b5a7741df4e1bcf2d7"
+  },
+  {
+   "id": "sem.claim_verify/s061",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "supported",
+   "documents": [
+    "semant:2398da3b-c1ea-4240-a7ba-1395e862e138:14",
+    "psp:1895skc/1/stenprot/013schuz/s013004"
+   ],
+   "sha1": "bc0653ce54d3e29e3954795bf2e5eed04b16b381"
+  },
+  {
+   "id": "sem.claim_verify/s062",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "refuted",
+   "documents": [
+    "semant:5d5f084a-69d0-11e3-93fe-d485646517a0:0",
+    "semant:db690a59-5814-4bf1-a91e-13c13c24397c:106"
+   ],
+   "sha1": "c423d0305cd4d0156edbb082499b72d145eb0462"
+  },
+  {
+   "id": "sem.claim_verify/s063",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "nei",
+   "documents": [
+    "semant:a9262d01-276b-429d-be81-ddf3939cc8f6:15",
+    "semant:eb062153-4cb3-11e1-1331-001143e3f55c:273"
+   ],
+   "sha1": "218f9e062e8f738fe4a2155365ad74f0b06685ff"
+  },
+  {
+   "id": "sem.claim_verify/s064",
+   "task": "sem.claim_verify",
+   "stratum": "ocr",
+   "kind": "supported",
+   "documents": [
+    "semant:19217d80-12c7-11dd-879b-000d606f5dc6:3",
+    "semant:8de650c0-1e15-11eb-a034-5ef3fc9bb22f:127"
+   ],
+   "sha1": "51ac1b5a94f1aee44467bd4d0101db5deb8f6c24"
+  },
+  {
+   "id": "sem.claim_verify/s065",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "refuted",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Pierson",
+    "wikisource:Ottův slovník naučný/Waldmüller"
+   ],
+   "sha1": "96f8faaaf6a3b4c3535725b6f4d998ab56596494"
+  },
+  {
+   "id": "sem.claim_verify/s066",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "nei",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Polehradice",
+    "wikisource:Ottův slovník naučný/Hora (obce)"
+   ],
+   "sha1": "80fac408141a8655136d02a967b6ca2f88d187ac"
+  },
+  {
+   "id": "sem.claim_verify/s067",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "supported",
+   "documents": [
+    "wikisource:Jan Cimbura/Třetí část/III",
+    "wikisource:První láska/VII."
+   ],
+   "sha1": "100382b133e57f87dbf217d2c8b77de2cc1547bc"
+  },
+  {
+   "id": "sem.claim_verify/s068",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "refuted",
+   "documents": [
+    "wikisource:Pána Bohuslava Hasištejnského z Lobkovic věk a spisy vybrané/Žalozpěv o smrti královny Anny",
+    "wikisource:S poctivostí nezahyneš/14."
+   ],
+   "sha1": "6563d6209c6922666f83fef124f7816b4f652e10"
+  },
+  {
+   "id": "sem.claim_verify/s069",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "nei",
+   "documents": [
+    "wikisource:Bodláčí z Parnassu/Bodláčí s Parnassu",
+    "wikisource:Vzpomínky na paměť třicetileté činnosti Umělecké besedy 1863—1893/Mé prvé setkání s V. Hálkem"
+   ],
+   "sha1": "48043c2b893cdea60e0e438c2d9f59ab7a842d85"
+  },
+  {
+   "id": "sem.claim_verify/s070",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "supported",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Sue",
+    "wikisource:Vzpomínky na paměť třicetileté činnosti Umělecké besedy 1863—1893/Karel Svoboda"
+   ],
+   "sha1": "5080b8993737cbc9003bfb9c6ac2a8e5a688f118"
+  },
+  {
+   "id": "sem.claim_verify/s071",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "refuted",
+   "documents": [
+    "wikisource:Dva „Hvězdáři“",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola IV."
+   ],
+   "sha1": "551a06caa88aee42d69ade7f3f2a849c5b46bd58"
+  },
+  {
+   "id": "sem.claim_verify/s072",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "nei",
+   "documents": [
+    "wikisource:Sekáči/VIII.",
+    "wikisource:Šlechetnosť, ozdoba dítek/Každý zlý čin vyzradí se"
+   ],
+   "sha1": "0eb84327a818df6f470d5ce1dd6daeca376933fc"
+  },
+  {
+   "id": "sem.claim_verify/s073",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "supported",
+   "documents": [
+    "wikisource:Ottův slovník naučný/Ménière",
+    "wikisource:Ottův slovník naučný/Champollion"
+   ],
+   "sha1": "a7bebaa0563bbd02038b490768ede18682c54fd7"
+  },
+  {
+   "id": "sem.claim_verify/s074",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "refuted",
+   "documents": [
+    "wikisource:Prohlášení nezávislosti československého národa jeho prozatímní vládou československou",
+    "wikisource:Vita Caroli (překlad Karel Hrdina)/Kapitola IX."
+   ],
+   "sha1": "cd81935bdbc7c61dafa9844e955ad8314d549702"
+  },
+  {
+   "id": "sem.claim_verify/s075",
+   "task": "sem.claim_verify",
+   "stratum": "historical",
+   "kind": "nei",
+   "documents": [
+    "wikisource:První láska/II.",
+    "wikisource:Ottův slovník naučný/Forma"
+   ],
+   "sha1": "0ae75a9538bd007b3e9258d0f2e79273b9f388a7"
+  }
+ ]
+}

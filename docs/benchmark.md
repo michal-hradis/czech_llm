@@ -34,7 +34,7 @@ Each task uses the simplest reliable approach. These are the three approaches of
    cases.
 2. **Silver.** A reference prepared once by two independent strong models that are not being
    evaluated, kept only where they agree, validated and spot-checked, then frozen. All models are
-   then scored against it automatically. bench-0.2 has 275 of these cases.
+   then scored against it automatically. bench-0.2 has 275 of these cases (1,095 cases in all with bench-0.1 and the format variants).
 3. **Judge.** Used only for open-ended outputs: summaries and modernization (60 cases), and
    optionally reference-free translation adequacy. The judge annotates errors with quotations in
    a task-specific JSON format; it does not give a 1–10 rating. The error counts are computed by
@@ -483,7 +483,7 @@ whose match is less clear is dropped rather than accepted.
 
   In the pilot, the first version (one random passage of the document, retrieval on query + answer, one random passage) gave almost only clearly irrelevant candidates (1 „částečně“ in 12 items). The grades define „částečně relevantní“ as the same specific subject without the requested information (or with only part of it), and „nerelevantní“ as another subject. The evaluated models get the same definition.
 
-  Further notes: Line breaks of OCR passages are removed (hyphenated line ends joined) because candidates are shown one per line. Highlight passages with a repeated sentence are not selected (an answer listing sentences could not say which one it means).
+  Further notes: NER passages keep their OCR line breaks; an item with a mention across a line break is dropped (6 of 88), because a line-per-mention answer cannot write it verbatim. Line breaks of OCR passages for the other tasks are removed (hyphenated line ends joined) because candidates are shown one per line. Highlight passages with a repeated sentence are not selected (an answer listing sentences could not say which one it means).
 * **Agreement and coverage** (`stats.json`, committed in `silver.json`):
   * agreement: NER mentions before adjudication, grades, sentences, blind QA (answerable and unanswerable), claims per verdict;
   * the reasons items were dropped;
@@ -542,6 +542,32 @@ room for reasoning. They also carry `role`, `annotator`, `item_id`, `task_id` an
 metadata. With the mock annotator on the real test split the run takes four rounds and 2,264
 requests: 66 adjudications, 180 NER annotations, 1,392 grades, 130 queries, 56 highlight queries,
 130 sentence markings, 90 questions and 90 blind answers, 75 claims and 75 blind verdicts.
+
+### Annotation run (2026-12-21)
+
+Both annotators ran through OpenRouter with the runner configs as committed:
+
+* `openai/gpt-6.2-sol`, reasoning effort medium, upstream OpenAI, 1,251 answers;
+* `google/gemini-3.8-flash`, reasoning effort low, upstream Google AI Studio, 1,034 answers.
+
+Every answer came from the configured model. The total cost was $2.53.
+
+* **Pilot (30 items, every request kind).** All answers were valid and none was truncated. All items were kept, but the relevance and rerank candidates were almost all clearly irrelevant: 1 „částečně relevantní“ in 12 items. The candidate selection and the grade definition were changed, which gave 9 in 7 of 12 items on the re-run. The changed grade requests became stale and were re-run automatically.
+* **Full run.** Rounds 4–7. No answer was truncated or failed.
+  * Two NER answers stayed invalid after retries: an entity split by a hyphenated OCR line break, and an entity not written verbatim. Their items were dropped (`--final`).
+  * 430 items were frozen, counting the 6 NER items dropped after the spot check (see below), and every quota is filled.
+* **Agreement.**
+  * NER mentions 0.84 before adjudication;
+  * relevance grades 0.88, rerank grades 0.93;
+  * highlighted sentences 0.99;
+  * blind QA 0.92 (answerable) and 1.00 (unanswerable);
+  * claims 0.96 / 0.96 / 1.00 (supported / refuted / nei).
+* **Coverage of the selected cases.**
+  * NER: 303 mentions of all 7 types, mostly místo and osoba, and 15 cases without an entity.
+  * Relevance: 118 nerelevantní, 39 relevantní and 23 částečně relevantní grades.
+  * Rerank: 44 / 21 / 156 candidates of grade 2 / 1 / 0.
+* **Spot check.** Of the 48 sampled items, 47 were correct. `ret.relevant_span_highlight/s042` was rejected because the OCR sentence split merged an advertisement fragment into the target sentence. The build check then found 6 NER items whose mentions cross an OCR line break; they are dropped (see above), and the review sample shows their replacements, which were read too.
+* **Baselines on the built benchmark.** The correct answers score 1.000 on every task and format. An empty answer scores 0. The least-effort answers score: NER 0, relevance 0.12, rerank 0.64, highlight 0.32, QA 0.20, claims 0.17.
 
 ## Limitations
 

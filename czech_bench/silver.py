@@ -1019,6 +1019,9 @@ def freeze_item(it: dict, answers: Answers, assembled: dict, creqs: dict, spec: 
                     final.append((x, v))
         if len(ignore) > ts.get("max_unsure", 2):
             return drop("too_many_unsure")
+        if any("\n" in x for x, _ in final) or any("\n" in x for x in ignore):
+            # an OCR mention across a line break cannot be written in a line-per-mention answer
+            return drop("mention_across_line_break")
         spans = []
         for x, lab in sorted(set(final)):
             occ = _anchor_all(it["text"], x) or [(it["text"].find(x), it["text"].find(x) + len(x))]

@@ -490,3 +490,17 @@ def test_round_trip_through_the_inference_runner(sdocs, tmp_path, monkeypatch):
     p = frozen[0]["provenance"][0]
     assert p["response_model"].endswith("-20261201") and p["config_fingerprint"]
     assert {a["role"] for a in ans.annotators()} == {"primary", "secondary"}
+
+
+def test_ner_mention_across_a_line_break_drops_the_item(pipeline):
+    spec, pool, items, records = pipeline
+    it = next(i for i in items if i["task_id"] == "ext.ner")
+    ws = it["text"].split(" ")
+    it["text"] = " ".join(ws[:3]) + "\n" + " ".join(ws[3:])          # a line break inside the passage
+    ent = ws[2] + "\n" + ws[3]
+    out = json.dumps({"entities": [{"text": ent, "typ": "místo"}]}, ensure_ascii=False)
+    for r in silver_mock.run(S.draft_requests([it], spec)):
+        records[r["id"]] = [{**r, "output": out, "_order": (3, 0, 0)}]
+    frozen, stats, ans = _freeze(items, records, pool, spec)
+    assert it["item_id"] not in {f["item_id"] for f in frozen}
+    assert stats["tasks"]["ext.ner"]["dropped"].get("mention_across_line_break") == 1
