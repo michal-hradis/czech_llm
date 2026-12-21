@@ -55,16 +55,36 @@ mkdir -p "$RUN_DIR"/{logs,runs,predictions,results,judge/requests,servers}
 REQ=$RUN_DIR/requests.jsonl
 [[ -f $REQ ]] || { echo "missing $REQ" >&2; exit 1; }
 
+cfg_files=(); for cfg in "${configs[@]}"; do cfg_files+=("$ROOT/configs/teachers/$cfg.yaml"); done
+# the snapshot every configuration records; passed to vLLM so that it is the one served (also offline)
+REVISION=$(cd "$ROOT" && uv run python -m czech_bench.serving revision "$MODEL" "${cfg_files[@]}")
+
 tp=$(awk -F, '{print NF}' <<<"$GPUS")
 log=$RUN_DIR/logs/$server.gpu${GPUS//,/-}.$(date +%Y%m%d-%H%M%S).log
-printf '{"server": "%s", "model": "%s", "vllm": "%s", "vllm_version": "%s", "gpus": "%s", "tp": %s, "max_len": %s, "gpu_util": 0.92, "max_seqs": 256, "extra": "%s", "gpu": "%s"}\n' \
-  "$server" "$MODEL" "$VLLM" "$("${VLLM%/vllm}/python" -c 'import vllm; print(vllm.__version__)')" "$GPUS" "$tp" "$MAX_LEN" \
-  "${EXTRA[*]//\"/\\\"}" "$(nvidia-smi -i "${GPUS%%,*}" --query-gpu=name --format=csv,noheader)" \
-  > "$RUN_DIR/servers/$server.json"
+# this invocation's serving record (per invocation: parallel servers never share it)
+record=$RUN_DIR/servers/.$server.$$.json
+printf '{"server": "%s", "model": "%s", "revision": "%s", "vllm": "%s", "vllm_version": "%s", "gpus": "%s", "tp": %s, "max_len": %s, "gpu_util": 0.92, "max_seqs": 256, "extra": "%s", "gpu": "%s", "log": "%s"}\n' \
+  "$server" "$MODEL" "$REVISION" "$VLLM" "$("${VLLM%/vllm}/python" -c 'import vllm; print(vllm.__version__)')" "$GPUS" "$tp" "$MAX_LEN" \
+  "${EXTRA[*]//\"/\\\"}" "$(nvidia-smi -i "${GPUS%%,*}" --query-gpu=name --format=csv,noheader)" "$(basename "$log")" \
+  > "$record"
+
+# which configurations still have requests to run; a finished run keeps its serving record
+todo=()
+for cfg in "${configs[@]}"; do
+  status=0
+  (cd "$ROOT" && uv run python -m czech_bench.serving record "$record" "$cfg" "$RUN_DIR" "$REQ") || status=$?
+  case $status in
+    0) todo+=("$cfg") ;;
+    10) ;;
+    *) rm -f "$record"; exit 1 ;;
+  esac
+done
+rm -f "$record"
+[[ ${#todo[@]} -gt 0 ]] || { echo "nothing to run"; exit 0; }
 
 # MAX_SEQS 256 (the runner sends at most 128 at once): vLLM's default of 1024 does not fit the
 # Mamba-style state cache of the hybrid Qwen3.8 / Qwen4 models. Offline: every model is local.
-HF_HUB_OFFLINE=1 GPUS=$GPUS TP=$tp PORT=$PORT MODEL=$MODEL MAX_LEN=$MAX_LEN GPU_UTIL=0.92 MAX_SEQS=256 VLLM=$VLLM \
+HF_HUB_OFFLINE=1 GPUS=$GPUS TP=$tp PORT=$PORT MODEL=$MODEL REVISION=$REVISION MAX_LEN=$MAX_LEN GPU_UTIL=0.92 MAX_SEQS=256 VLLM=$VLLM \
   "$ROOT/scripts/serve_vllm.sh" "${EXTRA[@]}" > "$log" 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null || true' EXIT
@@ -77,9 +97,8 @@ done
 curl -sf "http://127.0.0.1:$PORT/v1/models" > /dev/null || { echo "server not ready after 30 min" >&2; exit 1; }
 
 cd "$ROOT"
-for cfg in "${configs[@]}"; do
+for cfg in "${todo[@]}"; do
   echo "=== $cfg"
-  cp "$RUN_DIR/servers/$server.json" "$RUN_DIR/servers/$cfg.json"   # the serving configuration of this run
   status=0
   uv run czech-infer run --config "configs/teachers/$cfg.yaml" --base-url "http://127.0.0.1:$PORT/v1" \
       --requests "$REQ" --out "$RUN_DIR/runs/$cfg" --progress-s 60 || status=$?

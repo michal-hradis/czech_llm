@@ -12,6 +12,7 @@
     czech-bench ocr-stats                   OCR confusions in aligned semANT/Wikisource train pairs
     czech-bench teacher-report --run-dir R  teacher selection report (#6, docs/teachers.md)
     czech-bench teacher-inspect --run-dir R --out F.md   disagreements to read (#6)
+    czech-bench teacher-manifest --run-dir R --out F.json   text-free record of the runs (#6)
     czech-bench judge-subset --out IDS      fixed subset of judge cases for a second judge (#6)
     czech-bench judge-agreement --run-dir R --a A --b B   agreement and bias of two judges (#6)
 
@@ -572,6 +573,24 @@ def cmd_teacher_report(args) -> None:
     print(text)
 
 
+def cmd_teacher_manifest(args) -> None:
+    from .selection import teacher_manifest
+    run_dir = Path(args.run_dir)
+    acc = None
+    if args.acceptance:
+        rep = json.loads(Path(args.acceptance).read_text(encoding="utf-8"))
+        acc = {"validation_requests": {"file": Path(args.acceptance_requests).name,
+                                       "sha256": file_sha256(Path(args.acceptance_requests))},
+               "judgements_sha256": file_sha256(Path(args.acceptance_judgements)),
+               "judges": {j: {k: v[k] for k in v if k != "rows"} for j, v in rep["judges"].items()},
+               "rows": rep.get("rows"), "judge_config": rep.get("judge_config")}
+    man = teacher_manifest(run_dir, _configs(run_dir, args.configs), Path(args.config_dir),
+                           Path(args.report) if args.report else None, acc)
+    man["date"] = args.date
+    Path(args.out).write_text(json.dumps(man, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"wrote {args.out}: {len(man['configs'])} configurations")
+
+
 def cmd_teacher_inspect(args) -> None:
     from .selection import inspection
     run_dir = Path(args.run_dir)
@@ -695,6 +714,17 @@ def main(argv=None) -> None:
     p.add_argument("--out", help="Markdown report")
     p.add_argument("--json", help="summary (ranks, throughput, validity) as JSON")
     p.set_defaults(fn=cmd_teacher_report)
+    p = sub.add_parser("teacher-manifest", help="text-free record of the teacher runs: hashes, settings, costs (#6)")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--configs")
+    p.add_argument("--config-dir", default="configs/teachers")
+    p.add_argument("--report", help="the committed report (its hash is recorded)")
+    p.add_argument("--acceptance", help="judge-validation-report output of the primary judge")
+    p.add_argument("--acceptance-requests", help="the validation requests it was run on")
+    p.add_argument("--acceptance-judgements", help="the judgements it was computed from")
+    p.add_argument("--date", required=True)
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_teacher_manifest)
     p = sub.add_parser("teacher-inspect", help="cases on which configurations disagree, for reading (#6)")
     common(p)
     p.add_argument("--run-dir", required=True)

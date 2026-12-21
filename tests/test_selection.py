@@ -105,6 +105,15 @@ def test_judge_metrics_not_compared_across_judge_configs(built):
     assert "different or mixed judge settings; not compared" in text
 
 
+def test_judge_metrics_not_compared_across_judge_prompts(built):
+    a = _entry(built, "oracle", "a", wall_s=1)
+    b = _entry(built, "copy", "b", wall_s=1)
+    for e, sha in ((a, "p1"), (b, "p2")):
+        e["results"]["judge"] = {"judge_config": {"runs": [{"model": "j"}], "prompts_sha256": sha}, "tasks": {}}
+    text, _ = selection.teacher_report([a, b])
+    assert "different or mixed judge settings; not compared" in text
+
+
 def test_pareto():
     front = selection.pareto({"a": (1.0, 10.0), "b": (2.0, 5.0), "c": (2.5, 6.0), "d": (1.0, 10.0)})
     assert front == {"a", "b", "d"}                                # c is dominated by b; equal points stay
@@ -151,3 +160,25 @@ def test_inspection_shows_disagreements(built, tmp_path):
     text = selection.inspection(tmp_path, ["a", "b"], built, per_task=1)
     assert "## seg.reorder (largest spread of pairwise)" in text and "**Reference:**" in text
     assert "**a** (pairwise 1.000" in text and "**b** (pairwise" in text
+
+
+def test_manifest_holds_hashes_and_settings_but_no_texts(built, tmp_path):
+    import hashlib
+    run = tmp_path / "run"
+    for d in ("results", "predictions", "runs/a", "servers", "judge/requests"):
+        (run / d).mkdir(parents=True)
+    (run / "requests.jsonl").write_text('{"id": "x"}\n', encoding="utf-8")
+    e = _entry(built, "oracle", "a", wall_s=10)
+    (run / "results" / "a.json").write_text(json.dumps(e["results"]), encoding="utf-8")
+    preds = "".join(json.dumps(p, ensure_ascii=False) + "\n" for p in e["predictions"])
+    (run / "predictions" / "a.jsonl").write_text(preds, encoding="utf-8")
+    (run / "runs" / "a" / "run.json").write_text(json.dumps(e["run"] | {"fingerprint": "f", "settings": {"model": "m"}}),
+                                                 encoding="utf-8")
+    (run / "servers" / "a.json").write_text(json.dumps({"tp": 1, "vllm": "/home/someone/envs/vllm-venv/bin/vllm"}),
+                                            encoding="utf-8")
+    man = selection.teacher_manifest(run, ["a"], tmp_path)
+    c = man["configs"]["a"]
+    assert c["artifacts"]["predictions_sha256"] == hashlib.sha256(preds.encode()).hexdigest()
+    assert c["serving"]["vllm"] == "vllm-venv/bin/vllm" and c["fingerprint"] == "f"
+    text = json.dumps(man, ensure_ascii=False)
+    assert all(p["output"] not in text for p in e["predictions"] if p["output"] and len(p["output"]) > 20)

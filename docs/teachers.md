@@ -68,6 +68,18 @@ the open-ended tasks, and costed on the GPUs that will run the generation. Two c
     inside Czech words);
   * length checks on summaries and modernizations.
 * **Reasoning traces are not kept as targets.** They are stored only in the runner records.
+* **These are initial teacher configurations**, the starting point of the generation work in
+  #23 and #8, not a final choice. Three recommendations are explicitly provisional:
+  * **Ranking and relevance labels.** Before committing to gpt-oss-120b, test Gemma 4 31B with
+    an explicit grade per candidate in structured output, check that every candidate is
+    graded, and derive the ranking programmatically. Gemma's failure here is incomplete lists,
+    not wrong judgements, so this may remove the need for a second model. To be done in #18 / #23.
+  * **Modernization.** Qwen3.8 non-thinking is best on meaning preservation but leaves most
+    archaisms; no setting is good on both. The choice depends on the modernization prompt and
+    filters of the generation pipeline.
+  * **Ambiguous formats** (the claim-verification verdict, the ranked lists) are measured here as
+    the benchmark defines them. How much of the gap is the format and not the model belongs to
+    the controlled format variant of #18.
 
 ## Results
 
@@ -478,10 +490,24 @@ kept as a training target.
 `scripts/run_teachers.sh <model>` starts the server (`scripts/serve_vllm.sh`), runs every
 configuration of the model through the runner, exports, scores and writes the judge requests.
 Common settings: BF16 (gpt-oss: its MXFP4 weights), `--gpu-memory-utilization 0.92`,
-`--max-num-seqs 256`, prefix caching on, text only (no vision encoder memory), offline weights
-pinned to the snapshot recorded as `model_revision` in each config. Runner concurrency 128 per
-server. GPUs: NVIDIA RTX PRO 6000 Blackwell (96 GB), one per server unless stated. The serving
-configuration of each run is stored next to its results (`servers/<config>.json`).
+`--max-num-seqs 256`, prefix caching on, text only (no vision encoder memory), offline weights.
+Runner concurrency 128 per server. GPUs: NVIDIA RTX PRO 6000 Blackwell (96 GB), one per server
+unless stated.
+
+* **Revisions.** Every configuration of a server must name the same model and `model_revision`,
+  and that revision is passed to vLLM (`--revision`), so the served snapshot is the recorded one
+  (`czech_bench/serving.py`).
+* **Serving records.** `servers/<config>.json` holds the serving record of each run: model,
+  revision, vLLM version, GPUs, tensor parallelism, context length and arguments. A repeated or
+  resumed invocation never rewrites the record of a finished run: finished configurations are
+  skipped. A partial run is resumed only by a compatible server (same model, revision, vLLM
+  version, tensor parallelism, GPU type and arguments), and is refused otherwise. Each
+  invocation writes its own temporary record, so parallel servers share nothing.
+* **Checked for the runs reported here.** Revision enforcement was added after the runs. For each
+  run, the server log covering its start was checked against the recorded GPUs and tensor
+  parallelism and against the snapshot loaded. All 14 local runs match, and each served model has
+  exactly one snapshot in the cache, the configured one. For example, Gemma 31B non-thinking
+  ran on 1 GPU and thinking on 2, and Qwen4 ran on 2.
 
 Gemma 4 31B with thinking had only room for about 22 concurrent sequences on one GPU (its KV
 cache is large) and averaged ~4,800 generated tokens per request; at ~340 tokens/s the run
@@ -517,23 +543,33 @@ error-annotation protocol of `czech_bench/judge.py`.
   `configs/inference/openrouter_primary.yaml`) on a fixed subset of 10 + 10 cases
   (`czech-bench judge-subset`) of every configuration, for the favouritism check. It shares the
   family of gpt-oss, which is what the check looks for.
-* **Validation** (`czech-bench judge-validation`, the 245 requests of the two judges used):
+* **Validation.** The acceptance test of `docs/benchmark.md` (#20, `czech-bench
+  judge-validation`) was run on the 245 summary and modernization requests:
 
   | judge | detection (min over perturbation kinds) | false alarm (summary / modernization) | invalid judgements |
   |---|---|---|---|
   | claude-sonnet-5.5 | summary 0.84, modernization 1.00 | 0.03 / 0.00 | 2 of 245 (0.8 %) |
-  | gpt-6.2-sol | summary 0.81, modernization 1.00 | 0.03 / 0.00 | 2 of 245 (0.8 %) |
+  | gpt-6.2-sol | summary 0.83, modernization 0.96 | 0.03 / 0.00 | 0 of 245 |
 
   Both pass the acceptance thresholds (detection ≥ 0.8, false alarm ≤ 0.2, invalid < 2 %).
-  Without a temperature the judge is not deterministic: a first validation run of the same
-  judge gave summary detection 0.93–1.00 and a false-alarm rate of 0.17.
-* The first validation run also found two defects of the validation tooling, fixed before the
-  run reported above: the `dropped_sentence` perturbation left a stray "." behind (the judge
-  correctly reported it as a language error, quoting "."), and a quotation consisting only of
-  punctuation was rejected even where it occurs in the text. A punctuation-only quotation is now
-  accepted only where it occurs; a placeholder („…“, quotation marks) is still invalid.
-* Invalid or truncated judgements are re-run (`scripts/judge_teachers.sh`, at most three retry
-  rounds, merged with `czech-infer export --later-wins`). Every judge result is complete except one
+  * The GPT-6.2 sol row is #20's committed run (`benchmark/bench-0.2/judge_validation.json`, where
+    it is the primary judge).
+  * The Sonnet row was computed on the same requests (identical hash) with #20's final parser.
+    Its acceptance result, with hashes and no texts, is in
+    `benchmark/bench-0.2/teacher_selection.json`.
+  * Without a temperature the judge is not deterministic: a first validation run of Sonnet gave
+    summary detection 0.93–1.00 and a false-alarm rate of 0.17.
+* This work and #20 found the same two defects of the validation tooling, and #20's fixes are
+  the ones in use:
+  * the `dropped_sentence` perturbation left a stray "." behind;
+  * a quotation made only of punctuation was rejected even where it occurs in the text.
+
+  After merging #20 all 22 configurations were judge-scored again with its parser. The judge
+  requests were byte-identical, and no number in the report changed.
+* Invalid or truncated judgements are re-run (`scripts/judge_teachers.sh`, `RETRIES` rounds,
+  default 3, merged with `czech-infer export --later-wins`). The judgements are exported and
+  scored after every round, the last one included. Some configurations needed extra manual
+  rounds; all were scored again from all their rounds after the merge (above). Every judge result is complete except one
   summary judgement of qwen4-35b-a3b.think-low (see Results).
 
 ### Throughput and cost
@@ -567,8 +603,20 @@ OPENROUTER_API_KEY=... scripts/judge_teachers.sh                 # judge, retrie
 uv run czech-bench teacher-report --run-dir $R --out $R/report.md --json $R/report.json
 uv run czech-bench judge-agreement --version bench-0.2 --run-dir $R --a sonnet --b gpt --out $R/judge_agreement.json
 uv run czech-bench teacher-inspect --version bench-0.2 --run-dir $R --per-task 3 --out $R/inspection.md
+cp $R/report.md docs/teachers_report.md
+uv run czech-bench teacher-manifest --run-dir $R --report docs/teachers_report.md --date 2026-12-21 \
+    --acceptance $R/judge/validation_report.sonnet.json --acceptance-requests $R/judge/validation_sum_mod.jsonl \
+    --acceptance-judgements $R/judge/validation.sonnet.jsonl --out benchmark/bench-0.2/teacher_selection.json
 ```
 
 Outputs (internal storage, not committed; the inputs contain restricted texts): `runs/` (runner
 records with reasoning), `predictions/`, `results/` (scores with judge metrics, per-case
 results), `judge/`, `servers/`, `report.md`, `inspection.md`.
+
+The committed, text-free record of the runs is `benchmark/bench-0.2/teacher_selection.json`
+(analogous to #20's `judge_validation.json`). It holds:
+* the hashes of the requests, of every configuration's predictions, scores, per-case results,
+  judge requests and judgements, and of the committed report;
+* every configuration's runner settings, run fingerprint, sessions and serving record;
+* validity, token, throughput and cost statistics;
+* the judge configurations and the primary judge's acceptance result.

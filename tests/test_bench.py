@@ -399,9 +399,12 @@ def test_judge_punctuation_quote_counts_where_it_occurs():
     out = "Věta první.\n\n."                                      # a stray period in the output
     ann, probs = judge.parse_judgement("modernization", ans("."), "Věta první.", out)
     assert ann and not probs and ann["language_errors"][0]["_quote_ok"] == {"output": True}
-    for q in ("…", '"', "  "):                                     # a placeholder is not a quotation
-        assert judge.parse_judgement("modernization", ans(q), "Věta první.", out)[0] is None
-    assert judge.parse_judgement("modernization", ans("."), "Věta první", "Věta první")[0] is None   # no "." there
+    assert judge.parse_judgement("modernization", ans("  "), "Věta první.", out)[0] is None   # blank: no quotation
+    for q in ("…", '"'):                                           # a placeholder: a quotation that is not found
+        ann, _ = judge.parse_judgement("modernization", ans(q), "Věta první.", out)
+        assert ann["language_errors"][0]["_quote_ok"] == {"output": False}
+    ann, _ = judge.parse_judgement("modernization", ans("."), "Věta první", "Věta první")    # no "." there
+    assert ann["language_errors"][0]["_quote_ok"] == {"output": False}
 
 
 def test_dropped_sentence_leaves_no_stray_period():

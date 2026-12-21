@@ -6,7 +6,8 @@ Reads, per evaluated configuration `<cfg>` of a run directory (scripts/run_teach
   (`judge-score --results`);
 * `predictions/<cfg>.jsonl`: the exported runner records (status, finish reason, usage);
 * `runs/<cfg>/run.json`: the runner sessions (wall time of the benchmark run);
-* `servers/<server>.json`: the serving configuration (GPUs, tensor parallelism, vLLM version).
+* `servers/<cfg>.json`: the serving record of the run (GPUs, tensor parallelism, vLLM version,
+  revision); absent for a hosted API (scripts/run_hosted_references.sh).
 
 and writes one Markdown report. The rules of `report.compare` hold: incompatible metrics are
 never averaged; tasks are ranked by their strict primary metric only when every configuration
@@ -58,9 +59,7 @@ def load_entry(run_dir: Path, cfg: str) -> dict:
     res = json.loads((run_dir / "results" / f"{cfg}.json").read_text(encoding="utf-8"))
     preds = _read_jsonl(run_dir / "predictions" / f"{cfg}.jsonl")
     run = json.loads((run_dir / "runs" / cfg / "run.json").read_text(encoding="utf-8"))
-    sp = run_dir / "servers" / f"{cfg}.json"                  # written per configuration run
-    if not sp.exists():
-        sp = run_dir / "servers" / f"{cfg.split('.')[0]}.json"
+    sp = run_dir / "servers" / f"{cfg}.json"     # the serving record of this run; none: a hosted API
     server = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else {}
     cp = run_dir / "results" / f"{cfg}.cases.jsonl"            # per-case scores (czech-bench score --cases)
     cases: dict[str, dict[str, dict]] = {}
@@ -300,7 +299,9 @@ def teacher_report(entries: list[dict], silver_tasks: list[str] | None = None) -
     # ---- judge tasks
     jtasks = [t for t in common if entries[0]["results"]["summary"]["tasks"][t].get("primary") == "judge"]
     if jtasks:
-        cfgs = {json.dumps(((e["results"].get("judge") or {}).get("judge_config") or {}).get("runs"), sort_keys=True)
+        # same judge model and settings *and* the same judge prompts (as report.compare)
+        cfgs = {json.dumps([((e["results"].get("judge") or {}).get("judge_config") or {}).get(k)
+                            for k in ("runs", "prompts_sha256")], sort_keys=True)
                 for e in entries}
         L += ["## Open-ended tasks (LLM judge)", ""]
         if len(cfgs) > 1 or any(((e["results"].get("judge") or {}).get("judge_config") or {}).get("mixed")
@@ -552,3 +553,78 @@ def inspection(run_dir: Path, configs: list[str], cases: list[dict], per_task: i
                 L += [f"**{cfg}** ({primary} {_f(score)}{flag}; {p.get('status')}):", "", "```",
                       cut(p.get("output")), "```", ""]
     return "\n".join(L)
+
+
+# ----------------------------------------------------------------------------- manifest
+
+def _sha(path: Path) -> str | None:
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+
+
+def _cost(paths: list[Path]) -> float:
+    tot = 0.0
+    for p in paths:
+        for r in _read_jsonl(p):
+            tot += ((r.get("usage") or {}).get("cost") or 0)
+    return tot
+
+
+def _portable(server: dict) -> dict:
+    """The serving record without machine paths: the vLLM executable as `<environment>/bin/vllm`."""
+    out = dict(server)
+    if out.get("vllm"):
+        out["vllm"] = "/".join(Path(out["vllm"]).parts[-3:])
+    return out
+
+
+def teacher_manifest(run_dir: Path, configs: list[str], config_dir: Path, report: Path | None = None,
+                     acceptance: dict | None = None) -> dict:
+    """A text-free record of the teacher-selection runs (#6): hashes of the requests, predictions,
+    scores and judgements, the runner settings and serving record of every configuration, run
+    statistics and costs, and the primary judge's acceptance result. Like
+    benchmark/<version>/judge_validation.json it holds no texts, so it can be committed while the
+    artifacts it names stay in internal storage."""
+    req = run_dir / "requests.jsonl"
+    out: dict = {"requests": {"file": "requests.jsonl", "sha256": _sha(req),
+                              "n": sum(1 for _ in req.open(encoding="utf-8"))},
+                 "configs": {}}
+    versions, judges = set(), {}
+    for cfg in configs:
+        e = load_entry(run_dir, cfg)
+        res = e["results"]
+        versions.add(res.get("benchmark_version"))
+        s = run_stats(e)
+        jdir = run_dir / "judge"
+        sonnet_runs = sorted(p / "results.jsonl" for p in jdir.glob(f"runs/{cfg}.sonnet*"))
+        gpt_runs = sorted(p / "results.jsonl" for p in jdir.glob(f"runs/{cfg}.gpt"))
+        jc = (res.get("judge") or {}).get("judge_config") or {}
+        judges[json.dumps(jc, sort_keys=True)] = jc
+        out["configs"][cfg] = {
+            "config_sha256": _sha(config_dir / f"{cfg}.yaml"),
+            "settings": e["run"].get("settings"),
+            "fingerprint": e["run"].get("fingerprint"),
+            "sessions": [{k: x.get(k) for k in ("started_at", "sent", "wall_s", "concurrency")}
+                         for x in e["run"].get("sessions", [])],
+            "serving": _portable(e["server"]) or "hosted (OpenRouter)",
+            "artifacts": {
+                "predictions_sha256": _sha(run_dir / "predictions" / f"{cfg}.jsonl"),
+                "results_sha256": _sha(run_dir / "results" / f"{cfg}.json"),
+                "cases_sha256": _sha(run_dir / "results" / f"{cfg}.cases.jsonl"),
+                "judge_requests_sha256": _sha(jdir / "requests" / f"{cfg}.jsonl"),
+                "judgements_primary_sha256": _sha(jdir / "sonnet" / f"{cfg}.jsonl"),
+                "judgements_second_sha256": _sha(jdir / "gpt" / f"{cfg}.jsonl"),
+            },
+            "stats": {k: s[k] for k in ("n", "ok", "truncated", "failed", "empty_output", "completion_tokens_mean",
+                                        "reasoning_tokens_mean", "requests_per_hour", "gpu_s_per_1k", "usd_per_1k")},
+            "judge_complete": {t: v.get("complete") for t, v in ((res.get("judge") or {}).get("tasks") or {}).items()},
+            "cost_usd": {"generation": s["usd_per_1k"] * s["n"] / 1000 if s["usd_per_1k"] else 0.0,
+                         "primary_judge": _cost(sonnet_runs), "second_judge": _cost(gpt_runs)},
+        }
+    out = {"benchmark_version": versions.pop() if len(versions) == 1 else sorted(map(str, versions)),
+           "judge_configs": list(judges.values()), **out}
+    if acceptance is not None:
+        out["primary_judge_acceptance"] = acceptance
+    if report is not None:
+        out["report"] = {"file": report.name, "sha256": _sha(report)}
+    return out
