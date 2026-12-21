@@ -14,10 +14,11 @@ import re
 from czech_bench.text import looks_clean, words
 
 from .. import units
-from ..interfaces import LocalGenerator, Reject, Sampler
+from ..interfaces import LocalGenerator, Reject
+from ..sample import SpecError
 from ..schema import make_instance, source_ref
 from ..transforms import apply as apply_transform
-from .common import blocks_window, clean_kind, main_text
+from .common import DetSampler, blocks_window, clean_kind, configured_values, main_text
 
 CONNECTIVES = {"proto", "však", "avšak", "ale", "protože", "neboť", "tedy", "totiž", "také", "pak", "potom",
                "proto", "přesto", "zatímco", "aby", "když", "jestliže", "pokud", "nebo", "ani", "jenž", "který",
@@ -42,21 +43,31 @@ def _word_gaps(text: str, n: int, rng) -> list[tuple[int, int]]:
     return sorted(out)
 
 
-class InfillGaps(Sampler):
+class InfillGaps(DetSampler):
     """Passages of clean contemporary or historical text with n_gaps masked units
     (transform mask_gaps). gap_unit phrase (needs a parser) and continuation are not generated."""
     name = "infill_gaps"
     version = "1"
+    SUPPORTED = {"gap_unit": tuple(MAX_GAPS)}
+
+    def check_spec(self, task, spec):
+        super().check_spec(task, spec)
+        unit_vals = configured_values(spec, "gap_unit") or [p["default"] for p in task["parameters"]
+                                                            if p["name"] == "gap_unit"]
+        n_vals = [int(v) for v in configured_values(spec, "n_gaps") or [1]]
+        for u in unit_vals:
+            if u in MAX_GAPS and all(n > MAX_GAPS[u] for n in n_vals):
+                raise SpecError(f"{task['id']}: gap_unit {u} has at most {MAX_GAPS[u]} gaps, "
+                                f"the spec asks for {n_vals}")
 
     def make(self, ctx, task, spec, doc, stratum):
         if clean_kind(doc) is None:
             return None
-        params = ctx.parameters(task, spec, doc)
+        params = self.params(ctx, task, spec, doc)
         unit = params["gap_unit"]
-        if unit not in MAX_GAPS:
-            raise ValueError(f"{self.name}: gap_unit={unit} is not generated")
-        n = min(int(params.get("n_gaps", 1)), MAX_GAPS[unit])
-        params["n_gaps"] = n
+        n = int(params.get("n_gaps", 1))
+        if n > MAX_GAPS[unit]:          # this draw combines a unit with too many gaps: no instance
+            return None
         u = ctx.u(task["id"], "pos", doc["id"])
         rng = ctx.rng(task["id"], "gaps", doc["id"])
         span = blocks_window(doc["text"], u, tuple(spec["length_words"]), single_line=False)

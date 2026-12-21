@@ -51,6 +51,32 @@ Every record records how its target was made:
   the commits of the UD treebanks in `data/raw/ud`.
 - The corruption's seed and settings are the `derived` transform of the input.
 
+## Parameters and input length
+
+Samplers derive from `DetSampler` (`czech_gen/det/common.py`), which follows these rules:
+
+- **A configured value is never replaced.** A spec value, fixed or a choice, is what the record
+  says and what the input is.
+- **Unsupported values are refused up front.** Each sampler declares which values it can
+  generate (`SUPPORTED`). A spec that asks for another value stops the run when it is set up
+  (`check_spec`, a `SpecError`). Examples:
+  - seg.intruder difficulty `hard` or unit `paragraph`;
+  - corr.ocr_correct `keep_line_breaks: false`;
+  - gen.infill gap_unit `paragraph` with only `n_gaps: 3`;
+  - feature_identify `n_words: 2`.
+- **Unconfigured defaults.** An unconfigured parameter takes its catalogue default. If the
+  sampler cannot generate that default (seg.intruder defaults to `hard`), it takes the first
+  supported value, and the record says so (`easy`).
+- **Values that follow from the document** are the period, the OCR input kind and the measured
+  OCR noise level. When the spec configures such a parameter, a document whose value is not
+  among the configured ones gives no instance.
+- **Combinations of independent choices** that cannot be generated give no instance, for
+  example gen.infill `paragraph` drawn together with `n_gaps: 2`. The count is never reduced.
+
+**Word budget.** The whole semantic input must fit the spec's `length_words`, which
+`resolve_spec` keeps within the catalogue's limits. This covers all items, the intruder and the
+sentence to insert, not only the host passage.
+
 ## What the generators check
 
 The common record checks of #21 apply to every record:
@@ -93,6 +119,12 @@ On top of these, each generator checks its own target:
   - UPOS comes from the UD inventory;
   - the selected tokens are the requested words.
 
+**The known answer is recomputed.** Every target here is a function of the record's sources and
+recorded transforms, which `check_instance` verifies. So validation also recomputes the target
+from them and compares it with the stored one (`rechecked` in `czech_gen/det/__init__.py`).
+This catches a target that is consistent but wrong, such as another label of the inventory,
+another permutation, or another gap marker.
+
 Instances that do not support a target are never stored. Examples are a passage without the
 needed units, a corruption that changed nothing, or synthetic OCR noise that changed more than
 30 % of the words.
@@ -132,6 +164,16 @@ Of the 452 passages tried in the train split:
 target: controls against over-correction on real OCR. The correction signal itself comes from
 synthetic noise. A faithful real-OCR reference needs transcriptions of the same edition, such as
 a semANT ground-truth set, which v0.2 does not have.
+
+**How much weight these references carry.**
+- **Agreement is evidence, not verification.** An aligned_real record only shows that the OCR
+  agrees with a transcription that may be of another edition. The alignment also leaves out
+  partially matching first and last words.
+- **Records stay distinguishable.** These records keep `input_kind: aligned_real` and their
+  `reference` source, so #8 can inspect or weight them apart from synthetic records.
+- **OCR line order is weaker too.** seg.reorder with unit `line` takes the order of lines as
+  semANT serialized them, which can contain discontinuities. These records have `text_origin:
+  ocr` and unit `line`.
 
 ## Batch on v0.2 (2026-12-21)
 
@@ -200,6 +242,13 @@ doesn't make, rather than mislabelling it.
 - **UD splits:** UD documents are assigned to splits by #2, not by the UD train/dev/test files.
   Training records may therefore contain sentences from UD test files, so UD-based scores
   elsewhere are not clean held-out scores.
+- **Rendering (left to #24):**
+  - Some combinations of representation and parameters do not yet match: selected-word
+    lemmatization renders the whole lemmatized passage by default, and the default `word_slash`
+    POS rendering shows UD codes when `tag_names` is `czech`.
+  - `include_punctuation` and `tagset_scope` are not reflected by the renderer.
+  - The canonical annotations are complete; the export must choose only compatible
+    representations.
 - **Ambiguous targets:**
   - Some reorderings and insertion points are ambiguous, and some intruders are coherent by
     accident.

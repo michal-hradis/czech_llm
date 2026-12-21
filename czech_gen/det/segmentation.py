@@ -15,11 +15,11 @@ from czech_bench.text import letter_ratio, looks_clean, words
 
 from .. import units
 from ..fixtures import ReorderTarget
-from ..interfaces import LocalGenerator, Reject, Sampler
+from ..interfaces import LocalGenerator, Reject
 from ..schema import item_id, make_instance, source_ref
 from ..transforms import apply as apply_transform
 from . import ud
-from .common import clean_kind
+from .common import DetSampler, clean_kind, words_ok
 
 TEXT_ORIGINS_WITH_SENTENCES = ("born_digital", "transcription", "ocr_corrected")
 _LIST_ITEM = re.compile(r"^\s*([-•*–]|\d+[.)]|[a-z][.)])\s")
@@ -65,7 +65,7 @@ def _items_instance(ctx, task, doc, stratum, spans, shown, params, sampler, extr
 
 # ----------------------------------------------------------------------------- reorder
 
-class ReorderUnits(Sampler):
+class ReorderUnits(DetSampler):
     """seg.reorder: n consecutive units of one document in a shuffled presentation order that is
     not the identity and keeps at most half of the items in place.
 
@@ -75,13 +75,16 @@ class ReorderUnits(Sampler):
     name = "reorder_units"
     version = "1"
     LIMITS = {"sentence": (4, 50), "paragraph": (12, 150), "line": (3, 20)}
+    SUPPORTED = {"unit": ("sentence", "paragraph", "line")}
 
     def make(self, ctx, task, spec, doc, stratum):
-        params = ctx.parameters(task, spec, doc)
+        params = self.params(ctx, task, spec, doc)
         unit = params["unit"]
         rng = ctx.rng(task["id"], "n", doc["id"])
-        lo, hi = spec.get("n_items", [3, 8])
-        n = rng.randint(lo, hi)
+        if "n_items" in params:                        # configured: a value or a choice
+            n = int(params["n_items"])
+        else:                                          # else uniform within the catalogue's 3-8
+            n = rng.randint(3, 8)
         item_words = tuple(spec.get("item_words", self.LIMITS[unit]))
         text = doc["text"]
         u = ctx.u(task["id"], "pos", doc["id"])
@@ -108,7 +111,8 @@ class ReorderUnits(Sampler):
         if not spans:
             return None
         joined = " ".join(text[a:b] for a, b in spans)
-        if not ctx.text_ok(joined, spec) or (unit != "line" and not looks_clean(joined)):
+        if not ctx.text_ok(joined, spec) or not words_ok([joined], spec) or \
+                (unit != "line" and not looks_clean(joined)):
             return None
         perm = _shuffle_ids(n, rng)                    # perm[k] = original index shown at position k
         params["n_items"] = n
@@ -131,7 +135,7 @@ class DocumentOrder(ReorderTarget):
 
 # ----------------------------------------------------------------------------- split
 
-class SplitUnits(Sampler):
+class SplitUnits(DetSampler):
     """seg.split, input_layout single_line: consecutive segments joined into one line.
 
     unit=sentence: UD documents only, so the boundaries are the treebank's gold sentence
@@ -140,9 +144,10 @@ class SplitUnits(Sampler):
     unit=paragraph: whole paragraphs of clean text (the source's blank-line breaks)."""
     name = "split_units"
     version = "1"
+    SUPPORTED = {"unit": ("sentence", "paragraph"), "input_layout": ("single_line",)}
 
     def make(self, ctx, task, spec, doc, stratum):
-        params = ctx.parameters(task, spec, doc, input_layout="single_line")
+        params = self.params(ctx, task, spec, doc)
         unit = params["unit"]
         u = ctx.u(task["id"], "pos", doc["id"])
         lo, hi = spec["length_words"]
@@ -263,18 +268,19 @@ def distractor_sentence(ctx, task, doc, item_words, purpose: str):
 
 # ----------------------------------------------------------------------------- intruder
 
-class IntruderItems(Sampler):
+class IntruderItems(DetSampler):
     """seg.intruder, unit sentence, difficulty easy: 3-9 consecutive sentences of one paragraph
     in document order, with one sentence of another document (distractor_sentence) inserted at
     a non-initial position; with may_be_none, a share (spec none_share, default 0.15) has none."""
     name = "intruder_items"
     version = "1"
     ITEM_WORDS = (4, 40)
+    SUPPORTED = {"unit": ("sentence",), "difficulty": ("easy",)}
 
     def make(self, ctx, task, spec, doc, stratum):
         if doc["text_origin"] not in TEXT_ORIGINS_WITH_SENTENCES:
             return None
-        params = ctx.parameters(task, spec, doc, unit="sentence", difficulty="easy")
+        params = self.params(ctx, task, spec, doc)
         rng = ctx.rng(task["id"], "n", doc["id"])
         n = rng.randint(*spec.get("n_items", [3, 9]))
         spans = _pick(sentence_runs(doc["text"], n, self.ITEM_WORDS), ctx.u(task["id"], "pos", doc["id"]))
@@ -285,9 +291,11 @@ class IntruderItems(Sampler):
             return None
         none = params.get("may_be_none") and ctx.u(task["id"], "none", doc["id"]) < spec.get("none_share", 0.15)
         if none:
+            if not words_ok([joined], spec):
+                return None
             return _items_instance(ctx, task, doc, stratum, spans, list(range(n)), params, self)
         x = distractor_sentence(ctx, task, doc, self.ITEM_WORDS, "intruder")
-        if x is None:
+        if x is None or not words_ok([joined, x[0]["text"][x[1][0]:x[1][1]]], spec):
             return None
         pos = rng.randint(1, n)                        # never first
         return _items_instance(ctx, task, doc, stratum, spans, list(range(n)), params, self, extra=(pos, *x))
@@ -320,7 +328,7 @@ ANCHOR_START = re.compile(r"^(Proto|Však|Avšak|Ale|Pak|Potom|Poté|Tento|Tato|
                           r"Kromě|Jeho|Její|Jejich|Načež|Nato|Tehdy|Později|Zároveň|Přesto|Díky|Ty|Tyto|Takto)\b")
 
 
-class InsertionGaps(Sampler):
+class InsertionGaps(DetSampler):
     """seg.insertion_point, unit sentence: n+1 consecutive sentences of one paragraph; one is
     removed (preferably one anchored by a connective or a demonstrative at its start) and the
     remaining n are shown with gap markers [1] ... [n+1] (transform gap_markers); the removed
@@ -329,11 +337,12 @@ class InsertionGaps(Sampler):
     name = "insertion_gaps"
     version = "1"
     ITEM_WORDS = (4, 40)
+    SUPPORTED = {"unit": ("sentence",)}
 
     def make(self, ctx, task, spec, doc, stratum):
         if doc["text_origin"] not in TEXT_ORIGINS_WITH_SENTENCES:
             return None
-        params = ctx.parameters(task, spec, doc, unit="sentence")
+        params = self.params(ctx, task, spec, doc)
         rng = ctx.rng(task["id"], "n", doc["id"])
         n = rng.randint(*spec.get("n_sentences", [3, 9]))
         none = params.get("may_be_none") and ctx.u(task["id"], "none", doc["id"]) < spec.get("none_share", 0.1)
@@ -356,6 +365,8 @@ class InsertionGaps(Sampler):
             pool_k = anchored if anchored and rng.random() < 0.7 else list(range(len(spans)))
             removed = pool_k[rng.randrange(len(pool_k))]
             sdoc, sspan, role = doc, tuple(spans[removed]), "main"
+        if not words_ok([raw, sdoc["text"][sspan[0]:sspan[1]]] if none else [raw], spec):
+            return None                 # the whole input: the shown sentences plus the one to insert
         tp = {"units": rel, "removed": removed}
         text = apply_transform("gap_markers", raw, tp)
         return make_instance(task_id=task["id"], parameters=params,

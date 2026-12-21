@@ -18,9 +18,11 @@ from collections import defaultdict
 from czech_bench.cases import _one_word_per_token
 from czech_tasks.render import anchor_tokens, ud_names
 
-from ..interfaces import LocalGenerator, Reject, Sampler
+from ..interfaces import LocalGenerator, Reject
+from ..sample import SpecError
 from ..schema import make_instance, source_ref
 from . import ud
+from .common import DetSampler, configured_values
 
 PERIOD_LEMMAS = {"býti": "být", "jest": "být", "kterýž": "který", "jenž": "jenž"}
 # categorially ambiguous forms for pos_tag selected mode
@@ -69,11 +71,20 @@ def form_ambiguity(doc: dict) -> dict[str, int]:
     return _FORM_FEATS[key]
 
 
-class UdSentences(Sampler):
+class UdSentences(DetSampler):
     """1-3 consecutive usable UD sentences (spec `sentences`, default [1, 3]) within the length
     range, and for selected modes the words to ask about (each form unique in the input)."""
     name = "ud_sentences"
     version = "1"
+    SUPPORTED = {"n_words": (1,), "period": ("contemporary",)}
+
+    def check_spec(self, task, spec):
+        super().check_spec(task, spec)
+        feats = configured_values(spec, "features")
+        for v in feats or []:
+            req = v if isinstance(v, list) else [v]
+            if "all" in req and len(req) > 1:
+                raise SpecError(f"{task['id']}: features 'all' cannot be combined with others: {req}")
 
     def make(self, ctx, task, spec, doc, stratum):
         sents = ud.sentences(doc)
@@ -110,28 +121,38 @@ class UdSentences(Sampler):
         sources = [source_ref(doc, span, "main", "text")]
         derived = []
         if tid == "morph.feature_identify":
-            params = ctx.parameters(task, spec, doc, n_words=1)
+            params = self.params(ctx, task, spec, doc)
+            asked = params.get("features")     # configured (a list, or one feature), else drawn per word
+            if asked is not None and not isinstance(asked, list):
+                asked = [asked]
             amb = form_ambiguity(doc)
-            with_feats = [k for k in unique if set(toks[k]["feats"]) & set(CASE_FEATS)]
+            if asked and asked != ["all"]:     # the word must carry every requested feature
+                with_feats = [k for k in unique if set(asked) <= set(toks[k]["feats"])]
+            else:
+                with_feats = [k for k in unique if set(toks[k]["feats"]) & set(CASE_FEATS)]
             if not with_feats:
                 return None
             hard = [k for k in with_feats if amb.get(toks[k]["form"].lower(), 0) >= 2]
             choose = hard if hard and rng.random() < 0.75 else with_feats
             k = choose[rng.randrange(len(choose))]
             feats = [f for f in CASE_FEATS if f in toks[k]["feats"]]
-            if rng.random() < spec.get("all_share", 0.2):
+            if asked is not None:
+                req = asked if asked == ["all"] else sorted(asked, key=CASE_FEATS.index)
+            elif rng.random() < spec.get("all_share", 0.2):
                 req = ["all"]
-                names = "všechny určitelné kategorie"
             else:
                 req = sorted(rng.sample(feats, min(len(feats), rng.randint(1, 3))), key=CASE_FEATS.index)
-                names = ", ".join(ud_names()[f]["name"] for f in req)
+            names = "všechny určitelné kategorie" if req == ["all"] else \
+                ", ".join(ud_names()[f]["name"] for f in req)
             params["features"] = req
             t = toks[k]
             inp.update(word=t["form"], features=names)
             sources.append(source_ref(doc, (span[0] + t["start"], span[0] + t["end"]), "main", "word"))
             derived.append({"field": "features", "kind": "given", "rule": "ud_feature_names"})
         else:
-            params = ctx.parameters(task, spec, doc, period="contemporary")
+            params = self.params(ctx, task, spec, doc, period="contemporary")
+            if params is None:
+                return None
             if params.get("mode") == "selected":
                 if tid == "morph.lemmatize":
                     pref = [k for k in unique if toks[k]["lemma"].lower() != toks[k]["form"].lower()]

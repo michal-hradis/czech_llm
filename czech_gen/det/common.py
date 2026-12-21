@@ -3,14 +3,16 @@ paragraphs, seeds, text_edit targets and their checks."""
 
 from __future__ import annotations
 
+import json
 import re
 
 from czech_bench import corrupt
 from czech_bench.cases import CONTEMPORARY, HISTORICAL, _contemporary_clean, _historical_clean
-from czech_bench.text import looks_clean, window
+from czech_bench.text import looks_clean, window, words
 
 from .. import units
-from ..interfaces import LocalGenerator, Reject
+from ..interfaces import LocalGenerator, Reject, Sampler, Skip
+from ..sample import SpecError
 
 ALIGN_TOOL = "czech_bench.corrupt.word_edits (rapidfuzz token Levenshtein)"
 
@@ -24,6 +26,82 @@ def clean_kind(doc: dict) -> str | None:
     if _historical_clean(doc):
         return "historical"
     return None
+
+
+def configured_values(spec: dict, name: str) -> list | None:
+    """The values a spec allows for a parameter (a fixed value or the keys of a choice), or None
+    if the spec does not configure it."""
+    conf = spec.get("parameters") or {}
+    if name not in conf:
+        return None
+    v = conf[name]
+    return list(v["choice"]) if isinstance(v, dict) and "choice" in v else [v]
+
+
+class DetSampler(Sampler):
+    """A sampler that never overrides a configured semantic parameter.
+
+    SUPPORTED: parameter -> the values this sampler can generate (in preference order). A spec
+    that configures another value is refused when the run is set up (check_spec); an
+    unconfigured parameter whose catalogue default is unsupported gets the first supported
+    value, and the record says so. Values that follow from the document (period, input kind,
+    measured noise level) are passed to params() as `inferred`: when the spec configures that
+    parameter and the document's value is not among the configured ones, the document gives no
+    instance (params() returns None) instead of a mislabelled one."""
+    SUPPORTED: dict[str, tuple] = {}
+
+    def check_spec(self, task: dict, spec: dict) -> None:
+        for name, allowed in self.SUPPORTED.items():
+            vals = configured_values(spec, name)
+            if vals is not None and not set(map(_key, vals)) <= set(map(_key, allowed)):
+                raise SpecError(f"{task['id']}: sampler {self.name} generates {name} only in "
+                                f"{list(allowed)}, the spec asks for {vals}")
+
+    def params(self, ctx, task: dict, spec: dict, doc: dict, **inferred) -> dict | None:
+        p = ctx.parameters(task, spec, doc)
+        names = {d["name"] for d in task.get("parameters") or []}
+        for name, value in inferred.items():
+            if name not in names:
+                continue
+            vals = configured_values(spec, name)
+            if vals is not None and _key(value) not in set(map(_key, vals)):
+                return None
+            p[name] = value
+        for name, allowed in self.SUPPORTED.items():
+            if name in p and configured_values(spec, name) is None and \
+                    _key(p[name]) not in set(map(_key, allowed)):
+                p[name] = allowed[0]
+        return p
+
+
+def _key(v):
+    return str(v).lower()          # YAML gives true / True / "true" and 1 / "1"
+
+
+def words_ok(texts, spec: dict) -> bool:
+    """The whole semantic input (all items, an intruder, the sentence to insert) is within the
+    spec's length_words, which resolve_spec keeps inside the catalogue's limits."""
+    lo, hi = spec["length_words"]
+    return lo <= sum(len(words(t)) for t in texts) <= hi
+
+
+def rechecked(cls):
+    """A subclass of a deterministic generator whose validation also recomputes the target from
+    the record's sources and recorded transforms (which check_instance has verified) and compares
+    it with the stored one. A target that is internally consistent but not the known answer
+    (another label, order or gap) is caught."""
+    def validate(self, rec, target):
+        problems = list(cls.validate(self, rec, target))
+        try:
+            again = self.target(rec)
+        except (Reject, Skip) as e:
+            return problems + [f"the target cannot be recomputed from the sources: {e}"]
+        if json.loads(json.dumps(again)) != json.loads(json.dumps(target)):     # as stored
+            problems.append("the target differs from the one recomputed from the sources")
+        return problems
+
+    return type(cls.__name__, (cls,), {"validate": validate, "__doc__": cls.__doc__,
+                                       "__module__": cls.__module__})
 
 
 def seed_of(ctx, *parts) -> int:

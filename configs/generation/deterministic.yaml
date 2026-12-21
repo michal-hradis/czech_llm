@@ -57,9 +57,9 @@ tasks:
     n: 50
     sampler: reorder_units
     generator: document_order_v2
-    n_items: [3, 7]
     parameters:
       unit: {choice: {sentence: 3, paragraph: 1, line: 1}}
+      n_items: {choice: {3: 1, 4: 1, 5: 1, 6: 1, 7: 1}}
       id_style: {choice: {letters: 2, numbers: 1}}
     mixture: {by: text_origin, weights: {ocr: 1, transcription: 2, born_digital: 2}}
   seg.split:

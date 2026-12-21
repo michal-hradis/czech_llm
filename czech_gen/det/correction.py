@@ -25,13 +25,13 @@ from czech_bench.text import looks_clean, strip_diacritics, words
 from czech_corpus.utils import DATA_ROOT
 
 from .. import units
-from ..interfaces import LocalGenerator, Reject, Sampler
+from ..interfaces import LocalGenerator, Reject
 from ..pool import ExcludedDocument
 from ..schema import make_instance, sha16, source_ref
 from ..transforms import apply as apply_transform
 from ..transforms import remove_punctuation_t
-from .common import (ALIGN_TOOL, RestoreOriginal, apply_edits, blocks_window, changed_word_ratio, char_edits,
-                     check_text_edit, clean_kind, main_text, seed_of)
+from .common import (ALIGN_TOOL, DetSampler, RestoreOriginal, apply_edits, blocks_window, changed_word_ratio,
+                     char_edits, check_text_edit, clean_kind, configured_values, main_text, seed_of)
 
 
 def _passage(doc: dict, u: float, spec: dict, single_line: bool = False) -> tuple[int, int] | None:
@@ -51,7 +51,7 @@ def _instance(ctx, task, spec, doc, stratum, span, params, derived=None, text=No
 
 # ----------------------------------------------------------------------------- diacritics
 
-class StripDiacritics(Sampler):
+class StripDiacritics(DetSampler):
     """corr.diacritics_restore: a clean passage (contemporary edited text or a historical
     transcription), stripped fully, partially (a seeded 30-70 % of the words) or not at all."""
     name = "strip_diacritics"
@@ -64,7 +64,9 @@ class StripDiacritics(Sampler):
         span = _passage(doc, ctx.u(task["id"], "pos", doc["id"]), spec)
         if span is None or not looks_clean(doc["text"][span[0]:span[1]]):
             return None
-        params = ctx.parameters(task, spec, doc, period=kind)
+        params = self.params(ctx, task, spec, doc, period=kind)
+        if params is None:
+            return None
         raw = doc["text"][span[0]:span[1]]
         if params["removal"] == "none":
             return _instance(ctx, task, spec, doc, stratum, span, params, sampler=self)
@@ -92,7 +94,7 @@ class RestoreDiacritics(RestoreOriginal):
 
 # ----------------------------------------------------------------------------- layout
 
-class LayoutReflow(Sampler):
+class LayoutReflow(DetSampler):
     """corr.whitespace_hyphenation: whole single-line paragraphs of clean text laid out as a
     narrow printed column with Czech line-end hyphenation (real hyphens are never split), plus
     0-2 glued or split words (operations=all); or only glued/split words without line breaks
@@ -100,7 +102,7 @@ class LayoutReflow(Sampler):
     left as is."""
     name = "layout_reflow"
     version = "1"
-    OPERATIONS = ("all", "word_boundaries")
+    SUPPORTED = {"operations": ("all", "word_boundaries"), "keep_paragraphs": (True,)}
 
     def make(self, ctx, task, spec, doc, stratum):
         if clean_kind(doc) is None:
@@ -112,9 +114,7 @@ class LayoutReflow(Sampler):
         raw = doc["text"][span[0]:span[1]]
         if not looks_clean(raw):
             return None
-        params = ctx.parameters(task, spec, doc, keep_paragraphs=True)
-        if params["operations"] not in self.OPERATIONS:
-            raise ValueError(f"{self.name}: operations={params['operations']} is not generated (only {self.OPERATIONS})")
+        params = self.params(ctx, task, spec, doc)
         if ctx.u(task["id"], "unchanged", doc["id"]) < spec.get("unchanged_share", 0.08):
             return _instance(ctx, task, spec, doc, stratum, span, params, sampler=self)
         rng = ctx.rng(task["id"], "layout", doc["id"])
@@ -237,7 +237,7 @@ def spelling_edits(text: str, n: int, rng, lex: set[str], types: set[str]) -> li
     return sorted(out)
 
 
-class SpellingNoise(Sampler):
+class SpellingNoise(DetSampler):
     """corr.spelling_correct: clean contemporary text with n_errors typed misspellings. The
     corruption is recorded as explicit replacements (transform replace_spans) with its recipe
     (seed, error types, lexicon hash): the lexicon depends on the pool, the replacements do not."""
@@ -253,8 +253,10 @@ class SpellingNoise(Sampler):
         raw = doc["text"][span[0]:span[1]]
         if not looks_clean(raw):
             return None
-        params = ctx.parameters(task, spec, doc)
-        n = int(params.get("n_errors", 0))
+        params = self.params(ctx, task, spec, doc)
+        if "n_errors" not in params:        # not configured: uniform over the catalogue's 0-8
+            params["n_errors"] = ctx.rng(task["id"], "n_errors", doc["id"]).randint(0, 8)
+        n = int(params["n_errors"])
         if n == 0:
             return _instance(ctx, task, spec, doc, stratum, span, {**params, "n_errors": 0}, sampler=self)
         lex, digest = lexicon(ctx.pool)
@@ -301,7 +303,7 @@ class SpellingTarget(LocalGenerator):
 PUNCT_SOURCES = {"wikipedia", "ud", "butlcc"}
 
 
-class PunctuationStrip(Sampler):
+class PunctuationStrip(DetSampler):
     """corr.punctuation_restore: edited contemporary text (Wikipedia, written UD, BUT-LCC news)
     with the punctuation of the scope removed (and lower-cased for punctuation_and_case)."""
     name = "punctuation_strip"
@@ -318,7 +320,7 @@ class PunctuationStrip(Sampler):
         raw = doc["text"][span[0]:span[1]]
         if not looks_clean(raw) or not re.search(r"[.!?]\s*$", raw):
             return None
-        params = ctx.parameters(task, spec, doc)
+        params = self.params(ctx, task, spec, doc)
         if ctx.u(task["id"], "unchanged", doc["id"]) < spec.get("unchanged_share", 0.05):
             return _instance(ctx, task, spec, doc, stratum, span, params, sampler=self)
         tp = {"scope": params["scope"]}
@@ -504,7 +506,7 @@ def transcription_partner(pool, doc: dict) -> dict | None:
     return None
 
 
-class OcrPassages(Sampler):
+class OcrPassages(DetSampler):
     """corr.ocr_correct and corr.ocr_flag, both input kinds:
 
     * aligned_real: an OCR passage (original lines) of a document with a manual transcription in
@@ -518,6 +520,7 @@ class OcrPassages(Sampler):
     set the shares."""
     name = "ocr_passages"
     version = "1"
+    SUPPORTED = {"keep_line_breaks": (True,), "input_kind": ("synthetic", "aligned_real"), "granularity": ("word",)}
 
     def make(self, ctx, task, spec, doc, stratum):
         u = ctx.u(task["id"], "pos", doc["id"])
@@ -528,6 +531,9 @@ class OcrPassages(Sampler):
         return None
 
     def _aligned(self, ctx, task, spec, doc, stratum, u):
+        kinds = configured_values(spec, "input_kind")
+        if kinds is not None and "aligned_real" not in kinds:
+            return None
         partner = transcription_partner(ctx.pool, doc)
         if partner is None:
             return None
@@ -550,8 +556,9 @@ class OcrPassages(Sampler):
         if found is None:
             return None
         span, ref_span, st = found
-        params = ctx.parameters(task, spec, doc, keep_line_breaks=True, noise_level=st["noise_level"],
-                                input_kind="aligned_real")
+        params = self.params(ctx, task, spec, doc, noise_level=st["noise_level"], input_kind="aligned_real")
+        if params is None:                 # the measured noise level is not among the configured ones
+            return None
         return _instance(ctx, task, spec, doc, stratum, span, params, sampler=self,
                          extra_sources=[source_ref(partner, ref_span, "reference", "target")])
 
@@ -562,7 +569,9 @@ class OcrPassages(Sampler):
         raw = doc["text"][span[0]:span[1]]
         if not looks_clean(raw):
             return None
-        params = ctx.parameters(task, spec, doc, keep_line_breaks=True, input_kind="synthetic")
+        params = self.params(ctx, task, spec, doc, input_kind="synthetic")
+        if params is None:
+            return None
         level = params.get("noise_level")
         if level is None:                 # corr.ocr_flag has no noise_level parameter; spec noise_levels
             weights = spec.get("noise_levels", SYNTHETIC_LEVELS)

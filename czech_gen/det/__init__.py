@@ -18,9 +18,11 @@ See docs/generation.md (#22) for what each one does and its limits.
 from __future__ import annotations
 
 from . import classification, correction, infill, morphology, segmentation
+from .common import rechecked
 
 MODULES = (correction, segmentation, infill, classification, morphology)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
-GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}
+# every target here is a function of the sources: validation recomputes and compares it
+GENERATORS = {g.name: rechecked(g) for m in MODULES for g in m.GENERATORS}
 TASKS = {tid: pair for m in MODULES for tid, pair in m.TASKS.items()}

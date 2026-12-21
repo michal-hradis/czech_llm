@@ -6,12 +6,13 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 
 import pytest
 
 import gen_corpus
 from czech_bench import corrupt
-from czech_bench.text import has_year
+from czech_bench.text import has_year, words
 from czech_gen import registry, transforms
 from czech_gen.det import TASKS, correction, morphology, ud
 from czech_gen.det.common import apply_edits, char_edits, check_text_edit
@@ -20,6 +21,7 @@ from czech_gen.interfaces import Reject
 from czech_gen.pool import SourcePool
 from czech_gen.render import applicable_renderings, render_target
 from czech_gen.run import Run
+from czech_gen.sample import SpecError
 from czech_gen.schema import make_instance
 from czech_gen.store import read_records
 from czech_gen.validate import check_instance, check_record
@@ -220,7 +222,8 @@ ALL = {**task("corr.diacritics_restore", 4, length_words=[20, 120],
               parameters={"noise_level": {"choice": {"light": 1, "medium": 1}}},
               mixture={"by": "text_origin", "weights": {"ocr": 1, "transcription": 3}}),
        **task("corr.ocr_flag", 2, length_words=[30, 200], noise_levels={"light": 1}),
-       **task("seg.reorder", 4, n_items=[3, 4], parameters={"unit": {"choice": {"sentence": 1, "paragraph": 1}}}),
+       **task("seg.reorder", 4, parameters={"unit": {"choice": {"sentence": 1, "paragraph": 1}},
+                                             "n_items": {"choice": {3: 1, 4: 1}}}),
        **task("seg.split", 4, length_words=[20, 200], n_segments=[2, 3],
               parameters={"unit": {"choice": {"paragraph": 1}}}),
        **task("seg.intruder", 4, n_items=[3, 4], parameters={"may_be_none": False}),
@@ -388,6 +391,112 @@ def test_malformed_targets_and_inputs_are_rejected(det_pool, tmp_path):
     fields = ("task_id", "parameters", "input", "sources", "sampler", "seed", "strata")
     bad = make_instance(**{k: r[k] for k in fields}, derived=[d for d in r["derived"] if d["kind"] != "given"])
     assert any("label_set: no source span" in p for p in check_instance(bad, det_pool, CAT))
+
+
+# ----------------------------------------------------------------------------- configured parameters
+
+@pytest.mark.parametrize("tid,spec,why", [
+    ("seg.intruder", {"parameters": {"difficulty": "hard"}}, "difficulty"),
+    ("seg.intruder", {"parameters": {"unit": "paragraph"}}, "unit"),
+    ("seg.reorder", {"parameters": {"unit": "section"}}, "unit"),
+    ("corr.ocr_correct", {"parameters": {"keep_line_breaks": False}}, "keep_line_breaks"),
+    ("corr.whitespace_hyphenation", {"parameters": {"operations": "dehyphenate"}}, "operations"),
+    ("gen.infill", {"parameters": {"gap_unit": "paragraph", "n_gaps": 3}}, "gap_unit paragraph"),
+    ("gen.infill", {"parameters": {"gap_unit": "phrase"}}, "gap_unit"),
+    ("morph.feature_identify", {"parameters": {"n_words": 2}}, "n_words"),
+    ("morph.lemmatize", {"parameters": {"period": "historical"}}, "period"),
+])
+def test_unsupported_configured_settings_are_refused(det_pool, tid, spec, why):
+    """A configured value the sampler cannot generate stops the run before sampling; it is never
+    replaced by another value."""
+    with pytest.raises(SpecError, match=why):
+        Run(config(task(tid, 2, **spec)), det_pool, CAT)
+
+
+def test_configured_settings_are_respected(det_pool, tmp_path):
+    tasks = {**task("seg.reorder", 4, parameters={"unit": "sentence", "n_items": 4}),
+             **task("morph.feature_identify", 2, length_words=[4, 40], sentences=[1, 1],
+                    parameters={"features": ["Case"]}),
+             **task("corr.ocr_correct", 4, length_words=[30, 200], parameters={"input_kind": "synthetic"},
+                    mixture={"by": "text_origin", "weights": {"ocr": 1, "transcription": 1}}),
+             **task("gen.infill", 6, length_words=[30, 250],
+                    parameters={"gap_unit": {"choice": {"word": 1, "sentence": 1}}, "n_gaps": 2}),
+             # unconfigured: the catalogue default (hard) is not generated, the record says easy
+             **task("seg.intruder", 2, n_items=[3, 4])}
+    _, _, _, recs = run_tasks(det_pool, tmp_path, tasks)
+    reorder = accepted(recs, "seg.reorder")
+    assert reorder and all(r["parameters"]["n_items"] == 4 == len(r["input"]["items"]) for r in reorder)
+    feats = accepted(recs, "morph.feature_identify")
+    assert feats and all(r["parameters"]["features"] == ["Case"] and r["input"]["features"] == "pád" for r in feats)
+    ocr = accepted(recs, "corr.ocr_correct")
+    assert ocr and all(r["parameters"]["input_kind"] == "synthetic" for r in ocr)
+    assert not any(s["role"] == "reference" for r in ocr for s in r["sources"])
+    infill = accepted(recs, "gen.infill")
+    assert infill and all(r["parameters"]["n_gaps"] == 2 for r in infill)
+    for r in infill:
+        gaps = next(d for d in r["derived"] if d["field"] == "text")["params"]["gaps"]
+        assert len(gaps) == 2
+    assert all(r["parameters"]["difficulty"] == "easy" for r in accepted(recs, "seg.intruder"))
+
+
+def test_measured_ocr_level_must_be_configured(det_pool, tmp_path):
+    """A real OCR passage whose measured noise level is not among the configured levels gives no
+    instance rather than a mislabelled one."""
+    t = task("corr.ocr_correct", 4, length_words=[30, 200], parameters={"input_kind": "aligned_real"},
+             mixture={"by": "text_origin", "weights": {"ocr": 1}})
+    *_, recs = run_tasks(det_pool, tmp_path, t, name="all")
+    levels = {r["parameters"]["noise_level"] for r in accepted(recs, "corr.ocr_correct")}
+    assert levels
+    other = sorted({"clean", "light", "medium", "heavy"} - levels)
+    t["corr.ocr_correct"]["parameters"]["noise_level"] = {"choice": {k: 1 for k in other}}
+    *_, recs = run_tasks(det_pool, tmp_path, t, name="other")
+    assert not accepted(recs, "corr.ocr_correct")
+
+
+def test_whole_input_respects_the_word_budget(det_pool, tmp_path):
+    """The complete input (all items, the intruder, the sentence to insert) is within
+    length_words, which resolve_spec keeps inside the catalogue's limits."""
+    hi = 90
+    tasks = {**task("seg.reorder", 4, length_words=[40, hi],
+                    parameters={"unit": {"choice": {"sentence": 1, "paragraph": 1}}}),
+             **task("seg.intruder", 4, length_words=[40, hi], n_items=[3, 6], parameters={"may_be_none": False}),
+             **task("seg.insertion_point", 4, length_words=[40, hi], n_sentences=[3, 6],
+                    parameters={"may_be_none": True})}
+    _, sample, _, recs = run_tasks(det_pool, tmp_path, tasks)
+    for tid in tasks:
+        acc = accepted(recs, tid)
+        assert acc, (tid, sample[tid])
+        for r in acc:
+            texts = list(r["input"]["items"].values()) if "items" in r["input"] else \
+                [r["input"]["text"], r["input"]["sentence"]]
+            n = sum(len(words(t)) for t in texts) - (len(re.findall(r"\[\d+\]", r["input"].get("text", ""))))
+            assert n <= hi, (tid, n)
+
+
+def test_validation_recomputes_the_known_answer(det_pool, tmp_path):
+    """A target that is consistent with its inventory but is not the known answer is caught."""
+    run, _, _, recs = run_tasks(det_pool, tmp_path, ALL)
+    prov = run.expected_provenance()
+
+    def problems(r, tid):
+        return check_record(r, det_pool, CAT, run.generators[tid], prov)
+
+    r = accepted(recs, "cls.period_estimate")[0]
+    bad = json.loads(json.dumps(r))
+    bad["target"]["labels"] = [next(x for x in bad["target"]["label_set"] if x != r["target"]["labels"][0])]
+    assert any("recomputed" in p for p in problems(bad, "cls.period_estimate"))
+    r = accepted(recs, "seg.reorder")[0]
+    bad = json.loads(json.dumps(r))
+    o = bad["target"]["order"]
+    bad["target"]["order"] = o[1:] + o[:1]          # still a permutation, not the source order
+    if bad["target"]["order"] != list(bad["input"]["items"]):
+        assert any("recomputed" in p for p in problems(bad, "seg.reorder"))
+    r = next(r for r in accepted(recs, "seg.insertion_point") if r["target"]["position"])
+    bad = json.loads(json.dumps(r))
+    k = bad["target"]["position"]
+    k2 = k + 1 if f"[{k + 1}]" in bad["input"]["text"] else k - 1
+    bad["target"].update(position=k2, selected=[str(k2)])
+    assert any("recomputed" in p for p in problems(bad, "seg.insertion_point"))
 
 
 def test_registry_covers_the_task_table():
