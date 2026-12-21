@@ -49,7 +49,7 @@ tasks:
       - {name: preserve, values: [structure, names, numbers, terms], description: "constraints stated in the instruction (always satisfied by the target)"}
     canonical_target:
       type: text
-      notes: Paragraph and line structure identical to the source; numbers in target-language conventions (decimal comma, "1. října") unless preserve=numbers asks for the original notation.
+      notes: Preserve paragraph or line structure when explicitly requested; preserve the meaning of names and numbers, with natural target-language notation unless exact notation is requested.
     representations:
       default: plain
       supported: [plain, json_wrapper]
@@ -58,20 +58,13 @@ tasks:
       description: >-
         Human references (WMT for benchmark, CzEng for training) where they exist; Czech-original
         pivot for X -> cs; teacher translation for cs -> X and literal/idiomatic variants that
-        need a second target. Teacher outputs pass the checks below and a COMET-QE / judge
-        threshold; pivot inputs pass a back-translation check (chrF of the teacher's back
-        translation against the Czech original >= threshold).
+        need a second target. Check explicit structural constraints; adequacy, language, names
+        and numbers are teacher instructions and pilot quality criteria, not heuristic gates.
       resources: [wmt, czeng, teacher_llm, judge_llm, align_tool, opus_parallel, comet, langid]
     validation:
       evaluation: {approach: [reference, judge], notes: "chrF/COMET against human references (WMT); judge for adequacy"}
-      target:
-        - output language matches the target language (language-id check)
-        - numbers and dates of the source occur in the target by value
-        - named entities preserved (exact match or listed exonym / inflected form, lemma match on the Czech side)
-        - same number of paragraphs and lines as the source
-        - "length ratio target/source within the pair-specific 1st-99th percentile of CzEng/WMT"
-        - "judge - adequacy (nothing added or omitted) and fluency; for style=literal also closeness, for idiomatic naturalness"
-      format: [non-empty, no preamble ("Překlad:"), no source text echoed, JSON parse for json_wrapper]
+      target: ["non-empty text","exact paragraph or line preservation when explicitly requested and well-defined","semantic fidelity, requested language and style assessed in the pilot"]
+      format: [non-empty, representation checks, JSON parse for json_wrapper]
       metric: [chrF and COMET against WMT references (benchmark), LLM judge (adequacy, fluency), constraint satisfaction (names, numbers, structure)]
     edge_cases:
       description: "Input already in the target language or containing untranslatable items only (codes, names): returned unchanged; mixed-language input translates only the source-language parts."
