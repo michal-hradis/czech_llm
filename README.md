@@ -49,6 +49,7 @@ reference-based metrics and a structured LLM-judge protocol for open-ended tasks
 * [docs/benchmark.md](docs/benchmark.md): methodology, selected tasks, scoring protocol, judge, workflow
 * `configs/benchmark.yaml`: the benchmark specification
 * `benchmark/<version>/`: manifest (case and document ids, hashes) and training exclusions
+* `splits/<dataset version>/`: the fixed document-level split membership (ids only)
 
 ```bash
 uv run czech-bench build                               # cases -> data/benchmark/<version>/

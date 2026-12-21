@@ -40,18 +40,50 @@ def _apply_inline_corrections(out: str) -> str:
     return re.sub(r'<opr puv="[^"]*">(.*?)</opr>', lambda m: m.group(1), out, flags=re.S)
 
 
-def _split_items(out: str, items: dict[str, str]) -> list[str] | None:
-    """Ids of the items in the order they appear in `out` (reordered or renumbered text)."""
+_LIST_MARK = re.compile(r"(?:[-*•]|\d{1,2}[.)]|\[[^\]\s]{1,3}\]|[A-Z][.)])[ \t]+")
+
+
+def _split_items(out: str, items: dict[str, str], lenient: bool = False) -> tuple[list[str] | None, str | None]:
+    """Segment `out` into complete, non-overlapping items, each exactly once, separated only by
+    whitespace (lenient: also list markers such as "1.", "-", "[B]" before an item). Returns the
+    item ids in order, or (None, problem) if no segmentation exists or two segmentations give
+    different orders (an item that is a prefix of another can make that possible)."""
     text = out.strip()
-    by_len = sorted(items.items(), key=lambda kv: -len(kv[1]))
-    found = []
-    for k, v in by_len:
-        pos = text.find(v)
-        if pos < 0:
-            return None
-        found.append((pos, k))
-    found.sort()
-    return [k for _, k in found]
+    found: list[list[str]] = []
+
+    def skip(pos: int) -> int:
+        while True:
+            m = re.compile(r"\s+").match(text, pos)
+            if m and m.end() > pos:
+                pos = m.end()
+                continue
+            if lenient:
+                m = _LIST_MARK.match(text, pos)
+                if m:
+                    pos = m.end()
+                    continue
+            return pos
+
+    def rec(pos: int, left: dict[str, str], acc: list[str]) -> None:
+        if len(found) > 1:
+            return
+        pos = skip(pos)
+        if not left:
+            if pos == len(text):
+                found.append(list(acc))
+            return
+        for k, v in left.items():
+            if text.startswith(v, pos):
+                end = pos + len(v)
+                if end < len(text) and not (text[end].isspace() or (lenient and _LIST_MARK.match(text, end))):
+                    continue                   # an item must end where a separator starts
+                rec(end, {kk: vv for kk, vv in left.items() if kk != k}, acc + [k])
+    rec(0, dict(items), [])
+    if not found:
+        return None, "output is not the items, each exactly once, in some order"
+    if len(found) > 1 and found[0] != found[1]:
+        return None, "ambiguous: the output can be split into the items in more than one order"
+    return found[0], None
 
 
 def parse(case: dict, output: str | None, lenient: bool = False) -> tuple[dict | None, list[str]]:
@@ -94,14 +126,22 @@ def parse(case: dict, output: str | None, lenient: bool = False) -> tuple[dict |
             if rep == "tagged_items":
                 ids = re.findall(r"^\[([^\]]+)\]", o, flags=re.M)
                 return {"order": ids}, []
-            if rep in ("reordered_text", "renumbered_items"):
-                order = _split_items(o, items)
-                return ({"order": order}, []) if order else (None, ["items not found verbatim"])
+            if rep == "reordered_text":
+                order, prob = _split_items(o, items, lenient)
+                return ({"order": order}, []) if order else (None, [prob])
+            if rep == "renumbered_items":
+                inv = {v: k for k, v in items.items()}
+                lines = [re.sub(r"^\s*\d+\.\s+", "", x).strip() for x in o.split("\n") if x.strip()]
+                order = [inv.get(x) for x in lines]
+                if None in order or sorted(order) != sorted(items):
+                    return None, ["lines are not the items, each exactly once"]
+                return {"order": order}, []
         if ttype == "token_annotation":
             if rep == "lemmatized_text":
                 return {"lemmas": [t for t in _strip_punct(out.split())]}, []
             if rep == "word_slash":
-                return {"lemmas": [t.rsplit("/", 1)[1] for t in out.split() if "/" in t]}, []
+                pairs = [t.rsplit("/", 1) for t in out.split() if "/" in t]
+                return {"lemmas": [lem for w, lem in pairs if not _is_punct(w)]}, []
             if rep == "json_tokens":
                 d = _json(out)
                 if isinstance(d, list) and all(isinstance(x, dict) for x in d):

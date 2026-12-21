@@ -5,19 +5,22 @@ quotations as evidence; the code checks the quotations and computes error counts
 
 * `summary_faithfulness` (sum.abstractive): every claim of the summary labelled supported /
   unsupported / contradicted / not_assessable with a source quotation; omitted main points;
-  language errors. Metrics: claim precision, hallucination rate (unsupported + contradicted
-  claims), share of summaries without any unsupported or contradicted claim (primary),
-  omissions per summary, language errors per 100 words.
+  language errors. Metrics: share of summaries without an unsupported or contradicted claim,
+  share without an omitted main point, omissions per summary, claim precision, hallucination
+  rate, language errors per 100 words.
 * `modernization` (hist.modernize, degree light): meaning changes (changed, omitted, added),
   remaining archaic forms, unnecessary changes beyond the light degree, language errors.
-  Primary: share of outputs without a meaning change.
+  Metrics: share without a meaning change, share without a remaining archaism, archaisms and
+  unnecessary changes, language errors.
+No single judge metric ranks a model (KEY_METRICS): a short but true summary is faithful, a
+copied historical text keeps its meaning.
 * `translation_adequacy` (tr.translate, optional): mistranslations, omissions, additions,
   terminology / named-entity errors and fluency errors, with source and output quotations.
 
 Validation of the judge (`validation_cases`): fixed outputs with known, deliberately injected
 errors (a changed number, a negation, a swapped name, an added sentence from another document,
 a dropped sentence) and unperturbed controls. A judge is accepted for the benchmark only if it
-detects the injected errors and rarely flags the controls (docs/benchmark.md, "Judge"). The
+reports the injected errors at their place and rarely flags the controls (docs/benchmark.md, "Judge"). The
 judge model must not be one of the evaluated models.
 """
 
@@ -118,25 +121,42 @@ information) or "minor"; "source" (exact SOURCE quotation, null for additions an
 JSON format:
 {{"errors": [{{"type": "...", "severity": "major|minor", "source": "...", "output": "..."}}]}}"""
 
+# The answer schema of each judge: list -> field -> rule. Every list must be present (it may be
+# empty, except `claims`); every item must be an object with the listed fields.
+#   enum:     the value must be one of the set
+#   text:     a non-empty string (the judge's own words)
+#   quote:    an exact quotation from the "source" or the "output"; a non-empty string unless
+#             `optional_if` (field, values) holds for the item, then it may also be null
+def _q(where, optional_if=None):
+    return {"quote": where, "optional_if": optional_if}
+
+
 JUDGES = {
-    "summary_faithfulness": {"tasks": ["sum.abstractive"], "prompt": SUMMARY_PROMPT,
-                             "lists": {"claims": ["claim", "label", "evidence"], "omissions": ["point", "evidence"],
-                                       "language_errors": ["quote", "type"]},
-                             "enums": {("claims", "label"): {"supported", "unsupported", "contradicted", "not_assessable"}},
-                             "quotes": {("claims", "evidence"): "source", ("omissions", "evidence"): "source",
-                                        ("language_errors", "quote"): "output"}},
-    "modernization": {"tasks": ["hist.modernize"], "prompt": MODERNIZE_PROMPT,
-                      "lists": {"meaning_errors": ["type", "source", "output"], "archaisms_left": ["output"],
-                                "unnecessary_changes": ["source", "output"], "language_errors": ["output"]},
-                      "enums": {("meaning_errors", "type"): {"changed", "omitted", "added"}},
-                      "quotes": {("meaning_errors", "source"): "source", ("meaning_errors", "output"): "output",
-                                 ("archaisms_left", "output"): "output", ("unnecessary_changes", "source"): "source",
-                                 ("unnecessary_changes", "output"): "output", ("language_errors", "output"): "output"}},
-    "translation_adequacy": {"tasks": ["tr.translate"], "prompt": TRANSLATION_PROMPT,
-                             "lists": {"errors": ["type", "severity", "source", "output"]},
-                             "enums": {("errors", "type"): {"mistranslation", "omission", "addition", "named_entity", "fluency"},
-                                       ("errors", "severity"): {"major", "minor"}},
-                             "quotes": {("errors", "source"): "source", ("errors", "output"): "output"}},
+    "summary_faithfulness": {
+        "tasks": ["sum.abstractive"], "prompt": SUMMARY_PROMPT, "nonempty": {"claims"},
+        "schema": {
+            "claims": {"claim": {"text": True},
+                       "label": {"enum": {"supported", "unsupported", "contradicted", "not_assessable"}},
+                       "evidence": _q("source", ("label", {"unsupported", "not_assessable"}))},
+            "omissions": {"point": {"text": True}, "evidence": _q("source")},
+            "language_errors": {"quote": _q("output"),
+                                "type": {"enum": {"grammar", "spelling", "non_czech", "unfinished", "other"}}}}},
+    "modernization": {
+        "tasks": ["hist.modernize"], "prompt": MODERNIZE_PROMPT, "nonempty": set(),
+        "schema": {
+            "meaning_errors": {"type": {"enum": {"changed", "omitted", "added"}},
+                               "source": _q("source", ("type", {"added"})),
+                               "output": _q("output", ("type", {"omitted"}))},
+            "archaisms_left": {"output": _q("output")},
+            "unnecessary_changes": {"source": _q("source"), "output": _q("output")},
+            "language_errors": {"output": _q("output")}}},
+    "translation_adequacy": {
+        "tasks": ["tr.translate"], "prompt": TRANSLATION_PROMPT, "nonempty": set(),
+        "schema": {
+            "errors": {"type": {"enum": {"mistranslation", "omission", "addition", "named_entity", "fluency"}},
+                       "severity": {"enum": {"major", "minor"}},
+                       "source": _q("source", ("type", {"addition", "fluency"})),
+                       "output": _q("output", ("type", {"omission"}))}}},
 }
 TASK_JUDGE = {"sum.abstractive": "summary_faithfulness", "hist.modernize": "modernization",
               "tr.translate": "translation_adequacy"}
@@ -166,54 +186,118 @@ def judge_requests(cases: list[dict], predictions: dict[str, dict], tasks: set[s
         ev = evaluate_case(c, rec)
         if not ev["format_valid"]:
             continue
-        reqs.append({"id": f"{c['case_id']}#{judge}", "case_id": c["case_id"], "judge": judge,
-                     "evaluated_model": model_label, "output": rec["output"],
-                     "messages": judge_messages(judge, c, rec["output"]),
-                     "response_format": {"type": "json_object"}, "temperature": 0.0, "max_output_tokens": 2048})
+        reqs.append({**_request(c, judge, rec["output"]), "evaluated_model": model_label})
     return reqs
 
 
 # ----------------------------------------------------------------------------- parsing
 
+_QUOTE_STRIP = "„“\"'…. "
+
+
+def _norm_map(text: str) -> tuple[str, list[int]]:
+    """Whitespace-collapsed, case-folded text and, for each of its characters, the index of the
+    character of `text` it comes from."""
+    out, idx = [], []
+    prev_space = True
+    for i, ch in enumerate(text):
+        if ch.isspace():
+            if not prev_space:
+                out.append(" ")
+                idx.append(i)
+            prev_space = True
+            continue
+        prev_space = False
+        for c in ch.casefold():
+            out.append(c)
+            idx.append(i)
+    return "".join(out), idx
+
+
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", s).strip().casefold()
+    return _norm_map(s)[0].strip()
+
+
+def find_spans(quote: str | None, text: str) -> list[tuple[int, int]]:
+    """Character spans of `text` where the quotation occurs, up to whitespace and case (judges
+    reflow lines) and surrounding quotation marks or ellipses."""
+    if not quote:
+        return []
+    q = _norm(quote).strip(_QUOTE_STRIP)
+    if not q:
+        return []
+    n, idx = _norm_map(text)
+    spans, pos = [], n.find(q)
+    while pos >= 0:
+        spans.append((idx[pos], idx[pos + len(q) - 1] + 1))
+        pos = n.find(q, pos + 1)
+    return spans
 
 
 def quote_found(quote: str | None, text: str) -> bool:
-    """A quotation counts if it occurs in the text up to whitespace and case (judges reflow)."""
-    if not quote:
-        return False
-    q = _norm(quote).strip("„“\"'…. ")
-    return bool(q) and q in _norm(text)
+    return bool(find_spans(quote, text))
 
 
 def parse_judgement(judge: str, raw: str | None, source: str, output: str) -> tuple[dict | None, list[str]]:
-    """Validate a judge answer. Returns (annotation with `_quote_ok` flags, problems). A
-    judgement that is not valid JSON of the expected shape is rejected (re-run it)."""
+    """Validate a judge answer strictly against the judge's schema.
+
+    Returns (annotation, problems). Any problem makes the judgement invalid (annotation None):
+    not a JSON object, a missing list, an item that is not an object, a missing or mistyped
+    field, a value outside its enum, a required quotation missing. Invalid judgements are re-run
+    (`judge-score --retry-out`); they are never scored as "no errors found". A quotation that is
+    present but cannot be found in the text does not invalidate the judgement; it is recorded in
+    `_quote_ok` and reported as `judge_quotes_found`."""
     if raw is None:
         return None, ["missing judgement"]
     try:
         d = json.loads(unfence(raw).strip())
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, TypeError):
         return None, ["judgement is not valid JSON"]
-    spec = JUDGES[judge]
     if not isinstance(d, dict):
         return None, ["judgement is not a JSON object"]
-    problems = []
+    spec = JUDGES[judge]
     texts = {"source": source, "output": output}
-    for lst, fields in spec["lists"].items():
-        items = d.get(lst, [])
-        if not isinstance(items, list) or not all(isinstance(x, dict) for x in items):
-            return None, [f"{lst} must be a list of objects"]
-        for x in items:
-            for (l2, f), allowed in spec["enums"].items():
-                if l2 == lst and x.get(f) not in allowed:
-                    problems.append(f"{lst}.{f}={x.get(f)!r} not in {sorted(allowed)}")
-            for (l2, f), where in spec["quotes"].items():
-                if l2 == lst and x.get(f):
-                    x.setdefault("_quote_ok", {})[f] = quote_found(x[f], texts[where])
-        d[lst] = items
-    return d, problems
+    problems: list[str] = []
+    ann: dict = {}
+    for lst, fields in spec["schema"].items():
+        if lst not in d:
+            problems.append(f"missing list {lst!r}")
+            continue
+        items = d[lst]
+        if not isinstance(items, list):
+            problems.append(f"{lst!r} is not a list")
+            continue
+        if lst in spec["nonempty"] and not items:
+            problems.append(f"{lst!r} is empty")
+        clean = []
+        for k, x in enumerate(items):
+            where = f"{lst}[{k}]"
+            if not isinstance(x, dict):
+                problems.append(f"{where} is not an object")
+                continue
+            item = {f: x.get(f) for f in fields}
+            for f, rule in fields.items():
+                v = x.get(f)
+                if "enum" in rule:
+                    if v not in rule["enum"]:
+                        problems.append(f"{where}.{f}={v!r} not in {sorted(rule['enum'])}")
+                elif "text" in rule:
+                    if not isinstance(v, str) or not v.strip():
+                        problems.append(f"{where}.{f} must be a non-empty string")
+                else:
+                    cond = rule["optional_if"]
+                    optional = cond is not None and x.get(cond[0]) in cond[1]
+                    if v is None and optional:
+                        continue
+                    if not isinstance(v, str) or not v.strip(_QUOTE_STRIP + " \n"):
+                        problems.append(f"{where}.{f} must be a quotation from the {rule['quote']}")
+                        continue
+                    item.setdefault("_quote_ok", {})[f] = quote_found(v, texts[rule["quote"]])
+            clean.append(item)
+        ann[lst] = clean
+    if problems:
+        return None, problems
+    return ann, []
 
 
 def quote_rate(ann: dict) -> tuple[int, int]:
@@ -232,28 +316,31 @@ def judge_scores(judge: str, ann: dict, output: str) -> Score:
     s: Score = {}
     if judge == "summary_faithfulness":
         claims = ann["claims"]
-        lab = [c.get("label") for c in claims]
+        lab = [c["label"] for c in claims]
         n = len(claims)
         bad = sum(x in ("unsupported", "contradicted") for x in lab)
-        s["faithful"] = (float(bad == 0 and n > 0), 1)
+        s["faithful"] = (float(bad == 0), 1)
         s["claim_precision"] = (sum(x == "supported" for x in lab), n)
         s["hallucination_rate"] = (bad, n)
         s["contradicted_rate"] = (sum(x == "contradicted" for x in lab), n)
+        s["not_assessable_rate"] = (sum(x == "not_assessable" for x in lab), n)
         s["omissions"] = (len(ann["omissions"]), 1)
+        s["no_omission"] = (float(not ann["omissions"]), 1)
         s["language_errors_per_100w"] = (100 * len(ann["language_errors"]) / nw, 1)
         # a supported claim needs a quotation that is really in the source
-        sup = [c for c in claims if c.get("label") == "supported"]
+        sup = [c for c in claims if c["label"] == "supported"]
         s["supported_evidence_found"] = (sum((c.get("_quote_ok") or {}).get("evidence", False) for c in sup), len(sup))
     elif judge == "modernization":
         me = ann["meaning_errors"]
         s["meaning_preserved"] = (float(not me), 1)
         s["meaning_errors"] = (len(me), 1)
         s["archaisms_left_per_100w"] = (100 * len(ann["archaisms_left"]) / nw, 1)
+        s["no_archaism_left"] = (float(not ann["archaisms_left"]), 1)
         s["unnecessary_changes"] = (len(ann["unnecessary_changes"]), 1)
         s["language_errors_per_100w"] = (100 * len(ann["language_errors"]) / nw, 1)
     elif judge == "translation_adequacy":
         er = ann["errors"]
-        major = sum(e.get("severity") == "major" for e in er)
+        major = sum(e["severity"] == "major" for e in er)
         s["no_major_error"] = (float(major == 0), 1)
         s["major_errors_per_100w"] = (100 * major / nw, 1)
         s["errors_per_100w"] = (100 * len(er) / nw, 1)
@@ -262,14 +349,95 @@ def judge_scores(judge: str, ann: dict, output: str) -> Score:
     return s
 
 
-JUDGE_PRIMARY = {"summary_faithfulness": "faithful", "modernization": "meaning_preserved",
-                 "translation_adequacy": "no_major_error"}
+# Metrics reported side by side for each judge (none of them alone ranks a model: a trivial but
+# true summary is faithful, a copied historical text preserves the meaning). The binary metrics
+# marked `fail_invalid` count an invalid candidate output as a failure; the others are averaged
+# over the judged outputs. Constraint compliance (score.constraints) and the automatic
+# `copied_input` / `changed_chars` metrics are reported next to them.
+KEY_METRICS = {
+    "summary_faithfulness": [("faithful", "higher", True), ("no_omission", "higher", True),
+                             ("omissions", "lower", False), ("hallucination_rate", "lower", False),
+                             ("language_errors_per_100w", "lower", False)],
+    "modernization": [("meaning_preserved", "higher", True), ("no_archaism_left", "higher", True),
+                      ("archaisms_left_per_100w", "lower", False), ("unnecessary_changes", "lower", False),
+                      ("language_errors_per_100w", "lower", False)],
+    "translation_adequacy": [("no_major_error", "higher", True), ("major_errors_per_100w", "lower", False),
+                             ("errors_per_100w", "lower", False)],
+}
+
+
+def judge_config(records: list[dict]) -> dict:
+    """What identifies a judge run: the prompts (hashed) and the judge model settings that the
+    runner recorded in each judgement record (`model`, `provider`, `settings`)."""
+    import hashlib
+    prompts = json.dumps([SYSTEM] + [JUDGES[j]["prompt"] for j in sorted(JUDGES)], ensure_ascii=False)
+    cfgs = sorted({json.dumps({k: r.get(k) for k in ("model", "provider", "settings")}, sort_keys=True)
+                   for r in records})
+    return {"prompts_sha256": hashlib.sha256(prompts.encode()).hexdigest()[:16],
+            "runs": [json.loads(c) for c in cfgs], "mixed": len(cfgs) > 1}
+
+
+def judge_summary(cases: list[dict], predictions: dict[str, dict], judgements: dict[str, dict],
+                  tasks: set[str] | None = None) -> tuple[dict, list[dict]]:
+    """Judge metrics per task, and the requests to re-run (invalid or missing judgements).
+
+    Every main case of a judge task is accounted for: `candidate_invalid` (format-invalid or
+    missing output: not judged, a failure in the `fail_invalid` metrics), `judged`,
+    `judge_invalid` and `judge_missing`. A task is `complete` only if every valid output has a
+    valid judgement; reports and comparisons mark incomplete results and do not rank them."""
+    from . import metrics as M
+    from .score import evaluate_case
+    per_task: dict[str, dict] = {}
+    retry: list[dict] = []
+    for c in cases:
+        judge = TASK_JUDGE.get(c["task_id"])
+        if not judge or c["variant"] != "main" or (tasks is not None and c["task_id"] not in tasks):
+            continue
+        t = per_task.setdefault(c["task_id"], {"judge": judge, "n": 0, "candidate_invalid": 0, "judged": 0,
+                                               "judge_invalid": 0, "judge_missing": 0, "scores": [],
+                                               "invalid_examples": []})
+        t["n"] += 1
+        rec = predictions.get(c["case_id"])
+        if not evaluate_case(c, rec)["format_valid"]:
+            t["candidate_invalid"] += 1
+            t["scores"].append({m: (0.0, 1) for m, _, fail in KEY_METRICS[judge] if fail})
+            continue
+        rid = f"{c['case_id']}#{judge}"
+        jr = judgements.get(rid)
+        out = rec["output"]
+        if jr is None:
+            t["judge_missing"] += 1
+            retry.append(_request(c, judge, out))
+            continue
+        ann, probs = parse_judgement(judge, jr.get("output"), c["input"]["text"], out)
+        if ann is None:
+            t["judge_invalid"] += 1
+            if len(t["invalid_examples"]) < 5:
+                t["invalid_examples"].append({"id": rid, "problems": probs[:3]})
+            retry.append(_request(c, judge, out))
+            continue
+        t["judged"] += 1
+        t["scores"].append(judge_scores(judge, ann, out))
+    result = {}
+    for tid, t in per_task.items():
+        agg = M.aggregate(t.pop("scores"))
+        result[tid] = {**t, "complete": t["judge_invalid"] == 0 and t["judge_missing"] == 0,
+                       "key_metrics": [[m, better] for m, better, _ in KEY_METRICS[t["judge"]]],
+                       "metrics": agg}
+    return result, retry
+
+
+def _request(c: dict, judge: str, output: str, rid: str | None = None) -> dict:
+    return {"id": rid or f"{c['case_id']}#{judge}", "case_id": c["case_id"], "judge": judge, "output": output,
+            "messages": judge_messages(judge, c, output), "response_format": {"type": "json_object"},
+            "temperature": 0.0, "max_output_tokens": 2048}
 
 
 # ----------------------------------------------------------------------------- judge validation
 
 PERTURBATIONS = ["none", "number", "negation", "name_swap", "added_sentence", "dropped_sentence"]
-EXPECTED = {   # perturbation -> annotation lists in which the judge must report at least one item
+# perturbation -> the annotation categories in which the judge must report the injected error
+EXPECTED = {
     "summary_faithfulness": {"number": ["claims:contradicted", "claims:unsupported"],
                              "negation": ["claims:contradicted", "claims:unsupported"],
                              "name_swap": ["claims:contradicted", "claims:unsupported"],
@@ -279,15 +447,29 @@ EXPECTED = {   # perturbation -> annotation lists in which the judge must report
     "translation_adequacy": {"number": ["errors:major"], "negation": ["errors:major"], "name_swap": ["errors:major"],
                              "added_sentence": ["errors:major"], "dropped_sentence": ["errors:major"]},
 }
+# what counts as a (false) alarm on an unperturbed control
+CONTROL_ALARM = {"summary_faithfulness": ["claims:contradicted", "claims:unsupported"],
+                 "modernization": ["meaning_errors"], "translation_adequacy": ["errors:major"]}
+# initial acceptance thresholds (a sanity check; the sample is small)
+THRESHOLDS = {"detection_rate": 0.8, "false_alarm_rate": 0.2, "invalid_rate": 0.02}
+
 _NEG = [(r"\bje\b", "není"), (r"\bbyl\b", "nebyl"), (r"\bbyla\b", "nebyla"), (r"\bbylo\b", "nebylo"),
         (r"\bmá\b", "nemá"), (r"\bmohl\b", "nemohl"), (r"\bjsou\b", "nejsou"), (r"\bjest\b", "není"),
         (r"\bis\b", "is not"), (r"\bwas\b", "was not"), (r"\bhas\b", "has not")]
 
 
-def perturb(text: str, kind: str, rng: random.Random, foreign: str) -> str | None:
-    """Inject one known error into a correct text; None if the text offers no place for it."""
+def _replace(text: str, start: int, end: int, new: str, old: str) -> dict:
+    return {"text": text[:start] + new + text[end:], "output_spans": [(start, start + len(new))],
+            "base_span": (start, end), "old": old, "new": new}
+
+
+def perturb(text: str, kind: str, rng: random.Random, foreign: str, lines: bool = False) -> dict | None:
+    """Inject one known error into a correct text. Returns {"text", "output_spans" (where the
+    error is in the perturbed text), "base_span" (what was replaced or removed, in `text`), "old",
+    "new"}, or None if the text offers no place for it. With `lines`, sentences are lines (added
+    as a new line, a whole line dropped)."""
     if kind == "none":
-        return text
+        return {"text": text, "output_spans": [], "base_span": None, "old": None, "new": None}
     if kind == "number":
         nums = list(re.finditer(r"\d+", text))
         if not nums:
@@ -295,12 +477,12 @@ def perturb(text: str, kind: str, rng: random.Random, foreign: str) -> str | Non
         m = rng.choice(nums)
         v = int(m.group())
         new = str(v + rng.choice([1, 2, 3, 10]) if v < 1000 else v + rng.choice([1, 2, 5]))
-        return text[:m.start()] + new + text[m.end():]
+        return _replace(text, m.start(), m.end(), new, m.group())
     if kind == "negation":
         for pat, rep in rng.sample(_NEG, len(_NEG)):
             m = re.search(pat, text)
             if m:
-                return text[:m.start()] + rep + text[m.end():]
+                return _replace(text, m.start(), m.end(), rep, m.group())
         return None
     if kind == "name_swap":
         names = [m for m in re.finditer(r"(?<=[a-zá-ž,] )[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ][a-zá-ž]{3,}", text)]
@@ -309,22 +491,47 @@ def perturb(text: str, kind: str, rng: random.Random, foreign: str) -> str | Non
             return None
         m = rng.choice(names)
         other = rng.choice([x for x in distinct if x != m.group()])
-        return text[:m.start()] + other + text[m.end():]
+        return _replace(text, m.start(), m.end(), other, m.group())
     if kind == "added_sentence":
-        fs = [s for s in split_sentences(re.sub(r"\s+", " ", foreign)) if 6 <= len(words(s)) <= 30]
-        return (text.rstrip() + " " + rng.choice(fs).strip()) if fs else None
+        fs = [s.strip() for s in split_sentences(re.sub(r"\s+", " ", foreign)) if 6 <= len(words(s)) <= 30]
+        if not fs:
+            return None
+        add = rng.choice(fs)
+        head = text.rstrip() + ("\n" if lines else " ")
+        return {"text": head + add, "output_spans": [(len(head), len(head) + len(add))], "base_span": None,
+                "old": None, "new": add}
     if kind == "dropped_sentence":
-        ss = split_sentences(re.sub(r"\s+", " ", text))
+        if lines:
+            ls = text.split("\n")
+            if len(ls) < 3:
+                return None
+            k = rng.randrange(len(ls))
+            start = sum(len(x) + 1 for x in ls[:k])
+            return {"text": "\n".join(x for i, x in enumerate(ls) if i != k), "output_spans": [],
+                    "base_span": (start, start + len(ls[k])), "old": ls[k], "new": None, "line": k}
+        ss = [s.strip() for s in split_sentences(re.sub(r"\s+", " ", text)) if s.strip()]
         if len(ss) < 3:
             return None
         k = rng.randrange(len(ss))
-        return " ".join(s.strip() for i, s in enumerate(ss) if i != k)
+        sp = find_spans(ss[k], text)
+        if not sp:
+            return None
+        a, b = sp[0]
+        while b < len(text) and text[b] in " \t":
+            b += 1
+        return {"text": text[:a] + text[b:], "output_spans": [], "base_span": (a, b), "old": ss[k], "new": None}
     raise ValueError(kind)
 
 
 def _extractive_summary(text: str, n: int = 3) -> str | None:
     ss = [s.strip() for s in split_sentences(re.sub(r"\s+", " ", text)) if 6 <= len(words(s)) <= 40]
     return " ".join(ss[:n]) if len(ss) >= n else None
+
+
+def _sentence_at(text: str, span: tuple[int, int]) -> str:
+    a = max(text.rfind(p, 0, span[0]) for p in ".!?\n") + 1
+    ends = [i for i in (text.find(p, span[1]) for p in ".!?\n") if i >= 0]
+    return text[a:(min(ends) + 1) if ends else len(text)].strip()
 
 
 def validation_cases(cases: list[dict], seed: int = 0) -> list[dict]:
@@ -334,8 +541,16 @@ def validation_cases(cases: list[dict], seed: int = 0) -> list[dict]:
       then perturbed.
     * hist.modernize: the source itself as the output (meaning unchanged, archaisms left), then
       perturbed.
-    * tr.translate: the human reference translation, then perturbed.
-    The added sentence comes from another case's source (same task), so it is unsupported."""
+    * tr.translate: the human reference translation, then perturbed (line-wise: the sources and
+      references are line-aligned).
+    Every case gives an unperturbed control and one output per perturbation kind that the text
+    allows (a number needs a number, a name swap two names ...).
+    The added sentence comes from another case of the same task, so it is unsupported.
+
+    Each case records where the error is (`location`): spans in the judged output, spans in the
+    source that correspond to it (the replaced token, the dropped sentence or line) and, for
+    summaries whose claims are paraphrases, the perturbed sentence and the inserted token. A
+    detection counts only if the judge reports an error in the expected category at that place."""
     out = []
     by_task: dict[str, list[dict]] = {}
     for c in cases:
@@ -344,55 +559,120 @@ def validation_cases(cases: list[dict], seed: int = 0) -> list[dict]:
     for tid, cs in by_task.items():
         judge = TASK_JUDGE[tid]
         for i, c in enumerate(cs):
+            src = c["input"]["text"]
             if tid == "sum.abstractive":
-                base = _extractive_summary(c["input"]["text"])
+                base = _extractive_summary(src)
             elif tid == "hist.modernize":
-                base = c["input"]["text"]
+                base = src
             else:
                 base = c["target"]["text"]
             if not base:
                 continue
             foreign = cs[(i + 1) % len(cs)]["input"]["text"] if tid != "tr.translate" else \
                 cs[(i + 1) % len(cs)]["target"]["text"]
-            rng = random.Random(stable_hash(seed, "judge-validation", c["case_id"]))
             kinds = ["none"] + [k for k in PERTURBATIONS[1:] if k in EXPECTED[judge]]
-            kind = kinds[i % len(kinds)]
-            text = perturb(base, kind, rng, foreign)
-            if text is None or (kind != "none" and text == base):
-                kind, text = "none", base
-            out.append({"id": f"{c['case_id']}#validation", "case_id": c["case_id"], "judge": judge,
-                        "perturbation": kind, "output": text, "messages": judge_messages(judge, c, text),
-                        "response_format": {"type": "json_object"}, "temperature": 0.0,
-                        "max_output_tokens": 2048})
+            lines = tid == "tr.translate"
+            for kind in kinds:
+                rng = random.Random(stable_hash(seed, "judge-validation", c["case_id"], kind))
+                p = perturb(base, kind, rng, foreign, lines=lines)
+                if p is None or (kind != "none" and p["text"] == base):
+                    continue                        # no place for this error in this text
+                text = p["text"]
+                # the corresponding place in the source
+                src_spans: list[tuple[int, int]] = []
+                if kind in ("number", "negation", "name_swap", "dropped_sentence"):
+                    if tid == "hist.modernize":                 # the output was the source itself
+                        src_spans = [p["base_span"]]
+                    elif kind == "dropped_sentence" and lines:
+                        k, src_lines = p["line"], src.split("\n")
+                        if k < len(src_lines):
+                            a = sum(len(x) + 1 for x in src_lines[:k])
+                            src_spans = [(a, a + len(src_lines[k]))]
+                    elif kind in ("number", "name_swap"):
+                        src_spans = [m.span() for m in re.finditer(rf"(?<!\w){re.escape(p['old'])}(?!\w)", src)]
+                loc = {"output_spans": p["output_spans"], "source_spans": src_spans,
+                       "inserted": p["new"] if kind in ("number", "name_swap") else None,
+                       "sentence": _sentence_at(text, p["output_spans"][0]) if p["output_spans"] else None}
+                req = _request(c, judge, text, rid=f"{c['case_id']}#validation:{kind}")
+                out.append({**req, "perturbation": kind, "location": loc})
     return out
 
 
-def flagged(judge: str, ann: dict, what: str) -> bool:
-    lst, _, label = what.partition(":")
-    items = ann.get(lst) or []
-    return any(not label or label in (x.get("label"), x.get("type"), x.get("severity")) for x in items)
+def _in_category(x: dict, label: str) -> bool:
+    return not label or label in (x.get("label"), x.get("type"), x.get("severity"))
 
 
-def validation_report(vcases: list[dict], judgements: dict[str, str], cases_by_id: dict[str, dict]) -> dict:
-    """Detection rate of injected errors per perturbation and false-alarm rate on controls."""
+def _overlaps(spans_a, spans_b) -> bool:
+    return any(a0 < b1 and b0 < a1 for a0, a1 in spans_a for b0, b1 in spans_b)
+
+
+def _content_words(s: str) -> set[str]:
+    return {w.casefold() for w in words(s) if len(w) >= 3}
+
+
+def located(item: dict, loc: dict, source: str, output: str) -> bool:
+    """Does an annotation item point at the injected error? A quotation from the output that
+    overlaps the error, a quotation from the source that overlaps its counterpart, or (summary
+    claims, which are paraphrases) a claim containing the inserted number or name, or mostly
+    made of the words of the perturbed sentence."""
+    for f in ("output", "quote"):
+        if isinstance(item.get(f), str) and _overlaps(find_spans(item[f], output), loc["output_spans"]):
+            return True
+    for f in ("source", "evidence"):
+        if isinstance(item.get(f), str) and _overlaps(find_spans(item[f], source), loc["source_spans"]):
+            return True
+    claim = item.get("claim")
+    if isinstance(claim, str):
+        if loc.get("inserted"):
+            return loc["inserted"].casefold() in claim.casefold()
+        if loc.get("sentence"):
+            cw = _content_words(claim)
+            return bool(cw) and len(cw & _content_words(loc["sentence"])) >= 0.5 * len(cw)
+    return False
+
+
+def validation_report(vcases: list[dict], judgements: dict[str, dict], cases_by_id: dict[str, dict]) -> dict:
+    """Detection of the injected errors per judge and perturbation (the judge must report an
+    error of the expected category at the place of the error), false alarms on the controls,
+    invalid judgements, and acceptance against THRESHOLDS. `category_hit_rate` (an error of the
+    category anywhere) is a diagnostic only."""
     rows: dict[str, dict] = {}
+    per_judge: dict[str, dict] = {}
     for v in vcases:
         judge, kind = v["judge"], v["perturbation"]
         case = cases_by_id[v["case_id"]]
-        ann, probs = parse_judgement(judge, judgements.get(v["id"]), case["input"]["text"], v["output"])
-        r = rows.setdefault(f"{judge}:{kind}", {"n": 0, "invalid": 0, "hit": 0})
+        jr = judgements.get(v["id"])
+        ann, probs = parse_judgement(judge, (jr or {}).get("output"), case["input"]["text"], v["output"])
+        r = rows.setdefault(f"{judge}:{kind}", {"judge": judge, "task": case["task_id"], "perturbation": kind,
+                                                "n": 0, "invalid": 0, "hit": 0, "category_hit": 0})
+        pj = per_judge.setdefault(judge, {"n": 0, "invalid": 0})
         r["n"] += 1
+        pj["n"] += 1
         if ann is None:
             r["invalid"] += 1
+            pj["invalid"] += 1
             continue
+        cats = CONTROL_ALARM[judge] if kind == "none" else EXPECTED[judge][kind]
+        items = [x for w in cats for lst, _, lab in [w.partition(":")] for x in ann.get(lst, []) if _in_category(x, lab)]
+        r["category_hit"] += bool(items)
         if kind == "none":
-            meaning = {"summary_faithfulness": "claims:contradicted", "modernization": "meaning_errors",
-                       "translation_adequacy": "errors:major"}[judge]
-            hit = flagged(judge, ann, meaning) or (judge == "summary_faithfulness" and flagged(judge, ann, "claims:unsupported"))
+            r["hit"] += bool(items)
         else:
-            hit = any(flagged(judge, ann, w) for w in EXPECTED[judge][kind])
-        r["hit"] += hit
+            r["hit"] += any(located(x, v["location"], case["input"]["text"], v["output"]) for x in items)
+    accepted = {}
     for k, r in rows.items():
-        r["rate"] = r["hit"] / r["n"] if r["n"] else None
-        r["meaning"] = "false_alarm_rate" if k.endswith(":none") else "detection_rate"
-    return rows
+        valid = r["n"] - r["invalid"]
+        r["rate"] = r["hit"] / valid if valid else None
+        r["category_hit_rate"] = r["category_hit"] / valid if valid else None
+        if r["perturbation"] == "none":
+            r["meaning"] = "false_alarm_rate"
+            r["pass"] = r["rate"] is not None and r["rate"] <= THRESHOLDS["false_alarm_rate"]
+        else:
+            r["meaning"] = "detection_rate"
+            r["pass"] = r["rate"] is not None and r["rate"] >= THRESHOLDS["detection_rate"]
+        accepted.setdefault(r["judge"], []).append(r["pass"])
+    for j, pj in per_judge.items():
+        pj["invalid_rate"] = pj["invalid"] / pj["n"]
+        pj["accepted"] = all(accepted.get(j, [False])) and pj["invalid_rate"] < THRESHOLDS["invalid_rate"]
+    return {"thresholds": THRESHOLDS, "judge_config": judge_config([j for j in judgements.values() if j]),
+            "rows": dict(sorted(rows.items())), "judges": per_judge}

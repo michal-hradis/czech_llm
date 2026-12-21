@@ -14,8 +14,9 @@ component by shared Kramerius uuids and by partial text overlap. Of the 700 over
 
 **The v0.2 splits are fixed for the initial benchmark and teacher experiments** (#4, #6): the
 benchmark bench-0.1 is built from v0.2 as it is, and its manifest records the hash of the v0.2
-`build.json` ([benchmark.md](benchmark.md)). Do not rebuild v0.2 in place; a new build is a new
-version. The remaining limitations listed under [Benchmark reserve](#benchmark-reserve) are
+`build.json` ([benchmark.md](benchmark.md)). The split membership is committed in
+`splits/v0.2/` (document ids per split, gzipped, and the dropped duplicates; no text), so it can
+be checked without the data. Do not rebuild v0.2 in place; a new build is a new version. The remaining limitations listed under [Benchmark reserve](#benchmark-reserve) are
 accepted for now. v0.1 is superseded.
 
 ## Purpose and target volume

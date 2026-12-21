@@ -323,64 +323,204 @@ def test_translation_constraints(built):
 
 # ----------------------------------------------------------------------------- judge
 
-def test_judge_parse_and_scores(built):
-    c = next(c for c in built if c["task_id"] == "sum.abstractive")
-    src = c["input"]["text"]
-    out = "Ve městě byl trh. Hrála hudba. Všichni odjeli na Měsíc."
-    ans = json.dumps({"claims": [
+def _summary_answer(src, claims_bad=False):
+    return json.dumps({"claims": [
         {"claim": "Ve městě byl trh.", "label": "supported", "evidence": src[:30].strip()},
         {"claim": "Hrála hudba.", "label": "supported", "evidence": "  ".join(src.split()[3:9]).upper()},
         {"claim": "Všichni odjeli na Měsíc.", "label": "unsupported", "evidence": None}],
         "omissions": [], "language_errors": []})
-    ann, probs = judge.parse_judgement("summary_faithfulness", f"```json\n{ans}\n```", src, out)
+
+
+def test_judge_parse_and_scores(built):
+    c = next(c for c in built if c["task_id"] == "sum.abstractive")
+    src = c["input"]["text"]
+    out = "Ve městě byl trh. Hrála hudba. Všichni odjeli na Měsíc."
+    ann, probs = judge.parse_judgement("summary_faithfulness", f"```json\n{_summary_answer(src)}\n```", src, out)
     assert ann is not None and not probs
     s = judge.judge_scores("summary_faithfulness", ann, out)
     assert s["faithful"] == (0.0, 1) and s["hallucination_rate"] == (1, 3)
-    assert s["supported_evidence_found"] == (2, 2)
-    bad, probs = judge.parse_judgement("summary_faithfulness", '{"claims": [{"label": "great"}]}', src, out)
-    assert probs and "not in" in probs[0]
+    assert s["supported_evidence_found"] == (2, 2) and s["no_omission"] == (1.0, 1)
     assert judge.parse_judgement("summary_faithfulness", "not json", src, out)[0] is None
 
 
-def test_judge_requests_only_for_valid_outputs(built):
-    preds = {c["case_id"]: {"output": "Shrnutí. Druhá věta. Třetí věta."} for c in built}
-    first = next(c["case_id"] for c in built if c["task_id"] == "sum.abstractive")
-    preds[first] = {"output": ""}
-    reqs = judge.judge_requests(built, preds, {"sum.abstractive"})
-    assert len(reqs) == SPEC["tasks"]["sum.abstractive"]["n"] - 1
-    assert all(r["messages"][0]["role"] == "system" and r["output"] in r["messages"][1]["content"] for r in reqs)
+@pytest.mark.parametrize("judge_name,answer,problem", [
+    ("modernization", "{}", "missing list"),                                     # not "no errors"
+    ("modernization", '{"meaning_errors": [], "archaisms_left": [], "unnecessary_changes": []}', "language_errors"),
+    ("modernization", '{"meaning_errors": [{"type": "wrong", "source": "a", "output": "b"}], "archaisms_left": [],'
+                      ' "unnecessary_changes": [], "language_errors": []}', "not in"),
+    ("modernization", '{"meaning_errors": [{"type": "changed", "source": null, "output": "b"}], "archaisms_left": [],'
+                      ' "unnecessary_changes": [], "language_errors": []}', "quotation from the source"),
+    ("modernization", '{"meaning_errors": "none", "archaisms_left": [], "unnecessary_changes": [],'
+                      ' "language_errors": []}', "not a list"),
+    ("summary_faithfulness", '{"claims": [], "omissions": [], "language_errors": []}', "empty"),
+    ("summary_faithfulness", '{"claims": [{"claim": "x", "label": "supported", "evidence": null}],'
+                             ' "omissions": [], "language_errors": []}', "quotation from the source"),
+    ("summary_faithfulness", '{"claims": [{"claim": "x", "label": "great", "evidence": "y"}],'
+                             ' "omissions": [], "language_errors": []}', "not in"),
+    ("translation_adequacy", '{"errors": [{"type": "omission", "severity": "big", "source": "a", "output": null}]}',
+     "not in"),
+    ("translation_adequacy", '{"errors": [{"type": "mistranslation", "severity": "major", "source": "a",'
+                             ' "output": null}]}', "quotation from the output"),
+])
+def test_judge_answers_are_validated_strictly(judge_name, answer, problem):
+    ann, probs = judge.parse_judgement(judge_name, answer, "a b c", "b c d")
+    assert ann is None and any(problem in p for p in probs), probs
+
+
+def test_judge_answer_optional_quotes():
+    ok = '{"meaning_errors": [{"type": "added", "source": null, "output": "d"}], "archaisms_left": [],' \
+         ' "unnecessary_changes": [], "language_errors": []}'
+    ann, probs = judge.parse_judgement("modernization", ok, "a b c", "b c d")
+    assert ann and not probs and ann["meaning_errors"][0]["_quote_ok"] == {"output": True}
+
+
+def test_judge_summary_counts_every_case_and_marks_incomplete(built):
+    cs = [c for c in built if c["task_id"] == "sum.abstractive" and c["variant"] == "main"]
+    assert len(cs) >= 2
+    out = "Ve městě byl trh. Hrála hudba. Všichni odjeli na Měsíc."
+    preds = {c["case_id"]: {"output": out} for c in cs}
+    preds[cs[0]["case_id"]] = {"output": ""}                       # invalid candidate output
+    judgements = {f"{c['case_id']}#summary_faithfulness": {"output": _summary_answer(c["input"]["text"])}
+                  for c in cs[1:]}
+    res, retry = judge.judge_summary(built, preds, judgements, {"sum.abstractive"})
+    t = res["sum.abstractive"]
+    assert t["complete"] and not retry and t["candidate_invalid"] == 1 and t["judged"] == len(cs) - 1
+    assert t["metrics"]["faithful"] == 0.0                         # the invalid output counts as a failure
+    judgements[f"{cs[1]['case_id']}#summary_faithfulness"] = {"output": "{}"}
+    res, retry = judge.judge_summary(built, preds, judgements, {"sum.abstractive"})
+    t = res["sum.abstractive"]
+    assert not t["complete"] and t["judge_invalid"] == 1 and [r["case_id"] for r in retry] == [cs[1]["case_id"]]
+    assert t["judged"] == len(cs) - 2                              # not silently scored as "no errors"
 
 
 def test_perturbations_inject_known_errors():
     rng = random.Random(0)
     t = "V roce 1920 byl Karel starostou a pan Václav byl radním. Město mělo 500 obyvatel. Pak přišla válka."
-    assert judge.perturb(t, "number", rng, "") != t
-    assert "nebyl" in judge.perturb(t, "negation", random.Random(1), "")
-    swapped = judge.perturb(t, "name_swap", rng, "")
+    p = judge.perturb(t, "number", rng, "")
+    (a, b), = p["output_spans"]
+    assert p["text"] != t and p["text"][a:b] == p["new"] and t[slice(*p["base_span"])] == p["old"]
+    assert "nebyl" in judge.perturb(t, "negation", random.Random(1), "")["text"]
+    swapped = judge.perturb(t, "name_swap", rng, "")["text"]
     assert swapped != t and (swapped.count("Karel"), swapped.count("Václav")) in ((2, 0), (0, 2))
-    assert len(split_sentences(judge.perturb(t, "dropped_sentence", rng, ""))) == 2
-    assert judge.perturb(t, "added_sentence", rng, SENTS[0]).endswith(SENTS[0])
+    d = judge.perturb(t, "dropped_sentence", rng, "")
+    assert len(split_sentences(d["text"])) == 2 and d["old"] not in d["text"]
+    add = judge.perturb(t, "added_sentence", rng, SENTS[0])
+    assert add["text"].endswith(SENTS[0]) and add["text"][slice(*add["output_spans"][0])] == SENTS[0]
+    lines = judge.perturb("a b.\nc d.\ne f.", "dropped_sentence", random.Random(0), "", lines=True)
+    assert lines["text"].count("\n") == 1 and "line" in lines
 
 
-def test_validation_report_counts_detections(built):
-    v = judge.validation_cases(built)
-    assert v and {x["perturbation"] for x in v} >= {"none"}
-    cases = {c["case_id"]: c for c in built}
-    answers = {}
-    for x in v:
-        flag = x["perturbation"] != "none"
-        if x["judge"] == "summary_faithfulness":
-            answers[x["id"]] = json.dumps({"claims": [{"claim": "x", "label": "contradicted" if flag else "supported",
-                                                       "evidence": None}], "omissions": [], "language_errors": []})
-        elif x["judge"] == "modernization":
-            answers[x["id"]] = json.dumps({"meaning_errors": [{"type": "changed", "source": None, "output": None}] if flag else [],
-                                           "archaisms_left": [], "unnecessary_changes": [], "language_errors": []})
+def _validation_answer(x, located: bool):
+    """A judgement that reports an error of the expected category, at the injected error or not."""
+    flag = x["perturbation"] != "none"
+    loc = x["location"]
+    out = x["output"]
+    span = loc["output_spans"][0] if loc["output_spans"] else None
+    if span and located:
+        oq = out[span[0]:span[1]]
+    else:                                   # a quotation elsewhere in the output
+        ws = out.split()
+        oq = next((q for q in (" ".join(ws[i:i + 3]) for i in range(len(ws)))
+                   if not span or not judge._overlaps(judge.find_spans(q, out), [span])), ws[0])
+    if x["judge"] == "summary_faithfulness":
+        claim = (loc.get("inserted") or loc.get("sentence") or "nic") if located else "Úplně jiné tvrzení zde."
+        return json.dumps({"claims": [{"claim": claim, "label": "contradicted" if flag else "supported",
+                                       "evidence": out.split()[0]}], "omissions": [], "language_errors": []})
+    if x["judge"] == "modernization":
+        if x["perturbation"] == "dropped_sentence":
+            item = {"type": "omitted", "source": x["_source_quote"] if located else "zzz", "output": None}
         else:
-            answers[x["id"]] = json.dumps({"errors": [{"type": "mistranslation", "severity": "major",
-                                                       "source": None, "output": None}] if flag else []})
+            item = {"type": "changed", "source": "x", "output": oq}
+        return json.dumps({"meaning_errors": [item] if flag else [], "archaisms_left": [],
+                           "unnecessary_changes": [], "language_errors": []})
+    if x["perturbation"] == "dropped_sentence":
+        item = {"type": "omission", "severity": "major", "source": x["_source_quote"] if located else "zzz", "output": None}
+    else:
+        item = {"type": "mistranslation", "severity": "major", "source": "x", "output": oq}
+    return json.dumps({"errors": [item] if flag else []})
+
+
+def test_validation_report_requires_the_injected_error(built):
+    # replicate the few fixture cases so that every perturbation kind is drawn
+    many = [{**c, "case_id": f"{c['case_id']}-{k}"} for k in range(6) for c in built
+            if c["task_id"] in judge.TASK_JUDGE and c["variant"] == "main"]
+    v = judge.validation_cases(many)
+    kinds = {(x["judge"], x["perturbation"]) for x in v}
+    assert {k for _, k in kinds} >= set(judge.PERTURBATIONS) - {"name_swap"}, kinds   # fixture: few names
+    cases = {c["case_id"]: c for c in many}
+    for x in v:
+        if x["perturbation"] == "dropped_sentence":
+            a, b = x["location"]["source_spans"][0]
+            x["_source_quote"] = cases[x["case_id"]]["input"]["text"][a:b]
+    for located in (True, False):
+        answers = {x["id"]: {"output": _validation_answer(x, located), "model": "judge-x"} for x in v}
+        rep = judge.validation_report(v, answers, cases)
+        for k, r in rep["rows"].items():
+            if r["perturbation"] == "none":
+                assert r["rate"] == 0.0, k
+            else:
+                assert r["category_hit_rate"] == 1.0, k
+                assert r["rate"] == (1.0 if located else 0.0), (k, located)
+        assert all(j["accepted"] == located for j in rep["judges"].values())
+        assert rep["judge_config"]["runs"] == [{"model": "judge-x", "provider": None, "settings": None}]
+    answers = {x["id"]: {"output": "{}"} for x in v}
     rep = judge.validation_report(v, answers, cases)
-    for k, r in rep.items():
-        assert r["rate"] == (0.0 if k.endswith(":none") else 1.0), k
+    assert all(j["invalid_rate"] == 1.0 and not j["accepted"] for j in rep["judges"].values())
+
+
+# ----------------------------------------------------------------------------- parsing and units
+
+def test_reordered_text_consumes_whole_items():
+    from czech_bench.parse import parse
+    items = {"A": "Je to tak.", "B": "Řekl: Je to tak.", "C": "Odešel."}
+    case = {"target_type": "ordering", "representation": "reordered_text", "input": {"items": items}}
+    assert parse(case, "Řekl: Je to tak. Odešel. Je to tak.")[0] == {"order": ["B", "C", "A"]}
+    assert parse(case, "Řekl: Je to tak. Odešel. Je to tak. Navíc.")[0] is None
+    assert parse(case, "Řekl: Je to tak. Odešel.")[0] is None
+    assert parse(case, "1. Řekl: Je to tak.\n2. Odešel.\n3. Je to tak.")[0] is None
+    assert parse(case, "1. Řekl: Je to tak.\n2. Odešel.\n3. Je to tak.", lenient=True)[0] == {"order": ["B", "C", "A"]}
+    assert parse(case, "Tady je pořadí: Řekl: Je to tak. Odešel. Je to tak.", lenient=True)[0] is None
+
+
+def test_sentence_exact_needs_the_same_number_of_lemmas():
+    gold = [{"lemma": "pes", "upos": "NOUN"}, {"lemma": "běžet", "upos": "VERB"}]
+    s = M.lemma_scores(gold, ["pes", "a", "běžet"])
+    assert s["lemma_acc"] == (2, 2) and s["sentence_exact"] == (0.0, 1) and s["count_match"] == (0.0, 1)
+    assert M.lemma_scores(gold, ["pes", "běžet"])["sentence_exact"] == (1.0, 1)
+
+
+def test_lemma_renderings_share_units(built):
+    from czech_tasks.render import anchor_tokens
+    for c in built:
+        if c["task_id"] == "morph.lemmatize":
+            assert C._one_word_per_token(anchor_tokens(c["target"]["tokens"], c["input"]["text"]), c["input"]["text"])
+    assert not C._one_word_per_token(anchor_tokens(
+        [{"form": "1990", "lemma": "1990", "upos": "NUM"}, {"form": "–", "lemma": "–", "upos": "PUNCT"},
+         {"form": "2000", "lemma": "2000", "upos": "NUM"}], "1990–2000"), "1990–2000")
+
+
+def test_output_budgets_fit_every_rendering(built):
+    for c in built:
+        ref = C.reference_output(c)
+        size = len(ref) if ref is not None else len(c["input"]["text"])
+        # >= 1.5x headroom at 2 characters per token (the worst measured for Czech references)
+        assert c["max_output_tokens"] >= 1.5 * size / 2, c["case_id"]
+
+
+def test_compare_only_identical_case_sets():
+    from czech_bench.report import compare, comparable_tasks
+
+    def res(model, val, sets, version="v"):
+        t = {"primary": "accuracy", "better": "higher", "strict": {"accuracy": val}, "lenient": {"accuracy": val}}
+        return {"model": model, "benchmark_version": version, "case_sets": sets,
+                "summary": {"tasks": {k: t for k in sets}, "overall": {"format_valid": 1.0, "cost": {}}}}
+    a = res("a", 0.9, {"x": "1", "y": "2", "z": "3"})
+    b = res("b", 0.5, {"x": "1", "y": "other"})
+    ok, excluded = comparable_tasks([a, b])
+    assert ok == ["x"] and set(excluded) == {"y", "z"}
+    assert "mean rank** (1 tasks)" in compare([a, b])
+    with pytest.raises(ValueError):
+        compare([a, res("b", 0.5, {"x": "1"}, version="w")])
 
 
 # ----------------------------------------------------------------------------- committed manifest
@@ -395,3 +535,14 @@ def test_committed_manifest_matches_spec():
     ex = json.loads((REPO_ROOT / "benchmark" / spec["version"] / "exclusions.json").read_text(encoding="utf-8"))
     assert ex["splits"] == ["test"] and "wmt" in ex["sources"]
     assert {d for c in m["cases"] for d in c["documents"]} == set(ex["documents"])
+
+
+def test_committed_splits_match_the_dataset():
+    import gzip as gz
+    from czech_corpus.utils import DATASET_DIR, REPO_ROOT
+    data = DATASET_DIR / "v0.2" / "splits"
+    if not data.exists():
+        pytest.skip("dataset v0.2 not available")
+    for s in ("train", "validation", "test"):
+        with gz.open(REPO_ROOT / "splits" / "v0.2" / f"{s}.ids.txt.gz", "rt", encoding="utf-8") as f:
+            assert f.read() == (data / f"{s}.ids.txt").read_text(encoding="utf-8"), s

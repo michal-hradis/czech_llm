@@ -16,6 +16,7 @@ Conventions (docs/benchmark.md, "Metrics"):
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 
 from rapidfuzz.distance import Levenshtein
@@ -114,8 +115,14 @@ LEMMA_ALTERNATIVES = {"můj": {"náš"}, "tvůj": {"váš"}, "léta": {"rok", "l
 CONTENT_UPOS = {"NOUN", "PROPN", "VERB", "ADJ", "ADV", "NUM"}
 
 
+def _core(s: str) -> str:
+    """A lemma without leading / trailing punctuation (a lemmatized text cannot show "a.s."
+    apart from the sentence-final "a.s")."""
+    return re.sub(r"^[^\w]+|[^\w]+$", "", s).casefold() or s.casefold()
+
+
 def lemma_ok(gold: str, pred: str) -> bool:
-    g, p = gold.casefold(), pred.casefold()
+    g, p = _core(gold), _core(pred)
     return g == p or p in LEMMA_ALTERNATIVES.get(g, ())
 
 
@@ -126,14 +133,15 @@ def lemma_scores(tokens_gold: list[dict], lemmas_pred: list[str] | None, punct_a
     words_ = [t for t in tokens_gold if t["upos"] != "PUNCT"]
     content = [i for i, t in enumerate(words_) if t["upos"] in CONTENT_UPOS]
     if not lemmas_pred:
-        return {"lemma_acc": (0, len(words_)), "lemma_acc_content": (0, len(content)), "sentence_exact": (0, 1)}
+        return {"lemma_acc": (0, len(words_)), "lemma_acc_content": (0, len(content)), "sentence_exact": (0, 1),
+                "count_match": (0, 1)}
     gold = [t["lemma"] for t in words_]
     ok = [False] * len(gold)
     if len(lemmas_pred) == len(gold):
         ok = [lemma_ok(g, p) for g, p in zip(gold, lemmas_pred)]
     else:
-        ga = [g.casefold() for g in gold]
-        pa = [p.casefold() for p in lemmas_pred]
+        ga = [_core(g) for g in gold]
+        pa = [_core(p) for p in lemmas_pred]
         for op in Levenshtein.opcodes(ga, pa):
             if op.tag == "equal":
                 for i in range(op.src_start, op.src_end):
@@ -141,8 +149,10 @@ def lemma_scores(tokens_gold: list[dict], lemmas_pred: list[str] | None, punct_a
             elif op.tag == "replace" and op.src_end - op.src_start == op.dest_end - op.dest_start:
                 for k in range(op.src_end - op.src_start):
                     ok[op.src_start + k] = lemma_ok(gold[op.src_start + k], lemmas_pred[op.dest_start + k])
+    # exact only with the same number of lemmas (extra predicted lemmas are an error too)
     return {"lemma_acc": (sum(ok), len(gold)), "lemma_acc_content": (sum(ok[i] for i in content), len(content)),
-            "sentence_exact": (float(all(ok)), 1)}
+            "sentence_exact": (float(all(ok) and len(lemmas_pred) == len(gold)), 1),
+            "count_match": (float(len(lemmas_pred) == len(gold)), 1)}
 
 
 # ----------------------------------------------------------------------------- labels

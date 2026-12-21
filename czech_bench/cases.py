@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 import random
 import re
 from collections import Counter
@@ -227,7 +228,7 @@ CLAUSE_FILL = {
 
 def finish_case(ctx: Ctx, task: dict, tspec: dict, *, doc: dict | list[dict], inp: dict, target: dict,
                 parameters: dict, strata: dict, slices: list[str], check: dict, input_kind: str = "text",
-                ins_key: str | None = None, fill: dict | None = None, max_tokens: int = 256,
+                ins_key: str | None = None, fill: dict | None = None,
                 scoring: dict | None = None) -> dict:
     docs = doc if isinstance(doc, list) else [doc]
     ttype = task["canonical_target"]["type"]
@@ -243,13 +244,32 @@ def finish_case(ctx: Ctx, task: dict, tspec: dict, *, doc: dict | list[dict], in
         "documents": [doc_ref(d) for d in docs],
         "input": inp, "input_kind": input_kind, "target": target, "check": check,
         "instruction": ins, "messages": make_messages(ins, clause, input_block(inp, input_kind)),
-        "max_output_tokens": max_tokens,
+        "max_output_tokens": None,              # set by output_budget() once the case is complete
         "scoring": scoring or {"approach": "reference"},
     }
 
 
-def text_tokens_budget(text: str, factor: float = 1.6) -> int:
-    return int(len(text) / 3 * factor) + 64
+# Output budgets are derived from the expected output in the case's own rendering. Measured on
+# the bench-0.1 reference outputs, Czech text takes >= ~2.0 characters per token in the Qwen3.5
+# and Gemma-4 tokenizers (JSON and markup about the same, single labels less but they are short);
+# budgeting 1.2 characters per token plus 32 tokens leaves at least 1.6x headroom.
+# `czech-bench check-budgets --tokenizer tokenizer.json` checks the budgets for a tokenizer.
+CHARS_PER_TOKEN_BUDGET = 1.2
+SUMMARY_BUDGET = 512
+
+
+def _round16(n: float) -> int:
+    return int(math.ceil(n / 16) * 16)
+
+
+def output_budget(case: dict) -> int:
+    """max_output_tokens for a non-reasoning run: generous for the expected output."""
+    if case["scoring"]["approach"] == "judge":
+        if case["task_id"] == "sum.abstractive":
+            return SUMMARY_BUDGET
+        hi = (case["scoring"].get("constraints") or {}).get("length_ratio", [1, 1.5])[1]
+        return _round16(len(case["input"]["text"]) * hi / CHARS_PER_TOKEN_BUDGET + 32)
+    return _round16(len(reference_output(case)) / CHARS_PER_TOKEN_BUDGET + 32)
 
 
 # ------------------------------------------------------------------------------ passages
@@ -312,8 +332,7 @@ def b_ocr_correct(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
         return finish_case(ctx, task, tspec, doc=d, inp={"text": noisy}, target=target,
                            parameters={"keep_line_breaks": True, "noise_level": level, "input_kind": "synthetic"},
                            strata=doc_strata(d, input_kind="synthetic_ocr", noise_level=level),
-                           slices=doc_slices(d, synthetic_ocr=True), check={"source": noisy},
-                           max_tokens=text_tokens_budget(text))
+                           slices=doc_slices(d, synthetic_ocr=True), check={"source": noisy})
     return fill_quotas(ctx, task["id"], tspec["quotas"], ctx.docs, stratum, make)
 
 
@@ -360,7 +379,7 @@ def b_diacritics_restore(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
                            parameters={"removal": "none" if unchanged else "full",
                                        "period": "historical" if st == "historical" else "contemporary"},
                            strata=doc_strata(d, input_kind="unchanged" if unchanged else "stripped"),
-                           slices=doc_slices(d), check={"source": stripped}, max_tokens=text_tokens_budget(text))
+                           slices=doc_slices(d), check={"source": stripped})
     return fill_quotas(ctx, task["id"], tspec["quotas"], ctx.docs, stratum, make)
 
 
@@ -386,7 +405,7 @@ def b_spelling_correct(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
                            parameters={"error_types": "all", "n_errors": len(inv)},
                            strata=doc_strata(d, input_kind="clean" if clean else "synthetic_errors",
                                              error_types=sorted({e["type"] for e in inv})),
-                           slices=doc_slices(d), check={"source": noisy}, max_tokens=text_tokens_budget(text))
+                           slices=doc_slices(d), check={"source": noisy})
     return fill_quotas(ctx, task["id"], tspec["quotas"], ctx.docs,
                        lambda d: "contemporary" if _contemporary_clean(d) else None, make)
 
@@ -424,7 +443,7 @@ def b_whitespace_hyphenation(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
                            parameters={"operations": "all", "keep_paragraphs": True},
                            strata=doc_strata(d, input_kind="unchanged" if unchanged else "reflowed",
                                              width=width, boundary_errors=nb),
-                           slices=doc_slices(d), check={"source": noisy}, max_tokens=text_tokens_budget(text))
+                           slices=doc_slices(d), check={"source": noisy})
     return fill_quotas(ctx, task["id"], tspec["quotas"], ctx.docs, stratum, make)
 
 
@@ -472,7 +491,7 @@ def b_reorder(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
                            parameters={"unit": "sentence", "n_items": len(sents), "id_style": "letters",
                                        "anchor_first": False},
                            strata=doc_strata(d, input_kind="sentences", n_items=len(sents)),
-                           slices=doc_slices(d), check={"items": items}, max_tokens=64)
+                           slices=doc_slices(d), check={"items": items})
     return fill_quotas(ctx, task["id"], tspec["quotas"], ctx.docs, stratum, make)
 
 
@@ -496,6 +515,19 @@ def read_conllu_sentences(path: Path) -> dict[str, dict]:
                 elif "." not in cols[0]:
                     cur["tokens"].append({"form": cols[1], "lemma": cols[2], "upos": cols[3]})
     return out
+
+
+def _one_word_per_token(anchored: list[dict], text: str) -> bool:
+    """Every whitespace token of the text holds exactly one UD word (punctuation aside), so all
+    renderings (lemmatized text, word/lemma pairs, JSON tokens) have the same evaluation units:
+    "Praha," is one unit either way, "1990–2000" (three UD tokens) would not be."""
+    from .parse import _is_punct
+    for m in re.finditer(r"\S+", text):
+        inside = [t for t in anchored if t["start"] >= m.start() and t["end"] <= m.end()
+                  and t["upos"] != "PUNCT" and not _is_punct(t["form"])]
+        if len(inside) != (0 if _is_punct(m.group()) else 1):
+            return False
+    return True
 
 
 def b_lemmatize(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
@@ -530,8 +562,10 @@ def b_lemmatize(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
             toks = [t for s in chunk for t in s["tokens"]]
             try:
                 from czech_tasks.render import anchor_tokens
-                anchor_tokens(toks, text)
+                anchored = anchor_tokens(toks, text)
             except ValueError:
+                continue
+            if not _one_word_per_token(anchored, text):
                 continue
             if any(" " in t["lemma"] or not t["lemma"] or t["lemma"].startswith("&") for t in toks):
                 continue                     # CAC placeholders (&cyear; for "#") and multiword lemmas
@@ -542,8 +576,7 @@ def b_lemmatize(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
                                parameters={"mode": "all_words", "lemma_convention": "ud", "period": "contemporary"},
                                strata=doc_strata(d, input_kind="ud", treebank=ud["treebank"],
                                                  sent_ids=[s["id"] for s in chunk]),
-                               slices=doc_slices(d), check={"source": text},
-                               max_tokens=text_tokens_budget(text, 2.0))
+                               slices=doc_slices(d), check={"source": text})
         return None
     return fill_quotas(ctx, task["id"], tspec["quotas"], ctx.docs, stratum, make)
 
@@ -590,7 +623,7 @@ def b_period_estimate(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
         return finish_case(ctx, task, tspec, doc=d, inp={"text": masked}, target=target,
                            parameters={"granularity": "period", "years_masked": True},
                            strata=doc_strata(d, input_kind=d["text_origin"]), slices=doc_slices(d),
-                           check={"label_set": labels}, fill={"label_set": ", ".join(labels)}, max_tokens=32)
+                           check={"label_set": labels}, fill={"label_set": ", ".join(labels)})
     return fill_quotas(ctx, task["id"], tspec["quotas"], ctx.docs, stratum, make)
 
 
@@ -622,8 +655,7 @@ def b_translate(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
         return finish_case(ctx, task, tspec, doc=d, inp={"text": src}, target=target, ins_key=st,
                            parameters={"direction": st, "style": "default", "preserve": ["structure"]},
                            strata=doc_strata(d, input_kind="wmt", direction=st, collection=d.get("collection")),
-                           slices=["contemporary"], check={},
-                           max_tokens=text_tokens_budget(ref, 2.0))
+                           slices=["contemporary"], check={})
     return fill_quotas(ctx, task["id"], tspec["quotas"], ctx.docs, stratum, make)
 
 
@@ -651,7 +683,6 @@ def b_summarize(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
         return finish_case(ctx, task, tspec, doc=d, inp={"text": text}, target={"text": None},
                            parameters={"length": "3_sentences", "audience": "none", "language_of_summary": "cs"},
                            strata=doc_strata(d, input_kind=d["text_origin"]), slices=doc_slices(d), check={},
-                           max_tokens=256,
                            scoring={"approach": "judge", "judge": "summary_faithfulness",
                                     "constraints": {"sentences": p["sentences"], "language": "cs"}})
     return fill_quotas(ctx, task["id"], tspec["quotas"], ctx.docs, stratum, make)
@@ -678,7 +709,6 @@ def b_modernize(ctx: Ctx, task: dict, tspec: dict) -> list[dict]:
         return finish_case(ctx, task, tspec, doc=d, inp={"text": text}, target={"text": None},
                            parameters={"degree": "light", "preserve": ["names", "numbers"]},
                            strata=doc_strata(d, input_kind="transcription"), slices=doc_slices(d), check={},
-                           max_tokens=text_tokens_budget(text, 2.0),
                            scoring={"approach": "judge", "judge": "modernization",
                                     "constraints": {"length_ratio": [0.7, 1.4], "numbers_kept": True}})
     return fill_quotas(ctx, task["id"], tspec["quotas"], ctx.docs, stratum, make)
@@ -709,8 +739,7 @@ def format_variant(ctx: Ctx, base: dict, rendering: str) -> dict:
     v["instruction"]["format_clause"] = clause
     v["messages"] = make_messages(v["instruction"], clause, input_block(v["input"], v["input_kind"]))
     v["slices"] = list(v["slices"]) + (["heldout_format"] if rendering in heldout else []) + ["format_robustness"]
-    if rendering in ("json_tokens", "word_slash", "inline_corrections", "json_ids", "tagged_items"):
-        v["max_output_tokens"] = max(v["max_output_tokens"], text_tokens_budget(json.dumps(base["input"]), 3.0))
+    v["max_output_tokens"] = output_budget(v)
     return v
 
 
@@ -750,6 +779,7 @@ def build_cases(spec: dict, docs: list[dict], cat: catmod.Catalogue | None = Non
         for i, c in enumerate(cases, 1):
             c["case_id"] = f"{task_id}/{i:04d}"
             c["benchmark_version"] = spec["version"]
+            c["max_output_tokens"] = output_budget(c)
         out.extend(cases)
         fv = tspec.get("format_variants")
         if fv:

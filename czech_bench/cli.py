@@ -229,13 +229,23 @@ def cmd_score(args) -> None:
     model = args.model or next((p.get("model") for p in preds.values() if p.get("model")), Path(args.predictions).stem)
     out = {"model": model, "benchmark_version": cases[0]["benchmark_version"] if cases else None,
            "predictions": str(args.predictions), "unknown_prediction_ids": len(unknown),
-           "summary": summary}
+           "case_sets": case_sets(cases), "summary": summary}
     if args.per_case:
         write_jsonl(Path(args.per_case), results)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1, default=list) + "\n", encoding="utf-8")
     from .report import report
     print(report([out]))
+
+
+def case_sets(cases: list[dict]) -> dict[str, str]:
+    """Per task, a hash of the scored case ids and their content (main cases and variants
+    separately): two results are compared on a task only if these agree."""
+    out: dict[str, list[str]] = {}
+    for c in cases:
+        key = c["task_id"] + ("" if c["variant"] == "main" else "@format")
+        out.setdefault(key, []).append(hashlib.sha256(json.dumps(c, sort_keys=True, ensure_ascii=False).encode()).hexdigest())
+    return {k: hashlib.sha256("".join(sorted(v)).encode()).hexdigest()[:16] for k, v in sorted(out.items())}
 
 
 def cmd_report(args) -> None:
@@ -260,36 +270,22 @@ def cmd_judge_requests(args) -> None:
 
 
 def cmd_judge_score(args) -> None:
-    from . import metrics as M
-    from .judge import JUDGE_PRIMARY, TASK_JUDGE, judge_scores, parse_judgement
-    cases = {c["case_id"]: c for c in load_cases(args.version, Path(args.cases) if args.cases else None)}
+    from .judge import judge_config, judge_summary
+    cases = load_cases(args.version, Path(args.cases) if args.cases else None)
     preds = {r["id"]: r for r in read_jsonl(Path(args.predictions))}
-    answers = {r["id"]: r.get("output") for r in read_jsonl(Path(args.judgements))}
-    per_task: dict[str, dict] = {}
-    for cid, c in cases.items():
-        judge = TASK_JUDGE.get(c["task_id"])
-        if not judge or c["variant"] != "main" or (c["task_id"] == "tr.translate" and f"{cid}#{judge}" not in answers):
-            continue
-        t = per_task.setdefault(c["task_id"], {"judge": judge, "n": 0, "judged": 0, "invalid_judgement": 0,
-                                               "unjudged_invalid_output": 0, "scores": []})
-        t["n"] += 1
-        rid = f"{cid}#{judge}"
-        out = (preds.get(cid) or {}).get("output")
-        if rid not in answers:
-            t["unjudged_invalid_output"] += 1          # invalid/missing output: counts as a failure
-            t["scores"].append({JUDGE_PRIMARY[judge]: (0.0, 1)})
-            continue
-        ann, probs = parse_judgement(judge, answers[rid], c["input"]["text"], out or "")
-        if ann is None:
-            t["invalid_judgement"] += 1
-            continue
-        t["judged"] += 1
-        t["scores"].append(judge_scores(judge, ann, out or ""))
-    result = {}
-    for tid, t in per_task.items():
-        agg = M.aggregate(t.pop("scores"))
-        result[tid] = {**t, "primary": JUDGE_PRIMARY[t["judge"]], "metrics": agg}
+    judgements = {r["id"]: r for r in read_jsonl(Path(args.judgements))}
+    tasks = set(args.tasks.split(",")) if args.tasks else {"sum.abstractive", "hist.modernize"}
+    tasks_res, retry = judge_summary(cases, preds, judgements, tasks)
+    result = {"judge_config": judge_config(list(judgements.values())), "tasks": tasks_res}
     text = json.dumps(result, ensure_ascii=False, indent=1)
+    if args.retry_out:
+        write_jsonl(Path(args.retry_out), retry)
+        print(f"wrote {len(retry)} judge requests to re-run to {args.retry_out}", file=sys.stderr)
+    elif retry:
+        print(f"WARNING: {len(retry)} judgements are invalid or missing; re-run them (--retry-out) "
+              "before comparing models", file=sys.stderr)
+    if args.inspect:
+        _write_inspection(Path(args.inspect), cases, preds, judgements, args.inspect_n)
     if args.results:                         # merge into the score output for `report`
         res = json.loads(Path(args.results).read_text(encoding="utf-8"))
         res["judge"] = result
@@ -297,6 +293,24 @@ def cmd_judge_score(args) -> None:
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")
     print(text)
+
+
+def _write_inspection(path: Path, cases: list[dict], preds: dict, judgements: dict, n: int) -> None:
+    """A random sample of real judgements (source, output, annotation) for reading by a person."""
+    import random
+    from .judge import TASK_JUDGE
+    by_id = {c["case_id"]: c for c in cases}
+    ids = sorted(k for k in judgements if k.split("#")[0] in by_id and TASK_JUDGE.get(by_id[k.split("#")[0]]["task_id"]))
+    rng = random.Random(0)
+    lines = ["# Sample of judgements for inspection", ""]
+    for rid in sorted(rng.sample(ids, min(n, len(ids)))):
+        c = by_id[rid.split("#")[0]]
+        out = (preds.get(c["case_id"]) or {}).get("output")
+        lines += [f"## {rid}", "", "**Source**", "", "```", c["input"]["text"], "```", "", "**Output**", "",
+                  "```", str(out), "```", "", "**Judgement**", "", "```json", str(judgements[rid].get("output")),
+                  "```", ""]
+    path.write_text("\n".join(lines), encoding="utf-8")
+    print(f"wrote {min(n, len(ids))} judgements for inspection to {path}", file=sys.stderr)
 
 
 def cmd_judge_validation(args) -> None:
@@ -311,8 +325,39 @@ def cmd_judge_validation_report(args) -> None:
     from .judge import validation_report
     cases = {c["case_id"]: c for c in load_cases(args.version, Path(args.cases) if args.cases else None)}
     vcases = read_jsonl(Path(args.requests))
-    answers = {r["id"]: r.get("output") for r in read_jsonl(Path(args.judgements))}
-    print(json.dumps(validation_report(vcases, answers, cases), ensure_ascii=False, indent=1))
+    answers = {r["id"]: r for r in read_jsonl(Path(args.judgements))}
+    rep = validation_report(vcases, answers, cases)
+    print(json.dumps(rep, ensure_ascii=False, indent=1))
+    for j, v in rep["judges"].items():
+        print(f"{j}: {'ACCEPTED' if v['accepted'] else 'NOT ACCEPTED'} (invalid {v['invalid_rate']:.1%})", file=sys.stderr)
+
+
+def cmd_check_budgets(args) -> None:
+    """Token counts of the reference outputs (oracle answers) against max_output_tokens, with a
+    Hugging Face tokenizer.json (needs the `tokenizers` package: uv run --with tokenizers ...)."""
+    from tokenizers import Tokenizer
+    cases = load_cases(args.version, Path(args.cases) if args.cases else None)
+    rows: dict[tuple, list] = {}
+    for path in args.tokenizer:
+        tok = Tokenizer.from_file(path)
+        for c in cases:
+            ref = C.reference_output(c)
+            if ref is None:                    # judge tasks: no reference output
+                continue
+            n = len(tok.encode(ref, add_special_tokens=False).ids)
+            name = next((q.name.removeprefix("models--") for q in Path(path).parents if q.name.startswith("models--")),
+                        Path(path).parent.name)
+            rows.setdefault((name, c["task_id"], c["representation"]), []).append(
+                (n, c["max_output_tokens"]))
+    bad = 0
+    print("| tokenizer | task | rendering | n | max ref tokens | max ratio ref/budget | over budget |")
+    print("|---|---|---|---:|---:|---:|---:|")
+    for (t, tid, rep), v in sorted(rows.items()):
+        over = sum(n > b for n, b in v)
+        bad += over
+        print(f"| {t} | {tid} | {rep} | {len(v)} | {max(n for n, _ in v)} | {max(n / b for n, b in v):.2f} | {over} |")
+    if bad:
+        sys.exit(f"{bad} reference outputs exceed their budget")
 
 
 def cmd_ocr_stats(args) -> None:
@@ -405,6 +450,10 @@ def main(argv=None) -> None:
     p.add_argument("judgements")
     p.add_argument("--out")
     p.add_argument("--results", help="score output (czech-bench score --out) to add the judge metrics to")
+    p.add_argument("--tasks", help="default: sum.abstractive,hist.modernize")
+    p.add_argument("--retry-out", help="write the requests of invalid or missing judgements here")
+    p.add_argument("--inspect", help="write a sample of judgements (Markdown) for reading")
+    p.add_argument("--inspect-n", type=int, default=10)
     p.set_defaults(fn=cmd_judge_score)
     p = sub.add_parser("judge-validation")
     common(p)
@@ -415,6 +464,10 @@ def main(argv=None) -> None:
     p.add_argument("requests")
     p.add_argument("judgements")
     p.set_defaults(fn=cmd_judge_validation_report)
+    p = sub.add_parser("check-budgets")
+    common(p)
+    p.add_argument("--tokenizer", action="append", required=True, help="tokenizer.json (repeatable)")
+    p.set_defaults(fn=cmd_check_budgets)
     p = sub.add_parser("ocr-stats")
     p.add_argument("--dataset", default="v0.2")
     p.add_argument("--top", type=int, default=60)

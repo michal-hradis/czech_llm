@@ -51,11 +51,11 @@ also required a reliable reference without a prepared annotation.
 | `corr.spelling_correct` | 60 | reference | contemporary; 1–5 typical spelling errors and typos per passage, 9 passages without errors | edit F0.5 ↑ | precision, recall, detection F0.5, false change |
 | `corr.whitespace_hyphenation` | 50 | reference | 25 contemporary, 25 historical; laid out in 28–48-character lines with Czech hyphenation, 0–2 glued or split words | WER ↓ | CER, exact match, false change |
 | `seg.reorder` | 70 | reference | 4–7 sentences of one paragraph, shuffled; 35 contemporary, 35 historical prose | pairwise order accuracy ↑ | exact permutation, adjacent pairs, first and last item |
-| `morph.lemmatize` | 60 | reference (UD) | 1–3 UD sentences from test documents (55 from 1990 on, 5 from CAC 1970s–80s) | lemma accuracy ↑ | content-word accuracy, sentence exact |
+| `morph.lemmatize` | 60 | reference (UD) | 1–3 UD sentences from test documents (55 from 1990 on, 5 from CAC 1970s–80s); every whitespace token is one UD word | lemma accuracy ↑ | content-word accuracy, sentence exact, lemma count match |
 | `cls.period_estimate` | 80 | reference (metadata) | semANT periodicals, psp.cz, Wikipedia; years masked; 7 period labels | accuracy ↑ | mean absolute bucket distance, macro-F1 |
 | `tr.translate` | 60 | reference (WMT) | 30 en→cs and 30 cs→en passages of 3–8 lines, original-language sources only | chrF ↑ (mean sentence chrF) | corpus chrF, lines kept, output language; optional judge |
-| `sum.abstractive` | 30 | judge | 12 Wikipedia, 9 Wikisource, 9 semANT OCR passages (180–500 words); three-sentence summary | share of faithful summaries ↑ | claim precision, hallucination rate, omissions, language errors, sentence-count constraint |
-| `hist.modernize` | 30 | judge | Wikisource 1800–1944 passages; light modernization | share without meaning change ↑ | archaisms left, unnecessary changes, language errors, numbers kept, length ratio |
+| `sum.abstractive` | 30 | judge | 12 Wikipedia, 9 Wikisource, 9 semANT OCR passages (180–500 words); three-sentence summary | judge metrics side by side, not ranked: no unsupported claim ↑, no omission ↑, omissions ↓ | claim precision, hallucination rate, language errors, sentence-count constraint, length in words |
+| `hist.modernize` | 30 | judge | Wikisource 1800–1944 passages; light modernization | judge metrics side by side, not ranked: no meaning change ↑, no archaism left ↑, archaisms ↓, unnecessary changes ↓ | language errors, numbers kept, length ratio, copied input, changed characters |
 
 Totals:
 * **590 main cases**:
@@ -144,8 +144,14 @@ Text:            (or "Úseky:" with "[A] …" lines for item tasks)
   the line breaks"). Every stated constraint holds for the reference, and no reference property
   that the instruction does not ask for is scored.
 * **The format clause** comes from `tasks/representations.yaml`.
-* **`max_output_tokens`** is a generous limit for non-reasoning runs. Reasoning runs need more;
-  the runner (#5) decides.
+* **`max_output_tokens`** is a generous limit for non-reasoning runs, derived from the expected
+  output in the case's own rendering (`cases.output_budget`): reference length / 1.2 characters
+  per token + 32, rounded up to 16 (judge tasks: 512 for a summary; the input length times the
+  maximum length ratio for modernization). Czech references take at least ~2.0 characters per
+  token in the Qwen3.5 and Gemma-4 tokenizers, so every reference fits with ≥ 1.6× headroom; in
+  bench-0.1 the longest reference uses 57 % of its budget
+  (`czech-bench check-budgets --tokenizer tokenizer.json` checks any tokenizer). Reasoning runs
+  need more; the runner (#5) decides.
 
 ## Output formats, parsing and format compliance
 
@@ -157,8 +163,16 @@ here was fixed in #3's `render.py`: `inline_corrections` cannot mark an original
   catalogue default.
 * **Parsers** (`parse.py`) map every supported rendering back to one canonical prediction, so the
   same reference and metric apply to every rendering:
-  * id list, JSON ids, reordered text and tagged items all become `{"order": [...]}`;
-  * lemmatized text, word/lemma pairs and JSON tokens all become `{"lemmas": [...]}`;
+  * id list, JSON ids, reordered text and tagged items all become `{"order": [...]}`. Reordered
+    text is segmented into complete, non-overlapping items, each used once, separated only by
+    whitespace (lenient: also list markers such as `1.` or `-`). Extra text makes the output
+    unparsable even in lenient mode, and an output that splits into the items in two different
+    orders is rejected as ambiguous, so an item contained in another ("Je to tak." in "Řekl: Je
+    to tak.") cannot produce a wrong order;
+  * lemmatized text, word/lemma pairs and JSON tokens all become `{"lemmas": [...]}`. The cases
+    are built so that every whitespace token of the source holds exactly one UD word
+    (punctuation aside), so all three renderings have the same evaluation units and the paired
+    comparison is like for like;
   * corrected text and inline corrections both become `{"text": ...}`;
   * a label and `{"kategorie": ...}` both become `{"labels": [...]}`.
 * **Format robustness (paired subset).** For 20 cases of a task (15 for translation), the same
@@ -215,7 +229,7 @@ Every per-case metric is a pair (numerator, denominator), and a task score is
 | false change | No-change controls only: the share of outputs that differ from the input. |
 | word accuracy | Reference tokens reproduced at their aligned position (Levenshtein alignment of token sequences) / reference tokens. The diacritics variant counts only tokens that contain diacritics. |
 | pairwise order accuracy | Share of item pairs in the right relative order = (Kendall τ + 1) / 2. Exact permutation, adjacent pairs, first and last item are secondary. A non-permutation scores 0. |
-| lemma accuracy | Case-insensitive match per word, aligned by position (or by sequence alignment if the word count differs). The unit is the whitespace token of the source for lemmatized text, and the UD word for other renderings. The PDT lemmas `můj`/`tvůj` of the possessives náš/váš also accept `náš`/`váš`, and `léta` also accepts `rok`. Content-word accuracy uses NOUN, PROPN, VERB, ADJ, ADV, NUM. |
+| lemma accuracy | Case-insensitive match per word, ignoring leading and trailing punctuation of the lemma, aligned by position (or by sequence alignment if the word count differs). The unit is the UD word without punctuation, which is also the whitespace token of the source (see above). Sentence exact needs every lemma right *and* no extra lemmas; `count_match` reports the latter alone. The PDT lemmas `můj`/`tvůj` of the possessives náš/váš also accept `náš`/`váš`, and `léta` also accepts `rok`. Content-word accuracy uses NOUN, PROPN, VERB, ADJ, ADV, NUM. |
 | period | Accuracy. Mean absolute distance in buckets, where an invalid label counts as the maximum distance 6. Macro-F1 over the 7 labels. |
 | chrF | sacrebleu chrF2 (character 6-grams, β = 2): mean sentence-level per case (primary, bootstrappable) and corpus-level. Each direction is reported separately in the breakdown. |
 
@@ -227,18 +241,39 @@ evaluator instruction with the Czech texts, temperature 0, and ask for a JSON ob
 
 | judge | annotation | metrics |
 |---|---|---|
-| `summary_faithfulness` | every atomic claim of the summary: supported / unsupported / contradicted / not assessable, with a source quotation; omitted main points with quotations; language errors with summary quotations | **share of summaries with no unsupported or contradicted claim**, claim precision, hallucination rate, contradiction rate, omissions per summary, language errors per 100 words |
-| `modernization` | meaning errors (changed / omitted / added) with source and output quotations; archaic forms left; changes beyond the light degree; language errors | **share without a meaning error**, archaisms per 100 words, unnecessary changes, language errors |
-| `translation_adequacy` | mistranslation, omission, addition, named entity or number, fluency; major or minor; quotations | **share without a major error**, major and all errors per 100 words |
+| `summary_faithfulness` | every atomic claim of the summary: supported / unsupported / contradicted / not assessable, with a source quotation; omitted main points with quotations; language errors with summary quotations | share with no unsupported or contradicted claim, share with no omitted main point, omissions per summary, hallucination rate, language errors per 100 words; also claim precision, contradiction rate |
+| `modernization` | meaning errors (changed / omitted / added) with source and output quotations; archaic forms left; changes beyond the light degree; language errors | share without a meaning error, share without a remaining archaism, archaisms per 100 words, unnecessary changes, language errors per 100 words |
+| `translation_adequacy` | mistranslation, omission, addition, named entity or number, fluency; major or minor; quotations | share without a major error, major and all errors per 100 words |
+
+**No single judge metric ranks a model.** A short but true summary is faithful, and a copied
+historical text keeps its meaning. The key metrics of each judge (`judge.KEY_METRICS`) are shown
+side by side with the constraint compliance (sentence count, output language, numbers kept,
+length ratio) and automatic indicators of doing too little (`copied_input` and `changed_chars`
+for modernization, length in words for summaries). Judge tasks are not part of the mean rank.
 
 Rules:
 * **Completeness and precision are separate.** Short or empty answers are therefore not
-  rewarded: omissions are counted, and an invalid output is not judged and counts as a failure.
+  rewarded: omissions are counted, and an invalid output is not judged and counts as a failure
+  in the binary metrics (`no unsupported claim`, `no omission`, `no meaning change`, ...). The
+  count metrics are averaged over the judged outputs; the number of invalid outputs is shown
+  next to them.
 * **Quotations are checked.** A quotation must occur in the source or output, up to whitespace
   and case. The share found (`judge_quotes_found`, `supported_evidence_found`) is reported as a
   judge-quality signal.
-* **Invalid judgements.** A judgement that is not valid JSON of the expected shape is reported
-  and must be re-run; it is never scored.
+* **Strict judgement validation** (`parse_judgement`). A judgement is invalid if it is not a
+  JSON object, lacks any of the judge's lists (an empty object is *not* "no errors"), has an
+  item that is not an object, a missing or empty text field, a value outside its enum, or a
+  missing required quotation (e.g. the evidence of a supported or contradicted claim, the source
+  side of a changed or omitted passage). Only quotations that the schema makes optional (the
+  source of an added passage, the output of an omission) may be null.
+* **Invalid or missing judgements** are counted per task (`judge_invalid`, `judge_missing`, next
+  to `candidate_invalid` for invalid model outputs), never scored as "no errors" and never
+  silently dropped: `judge-score --retry-out` writes the requests to re-run. A task's judge
+  result is `complete` only when every valid output has a valid judgement; reports mark
+  incomplete results and the comparison does not show them.
+* **Judge configuration.** The judgement records carry the judge `model`, `provider` and
+  `settings` (reasoning effort, ...) as the runner writes them; `judge-score` stores them with a
+  hash of the judge prompts. Judge metrics of two results are compared only if both match.
 * **Judge independence.** The judge must not be one of the evaluated models, and should not be
   from the same model family. The judge model, its version and its settings are recorded with
   the results.
@@ -248,8 +283,9 @@ Rules:
 ### Judge validation
 
 Before a judge is used, it must pass a fixed acceptance test
-(`czech-bench judge-validation`, 120 requests). Each request is a known-good output with one
-injected error, or an unperturbed control:
+(`czech-bench judge-validation`, 584 requests: every judge case gives an unperturbed control and
+one output per perturbation kind its text allows, 12–60 per judge and kind). Each request is a
+known-good output with one injected error, or the control:
 
 * **Known-good outputs:**
   * the first three source sentences, as a summary;
@@ -258,13 +294,25 @@ injected error, or an unperturbed control:
 * **Injected errors:** a changed number, an inserted negation, a swapped name, a sentence from
   another document, or a dropped sentence.
 
-`czech-bench judge-validation-report` gives the detection rate per perturbation and the false
-alarm rate on controls. Proposed acceptance:
+Each request records **where** the error is: its span in the output, the corresponding span in
+the source (the replaced number, name or word, the dropped sentence or line) and, for summaries,
+the perturbed sentence and inserted token. An error counts as **detected** only if the judge
+reports an item of the expected category at that place: an output quotation overlapping the
+error, a source quotation overlapping its counterpart, or (summary claims, which are
+paraphrases) a claim containing the inserted number or name, or made mostly of the words of the
+perturbed sentence. Reporting some other error of the right category is not a detection; that
+rate is shown as `category_hit_rate` for diagnosis only.
+
+`czech-bench judge-validation-report` reports counts and rates per judge, task and
+perturbation, the false-alarm rate on controls, the invalid-judgement rate (strict validation as
+above) and the judge configuration. Initial acceptance (a sanity check; the sample is not meant
+for precise estimates):
 * detection ≥ 0.8 for every perturbation kind;
 * false alarm ≤ 0.2;
 * fewer than 2 % invalid judgements.
 
-In addition, about 30 judgements of real model outputs are inspected manually in #6.
+In addition, a sample of judgements of real model outputs is read (`judge-score --inspect
+sample.md`, 10 per run by default; about 30 in #6).
 
 ## Reporting
 
@@ -280,9 +328,19 @@ with several result files gives the model comparison. Each report contains:
 * inference cost from the prediction records: prompt, completion and reasoning tokens,
   latency, output length.
 
-Incompatible raw metrics (CER, accuracy, chrF, judge rates) are never averaged. The only
-cross-task summary is a model's **mean rank** over tasks, by primary metric. Judge metrics are
-merged into a result file with `judge-score --results`.
+Incompatible raw metrics (CER, accuracy, chrF, judge rates) are never averaged. Comparisons
+(`czech-bench report a.json b.json ...`) are fair by construction:
+* only results of the same benchmark version are compared (otherwise an error);
+* a task is compared only if every result was scored on identical cases (`case_sets`: a hash of
+  the scored cases per task, recorded by `score`); the other tasks are listed as not compared;
+* the only cross-task summary is the **mean rank** over the reference-based tasks compared, by
+  strict primary metric, with the tasks it covers stated; the per-task scores remain the main
+  result;
+* strict and lenient scores are separate tables; only strict is ranked;
+* judge tasks are shown metric by metric, not ranked, and only for complete judgements with the
+  same judge configuration.
+
+Judge metrics are merged into a result file with `judge-score --results`.
 
 Baselines that check the scorer (`czech-bench baseline`):
 
@@ -297,7 +355,7 @@ Baselines that check the scorer (`czech-bench baseline`):
 | spelling | edit F0.5 0 |
 | whitespace | WER 0.100 |
 | reorder | pairwise 0.522 (exact 0) |
-| lemmatize | lemma accuracy 0.491 |
+| lemmatize | lemma accuracy 0.488 |
 | period | accuracy 0.175 |
 | translate | chrF 23.2 (wrong output language) |
 
@@ -332,37 +390,44 @@ uv run czech-bench requests --out run/requests.jsonl       # main cases; --all a
 uv run czech-bench score run/predictions.jsonl --out run/results.json --per-case run/cases.jsonl
 uv run czech-bench judge-requests run/predictions.jsonl --out run/judge_requests.jsonl --model <name>
 # ... run the judge requests with the judge model ...
-uv run czech-bench judge-score run/predictions.jsonl run/judgements.jsonl --results run/results.json
+uv run czech-bench judge-score run/predictions.jsonl run/judgements.jsonl --results run/results.json \
+    --retry-out run/judge_retry.jsonl --inspect run/judge_sample.md   # re-run the retries until complete
 uv run czech-bench report run/results.json other/results.json   # model comparison
 
 uv run czech-bench judge-validation --out judge/validation.jsonl          # judge acceptance test
 uv run czech-bench judge-validation-report judge/validation.jsonl judge/answers.jsonl
 uv run czech-bench baseline --kind oracle --all --out oracle.jsonl        # scorer self-check
+uv run --with tokenizers czech-bench check-budgets --tokenizer path/to/tokenizer.json
 ```
 
-## Next version: silver references
+## Next version: silver references (bench-0.2)
 
-bench-0.2 adds the extraction and retrieval tasks of the intended applications. Their canonical
-references are prepared once and then frozen. Candidates are the catalogue benchmark tasks with
-approach `silver`:
+bench-0.1 is correction-heavy and does not yet contain the core semANT application tasks. A
+modest bench-0.2 adds them before the definitive teacher selection in #6 (#4 stays open for it).
+Roughly 30–60 cases per task, in this order of priority:
 
-* `ext.ner` / `ext.custom_entities`: typed span F1, exact and overlap;
-* `ret.grounded_answer`: answer token F1, evidence overlap, false-answer rate on unanswerable
-  questions;
-* `ret.relevance_classify` / `ret.rerank`: macro-F1, nDCG@k with graded labels and ties;
+* `ext.ner`: typed span F1, exact and overlap;
+* `ret.relevance_classify` (query–passage relevance): macro-F1;
+* `ret.rerank`: nDCG@k with graded labels and ties, pairwise accuracy;
+* query-based relevant span extraction: span IoU, precision, recall;
+* `ret.grounded_answer`: answer score, evidence score, false answers on unanswerable cases;
 * `sem.claim_verify`: verdict macro-F1, evidence F1.
 
 The procedure:
 
 1. Draw inputs from the same test documents, including real OCR from semANT.
-2. Annotate with a strong model that is not a candidate teacher, using the canonical target type
-   of the task.
+2. Annotate with an independent model through OpenRouter: `openai/gpt-6.2-sol` as the primary
+   annotator and judge, provided it passes the judge acceptance test and the annotation spot
+   checks; `google/gemini-3.8-flash` as a second judge on a small cross-check subset. The model
+   version, provider and reasoning settings are configurable and recorded. Evaluated teacher
+   candidates are never annotators or judges. External processing must be permitted for every
+   text sent to a hosted service.
 3. Validate the annotations automatically with the #3 format checks and anchoring.
-4. Spot-check 10–20 % manually and reject ambiguous cases.
+4. Spot-check them manually and reject ambiguous cases.
 5. Freeze the annotations.
 
 Scoring then reuses `parse.py` and `metrics.py`, extended with span and ranking metrics. This
-needs the inference runner (#5) and the choice of annotation model.
+needs the OpenAI-compatible runner of #5 (OpenRouter and local vLLM).
 
 ## Limitations
 
@@ -375,6 +440,10 @@ needs the inference runner (#5) and the choice of annotation model.
 * **Period estimation sources.** The 2010+ bucket comes from Wikipedia only, which is born
   digital; every other bucket is OCR. OCR noise is therefore a partial shortcut for "not 2010+".
   The 1990–2009 bucket is OCR'd semANT periodicals, so OCR alone does not mean "old".
+* **Bootstrap by case.** Cases from the same split component are resampled independently, which
+  makes the intervals somewhat narrow where a component gives several cases (at most 2 per
+  task). Resampling by component is planned.
+* **Copy baseline.** The copy-input result is a baseline, not a guaranteed floor.
 * **Few old documents.** The oldest periods have few test components: only 4 OCR-correction
   passages from before 1850, and 6 period cases from before 1800. Results for them are indicative only, and
   their CIs are wide.

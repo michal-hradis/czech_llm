@@ -56,9 +56,11 @@ SECONDARY = {
     "corr.spelling_correct": ["edit_precision", "edit_recall", "detection_f05", "cer", "false_change"],
     "corr.whitespace_hyphenation": ["cer", "wer_input", "exact", "false_change"],
     "seg.reorder": ["exact", "adjacent", "first", "last"],
-    "morph.lemmatize": ["lemma_acc_content", "sentence_exact"],
+    "morph.lemmatize": ["lemma_acc_content", "sentence_exact", "count_match"],
     "cls.period_estimate": ["abs_distance", "macro_f1"],
     "tr.translate": ["corpus_chrf", "lines_kept", "output_language"],
+    "sum.abstractive": ["words"],
+    "hist.modernize": ["copied_input", "changed_chars"],
 }
 
 
@@ -85,25 +87,11 @@ def empty_prediction(case: dict) -> dict:
 
 
 def _lemma_gold(case: dict) -> tuple[list[str], list[str]]:
-    """Gold lemmas and UPOS in the unit of the case's rendering: whitespace tokens of the source
-    for lemmatized_text (what the output can express), UD words otherwise."""
-    toks = case["target"]["tokens"]
-    if case["representation"] != "lemmatized_text":
-        ws = [t for t in toks if t["upos"] != "PUNCT" and not _is_punct(t["form"])]
-        return [t["lemma"] for t in ws], [t["upos"] for t in ws]
-    from czech_tasks.render import anchor_tokens, render
-    src = case["input"]["text"]
-    ref = render("token_annotation", "lemmatized_text", case["target"], src)
-    anchored = anchor_tokens(toks, src)
-    lemmas, upos = [], []
-    for m, r in zip(re.finditer(r"\S+", src), ref.split()):
-        core = re.sub(r"^[^\w]+|[^\w]+$", "", r)
-        if not core:
-            continue
-        inside = [t for t in anchored if t["start"] >= m.start() and t["end"] <= m.end() and t["upos"] != "PUNCT"]
-        lemmas.append(core)
-        upos.append(inside[0]["upos"] if len(inside) == 1 else "X")
-    return lemmas, upos
+    """Gold lemmas and UPOS: the UD words without punctuation. The cases are built so that each
+    whitespace token of the source holds exactly one such word, so every rendering has the same
+    evaluation units (cases._one_word_per_token)."""
+    ws = [t for t in case["target"]["tokens"] if t["upos"] != "PUNCT" and not _is_punct(t["form"])]
+    return [t["lemma"] for t in ws], [t["upos"] for t in ws]
 
 
 def score_case(case: dict, pred: dict) -> M.Score:
@@ -130,6 +118,15 @@ def score_case(case: dict, pred: dict) -> M.Score:
     if tid == "tr.translate":
         hyp = pred.get("text", "")
         return {"chrf": (M.chrf(hyp, tgt["text"]) if hyp else 0.0, 1)}
+    # judge tasks: automatic indicators shown next to the judge metrics, so that doing too
+    # little is visible (a copied historical text keeps its meaning; a short summary is faithful)
+    if tid == "hist.modernize":
+        src, hyp = case["input"]["text"], pred.get("text", "")
+        same = re.sub(r"\s+", " ", src).strip() == re.sub(r"\s+", " ", hyp).strip()
+        return {"copied_input": (float(bool(hyp) and same), 1),
+                "changed_chars": (M.Levenshtein.distance(src, hyp), len(src))}
+    if tid == "sum.abstractive":
+        return {"words": (len(pred.get("text", "").split()), 1)}
     return {}
 
 
