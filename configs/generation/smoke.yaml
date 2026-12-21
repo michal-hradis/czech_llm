@@ -1,0 +1,30 @@
+# Smoke run of the generation foundation (#21) on dataset v0.2 with the definitive bench-0.2
+# exclusions. The samplers and generators are the fixtures of czech_gen/fixtures.py; the teacher
+# step needs a runner config (temporary teacher, see docs/generation.md).
+name: smoke
+mode: smoke                    # temporary teacher: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 0
+tasks:
+  corr.diacritics_restore:
+    n: 60
+    sampler: diacritics_passage
+    generator: diacritics_restore
+    length_words: [20, 120]
+    parameters: {removal: {choice: {full: 3, partial: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, "1945-1989": 1, contemporary: 1}}
+  seg.reorder:
+    n: 40
+    sampler: sentence_items
+    generator: document_order
+    n_items: [3, 6]
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 1}}
+  sum.abstractive:
+    n: 20
+    sampler: generic_text
+    generator: summary_teacher
+    length_words: [120, 400]
+    parameters: {length: {choice: {one_sentence: 1, 2-3_sentences: 1, max_50_words: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}

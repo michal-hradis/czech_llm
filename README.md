@@ -87,3 +87,20 @@ throughput and GPU cost, and the recommended teachers per task family.
 * `scripts/run_teachers.sh` (serve, run, export, score), `scripts/run_hosted_references.sh` (the same for
   hosted models), `scripts/judge_teachers.sh` (judge, retries, second judge)
 * `czech-bench teacher-report`, `teacher-inspect`, `judge-subset`, `judge-agreement`
+
+## Training-data generation (#7)
+
+Foundation (#21): source sampling under the benchmark exclusions, versioned instances and
+canonical records with provenance, resumable fingerprinted runs, and both generator paths
+(deterministic and teacher through the runner). Student-facing renderings come from the records
+via the #3 renderers.
+
+* [docs/generation.md](docs/generation.md): exclusions, schema, interfaces, sampling, runs, fixtures
+* `configs/generation/`: run configs; `tests/fixtures/gen/`: fixture records for #22–#24
+
+```bash
+uv run czech-gen sample   --config configs/generation/smoke.yaml --out data/generation/smoke
+uv run czech-gen generate --config configs/generation/smoke.yaml --out data/generation/smoke
+uv run czech-gen teacher-requests --config configs/generation/smoke.yaml --out data/generation/smoke
+uv run czech-gen status data/generation/smoke
+```
