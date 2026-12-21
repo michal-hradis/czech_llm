@@ -340,7 +340,9 @@ Incompatible raw metrics (CER, accuracy, chrF, judge rates) are never averaged. 
 * judge tasks are shown metric by metric, not ranked, and only for complete judgements with the
   same judge configuration.
 
-Judge metrics are merged into a result file with `judge-score --results`.
+Judge metrics are merged into a result file with `judge-score --results`, which refuses a result
+file scored from other predictions (`predictions_sha256`) or other cases (`case_sets`). Results
+with mixed judge runs are not compared.
 
 Baselines that check the scorer (`czech-bench baseline`):
 

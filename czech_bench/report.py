@@ -148,7 +148,10 @@ def compare(results: list[dict]) -> str:
         cfgs = {repr((r.get("judge") or {}).get("judge_config", {}).get("runs")) +
                 str((r.get("judge") or {}).get("judge_config", {}).get("prompts_sha256")) for r in results}
         lines += ["### Judge-based tasks (not ranked; several metrics side by side)", ""]
-        if len(cfgs) > 1:
+        mixed = [r["model"] for r in results if ((r.get("judge") or {}).get("judge_config") or {}).get("mixed")]
+        if mixed:
+            lines += [f"Mixed judge runs in {', '.join(mixed)}; judge metrics are not compared.", ""]
+        elif len(cfgs) > 1:
             lines += ["The results were judged with different judge configurations; judge metrics are not compared.", ""]
         else:
             lines += [head, sep]

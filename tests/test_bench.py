@@ -367,6 +367,24 @@ def test_judge_answers_are_validated_strictly(judge_name, answer, problem):
     assert ann is None and any(problem in p for p in probs), probs
 
 
+@pytest.mark.parametrize("answer", [
+    '{"claims": [{"claim": "x", "label": ["supported"], "evidence": "a"}], "omissions": [], "language_errors": []}',
+    '{"claims": [{"claim": "x", "label": {"v": "supported"}, "evidence": "a"}], "omissions": [], "language_errors": []}',
+    '{"claims": [{"claim": "x", "label": ["unsupported"], "evidence": null}], "omissions": [], "language_errors": []}',
+    '{"claims": [{"claim": ["x"], "label": "supported", "evidence": ["a"]}], "omissions": [], "language_errors": []}',
+])
+def test_judge_unhashable_values_are_invalid_not_a_crash(answer):
+    ann, probs = judge.parse_judgement("summary_faithfulness", answer, "a b c", "b c d")
+    assert ann is None and probs
+
+
+def test_judge_unhashable_condition_field():
+    ans = '{"meaning_errors": [{"type": ["added"], "source": null, "output": "d"}], "archaisms_left": [],' \
+          ' "unnecessary_changes": [], "language_errors": []}'
+    ann, probs = judge.parse_judgement("modernization", ans, "a b c", "b c d")
+    assert ann is None and any("not in" in p for p in probs) and any("quotation from the source" in p for p in probs)
+
+
 def test_judge_answer_optional_quotes():
     ok = '{"meaning_errors": [{"type": "added", "source": null, "output": "d"}], "archaisms_left": [],' \
          ' "unnecessary_changes": [], "language_errors": []}'

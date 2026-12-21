@@ -229,6 +229,7 @@ def cmd_score(args) -> None:
     model = args.model or next((p.get("model") for p in preds.values() if p.get("model")), Path(args.predictions).stem)
     out = {"model": model, "benchmark_version": cases[0]["benchmark_version"] if cases else None,
            "predictions": str(args.predictions), "unknown_prediction_ids": len(unknown),
+           "predictions_sha256": file_sha256(Path(args.predictions)),
            "case_sets": case_sets(cases), "summary": summary}
     if args.per_case:
         write_jsonl(Path(args.per_case), results)
@@ -236,6 +237,10 @@ def cmd_score(args) -> None:
     Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1, default=list) + "\n", encoding="utf-8")
     from .report import report
     print(report([out]))
+
+
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def case_sets(cases: list[dict]) -> dict[str, str]:
@@ -288,6 +293,14 @@ def cmd_judge_score(args) -> None:
         _write_inspection(Path(args.inspect), cases, preds, judgements, args.inspect_n)
     if args.results:                         # merge into the score output for `report`
         res = json.loads(Path(args.results).read_text(encoding="utf-8"))
+        # the judge metrics must concern the same predictions and the same benchmark cases
+        if res.get("predictions_sha256") != file_sha256(Path(args.predictions)):
+            sys.exit(f"{args.results} was scored from other predictions than {args.predictions}")
+        mine = case_sets(cases)
+        theirs = res.get("case_sets") or {}
+        for tid in tasks_res:
+            if theirs.get(tid) != mine.get(tid):
+                sys.exit(f"{args.results}: the cases of {tid} differ from the ones judged")
         res["judge"] = result
         Path(args.results).write_text(json.dumps(res, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     if args.out:

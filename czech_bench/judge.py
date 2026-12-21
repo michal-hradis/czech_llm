@@ -279,14 +279,15 @@ def parse_judgement(judge: str, raw: str | None, source: str, output: str) -> tu
             for f, rule in fields.items():
                 v = x.get(f)
                 if "enum" in rule:
-                    if v not in rule["enum"]:
+                    if not isinstance(v, str) or v not in rule["enum"]:      # a list or object is invalid too
                         problems.append(f"{where}.{f}={v!r} not in {sorted(rule['enum'])}")
                 elif "text" in rule:
                     if not isinstance(v, str) or not v.strip():
                         problems.append(f"{where}.{f} must be a non-empty string")
                 else:
                     cond = rule["optional_if"]
-                    optional = cond is not None and x.get(cond[0]) in cond[1]
+                    key = x.get(cond[0]) if cond is not None else None
+                    optional = isinstance(key, str) and key in cond[1]
                     if v is None and optional:
                         continue
                     if not isinstance(v, str) or not v.strip(_QUOTE_STRIP + " \n"):
