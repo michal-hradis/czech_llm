@@ -25,6 +25,8 @@ uv run czech-gen generate --config configs/generation/deterministic.yaml --out d
 uv run czech-gen validate --config configs/generation/deterministic.yaml --out data/generation/det-22
 ```
 
+Example questions and answers from the batch are in [generation_examples.md](generation_examples.md).
+
 ## Supported tasks
 
 | Task | Sampler → generator | Input and target | Configurations generated |

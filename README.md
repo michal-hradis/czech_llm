@@ -98,6 +98,7 @@ via the #3 renderers.
 * [docs/generation.md](docs/generation.md): exclusions, schema, interfaces, sampling, runs, fixtures
 * [docs/generation_deterministic.md](docs/generation_deterministic.md): deterministic and UD-annotation
   targets for 15 tasks (#22), `configs/generation/deterministic.yaml`
+* [docs/generation_examples.md](docs/generation_examples.md): example questions and answers from the #22 batch
 * `configs/generation/`: run configs; `tests/fixtures/gen/`: fixture records for #22–#24
 
 ```bash
