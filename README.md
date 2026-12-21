@@ -96,6 +96,8 @@ canonical records with provenance, resumable fingerprinted runs, and both genera
 via the #3 renderers.
 
 * [docs/generation.md](docs/generation.md): exclusions, schema, interfaces, sampling, runs, fixtures
+* [docs/generation_deterministic.md](docs/generation_deterministic.md): deterministic and UD-annotation
+  targets for 15 tasks (#22), `configs/generation/deterministic.yaml`
 * [docs/teacher_generation.md](docs/teacher_generation.md): teacher targets (#23): controlled prompts,
   task adapters (NER, summary, modernization, translation, retrieval chain), retries, resumable ledger
 * `configs/generation/`: run configs; `tests/fixtures/gen/`: fixture records for #22–#24

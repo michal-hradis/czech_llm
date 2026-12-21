@@ -7,12 +7,17 @@ An **instance** is a task input with its semantic parameters, before any target 
     task_id, parameters, input        input fields as in the catalogue examples (`text`, `items`, ...)
     sources       one entry per used document span: doc_id, component, split, source, period,
                   genre, text_origin, redistribution, role (main | candidate | distractor |
-                  demonstration | context), field (the input field it fills, e.g. "text" or
+                  demonstration | context | reference), field (the input field it fills, e.g. "text" or
                   "items.k3f9"), start, end (character offsets in the document text), text_sha1
     derived       input texts that are not verbatim spans: kind "transform" ({field, transform,
                   params}: recomputed from its span) or kind "generated" ({field, generator,
                   generator_version, method, model, prompt_sha256, request_sha256, from: [source
-                  fields of its contexts]}); every other input text is its verbatim source span
+                  fields of its contexts]}) or kind "given" ({field, rule}: a text set by the
+                  task configuration, such as a label set or the requested features, not taken
+                  from any document); every other input text is its verbatim source span.
+                  A source with role "reference" explains no input: the target generator reads
+                  it (e.g. the manual transcription of a real OCR page); it passes the
+                  exclusions like any other source
     sampler       {name, version}; seed; strata (the mixture cell it was drawn for)
 
 The **primary source** is the sampled document: the first source with role main, or, in
@@ -40,7 +45,7 @@ import json
 
 SCHEMA_VERSION = "gen-0.1"
 STATES = ("accepted", "rejected", "skipped")
-ROLES = ("main", "candidate", "distractor", "demonstration", "context")
+ROLES = ("main", "candidate", "distractor", "demonstration", "context", "reference")
 GENERATION_KEY = ("method", "generator", "generator_version", "model", "config_fingerprint", "prompt_sha256",
                   "tools")
 INSTANCE_FIELDS = ("instance_id", "task_id", "parameters", "input", "sources", "derived", "sampler", "seed",

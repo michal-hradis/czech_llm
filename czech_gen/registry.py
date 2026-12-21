@@ -1,19 +1,22 @@
-"""The samplers and generators a run config can name: the #21 fixture examples and the teacher
-task adapters of #23 (teacher_tasks.py). #22 adds its deterministic generators here."""
+"""The samplers and generators a run config can name: the #21 fixture examples, the deterministic
+and annotation-based generators of #22 (det/) and the teacher task adapters of #23
+(teacher_tasks.py)."""
 
 from __future__ import annotations
 
-from . import fixtures, teacher_tasks
+from . import det, fixtures, teacher_tasks
 
-SAMPLERS = {**fixtures.SAMPLERS, **teacher_tasks.SAMPLERS}
-GENERATORS = {**fixtures.GENERATORS, **teacher_tasks.GENERATORS}
-
-_clash = (set(fixtures.SAMPLERS) & set(teacher_tasks.SAMPLERS)) | (set(fixtures.GENERATORS) & set(teacher_tasks.GENERATORS))
-assert not _clash, f"registry name clash: {_clash}"
+_PARTS = (fixtures, det, teacher_tasks)
+SAMPLERS = {k: v for m in _PARTS for k, v in m.SAMPLERS.items()}
+GENERATORS = {k: v for m in _PARTS for k, v in m.GENERATORS.items()}
+if len(SAMPLERS) != sum(len(m.SAMPLERS) for m in _PARTS) or \
+        len(GENERATORS) != sum(len(m.GENERATORS) for m in _PARTS):
+    raise RuntimeError("duplicate sampler or generator name")
 
 
 def coverage() -> list[dict]:
-    """Supported teacher generators: name, version, prompt version, checks, limitations."""
+    """Every registered generator: name, version, method; for teachers the prompt version,
+    output budget, checks and limitations."""
     from .interfaces import TeacherGenerator
     out = []
     for name, cls in GENERATORS.items():

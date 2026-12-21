@@ -103,6 +103,9 @@ class Run:
                     raise ValueError(f"{tid}: from_task {up!r} must be a task listed before it")
                 if not hasattr(self.samplers[spec["sampler"]], "make_derived"):
                     raise ValueError(f"{tid}: sampler {spec['sampler']!r} cannot derive instances from records")
+            check = getattr(self.samplers[spec["sampler"]], "check_spec", None)
+            if check:                      # settings the sampler cannot generate are refused up front
+                check(self.cat.task(tid), spec)
             gname = spec.get("generator")
             if gname is not None:
                 if gname not in self.generator_classes:

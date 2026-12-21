@@ -66,7 +66,7 @@ The fields are documented in `czech_gen/schema.py`. The main rules:
 * **Input fields** use the task's input names from the catalogue (`text`, `items`, `query`,
   `candidates`, ...), as in the catalogue examples.
 * **Every input text has a provenance.** This applies to texts at any depth of the input, such
-  as `candidates.k1` or `candidates.k1.text`. A text is one of three kinds:
+  as `candidates.k1` or `candidates.k1.text`. A text is one of four kinds:
   * **extracted:** the exact span `doc.text[start:end]`, with the original OCR, line breaks and
     hyphenation kept;
   * **transformed:** a recorded deterministic transform of its span
@@ -75,16 +75,19 @@ The fields are documented in `czech_gen/schema.py`. The main rules:
   * **generated:** for example a retrieval query, a question or a false claim
     (`derived: [{field, kind: "generated", generator, generator_version, method, model,
     prompt_sha256, request_sha256, from: [source fields]}]`). Its originating contexts are
-    source spans with role `context`, so the exclusions apply to them as well.
+    source spans with role `context`, so the exclusions apply to them as well;
+  * **given:** a text that the task configuration sets, not any document, such as the label set
+    of cls.period_estimate (`derived: [{field, kind: "given", rule}]`).
 
   Validation recomputes extracted and transformed texts and checks the generator record of
   generated ones. A text without a provenance is a problem, and so is a source span that explains
-  no input.
+  no input; the exception is a `reference` source, which the target generator reads (e.g. the
+  manual transcription of a real OCR page, #22).
 * **Sources.** `sources` lists every span used:
   * the document and its split component, split, source, period, genre, text origin and
     redistribution class;
-  * the role (`main`, `candidate`, `distractor`, `demonstration`, `context`) and the input field
-    it fills;
+  * the role (`main`, `candidate`, `distractor`, `demonstration`, `context`, `reference`) and
+    the input field it fills;
   * its character offsets;
   * the hash of the document text.
 * **Stable ids.**
@@ -150,6 +153,9 @@ class TeacherGenerator:             # prompt_template(); request(instance) or re
                                     # validate(record, target); feedback(problems) (#23)
 ```
 
+* **Registry.** A run config names samplers and generators from `czech_gen/registry.py`: the
+  fixtures of this foundation plus the task implementations (#22: `czech_gen/det/`, see
+  [generation_deterministic.md](generation_deterministic.md)).
 * **Samplers** get documents only from `ctx.pool`. They get positions and parameters from
   `ctx.u(...)`, `ctx.rng(...)` and `ctx.parameters(task, spec, doc, **fixed)`. They build
   instances with `schema.make_instance` and `schema.source_ref`, and spans with `units` (passage,
