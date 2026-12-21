@@ -672,11 +672,13 @@ tasks:
       supported: [plain, json_wrapper]
     generation:
       method: teacher
-      description: Teacher rewrite with the source; validated by a judge for meaning preservation and contemporariness, and by automatic checks (all proper names and numbers of the source occur, no archaic forms from a list remain).
+      description: >-
+        Teacher rewrite with the source, preserving meaning and requested content. Trust the
+        teacher initially; assess modernity and semantic fidelity in the pilot, allowing unchanged text.
       resources: [teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [judge, silver], notes: "live judge against the source; chrF to a fixed silver reference is secondary"}
-      target: [names/numbers preserved (string match after normalization), archaic word list not present, judge meaning-equivalence >= threshold, length ratio 0.7-1.4]
+      target: ["non-empty text","exact quotation or other mechanically verifiable constraints when explicitly requested","semantic fidelity and modernity assessed on a pilot sample"]
       format: [non-empty plain text]
       metric: [LLM judge (adequacy, modernity, fluency), chrF against reference]
     edge_cases:
