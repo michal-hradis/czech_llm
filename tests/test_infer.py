@@ -316,7 +316,7 @@ def test_shards_are_disjoint_and_complete():
 def test_throughput_uses_wall_clock():
     recs = [{"status": "ok", "latency_s": 2.0, "usage": {"prompt_tokens": 100, "completion_tokens": 50}}] * 4
     t = throughput(recs + [{"status": "failed", "error": "ReadTimeout: x", "latency_s": 9}], 4.0)
-    assert t["requests_per_s"] == 1.0 and t["gen_tokens_per_s"] == 50.0 and t["failed"] == 1 and t["timeouts"] == 1
+    assert t["completed_per_s"] == 1.0 and t["ok_per_s"] == 1.0 and t["gen_tokens_per_s"] == 50.0 and t["failed"] == 1 and t["timeouts"] == 1
     assert t["latency_s_median"] == 2.0
 
 
@@ -452,3 +452,107 @@ def test_run_refuses_parameters_the_model_does_not_support(tmp_path, monkeypatch
     ICLI.main(["run", "--config", str(tmp_path / "c.yaml"), "--requests", str(tmp_path / "r.jsonl"),
                "--out", str(tmp_path / "run"), "--progress-s", "0"])
     assert sent == [1]
+
+
+# ----------------------------------------------------------------------------- review fixes (#17)
+
+def _run_into(tmp_path, name, c, reqs, handler):
+    store = RunStore(tmp_path / name)
+    done = store.open(c.settings(), c.fingerprint(), {})
+    info, _ = run(c, reqs, handler, done, sink=store.write)
+    store.close(info)
+    return tmp_path / name
+
+
+def _export(tmp_path, runs, reqs=None, *extra):
+    from czech_bench.cli import write_jsonl
+    args = ["export", *map(str, runs), "--out", str(tmp_path / "out.jsonl"), *extra]
+    if reqs is not None:
+        write_jsonl(tmp_path / "req.jsonl", reqs)
+        args += ["--requests", str(tmp_path / "req.jsonl")]
+    ICLI.main(args)
+    return {r["id"]: r for r in map(json.loads, (tmp_path / "out.jsonl").read_text().splitlines())}
+
+
+def test_export_refuses_answers_to_changed_requests(tmp_path):
+    c = cfg()
+    d = _run_into(tmp_path, "run", c, [req(1), req(2)], lambda r: httpx.Response(200, json=chat("old")))
+    out = _export(tmp_path, [d], [req(1), req(2)], "--strict")
+    assert out["r1"]["request_sha256"] == read_results(d / "results.jsonl")["r1"]["request_sha256"]
+    with pytest.raises(SystemExit, match="other request contents"):
+        _export(tmp_path, [d], [req(1, text="Změněný prompt"), req(2)], "--strict")
+    # two directories answering different contents under one id are not merged
+    d2 = _run_into(tmp_path, "run2", c, [req(1, text="Změněný prompt")], lambda r: httpx.Response(200, json=chat("new")))
+    with pytest.raises(SystemExit, match="different request contents"):
+        ICLI._load_runs([str(d), str(d2)], later_wins=True)
+
+
+def test_failed_responses_never_export_an_output(tmp_path):
+    r = CL.parse_response(chat("Odpověď jiného modelu", model="other/model"), cfg(require_model_match=True))
+    assert r["status"] == "failed" and r["output"] is None
+    c = cfg(require_model_match=True)
+    d = _run_into(tmp_path, "run", c, [req(1)], lambda q: httpx.Response(200, json=chat("x", model="other/model")))
+    rec = read_results(d / "results.jsonl")["r1"]
+    assert rec["output"] is None and rec["raw"]["choices"][0]["message"]["content"] == "x"
+    # an older record with a stale output and status failed still exports null
+    with open(d / "results.jsonl", "a") as f:
+        f.write(json.dumps({**rec, "output": "stale", "status": "failed"}) + "\n")
+    out = _export(tmp_path, [d], [req(1)])
+    assert out["r1"]["output"] is None and out["r1"]["error"]
+    assert c.settings()["require_model_match"] and c.fingerprint() != cfg().fingerprint()
+
+
+def test_truncated_judgements_are_retried_but_predictions_are_kept(tmp_path):
+    c = cfg()
+    d = _run_into(tmp_path, "run", c, [req(1)], lambda q: httpx.Response(200, json=chat('{"claims": []}', finish="length")))
+    assert _export(tmp_path, [d], [req(1)])["r1"]["output"] == '{"claims": []}'
+    j = _export(tmp_path, [d], [req(1)], "--kind", "judgements")["r1"]
+    assert j["output"] is None and "truncated" in j["error"]
+    with pytest.raises(SystemExit):
+        _export(tmp_path, [d], [req(1)], "--kind", "judgements", "--strict")
+
+
+def test_retried_results_replace_earlier_ones_with_later_wins(tmp_path):
+    c = cfg()
+    d1 = _run_into(tmp_path, "judge", c, [req(1), req(2)], lambda q: httpx.Response(200, json=chat("{}")))
+    d2 = _run_into(tmp_path, "retry1", c, [req(2)], lambda q: httpx.Response(200, json=chat('{"claims": []}')))
+    with pytest.raises(SystemExit, match="later-wins"):
+        _export(tmp_path, [d1, d2], [req(1), req(2)])
+    out = _export(tmp_path, [d1, d2], [req(1), req(2)], "--later-wins")
+    assert out["r1"]["output"] == "{}" and out["r2"]["output"] == '{"claims": []}'
+
+
+def _session(tmp_path, c):
+    s = RunStore(tmp_path / "run")
+    return s, s.open(c.settings(), c.fingerprint(), {})
+
+
+def test_resume_after_write_cut_inside_a_multibyte_character(tmp_path):
+    c = cfg()
+    s, _ = _session(tmp_path, c)
+    s.write({"id": "r1", "status": "ok", "output": "a", "request_sha256": "x"})
+    s.close()
+    rec = json.dumps({"id": "r2", "status": "ok", "output": "žluťoučký kůň", "request_sha256": "y"},
+                     ensure_ascii=False).encode()
+    cut = rec[:rec.index("ž".encode()) + 1]                       # inside the 2-byte "ž"
+    with open(tmp_path / "run" / "results.jsonl", "ab") as f:
+        f.write(cut)
+    assert set(read_results(tmp_path / "run" / "results.jsonl")) == {"r1"}   # a reader does not crash
+    s, latest = _session(tmp_path, c)
+    assert set(latest) == {"r1"}                                  # r2 will be run again
+    s.close()
+    assert (tmp_path / "run" / "results.jsonl").read_bytes().endswith(b"\n")
+
+
+def test_complete_record_without_newline_is_kept_not_deleted(tmp_path):
+    c = cfg()
+    s, _ = _session(tmp_path, c)
+    s.write({"id": "r1", "status": "ok", "output": "a", "request_sha256": "x"})
+    s.close()
+    with open(tmp_path / "run" / "results.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": "r2", "status": "ok", "output": "žluť", "request_sha256": "y"}, ensure_ascii=False))
+    s, latest = _session(tmp_path, c)
+    assert set(latest) == {"r1", "r2"}                            # done, and still on disk
+    s.write({"id": "r3", "status": "ok", "output": "c", "request_sha256": "z"})
+    s.close()
+    assert set(read_results(tmp_path / "run" / "results.jsonl")) == {"r1", "r2", "r3"}

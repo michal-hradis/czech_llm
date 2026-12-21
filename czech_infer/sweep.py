@@ -169,7 +169,7 @@ async def run_sweep(cfg: EndpointConfig, measured: list[dict], warmup: list[dict
             row = {"concurrency": c, **throughput(recs, wall), "prefix_cache_reset": reset,
                    "server": sampler.summary(before, after, gpu_index)}
             runs.append(row)
-            print(f"concurrency {c}: {row['requests_per_s']} req/s, {row['gen_tokens_per_s']} gen tok/s, "
+            print(f"concurrency {c}: {row['completed_per_s']} completed/s ({row['ok_per_s']} ok/s), {row['gen_tokens_per_s']} gen tok/s, "
                   f"p50 {row['latency_s_median']} s, failed {row['failed']}, truncated {row['truncated']}, "
                   f"preemptions {row['server'].get('preemptions_delta')}", flush=True)
     result = {"model": cfg.model, "endpoint": cfg.base_url, "settings": cfg.settings(),
@@ -180,12 +180,12 @@ async def run_sweep(cfg: EndpointConfig, measured: list[dict], warmup: list[dict
 
 
 def sweep_table(result: dict) -> str:
-    head = ["concurrency", "wall s", "req/s", "gen tok/s", "in tok/s", "p50 s", "p95 s", "failed",
+    head = ["concurrency", "wall s", "completed/s", "ok/s", "gen tok/s", "in tok/s", "p50 s", "p95 s", "failed",
             "truncated", "running mean", "waiting mean", "KV max", "preempt.", "GPU util"]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in result["runs"]:
         s = r["server"]
-        cells = [r["concurrency"], r["wall_s"], r["requests_per_s"], r["gen_tokens_per_s"], r["input_tokens_per_s"],
+        cells = [r["concurrency"], r["wall_s"], r["completed_per_s"], r["ok_per_s"], r["gen_tokens_per_s"], r["input_tokens_per_s"],
                  r["latency_s_median"], r["latency_s_p95"], r["failed"], r["truncated"], s.get("running_mean"),
                  s.get("waiting_mean"), s.get("kv_cache_usage_max"), s.get("preemptions_delta"),
                  s.get("assigned_gpu_util_mean")]

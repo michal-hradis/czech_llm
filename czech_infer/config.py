@@ -89,7 +89,8 @@ class EndpointConfig:
                 "generation": self.generation, "reasoning": self.reasoning,
                 "chat_template_kwargs": self.chat_template_kwargs, "response_format": self.response_format,
                 "extra_body": self.extra_body, "request_params": self.request_params,
-                "strip_think": self.strip_think, "drop_params": self.drop_params}
+                "strip_think": self.strip_think, "drop_params": self.drop_params,
+                "require_model_match": self.require_model_match}
 
     def fingerprint(self) -> str:
         return hashlib.sha256(json.dumps(self.settings(), sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]

@@ -225,7 +225,9 @@ def throughput(records: list[dict], wall_s: float) -> dict:
            "timeouts": sum("Timeout" in (r.get("error") or "") for r in records),
            "retried": sum((r.get("attempts") or 1) > 1 for r in records),
            "wall_s": round(wall_s, 3),
-           "requests_per_s": round(len(ok) / wall_s, 3) if wall_s else None,
+           # completed = ok + truncated; ok = finished without hitting the output limit
+           "completed_per_s": round(len(ok) / wall_s, 3) if wall_s else None,
+           "ok_per_s": round(sum(r["status"] == "ok" for r in records) / wall_s, 3) if wall_s else None,
            "gen_tokens_per_s": round(gen / wall_s, 1) if wall_s else None,
            "input_tokens_per_s": round(inp / wall_s, 1) if wall_s else None,
            "input_tokens": inp, "gen_tokens": gen,

@@ -121,6 +121,8 @@ def parse_response(resp: dict, cfg: EndpointConfig) -> dict:
     if out["model_mismatch"] and cfg.require_model_match:
         out["status"] = "failed"
         out["error"] = f"answered by {out['response_model']!r}, not the requested {cfg.model!r}"
+    if out["status"] == "failed":
+        out["output"] = None                # a failed request has no answer; `raw` keeps the response
     return out
 
 

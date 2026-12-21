@@ -68,18 +68,29 @@ sends only the missing and failed requests and appends their records. A successf
 never repeated or overwritten, and the latest record of an id wins. `run` exits with status 3
 while requests remain failed, and `export --strict` does the same. Failed requests are never
 skipped: they appear in the export with `output: null` and an `error`, and `czech-bench score`
-counts them as failed requests.
+counts them as failed requests. A failed request never has an output, even when the endpoint
+returned text (e.g. another model answered under `require_model_match`); the rejected response
+stays in `raw`.
+
+**Provenance.** Every exported record carries the `request_sha256` of the request it answers.
+`export --requests R.jsonl` refuses results whose hash differs from the current request with the
+same id (a prompt changed after the run), and merging run directories refuses two results of
+one id for different request contents.
 
 An output directory belongs to one configuration. The **fingerprint** hashes everything that can
 change an output: provider, model, revision, generation settings, reasoning, chat-template
-options, response format, `extra_body`, `drop_params`, `request_params` and `strip_think`. A
+options, response format, `extra_body`, `drop_params`, `request_params`, `strip_think` and
+`require_model_match`. A
 session with another fingerprint is refused. So is a request whose content changed under an id
 that is already done, and so is a duplicate id. The transport settings (base URL, concurrency,
 timeouts, retries) are not part of the fingerprint. A run can therefore be resumed with another
 concurrency, or split over replicas.
 
-An interrupted write (a crash or kill in mid-record) leaves an incomplete last line. It is removed
-when the next session starts. A lock file prevents two runners from writing to one directory.
+An interrupted write (a crash or kill in mid-record) leaves a last line without a newline. The
+next session repairs it before it reads the resume state. A complete record is kept and
+terminated. A cut record is removed, and its request runs again; this includes a record cut
+inside a multibyte character. Readers (`status`, `export`) skip such a line. A lock file prevents
+two runners from writing to one directory.
 
 ## Configuration
 
@@ -171,14 +182,27 @@ uv run czech-bench score $R/predictions.jsonl --out $R/results.json --per-case $
 uv run czech-bench judge-requests $R/predictions.jsonl --out $R/judge_requests.jsonl --model $M
 OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrouter_primary.yaml \
     --requests $R/judge_requests.jsonl --out $R/judge
-uv run czech-infer export $R/judge --out $R/judgements.jsonl
+uv run czech-infer export $R/judge --kind judgements --out $R/judgements.jsonl
 uv run czech-bench judge-score $R/predictions.jsonl $R/judgements.jsonl --results $R/results.json \
     --retry-out $R/judge_retry.jsonl
-# judge-score writes the invalid or missing judgements to judge_retry.jsonl: run them into a new
-# output directory (they are the same requests, so the old one would skip them), export, merge
+# retries: invalid (schema), missing or truncated judgements are in judge_retry.jsonl (see below)
+OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrouter_primary.yaml \
+    --requests $R/judge_retry.jsonl --out $R/judge_retry1
+uv run czech-infer export $R/judge $R/judge_retry1 --later-wins --kind judgements \
+    --requests $R/judge_requests.jsonl --out $R/judgements.jsonl
+uv run czech-bench judge-score ... --retry-out $R/judge_retry2.jsonl     # repeat until complete
 uv run czech-bench report $R/results.json $CZECH_CORPUS_DATA/runs/other/results.json
 ```
 
+* **Judgements and retries.** `export --kind judgements` exports a truncated judgement as null,
+  so `judge-score` writes it to the retry file instead of accepting JSON that merely parses. A
+  judgement can also be transport-successful (`ok`) and still invalid against the judge's
+  schema. The run directory counts such a request as done, so retries go into a **new** output
+  directory with the same config, and the merged export lists the directories in order with
+  `--later-wins`: a done result of a later directory replaces an earlier one. Without
+  `--later-wins`, overlapping done results with different outputs are refused (they mean
+  overlapping shards). A rerun with other settings, e.g. a larger output budget, has another
+  fingerprint and cannot be merged: run all judge requests again with the new settings.
 * **Selective runs.** `--tasks` and `--ids` select requests, and so does `czech-bench requests
   --tasks`. For a fair comparison, score every model on the same request set. `czech-bench report`
   compares a task only if the scored cases are identical.
@@ -333,7 +357,7 @@ records of each run.
 
 **Sweep 1:** 400 measured requests per concurrency (`sweep/`).
 
-| concurrency | wall s | req/s | gen tok/s | in tok/s | p50 s | p95 s | failed | truncated | running mean | KV max | preempt. | GPU util % |
+| concurrency | wall s | completed/s | gen tok/s | in tok/s | p50 s | p95 s | failed | truncated | running mean | KV max | preempt. | GPU util % |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1 | 854.5 | 0.47 | 150 | 164 | 1.36 | 6.74 | 0 | 55 | 0.98 | 0.01 | 0 | 99.6 |
 | 16 | 172.1 | 2.33 | 750 | 815 | 4.31 | 20.96 | 0 | 57 | 15.2 | 0.07 | 0 | 100 |
@@ -345,12 +369,15 @@ records of each run.
 **Sweep 2:** 863 measured requests (`sweep_large/`). Sweep 1 is short at high concurrency, and its
 wall-clock time is dominated by the tail of long generations, so sweep 2 used a longer run.
 
-| concurrency | wall s | req/s | gen tok/s | in tok/s | p50 s | p95 s | failed | truncated | running mean | KV max | preempt. |
+| concurrency | wall s | completed/s | gen tok/s | in tok/s | p50 s | p95 s | failed | truncated | running mean | KV max | preempt. |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 64 | 161.6 | 5.34 | 1715 | 1855 | 7.22 | 35.85 | 0 | 127 | 58.5 | 0.23 | 0 |
 | 128 | 118.4 | 7.29 | 2345 | 2532 | 10.24 | 51.82 | 0 | 125 | 111.5 | 0.48 | 0 |
 | 256 | 93.1 | 9.27 | 2973 | 3219 | 15.78 | 70.42 | 0 | 122 | 199.9 | 0.83 | 0 |
 | 512 | 80.6 | 10.71 | 3443 | 3721 | 25.83 | 73.48 | 0 | 122 | 279.8 | 1.00 | 89 |
+
+*completed/s* counts requests that ended `ok` or `truncated`; the sweep now also reports `ok/s`
+(the truncations in each run are listed in the table).
 
 **Findings**
 

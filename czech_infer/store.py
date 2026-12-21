@@ -43,11 +43,12 @@ RESUME_FIELDS = ("id", "status", "request_sha256", "error")
 
 def read_results(path: Path, fields: tuple[str, ...] | None = None) -> dict[str, dict]:
     """Latest record per id (only `fields` of it, if given, to keep resuming a large run cheap).
-    A damaged last line (an interrupted write) is skipped with a warning."""
+    A damaged last line (an interrupted write, possibly cut inside a multibyte character) is
+    skipped with a warning; a writing session repairs it first (`RunStore.open`)."""
     latest: dict[str, dict] = {}
     if not path.exists():
         return latest
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8", errors="replace") as f:
         for i, line in enumerate(f, 1):
             if not line.strip():
                 continue
@@ -93,13 +94,15 @@ class RunStore:
                 "Use a new output directory for a different configuration.")
         meta["sessions"].append({**session, "started_at": now_iso()})
         self._write_meta(meta)
+        self._repair_tail()                 # before the resume state is read
         latest = read_results(self.results_path, RESUME_FIELDS)
-        self._drop_partial_line()
         self._f = open(self.results_path, "a", encoding="utf-8")
         return latest
 
-    def _drop_partial_line(self) -> None:
-        """Cut an interrupted last write (no trailing newline) so that appending stays valid."""
+    def _repair_tail(self) -> None:
+        """Repair an interrupted last write (no trailing newline): a complete JSON record is kept
+        and terminated, anything else (cut mid-record, possibly inside a multibyte character)
+        is removed, so that its request is run again."""
         p = self.results_path
         if not p.exists() or not p.stat().st_size:
             return
@@ -119,8 +122,21 @@ class RunStore:
                 pos = start
             else:
                 keep = 0
-            print(f"warning: {p}: removing an incomplete last record ({size - keep} bytes)", file=sys.stderr)
-            f.truncate(keep)
+            f.seek(keep)
+            tail = f.read()
+            try:
+                rec = json.loads(tail.decode("utf-8"))
+                complete = isinstance(rec, dict) and "id" in rec and "status" in rec
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                complete = False
+            if complete:
+                f.seek(size)
+                f.write(b"\n")
+                print(f"warning: {p}: terminated a complete last record that lacked its newline", file=sys.stderr)
+            else:
+                print(f"warning: {p}: removing an incomplete last record ({size - keep} bytes); "
+                      "its request will be run again", file=sys.stderr)
+                f.truncate(keep)
 
     def write(self, rec: dict) -> None:
         self._f.write(json.dumps(rec, ensure_ascii=False) + "\n")

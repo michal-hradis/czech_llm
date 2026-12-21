@@ -25,7 +25,7 @@ import httpx
 from . import client as CL
 from .config import ConfigError, load_config
 from .runner import RequestError, execute, iter_requests, select, throughput
-from .store import DONE, RESUME_FIELDS, RunStore, StoreError, read_results
+from .store import DONE, RESUME_FIELDS, RunStore, StoreError, read_results, request_sha256
 
 
 def _shard(s: str | None):
@@ -128,9 +128,13 @@ def cmd_run(args) -> None:
 
 # ----------------------------------------------------------------------------- status / export
 
-def _load_runs(dirs: list[str]) -> tuple[dict, dict[str, dict]]:
-    """Run metadata (one shared fingerprint) and the merged latest record per id. Overlapping
-    ids prefer a done record; two done records of one id (overlapping shards) are an error."""
+def _load_runs(dirs: list[str], later_wins: bool = False) -> tuple[dict, dict[str, dict]]:
+    """Run metadata (one shared fingerprint) and the merged latest record per id.
+
+    Default (shards of one run): an overlapping id prefers a done record, and two done records
+    with different outputs are an error. With `later_wins` (retries, e.g. of judgements that
+    judge-score found invalid, run into a new directory): a done record of a later directory
+    replaces the earlier one. Records of one id must answer the same request (request_sha256)."""
     metas = []
     merged: dict[str, dict] = {}
     for d in dirs:
@@ -141,10 +145,16 @@ def _load_runs(dirs: list[str]) -> tuple[dict, dict[str, dict]]:
         metas.append(meta)
         for rid, rec in read_results(st.results_path).items():
             prev = merged.get(rid)
+            if prev is not None and prev.get("request_sha256") != rec.get("request_sha256"):
+                raise SystemExit(f"request {rid} was answered for different request contents in {dirs}; "
+                                 "not merging")
             if prev is None or (prev["status"] not in DONE and rec["status"] in DONE):
                 merged[rid] = rec
             elif prev["status"] in DONE and rec["status"] in DONE and prev.get("output") != rec.get("output"):
-                raise SystemExit(f"request {rid} has a result in more than one of {dirs} (overlapping shards)")
+                if not later_wins:
+                    raise SystemExit(f"request {rid} has a result in more than one of {dirs} (overlapping "
+                                     "shards); for retries of the same requests use --later-wins")
+                merged[rid] = rec
     fps = {m["fingerprint"] for m in metas}
     if len(fps) > 1:
         raise SystemExit(f"the run directories have different settings (fingerprints {sorted(fps)}); not merging")
@@ -152,7 +162,7 @@ def _load_runs(dirs: list[str]) -> tuple[dict, dict[str, dict]]:
 
 
 def cmd_status(args) -> None:
-    meta, recs = _load_runs(args.runs)
+    meta, recs = _load_runs(args.runs, later_wins=args.later_wins)
     vals = list(recs.values())
     c = Counter(r["status"] for r in vals)
     print(f"model {meta['settings']['model']} ({meta['settings']['provider']}), fingerprint {meta['fingerprint']}")
@@ -181,13 +191,25 @@ def cmd_status(args) -> None:
             print("last session: " + json.dumps(throughput(sess, last["wall_s"])))
 
 
-def export_record(rec: dict, meta: dict, with_reasoning: bool, with_meta: bool) -> dict:
+def export_record(rec: dict, meta: dict, with_reasoning: bool, with_meta: bool, kind: str = "predictions") -> dict:
     """A prediction (czech-bench score) or judgement (czech-bench judge-score) record:
-    {id, output, error, usage, latency_s, model, provider, settings, ...}."""
-    out = {"id": rec["id"], "output": rec.get("output"), "status": rec["status"], "error": rec.get("error"),
+    {id, output, error, usage, latency_s, model, provider, settings, request_sha256, ...}.
+
+    Only a done request has an output: a failed one exports `output: null` with its error (the
+    rejected response stays in the run's raw log), whatever an older record contains. A
+    truncated prediction is exported as produced and scored as it is; a truncated judgement
+    (`kind="judgements"`) is exported as null, so judge-score counts it as invalid and writes it
+    to the retry file instead of accepting JSON that happens to parse."""
+    output, error = rec.get("output"), rec.get("error")
+    if rec["status"] not in DONE:
+        output = None
+    elif kind == "judgements" and rec["status"] == "truncated":
+        output, error = None, error or "truncated judgement (finish_reason=length)"
+    out = {"id": rec["id"], "output": output, "status": rec["status"], "error": error,
            "finish_reason": rec.get("finish_reason"), "usage": rec.get("usage"), "latency_s": rec.get("latency_s"),
            "model": meta["settings"]["model"], "provider": meta["settings"]["provider"],
            "settings": meta["settings"], "config_fingerprint": meta["fingerprint"],
+           "request_sha256": rec.get("request_sha256"),
            "response_model": rec.get("response_model"), "upstream_provider": rec.get("upstream_provider")}
     if with_reasoning:
         out["reasoning"] = rec.get("reasoning")
@@ -197,9 +219,18 @@ def export_record(rec: dict, meta: dict, with_reasoning: bool, with_meta: bool) 
 
 
 def cmd_export(args) -> None:
-    meta, recs = _load_runs(args.runs)
+    meta, recs = _load_runs(args.runs, later_wins=args.later_wins)
     if args.requests:
-        order = [r["id"] for r in select(iter_requests(args.requests), **_selection(args))]
+        order = []
+        stale = []
+        for r in select(iter_requests(args.requests), **_selection(args)):
+            order.append(r["id"])
+            rec = recs.get(r["id"])
+            if rec is not None and rec.get("request_sha256") != request_sha256(r):
+                stale.append(r["id"])
+        if stale:
+            raise SystemExit(f"{len(stale)} results answer other request contents than {args.requests} "
+                             f"(e.g. {stale[:3]}); rerun them into a new output directory")
     else:
         order = sorted(recs)
     missing = [i for i in order if i not in recs]
@@ -210,14 +241,16 @@ def cmd_export(args) -> None:
     with op(out_path, "wt", encoding="utf-8") as f:
         for rid in order:
             if rid in recs:
-                f.write(json.dumps(export_record(recs[rid], meta, args.with_reasoning, args.with_meta),
+                f.write(json.dumps(export_record(recs[rid], meta, args.with_reasoning, args.with_meta, args.kind),
                                    ensure_ascii=False) + "\n")
                 n += 1
     c = Counter(recs[i]["status"] for i in order if i in recs)
     print(f"wrote {n} records to {out_path} ({dict(c)}; missing {len(missing)})", file=sys.stderr)
-    if missing or c.get("failed"):
-        print("WARNING: the export is incomplete: failed requests have output null and an error, missing "
-              "requests have no record; rerun `czech-infer run` to complete it", file=sys.stderr)
+    nulled = c.get("failed", 0) + (c.get("truncated", 0) if args.kind == "judgements" else 0)
+    if missing or nulled:
+        print("WARNING: the export is incomplete: failed requests (and, for judgements, truncated ones) have "
+              "output null and an error, missing requests have no record; rerun `czech-infer run` to "
+              "complete it", file=sys.stderr)
         if args.strict:
             sys.exit(3)
 
@@ -277,6 +310,7 @@ def main(argv=None) -> None:
     p = sub.add_parser("status")
     p.add_argument("runs", nargs="+")
     p.add_argument("--requests", help="the request file, to count missing requests")
+    p.add_argument("--later-wins", action="store_true", help="as in export")
     selection(p)
 
     p = sub.add_parser("export")
@@ -287,6 +321,10 @@ def main(argv=None) -> None:
     p.add_argument("--with-reasoning", action="store_true")
     p.add_argument("--with-meta", action="store_true")
     p.add_argument("--strict", action="store_true", help="exit with status 3 if any request failed or is missing")
+    p.add_argument("--kind", choices=["predictions", "judgements"], default="predictions",
+                   help="judgements: truncated answers are exported as null (re-run), not accepted")
+    p.add_argument("--later-wins", action="store_true",
+                   help="a done result of a later run directory replaces an earlier one (retries)")
 
     p = sub.add_parser("models")
     endpoint(p)
