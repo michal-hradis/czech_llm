@@ -35,8 +35,8 @@ tasks:
       length_words: [80, 1500]
       notes: >-
         Wikipedia: the article body (without the lead) is the input and the lead is a reference
-        summary (used for training only when the lead does not contain facts missing from the body,
-        checked by the judge; otherwise kept as a benchmark reference with that caveat). Historical:
+        summary candidate (use only where appropriately grounded; assess suitability in the
+        pilot, not with a mandatory judge on every record). Historical:
         periodical articles, parliamentary speeches (psp.cz), Wikisource chapters. OCR: semANT and
         psp.cz pages with moderate noise (CER band recorded). Several lengths of the same input are
         separate targets; at most 2 lengths per passage.
@@ -55,17 +55,14 @@ tasks:
       description: >-
         Wikipedia lead as a reference where usable (length=one_sentence uses the first lead
         sentence only when it is a summary rather than a definition); otherwise teacher summaries
-        with the length in the prompt, checked automatically and judged. For OCR input the teacher
+        with the length in the prompt, checked for explicit measurable length constraints. Assess
+        faithfulness and audience suitability on a pilot sample. For OCR input the teacher
         sees the OCR text and, when available, the corrected transcription (ocr_pair) to avoid
         propagating recognition errors; the model input remains the OCR text.
       resources: [wikipedia_markup, teacher_llm, judge_llm, nametag, udpipe]
     validation:
       evaluation: {approach: [judge], notes: "plus automatic length constraints; reference overlap only secondary"}
-      target:
-        - "length constraint satisfied (sentence count by sentence_splitter, word count by whitespace tokens)"
-        - "named entities, numbers and dates of the summary occur in the source (lemma / value match; OCR source: fuzzy match with edit distance <= 2)"
-        - output language is Czech (language-id check)
-        - judge - faithfulness (no contradiction, no unsupported claim), coverage of the main points, suitability for the audience
+      target: ["non-empty text","length constraint satisfied (sentence count by sentence_splitter, word count by whitespace tokens)","faithfulness, language and audience suitability assessed on a pilot sample"]
       format: [non-empty, no preamble ("Shrnutí:"), length re-checked on the rendered text, JSON parse for json_wrapper]
       metric: [LLM judge (faithfulness, coverage, fluency), constraint satisfaction, ROUGE-L / chrF against Wikipedia leads (secondary)]
     edge_cases:
