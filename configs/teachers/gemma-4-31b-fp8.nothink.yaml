@@ -1,0 +1,24 @@
+# Gemma 4 31B IT, thinking off, FP8 weights and activations (RedHatAI FP8-block, LLM Compressor):
+# the quantization check of #8 against the bf16 gemma-4-31b.nothink of #6 (docs/teachers.md).
+# Server: scripts/run_teachers.sh gemma-4-31b-fp8 (base_url is overridden with the GPU's port).
+name: gemma-4-31b-fp8.nothink
+provider: vllm
+base_url: http://127.0.0.1:8016/v1
+api_key_env: null
+model: RedHatAI/gemma-4-31B-it-FP8-block
+model_revision: 5f5219032b1eff7a928d54a3f89c363ec6d3f57e
+generation:
+  temperature: 0.0
+  seed: 0
+  max_tokens: request
+  extra_max_tokens: 0
+chat_template_kwargs:
+  enable_thinking: false
+strip_think: true
+response_format: null
+request_params: allow
+require_model_match: true
+client:
+  concurrency: 128
+  timeout_s: 3600
+  max_retries: 3
