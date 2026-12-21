@@ -24,7 +24,12 @@ def _entry(cases, kind, name, wall_s, tp=1, statuses=None):
               "usage": {"prompt_tokens": 100, "completion_tokens": 50, "reasoning_tokens": 20},
               "settings": {"model": name, "generation": {"temperature": 0}}} for cid, p in preds.items()]
     run = {"sessions": [{"sent": len(precs), "wall_s": wall_s}]}
-    return {"name": name, "results": res, "predictions": precs, "run": run, "server": {"tp": tp}}
+    results = [evaluate_case(c, preds[c["case_id"]]) for c in cases]
+    per_case: dict = {}
+    for c, r in zip(cases, results):
+        if c["variant"] == "main":
+            per_case.setdefault(c["task_id"], {})[c["case_id"]] = r["strict"]
+    return {"name": name, "results": res, "predictions": precs, "run": run, "server": {"tp": tp}, "cases": per_case}
 
 
 def test_report_ranks_costs_and_pareto(built):
@@ -40,6 +45,40 @@ def test_report_ranks_costs_and_pareto(built):
     assert "## Mean rank per task family" in text and "## Contemporary versus historical Czech" in text
     for fam_rank in ca["family_rank"].values():
         assert fam_rank is None or fam_rank <= 1.5
+
+
+def test_rank_bootstrap_is_paired_and_matches_the_point_ranks(built):
+    a = _entry(built, "oracle", "good", wall_s=1)
+    b = _entry(built, "copy", "bad", wall_s=1)
+    text, summary = selection.teacher_report([a, b])
+    boot = summary["rank_bootstrap"]
+    for m in ("good", "bad"):                                      # point estimate = the report's mean rank
+        assert boot["configs"][m]["mean_rank"] == pytest.approx(summary["configs"][m]["mean_rank"])
+        lo, hi = boot["configs"][m]["ci95"]
+        assert lo <= boot["configs"][m]["mean_rank"] <= hi or lo == hi
+    assert boot["configs"]["good"]["p_best"] > 0.9 and boot["pairwise"]["good"]["bad"] > 0.9
+    assert boot["pairwise"]["good"]["bad"] + boot["pairwise"]["bad"]["good"] <= 1
+    assert "### Mean rank" in text and "95 % interval" in text
+    again = selection.rank_bootstrap([a, b], summary["tasks"], n_boot=50)
+    assert again == selection.rank_bootstrap([a, b], summary["tasks"], n_boot=50)   # seeded
+    del b["cases"]
+    assert selection.rank_bootstrap([a, b], summary["tasks"]) is None
+
+
+def test_hosted_config_has_cost_not_gpu_time_and_gold_rank(built):
+    a = _entry(built, "oracle", "local", wall_s=100)
+    h = _entry(built, "oracle", "hosted", wall_s=50)
+    h["server"] = {}
+    for p in h["predictions"]:
+        p["usage"]["cost"] = 0.002
+    text, summary = selection.teacher_report([a, h], silver_tasks=["ext.ner"])
+    sh, sa = summary["configs"]["hosted"]["stats"], summary["configs"]["local"]["stats"]
+    n = len(built)
+    assert sh["gpu_s_per_1k"] is None and sh["usd_per_1k"] == pytest.approx(2.0) and sh["gpus"] == "API"
+    assert sa["requests_per_hour"] == pytest.approx(n / 100 * 3600) and sa["usd_per_1k"] is None
+    assert summary["configs"]["hosted"]["mean_rank_gold"] is not None
+    assert "requests / hour" in text and "gold-reference tasks" in text
+    assert summary["configs"]["hosted"]["pareto"] is False      # the front covers local configurations
 
 
 def test_report_refuses_mixed_versions(built):

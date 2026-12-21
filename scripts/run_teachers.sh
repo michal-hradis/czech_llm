@@ -40,6 +40,10 @@ case "$server" in
                    # FlashInfer JIT-compiles the MXFP4 MoE kernels; SM120 needs nvcc >= 12.8 (the venv's CUDA 13)
                    export CUDA_HOME=$VENVS/vllm-venv/lib/python3.12/site-packages/nvidia/cu13 PATH=$VENVS/vllm-venv/lib/python3.12/site-packages/nvidia/cu13/bin:$VENVS/vllm-venv/bin:$PATH ;;   # + ninja
   eurollm-22b)     MODEL=utter-project/EuroLLM-22B-Instruct-2512; VLLM=$REL; MAX_LEN=16384; EXTRA=() ;;
+  command-a-plus)  MODEL=CohereLabs/command-a-plus-05-2026-w4a4; VLLM=$REL; MAX_LEN=24576   # needs cohere_melody in vllm-venv
+                   EXTRA=(--reasoning-parser cohere_command4 "${NO_MM[@]}") ;;                  # 122 GB: TP 2
+                   # reasoning only: given an empty thinking block (template `reasoning: false`, honoured
+                   # only with --tokenizer-mode hf) the model still reasons before the answer
   *) echo "unknown server $server" >&2; exit 1 ;;
 esac
 

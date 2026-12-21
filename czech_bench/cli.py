@@ -562,7 +562,9 @@ def cmd_teacher_report(args) -> None:
     from .selection import load_entry, teacher_report
     run_dir = Path(args.run_dir)
     entries = [load_entry(run_dir, c) for c in _configs(run_dir, args.configs)]
-    text, summary = teacher_report(entries)
+    sj = MANIFEST_DIR / str(entries[0]["results"].get("benchmark_version")) / "silver.json"
+    silver = list(json.loads(sj.read_text(encoding="utf-8"))["stats"]["tasks"]) if sj.exists() else None
+    text, summary = teacher_report(entries, silver_tasks=silver)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")
     if args.json:

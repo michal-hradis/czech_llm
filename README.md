@@ -84,5 +84,6 @@ throughput and GPU cost, and the recommended teachers per task family.
 
 * [docs/teachers.md](docs/teachers.md): results, recommendations, method, workflow
 * `configs/teachers/`: one runner config per model and setting, and the judge config
-* `scripts/run_teachers.sh` (serve, run, export, score), `scripts/judge_teachers.sh` (judge, retries, second judge)
+* `scripts/run_teachers.sh` (serve, run, export, score), `scripts/run_hosted_references.sh` (the same for
+  hosted models), `scripts/judge_teachers.sh` (judge, retries, second judge)
 * `czech-bench teacher-report`, `teacher-inspect`, `judge-subset`, `judge-agreement`

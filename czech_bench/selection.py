@@ -12,7 +12,8 @@ and writes one Markdown report. The rules of `report.compare` hold: incompatible
 never averaged; tasks are ranked by their strict primary metric only when every configuration
 was scored on identical cases; judge metrics are shown side by side and only for complete
 judgements of the same judge configuration. The only summaries are mean ranks (over all
-reference tasks, per task family, and per period group), each with the tasks it covers.
+reference tasks, per task family, and per period group), each with the tasks it covers; the overall
+mean rank has a paired bootstrap interval (`rank_bootstrap`, from `results/<cfg>.cases.jsonl`).
 
 Throughput and cost are measured on the benchmark run itself: one replica per configuration at
 the runner concurrency, all 1,095 requests (prompt lengths and output budgets of the benchmark).
@@ -42,6 +43,7 @@ JUDGE_PROPERTIES = {
                                                       "unnecessary_changes"],
                        "language quality": ["language_errors_per_100w"]},
 }
+BOOTSTRAP_RESAMPLES = 1000
 LOWER_BETTER = {"hallucination_rate", "omissions", "language_errors_per_100w", "meaning_errors",
                 "archaisms_left_per_100w", "unnecessary_changes"}
 
@@ -60,7 +62,13 @@ def load_entry(run_dir: Path, cfg: str) -> dict:
     if not sp.exists():
         sp = run_dir / "servers" / f"{cfg.split('.')[0]}.json"
     server = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else {}
-    return {"name": cfg, "results": res, "predictions": preds, "run": run, "server": server}
+    cp = run_dir / "results" / f"{cfg}.cases.jsonl"            # per-case scores (czech-bench score --cases)
+    cases: dict[str, dict[str, dict]] = {}
+    if cp.exists():
+        for r in _read_jsonl(cp):
+            if r.get("variant") == "main":
+                cases.setdefault(r["task_id"], {})[r["id"]] = r["strict"]
+    return {"name": cfg, "results": res, "predictions": preds, "run": run, "server": server, "cases": cases}
 
 
 def run_stats(e: dict) -> dict:
@@ -78,7 +86,9 @@ def run_stats(e: dict) -> dict:
     sessions = e["run"].get("sessions", [])
     wall = sum(s.get("wall_s") or 0 for s in sessions)
     sent = sum(s.get("sent") or 0 for s in sessions)
+    hosted = not e["server"]                         # no serving record: a hosted API (OpenRouter)
     tp = int(e["server"].get("tp") or 1)
+    costs = [u.get("cost") for u in us if u.get("cost") is not None]
     empty = sum(1 for p in preds if p.get("status") in ("ok", "truncated") and not (p.get("output") or "").strip())
     settings = preds[0].get("settings", {}) if preds else {}
     return {
@@ -89,10 +99,12 @@ def run_stats(e: dict) -> dict:
         "prompt_tokens_mean": mean("prompt_tokens"), "completion_tokens_mean": mean("completion_tokens"),
         "reasoning_tokens_mean": mean("reasoning_tokens"),
         "output_chars_mean": sum(len(p.get("output") or "") for p in preds) / n if n else None,
-        "wall_s": wall, "sent": sent, "gpus": tp,
+        "wall_s": wall, "sent": sent, "gpus": "API" if hosted else tp, "hosted": hosted,
         "completed_per_s": (st.get("ok", 0) + st.get("truncated", 0)) / wall if wall and sent == n else None,
         "gen_tokens_per_s": gen / wall if wall and sent == n else None,
-        "gpu_s_per_1k": wall * tp / n * 1000 if wall and sent == n else None,
+        "requests_per_hour": (st.get("ok", 0) + st.get("truncated", 0)) / wall * 3600 if wall and sent == n else None,
+        "gpu_s_per_1k": wall * tp / n * 1000 if wall and sent == n and not hosted else None,
+        "usd_per_1k": sum(costs) / n * 1000 if hosted and costs and n else None,
         "model": settings.get("model"), "generation": settings.get("generation"),
         "reasoning": settings.get("reasoning"), "chat_template_kwargs": settings.get("chat_template_kwargs"),
         "vllm": e["server"].get("vllm_version"), "gpu": e["server"].get("gpu"),
@@ -126,6 +138,57 @@ def _period_value(e: dict, tid: str, group: str):
     return None if g is None else g.get(t["primary"])
 
 
+def rank_bootstrap(entries: list[dict], tasks: list[str], n_boot: int = 1000, seed: int = 0) -> dict | None:
+    """Paired percentile bootstrap of the mean rank over the reference tasks.
+
+    Each replicate resamples the main cases of every task with replacement, *the same cases for every
+    configuration* (paired), recomputes each task's strict primary metric from the per-case scores
+    exactly as `czech-bench score` aggregates them (micro-averages, F-scores from aggregated counts),
+    ranks the configurations per task and averages the ranks. Returns per configuration the 95 %
+    interval of its mean rank and the share of replicates in which it has the best mean rank, and per
+    ordered pair the share of replicates in which the first has a better (lower) mean rank. None when
+    a configuration lacks per-case scores."""
+    import random
+    from . import metrics as M
+    from .score import PRIMARY, derived
+    if any(not e.get("cases") for e in entries):
+        return None
+    names = [e["name"] for e in entries]
+    ids = {}
+    for t in tasks:
+        common = set.intersection(*(set(e["cases"].get(t, {})) for e in entries))
+        if common:
+            ids[t] = sorted(common)
+    better = {t: entries[0]["results"]["summary"]["tasks"][t]["better"] for t in ids}
+
+    def mean_ranks(sample: dict[str, list[str]]) -> dict[str, float]:
+        tot = dict.fromkeys(names, 0.0)
+        for t, cs in sample.items():
+            metric = PRIMARY[t][0]
+            vals = []
+            for e in entries:
+                v = derived(M.aggregate([e["cases"][t][c] for c in cs])).get(metric)
+                vals.append(-1e9 if v is None else (v if better[t] == "higher" else -v))
+            for m, r in zip(names, _rank([-v for v in vals])):        # rank 1 = best
+                tot[m] += r
+        return {m: tot[m] / len(sample) for m in names}
+
+    rng = random.Random(seed)
+    reps = []
+    for _ in range(n_boot):
+        reps.append(mean_ranks({t: [cs[rng.randrange(len(cs))] for _ in cs] for t, cs in ids.items()}))
+    point = mean_ranks(ids)
+    out = {"n_boot": n_boot, "tasks": list(ids), "configs": {}, "pairwise": {}}
+    for m in names:
+        xs = sorted(r[m] for r in reps)
+        best = sum(1 for r in reps if r[m] == min(r.values())) / n_boot
+        out["configs"][m] = {"mean_rank": point[m], "ci95": (xs[int(0.025 * n_boot)], xs[int(0.975 * n_boot) - 1]),
+                             "p_best": best}
+    for a in names:
+        out["pairwise"][a] = {b: sum(1 for r in reps if r[a] < r[b]) / n_boot for b in names if b != a}
+    return out
+
+
 def pareto(points: dict[str, tuple[float, float]]) -> set[str]:
     """Names not dominated in (rank ↓, cost ↓)."""
     out = set()
@@ -135,7 +198,10 @@ def pareto(points: dict[str, tuple[float, float]]) -> set[str]:
     return out
 
 
-def teacher_report(entries: list[dict]) -> tuple[str, dict]:
+def teacher_report(entries: list[dict], silver_tasks: list[str] | None = None) -> tuple[str, dict]:
+    """`silver_tasks`: tasks whose references were drafted and checked by LLM annotators
+    (benchmark/<version>/silver.json); a second mean rank over the other (gold) tasks is added, for
+    configurations of the annotators' families."""
     versions = {e["results"].get("benchmark_version") for e in entries}
     if len(versions) != 1:
         raise ValueError(f"results of different benchmark versions: {sorted(map(str, versions))}")
@@ -174,8 +240,14 @@ def teacher_report(entries: list[dict]) -> tuple[str, dict]:
         L.append(f"| {tid} | {ts[0]['primary']}{arrow} | " + " | ".join(_f(_primary_value(t)) for t in ts) + " |")
     L.append(f"| **mean rank** ({len(ref_tasks)} tasks) | | " +
              " | ".join(_f(_mean(ranks[m])) for m in names) + " |")
-    L += ["", "Rank 1 = best. 95 % bootstrap intervals are in the per-configuration reports; differences "
-          "smaller than about half the interval width are not meaningful.", ""]
+    gold = [t for t in ref_tasks if silver_tasks and t not in silver_tasks]
+    granks = _ranks(entries, gold, lambda e, t: _primary_value(e["results"]["summary"]["tasks"][t])) if gold else {}
+    if gold:
+        L.append(f"| **mean rank, gold-reference tasks** ({len(gold)}) | | " +
+                 " | ".join(_f(_mean(granks[m])) for m in names) + " |")
+    L += ["", "Rank 1 = best. Intervals of every score and of the mean rank: section \"Confidence intervals\"."
+          + (" Gold-reference tasks: references not made by the LLM annotators (silver tasks: "
+             + ", ".join(t for t in ref_tasks if t in (silver_tasks or [])) + ")." if gold else ""), ""]
     if excluded:
         L += ["Not compared: " + "; ".join(f"{t} ({w})" for t, w in excluded.items()) + ".", ""]
 
@@ -274,23 +346,64 @@ def teacher_report(entries: list[dict]) -> tuple[str, dict]:
         var.append(v / n if n else None)
     L += [f"| format variants (all) | " + " | ".join(_f(x, True) for x in var) + " |", ""]
 
+    # ---- uncertainty
+    L += ["## Confidence intervals", "",
+          "### Per task", "",
+          "Half-width of the 95 % percentile bootstrap interval of the strict primary metric (1,000 "
+          "resamples of the main cases, `primary_ci95` of the score results).", "",
+          "| task | metric | " + " | ".join(names) + " |", "|---|---|" + "---:|" * len(names)]
+    for tid in ref_tasks:
+        ts = [e["results"]["summary"]["tasks"][tid] for e in entries]
+        hw = [None if not t.get("primary_ci95") else (t["primary_ci95"][1] - t["primary_ci95"][0]) / 2 for t in ts]
+        L.append(f"| {tid} | {ts[0]['primary']} | " + " | ".join("±" + _f(h) if h is not None else "–" for h in hw) + " |")
+    L.append("")
+    boot = rank_bootstrap(entries, ref_tasks, n_boot=BOOTSTRAP_RESAMPLES)
+    summary["rank_bootstrap"] = boot
+    if boot:
+        order = sorted(names, key=lambda m: boot["configs"][m]["mean_rank"])
+        L += ["### Mean rank", "",
+              f"Paired bootstrap ({boot['n_boot']} resamples): every resample draws the main cases of each task "
+              "with replacement, the same cases for all configurations, recomputes the strict primary metrics "
+              "and the mean rank. *P(best)*: share of resamples with the lowest mean rank.", "",
+              "| config | mean rank | 95 % interval | P(best) |", "|---|---:|---|---:|"]
+        for m in order:
+            c = boot["configs"][m]
+            L.append(f"| {m} | {_f(c['mean_rank'])} | {_f(c['ci95'][0])} – {_f(c['ci95'][1])} | {_f(c['p_best'], True)} % |")
+        top = order[:min(8, len(order))]
+        L += ["", "Share of resamples in which the row configuration has a better mean rank than the column "
+              "configuration (the best eight). Values near 50 % mean the order of the two is not resolved; "
+              "≥ 95 % or ≤ 5 % is a clear difference.", "",
+              "| | " + " | ".join(top) + " |", "|---|" + "---:|" * len(top)]
+        for a in top:
+            L.append(f"| {a} | " + " | ".join("–" if a == b else _f(boot["pairwise"][a][b], True) for b in top) + " |")
+        L.append("")
+    else:
+        L += ["(Mean-rank bootstrap not computed: per-case scores, `results/<config>.cases.jsonl`, are missing "
+              "for some configuration.)", ""]
+
     # ---- quality vs cost
     pts = {m: (_mean(ranks[m]), stats[m]["gpu_s_per_1k"]) for m in names
-           if ranks[m] and stats[m]["gpu_s_per_1k"] is not None}
+           if ranks[m] and stats[m]["gpu_s_per_1k"] is not None}      # local configurations only
     front = pareto(pts)
     L += ["## Quality versus generation cost", "",
-          "| config | mean rank | GPU-s / 1k req | completion tok / req | on the Pareto front |",
-          "|---|---:|---:|---:|---|"]
+          "| config | mean rank | " + ("mean rank, gold tasks | " if gold else "") +
+          "GPUs | requests / hour | GPU-s / 1k req | $ / 1k req (API) | completion tok / req | on the Pareto front |",
+          "|---|---:|" + ("---:|" if gold else "") + "---:|---:|---:|---:|---:|---|"]
     for m in sorted(names, key=lambda m: (_mean(ranks[m]) or 99)):
-        L.append(f"| {m} | {_f(_mean(ranks[m]))} | {_f(stats[m]['gpu_s_per_1k'])} | "
-                 f"{_f(stats[m]['completion_tokens_mean'])} | {'yes' if m in front else ''} |")
-    L.append("")
+        L.append(f"| {m} | {_f(_mean(ranks[m]))} | " + (f"{_f(_mean(granks[m]))} | " if gold else "") +
+                 f"{stats[m]['gpus']} | {_f(stats[m]['requests_per_hour'])} | {_f(stats[m]['gpu_s_per_1k'])} | "
+                 f"{_f(stats[m]['usd_per_1k'])} | {_f(stats[m]['completion_tokens_mean'])} | {'yes' if m in front else ''} |")
+    L += ["", "*Requests / hour*: completed requests per hour of one server (with its GPUs) at runner concurrency "
+          "128 on the benchmark mix; for hosted APIs at the configured client concurrency, limited by the "
+          "provider. The Pareto front (mean rank vs GPU-s) covers the local configurations only.", ""]
     for m in names:
         summary["configs"][m] = {"stats": stats[m], "mean_rank": _mean(ranks[m]),
                                  "mean_rank_lenient": _mean(lranks[m]),
+                                 "mean_rank_gold": _mean(granks[m]) if gold else None,
                                  "family_rank": {f: fam_ranks[f][m] for f in fam_ranks},
                                  "period_rank": {g: per_ranks[g][m] for g in per_ranks},
-                                 "pareto": m in front}
+                                 "pareto": m in front,
+                                 "mean_rank_ci95": boot["configs"][m]["ci95"] if boot else None}
     return "\n".join(L), summary
 
 
