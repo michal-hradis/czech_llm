@@ -238,7 +238,9 @@ Every per-case metric is a pair (numerator, denominator), and a task score is
 ## LLM-as-a-judge
 
 Used for `sum.abstractive` and `hist.modernize`, and optionally for `tr.translate`
-(`czech-bench judge-requests --tasks ...`). The prompts are in `judge.py`. They use an English
+(`czech-bench judge-requests --tasks ...`). Translation is scored by chrF against the WMT
+reference; the translation judge is off by default, did not pass the acceptance test (see the
+validation run below) and its metrics never enter the mean rank. The prompts are in `judge.py`. They use an English
 evaluator instruction with the Czech texts, temperature 0, and ask for a JSON object.
 
 | judge | annotation | metrics |
@@ -312,6 +314,56 @@ for precise estimates):
 * detection ≥ 0.8 for every perturbation kind;
 * false alarm ≤ 0.2;
 * fewer than 2 % invalid judgements.
+
+The report also gives, per judge, the **located false alarm** (a diagnostic, not a criterion): how
+often the judgement of the unperturbed control already reports an alarm-category error at the
+places where a number, negation or name swap is later injected. Unlike the whole-output false
+alarm, it does not assume that the rest of the known-good output is free of errors.
+
+### Judge validation run (2026-12-21)
+
+All 584 requests of bench-0.2 (identical to bench-0.1 for these tasks) went to the two configured
+judges: `openai/gpt-6.2-sol`, reasoning effort medium (primary), and `google/gemini-3.8-flash`,
+reasoning effort low (secondary). Every request was answered `ok`. The run took four rounds:
+round 1 exposed a bug and a prompt problem, and rounds 2–4 re-ran only the requests whose
+contents changed. Total cost: $12.69 (Sol) and $1.79 (Gemini). The committed summary is
+`benchmark/bench-0.2/judge_validation.json`. It holds rates, configurations and hashes, no texts.
+
+| judge | Sol: detection | Sol: false alarm (located) | Sol: invalid | Sol | Gemini: detection | Gemini: false alarm (located) | Gemini: invalid | Gemini |
+|---|---|---|---|---|---|---|---|---|
+| summary | 0.83–1.00 | 0.03 (0.04) | 0 % | ✅ | 0.84–1.00 | 0.03 (0) | 0.9 % | ✅ |
+| modernization | 0.96–1.00 | 0 (0) | 0 % | ✅ | 0.96–1.00 | 0 (0) | 0 % | ✅ |
+| translation | 0.95–1.00 | **0.93** (0.10) | 0 % | ❌ | 0.92–1.00 | **0.30** (0.03) | 0 % | ❌ |
+
+* **Sol is the primary judge** for summaries and modernization, the two tasks scored by a judge.
+  Gemini, which also passes both, serves for the favouritism check. Its one invalid judgement
+  uses an off-schema error type; `judge-score --retry-out` re-runs such judgements.
+* **Fixes found by the run.**
+  * The dropped-sentence perturbation left the sentence's final period behind (". ") and, for a
+    quoted sentence, its opening quotation mark. Both judges reported the stray period, and their
+    quotation "." failed validation: 12 of 25 modernization judgements per judge were invalid.
+    The perturbation now removes the whole sentence with its quotation marks and punctuation.
+  * The judgement parser rejected any quotation of punctuation alone ("." , "“", an OCR run of
+    dots). These were genuine quotations of stray punctuation and caused almost all remaining
+    invalid judgements. They are now valid; an empty or whitespace-only quotation is still
+    invalid.
+  * The translation prompt defined "major" only as "changes or loses information". It now means
+    that a reader learns a different or incomplete fact. It also lists what is not an error:
+    translated institution names, paraphrase, a changed sentence structure, a subject made explicit,
+    and small losses of nuance. Detection was unchanged; Sol's whole-output false alarm fell only
+    from 1.00 to 0.93.
+* **Translation: the controls are not clean.** In 24 controls whose flags were read, about 14 WMT
+  references contain a genuine major error by the prompt's definition. Examples: "Sabre deals
+  with this problem" for "should deal with"; "the Commission is introducing bans" for "is
+  considering"; "odvolací komise" (appeals committee) translated as "disciplinary committee",
+  which both judges flag; a misspelled name. Sol also over-flags some legitimate choices. The
+  whole-output criterion (false alarm ≤ 0.2) therefore cannot separate judge errors from reference
+  errors. The located false alarm (0.10 and 0.03) suggests the judges are specific at the injected
+  places, but it is not the acceptance criterion, so the translation judge stays **not accepted**
+  and off by default. With Sol, "share without a major error" would be close to 0 for any model.
+  Before using it, validate it against a hand-checked clean subset of references.
+* **chrF caveat.** The same reference errors also add noise to chrF: copying a reference error
+  is rewarded, and a correct alternative is penalized.
 
 In addition, a sample of judgements of real model outputs is read (`judge-score --inspect
 sample.md`, 10 per run by default; about 30 in #6).

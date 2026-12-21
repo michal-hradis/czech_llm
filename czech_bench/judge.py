@@ -111,11 +111,17 @@ TRANSLATION ({tgt_lang}) TO EVALUATE:
 {output}
 >>>
 
-List the errors of the translation. Legitimate alternative translations are not errors.
+List the errors of the translation that a careful professional reviewer would correct. Not
+errors: legitimate alternative translations, paraphrase, a changed sentence structure, translated
+or adapted names of institutions, titles and works, a subject made explicit or left implicit, and
+small losses of nuance that a reader would not notice.
 "errors": each with "type": "mistranslation" (meaning differs), "omission" (source content
 missing), "addition" (content not in the source), "named_entity" (name, number, date or unit
-wrong) or "fluency" (ungrammatical or unnatural {tgt_lang}); "severity": "major" (changes or loses
-information) or "minor"; "source" (exact SOURCE quotation, null for additions and fluency) and
+wrong) or "fluency" (ungrammatical or unnatural {tgt_lang}); "severity": "major" if a reader of
+the translation would learn a different or incomplete fact (another action, actor, number, date,
+place or name, a lost or added negation, a missing or added statement), otherwise "minor" (an
+imprecise word, a lost nuance, register or style; the facts stay the same; if unsure, "minor");
+"source" (exact SOURCE quotation, null for additions and fluency) and
 "output" (exact TRANSLATION quotation, null for omissions).
 
 JSON format:
@@ -193,6 +199,8 @@ def judge_requests(cases: list[dict], predictions: dict[str, dict], tasks: set[s
 # ----------------------------------------------------------------------------- parsing
 
 _QUOTE_STRIP = "„“\"'…. "
+_OPENING = "„‚“\"'«("                 # what may open a sentence / close it (dropped_sentence)
+_CLOSING = ".!?…“”‘’\"'»)"
 
 
 def _norm_map(text: str) -> tuple[str, list[int]]:
@@ -223,7 +231,8 @@ def find_spans(quote: str | None, text: str) -> list[tuple[int, int]]:
     reflow lines) and surrounding quotation marks or ellipses."""
     if not quote:
         return []
-    q = _norm(quote).strip(_QUOTE_STRIP)
+    q = _norm(quote)
+    q = q.strip(_QUOTE_STRIP) or q.strip()     # a quotation of punctuation alone (".") stays as it is
     if not q:
         return []
     n, idx = _norm_map(text)
@@ -290,7 +299,7 @@ def parse_judgement(judge: str, raw: str | None, source: str, output: str) -> tu
                     optional = isinstance(key, str) and key in cond[1]
                     if v is None and optional:
                         continue
-                    if not isinstance(v, str) or not v.strip(_QUOTE_STRIP + " \n"):
+                    if not isinstance(v, str) or not v.strip():     # "." is a quotation too
                         problems.append(f"{where}.{f} must be a quotation from the {rule['quote']}")
                         continue
                     item.setdefault("_quote_ok", {})[f] = quote_found(v, texts[rule["quote"]])
@@ -518,8 +527,17 @@ def perturb(text: str, kind: str, rng: random.Random, foreign: str, lines: bool 
         if not sp:
             return None
         a, b = sp[0]
+        # find_spans leaves out the sentence's quotation marks and final punctuation: drop the
+        # whole sentence with them, and the space after it (or before it, at the end of the text)
+        while a > 0 and text[a - 1] in _OPENING:
+            a -= 1
+        while b < len(text) and text[b] in _CLOSING:
+            b += 1
         while b < len(text) and text[b] in " \t":
             b += 1
+        if b == len(text):
+            while a > 0 and text[a - 1] in " \t":
+                a -= 1
         return {"text": text[:a] + text[b:], "output_spans": [], "base_span": (a, b), "old": ss[k], "new": None}
     raise ValueError(kind)
 
@@ -632,6 +650,46 @@ def located(item: dict, loc: dict, source: str, output: str) -> bool:
     return False
 
 
+LOCATED_KINDS = ("number", "negation", "name_swap")
+
+
+def _located_false_alarms(vcases: list[dict], judgements: dict[str, dict], cases_by_id: dict[str, dict],
+                          per_judge: dict[str, dict], seed: int = 0) -> None:
+    """Diagnostic: does the judgement of the unperturbed control already report an alarm-category
+    error at the places where a number, negation or name swap is injected? Unlike the whole-output
+    false alarm, this does not depend on the rest of the known-good output being error-free (WMT
+    references are not). Recomputes the perturbations of `validation_cases` (same seed)."""
+    by_id = {v["id"]: v for v in vcases}
+    for v in vcases:
+        if v["perturbation"] not in LOCATED_KINDS:
+            continue
+        ctl = by_id.get(f"{v['case_id']}#validation:none")
+        if ctl is None:
+            continue
+        case = cases_by_id[v["case_id"]]
+        src, base = case["input"]["text"], ctl["output"]
+        rng = random.Random(stable_hash(seed, "judge-validation", v["case_id"], v["perturbation"]))
+        p = perturb(base, v["perturbation"], rng, "", lines=v["judge"] == "translation_adequacy")
+        if p is None or p["text"] != v["output"] or not p.get("base_span"):
+            continue
+        ann, _ = parse_judgement(ctl["judge"], (judgements.get(ctl["id"]) or {}).get("output"), src, base)
+        if ann is None:
+            continue
+        span = tuple(p["base_span"])
+        loc = {"output_spans": [span], "source_spans": v["location"]["source_spans"], "inserted": None,
+               "sentence": _sentence_at(base, span) if v["judge"] == "summary_faithfulness" else None}
+        items = [x for w in CONTROL_ALARM[v["judge"]] for lst, _, lab in [w.partition(":")]
+                 for x in ann.get(lst, []) if _in_category(x, lab)]
+        lf = per_judge.setdefault(v["judge"], {"n": 0, "invalid": 0}).setdefault(
+            "located_false_alarm", {"n": 0, "hit": 0})
+        lf["n"] += 1
+        lf["hit"] += any(located(x, loc, src, base) for x in items)
+    for pj in per_judge.values():
+        lf = pj.get("located_false_alarm")
+        if lf:
+            lf["rate"] = lf["hit"] / lf["n"]
+
+
 def validation_report(vcases: list[dict], judgements: dict[str, dict], cases_by_id: dict[str, dict]) -> dict:
     """Detection of the injected errors per judge and perturbation (the judge must report an
     error of the expected category at the place of the error), false alarms on the controls,
@@ -660,6 +718,7 @@ def validation_report(vcases: list[dict], judgements: dict[str, dict], cases_by_
             r["hit"] += bool(items)
         else:
             r["hit"] += any(located(x, v["location"], case["input"]["text"], v["output"]) for x in items)
+    _located_false_alarms(vcases, judgements, cases_by_id, per_judge)
     accepted = {}
     for k, r in rows.items():
         valid = r["n"] - r["invalid"]
