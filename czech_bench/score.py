@@ -47,6 +47,12 @@ PRIMARY = {
     "morph.lemmatize": ("lemma_acc", "higher"),
     "cls.period_estimate": ("accuracy", "higher"),
     "tr.translate": ("chrf", "higher"),
+    "ext.ner": ("ner_f1", "higher"),
+    "ret.relevance_classify": ("macro_f1", "higher"),
+    "ret.rerank": ("ndcg", "higher"),
+    "ret.relevant_span_highlight": ("span_f1", "higher"),
+    "ret.grounded_answer": ("qa_score", "higher"),
+    "sem.claim_verify": ("macro_f1", "higher"),
     "sum.abstractive": ("judge", "higher"),
     "hist.modernize": ("judge", "higher"),
 }
@@ -59,6 +65,13 @@ SECONDARY = {
     "morph.lemmatize": ["lemma_acc_content", "sentence_exact", "count_match"],
     "cls.period_estimate": ["abs_distance", "macro_f1"],
     "tr.translate": ["corpus_chrf", "lines_kept", "output_language"],
+    "ext.ner": ["ner_precision", "ner_recall", "ner_f1_overlap", "ner_f1_untyped", "empty_correct"],
+    "ret.relevance_classify": ["item_accuracy", "binary_accuracy"],
+    "ret.rerank": ["ndcg@3", "pairwise", "top1"],
+    "ret.relevant_span_highlight": ["span_precision", "span_recall", "span_iou", "empty_correct"],
+    "ret.grounded_answer": ["answer_f1", "answer_exact", "abstain_on_answerable", "false_answer_on_unanswerable",
+                            "evidence_f1"],
+    "sem.claim_verify": ["accuracy", "evidence_f1"],
     "sum.abstractive": ["words"],
     "hist.modernize": ["copied_input", "changed_chars"],
 }
@@ -73,6 +86,17 @@ def derived(agg: dict) -> dict:
                 out[k] = 1.0
         out["edit_f05"] = M.fbeta(out.get("edit_precision"), out.get("edit_recall"), 0.5)
         out["detection_f05"] = M.fbeta(out.get("detection_precision"), out.get("detection_recall"), 0.5)
+    if "ner_tp" in agg:
+        for suf, tpk in (("", "ner_tp"), ("_overlap", "ner_tp_overlap"), ("_untyped", "ner_tp_untyped")):
+            npred = agg.get("ner_pred_untyped" if suf == "_untyped" else "ner_pred")
+            ngold = agg.get("ner_gold_untyped" if suf == "_untyped" else "ner_gold")
+            p = agg[tpk] / npred if npred else (1.0 if ngold else None)
+            r = agg[tpk] / ngold if ngold else None
+            if suf == "":
+                out["ner_precision"], out["ner_recall"] = p, r
+            out[f"ner_f1{suf}"] = M.fbeta(p, r) if r is not None else None
+    if any(k.startswith("mf1_tp:") for k in agg):
+        out["macro_f1"] = M.macro_f1_from(agg)
     if agg.get("cer_input"):
         out["error_reduction"] = 1 - agg["cer"] / agg["cer_input"] if agg.get("cer") is not None else None
     return out
@@ -82,8 +106,12 @@ def derived(agg: dict) -> dict:
 
 def empty_prediction(case: dict) -> dict:
     t = case["target_type"]
+    if t == "labels" and case["target"].get("per_item") is not None:
+        return {"per_item": {}}
     return {"text_edit": {"text": ""}, "text": {"text": ""}, "ordering": {"order": []},
-            "token_annotation": {"lemmas": []}, "labels": {"labels": []}}.get(t, {})
+            "token_annotation": {"lemmas": []}, "labels": {"labels": []}, "spans": {"spans": [], "invalid": True},
+            "ranking": {"ranked": []}, "grounded_answer": {"answer": "", "evidence": []},
+            "verdict": {"verdict": None, "evidence": []}}.get(t, {})
 
 
 def _lemma_gold(case: dict) -> tuple[list[str], list[str]]:
@@ -118,6 +146,20 @@ def score_case(case: dict, pred: dict) -> M.Score:
     if tid == "tr.translate":
         hyp = pred.get("text", "")
         return {"chrf": (M.chrf(hyp, tgt["text"]) if hyp else 0.0, 1)}
+    if tid == "ext.ner":
+        return M.span_set_scores(tgt["spans"], pred.get("spans"), tgt.get("ignore"), bool(pred.get("invalid")))
+    if tid == "ret.relevant_span_highlight":
+        return M.char_span_scores(case["input"]["text"], tgt["spans"], pred.get("spans"), tgt.get("ignore_spans"),
+                                  bool(pred.get("invalid")))
+    if tid == "ret.relevance_classify":
+        return M.per_item_label_scores(tgt["per_item"], pred.get("per_item"), tgt["label_set"])
+    if tid == "ret.rerank":
+        return M.ranking_scores(tgt["grades"], pred.get("ranked"))
+    with_ev = case["representation"] in ("json", "answer_with_quote", "verdict_with_evidence", "evidence_only")
+    if tid == "ret.grounded_answer":                      # an invalid output ("" answer) is wrong either way
+        return M.qa_scores(tgt, pred, case["input"]["items"], with_ev)
+    if tid == "sem.claim_verify":
+        return M.verdict_scores(tgt, pred, case["input"]["items"], with_ev)
     # judge tasks: automatic indicators shown next to the judge metrics, so that doing too
     # little is visible (a copied historical text keeps its meaning; a short summary is faithful)
     if tid == "hist.modernize":
@@ -198,7 +240,7 @@ def _metric_block(results: list[dict], which: str) -> dict:
 def _primary_ci(results: list[dict], task_id: str, which: str = "strict") -> tuple[float, float] | None:
     metric = PRIMARY.get(task_id, (None,))[0]
     scores = [r[which] for r in results]
-    if metric in ("edit_f05",):
+    if metric and scores and not any(metric in s for s in scores):     # derived from aggregated counts
         import random
         rng = random.Random(0)
         vals = []

@@ -44,10 +44,12 @@ uv run czech-tasks docs       # regenerate docs/task_catalogue.md
 ## Benchmark (#4)
 
 Fixed evaluation cases from the v0.2 test split and WMT, with parsers, format checks,
-reference-based metrics and a structured LLM-judge protocol for open-ended tasks.
+reference-based metrics and a structured LLM-judge protocol for open-ended tasks. bench-0.2 adds
+application tasks (NER, relevance, reranking, highlighting, grounded QA, claim verification)
+with silver references from two independent annotator models.
 
-* [docs/benchmark.md](docs/benchmark.md): methodology, selected tasks, scoring protocol, judge, workflow
-* `configs/benchmark.yaml`: the benchmark specification
+* [docs/benchmark.md](docs/benchmark.md): methodology, selected tasks, scoring protocol, judge, silver references, workflow
+* `configs/benchmark.yaml` (bench-0.1), `configs/benchmark-0.2.yaml` (bench-0.2): the benchmark specifications
 * `benchmark/<version>/`: manifest (case and document ids, hashes) and training exclusions
 * `splits/<dataset version>/`: the fixed document-level split membership (ids only)
 
@@ -56,4 +58,5 @@ uv run czech-bench build                               # cases -> data/benchmark
 uv run czech-bench requests --out requests.jsonl       # chat requests for a model run
 uv run czech-bench score predictions.jsonl --out results.json
 uv run czech-bench report results_a.json results_b.json
+uv run czech-bench silver-select                       # bench-0.2: annotation requests (then silver-check, silver-freeze)
 ```

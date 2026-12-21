@@ -23,7 +23,8 @@ Context arguments:
     allow_nested  nested markup allowed (spans.inline_tags)
     fields     {name: {type, required, verbatim, in, enum}} of record targets
     n_selected number of tokens the task asks about (token_annotation); None = every word of
-               the source must be annotated
+               the source. For a ranking (id_list, json_ids): the number of ids it must
+               contain (e.g. all candidates when there is no cut-off); None = any number must be annotated
     evidence_required  verdicts that must have evidence (verdict); the others must have none
 
 Soft quality signals that are not format errors (e.g. a conversational preamble) are reported
@@ -598,13 +599,15 @@ def _c_ordering(r, out, c, errs):
 
 def _c_ranking(r, out, c, errs):
     o = out.strip()
-    if r == "id_list":
-        if o not in EMPTY_FEM:
-            _ids_check(_id_list(o), c, errs, False)
-    elif r == "json_ids":
-        got = _json_ids(o, errs)
+    if r in ("id_list", "json_ids"):
+        if r == "id_list":
+            got = [] if o in EMPTY_FEM else _id_list(o)
+        else:
+            got = _json_ids(o, errs)
         if got is not None:
             _ids_check(got, c, errs, False)
+            if c.n_selected is not None and len(got) != c.n_selected:
+                errs.append(f"expected {c.n_selected} ranked id(s), got {len(got)}")
     elif r == "graded_lines":
         ids = []
         for line in _lines(o):

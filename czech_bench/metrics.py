@@ -22,7 +22,7 @@ from collections import Counter
 from rapidfuzz.distance import Levenshtein
 
 from .corrupt import word_edits
-from .text import nfc, tokens
+from .text import nfc, tokens, words
 
 Score = dict[str, tuple[float, float]]
 
@@ -227,3 +227,211 @@ def bootstrap_ci(scores: list[Score], metric: str, n_boot: int = 1000, seed: int
     lo = vals[int(math.floor(alpha / 2 * len(vals)))]
     hi = vals[min(len(vals) - 1, int(math.ceil((1 - alpha / 2) * len(vals))) - 1)]
     return lo, hi
+
+
+# ----------------------------------------------------------------------------- silver tasks
+# Counts are stored as (count, 1) per case: the aggregate (sum / number of cases) keeps their
+# ratios, so precision, recall and F1 are derived from the aggregated counts (score.derived).
+
+def _nspan(s: str) -> str:
+    return re.sub(r"\s+", " ", nfc(s)).strip().strip("„“\"'").strip().casefold()
+
+
+def _contains(a: str, b: str) -> bool:
+    """b occurs in a at word boundaries."""
+    return bool(re.search(r"(?<!\w)" + re.escape(b) + r"(?!\w)", a))
+
+
+def span_set_scores(gold: list[dict], pred: list[dict] | None, ignore: list[str] | None = None,
+                    invalid: bool = False) -> Score:
+    """Typed entity mentions as sets of (normalized text, label): exact typed, untyped, and
+    overlap (a predicted mention containing, or contained in, a gold mention of the same type;
+    one-to-one). Mentions marked `ignore` (unresolved in the silver annotation) are not scored."""
+    ign = {_nspan(x) for x in ignore or []}
+    G = {(_nspan(s["text"]), s.get("label")) for s in gold if _nspan(s["text"]) not in ign}
+    P = {(_nspan(s["text"]), s.get("label")) for s in pred or [] if _nspan(s.get("text") or "")}
+    P = {x for x in P if x[0] not in ign}
+    Gt, Pt = {t for t, _ in G}, {t for t, _ in P}
+    used, ov = set(), 0
+    for pt, pl in sorted(P - G):
+        for g in sorted(G - P):
+            if g not in used and g[1] == pl and (_contains(pt, g[0]) or _contains(g[0], pt)):
+                used.add(g)
+                ov += 1
+                break
+    tp = len(G & P)
+    out: Score = {"ner_tp": (tp, 1), "ner_pred": (len(P), 1), "ner_gold": (len(G), 1),
+                  "ner_tp_overlap": (tp + ov, 1),
+                  "ner_tp_untyped": (len(Gt & Pt), 1), "ner_pred_untyped": (len(Pt), 1), "ner_gold_untyped": (len(Gt), 1)}
+    if not G:
+        out["empty_correct"] = (float(not P and not invalid), 1)
+    return out
+
+
+def _chars(spans: list[tuple[int, int]]) -> set[int]:
+    return {i for a, b in spans for i in range(a, b)}
+
+
+def _anchor_first(source: str, text: str) -> tuple[int, int] | None:
+    t = text.strip()
+    a = source.find(t) if t else -1
+    return (a, a + len(t)) if a >= 0 else None
+
+
+def char_span_scores(source: str, gold: list[dict], pred: list[dict] | None, ignore: list[dict] | None = None,
+                     invalid: bool = False) -> Score:
+    """Character overlap of predicted spans (located by their text) with the gold spans, per
+    case; characters of `ignore` spans (disputed in the silver annotation) are not scored.
+    With no gold span, the case scores `empty_correct` (nothing predicted) instead."""
+    G = _chars([(s["start"], s["end"]) for s in gold])
+    Ig = _chars([(s["start"], s["end"]) for s in ignore or []])
+    P: set[int] = set()
+    unlocated = 0
+    for s in pred or []:
+        sp = _anchor_first(source, s.get("text") or "")
+        if sp:
+            P |= _chars([sp])
+        elif (s.get("text") or "").strip():
+            unlocated += len(s["text"].strip())
+    P -= Ig
+    if not G:
+        return {"empty_correct": (float(not P and not unlocated and not invalid), 1)}
+    tp = len(P & G)
+    npred = len(P) + unlocated
+    p = tp / npred if npred else 0.0
+    r = tp / len(G)
+    f = 2 * p * r / (p + r) if p + r else 0.0
+    return {"span_f1": (f, 1), "span_precision": (p, 1), "span_recall": (r, 1),
+            "span_iou": (tp / len(P | G) if P | G else 0.0, 1)}
+
+
+def per_item_label_scores(gold: dict[str, list[str]], pred: dict | None, labels: list[str],
+                          positive: str = "relevantní") -> Score:
+    """Graded and binary (positive vs. the rest) accuracy over the items of a case, and
+    per-label counts for macro-F1. A missing item counts as wrong."""
+    pred = pred or {}
+    out: Score = {}
+    ok = bok = 0
+    cnt = Counter()
+    for k, gl in gold.items():
+        g = gl[0]
+        pl = pred.get(k)
+        p = pl[0] if isinstance(pl, list) and len(pl) == 1 else None
+        ok += p == g
+        bok += p is not None and (p == positive) == (g == positive)     # a missing label is wrong
+        for lab in labels:
+            cnt[f"mf1_tp:{lab}"] += g == lab and p == lab
+            cnt[f"mf1_fp:{lab}"] += g != lab and p == lab
+            cnt[f"mf1_fn:{lab}"] += g == lab and p != lab
+    out["item_accuracy"] = (ok, len(gold))
+    out["binary_accuracy"] = (bok, len(gold))
+    for k, v in cnt.items():
+        out[k] = (v, 1)
+    return out
+
+
+def label_counts(gold: str, pred: str | None, labels: list[str]) -> Score:
+    """Per-label counts of one single-label decision, for macro-F1."""
+    out: Score = {}
+    for lab in labels:
+        out[f"mf1_tp:{lab}"] = (float(gold == lab and pred == lab), 1)
+        out[f"mf1_fp:{lab}"] = (float(gold != lab and pred == lab), 1)
+        out[f"mf1_fn:{lab}"] = (float(gold == lab and pred != lab), 1)
+    return out
+
+
+def macro_f1_from(agg: dict) -> float | None:
+    labs = {k.split(":", 1)[1] for k in agg if k.startswith("mf1_tp:")}
+    f = []
+    for lab in sorted(labs):
+        tp, fp, fn = (agg.get(f"mf1_{x}:{lab}") or 0 for x in ("tp", "fp", "fn"))
+        if tp + fp + fn:
+            f.append(2 * tp / (2 * tp + fp + fn))
+    return sum(f) / len(f) if f else None
+
+
+def ranking_scores(grades: dict[str, int], ranked: list[str] | None) -> Score:
+    """nDCG (gain 2^grade - 1, all candidates and top 3), pairwise accuracy over candidate pairs
+    with different grades, and whether the first candidate has the top grade. A candidate
+    missing from the prediction gains nothing and loses its pairs (an empty answer scores 0);
+    unknown and repeated ids are ignored (the format check reports them)."""
+    order = [i for i in dict.fromkeys(ranked or []) if i in grades]
+    full = order                       # missing candidates gain nothing and lose every pair
+
+    def dcg(seq, k):
+        return sum((2 ** grades[i] - 1) / math.log2(r + 2) for r, i in enumerate(seq[:k]))
+    ideal = sorted(grades, key=lambda i: -grades[i])
+    out: Score = {}
+    for name, k in (("ndcg", len(grades)), ("ndcg@3", 3)):
+        idg = dcg(ideal, k)
+        if idg:
+            out[name] = (dcg(full, k) / idg, 1)
+    pos = {i: r for r, i in enumerate(full)}
+    pairs = [(a, b) for a in grades for b in grades if grades[a] > grades[b]]
+    if pairs:
+        out["pairwise"] = (sum(a in pos and (b not in pos or pos[a] < pos[b]) for a, b in pairs), len(pairs))
+    out["top1"] = (float(bool(full) and grades[full[0]] == max(grades.values())), 1)
+    return out
+
+
+def token_f1(pred: str, gold: str) -> float:
+    """SQuAD-style token F1 on case-folded word tokens."""
+    p = [w.casefold() for w in words(nfc(pred))]
+    g = [w.casefold() for w in words(nfc(gold))]
+    if not p or not g:
+        return float(p == g)
+    common = sum((Counter(p) & Counter(g)).values())
+    if not common:
+        return 0.0
+    pr, rc = common / len(p), common / len(g)
+    return 2 * pr * rc / (pr + rc)
+
+
+def evidence_f1(sources: dict[str, str], gold: list[dict], pred: list[dict]) -> float:
+    """Character F1 of predicted quotations (located in their passage, or in the first passage
+    containing them) against the gold evidence spans."""
+    G = {(str(e["source_id"]), i) for e in gold for i in range(e["start"], e["end"])}
+    P: set = set()
+    unlocated = 0
+    for e in pred:
+        t = (e.get("text") or "").strip()
+        if not t:
+            continue
+        sids = [str(e["source_id"])] if e.get("source_id") is not None and str(e["source_id"]) in sources else list(sources)
+        for sid in sids:
+            a = sources[sid].find(t)
+            if a >= 0:
+                P |= {(sid, i) for i in range(a, a + len(t))}
+                break
+        else:
+            unlocated += len(t)
+    tp = len(P & G)
+    npred = len(P) + unlocated
+    if not G or not npred or not tp:
+        return 0.0
+    p, r = tp / npred, tp / len(G)
+    return 2 * p * r / (p + r)
+
+
+def qa_scores(target: dict, pred: dict | None, sources: dict[str, str], with_evidence: bool) -> Score:
+    """`qa_score` per case: the best token F1 against the accepted answers for an answerable
+    question, 1 for a correct "not in the text" on an unanswerable one."""
+    a = (pred or {}).get("answer")
+    if target["answerable"]:
+        f1 = max((token_f1(a, g) for g in target["answers"]), default=0.0) if a else 0.0
+        ex = float(bool(a) and any(_nspan(a).rstrip(".") == _nspan(g) for g in target["answers"]))
+        out: Score = {"qa_score": (f1, 1), "answer_f1": (f1, 1), "answer_exact": (ex, 1),
+                      "abstain_on_answerable": (float(a is None), 1)}
+        if with_evidence:
+            out["evidence_f1"] = (evidence_f1(sources, target["evidence"], (pred or {}).get("evidence") or []), 1)
+        return out
+    ok = float(a is None)
+    return {"qa_score": (ok, 1), "false_answer_on_unanswerable": (1 - ok, 1)}
+
+
+def verdict_scores(target: dict, pred: dict | None, sources: dict[str, str], with_evidence: bool) -> Score:
+    v = (pred or {}).get("verdict")
+    out: Score = {"accuracy": (float(v == target["verdict"]), 1), **label_counts(target["verdict"], v, target["label_set"])}
+    if with_evidence and target["evidence"]:
+        out["evidence_f1"] = (evidence_f1(sources, target["evidence"], (pred or {}).get("evidence") or []), 1)
+    return out
