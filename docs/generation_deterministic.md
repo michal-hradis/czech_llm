@@ -1,0 +1,207 @@
+# Deterministic and annotation-based canonical targets (#22)
+
+Training records whose targets need no teacher. Each target comes from one of four places:
+
+- **a corruption:** the target is the clean original, and the edits invert the corruption;
+- **the document's own structure:** its order, paragraphs or gold sentences;
+- **metadata:** the year of the text;
+- **manual annotation:** UD Czech.
+
+The records use the shared foundation of #21 ([generation.md](generation.md)):
+- the sampler, the exclusions and the pool;
+- the canonical record schema `gen-0.1`;
+- input provenance, with corruptions recorded as transforms that validation recomputes;
+- validation, plus a task-specific `validate` for each generator.
+
+The records render through the #3 renderers without any further generation.
+
+The code is in `czech_gen/det/`, one module per family. `czech_gen/registry.py` merges these
+samplers and generators with the #21 fixtures, and the run config `configs/generation/deterministic.yaml`
+lists all the tasks below.
+
+```bash
+uv run czech-gen sample   --config configs/generation/deterministic.yaml --out data/generation/det-22
+uv run czech-gen generate --config configs/generation/deterministic.yaml --out data/generation/det-22
+uv run czech-gen validate --config configs/generation/deterministic.yaml --out data/generation/det-22
+```
+
+## Supported tasks
+
+| Task | Sampler → generator | Input and target | Configurations generated |
+|---|---|---|---|
+| `corr.diacritics_restore` | `strip_diacritics` → `restore_diacritics` | A clean passage is stripped of diacritics, fully or for a seeded 30–70 % of the words. The original is the target, with word edits. | removal full / partial / none; contemporary and historical (Wikisource before 1945) |
+| `corr.whitespace_hyphenation` | `layout_reflow` → `restore_layout` | Single-line paragraphs are laid out as a narrow column with Czech hyphenation; 0–2 words are glued or split. Real hyphens are never split. Edits come from a character alignment widened to words. | operations all / word_boundaries; a share unchanged |
+| `corr.spelling_correct` | `spelling_noise` → `spelling_inverse` | Clean contemporary text gets n typed misspellings: i/y, mě/mně, s-/z-, ú/ů, bje/bě, doubled letters, keyboard typos, capitalization. A misspelling that is itself a word form of the pool lexicon is never used. Each edit is typed and inverts one corruption. | error_types all / typos / orthography / capitalization; n_errors 0–8 |
+| `corr.punctuation_restore` | `punctuation_strip` → `restore_punctuation` | Punctuation of the scope is removed (and the text lower-cased) from Wikipedia, written UD or BUT-LCC news text. The target is the original. | scope commas_only / all_punctuation / punctuation_and_case; a share unchanged |
+| `corr.ocr_correct` | `ocr_passages` → `ocr_reference` | **synthetic:** a clean historical transcription with OCR noise (the benchmark's confusion model) at the requested level. **aligned_real:** a real OCR passage, with its manual transcription as a `reference` source (see below). The original OCR lines are kept. | noise_level clean / light / medium / heavy; input_kind synthetic / aligned_real |
+| `corr.ocr_flag` | `ocr_passages` → `ocr_reference` | The same target as `corr.ocr_correct`, rendered as flagged spans. | granularity word |
+| `seg.reorder` | `reorder_units` → `document_order_v2` | n consecutive units, shown in an order that is not the identity and keeps at most half of the items in place. The target is the document order. | unit sentence / paragraph / line (OCR lines); id_style; anchor_first |
+| `seg.split` | `split_units` → `gold_segments` | Segments joined into one line. **sentence:** UD gold sentences only, and only where every segment has at least 3 words and final punctuation. **paragraph:** the source's paragraph breaks. | unit sentence / paragraph; a share of single sentences with an inner period |
+| `seg.intruder` | `intruder_items` → `inserted_item` | 3–9 sentences of one paragraph, with one sentence inserted at a non-initial position. The inserted sentence comes from another document of the same split, period, genre and text origin, in another component. | difficulty easy; may_be_none with a share without an intruder |
+| `seg.insertion_point` | `insertion_gaps` → `removed_gap` | One sentence is removed, preferably one anchored by a connective or demonstrative. The remaining sentences are shown with the markers [1]…[n+1]. | may_be_none: a sentence of another document, empty target |
+| `gen.infill` | `infill_gaps` → `masked_original` | Gaps that the context constrains: a repeated word or a connective, a non-initial sentence, or a middle paragraph. The target is the removed text or the full passage. | gap_unit word / sentence / paragraph; n_gaps 1–3; output_scope |
+| `cls.period_estimate` | `period_passage` → `metadata_period` | The label is the bucket of the document's year. Only documents whose year dates the language are used (the benchmark rule). Years and dates are masked. The label set is a `given` input. | granularity period / coarse / decade; years_masked |
+| `morph.lemmatize` | `ud_sentences` → `ud_annotation` | 1–3 UD sentences, with the treebank lemmas anchored to the input. Selected words are verbatim token spans. | mode all_words / selected; lemma_convention ud / dictionary |
+| `morph.pos_tag` | `ud_sentences` → `ud_annotation` | UD UPOS, as above. In selected mode, categorially ambiguous words. | mode; tag_names; tagset_scope (rendering) |
+| `morph.feature_identify` | `ud_sentences` → `ud_annotation` | One word with 1–3 requested UD features, or "all". Forms that the treebank annotates with several feature sets are preferred. | features; n_words 1 |
+
+Every record records how its target was made:
+- `generation.method` is `deterministic`, or `annotation` for UD.
+- `generation.tools` names the algorithm, or the annotation source and its version, for example
+  the commits of the UD treebanks in `data/raw/ud`.
+- The corruption's seed and settings are the `derived` transform of the input.
+
+## What the generators check
+
+The common record checks of #21 apply to every record:
+- the instance id is the hash of its content;
+- every source passes the exclusions;
+- every input is recomputed from its source span and recorded transform;
+- the record provenance matches the run;
+- the target renders in the default representation and passes the #3 format validator.
+
+On top of these, each generator checks its own target:
+
+- **text_edit:**
+  - applying the edits to the input gives the target text;
+  - edits are sorted and do not overlap;
+  - `original` is the input span;
+  - edit types come from the task's inventory.
+
+  Some checks are per task:
+  - **diacritics:** input and target differ only in diacritics.
+  - **layout:** they differ only in spaces, hyphens and line breaks.
+  - **punctuation:** the words and their order are the same, and removing the scope's
+    punctuation from the target gives the input.
+  - **spelling:** the number of edits equals n_errors, and their types are within error_types.
+  - **OCR:** at least 70 % of the words are unchanged; a clean input has no edits; a noisy input
+    has edits; an aligned_real record has its reference transcription.
+- **ordering:** the order is a permutation of the item ids, not the presented order, and its
+  length is n_items.
+- **segmentation:** the segments, joined by a space, are the input.
+- **item_selection:**
+  - the selected id is an input item or marker;
+  - an intruder is never first;
+  - an empty selection only occurs with may_be_none.
+- **gen.infill:** filling the gaps with the target reproduces the source, and the gap count
+  matches.
+- **labels:** the label set is the granularity's, the label is in it, and a masked text holds
+  no year.
+- **token_annotation:**
+  - every token is its input span;
+  - lemmas are present;
+  - UPOS comes from the UD inventory;
+  - the selected tokens are the requested words.
+
+Instances that do not support a target are never stored. Examples are a passage without the
+needed units, a corruption that changed nothing, or synthetic OCR noise that changed more than
+30 % of the words.
+
+## Real OCR and its transcriptions
+
+`aligned_real` uses OCR documents that the #2 deduplication links to a manual transcription in
+the pool: semANT pages, and their Wikisource editions. In the v0.2 train split, 82 OCR documents
+have such a partner in the pool.
+
+**How a passage is aligned.** `find_reference` aligns an OCR passage to the transcription with
+fuzzy matching on whitespace-normalized text. `aligned_target` then aligns the words:
+- **Kept as they are, not edits:** line breaks, line-end hyphenation, and differences in quote,
+  dash or long-s style.
+- **Accepted as an edit:** a substituted, split or merged word, if it is an explainable OCR
+  error (at most 2 characters and a third of the word) **and** the OCR form is not a word form
+  of the pool lexicon.
+- **Rejected, whole passage:**
+  - missing or extra words;
+  - edition spellings (w/v, au/ou, g/j, s/z, jest/je);
+  - an OCR form that is a known word.
+
+**Finding: these transcriptions are not faithful references.** Most differences between a
+semANT page and its Wikisource text are not OCR errors:
+- errors in the transcription itself ("hlouček" → "hlouoek", "mladšího" → "mladšlho",
+  "Vídni" → "Vídní");
+- edition spellings ("peron" → "perón", "sterilisovanou" → "sterilizovanou");
+- punctuation and case changes.
+
+Of the 452 passages tried in the train split:
+- 244 found no matching transcription span;
+- 181 had differences that are not OCR errors;
+- 27 more were rejected by the lexicon rule;
+- 16 were accepted, all with no edits (noise_level clean).
+
+**What the real pairs are used for.** They give real OCR inputs with a verified "no change"
+target: controls against over-correction on real OCR. The correction signal itself comes from
+synthetic noise. A faithful real-OCR reference needs transcriptions of the same edition, such as
+a semANT ground-truth set, which v0.2 does not have.
+
+## Batch on v0.2 (2026-12-21)
+
+The batch is `configs/generation/deterministic.yaml`, run as production (no teacher). It is
+stored in `data/generation/det-22`, internal storage, not committed. It was made on v0.2 train
+with the bench-0.2 exclusions: 57,291 pool documents, with 333 WMT documents excluded.
+
+| Task | Records | Historical | 1945–1989 | Contemporary | OCR input | No change / empty |
+|---|---|---|---|---|---|---|
+| corr.diacritics_restore | 60 | 30 | 0 | 30 | 0 | 10 |
+| corr.whitespace_hyphenation | 40 | 20 | 0 | 20 | 0 | 6 |
+| corr.spelling_correct | 39 | 0 | 0 | 39 | 0 | 7 |
+| corr.punctuation_restore | 30 | 0 | 0 | 30 | 0 | 0 |
+| corr.ocr_correct | 34 | 31 | 3 | 0 | 4 (aligned_real) | 9 |
+| corr.ocr_flag | 21 | 20 | 1 | 0 | 1 (aligned_real) | 3 |
+| seg.reorder | 50 | 21 | 2 | 27 | 10 (OCR lines) | 0 |
+| seg.split | 40 | 4 | 0 | 36 | 0 | 0 |
+| seg.intruder | 30 | 15 | 0 | 15 | 0 | 2 |
+| seg.insertion_point | 30 | 15 | 0 | 15 | 0 | 0 |
+| gen.infill | 40 | 20 | 0 | 20 | 0 | 0 |
+| cls.period_estimate | 48 | 24 | 8 | 16 | 37 | 0 |
+| morph.lemmatize | 40 | 0 | 0 | 40 | 0 | 0 |
+| morph.pos_tag | 30 | 0 | 1 | 29 | 0 | 0 |
+| morph.feature_identify | 30 | 0 | 0 | 30 | 0 | 0 |
+| **total** | **562** | 200 | 15 | 347 | 52 | 37 |
+
+- **Status:** every record is accepted, and `czech-gen validate` finds no problems.
+- **Time:** sampling took 52 s and generation 37 s. Most of the generation time is the
+  pool lexicon, which is then cached in `data/generation/cache/`.
+- **Shortfall:** the real-OCR cells are short (aligned_real gave 5 of the 40 requested, see
+  above). Every other cell is full.
+- **Licences:**
+  - 176 records rest on CC BY-NC-SA sources, nearly all the morphology records (PDT
+    annotation).
+  - 100 rest on restricted documents (semANT, BUT-LCC).
+  - Each record's source `doc_id` leads to the document licence, so #24 can build an NC-free
+    or a redistributable subset.
+
+## Not generated here, and other limits
+
+Each of the following is a known gap. For each one, the sampler refuses a configuration it
+doesn't make, rather than mislabelling it.
+
+- **Deterministic or annotation tasks of the catalogue not done yet:**
+  - morph.inflect, lex.derivation and morph.syntax_constituents: they need MorfFlex, DeriNet or
+    a UD-to-school-constituent mapping, which are not installed or written.
+  - tr.error_detect and tr.align: they need CzEng; WMT is benchmark-only.
+  - corr.asr_cleanup: it needs spoken-style source text with a disfluency model.
+  - seg.structure_restore: the v0.2 Wikipedia text has lost its markup, so headings could only
+    be guessed.
+  - The deterministic parts of hybrid tasks (metadata labels in cls.topic and cls.genre_register,
+    infobox relations, connective-based discourse labels): these sit next to teacher targets
+    and are left to #23 and the pilot (#8).
+- **Unsupported configurations:**
+  - whitespace_hyphenation operations dehyphenate and join_lines;
+  - seg.split unit clause and input_layout ocr_lines;
+  - seg.intruder difficulty hard (it needs a retriever);
+  - gen.infill gap_unit phrase and continuation;
+  - feature_identify with "neurčuje se", which the #3 renderer cannot express yet;
+  - morphology on historical text (needs UDPipe and MorfFlex).
+- **No MorfFlex:**
+  - Spelling corruptions are checked against the pool's word forms (seen at least 3 times in
+    non-OCR text) instead of MorfFlex. Context-dependent errors that are real words (mě/mně,
+    byli/bily) are therefore never produced.
+  - The ambiguity of a form in feature_identify comes from the treebank file, not from MorfFlex.
+- **UD splits:** UD documents are assigned to splits by #2, not by the UD train/dev/test files.
+  Training records may therefore contain sentences from UD test files, so UD-based scores
+  elsewhere are not clean held-out scores.
+- **Ambiguous targets:**
+  - Some reorderings and insertion points are ambiguous, and some intruders are coherent by
+    accident.
+  - The catalogue's judge filters for these belong to the pilot (#8) and are not applied here.
+  - The scoring metrics (Kendall tau, within-one-gap) tolerate this ambiguity.

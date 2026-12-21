@@ -1,0 +1,397 @@
+"""Deterministic and annotation-based generators (#22): known targets, no-change cases,
+reproducible corruption, validation of malformed targets, rendering."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+
+import pytest
+
+import gen_corpus
+from czech_bench import corrupt
+from czech_bench.text import has_year
+from czech_gen import registry, transforms
+from czech_gen.det import TASKS, correction, morphology, ud
+from czech_gen.det.common import apply_edits, char_edits, check_text_edit
+from czech_gen.exclusions import Exclusions
+from czech_gen.interfaces import Reject
+from czech_gen.pool import SourcePool
+from czech_gen.render import applicable_renderings, render_target
+from czech_gen.run import Run
+from czech_gen.schema import make_instance
+from czech_gen.store import read_records
+from czech_gen.validate import check_instance, check_record
+from czech_tasks import catalogue as catmod
+
+CAT = catmod.load()
+
+# ----------------------------------------------------------------------------- a small UD treebank
+
+UD_SENTS = [
+    ("s1", "Zastupitelé včera schválili nové obecní vyhlášky.", [
+        ("Zastupitelé", "zastupitel", "NOUN", "Animacy=Anim|Case=Nom|Gender=Masc|Number=Plur"),
+        ("včera", "včera", "ADV", "_"),
+        ("schválili", "schválit", "VERB", "Aspect=Perf|Gender=Masc|Number=Plur|Tense=Past|VerbForm=Part|Voice=Act"),
+        ("nové", "nový", "ADJ", "Case=Acc|Degree=Pos|Gender=Fem|Number=Plur|Polarity=Pos"),
+        ("obecní", "obecní", "ADJ", "Case=Acc|Degree=Pos|Gender=Fem|Number=Plur|Polarity=Pos"),
+        ("vyhlášky", "vyhláška", "NOUN", "Case=Acc|Gender=Fem|Number=Plur"),
+        (".", ".", "PUNCT", "_")]),
+    ("s2", "Starosta je podepsal v pondělí ráno.", [
+        ("Starosta", "starosta", "NOUN", "Animacy=Anim|Case=Nom|Gender=Masc|Number=Sing"),
+        ("je", "on", "PRON", "Case=Acc|Number=Plur|Person=3|PronType=Prs"),
+        ("podepsal", "podepsat", "VERB", "Aspect=Perf|Gender=Masc|Number=Sing|Tense=Past|VerbForm=Part|Voice=Act"),
+        ("v", "v", "ADP", "_"),
+        ("pondělí", "pondělí", "NOUN", "Case=Acc|Gender=Neut|Number=Sing"),
+        ("ráno", "ráno", "ADV", "_"),
+        (".", ".", "PUNCT", "_")]),
+    ("s3", "Nové vyhlášky budou platit od ledna.", [
+        ("Nové", "nový", "ADJ", "Case=Nom|Degree=Pos|Gender=Fem|Number=Plur|Polarity=Pos"),
+        ("vyhlášky", "vyhláška", "NOUN", "Case=Nom|Gender=Fem|Number=Plur"),
+        ("budou", "být", "AUX", "Mood=Ind|Number=Plur|Person=3|Tense=Fut|VerbForm=Fin|Voice=Act"),
+        ("platit", "platit", "VERB", "Aspect=Imp|VerbForm=Inf|Voice=Act"),
+        ("od", "od", "ADP", "_"),
+        ("ledna", "leden", "NOUN", "Animacy=Inan|Case=Gen|Gender=Masc|Number=Sing"),
+        (".", ".", "PUNCT", "_")]),
+    ("s4", "Obecní rada zároveň požádala okresní úřad o příspěvek na opravu silnice.", [
+        ("Obecní", "obecní", "ADJ", "Case=Nom|Degree=Pos|Gender=Fem|Number=Sing|Polarity=Pos"),
+        ("rada", "rada", "NOUN", "Case=Nom|Gender=Fem|Number=Sing"),
+        ("zároveň", "zároveň", "ADV", "_"),
+        ("požádala", "požádat", "VERB", "Aspect=Perf|Gender=Fem|Number=Sing|Tense=Past|VerbForm=Part|Voice=Act"),
+        ("okresní", "okresní", "ADJ", "Animacy=Inan|Case=Acc|Degree=Pos|Gender=Masc|Number=Sing|Polarity=Pos"),
+        ("úřad", "úřad", "NOUN", "Animacy=Inan|Case=Acc|Gender=Masc|Number=Sing"),
+        ("o", "o", "ADP", "_"),
+        ("příspěvek", "příspěvek", "NOUN", "Animacy=Inan|Case=Acc|Gender=Masc|Number=Sing"),
+        ("na", "na", "ADP", "_"),
+        ("opravu", "oprava", "NOUN", "Case=Acc|Gender=Fem|Number=Sing"),
+        ("silnice", "silnice", "NOUN", "Case=Gen|Gender=Fem|Number=Sing"),
+        (".", ".", "PUNCT", "_")]),
+]
+
+
+def _conllu() -> str:
+    out = ["# newdoc id = t01", "# newpar"]
+    for k, (sid, text, toks) in enumerate(UD_SENTS):
+        if k == 2:
+            out.append("# newpar")
+        out += [f"# sent_id = {sid}", f"# text = {text}"]
+        out += [f"{i}\t{f}\t{lem}\t{u}\t_\t{feats}\t0\t_\t_\t_" for i, (f, lem, u, feats) in enumerate(toks, 1)]
+        out.append("")
+    return "\n".join(out) + "\n"
+
+
+def _with_sha(d: dict) -> dict:
+    d["text_sha1"] = hashlib.sha1(d["text"].encode()).hexdigest()
+    d["n_chars"] = len(d["text"])
+    return d
+
+
+def ud_doc() -> dict:
+    text = f"{UD_SENTS[0][1]} {UD_SENTS[1][1]}\n\n{UD_SENTS[2][1]} {UD_SENTS[3][1]}"
+    d = gen_corpus._doc(80, "train", source="ud", period="2010+", year=2000, genre="news", text_origin="born_digital")
+    d.update(text=text, meta={"ud": {"treebank": "UD_Czech-Test", "file": "cs_test-ud-train.conllu",
+                                     "sent_ids": ["s1", "s2", "s3", "s4"]}})
+    return _with_sha(d)
+
+
+# ----------------------------------------------------------------------------- a real OCR page and its transcription
+
+CLEAN = [
+    "Obecní zastupitelstvo se usneslo, že nová škola bude postavena na návsi vedle kostela.",
+    "Náklad na stavbu uhradí obec z obecní pokladny a z příspěvku okresního výboru.",
+    "Stavbu provede zednický mistr Josef Říha z Chrudimě podle schválených plánů.",
+    "Starosta oznámil, že stavba začne na jaře a bude dokončena do konce roku.",
+]
+
+
+def ocr_pair() -> tuple[dict, dict]:
+    transcription = " ".join(CLEAN)
+    ocr = ("Obecní zastupitelstyo se usneslo, že nová škola bude posta-\n"
+           "vena na návsi vedle kostela. Náklad na stavbu uhradí obec\n"
+           "z obecní pokladny a z příspěvku okresního výboru. Stavbu pro-\n"
+           "vede zednický mistr Josef Říha z Chrudimě podle schválenyeh\n"
+           "plánů. Starosta oznámil, že stavba začne na jaře a bude do-\n"
+           "končena do konce roku.")
+    t = gen_corpus._doc(90, "train", period="1900-1944", year=1905, genre="periodical", text_origin="transcription")
+    t["text"] = transcription
+    o = gen_corpus._doc(91, "train", source="semant", period="1900-1944", year=1905, genre="periodical",
+                        text_origin="ocr", dedup={"near_duplicates": [], "overlaps": [t["id"]]})
+    o["text"] = ocr
+    return _with_sha(o), _with_sha(t)
+
+
+@pytest.fixture
+def det_pool(tmp_path, monkeypatch):
+    tb = tmp_path / "ud" / "UD_Czech-Test"
+    tb.mkdir(parents=True)
+    (tb / "cs_test-ud-train.conllu").write_text(_conllu(), encoding="utf-8")
+    monkeypatch.setattr(ud, "UD_DIR", tmp_path / "ud")
+    ud._MEMO.clear()
+    ud.read_conllu.cache_clear()
+    morphology._FORM_FEATS.clear()
+    docs = [d for d in gen_corpus.documents() if d["split"] == "train" and d["source"] != "wmt"
+            and d["component"] != "comp:benchmark-linked"]
+    docs += [ud_doc(), *ocr_pair()]
+    return SourcePool(docs, Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
+
+
+def config(tasks: dict, seed: int = 0) -> dict:
+    return {"name": "det-test", "mode": "smoke", "dataset_version": "vtest", "seed": seed, "tasks": tasks}
+
+
+def task(tid: str, n: int, **over) -> dict:
+    s, g = TASKS[tid]
+    return {tid: {"n": n, "sampler": s, "generator": g, **over}}
+
+
+def run_tasks(pool, tmp_path, tasks: dict, seed: int = 0, name: str = "run"):
+    run = Run(config(tasks, seed), pool, CAT)
+    with run.open(tmp_path / name, "test") as st:
+        sample = run.sample(st)
+        gen = run.generate(st)
+    return run, sample, gen, read_records(tmp_path / name)
+
+
+def accepted(recs: dict, tid: str) -> list[dict]:
+    return [r for r in recs.values() if r["task_id"] == tid and r["validation"]["status"] == "accepted"]
+
+
+# ----------------------------------------------------------------------------- transforms and edits
+
+def test_transforms_are_deterministic_and_keep_tokens():
+    text = "Podle iDNES.cz měl 3,5 milionu, tj. více než loni. Řekl: „Ano, přijdu.“"
+    assert transforms.apply("remove_punctuation", text, {"scope": "commas_only"}) == \
+        "Podle iDNES.cz měl 3,5 milionu tj. více než loni. Řekl: „Ano přijdu.“"
+    assert transforms.apply("remove_punctuation", text, {"scope": "punctuation_and_case"}) == \
+        "podle idnes.cz měl 3,5 milionu tj více než loni řekl ano přijdu"
+    p = {"cer": 0.05, "seed": 7}
+    assert transforms.apply("ocr_noise", text, p) == transforms.apply("ocr_noise", text, p)
+    assert transforms.apply("replace_spans", "abc def ghi", {"edits": [[4, 7, "DEF", "typo"]]}) == "abc DEF ghi"
+    assert transforms.apply("mask_gaps", "a b c d", {"gaps": [[2, 3], [6, 7]], "numbered": True}) == \
+        "a [DOPLŇ 1] c [DOPLŇ 2]"
+    assert transforms.apply("gap_markers", "A. B. C.", {"units": [[0, 2], [3, 5], [6, 8]], "removed": 1}) == \
+        "[1] A. [2] C. [3]"
+    with pytest.raises(ValueError):
+        transforms.apply("replace_spans", "abc", {"edits": [[0, 2, "x"], [1, 3, "y"]]})
+
+
+def test_char_edits_reproduce_any_layout_change():
+    pars = [" ".join(s for s in gen_corpus.SENTENCES[k:k + 4]) for k in (0, 5, 10)]
+    clean = "\n\n".join(pars)
+    for seed in range(60):
+        rng = random.Random(seed)
+        noisy = corrupt.reflow(pars, rng.randint(18, 60), rng, rng.randint(0, 3))
+        for src, tgt in ((noisy, clean), (clean, noisy), (corrupt.ocr_noise(clean, 0.08, rng), clean)):
+            edits = char_edits(src, tgt)
+            assert apply_edits(src, edits) == tgt
+            assert check_text_edit(src, {"text": tgt, "edits": edits}) == []
+    assert char_edits(clean, clean) == []
+
+
+def test_aligned_ocr_target_explains_only_ocr_errors():
+    o, t = ocr_pair()
+    lex = {w.lower() for w in t["text"].replace(",", " ").replace(".", " ").split()}
+    target, st = correction.aligned_target(o["text"], t["text"], lex)
+    assert [(e["original"], e["replacement"]) for e in target["edits"]] == \
+        [("zastupitelstyo", "zastupitelstvo"), ("schválenyeh", "schválených")]
+    assert "posta-\nvena" in target["text"] and st["noise_level"] == "light"   # layout kept
+    # an edition spelling, a known word and missing words are not OCR errors
+    with pytest.raises(Reject, match="not an explainable"):
+        correction.aligned_target("Wše bude dobré.", "Vše bude dobré.")
+    with pytest.raises(Reject, match="known word"):
+        correction.aligned_target("Bude ve Vídni.", "Bude ve Vídní.", {"bude", "ve", "vídni", "vídní"})
+    with pytest.raises(Reject, match="whole words"):
+        correction.aligned_target("Bude to dobré.", "Bude to velmi dobré a krásné.")
+    # free ends: a passage starting inside a word
+    target, _ = correction.aligned_target("me domů.", "Pak jedeme domů.")
+    assert target["edits"] == []
+
+
+# ----------------------------------------------------------------------------- every task end to end
+
+ALL = {**task("corr.diacritics_restore", 4, length_words=[20, 120],
+              parameters={"removal": {"choice": {"full": 1, "partial": 1}}}),
+       **task("corr.whitespace_hyphenation", 4, length_words=[30, 200], unchanged_share=0.0),
+       **task("corr.spelling_correct", 3, length_words=[20, 150],
+              parameters={"n_errors": {"choice": {2: 1, 3: 1}}}),
+       **task("corr.punctuation_restore", 3, length_words=[20, 150], unchanged_share=0.0),
+       **task("corr.ocr_correct", 4, length_words=[30, 200],
+              parameters={"noise_level": {"choice": {"light": 1, "medium": 1}}},
+              mixture={"by": "text_origin", "weights": {"ocr": 1, "transcription": 3}}),
+       **task("corr.ocr_flag", 2, length_words=[30, 200], noise_levels={"light": 1}),
+       **task("seg.reorder", 4, n_items=[3, 4], parameters={"unit": {"choice": {"sentence": 1, "paragraph": 1}}}),
+       **task("seg.split", 4, length_words=[20, 200], n_segments=[2, 3],
+              parameters={"unit": {"choice": {"paragraph": 1}}}),
+       **task("seg.intruder", 4, n_items=[3, 4], parameters={"may_be_none": False}),
+       **task("seg.insertion_point", 4, n_sentences=[3, 4]),
+       **task("gen.infill", 4, length_words=[30, 250],
+              parameters={"gap_unit": {"choice": {"word": 1, "sentence": 1}}, "n_gaps": {"choice": {1: 1, 2: 1}}}),
+       **task("cls.period_estimate", 4, length_words=[30, 200],
+              parameters={"granularity": {"choice": {"period": 1, "coarse": 1}}}),
+       **task("morph.lemmatize", 1, length_words=[5, 60]),
+       **task("morph.pos_tag", 1, length_words=[5, 60], parameters={"mode": "selected"}),
+       **task("morph.feature_identify", 1, length_words=[4, 40], sentences=[1, 1])}
+
+
+def test_every_task_gives_valid_records(det_pool, tmp_path):
+    run, sample, gen, recs = run_tasks(det_pool, tmp_path, ALL)
+    for tid in ALL:
+        assert sample[tid]["invalid"] == 0, (tid, sample[tid])
+        acc = accepted(recs, tid)
+        assert acc, (tid, sample[tid], gen.get(tid))
+        assert gen[tid].get("rejected", 0) == 0, (tid, [r["validation"] for r in recs.values()
+                                                       if r["task_id"] == tid and r["validation"]["status"] != "accepted"])
+        for r in acc:
+            assert check_record(r, det_pool, CAT, run.generators[tid], run.expected_provenance()) == []
+            ok = [k for k, why in applicable_renderings(r, CAT).items() if why is None]
+            assert CAT.task(tid)["representations"]["default"] in ok
+            for k in ok:
+                assert render_target(r, k, CAT).strip() or k in ("lemmatized_text",), (tid, k)
+    # the record carries its generator and tools (algorithm / annotation version)
+    r = accepted(recs, "morph.lemmatize")[0]
+    assert r["generation"]["method"] == "annotation" and r["generation"]["tools"]["ud_czech"]
+
+
+def test_records_are_reproducible(det_pool, tmp_path):
+    *_, a = run_tasks(det_pool, tmp_path, ALL, name="a")
+    *_, b = run_tasks(det_pool, tmp_path, ALL, name="b")
+    key = lambda recs: {k: (r["input"], r["target"]) for k, r in recs.items()}     # noqa: E731
+    assert key(a) == key(b)
+    *_, c = run_tasks(det_pool, tmp_path, ALL, seed=5, name="c")
+    assert key(c) != key(a)
+
+
+# ----------------------------------------------------------------------------- known targets
+
+def test_known_targets(det_pool, tmp_path):
+    _, _, _, recs = run_tasks(det_pool, tmp_path, ALL)
+    docs = {d["id"]: d for d in det_pool.docs()}
+
+    def original(r, field="text"):
+        s = next(s for s in r["sources"] if s["field"] == field)
+        return docs[s["doc_id"]]["text"][s["start"]:s["end"]]
+
+    for tid in ("corr.diacritics_restore", "corr.whitespace_hyphenation", "corr.spelling_correct",
+                "corr.punctuation_restore"):
+        for r in accepted(recs, tid):
+            assert r["target"]["text"] == original(r)
+            assert apply_edits(r["input"]["text"], r["target"]["edits"]) == original(r)
+    for r in accepted(recs, "corr.spelling_correct"):
+        assert len(r["target"]["edits"]) == r["parameters"]["n_errors"]
+        assert all(e["type"] in correction.EDIT_TYPES for e in r["target"]["edits"])
+    aligned = [r for r in accepted(recs, "corr.ocr_correct") if r["parameters"]["input_kind"] == "aligned_real"]
+    assert aligned and aligned[0]["sources"][1]["role"] == "reference"
+    for r in accepted(recs, "seg.reorder"):
+        starts = {s["field"].split(".")[1]: s["start"] for s in r["sources"]}
+        assert r["target"]["order"] == sorted(starts, key=starts.get) != list(r["input"]["items"])
+    for r in accepted(recs, "seg.intruder"):
+        dis = [s["field"].split(".")[1] for s in r["sources"] if s["role"] == "distractor"]
+        assert r["target"]["selected"] == dis and dis[0] != list(r["input"]["items"])[0]
+        host = next(s for s in r["sources"] if s["role"] == "main")
+        intr = next(s for s in r["sources"] if s["role"] == "distractor")
+        assert intr["component"] != host["component"] and intr["period"] == host["period"]
+    for r in accepted(recs, "seg.insertion_point"):
+        k = r["target"]["position"]
+        assert f"[{k}]" in r["input"]["text"] and r["input"]["sentence"] == original(r, "sentence")
+        assert r["input"]["sentence"] not in r["input"]["text"]
+    for r in accepted(recs, "seg.split"):
+        assert " ".join(r["target"]["segments"]) == r["input"]["text"]
+    for r in accepted(recs, "gen.infill"):
+        if r["parameters"]["n_gaps"] == 1 and r["parameters"]["output_scope"] == "gap_only":
+            assert r["input"]["text"].replace("[DOPLŇ]", r["target"]["text"]) == original(r)
+    for r in accepted(recs, "cls.period_estimate"):
+        doc = docs[r["sources"][0]["doc_id"]]
+        exp = {"period": {"1850-1899": "1850–1899", "2010+": "od roku 2010"}.get(doc["period"]),
+               "coarse": "1850–1944" if doc["year"] < 1945 else "od roku 1990"}[r["parameters"]["granularity"]]
+        assert r["target"]["labels"] == [exp]
+        if r["parameters"]["years_masked"]:
+            assert not has_year(r["input"]["text"])
+
+
+def test_ud_targets_are_the_treebank_annotation(det_pool, tmp_path):
+    tasks = {**task("morph.lemmatize", 1, length_words=[5, 60], sentences=[2, 2],
+                    parameters={"mode": "all_words", "lemma_convention": "ud"}),
+             **task("morph.feature_identify", 1, length_words=[4, 40], sentences=[1, 1], all_share=0.0),
+             **task("seg.split", 1, length_words=[20, 60], n_segments=[3, 3], single_share=0.0,
+                    parameters={"unit": "sentence"})}
+    _, _, _, recs = run_tasks(det_pool, tmp_path, tasks)
+    lem = accepted(recs, "morph.lemmatize")[0]
+    gold = {f: lemma for _, _, toks in UD_SENTS for f, lemma, _, _ in toks}
+    assert all(t["lemma"] == gold[t["form"]] for t in lem["target"]["tokens"])
+    assert render_target(lem).startswith("zastupitel včera schválit nový obecní vyhláška.")
+    fi = accepted(recs, "morph.feature_identify")[0]
+    sel = fi["target"]["tokens"][fi["target"]["selected"][0]]
+    assert sel["form"] == fi["input"]["word"] and list(sel["feats"]) == fi["parameters"]["features"]
+    sp = accepted(recs, "seg.split")[0]
+    assert sp["target"]["segments"] == [x[1] for x in UD_SENTS[1:4]]          # s1-s3 has 18 words only
+
+
+# ----------------------------------------------------------------------------- no-change / empty cases
+
+def test_no_change_and_empty_cases(det_pool, tmp_path):
+    tasks = {**task("corr.diacritics_restore", 2, length_words=[20, 120], parameters={"removal": "none"}),
+             **task("corr.spelling_correct", 2, length_words=[20, 150], parameters={"n_errors": 0}),
+             **task("corr.ocr_correct", 2, length_words=[30, 200], parameters={"noise_level": "clean"},
+                    select={"text_origin": ["transcription"]}),
+             **task("corr.whitespace_hyphenation", 2, length_words=[30, 200], unchanged_share=1.0),
+             **task("seg.intruder", 2, n_items=[3, 4], parameters={"may_be_none": True}, none_share=1.0),
+             **task("seg.insertion_point", 2, n_sentences=[3, 4], parameters={"may_be_none": True}, none_share=1.0)}
+    _, _, _, recs = run_tasks(det_pool, tmp_path, tasks)
+    for tid in ("corr.diacritics_restore", "corr.spelling_correct", "corr.ocr_correct", "corr.whitespace_hyphenation"):
+        rs = accepted(recs, tid)
+        assert rs and all(r["target"]["edits"] == [] and r["target"]["text"] == r["input"]["text"] for r in rs), tid
+        assert all(not r["derived"] for r in rs)
+    for r in accepted(recs, "corr.diacritics_restore"):
+        assert render_target(r, "unchanged_marker", CAT) == "BEZ ZMĚN"
+    for tid in ("seg.intruder", "seg.insertion_point"):
+        rs = accepted(recs, tid)
+        assert rs and all(r["target"]["selected"] == [] for r in rs), tid
+        assert render_target(rs[0], "ids", CAT) == "Žádný"
+    ins = accepted(recs, "seg.insertion_point")[0]
+    assert next(s for s in ins["sources"] if s["field"] == "sentence")["role"] == "distractor"
+
+
+# ----------------------------------------------------------------------------- malformed targets and inputs
+
+def test_malformed_targets_and_inputs_are_rejected(det_pool, tmp_path):
+    run, _, _, recs = run_tasks(det_pool, tmp_path, ALL)
+    prov = run.expected_provenance()
+
+    def problems(r, tid):
+        return check_record(r, det_pool, CAT, run.generators[tid], prov)
+
+    r = accepted(recs, "corr.spelling_correct")[0]
+    bad = json.loads(json.dumps(r))
+    bad["target"]["edits"][0]["replacement"] += "x"
+    assert any("edits" in p for p in problems(bad, "corr.spelling_correct"))
+    bad = json.loads(json.dumps(r))
+    bad["target"]["edits"][0]["type"] = "grammar"
+    assert any("inventory" in p for p in problems(bad, "corr.spelling_correct"))
+    r = accepted(recs, "seg.reorder")[0]
+    bad = json.loads(json.dumps(r))
+    bad["target"]["order"] = bad["target"]["order"][:-1]
+    assert problems(bad, "seg.reorder")
+    r = accepted(recs, "corr.diacritics_restore")[0]
+    bad = json.loads(json.dumps(r))
+    bad["target"]["text"] = bad["target"]["text"].replace("a", "o", 1)
+    assert problems(bad, "corr.diacritics_restore")
+    # an edited input no longer matches its recorded transform
+    bad = json.loads(json.dumps(r))
+    bad["input"]["text"] = bad["input"]["text"][:-1]
+    assert any("transform" in p or "instance_id" in p for p in check_instance(bad, det_pool, CAT))
+    r = accepted(recs, "cls.period_estimate")[0]
+    bad = json.loads(json.dumps(r))
+    bad["input"]["label_set"] = "staré, nové"
+    assert problems(bad, "cls.period_estimate")
+    # an input text set by the configuration must say so
+    fields = ("task_id", "parameters", "input", "sources", "sampler", "seed", "strata")
+    bad = make_instance(**{k: r[k] for k in fields}, derived=[d for d in r["derived"] if d["kind"] != "given"])
+    assert any("label_set: no source span" in p for p in check_instance(bad, det_pool, CAT))
+
+
+def test_registry_covers_the_task_table():
+    for tid, (s, g) in TASKS.items():
+        assert s in registry.SAMPLERS and g in registry.GENERATORS
+        method = CAT.task(tid)["generation"]["method"]
+        assert method in ("deterministic", "annotation", "hybrid"), tid
