@@ -62,6 +62,15 @@ from .interfaces import Reject, Skip, TeacherGenerator
 from .schema import canonical_json as canonical, make_record, sha16
 from .store import RunStore, _read, _repair, now_iso
 
+# exceptions a parser, validator or renderer may raise on an answer of an unexpected shape
+# ("upos": ["NOUN"], a string id, ...): the item is rejected (and retried), the run goes on
+MALFORMED = (TypeError, ValueError, KeyError, IndexError, AttributeError)
+
+
+def malformed(e: Exception) -> str:
+    return f"malformed answer ({type(e).__name__}: {e})"[:300]
+
+
 DEFAULTS = {"max_attempts": 3, "budget_cap": 4}
 RUNNER_FIELDS = ("model", "provider", "config_fingerprint", "settings", "response_model", "upstream_provider")
 TERMINAL = ("ok", "exhausted", "skip")
@@ -327,7 +336,7 @@ class TeacherJobs:
                         [f"{name}: {x}" for x in r.get("problems") or []]
             try:                                    # the last candidate, for analysis
                 target = self._parse_all(inst, {n: p["attempts"][-1]["result"] for n, p in parts.items()})
-            except (Reject, Skip, KeyError, TypeError, ValueError):
+            except (Reject, Skip, *MALFORMED):
                 target = None
         else:
             try:
@@ -336,12 +345,20 @@ class TeacherJobs:
                 status, problems = "rejected", [f"combine: {e}"]
             except Skip as e:
                 status, problems = "skipped", [str(e)]
+            except MALFORMED as e:
+                status, problems = "rejected", [f"combine: {malformed(e)}"]
             if status == "accepted":
                 rec = make_record(inst, target=target, generation=generation, status="accepted",
                                   provenance=self.provenance)
-                problems = (self.check(rec) if self.check else []) + self.gen.validate(rec, target)
+                try:
+                    problems = (self.check(rec) if self.check else []) + self.gen.validate(rec, target)
+                except MALFORMED as e:
+                    problems = [malformed(e)]
                 if problems:
                     status = "rejected"
+            late = self.gen.take_notes()             # notes of combine and validate (several parts)
+            if late:
+                generation["notes"] = sorted(set(generation.get("notes") or []) | set(late))
         rec = make_record(inst, target=target if status != "skipped" else None, generation=generation,
                           status=status, problems=problems, provenance=self.provenance)
         store.add_record(rec, replace=store.has_record(rec["record_id"]))
@@ -406,6 +423,8 @@ class TeacherJobs:
             return "rejected", [str(e)], text, self.gen.take_notes()
         except Skip as e:
             return "skip", [str(e)], text, self.gen.take_notes()
+        except MALFORMED as e:                  # an answer of an unexpected shape: this item only
+            return "rejected", [malformed(e)], text, self.gen.take_notes()
         return "ok", [], text, self.gen.take_notes()
 
     def collect(self, store: RunStore, ledger: Ledger, insts: list[dict], answers: dict[str, dict]) -> Counter:

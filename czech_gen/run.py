@@ -194,7 +194,8 @@ class Run:
         The downstream task's own restrictions apply: the primary document of every derived
         instance (the upstream record's primary source, e.g. the query's passage) must be in the
         task's selection (`select`, after the catalogue's), and the instances fill the task's
-        mixture quotas, counting the stored ones."""
+        mixture quotas, counting the stored ones. A sampler may use another primary document (a
+        hard-negative passage) only from the same selection and mixture cell."""
         sampler = self.samplers[spec["sampler"]]
         task = self.cat.task(tid)
         mixture = spec.get("mixture")
@@ -205,6 +206,8 @@ class Run:
         stored = [i for i in store.instances() if i["task_id"] == tid]
         have = {i["instance_id"] for i in stored}
         filled = Counter((i.get("strata") or {}).get("cell", "all") for i in stored)
+        comp_used = Counter((primary_source(i) or {}).get("component") for i in stored)
+        cap = int(spec.get("max_per_component", 1))
         out: list[dict] = []
         skipped: Counter = Counter()
         if hasattr(sampler, "prepare"):          # e.g. a retrieval index over the pool
@@ -227,14 +230,23 @@ class Run:
                 skipped["no_suitable_input"] += 1
                 continue
             p = primary_source(inst)
-            if p is None or p["doc_id"] != doc["id"]:
+            other = self.pool.get(p["doc_id"]) if p is not None and p["doc_id"] != doc["id"] else None
+            if p is None or (other is not None and not (matches(other, spec["select"])
+                                                        and stratum_of(other, mixture) == cell)):
+                # the upstream record's document, or (e.g. a hard-negative passage) another one in
+                # the task's selection and the same mixture cell
                 raise ValueError(f"sampler {sampler.name}: the primary source of {inst['instance_id']} must be the "
-                                 f"upstream record's primary document {doc['id']}")
+                                 f"upstream record's primary document {doc['id']} or one in the same selection "
+                                 "and cell")
             if inst["instance_id"] in have:
+                continue
+            if comp_used[p["component"]] >= cap:
+                skipped["component_full"] += 1            # e.g. a second negative from one component
                 continue
             out.append(inst)
             have.add(inst["instance_id"])
             filled[cell] += 1
+            comp_used[p["component"]] += 1
         sampled = {c: filled[c] for c in want}
         stats = {"upstream_records": len(up), **dict(skipped), "wanted": want, "sampled": sampled,
                  "short": {c: k - sampled[c] for c, k in want.items() if sampled[c] < k}}

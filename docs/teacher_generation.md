@@ -98,7 +98,11 @@ wording, format or id scheme never calls the teacher again.
 * **Preambles.** A JSON value surrounded by prose is accepted and the removed text noted. Two
   JSON values, or no JSON at all, are a reject. In free text, a leading label ("Shrnutí:") is
   removed and noted; comments to the user ("Here is…"), notes, Markdown headings and emphasis,
-  and lists where prose was asked for are rejects.
+  and lists where prose was asked for are rejects. In a rewrite or translation, a label, note
+  line, heading, list or emphasis that the source itself has is content and is kept.
+* **Malformed answers.** An answer of an unexpected shape (`"upos": ["NOUN"]`, a string id, a
+  list instead of an object) is a per-item rejection and is retried; a parser, validator or
+  renderer exception never stops the run (`teacher.MALFORMED`).
 * **Fences.** Code fences around the whole answer are removed.
 
 ## Validation
@@ -110,24 +114,30 @@ validator in the record's own input context. If the task's default representatio
 a target, another supported representation must render and pass instead. Example: a span across
 an OCR line break cannot be shown in a one-line-per-span list, but can be in JSON or inline tags.
 
-The generators add task-specific checks:
+**Policy (review of #26, docs/tasks.md).** The selected teacher's semantic and linguistic
+decisions are trusted. Generation enforces what is mechanically verifiable or explicitly
+requested: schema and types, ids, coverage, inventories, exact anchoring, requested counts and
+limits, requested structure. Proxies that a valid answer can fail (language id, length ratios,
+numbers, lexical overlap, dictionaries) are recorded as **diagnostic notes** in
+`generation.notes` for the pilot analysis (#8), never as rejections. Empty, unchanged and
+not-applicable answers are valid where the task allows them.
 
-| generator | checks |
-|---|---|
-| `ner_teacher` | JSON with known types (the instance's types for `label_set: subset`); every listed occurrence found in its sentence (exactly, or up to whitespace and OCR line-break hyphenation, still as exact source offsets); a repeated string needs its occurrence index; nested spans dropped unless `allow_nested`; one mention with two types, or crossing mentions, rejected |
-| `summary` | one paragraph without label, list, Markdown or comment; sentence count or word limit; shorter than the input; Czech; every number of the summary occurs in the source (a note only for OCR sources) |
-| `modernize` | every number of the source kept; word ratio 0.7–1.4 (catalogue); Czech; same paragraphs; not identical to the input |
-| `translate` | only cs → X; target language by language id (en, de, sk; Polish cannot be identified and is noted); same paragraphs and line breaks; every number of the source; character ratio 0.5–2.0 |
-| `query_teacher` | exactly `n_queries` distinct queries; each one's answer sentence found in the passage; style (questions end with "?", keyword queries have 2–8 words); `lexical_overlap`: at most three consecutive passage words (allowed) or no shared content word except names (avoid) |
-| `relevance_grades` | one request per candidate, so no candidate can be skipped; labels from the parameter's label set; the positive (the query's own passage) must be graded relevant, otherwise the item is rejected |
-| `highlight_teacher` | known sentence numbers, no repeats; at least one sentence (the passage is the query's source); exactly one for `max_spans: one` |
-| `rank_from_grades` | ranking sorted by grade (2, 1, 0) and consistent with the grades; the order within a grade is arbitrary, and the grades are part of the target |
-| `morph_teacher` | see [the morphology route](#the-teacher-route-for-morphology) |
+| generator | checks (gates) | diagnostics (notes) |
+|---|---|---|
+| `ner_teacher` | JSON with known types (the instance's types for `label_set: subset`); every listed occurrence found in its sentence (exactly, or up to whitespace and OCR line-break hyphenation, still as exact source offsets); a repeated string needs its occurrence index; nested spans dropped unless `allow_nested`; one mention with two types, or crossing mentions, rejected | – |
+| `summary` | non-empty, one paragraph without label, list, Markdown or comment; the requested sentence count or word limit | language id; digit groups added or missing; not shorter than the source |
+| `modernize` | non-empty plain text without commentary (an unchanged text is valid) | language id; digit groups; word ratio outside 0.7–1.4; paragraph count; unchanged |
+| `translate` | only cs → X; non-empty plain text without commentary; with `preserve: structure`, the same paragraphs and line breaks (asked for in the prompt only then) | language id (not for Polish); digit groups; character ratio outside 0.5–2.0 |
+| `query_teacher` | exactly `n_queries` non-empty, distinct queries; each with one or more evidence quotes found verbatim in the passage | `lexical_overlap: avoid`: content words shared with the passage |
+| `relevance_grades` | one request per candidate, so no candidate can be skipped; labels from the parameter's label set | the query's own passage graded other than relevantní |
+| `highlight_teacher` | known sentence numbers, no repeats; at most one for `max_spans: one`; an empty list is valid | – |
+| `rank_from_grades` | ranking sorted by grade (2, 1, 0) and consistent with the grades; the order within a grade is arbitrary, and the grades are part of the target | – |
+| `morph_teacher` | see [the morphology route](#the-teacher-route-for-morphology) | – |
 
-Numbers are compared as digit groups ("40 000" and "40,000" agree; "v roce 2011 16 810" stays two
-numbers). The number checks are approximate: they find a number that disappeared (or, in a
-summary, appeared), not a number repeated or attached to another fact, nor a changed relation
-between numbers. They are mechanical filters, not semantic validation; that is #8.
+Queries may be a surname, an exact title or phrase, or a question without a question mark; the
+style and overlap variants are asked for in the prompt, not checked by length, punctuation or
+n-gram rules. Numbers are compared as digit groups; this is approximate (a repeated number or a
+changed relation between numbers is not found), which is one reason it is a diagnostic.
 
 ## Retries and resumable state
 
@@ -259,8 +269,8 @@ parameters, canonical target (`token_annotation`) and renderings.
   default route keeps it. A generator declares its route (`morph_teacher`: teacher; `ud_annotation`:
   the default) and the run refuses a spec for another route. The routes run in separate configs
   (`deterministic.yaml`, `teacher_morphology.yaml`).
-* **Records.** `generation.route: teacher`, `method: teacher`, `label_quality: silver`, the
-  model, and the UD lexicon version used by the checks. Validation checks the method against the
+* **Records.** `generation.route: teacher`, `method: teacher`, `label_quality: silver` and the
+  model. Validation checks the method against the
   route and, for tasks with routes, the primary document against the route's selection: a gold
   (annotation) record needs a UD document, a teacher record cannot claim the gold route, and a
   gold record cannot claim the teacher route.
@@ -269,34 +279,30 @@ parameters, canonical target (`token_annotation`) and renderings.
   headings, lists or table rows), no line-break hyphenation (`-`, `=`, `¬` at a line end), no
   blank line. Tokens are words (`\w+`) and punctuation marks with exact offsets; only passages
   with one word per whitespace token are used (the units of the UD route), and passages with
-  forms that UD splits into two words (aby, kdyby, naň, ses; the list comes from the treebanks)
-  are skipped. `period` (lemmatization) is the document's: before 1945 historical. Selected
-  words are unique, alphabetic forms; lemmatization prefers forms whose UD lemma differs from the
-  form, POS tagging categorially ambiguous forms. Feature identification picks a word whose main
-  UD analysis is nominal, pronominal, numeral or verbal and requests 1–3 of the features UD gives
-  that form, or "all" (forms UD Czech does not know, and a share of the items).
-* **Prompt (`morph-1`).** UPOS guidelines with the UD Czech conventions (every form of "být" is
+  forms that UD splits into two words (aby, kdyby, naň; a fixed list) are skipped. This is a
+  practical limitation of the first stage, not of the task. `period` (lemmatization) is the
+  document's: before 1945 historical. Selected words are unique, alphabetic forms; POS tagging
+  prefers categorially ambiguous forms (a fixed list). Feature identification picks such a word
+  at random and requests the configured features, else 1–3 random features or "all"
+  (`all_share`, default 0.2). No dictionary or lexicon decides which word or feature to ask.
+* **Prompt (`morph-2`).** UPOS guidelines with the UD Czech conventions (every form of "být" is
   AUX; DET for determiner pronouns; ordinals ADJ), lemma conventions (lexicon case, negation and
   degree removed, infinitive without "se"), the lemma convention of the instance (dictionary:
   modern lemma for a historical form; ud: the form's own spelling), the text, and the numbered
   tokens. The answer is JSON per token id; for feature identification also the requested
   features of the selected token (null if not applicable).
-* **Checks.**
-  * every token id exactly once; UPOS from the UD inventory; punctuation PUNCT (or SYM) and only
-    punctuation; numbers in digits NUM or ADJ;
-  * lemma: one word; punctuation and numbers keep their form; lowercase unless PROPN or an
-    all-capital form; shares the form's first letter (after ne-/nej-) unless a known suppletive
-    lemma (být, jít, člověk, dobrý, já, on, ...); the dictionary convention has no period lemmas
-    (býti, jest, kterýž);
-  * features: every requested feature has a value (else the item is rejected: the target cannot
-    express "not applicable"), UD values, and UD Czech gives that feature to that UPOS;
-  * agreement with UD Czech on forms the treebanks always analyse one way (≥ 20 occurrences, ≥ 98 %
-    one analysis: "a", "v", "jsem", "který", "že", punctuation), in contemporary text only;
+* **Checks** (structural only).
+  * every integer token id exactly once; values of the right type (a malformed answer is a
+    rejection and a retry, not an exception);
+  * UPOS from the UD inventory; for lemmatization a non-empty lemma string for every token;
+  * features: every requested feature answered, with a UD value of that feature or null (not
+    applicable, rendered "neurčuje se"); for "all", the features given a value (none: the item
+    is skipped);
   * the selected tokens are the requested words.
-* **The UD Czech lexicon.** Computed from the train files of the local treebanks (CAC, CLTT,
-  FicTree, PDT, PUD) in about 10 s and cached in `$CZECH_CORPUS_DATA/cache/ud_lexicon-*.json`:
-  analyses per form, the features of a form's main UPOS, the features per UPOS, the multiword
-  token forms. Without the treebanks the lexicon checks are not done.
+
+  Which tag, lemma or value is right is the teacher's decision: there are no first-letter,
+  casing, suppletion or period-lemma heuristics, no per-UPOS feature rules and no agreement
+  check against a UD lexicon. The UD gold route of #22 is unchanged.
 
 ## Projections and reuse
 
@@ -313,7 +319,9 @@ parameters, canonical target (`token_annotation`) and renderings.
 ## Smoke run (2026-12-21, before the review of #26)
 
 This run used the first adapter versions (NER prompt `ner-1`, which labelled every occurrence of a
-string; no teacher identity pinning). The review changes are covered by tests; a rerun with the
+string; no teacher identity pinning) and the earlier, stricter validation: some of its rejections
+and retries below (copied 4-word sequences in queries, inexact single answer sentences) would now
+be accepted. The review changes are covered by tests; a rerun with the
 current adapters and the morphology route is pending (see the PR).
 
 The run used `configs/generation/teacher_smoke.yaml` (`mode: smoke`), v0.2 train with the
@@ -370,8 +378,13 @@ Two earlier runs are kept as `*.superseded-smoke`; they found the two problems f
 * **Retrieval.**
   * Hard negatives come from BM25 over a document sample (`retrieval_docs`); there is no dense
     retriever and no top-10 retriever check of queries.
-  * There are no empty highlight items, no `criteria: user_defined`, and no clause or phrase
-    granularity (refused when configured).
+  * Highlight items pair a query with its own passage or, for `negative_share` (default 0.2)
+    of the items, with a BM25 hard negative from another component of the same selection and
+    mixture cell (a random passage there if BM25 finds none; `strata.passage`). The teacher
+    decides which sentences are relevant in either; an empty answer is valid.
+  * There is no `criteria: user_defined` and no clause or phrase granularity (refused when
+    configured).
+  * Dependent task chains with different teacher configurations use separate run directories.
   * The order within a rerank grade is arbitrary; there is no pairwise tie-breaking.
 * **NER.** Recall is not checked: an occurrence the teacher omits stays unlabelled. Sentence
   numbers come from the code's sentence splitter; a mention may run past a split but must start
@@ -379,12 +392,13 @@ Two earlier runs are kept as `*.superseded-smoke`; they found the two problems f
 * **Translation.** X → cs targets come from human references or the Czech-original pivot, not
   from this teacher path; such directions are refused. Polish output cannot be identified by the
   language id.
-* **Morphology.** One teacher, silver labels: no UDPipe or MorfFlex second annotator (not
-  installed) and no judge. Historical spelling is annotated as written; the UD agreement check
-  applies to contemporary text only. A requested feature that does not apply to the word rejects
-  the item. Passages with multiword tokens, hyphenated compounds or decimal numbers are not
-  sampled. Other morphology tasks (inflection, agreement) have no teacher route yet.
-* **Numbers.** The number checks are approximate (see Validation).
+* **Morphology.** One teacher, silver labels trusted as given: no second annotator, judge or
+  lexicon. Historical spelling is annotated as written. Passages with multiword tokens,
+  hyphenated compounds or decimal numbers are not sampled (first stage). Other morphology tasks
+  (inflection, agreement) have no teacher route yet.
+* **Semantic quality.** Faithfulness, language, style, relevance and linguistic correctness are
+  the teacher's; the diagnostic notes and a stratified sample are analysed in #8, and filters are
+  added only where the pilot shows a benefit.
 * **Not covered here.** The other teacher and hybrid tasks of the catalogue, and teacher routes
   for other tasks with annotation routes, have no adapter yet. New adapters subclass
   `TeacherGenerator` (`requests` / `parse_part` / `combine` / `validate`, `SUPPORTED`, `route`)

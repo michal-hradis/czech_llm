@@ -7,7 +7,6 @@ import re
 
 import pytest
 
-from czech_gen import morph_teacher
 from czech_gen.det import TASKS
 from czech_gen.pool import matches
 from czech_gen.render import applicable_renderings, render_target
@@ -30,9 +29,7 @@ FEATURE_VALUE = {"Case": "Nom", "Number": "Sing", "Gender": "Masc", "Animacy": "
 
 @pytest.fixture
 def pool(det_pool):                                  # noqa: F811
-    morph_teacher.lexicon.cache_clear()              # the synthetic UD treebank of the #22 tests
-    yield det_pool
-    morph_teacher.lexicon.cache_clear()
+    return det_pool
 
 
 def teacher_tasks(**over) -> dict:
@@ -48,10 +45,7 @@ def config(tasks: dict) -> dict:
 
 
 def analyse(form: str, first: bool) -> tuple[str, str]:
-    """A plausible (lemma, upos): the synthetic UD lexicon where it knows the form, else rules."""
-    a = (morph_teacher.lexicon().get("analyses") or {}).get(form.lower())
-    if a:
-        return a[0][0], a[0][1]
+    """A plausible (lemma, upos) by simple rules."""
     if not re.match(r"\w", form):
         return form, "PUNCT"
     if form.isdigit():
@@ -65,8 +59,9 @@ class MorphMock:
     """Answers from the numbered tokens of the prompt; `break_first`: the first answer of every
     job is wrong in the given way."""
 
-    def __init__(self, break_first=None):
+    def __init__(self, break_first=None, features=None):
         self.break_first = break_first
+        self.features = features          # the "features" answer, if given
         self.calls = []
 
     def __call__(self, profile, reqs):
@@ -86,10 +81,8 @@ class MorphMock:
             if m:
                 req = re.findall(r"\b(" + "|".join(FEATURE_VALUE) + r")\b", m.group(2))
                 if m.group(2).startswith("every feature"):
-                    upos = rows[int(m.group(1)) - 1]["upos"]
-                    req = [f for f in morph_teacher.CASE_FEATS
-                           if f in morph_teacher.lexicon().get("upos_feats", {}).get(upos, [])][:2] or ["Case"]
-                ans["features"] = {f: FEATURE_VALUE[f] for f in req}
+                    req = ["Case", "Number"]
+                ans["features"] = self.features(req) if self.features else {f: FEATURE_VALUE[f] for f in req}
             if self.break_first and "~a" not in r["id"]:
                 ans = self.break_first(ans)
             out[r["id"]] = {"id": r["id"], "status": "ok", "output": json.dumps(ans, ensure_ascii=False),
@@ -186,12 +179,16 @@ def test_both_routes_give_the_same_canonical_target(pool, tmp_path):
 
 @pytest.mark.parametrize("breaker,problem", [
     (lambda a: {**a, "tokens": a["tokens"][:-1]}, "exactly once"),
-    (lambda a: {**a, "tokens": [dict(t, upos="WORD") for t in a["tokens"]]}, "not in the UD inventory"),
-    (lambda a: {**a, "tokens": [dict(t, upos="NOUN") for t in a["tokens"]]}, "punctuation must be PUNCT"),
-    (lambda a: {**a, "tokens": [dict(t, lemma=t["lemma"].upper() + "X") if t["upos"] == "NOUN" else t
-                                for t in a["tokens"]]}, "must be lowercase"),
-    (lambda a: {**a, "tokens": [dict(t, lemma="zzz") if t["upos"] == "NOUN" else t for t in a["tokens"]]},
-     "does not look like a base form"),
+    (lambda a: {**a, "tokens": [dict(t, upos="WORD") for t in a["tokens"]]}, "is not a UD tag"),
+    # malformed types are per-item rejections, never exceptions (review of #26)
+    (lambda a: {**a, "tokens": [dict(t, upos=["NOUN"]) for t in a["tokens"]]}, "is not a UD tag"),
+    (lambda a: {**a, "tokens": [dict(t, upos={"x": 1}) for t in a["tokens"]]}, "is not a UD tag"),
+    (lambda a: {**a, "tokens": [dict(t, id=str(t["id"])) for t in a["tokens"]]}, "integer id"),
+    (lambda a: {**a, "tokens": [dict(t, id=True) for t in a["tokens"]]}, "integer id"),
+    (lambda a: {**a, "tokens": [dict(t, lemma="") for t in a["tokens"]]}, "non-empty string"),
+    (lambda a: {**a, "tokens": [dict(t, lemma=["pes"]) for t in a["tokens"]]}, "non-empty string"),
+    (lambda a: {**a, "tokens": "all"}, "must be a list"),
+    (lambda a: ["not", "an", "object"], "not a JSON object"),
 ])
 def test_bad_annotations_are_rejected_and_retried(pool, tmp_path, breaker, problem):
     tasks = {"morph.lemmatize": teacher_tasks()["morph.lemmatize"]}
@@ -207,3 +204,43 @@ def test_unsupported_morphology_settings_are_refused(pool):
     with pytest.raises(SpecError, match="n_words"):
         Run(config({"morph.feature_identify": {**teacher_tasks()["morph.feature_identify"],
                                                "parameters": {"n_words": 2}}}), pool, CAT)
+
+
+def test_teacher_linguistic_decisions_are_not_second_guessed(pool, tmp_path):
+    """No plausibility heuristics: unusual but well-formed lemmas and tags are the teacher's call
+    (assessed on the pilot sample, #8)."""
+    tasks = {"morph.lemmatize": teacher_tasks()["morph.lemmatize"]}
+
+    def odd(a):
+        return {**a, "tokens": [dict(t, lemma="býti" if t["upos"] != "PUNCT" else t["lemma"], upos="X" if
+                                     t["upos"] == "PUNCT" else t["upos"]) for t in a["tokens"]]}
+
+    mock = MorphMock(break_first=odd)
+    _, _, recs = run_teacher(pool, tmp_path, tasks, mock)
+    assert recs and all(r["validation"]["status"] == "accepted" and r["generation"]["attempts"] == 1
+                        for r in recs.values()), [r["validation"] for r in recs.values()]
+    assert all(t["lemma"] == "býti" for r in recs.values() for t in r["target"]["tokens"] if t["upos"] != "X")
+
+
+def test_features_may_not_apply(pool, tmp_path):
+    tasks = {"morph.feature_identify": {**teacher_tasks()["morph.feature_identify"],
+                                        "parameters": {"features": ["Case", "Tense"]}}}
+    mock = MorphMock(features=lambda req: {f: (None if f == "Tense" else "Gen") for f in req})
+    run, _, recs = run_teacher(pool, tmp_path, tasks, mock)
+    assert recs
+    for r in recs.values():
+        assert r["validation"]["status"] == "accepted", r["validation"]
+        (k,) = r["target"]["selected"]
+        assert r["target"]["tokens"][k]["feats"] == {"Case": "Gen", "Tense": None}
+        assert render_target(r, None, CAT).endswith("; čas: neurčuje se")
+        assert "neurčuje se" in render_target(r, "json_tokens", CAT)
+        assert check_record(r, pool, CAT, run.generators["morph.feature_identify"], run.expected_provenance()) == []
+
+
+def test_feature_values_outside_the_inventory_are_rejected(pool, tmp_path):
+    tasks = {"morph.feature_identify": {**teacher_tasks()["morph.feature_identify"],
+                                        "parameters": {"features": ["Case"]}}}
+    mock = MorphMock(features=lambda req: {"Case": ["Gen"]})
+    _, _, recs = run_teacher(pool, tmp_path, tasks, mock)
+    assert recs and all(r["validation"]["status"] == "rejected" for r in recs.values())
+    assert all("not a UD value" in " ".join(r["validation"]["problems"]) for r in recs.values())

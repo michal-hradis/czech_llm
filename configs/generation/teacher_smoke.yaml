@@ -78,3 +78,4 @@ tasks:
     sampler: highlight_from_query
     generator: highlight_teacher
     length_words: [50, 500]
+    negative_share: 0.2          # the query with a hard-negative passage (the teacher may find nothing)

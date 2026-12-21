@@ -139,7 +139,8 @@ class TeacherGenerator(_Generator):
     prompt_version = "0"
     max_output_tokens = 1024        # budget of one request; the run config may override it
     temperature = 0.0
-    checks: tuple = ()              # what the generator checks beyond the common validation (coverage)
+    checks: tuple = ()              # acceptance checks beyond the common validation (coverage)
+    diagnostics: tuple = ()         # signals recorded as notes for the pilot analysis (#8), never gates
     limitations: tuple = ()
 
     def configure(self, settings: dict) -> None:

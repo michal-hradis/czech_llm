@@ -16,9 +16,12 @@ need another teacher call.
 | ret.query_generate | generic_text | query_teacher | text_list |
 | ret.relevance_classify | relevance_candidates (from ret.query_generate) | relevance_grades (one request per candidate) | labels per item |
 | ret.rerank | rerank_from_relevance (from ret.relevance_classify) | rank_from_grades (a projection, no teacher) | ranking |
-| ret.relevant_span_highlight | highlight_from_query (from ret.query_generate) | highlight_teacher | spans of whole sentences |
+| ret.relevant_span_highlight | highlight_from_query (from ret.query_generate; its passage or a hard negative) | highlight_teacher | spans of whole sentences, possibly none |
 
-Every generator lists its own checks (`checks`) and limitations; `czech-gen coverage` prints them.
+Every generator lists its own checks (`checks`, acceptance gates), diagnostics (`diagnostics`,
+notes for the pilot analysis #8, never gates) and limitations; `czech-gen coverage` prints them.
+Validation policy (review of #26): the teacher's semantic decisions are trusted; only
+mechanically verifiable or explicitly requested constraints reject an answer.
 Parameter values a generator does not honour are refused when the run is set up (`SUPPORTED`,
 `REQUIRED_PARAMS`). The teacher route for morphology is in morph_teacher.py.
 """
@@ -36,7 +39,7 @@ from .anchor import IdMap, anchor_located, find
 from .answers import parse_json, plain_text
 from .interfaces import (GenericSampler, LocalGenerator, Reject, Sampler, Skip, TeacherGenerator,
                          configured_values)
-from .sample import SpecError
+from .sample import SpecError, stratum_of
 from .schema import item_id, make_instance, source_ref
 
 SYSTEM = ("You are a meticulous annotator preparing training data for Czech language models. Follow the "
@@ -61,6 +64,38 @@ def _numbers(text: str) -> list[str]:
 def _missing_numbers(source: str, target: str) -> list[str]:
     have = set(_numbers(target))
     return [n for n in dict.fromkeys(_numbers(source)) if n not in have]
+
+
+def diagnose(gen, text: str, src: str, lang: str | None, *, ratio: bool = False, chars: bool = False,
+             paragraphs: bool = False, shorter: bool = False) -> None:
+    """Diagnostic notes of a free-text target for the pilot analysis (#8), never rejections: they
+    are proxies a valid answer can fail (Czech/Slovak, OCR and historical text, other number
+    notation, legitimate expansion or compression)."""
+    if lang:
+        got = guess_language(text)
+        if got not in (lang, "und"):
+            gen.note(f"diagnostic: language id {got}, expected {lang}")
+    miss = _missing_numbers(src, text)
+    if miss:
+        gen.note(f"diagnostic: digit groups of the source not in the output: {', '.join(miss[:10])}")
+    extra = _missing_numbers(text, src)
+    if extra:
+        gen.note(f"diagnostic: digit groups not in the source: {', '.join(extra[:10])}")
+    if ratio:                     # outside the usual range only, to keep the notes readable
+        r = (len(text) / max(1, len(src))) if chars else (len(words(text)) / max(1, len(words(src))))
+        lo, hi = (0.5, 2.0) if chars else (0.7, 1.4)
+        if not lo <= r <= hi:
+            gen.note(f"diagnostic: length ratio {r:.1f} ({'characters' if chars else 'words'})")
+    if paragraphs and len(_paragraphs(text)) != len(_paragraphs(src)):
+        gen.note(f"diagnostic: {len(_paragraphs(text))} paragraphs, the source {len(_paragraphs(src))}")
+    if shorter and len(words(text)) >= len(words(src)):
+        gen.note("diagnostic: not shorter than the source")
+
+
+def _structure(inst: dict) -> bool:
+    """The instruction asks to keep paragraphs and lines (translation preserve=structure)."""
+    pres = inst["parameters"].get("preserve")
+    return "structure" in (pres if isinstance(pres, list) else [pres])
 
 
 def _allowed(spec: dict, task: dict, name: str, value, explicit: bool = False) -> bool:
@@ -257,15 +292,16 @@ TEXT:
 
 class SummaryTeacher(TeacherGenerator):
     name = "summary"
-    version = "2"
+    version = "3"
     prompt_version = "sum-1"
     max_output_tokens = 600
     SUPPORTED = {"language_of_summary": ("cs",)}
     REQUIRED_PARAMS = ("length",)
-    checks = ("plain paragraph without label, list, Markdown or commentary",
-              "length: sentence count or word limit of the parameter", "shorter than the input",
-              "Czech by language id", "every number of the summary occurs in the source (a note for OCR sources)")
-    limitations = ("no judge for faithfulness and coverage (#8)", "OCR inputs: the teacher sees only the OCR text")
+    checks = ("non-empty plain paragraph without label, list, Markdown or commentary",
+              "length: the requested sentence count or word limit")
+    diagnostics = ("language id, numbers not in the source, not shorter than the source (notes, not gates)",)
+    limitations = ("faithfulness and coverage are the teacher's; assessed on the pilot sample (#8)",
+                   "OCR inputs: the teacher sees only the OCR text")
 
     def prompt_template(self):
         return SUMMARY_PROMPT + repr(LENGTH_EN) + repr(AUDIENCE_EN)
@@ -294,18 +330,8 @@ class SummaryTeacher(TeacherGenerator):
         m = re.match(r"max_(\d+)_words", length)
         if m and n_words > int(m.group(1)):
             problems.append(f"the summary has {n_words} words; at most {m.group(1)} are allowed")
-        if n_words >= len(words(rec["input"]["text"])):
-            problems.append("the summary is not shorter than the text")
-        lang = guess_language(text)
-        if lang not in ("cs", "und"):
-            problems.append(f"the summary is not in Czech (detected {lang})")
         src = rec["input"]["text"]
-        extra = _missing_numbers(text, src)
-        if extra:
-            if any(s.get("text_origin") == "ocr" for s in rec["sources"]):
-                self.note(f"numbers not in the OCR source: {extra}")
-            else:
-                problems.append(f"numbers not in the text: {', '.join(extra)}")
+        diagnose(self, text, src, "cs", shorter=True)
         return problems
 
 
@@ -327,7 +353,8 @@ Guidelines:
 - Keep all names of persons, places and institutions (in modern spelling, inflected as the sentence
   needs) and all numbers and dates.
 - Correct obvious OCR errors silently; keep paragraphs and line breaks between paragraphs.
-- Answer with the rewritten text only: no title, label, note or comment.
+- If the text is already contemporary Czech, return it unchanged.
+- Answer with the rewritten text only: no added title, label, note or comment.
 
 TEXT:
 <<<
@@ -337,15 +364,16 @@ TEXT:
 
 class ModernizeTeacher(TeacherGenerator):
     name = "modernize"
-    version = "2"
-    prompt_version = "mod-1"
+    version = "3"
+    prompt_version = "mod-2"
     max_output_tokens = 600
-    SUPPORTED = {"preserve": ("names", "numbers")}     # the prompt always asks for both; numbers are checked
-    checks = ("plain text without label, Markdown or commentary", "every number of the source kept",
-              "word-count ratio 0.7-1.4 (catalogue)", "Czech by language id", "same number of paragraphs",
-              "not identical to the input")
-    limitations = ("names are not checked automatically (historical spelling changes them)",
-                   "no judge for meaning preservation and modernity (#8)", "no contemporary control items")
+    SUPPORTED = {"preserve": ("names", "numbers")}     # the prompt always asks for both
+    checks = ("non-empty plain text without commentary; a label, list or note line is kept when the "
+              "source has one",)
+    diagnostics = ("language id, numbers of the source missing, word-count ratio, paragraph count, "
+                   "unchanged text (notes, not gates: an unchanged rewrite is valid)",)
+    limitations = ("meaning preservation and modernity are the teacher's; assessed on the pilot sample (#8)",
+                   "no contemporary control items")
 
     def prompt_template(self):
         return MODERNIZE_PROMPT + repr(DEGREE_EN)
@@ -357,28 +385,17 @@ class ModernizeTeacher(TeacherGenerator):
                 "max_output_tokens": self.budget(len(words(text))), "temperature": self.temperature}
 
     def parse(self, inst, output):
-        src = inst["input"]["text"]
-        text, notes = plain_text(output, allow_bullets=bool(re.search(r"^\s*(?:[-*•]|\d+[.)])\s", src, re.M)))
+        text, notes = plain_text(output, source=inst["input"]["text"])
         for n in notes:
             self.note(n)
         return {"text": text}
 
     def validate(self, rec, target):
         src, text = rec["input"]["text"], target["text"]
-        problems = []
-        miss = _missing_numbers(src, text)
-        if miss:
-            problems.append(f"numbers of the text are missing: {', '.join(miss)}")
-        r = len(words(text)) / max(1, len(words(src)))
-        if not 0.7 <= r <= 1.4:
-            problems.append(f"the rewrite has {r:.2f} times the words of the text; keep all content (0.7-1.4)")
-        if guess_language(text) not in ("cs", "und"):
-            problems.append("the rewrite is not in Czech")
-        if len(_paragraphs(text)) != len(_paragraphs(src)):
-            problems.append(f"the rewrite has {len(_paragraphs(text))} paragraphs, the text {len(_paragraphs(src))}")
+        diagnose(self, text, src, "cs", ratio=True, paragraphs=True)
         if " ".join(text.split()) == " ".join(src.split()):
-            problems.append("the rewrite is identical to the text")
-        return problems
+            self.note("unchanged")
+        return []
 
 
 # ============================================================================ tr.translate
@@ -395,8 +412,7 @@ TRANSLATE_PROMPT = """Translate the Czech text below into {lang}.
 
 Guidelines:
 - Translate everything: nothing added, omitted or explained.
-- Keep the structure: the same paragraphs and line breaks as the source.
-- Keep names (use the established {lang} exonym only where one exists, e.g. Praha -> Prague in English),
+{structure}- Keep names (use the established {lang} exonym only where one exists, e.g. Praha -> Prague in English),
   all numbers and dates (in {lang} conventions, the same values).
 - Answer with the translation only: no label, note or comment.
 
@@ -408,16 +424,19 @@ TEXT:
 
 class TranslateTeacher(TeacherGenerator):
     name = "translate"
-    version = "2"
-    prompt_version = "tr-1"
+    version = "3"
+    prompt_version = "tr-2"
     max_output_tokens = 600
     SUPPORTED = {"direction": ("cs-en", "cs-de", "cs-sk", "cs-pl"), "preserve": ("structure", "names", "numbers")}
     REQUIRED_PARAMS = ("direction",)
     checks = ("only cs -> X directions (X -> cs targets are human or pivot references)",
-              "output language by language id (en, de, sk; pl not identifiable, noted)",
-              "same number of paragraphs and lines", "every number of the source by value",
-              "character-length ratio 0.5-2.0", "plain text without label or commentary")
-    limitations = ("no COMET-QE or judge threshold (#8)", "no back-translation check")
+              "non-empty plain text without commentary; a label, list or note line is kept when the source "
+              "has one",
+              "preserve=structure: the same paragraphs and lines as the source")
+    diagnostics = ("output language id, numbers of the source missing, character-length ratio (notes, not "
+                   "gates)",)
+    limitations = ("translation quality is the teacher's; assessed on the pilot sample (#8)",
+                   "no COMET-QE, judge or back-translation")
 
     def prompt_template(self):
         return TRANSLATE_PROMPT + repr(STYLE_EN) + repr(LANG_EN)
@@ -432,14 +451,15 @@ class TranslateTeacher(TeacherGenerator):
         lang = LANG_EN[self._target_lang(inst)]
         text = inst["input"]["text"]
         style = fill(STYLE_EN[inst["parameters"].get("style", "default")], lang=lang)
-        prompt = fill(TRANSLATE_PROMPT, lang=lang, style=style, text=text)
+        structure = ("- Keep the structure: the same paragraphs and line breaks as the source.\n"
+                     if _structure(inst) else "")
+        prompt = fill(TRANSLATE_PROMPT, lang=lang, style=style, text=text, structure=structure)
         return {"main": {"messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
                          "max_output_tokens": self.budget(len(words(text)), 3.0), "temperature": self.temperature}}
 
     def parse(self, inst, output):
         self._target_lang(inst)
-        src = inst["input"]["text"]
-        text, notes = plain_text(output, allow_bullets=bool(re.search(r"^\s*(?:[-*•]|\d+[.)])\s", src, re.M)))
+        text, notes = plain_text(output, source=inst["input"]["text"])
         for n in notes:
             self.note(n)
         return {"text": text}
@@ -448,31 +468,23 @@ class TranslateTeacher(TeacherGenerator):
         tgt = self._target_lang(rec)
         src, text = rec["input"]["text"], target["text"]
         problems = []
-        if tgt == "pl":
-            self.note("output language not checked (no Polish language id)")
-        else:
-            lang = guess_language(text)
-            if lang != tgt and lang != "und":
-                problems.append(f"the translation is not in {LANG_EN[tgt]} (detected {lang})")
-        if len(_paragraphs(text)) != len(_paragraphs(src)):
-            problems.append(f"the translation has {len(_paragraphs(text))} paragraphs, the text {len(_paragraphs(src))}")
-        elif text.strip().count("\n") != src.strip().count("\n"):
-            problems.append("the translation does not keep the line breaks of the text")
-        miss = _missing_numbers(src, text)
-        if miss:
-            problems.append(f"numbers of the text are missing: {', '.join(miss)}")
-        r = len(text) / max(1, len(src))
-        if not 0.5 <= r <= 2.0:
-            problems.append(f"the translation has {r:.2f} times the characters of the text")
+        if _structure(rec):                 # requested explicitly: well-defined, so a gate
+            if len(_paragraphs(text)) != len(_paragraphs(src)):
+                problems.append(f"the translation has {len(_paragraphs(text))} paragraphs, the text "
+                                f"{len(_paragraphs(src))}")
+            elif text.strip().count("\n") != src.strip().count("\n"):
+                problems.append("the translation does not keep the line breaks of the text")
+        diagnose(self, text, src, None if tgt == "pl" else tgt, ratio=True, chars=True)
         return problems
 
 
 # ============================================================================ ret.query_generate
 
-STYLE_Q = {"keywords": "keyword queries, 2-6 words each, as typed into a search box",
-           "question": "natural questions, one sentence each, ending with a question mark",
-           "mixed": "a mix of keyword queries (2-6 words) and natural questions"}
-OVERLAP_Q = {"allowed": "Do not copy more than three consecutive words from the passage.",
+STYLE_Q = {"keywords": "keyword queries as typed into a search box (a name, a title or a few words)",
+           "question": "natural questions, as a user would ask them",
+           "mixed": "a mix of keyword queries and natural questions"}
+OVERLAP_Q = {"allowed": "Write the queries as real users would: they may use words, names, exact titles or "
+                        "phrases of the passage, and may be short or long.",
              "avoid": "Use your own words: no content word of the passage may appear in a query (names of "
                       "persons and places excepted); describe the information instead."}
 QUERY_PROMPT = """The Czech passage below comes from a collection of Czech documents (contemporary,
@@ -487,27 +499,28 @@ Requirements:
 - Answerable from the passage alone; do not rely on outside knowledge.
 - {overlap}
 - The queries ask for different information.
-- For each query give the sentence of the passage that answers it, quoted exactly.
+- For each query quote the evidence from the passage exactly: one or more verbatim passages (a
+  sentence or a part of one) that contain the answer.
 
 PASSAGE:
 <<<
 {text}
 >>>
 
-JSON: {"queries": [{"query": "...", "answer_sentence": "..."}]}"""
+JSON: {"queries": [{"query": "...", "evidence": ["..."]}]}"""
 
 
 class QueryTeacher(TeacherGenerator):
     name = "query_teacher"
-    version = "2"
-    prompt_version = "query-1"
+    version = "3"
+    prompt_version = "query-2"
     max_output_tokens = 800
-    checks = ("exactly n_queries distinct queries", "each answer sentence found in the passage",
-              "style: questions end with '?', keyword queries have 2-8 words and no '?'",
-              "overlap: at most three consecutive passage words (allowed); no shared content word except "
-              "capitalized names (avoid)")
-    limitations = ("no retriever check that the passage ranks in the top 10 of its split",
-                   "no judge confirmation; relevance_grades re-checks the passage for the query it is used with")
+    checks = ("exactly n_queries non-empty, distinct queries",
+              "each query has one or more evidence quotes, each found verbatim in the passage")
+    diagnostics = ("lexical_overlap=avoid: content words shared with the passage (a note, not a gate)",)
+    limitations = ("style, specificity and answerability are the teacher's; assessed on the pilot sample (#8)",
+                   "no retriever check that the passage ranks in the top 10 of its split",
+                   "relevance_grades grades the passage again for the query it is used with")
 
     def prompt_template(self):
         return QUERY_PROMPT + repr(STYLE_Q) + repr(OVERLAP_Q)
@@ -533,31 +546,23 @@ class QueryTeacher(TeacherGenerator):
         if len(qs) != n:
             problems.append(f"{len(qs)} queries given, exactly {n} required")
         items = []
-        src_words = [w.casefold() for w in words(text)]
-        grams = {tuple(src_words[i:i + 4]) for i in range(len(src_words) - 3)}
         names = {w.casefold() for w in words(text) if w[:1].isupper()}
         src_terms = set(terms(" ".join(w for w in words(text) if w.casefold() not in names)))
         for q in qs:
-            query, ans = q.get("query"), q.get("answer_sentence")
+            query, ev = q.get("query"), q.get("evidence", q.get("answer_sentence"))
             if not isinstance(query, str) or not query.strip():
                 problems.append("a query is empty")
                 continue
             query = " ".join(query.split())
-            if not isinstance(ans, str) or not ans.strip() or not find(text, ans.strip().strip('„“"')):
-                problems.append(f"the answer sentence of {query!r} is not quoted exactly from the passage")
-            qw = [w.casefold() for w in words(query)]
-            style = p.get("style", "mixed")
-            is_q = query.endswith("?")
-            if style == "question" and not is_q:
-                problems.append(f"{query!r} is not a question ending with '?'")
-            if (style == "keywords" or (style == "mixed" and not is_q)) and (is_q or not 2 <= len(qw) <= 8):
-                problems.append(f"{query!r} is not a keyword query of 2-8 words")
+            ev = [ev] if isinstance(ev, str) else ev
+            if not isinstance(ev, list) or not ev or not all(isinstance(e, str) and e.strip() for e in ev):
+                problems.append(f"{query!r} needs one or more evidence quotes")
+            elif not all(find(text, e.strip().strip('„“"')) for e in ev):
+                problems.append(f"an evidence quote of {query!r} is not quoted exactly from the passage")
             if p.get("lexical_overlap", "allowed") == "avoid":
                 shared = sorted(set(terms(" ".join(w for w in words(query) if w.casefold() not in names))) & src_terms)
                 if shared:
-                    problems.append(f"{query!r} uses words of the passage ({', '.join(shared[:5])})")
-            elif any(tuple(qw[i:i + 4]) in grams for i in range(len(qw) - 3)):
-                problems.append(f"{query!r} copies more than three consecutive words of the passage")
+                    self.note(f"diagnostic: lexical_overlap=avoid query shares {', '.join(shared[:5])}")
             items.append(query)
         if len({q.casefold() for q in items}) != len(items):
             problems.append("the queries are not all different")
@@ -624,18 +629,7 @@ class RelevanceCandidates(Sampler):
         self._index = {}
 
     def prepare(self, ctx, task, spec):
-        key = (id(ctx.pool), ctx.seed, task["id"], repr(spec.get("select")), tuple(spec["length_words"]))
-        if key in self._index:
-            return
-        docs = sorted(ctx.pool.eligible(spec["select"]), key=lambda d: ctx.u(task["id"], "retrieval", d["id"]))
-        docs = docs[:int(spec.get("retrieval_docs", 4000))]
-        passages = []
-        for d in docs:
-            sp = units.passage(d["text"], ctx.u(task["id"], "rpos", d["id"]), tuple(spec["length_words"]))
-            if sp and ctx.text_ok(d["text"][sp[0]:sp[1]], spec):
-                passages.append({"doc": d, "span": sp})
-        self._index[key] = (passages, BM25([terms(p["doc"]["text"][p["span"][0]:p["span"][1]]) for p in passages]))
-        self._key = key
+        self._key = _prepare_index(self._index, ctx, task, spec)
 
     def make_derived(self, ctx, task, spec, rec, stratum):
         passages, index = self._index[self._key]
@@ -676,6 +670,23 @@ class RelevanceCandidates(Sampler):
                              derived=[_generated_query(rec, "query@context")])
 
 
+def _prepare_index(cache: dict, ctx, task, spec) -> tuple:
+    """Passages of eligible documents of the pool (seeded order, at most `retrieval_docs`) and
+    their BM25 index, cached by pool, seed, task and selection; returns the cache key."""
+    key = (id(ctx.pool), ctx.seed, task["id"], repr(spec.get("select")), tuple(spec["length_words"]))
+    if key in cache:
+        return key
+    docs = sorted(ctx.pool.eligible(spec["select"]), key=lambda d: ctx.u(task["id"], "retrieval", d["id"]))
+    docs = docs[:int(spec.get("retrieval_docs", 4000))]
+    passages = []
+    for d in docs:
+        sp = units.passage(d["text"], ctx.u(task["id"], "rpos", d["id"]), tuple(spec["length_words"]))
+        if sp and ctx.text_ok(d["text"][sp[0]:sp[1]], spec):
+            passages.append({"doc": d, "span": sp})
+    cache[key] = (passages, BM25([terms(p["doc"]["text"][p["span"][0]:p["span"][1]]) for p in passages]))
+    return key
+
+
 def positive_candidate(inst: dict) -> str | None:
     """The candidate whose span is the query's source context (positive by construction)."""
     ctx = next((s for s in inst["sources"] if s["field"] == "query@context"), None)
@@ -687,15 +698,16 @@ def positive_candidate(inst: dict) -> str | None:
 
 class RelevanceGrades(TeacherGenerator):
     """One request per candidate (order-independent, the annotators' rubric); every candidate must
-    be graded, and the positive must be graded relevant."""
+    be graded. The passage the query was written from is a positive by construction, which is a
+    sampling device, not proof: its grade is the teacher's (a note if it is not relevantní)."""
     name = "relevance_grades"
-    version = "1"
+    version = "2"
     prompt_version = "grade-1"
     max_output_tokens = 200
     SUPPORTED = {"criteria": ("none",)}
     checks = ("one independent request per candidate, so no candidate can be skipped",
-              "label from the label set of the parameter", "the positive (the query's own passage) graded "
-              "relevantní, else the item is rejected", "per-item labels for every candidate")
+              "label from the label set of the parameter", "per-item labels for every candidate")
+    diagnostics = ("the query's own passage graded other than relevantní (a note)",)
     limitations = ("no judge confirmation (the catalogue's second check)", "criteria=user_defined not generated",
                    "random and BM25 negatives only; no dense retriever")
 
@@ -731,7 +743,7 @@ class RelevanceGrades(TeacherGenerator):
         if pos is None:
             raise Reject("no positive candidate in the instance")
         if per[pos] != ["relevantní"]:
-            raise Reject(f"the passage the query was written from is graded {per[pos][0]!r}: the query does not fit it")
+            self.note(f"diagnostic: the passage the query was written from is graded {per[pos][0]!r}")
         return {"per_item": per, "label_set": list(self._labels(inst))}
 
 
@@ -811,43 +823,73 @@ PASSAGE:
 
 JSON: {"relevant": [numbers]}"""
 WHICH = {"all": ("all sentences", "If no sentence is relevant, return an empty list."),
-         "one": ("the single most relevant sentence (exactly one number)", "")}
+         "one": ("the single most relevant sentence (at most one number)",
+                 "If no sentence is relevant, return an empty list.")}
 
 
 class HighlightFromQuery(Sampler):
-    """ret.relevant_span_highlight from an accepted ret.query_generate record: the same passage
-    (role main) and one of its generated queries."""
+    """ret.relevant_span_highlight from an accepted ret.query_generate record: one of its generated
+    queries with the passage it was written from (role main) or, for a share of the items
+    (`negative_share`, default 0.2), with a BM25 hard negative from another split component of
+    the pool (a random passage there if BM25 finds none; `strata.passage` says which), as the
+    catalogue's empty items. Which sentences are relevant (none, for most
+    negatives) is the teacher's call: neither kind is assumed relevant or irrelevant."""
     name = "highlight_from_query"
-    version = "1"
+    version = "2"
+
+    def __init__(self):
+        self._index = {}
+
+    def prepare(self, ctx, task, spec):
+        if spec.get("negative_share", 0.2) > 0:
+            self._key = _prepare_index(self._index, ctx, task, spec)
 
     def make_derived(self, ctx, task, spec, rec, stratum):
         query = _query_of(rec, ctx, task["id"])
         src = next((s for s in rec["sources"] if s["role"] == "main"), None)
         if not query or src is None or rec["derived"]:
             return None
-        text = rec["input"]["text"]
+        doc = ctx.pool.get(src["doc_id"])
+        span = (src["start"], src["end"])
+        kind = "source"
+        if ctx.u(task["id"], "negative", rec["record_id"]) < spec.get("negative_share", 0.2):
+            passages, index = self._index[self._key]
+            cell = stratum.get("cell", "all")
+            ok = lambda i: (passages[i]["doc"]["component"] != doc["component"]          # noqa: E731
+                            and stratum_of(passages[i]["doc"], spec.get("mixture")) == cell)
+            hits = index.top(terms(query), 1, ok)
+            kind = "hard_negative"
+            if not hits:                      # BM25 finds nothing: a random passage of another component
+                rest = [i for i in range(len(passages)) if ok(i)]
+                if not rest:
+                    return None
+                hits, kind = [rest[int(ctx.u(task["id"], "rneg", rec["record_id"]) * len(rest))]], "random_negative"
+            doc, span = passages[hits[0]]["doc"], passages[hits[0]]["span"]
+        text = doc["text"][span[0]:span[1]]
         lo, hi = spec["length_words"]
         if not lo <= len(words(text)) <= hi or len(units.sentence_spans(text)) < 2:
             return None
-        doc = ctx.pool.get(src["doc_id"])
         params = ctx.parameters(task, spec, doc, granularity="sentence")
+        sources = [source_ref(doc, span, "main", "text")]
+        if kind != "source":                 # the query was written from another passage
+            sources.append(source_ref(ctx.pool.get(src["doc_id"]), (src["start"], src["end"]), "context",
+                                      "query@context"))
         return make_instance(task_id=task["id"], parameters=params, input={"query": query, "text": text},
-                             sources=[dict(src)], sampler=self.info(), seed=ctx.seed,
-                             strata={**stratum, "from_record": rec["record_id"]},
-                             derived=[_generated_query(rec, "text")])
+                             sources=sources, sampler=self.info(), seed=ctx.seed,
+                             strata={**stratum, "from_record": rec["record_id"], "passage": kind},
+                             derived=[_generated_query(rec, "text" if kind == "source" else "query@context")])
 
 
 class HighlightTeacher(TeacherGenerator):
     name = "highlight_teacher"
-    version = "1"
-    prompt_version = "hl-1"
+    version = "2"
+    prompt_version = "hl-2"
     max_output_tokens = 200
     SUPPORTED = {"granularity": ("sentence",)}
     checks = ("sentence numbers mapped to sentence spans by code (offsets never from the teacher)",
-              "known numbers, no repeats; exactly one for max_spans=one",
-              "at least one sentence (the passage was the source of the query)")
+              "known numbers, no repeats; at most one for max_spans=one; an empty list is a valid answer")
     limitations = ("sentence granularity only (clause/phrase not generated)",
-                   "no empty items (hard-negative passages) and no judge confirmation")
+                   "relevance is the teacher's; assessed on the pilot sample (#8), no judge")
 
     def prompt_template(self):
         return HL_PROMPT + repr(WHICH)
@@ -878,10 +920,8 @@ class HighlightTeacher(TeacherGenerator):
         sents = self._sentences(inst)
         idmap = IdMap([str(i) for i in range(len(sents))])
         chosen = sorted(int(c) for c in idmap.canonical(rel))
-        if not chosen:
-            raise Reject("no sentence marked, but the passage contains the information the query asks for")
-        if inst["parameters"].get("max_spans") == "one" and len(chosen) != 1:
-            raise Reject(f"{len(chosen)} sentences marked, exactly one required")
+        if inst["parameters"].get("max_spans") == "one" and len(chosen) > 1:
+            raise Reject(f"{len(chosen)} sentences marked, at most one allowed")
         text = inst["input"]["text"]
         return {"spans": [{"start": sents[i][0], "end": sents[i][1], "text": text[sents[i][0]:sents[i][1]],
                            "label": "relevantní"} for i in chosen], "label_set": ["relevantní"]}

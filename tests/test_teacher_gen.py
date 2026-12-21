@@ -327,27 +327,71 @@ def test_text_tasks_and_renderings(pool, tmp_path):
             assert check_rendered(r, render_target(r, k, CAT), k, CAT) == []
 
 
-def test_text_checks_reject(pool, tmp_path):
+def test_text_checks_and_diagnostics(pool, tmp_path):
+    """Explicit, measurable requests are gates (sentence count, preserve=structure); semantic proxies
+    (language id, numbers, length ratio) are diagnostic notes, not rejections (review of #26)."""
     tasks = {"sum.abstractive": {"n": 1, "sampler": "generic_text", "generator": "summary", "length_words": [80, 200],
                                  "parameters": {"length": "one_sentence"}},
              "tr.translate": {"n": 1, "sampler": "generic_text", "generator": "translate", "length_words": [20, 200],
-                              "parameters": {"direction": "cs-de"}}}
+                              "parameters": {"direction": "cs-de"}},
+             "hist.modernize": {"n": 1, "sampler": "generic_text", "generator": "modernize",
+                                "length_words": [30, 200]}}
     run = Run(config(tasks, teacher={"profile": "mock", "max_attempts": 1}), pool, CAT)
     out = tmp_path / "run"
 
     def respond(req, a):
-        if req["messages"][1]["content"].startswith("Summarize"):
+        c = req["messages"][1]["content"]
+        if c.startswith("Summarize"):
             return "Obec opravila 12 mostů. Pak slavila."           # two sentences, a number not in the text
-        return "The village repaired the road."                    # English, one paragraph
+        if c.startswith("Rewrite the historical"):
+            return _text_of(req)                                    # unchanged: valid
+        return "The village repaired the road."                    # not German by language id, much shorter
     with run.open(out, "s") as st:
         run.sample(st)
         run.teacher_run(st, out / "teacher", send=Mock(respond))
         recs = {r["task_id"]: r for r in st.records().values()}
-    p = " ".join(recs["sum.abstractive"]["validation"]["problems"])
-    assert "2 sentences" in p and "numbers not in the text: 12" in p
-    p = " ".join(recs["tr.translate"]["validation"]["problems"])
-    assert "not in German" in p and "times the characters" in p
-    assert recs["sum.abstractive"]["validation"]["candidate"] == {"text": "Obec opravila 12 mostů. Pak slavila."}
+    s = recs["sum.abstractive"]
+    assert s["validation"]["status"] == "rejected" and "2 sentences" in " ".join(s["validation"]["problems"])
+    assert "numbers" not in " ".join(s["validation"]["problems"])
+    assert s["validation"]["candidate"] == {"text": "Obec opravila 12 mostů. Pak slavila."}
+    t = recs["tr.translate"]
+    assert t["validation"]["status"] == "accepted", t["validation"]
+    notes = " ".join(t["generation"]["notes"])
+    assert "language id en, expected de" in notes and "length ratio" in notes
+    m = recs["hist.modernize"]
+    assert m["validation"]["status"] == "accepted" and "unchanged" in m["generation"]["notes"]
+
+
+def test_requested_structure_is_a_gate(pool, tmp_path):
+    """preserve=structure is asked for in the prompt and checked; without it, neither."""
+    for preserve, status in ((["structure"], "rejected"), (["names"], "accepted")):
+        tasks = {"tr.translate": {"n": 1, "sampler": "generic_text", "generator": "translate",
+                                  "length_words": [20, 200],
+                                  "parameters": {"direction": "cs-en", "preserve": preserve}}}
+        run = Run(config(tasks, teacher={"profile": "mock", "max_attempts": 1}), pool, CAT)
+        out = tmp_path / preserve[0]
+        # one paragraph more than the source has, whatever it is
+        mock = Mock(lambda req, a: "\n\n".join(["The village met."] * (len(_text_of(req).split("\n\n")) + 1)))
+        with run.open(out, "s") as st:
+            run.sample(st)
+            run.teacher_run(st, out / "teacher", send=mock)
+            (rec,) = st.records().values()
+        assert rec["validation"]["status"] == status, rec["validation"]
+        asked = "same paragraphs and line breaks" in mock.calls[0]["messages"][1]["content"]
+        assert asked == (preserve == ["structure"])
+        if status == "rejected":
+            assert "paragraphs" in " ".join(rec["validation"]["problems"])
+
+
+def test_source_content_is_kept_in_rewrites():
+    from czech_gen.answers import plain_text
+    src = "Poznámka: obec byla založena roku 1250.\n\n- první bod\n- druhý bod"
+    out = "Poznámka: obec byla založena v roce 1250.\n\n- první bod\n- druhý bod"
+    assert plain_text(out, source=src) == (out, [])
+    with pytest.raises(Reject, match="note"):                     # not in the source: commentary
+        plain_text("Obec byla založena.\nPoznámka: přeloženo volně.", source="Obec byla založena.")
+    assert plain_text("Text: Obec byla založena.", source="Text: Obec byla založena.")[0].startswith("Text:")
+    assert plain_text("Shrnutí: Obec byla založena.")[0] == "Obec byla založena."
 
 
 # ----------------------------------------------------------------------------- retrieval chain
@@ -374,14 +418,14 @@ class RetrievalTeacher:
             qs = [f"Co uvádí zpráva číslo {k} o události {len(self.answers)}?" for k in (1, 2)]
             for q in qs:
                 self.answers[q] = sent
-            return json.dumps({"queries": [{"query": q, "answer_sentence": sent} for q in qs]}, ensure_ascii=False)
+            return json.dumps({"queries": [{"query": q, "evidence": [sent]} for q in qs]}, ensure_ascii=False)
         q = re.search(r"QUERY: (.*)", c).group(1)
         if "Grade how relevant" in c:
             rel = self.answers[q] in _text_of(req) and q != self.bad
             return json.dumps({"label": "relevantní" if rel else "nerelevantní", "reason": "x"}, ensure_ascii=False)
         if "List the numbers" in c:
             nums = [int(n) for n, s in re.findall(r"^\[(\d+)\] (.*)$", c, re.M) if s == self.answers[q]]
-            return json.dumps({"relevant": nums or [1]})
+            return json.dumps({"relevant": nums})                 # empty for a passage without the answer
         raise AssertionError(c[:60])
 
 
@@ -428,7 +472,9 @@ def test_retrieval_chain_derived_instances_and_projection(pool, tmp_path):
     assert rr["generation"]["upstream"]["config_fingerprint"] == MOCK_FP
 
 
-def test_positive_graded_irrelevant_rejects_the_item(pool, tmp_path):
+def test_positive_graded_irrelevant_is_the_teachers_call(pool, tmp_path):
+    """A positive by construction is a sampling device, not proof: the teacher's grade stands,
+    with a diagnostic note."""
     tasks = {k: RET[k] for k in ("ret.query_generate", "ret.relevance_classify")}
     run = Run(config(tasks), pool, CAT)
     out = tmp_path / "run"
@@ -441,7 +487,62 @@ def test_positive_graded_irrelevant_rejects_the_item(pool, tmp_path):
         teacher.bad = inst["input"]["query"]
         run.teacher_run(st, out / "teacher", send=Mock(teacher))
         rec = next(r for r in st.records().values() if r["instance_id"] == inst["instance_id"])
-    assert rec["validation"]["status"] == "rejected" and "query does not fit" in rec["validation"]["problems"][0]
+    assert rec["validation"]["status"] == "accepted"
+    assert set(map(tuple, rec["target"]["per_item"].values())) == {("nerelevantní",)}
+    assert any("graded 'nerelevantní'" in n for n in rec["generation"]["notes"])
+
+
+def test_natural_queries_and_several_evidence_quotes(pool, tmp_path):
+    """No universal length, punctuation or n-gram rules for lexical_overlap=allowed: a surname, an
+    exact phrase of the passage, a question without '?'; evidence may be several quotes."""
+    tasks = {"ret.query_generate": {"n": 1, "sampler": "generic_text", "generator": "query_teacher",
+                                    "length_words": [50, 150], "parameters": {"n_queries": 3, "style": "mixed"}}}
+    run = Run(config(tasks, teacher={"profile": "mock", "max_attempts": 1}), pool, CAT)
+    out = tmp_path / "run"
+
+    def respond(req, a):
+        text = _text_of(req)
+        ws = text.split()
+        sents = re.split(r"(?<=[.!?])\s+", text)
+        return json.dumps({"queries": [
+            {"query": ws[0], "evidence": [sents[0]]},
+            {"query": " ".join(ws[:6]), "evidence": [sents[0], sents[-1]]},
+            {"query": "kdy se to stalo", "evidence": [" ".join(ws[1:4])]}]}, ensure_ascii=False)
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=Mock(respond))
+        (rec,) = st.records().values()
+    assert rec["validation"]["status"] == "accepted", rec["validation"]
+    assert len(rec["target"]["items"]) == 3
+
+
+def test_highlight_negatives_and_empty_answers(pool, tmp_path):
+    tasks = {"ret.query_generate": RET["ret.query_generate"],
+             "ret.relevant_span_highlight": {**RET["ret.relevant_span_highlight"], "n": 4, "negative_share": 1.0,
+                                             "parameters": {"max_spans": "one"}}}
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    teacher = RetrievalTeacher()
+
+    def respond(req, attempt):          # the teacher finds nothing relevant in these passages
+        return json.dumps({"relevant": []}) if "List the numbers" in req["messages"][1]["content"] \
+            else teacher(req, attempt)
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=Mock(teacher))
+        rep = run.sample(st)
+        run.teacher_run(st, out / "teacher", send=Mock(respond))
+        recs = [r for r in st.records().values() if r["task_id"] == "ret.relevant_span_highlight"]
+    assert recs, rep["ret.relevant_span_highlight"]
+    for r in recs:
+        up = next(x for x in st.records().values() if x["record_id"] == r["strata"]["from_record"])
+        assert r["strata"]["passage"] in ("hard_negative", "random_negative")
+        assert r["sources"][1]["role"] == "context" and r["derived"][0]["from"] == ["query@context"]
+        assert r["sources"][0]["doc_id"] != up["sources"][0]["doc_id"]          # another passage
+        assert r["validation"]["status"] == "accepted", r["validation"]
+        assert r["target"]["spans"] == []                                       # the teacher found none
+        assert check_record(r, pool, CAT, run.generators[r["task_id"]], run.expected_provenance()) == []
+        assert render_target(r, None, CAT).strip()                               # an explicit empty answer
 
 
 def test_ledger_survives_a_cut_line(pool, tmp_path):

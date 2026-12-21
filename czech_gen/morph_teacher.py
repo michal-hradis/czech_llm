@@ -13,32 +13,26 @@ The catalogue names the route (`generation.routes.teacher`): its own source sele
   exact offsets. Only passages in which every whitespace token holds one word (punctuation aside)
   are used, as in the UD route, so every rendering has the same units; passages with forms that
   UD splits into two words (abych, kdyby, naň), line-break hyphenation, or several words in one
-  whitespace token (3,5; Frýdek-Místek) are skipped.
+  whitespace token (3,5; Frýdek-Místek) are skipped. This is a practical limitation of the first
+  stage, not of the task.
 * **The teacher answers per token id**: UPOS for every token; for lemmatization also the lemma,
-  for feature identification also the requested UD features of the selected word. It never gives
-  offsets or forms.
-* **Checks** (`MorphTeacher.validate`): every id exactly once; UPOS from the UD inventory;
-  punctuation tagged PUNCT and only punctuation; digits NUM (or ADJ for ordinals); lemma case
-  (lowercase unless PROPN or an all-capital form) and plausibility (it shares the form's first
-  letter after removing ne-/nej-, unless a known suppletive lemma); the dictionary convention has
-  no period lemmas; requested features present with UD values and observed with that UPOS in UD
-  Czech; and **agreement with UD Czech** on frequent forms that the treebanks always analyse one
-  way (contemporary text only; historical forms may legitimately differ).
-* **The UD Czech lexicon** (`lexicon()`) is computed once from the train files of the local UD
-  treebanks (data/raw/ud) and cached under $CZECH_CORPUS_DATA/cache. Without the treebanks the
-  lexicon checks are not done, and the record says so (`generation.checks_skipped`).
+  for feature identification also the requested UD features of the selected word (null where a
+  feature does not apply, rendered "neurčuje se"). It never gives offsets or forms.
+* **Checks** (`MorphTeacher.parse` / `validate`) are structural only: every integer id exactly once,
+  values of the right type, UPOS from the UD inventory, feature values from the UD inventory of
+  the feature (or null), non-empty lemma strings, the selected tokens are the requested words.
+  The teacher's linguistic decisions (which UPOS, which lemma, which value) are trusted; their
+  quality is measured on the pilot sample (#8), not filtered by heuristics or a lexicon.
+* **Word and feature selection** is simple and configurable: a word whose form is unique in the
+  passage; the configured features, else one to three random ones or "all" (`all_share`).
 
-Not done: UDPipe or MorfFlex (not installed) as a second annotator; a judge; historical-spelling
-normalization before tagging.
+Not done: a second annotator (UDPipe, MorfFlex), a judge, historical-spelling normalization.
 """
 
 from __future__ import annotations
 
-import json
 import re
-from collections import Counter, defaultdict
-from functools import lru_cache
-from pathlib import Path
+from collections import Counter
 
 from czech_bench.cases import period_group
 from czech_bench.text import letter_ratio
@@ -46,26 +40,19 @@ from czech_tasks.render import ud_names
 
 from . import units
 from .answers import parse_json
-from .det import ud
-from .det.morphology import AMBIGUOUS, CASE_FEATS, PERIOD_LEMMAS
-from .interfaces import Reject, Sampler, TeacherGenerator, configured_values
-from .schema import make_instance, sha16, source_ref
+from .det.morphology import AMBIGUOUS, CASE_FEATS
+from .interfaces import Reject, Sampler, Skip, TeacherGenerator, configured_values
+from .schema import make_instance, source_ref
 
 TOKEN_RE = re.compile(r"\w+|[^\w\s]")
 # forms that UD Czech splits into two syntactic words (aby = aby + by, naň = na + něj)
-MWT_FALLBACK = {"aby", "abych", "abys", "abychom", "abyste", "kdyby", "kdybych", "kdybys", "kdybychom",
+MWT_FORMS = {"aby", "abych", "abys", "abychom", "abyste", "kdyby", "kdybych", "kdybys", "kdybychom",
                 "kdybyste", "naň", "oň", "zaň", "proň", "nač", "oč", "zač", "poň", "přeň", "skrzeň", "zaňž", "naňž"}
-SUPPLETIVE_LEMMAS = {"být", "jít", "člověk", "dobrý", "zlý", "malý", "velký", "dítě", "rok", "já", "ty", "on", "my",
-                     "vy", "se", "můj", "tvůj", "svůj", "náš", "váš", "jeho", "ten", "dobře", "špatně", "mnoho",
-                     "málo", "brzy", "hodně", "jeden", "kdo", "co"}
-DIGITS = re.compile(r"\d+")
 LINE_HYPHEN = re.compile(r"\w[-=¬]\s*\n")          # a word broken over a line (also the old "=" and "¬")
 # a sentence: starts with a capital (or an opening quote / dash), ends with sentence punctuation;
 # headings, list items and table rows are not used
 SENTENCE_LIKE = re.compile(r"^[\"„“'(—–-]?\s*[^\W\d_][^\n]*(?:\n[^\n]+)*?[.!?…][\"“”'»)]*$", re.S)
-LEXICON_SCHEMA = 2
-FEATURE_UPOS = {"NOUN", "PROPN", "ADJ", "PRON", "DET", "NUM", "VERB", "AUX"}    # words asked about in feature_identify
-MIN_COUNT, MIN_SHARE = 20, 0.98          # a form UD Czech analyses one way: seen >= 20 times, >= 98 % one analysis
+NOT_APPLICABLE = (None, "", "null", "n/a", "N/A")      # a requested feature the word does not have
 
 
 # ----------------------------------------------------------------------------- tokens
@@ -83,72 +70,7 @@ def tokens(text: str) -> list[dict] | None:
 
 
 def is_mwt(form: str) -> bool:
-    return form.lower() in (lexicon().get("mwt") or MWT_FALLBACK)
-
-
-# ----------------------------------------------------------------------------- the UD Czech lexicon
-
-def _cache_path() -> Path:
-    return ud.UD_DIR.parent.parent / "cache" / f"ud_lexicon-{sha16(ud.version())}.json"
-
-
-@lru_cache(maxsize=1)
-def lexicon() -> dict:
-    """{version, analyses: form (lower case) -> [[lemma, upos, count], ...] for forms seen >= 3
-    times, feats: form -> feature names seen with it under its most frequent UPOS, upos_feats:
-    upos -> feature names, mwt: forms of multiword tokens}; {} without the treebanks."""
-    files = sorted(ud.UD_DIR.glob("UD_Czech-*/*train*.conllu"))
-    if not files:
-        return {}
-    version = ud.version()
-    path = _cache_path()
-    if path.exists():
-        lex = json.loads(path.read_text(encoding="utf-8"))
-        if lex.get("version") == version and lex.get("schema") == LEXICON_SCHEMA:
-            lex["mwt"] = set(lex["mwt"])
-            return lex
-    ana: dict = defaultdict(Counter)
-    feats: dict = defaultdict(lambda: defaultdict(set))         # form -> upos -> feature names
-    upos_feats: dict = defaultdict(set)
-    mwt: set = set()
-    for f in files:
-        with open(f, encoding="utf-8") as fh:
-            for line in fh:
-                if not line.strip() or line.startswith("#"):
-                    continue
-                cols = line.rstrip("\n").split("\t")
-                if "-" in cols[0]:
-                    mwt.add(cols[1].lower())
-                    continue
-                if "." in cols[0]:
-                    continue
-                form = cols[1].lower()
-                ana[form][(cols[2], cols[3])] += 1
-                fs = [kv.split("=", 1)[0] for kv in cols[5].split("|") if "=" in kv]
-                feats[form][cols[3]].update(fs)
-                upos_feats[cols[3]].update(fs)
-    top = {f: c.most_common(1)[0][0][1] for f, c in ana.items()}
-    lex = {"version": version, "schema": LEXICON_SCHEMA, "files": [p.name for p in files],
-           "analyses": {f: [[lem, up, n] for (lem, up), n in c.most_common(4)]
-                        for f, c in ana.items() if sum(c.values()) >= 3},
-           "feats": {f: sorted(v[top[f]]) for f, v in feats.items() if sum(ana[f].values()) >= 3},
-           "upos_feats": {u: sorted(v) for u, v in upos_feats.items()}, "mwt": sorted(mwt)}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(lex, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
-    lex["mwt"] = mwt
-    return lex
-
-
-def fixed_analysis(form: str) -> tuple[str, str] | None:
-    """(lemma, upos) if UD Czech analyses the form one way (frequent and unambiguous)."""
-    a = (lexicon().get("analyses") or {}).get(form.lower())
-    if not a:
-        return None
-    total = sum(n for *_, n in a)
-    lemma, upos, n = a[0]
-    return (lemma, upos) if total >= MIN_COUNT and n / total >= MIN_SHARE else None
+    return form.lower() in MWT_FORMS
 
 
 # ----------------------------------------------------------------------------- sampler
@@ -216,25 +138,19 @@ class MorphPassage(Sampler):
         sources = [source_ref(doc, span, "main", "text")]
         derived = []
         if tid == "morph.feature_identify":
-            known = [k for k in unique if set((lexicon().get("feats") or {}).get(toks[k]["form"].lower(), []))
-                     & set(CASE_FEATS) and lexicon()["analyses"][toks[k]["form"].lower()][0][1] in FEATURE_UPOS]
-            asked = params.get("features")
-            if asked is not None and not isinstance(asked, list):
-                asked = [asked]
-            if asked and asked != ["all"]:
-                pool_k = [k for k in known if set(asked) <= set(lexicon()["feats"][toks[k]["form"].lower()])]
-            else:          # forms UD Czech does not know (historical spelling, rare words): "all"
-                pool_k = known or [k for k in unique if len(toks[k]["form"]) >= 4]
+            pool_k = [k for k in unique if len(toks[k]["form"]) >= 2]
             if not pool_k:
                 return None
             k = pool_k[rng.randrange(len(pool_k))]
-            seen = [f for f in CASE_FEATS if f in (lexicon().get("feats") or {}).get(toks[k]["form"].lower(), [])]
-            if asked is not None:
-                req = asked if asked == ["all"] else sorted(asked, key=CASE_FEATS.index)
-            elif not seen or rng.random() < spec.get("all_share", 0.2):
+            asked = params.get("features")
+            if asked is not None and not isinstance(asked, list):
+                asked = [asked]
+            if asked:
+                req = ["all"] if "all" in asked else sorted(asked, key=CASE_FEATS.index)
+            elif rng.random() < spec.get("all_share", 0.2):
                 req = ["all"]
             else:
-                req = sorted(rng.sample(seen, min(len(seen), rng.randint(1, 3))), key=CASE_FEATS.index)
+                req = sorted(rng.sample(CASE_FEATS, rng.randint(1, 3)), key=CASE_FEATS.index)
             names = "všechny určitelné kategorie" if req == ["all"] else ", ".join(ud_names()[f]["name"] for f in req)
             params["features"] = req
             params.setdefault("n_words", 1)
@@ -246,8 +162,7 @@ class MorphPassage(Sampler):
             if tid == "morph.lemmatize":
                 want = int(params.get("n_selected") or rng.randint(1, 4))
                 params["n_selected"] = want
-                pref = [k for k in unique if (fixed_analysis(toks[k]["form"]) or (toks[k]["form"].lower(),))[0]
-                        != toks[k]["form"].lower()]
+                pref = unique
             else:
                 want = 1
                 pref = [k for k in unique if toks[k]["form"].lower() in AMBIGUOUS]
@@ -320,23 +235,22 @@ class MorphTeacher(TeacherGenerator):
     """Lemmas, UPOS and features of code-computed tokens (the teacher route; see the module
     docstring)."""
     name = "morph_teacher"
-    version = "1"
-    prompt_version = "morph-1"
+    version = "2"
+    prompt_version = "morph-2"
     route = "teacher"
     max_output_tokens = 600
     SUPPORTED = {"n_words": (1,), "lemma_convention": ("dictionary", "ud")}
-    checks = ("tokens and offsets by code; every token id exactly once", "UPOS from the UD inventory; "
-              "punctuation PUNCT and only punctuation; digits NUM or ADJ",
-              "lemma: non-empty, one word, lexicon case, shares the form's first letter (ne-/nej- removed) "
-              "unless a known suppletive lemma; punctuation and digits keep their form",
-              "dictionary convention: no period lemmas (býti, jest, kterýž)",
-              "features: requested ones present, UD values, observed with the UPOS in UD Czech",
-              "agreement with UD Czech on frequent forms it analyses one way (contemporary text)")
-    limitations = ("silver labels from one teacher: no UDPipe/MorfFlex second annotator, no judge",
-                   "historical spelling is annotated as written (no normalization step); the UD agreement "
-                   "check applies to contemporary text only",
+    checks = ("tokens and offsets by code; every integer token id exactly once",
+              "values of the right type; UPOS from the UD inventory",
+              "lemmatization: a non-empty lemma string for every token",
+              "features: every requested feature answered, with a UD value of that feature or null "
+              "(not applicable, rendered \"neurčuje se\")",
+              "the selected tokens are the requested words")
+    limitations = ("silver labels from one teacher, trusted as given: no second annotator, judge, lexicon or "
+                   "plausibility heuristics; quality is measured on the pilot sample (#8)",
+                   "historical spelling is annotated as written (no normalization step)",
                    "passages with multiword tokens (abych, kdyby, naň), hyphenated compounds or decimal numbers "
-                   "are not sampled")
+                   "are not sampled (a first-stage limitation)")
 
     def prompt_template(self):
         return MORPH_PROMPT + UPOS_GUIDE + LEMMA_GUIDE + repr(CONVENTION) + repr(TASK_TEXT) + repr(FEATURE_VALUES)
@@ -381,6 +295,7 @@ class MorphTeacher(TeacherGenerator):
                 "temperature": self.temperature}
 
     def parse(self, inst, output):
+        """Malformed answers (wrong types, unknown ids or values) are Rejects, never exceptions."""
         d, notes = parse_json(output)
         for n in notes:
             self.note(n)
@@ -391,8 +306,8 @@ class MorphTeacher(TeacherGenerator):
             raise Reject('"tokens" must be a list with one entry per token id')
         by_id = {}
         for r in rows:
-            if not isinstance(r, dict) or not isinstance(r.get("id"), int):
-                raise Reject(f"every token entry needs an integer id: {r!r}")
+            if not isinstance(r, dict) or type(r.get("id")) is not int:
+                raise Reject(f"every token entry must be an object with an integer id: {r!r}"[:300])
             if r["id"] in by_id:
                 raise Reject(f"token id {r['id']} is listed more than once")
             by_id[r["id"]] = r
@@ -401,91 +316,88 @@ class MorphTeacher(TeacherGenerator):
         if missing or extra:
             raise Reject(f"answer for every token id 1-{len(toks)} exactly once (missing {missing[:10]}, "
                          f"unknown {extra[:10]})")
+        upos_names = set(ud_names()["UPOS"]["values"])
+        bad = []
         out = []
         for i, t in enumerate(toks, 1):
             r = by_id[i]
-            x = {"start": t["start"], "end": t["end"], "form": t["form"], "upos": r.get("upos")}
+            up = r.get("upos")
+            if not isinstance(up, str) or up not in upos_names:
+                bad.append(f"token {i} {t['form']!r}: UPOS {up!r} is not a UD tag")
+            x = {"start": t["start"], "end": t["end"], "form": t["form"], "upos": up}
             if tid == "morph.lemmatize":
-                x["lemma"] = r.get("lemma").strip() if isinstance(r.get("lemma"), str) else r.get("lemma")
+                lem = r.get("lemma")
+                if not isinstance(lem, str) or not lem.strip():
+                    bad.append(f"token {i} {t['form']!r}: the lemma must be a non-empty string, not {lem!r}")
+                x["lemma"] = lem.strip() if isinstance(lem, str) else lem
             out.append(x)
+        if bad:
+            raise Reject("; ".join(bad[:8]))
         target = {"tokens": out}
         if tid == "morph.feature_identify" or p.get("mode") == "selected":
             target["selected"] = self._selected(inst, toks)
         if tid == "morph.feature_identify":
-            k = target["selected"][0]
-            got = d.get("features")
-            if not isinstance(got, dict):
-                raise Reject('"features" must be an object of the requested UD features')
-            req = p["features"]
-            feats = [f for f in CASE_FEATS if got.get(f) not in (None, "", "null")] if req == ["all"] else req
-            na = [f for f in feats if got.get(f) in (None, "", "null")]
-            if na or not feats:
-                raise Reject(f"requested features without a value: {na or req} (the item needs every requested "
-                             "feature)")
-            out[k]["feats"] = {f: str(got[f]) for f in feats}
+            target["tokens"][target["selected"][0]]["feats"] = self._features(d.get("features"), p["features"])
         return target
 
+    @staticmethod
+    def _features(got, req: list[str]) -> dict:
+        """{feature: UD value or None (not applicable)} of the requested features; for "all" the
+        features the teacher gives a value."""
+        if not isinstance(got, dict):
+            raise Reject('"features" must be an object of the requested UD features')
+        names = ud_names()
+        unknown = [f for f in got if f not in CASE_FEATS]
+        if unknown and req != ["all"]:
+            got = {f: v for f, v in got.items() if f in CASE_FEATS}
+        feats = [f for f in CASE_FEATS if f in got and got[f] not in NOT_APPLICABLE] if req == ["all"] else req
+        if req == ["all"] and not feats:
+            raise Skip("the word has none of the features (nothing to ask about)")
+        missing = [f for f in feats if f not in got]
+        if missing:
+            raise Reject(f"answer every requested feature (null if it does not apply): missing {missing}")
+        out, bad = {}, []
+        for f in feats:
+            v = got[f]
+            if v in NOT_APPLICABLE:
+                out[f] = None
+            elif not isinstance(v, str) or v not in (names.get(f) or {}).get("values", {}):
+                bad.append(f"{f}={v!r} is not a UD value of {f}")
+            else:
+                out[f] = v
+        if bad:
+            raise Reject("; ".join(bad))
+        return out
+
     def validate(self, rec, target):
+        """Structural checks of a stored target (the same ones parse applies to an answer)."""
         p = []
         text = rec["input"]["text"]
         upos_names = set(ud_names()["UPOS"]["values"])
-        contemporary = rec["parameters"].get("period", "contemporary") == "contemporary" and \
-            _period({"period": rec["sources"][0].get("period")}) == "contemporary"
-        lex = lexicon()
         lemmatize = rec["task_id"] == "morph.lemmatize"
-        disagree = []
-        for t in target["tokens"]:
-            form, up = t["form"], t.get("upos")
-            if text[t["start"]:t["end"]] != form:
+        toks = target.get("tokens")
+        if not isinstance(toks, list) or not all(isinstance(t, dict) for t in toks):
+            return ["the target needs a list of tokens"]
+        for t in toks:
+            form, up = t.get("form"), t.get("upos")
+            if not isinstance(form, str) or text[t.get("start", 0):t.get("end", 0)] != form:
                 p.append(f"token {form!r} is not the input span")
                 continue
-            punct = not re.match(r"\w", form)
-            if up not in upos_names:
+            if not isinstance(up, str) or up not in upos_names:
                 p.append(f"{form!r}: UPOS {up!r} not in the UD inventory")
-                continue
-            if punct != (up == "PUNCT") and not (punct and up == "SYM"):
-                p.append(f"{form!r}: {'punctuation must be PUNCT' if punct else 'PUNCT only for punctuation'}")
-            if DIGITS.fullmatch(form) and up not in ("NUM", "ADJ"):
-                p.append(f"{form!r}: a number in digits is NUM (or ADJ as an ordinal), not {up}")
-            if lemmatize:
-                lem = t.get("lemma")
-                if not isinstance(lem, str) or not lem or re.search(r"\s", lem):
-                    p.append(f"{form!r}: the lemma must be one non-empty word")
-                    continue
-                if punct or DIGITS.fullmatch(form):
-                    if lem != form:
-                        p.append(f"{form!r}: punctuation and numbers keep their form as the lemma")
-                    continue
-                if up != "PROPN" and lem != lem.lower() and not (form.isupper() and len(form) > 1):
-                    p.append(f"{form!r}: the lemma {lem!r} must be lowercase (only proper names keep capitals)")
-                f0 = re.sub(r"^nej?", "", form.lower()) if up in ("ADJ", "ADV", "VERB", "NOUN", "AUX") else form.lower()
-                if lem.lower()[:1] not in (form.lower()[:1], f0[:1]) and lem.lower() not in SUPPLETIVE_LEMMAS:
-                    p.append(f"{form!r}: the lemma {lem!r} does not look like a base form of it")
-                if rec["parameters"].get("lemma_convention", "dictionary") == "dictionary" and lem in PERIOD_LEMMAS:
-                    p.append(f"{form!r}: the dictionary convention uses the modern lemma {PERIOD_LEMMAS[lem]!r}, "
-                             f"not {lem!r}")
-            if t.get("feats"):
-                allowed = set((lex.get("upos_feats") or {}).get(up, CASE_FEATS)) if lex else set(CASE_FEATS)
-                for f, v in t["feats"].items():
-                    if v not in (ud_names().get(f) or {}).get("values", {}):
-                        p.append(f"{form!r}: {f}={v} is not a UD value")
-                    elif f not in allowed:
-                        p.append(f"{form!r}: UD Czech does not give {f} to {up}")
-            fixed = fixed_analysis(form) if contemporary and lex else None
-            if fixed and (up != fixed[1] or (lemmatize and t.get("lemma") != fixed[0] and up != "PROPN")):
-                disagree.append(f"{form!r} is {fixed[1]}" + (f" with lemma {fixed[0]!r}" if lemmatize else "")
-                                + f" in UD Czech, not {up}" + (f" / {t.get('lemma')!r}" if lemmatize else ""))
-        if disagree:
-            p.append("disagrees with UD Czech on forms it always analyses one way: " + "; ".join(disagree[:6]))
+            if lemmatize and (not isinstance(t.get("lemma"), str) or not t["lemma"].strip()):
+                p.append(f"{form!r}: the lemma must be a non-empty string")
+            for f, v in (t.get("feats") or {}).items():
+                if v is not None and v not in (ud_names().get(f) or {}).get("values", {}):
+                    p.append(f"{form!r}: {f}={v!r} is not a UD value")
         words = rec["input"].get("words") or ([rec["input"]["word"]] if "word" in rec["input"] else [])
-        if [target["tokens"][k]["form"] for k in target.get("selected") or []] != words:
+        sel = target.get("selected") or []
+        if not all(type(k) is int and 0 <= k < len(toks) for k in sel) or [toks[k]["form"] for k in sel] != words:
             p.append("the selected tokens are not the requested words")
         return p
 
     def generation(self):
         g = super().generation()
-        lex = lexicon()
-        g["checks_resource"] = {"ud_czech_lexicon": lex.get("version")} if lex else None
         g["label_quality"] = "silver"
         return g
 

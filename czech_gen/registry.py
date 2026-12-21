@@ -16,7 +16,7 @@ if len(SAMPLERS) != sum(len(m.SAMPLERS) for m in _PARTS) or \
 
 def coverage() -> list[dict]:
     """Every registered generator: name, version, method; for teachers the prompt version,
-    output budget, checks and limitations."""
+    output budget, checks, diagnostics and limitations."""
     from .interfaces import TeacherGenerator
     out = []
     for name, cls in GENERATORS.items():
@@ -24,6 +24,7 @@ def coverage() -> list[dict]:
         row = {"generator": name, "version": g.version, "method": g.method}
         if isinstance(g, TeacherGenerator):
             row.update(prompt_version=g.prompt_version, max_output_tokens=g.max_output_tokens,
-                       checks=list(g.checks), limitations=list(g.limitations))
+                       checks=list(g.checks),
+                       diagnostics=list(getattr(g, "diagnostics", ())), limitations=list(g.limitations))
         out.append(row)
     return out

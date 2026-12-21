@@ -12,7 +12,8 @@ again, because a target must never contain teacher thinking:
   value ("Here is the JSON: {...}") is tolerated and reported in `notes`; anything else is a
   Reject with the reason, which the retry feeds back to the teacher.
 * `plain_text` checks a free-text answer: no label line ("Shrnutí:"), no Markdown headings or
-  bullets where the task wants prose, no meta commentary ("Poznámka:", "Here is ...").
+  bullets where the task wants prose, no meta commentary ("Poznámka:", "Here is ..."). For a
+  rewrite or translation, a label, note, heading or list that the source has is content and kept.
 """
 
 from __future__ import annotations
@@ -105,26 +106,30 @@ MD_HEADING = re.compile(r"^\s*#{1,6}\s", re.M)
 MD_BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+\S", re.M)
 
 
-def plain_text(output: str, *, allow_lines: bool = True, allow_bullets: bool = False) -> tuple[str, list[str]]:
+def plain_text(output: str, *, allow_lines: bool = True, allow_bullets: bool = False,
+               source: str | None = None) -> tuple[str, list[str]]:
     """(text, notes) of a free-text answer. A leading label ("Shrnutí:") is removed and noted;
-    meta commentary, notes and Markdown are rejected."""
+    meta commentary, notes and Markdown are rejected. With `source` (a rewrite or translation of
+    it), what the source itself has is legitimate content and kept: a label or note line, a
+    heading, a list, emphasis."""
     text = final_answer(output)
     notes = []
+    src = source or ""
     m = LABEL_LINE.match(text)
-    if m:
+    if m and not LABEL_LINE.match(src.lstrip()):
         text = text[m.end():].strip()
         notes.append(f"label {m.group(1)!r} removed")
         if not text:
             raise Reject("the answer is only a label")
-    if META.match(text):
+    if META.match(text) and not META.match(src):
         raise Reject("the answer starts with a comment to the user instead of the requested text")
-    if NOTE_LINE.search(text):
+    if NOTE_LINE.search(text) and not NOTE_LINE.search(src):
         raise Reject("the answer contains a note or explanation besides the requested text")
-    if MD_HEADING.search(text):
+    if MD_HEADING.search(text) and not MD_HEADING.search(src):
         raise Reject("the answer contains Markdown headings")
-    if not allow_bullets and MD_BULLET.search(text):
+    if not (allow_bullets or MD_BULLET.search(src)) and MD_BULLET.search(text):
         raise Reject("the answer contains a list where running text was requested")
-    if text.count("**") >= 2:
+    if text.count("**") >= 2 and "**" not in src:
         raise Reject("the answer contains Markdown emphasis")
     if not allow_lines and "\n" in text:
         raise Reject("the answer has several lines where one paragraph was requested")
