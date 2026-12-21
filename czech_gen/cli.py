@@ -9,6 +9,7 @@
     czech-gen validate         --config C --out DIR     re-validate every stored record
     czech-gen status DIR
     czech-gen coverage                                  supported generators, their checks and limitations
+    czech-gen report DIR ... --out REPORT              pilot analysis of runs and an inspection sample (#8)
 
 DIR is a run directory (store.py); every step can be repeated and continues where it stopped.
 """
@@ -131,6 +132,19 @@ def cmd_validate(args) -> None:
         sys.exit(1)
 
 
+def cmd_report(args) -> None:
+    from .pilot import write_report
+    gpus = {}
+    for g in args.gpus or []:
+        name, _, n = g.partition("=")
+        gpus[name] = float(n)
+    rep = write_report(args.dirs, args.out, gpus, args.per_cell)
+    _print({"totals": rep["totals"], "out": args.out,
+            "exclusion_violations": {k: len(v["violations"]) for k, v in rep["exclusions"].items()}})
+    if any(v["violations"] for v in rep["exclusions"].values()):
+        sys.exit(1)
+
+
 def cmd_status(args) -> None:
     _print(status(args.dir))
 
@@ -165,6 +179,12 @@ def main(argv=None) -> None:
     p.add_argument("--config", required=True)
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_teacher_status)
+    p = sub.add_parser("report")
+    p.add_argument("dirs", nargs="+", help="run directories")
+    p.add_argument("--out", required=True, help="report directory (keep it with the data: inspect.md has source text)")
+    p.add_argument("--gpus", nargs="*", help="GPUs per teacher profile, e.g. gemma-31b=1")
+    p.add_argument("--per-cell", type=int, default=3, help="inspection records per task/route/status/period cell")
+    p.set_defaults(fn=cmd_report)
     p = sub.add_parser("coverage")
     p.set_defaults(fn=cmd_coverage)
     args = ap.parse_args(argv)

@@ -231,6 +231,7 @@ uv run czech-infer export data/generation/smoke/teacher/runs/r1 --requests ... -
 uv run czech-gen teacher-collect  --config ... --out data/generation/smoke answers.jsonl
 uv run czech-gen validate         --config ... --out data/generation/smoke
 uv run czech-gen status data/generation/smoke
+uv run czech-gen report data/generation/smoke --out data/generation/smoke-report   # docs/pilot.md
 ```
 
 * **One configuration per directory.** A run directory (`run.json`, `instances.jsonl`,

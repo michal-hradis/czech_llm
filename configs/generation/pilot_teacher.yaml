@@ -1,0 +1,121 @@
+# Pilot dataset (#8), teacher part: the teacher task adapters of #23 and the teacher route for
+# morphology on dataset v0.2 train with the definitive bench-0.2 exclusions. The local part
+# (deterministic and UD annotation targets) is pilot_local.yaml, in its own run directory.
+#
+# Teacher: Gemma 4 31B IT without thinking for every family, the main teacher of #6
+# (docs/teachers.md). The #6 alternatives for single families (Qwen3.8-27B for modernization,
+# Gemma 4 26B-A4B for translation) are compared on the same first instances in
+# pilot_teacher_alt.yaml; gpt-oss-120b for relevance is not used because the relevance adapter
+# already asks for an explicit grade per candidate, the change #6 proposed to test with Gemma.
+#
+#   GPUS=<g> PORT=8016 MODEL=google/gemma-4-31B-it MAX_LEN=16384 \
+#       REVISION=842da3794eaa0b77d5f08bae87a17459d91ff475 VLLM=../vllm-venv/bin/vllm \
+#       scripts/serve_vllm.sh --reasoning-parser gemma4 --limit-mm-per-prompt '{"image": 0, "video": 0}'
+#   D=$CZECH_CORPUS_DATA/generation/pilot-teacher
+#   uv run czech-gen sample      --config configs/generation/pilot_teacher.yaml --out $D
+#   uv run czech-gen teacher-run --config configs/generation/pilot_teacher.yaml --out $D
+#   uv run czech-gen sample      ...      # derived: relevance and highlights from the queries
+#   uv run czech-gen teacher-run ...
+#   uv run czech-gen sample      ...      # derived: rerank instances from the graded candidates
+#   uv run czech-gen generate    ...      # the rerank projection (no teacher)
+#   uv run czech-gen validate    ...
+name: pilot-teacher
+mode: production               # definitive exclusions; the teacher is the #6 initial choice
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 8
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.nothink.yaml
+    concurrency: 96
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  # ---- extraction
+  ext.ner:
+    n: 2500
+    sampler: ner_passage
+    generator: ner_teacher
+    length_words: [40, 200]
+    parameters: {label_set: {choice: {all: 2, subset: 1}}, allow_nested: {choice: {false: 3, true: 1}}}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 2}}
+  # ---- summarization
+  sum.abstractive:
+    n: 1500
+    sampler: generic_text
+    generator: summary
+    length_words: [120, 500]
+    parameters: {length: {choice: {one_sentence: 1, 2-3_sentences: 1, max_50_words: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
+  # ---- historical
+  hist.modernize:
+    n: 1500
+    sampler: generic_text
+    generator: modernize
+    length_words: [40, 200]
+    parameters: {degree: {choice: {light: 1, full: 1}}}
+    # only 26 eligible 1800-1849 transcriptions in train: a small cell, the rest split evenly
+    mixture: {by: period, weights: {"1800-1849": 1, "1850-1899": 28, "1900-1944": 28}}
+  # ---- translation
+  tr.translate:
+    n: 1500
+    sampler: generic_text
+    generator: translate
+    length_words: [30, 200]
+    parameters: {direction: {choice: {cs-en: 3, cs-de: 1, cs-sk: 1}}}
+    # the catalogue selects contemporary sources (1990+) for translation
+  # ---- retrieval
+  ret.query_generate:
+    n: 2000
+    sampler: generic_text
+    generator: query_teacher
+    length_words: [50, 150]
+    parameters: {n_queries: 2, style: {choice: {question: 1, keywords: 1}}}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 2}}
+  ret.relevance_classify:
+    n: 2000
+    from_task: ret.query_generate
+    sampler: relevance_candidates
+    generator: relevance_grades
+    length_words: [15, 150]
+    n_candidates: [3, 6]
+    retrieval_docs: 4000
+  ret.rerank:
+    n: 1500
+    from_task: ret.relevance_classify
+    sampler: rerank_from_relevance
+    generator: rank_from_grades
+  ret.relevant_span_highlight:
+    n: 1500
+    from_task: ret.query_generate
+    sampler: highlight_from_query
+    generator: highlight_teacher
+    length_words: [50, 500]
+    negative_share: 0.2
+  # ---- morphology, teacher route (silver; the UD gold route is in pilot_local.yaml)
+  morph.lemmatize:
+    n: 2000
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [5, 40]
+    parameters: {mode: {choice: {all_words: 2, selected: 1}}, lemma_convention: {choice: {dictionary: 1, ud: 1}}}
+    mixture: {by: text_origin, weights: {born_digital: 1, transcription: 1, ocr: 1}}
+  morph.pos_tag:
+    n: 1500
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [5, 40]
+    parameters: {mode: {choice: {all_words: 1, selected: 1}}}
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
+  morph.feature_identify:
+    n: 1500
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [4, 30]
+    sentences: [1, 1]
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
