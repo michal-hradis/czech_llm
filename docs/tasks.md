@@ -238,7 +238,8 @@ The two are separate:
 
 Tasks with `benchmark.initial: true` (38) are **candidates** for a representative
 teacher-selection benchmark (#4, #6), not a mandatory set for every experiment. #4 selects among
-them by importance, data availability and cost. The validator only requires that each of the
+them by importance, data availability and cost. The selection for bench-0.1 and the reasons are in
+[benchmark.md](benchmark.md). The validator only requires that each of the
 `contemporary`, `historical`, `ocr` and `applications` slices has at least five candidates.
 
 Benchmark inputs come from #2 `test` documents (and benchmark-only sources such as WMT).
@@ -271,5 +272,5 @@ and refuse to produce those combinations.
 4. Run `uv run czech-tasks validate` and `uv run czech-tasks docs`, then commit both the YAML and
    the regenerated `docs/task_catalogue.md`. A test fails if the generated file is stale.
 
-The catalogue is versioned with the repository. Benchmark versions (#4) record the git commit
-of the catalogue they were built from.
+The catalogue is versioned with the repository. Benchmark versions (#4) record a hash of the
+catalogue files (`catalogue_sha256`) and the git commit they were built from.

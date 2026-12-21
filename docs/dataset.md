@@ -12,10 +12,12 @@ text from before 1990 is 53 % (39 % in v0.1). Documents are also linked into one
 component by shared Kramerius uuids and by partial text overlap. Of the 700 overlap links found,
 138 join a semANT excerpt to a Wikisource or BUT-LCC text of the same work.
 
-**The splits are not frozen yet.** v0.2 is the candidate for the definitive release, including
-the benchmark reserve. It becomes definitive, with its id lists committed, once the remaining
-limitations listed under [Benchmark reserve](#benchmark-reserve) are resolved or accepted.
-v0.1 is superseded.
+**The v0.2 splits are fixed for the initial benchmark and teacher experiments** (#4, #6): the
+benchmark bench-0.1 is built from v0.2 as it is, and its manifest records the hash of the v0.2
+`build.json` ([benchmark.md](benchmark.md)). The split membership is committed in
+`splits/v0.2/` (document ids per split, gzipped, and the dropped duplicates; no text), so it can
+be checked without the data. Do not rebuild v0.2 in place; a new build is a new version. The remaining limitations listed under [Benchmark reserve](#benchmark-reserve) are
+accepted for now. v0.1 is superseded.
 
 ## Purpose and target volume
 
@@ -121,9 +123,9 @@ conflicting or missing frozen assignments. It is deliberately not implemented ye
 ### Benchmark reserve
 
 `test` is the **benchmark reserve for #4**. Its documents, and anything in the same component,
-must not be used for training-data generation (#7–#9). The reserve becomes definitive with the
-first release that includes semANT (v0.2 is the candidate). Its id lists will then be committed
-to the repo so that it is fixed and visible in Git even though the data is not.
+must not be used for training-data generation (#7–#9). The ids of the documents and components
+that the benchmark uses are committed in `benchmark/<version>/exclusions.json`, together with the
+source-level exclusions (WMT in every split).
 
 Known limitations (review of PR #10):
 
