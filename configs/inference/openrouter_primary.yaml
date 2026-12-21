@@ -1,0 +1,28 @@
+# Hosted annotator / judge on OpenRouter. Only send texts that may be sent to a hosted service
+# (see docs/sources.md for the licences of the sources).
+name: openrouter-primary
+provider: openrouter
+base_url: https://openrouter.ai/api/v1
+api_key_env: OPENROUTER_API_KEY
+model: openai/gpt-6.2-sol      # candidate primary judge/annotator; override with --model
+generation:
+  seed: 0
+  max_tokens: request
+  extra_max_tokens: 4096       # room for reasoning on top of the request's output budget
+# This model accepts no temperature (see its supported_parameters in `czech-infer models`); judge
+# requests ask for temperature 0, so it is dropped explicitly (and recorded in the settings).
+drop_params: [temperature]
+reasoning:
+  effort: medium               # OpenRouter unified reasoning settings: effort | max_tokens, exclude, enabled
+extra_body:
+  provider:
+    require_parameters: true   # route only to providers that support every parameter sent
+    allow_fallbacks: true
+  usage:
+    include: true              # usage with cost (newer API versions always include it)
+request_params: allow
+require_model_match: false     # OpenRouter may report a dated model id; mismatches are recorded per result
+client:
+  concurrency: 16              # respect the account's rate limits; 429 responses are retried with backoff
+  timeout_s: 900
+  max_retries: 8
