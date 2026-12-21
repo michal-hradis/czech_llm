@@ -1,0 +1,9 @@
+# A teacher endpoint for the #23 tests: never contacted (tests answer through a mock `send` or an
+# httpx mock transport); its model and settings give the teacher identity the jobs are pinned to.
+name: mock-teacher
+provider: vllm
+base_url: http://mock.invalid/v1
+api_key_env: null
+model: mock-teacher
+generation: {temperature: 0.0, max_tokens: request}
+client: {concurrency: 2, max_retries: 0}

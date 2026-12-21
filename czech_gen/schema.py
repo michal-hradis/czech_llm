@@ -101,6 +101,8 @@ def make_instance(*, task_id: str, parameters: dict, input: dict, sources: list[
     ident = {"task_id": task_id, "parameters": parameters, "input": input, "derived": derived,
              "sampler": sampler["name"],
              "sources": [[s["doc_id"], s["start"], s["end"], s["role"], s["field"]] for s in sources]}
+    if (strata or {}).get("from_record"):     # derived from a record: another upstream record
+        ident["from_record"] = strata["from_record"]   # (e.g. another teacher's grades) is another instance
     return {"schema_version": SCHEMA_VERSION, "instance_id": f"{task_id}/{sha16(ident)}", "task_id": task_id,
             "parameters": parameters, "input": input, "sources": sources, "derived": derived,
             "sampler": dict(sampler), "seed": seed, "strata": strata or {}}

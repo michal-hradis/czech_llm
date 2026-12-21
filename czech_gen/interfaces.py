@@ -62,17 +62,58 @@ class GenericSampler(Sampler):
                              seed=ctx.seed, strata=stratum)
 
 
+def configured_values(spec: dict, task: dict, name: str) -> list | None:
+    """The values a run can give a parameter: the spec's (a value or the keys of a choice), else
+    the catalogue default; None if neither (the parameter is then absent)."""
+    conf = spec.get("parameters") or {}
+    if name in conf:
+        v = conf[name]
+        return list(v["choice"]) if isinstance(v, dict) and "choice" in v else [v]
+    d = next((p for p in task.get("parameters") or [] if p["name"] == name), {})
+    return [d["default"]] if "default" in d else None
+
+
 class _Generator:
     name = "abstract"
     version = "0"
     method = "deterministic"
+    # parameter -> the values the generator honours; REQUIRED_PARAMS must be configured (no default)
+    SUPPORTED: dict[str, tuple] = {}
+    REQUIRED_PARAMS: tuple = ()
+    route: str | None = None       # the catalogue generation route the generator implements (None: the default)
+
+    def check_spec(self, task: dict, spec: dict) -> None:
+        """Refuse, when the run is set up, a spec whose parameter values the generator would not
+        honour (instead of silently producing other targets)."""
+        from .sample import SpecError
+        if spec.get("route") != self.route:
+            raise SpecError(f"{task['id']}: generator {self.name} implements the "
+                            f"{self.route or 'default'} route, the spec asks for {spec.get('route') or 'the default'}")
+        for name in self.REQUIRED_PARAMS:
+            if configured_values(spec, task, name) is None:
+                raise SpecError(f"{task['id']}: generator {self.name} needs parameters.{name} configured")
+        for name, allowed in self.SUPPORTED.items():
+            vals = configured_values(spec, task, name)
+            flat = [x for v in vals or [] for x in (v if isinstance(v, list) else [v])]
+            bad = [v for v in flat if str(v).lower() not in {str(a).lower() for a in allowed}]
+            if bad:
+                raise SpecError(f"{task['id']}: generator {self.name} does not generate {name}={bad}; "
+                                f"configure parameters.{name} within {list(allowed)}")
 
     def __init__(self, pool=None):
         self.pool = pool                # the SourcePool, for generators that read the source documents
         self.records = {}               # record_id -> stored record (set by the run; projections read it)
 
     def generation(self) -> dict:
-        return {"method": self.method, "generator": self.name, "generator_version": self.version}
+        g = {"method": self.method, "generator": self.name, "generator_version": self.version}
+        if self.route:
+            g["route"] = self.route
+        return g
+
+    def generation_for(self, instance: dict) -> dict:
+        """The generation of one record: generation() plus per-record provenance (e.g. the
+        upstream record a projection reads)."""
+        return self.generation()
 
     def validate(self, instance: dict, target: dict) -> list[str]:
         return []

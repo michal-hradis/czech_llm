@@ -4,8 +4,9 @@ The runner (#5) already separates reasoning from the answer when the endpoint re
 (`reasoning_content`, `reasoning`, or `<think>` tags with `strip_think`). Answers are cleaned here
 again, because a target must never contain teacher thinking:
 
-* `final_answer` removes a `<think>...</think>` block left in the content; an unterminated one
-  means that the model gave no final answer (Reject). Code fences around the whole answer are
+* `final_answer` removes the `<think>...</think>` blocks before the answer (one or several; the
+  first one's opening tag may be missing); an unterminated one means that the model gave no final
+  answer, and reasoning markup after the start of the answer is a Reject. Code fences around the whole answer are
   removed.
 * `parse_json` reads a JSON value of the expected type. A preamble or epilogue around one JSON
   value ("Here is the JSON: {...}") is tolerated and reported in `notes`; anything else is a
@@ -23,17 +24,31 @@ from .interfaces import Reject
 
 _FENCE = re.compile(r"^\s*```[\w-]*[ \t]*\n(.*?)\n?```\s*$", re.S)
 _THINK_OPEN = re.compile(r"<think>|<thinking>|<reasoning>", re.I)
-_THINK_BLOCK = re.compile(r"^\s*(?:<(think|thinking|reasoning)>)?.*?</(think|thinking|reasoning)>\s*", re.S | re.I)
+_THINK_CLOSE = re.compile(r"</(think|thinking|reasoning)>", re.I)
+_THINK_ANY = re.compile(r"</?(think|thinking|reasoning)>", re.I)
+_LEADING_THINK = re.compile(r"\s*<(think|thinking|reasoning)>", re.I)
 
 
 def final_answer(output: str | None) -> str:
     if output is None:
         raise Reject("no answer")
     text = output
-    if re.search(r"</(think|thinking|reasoning)>", text, re.I):
-        text = _THINK_BLOCK.sub("", text, count=1)
-    elif _THINK_OPEN.search(text):
+    first = _THINK_CLOSE.search(text)
+    if first:                       # leading reasoning; its opening tag may be in the chat template
+        head = text[:first.start()]
+        op = _THINK_OPEN.search(head)
+        if op and head[:op.start()].strip():
+            raise Reject("reasoning markup inside the answer; give the final answer only")
+        text = text[first.end():]
+        while _LEADING_THINK.match(text):           # further reasoning blocks before the answer
+            close = _THINK_CLOSE.search(text)
+            if not close:
+                raise Reject("the answer is an unterminated reasoning trace, without a final answer")
+            text = text[close.end():]
+    if _LEADING_THINK.match(text) and not _THINK_CLOSE.search(text):
         raise Reject("the answer is an unterminated reasoning trace, without a final answer")
+    if _THINK_ANY.search(text):
+        raise Reject("reasoning markup inside the answer; give the final answer only")
     m = _FENCE.match(text)
     if m:
         text = m.group(1)

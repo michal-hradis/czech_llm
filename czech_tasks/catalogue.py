@@ -357,6 +357,27 @@ def validate(cat: Catalogue | None = None) -> list[str]:
             for r in gen.get("resources", []) or []:
                 if r not in resources:
                     errs.append(f"{tid}: unknown generation resource {r!r}")
+            for rname, route in (gen.get("routes") or {}).items():
+                # another generation method for the same task, with its own source eligibility
+                where = f"{tid}: generation.routes.{rname}"
+                if route.get("method") not in METHODS:
+                    errs.append(f"{where}: method must be one of {sorted(METHODS)}")
+                if not route.get("description") or not route.get("validation"):
+                    errs.append(f"{where}: needs a description and validation")
+                for r in route.get("resources", []) or []:
+                    if r not in resources:
+                        errs.append(f"{where}: unknown resource {r!r}")
+                rsel = route.get("select") or {}
+                for key, allowed in (("period", PERIODS), ("genre", GENRES), ("text_origin", TEXT_ORIGINS)):
+                    for v in rsel.get(key, []) or []:
+                        if v not in allowed:
+                            errs.append(f"{where}: select.{key} value {v!r} not in the #2 schema")
+                for flag in rsel.get("requires", []) or []:
+                    if flag not in req_flags:
+                        errs.append(f"{where}: unknown requires flag {flag!r}")
+                lw = route.get("length_words")
+                if lw is not None and not (isinstance(lw, list) and len(lw) == 2 and 0 < lw[0] <= lw[1]):
+                    errs.append(f"{where}: length_words must be [min, max]")
             val = task.get("validation") or {}
             for k in ("target", "format", "metric"):
                 if not val.get(k):

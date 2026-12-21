@@ -133,7 +133,10 @@ renderings.
   exclusion manifest;
 * the status and target agree;
 * the generation method is one the catalogue allows for the task (a `hybrid` task allows any;
-  a `deterministic` task, only a deterministic one);
+  a `deterministic` task, only a deterministic one), or, for a record naming a route
+  (`generation.route`, catalogue `generation.routes`), that route's method; for a task with
+  routes, the primary document is eligible for the record's route (#23: a teacher annotation
+  never stands in for gold annotation);
 * a teacher record names its model;
 * the target renders in the task's default representation, or, if the default cannot express it
   (a span across an OCR line break in a one-line list), in another supported representation;
@@ -151,17 +154,21 @@ class LocalGenerator:               # target(instance) -> target; raise Reject /
 class TeacherGenerator:             # prompt_template(); request(instance) or requests(instance) -> {part: request};
                                     # parse / parse_part -> value; combine(instance, values) -> target;
                                     # validate(record, target); feedback(problems) (#23)
+# every generator: SUPPORTED / REQUIRED_PARAMS (parameters it honours, checked by check_spec when
+# the run is set up), route (the catalogue route it implements), generation_for(instance)
 ```
 
 * **Registry.** A run config names samplers and generators from `czech_gen/registry.py`: the
   fixtures of this foundation plus the task implementations (#22: `czech_gen/det/`, see
-  [generation_deterministic.md](generation_deterministic.md)).
+  [generation_deterministic.md](generation_deterministic.md); #23: `teacher_tasks.py`,
+  `morph_teacher.py`, see [teacher_generation.md](teacher_generation.md)).
 * **Samplers** get documents only from `ctx.pool`. They get positions and parameters from
   `ctx.u(...)`, `ctx.rng(...)` and `ctx.parameters(task, spec, doc, **fixed)`. They build
   instances with `schema.make_instance` and `schema.source_ref`, and spans with `units` (passage,
   sentence run, document start, whole document).
 * **Teacher answers.** A teacher's answer is used only if it answers the issued request
-  (`request_sha256`); an answer to an older prompt or input is stale and ignored. Multi-part
+  (`request_sha256`) and comes from the job's teacher (model and endpoint fingerprint); an
+  answer to an older prompt or input is stale and ignored. Multi-part
   requests, bounded retries (feedback, larger budget, resend), the attempt ledger and the runner
   loop are described in [teacher_generation.md](teacher_generation.md) (#23).
 * **Rendering (#24).** `render.as_example(record)` turns a record into a catalogue example, so

@@ -28,9 +28,10 @@ teacher: {profile: gemma-31b, max_attempts: 3}
 tasks:
   ext.ner:
     n: 24
-    sampler: generic_text
+    sampler: ner_passage         # generic_text, and the chosen types for label_set=subset
     generator: ner_teacher
     length_words: [40, 200]
+    parameters: {label_set: {choice: {all: 2, subset: 1}}, allow_nested: {choice: {false: 3, true: 1}}}
     mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 1}}
   sum.abstractive:
     n: 12

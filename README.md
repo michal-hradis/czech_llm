@@ -99,7 +99,8 @@ via the #3 renderers.
 * [docs/generation_deterministic.md](docs/generation_deterministic.md): deterministic and UD-annotation
   targets for 15 tasks (#22), `configs/generation/deterministic.yaml`
 * [docs/teacher_generation.md](docs/teacher_generation.md): teacher targets (#23): controlled prompts,
-  task adapters (NER, summary, modernization, translation, retrieval chain), retries, resumable ledger
+  task adapters (NER, summary, modernization, translation, retrieval chain, the teacher route for
+  morphology on text without annotation), retries, teacher identity, resumable ledger
 * `configs/generation/`: run configs; `tests/fixtures/gen/`: fixture records for #22–#24
 
 ```bash

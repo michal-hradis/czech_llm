@@ -33,11 +33,11 @@ from czech_tasks import catalogue as catmod
 from . import registry
 from .exclusions import ExclusionError, Exclusions
 from .interfaces import LocalGenerator, Reject, Skip, TeacherGenerator
-from .pool import SourcePool
-from .sample import SampleCtx, resolve_spec, sample_task
+from .pool import SourcePool, matches
+from .sample import SampleCtx, quotas, resolve_spec, sample_task, stratum_of
 from .schema import SCHEMA_VERSION, make_record, primary_source, sha16
 from .store import RunStore, StoreError
-from .teacher import Ledger, TeacherJobs, load_profile, resolve_settings, run_requests
+from .teacher import Ledger, TeacherJobs, load_profile, resolve_settings, run_requests, teacher_identity
 from .validate import check_instance, check_record
 
 # a record of these generation fields makes an instance done for the generator
@@ -94,6 +94,7 @@ class Run:
         self.specs = {tid: resolve_spec(self.cat, tid, spec) for tid, spec in cfg["tasks"].items()}
         self.generators = {}
         self.teacher_settings = {}
+        self.teacher_identity = {}         # task -> {profile, model, config_fingerprint}: jobs are pinned to it
         for tid, spec in self.specs.items():
             if spec.get("sampler") not in self.samplers:
                 raise ValueError(f"{tid}: unknown sampler {spec.get('sampler')!r}")
@@ -111,9 +112,13 @@ class Run:
                 if gname not in self.generator_classes:
                     raise ValueError(f"{tid}: unknown generator {gname!r}")
                 gen = self.generator_classes[gname](pool)
+                gen.check_spec(self.cat.task(tid), spec)   # parameters it would not honour are refused
                 if isinstance(gen, TeacherGenerator):
                     self.teacher_settings[tid] = resolve_settings(cfg, tid, spec)
                     gen.configure(self.teacher_settings[tid])
+                    prof = self.teacher_settings[tid].get("profile")
+                    if prof:
+                        self.teacher_identity[tid] = teacher_identity(cfg, prof)
                 self.generators[tid] = gen
 
     @classmethod
@@ -184,31 +189,55 @@ class Run:
         """Instances built from accepted records of an upstream task (`from_task`): e.g. relevance
         candidates around a teacher-generated query, or a projection of graded candidates into a
         ranking. Upstream records are taken in a seeded order; the same record always gives the
-        same instance, so a rerun after more upstream records only adds instances, up to n."""
+        same instance, so a rerun after more upstream records only adds instances, up to n.
+
+        The downstream task's own restrictions apply: the primary document of every derived
+        instance (the upstream record's primary source, e.g. the query's passage) must be in the
+        task's selection (`select`, after the catalogue's), and the instances fill the task's
+        mixture quotas, counting the stored ones."""
         sampler = self.samplers[spec["sampler"]]
         task = self.cat.task(tid)
+        mixture = spec.get("mixture")
+        want = quotas(spec["n"], mixture)
         up = sorted((r for r in store.records().values()
                      if r["task_id"] == spec["from_task"] and r["validation"]["status"] == "accepted"),
                     key=lambda r: ctx.u(tid, "order", r["record_id"]))
-        have = {i["instance_id"] for i in store.instances() if i["task_id"] == tid}
-        n_have = len(have)
-        out, no_input = [], 0
+        stored = [i for i in store.instances() if i["task_id"] == tid]
+        have = {i["instance_id"] for i in stored}
+        filled = Counter((i.get("strata") or {}).get("cell", "all") for i in stored)
+        out: list[dict] = []
+        skipped: Counter = Counter()
         if hasattr(sampler, "prepare"):          # e.g. a retrieval index over the pool
             sampler.prepare(ctx, task, spec)
         for rec in up:
-            inst = sampler.make_derived(ctx, task, spec, rec, rec.get("strata") or {})
-            if inst is None:
-                no_input += 1
+            if all(filled[c] >= k for c, k in want.items()):
+                break
+            prim = primary_source(rec)
+            doc = self.pool.get(prim["doc_id"]) if prim else None
+            if doc is None or not matches(doc, spec["select"]):
+                skipped["not_in_selection"] += 1          # e.g. a contemporary passage for a historical task
                 continue
+            cell = stratum_of(doc, mixture)
+            if cell is None or filled[cell] >= want.get(cell, 0):
+                skipped["cell_full_or_unwanted"] += 1
+                continue
+            stratum = {"cell": cell, **({"by": mixture["by"]} if mixture else {})}
+            inst = sampler.make_derived(ctx, task, spec, rec, stratum)
+            if inst is None:
+                skipped["no_suitable_input"] += 1
+                continue
+            p = primary_source(inst)
+            if p is None or p["doc_id"] != doc["id"]:
+                raise ValueError(f"sampler {sampler.name}: the primary source of {inst['instance_id']} must be the "
+                                 f"upstream record's primary document {doc['id']}")
             if inst["instance_id"] in have:
                 continue
-            if n_have >= spec["n"]:
-                break
             out.append(inst)
             have.add(inst["instance_id"])
-            n_have += 1
-        stats = {"upstream_records": len(up), "no_suitable_input": no_input, "wanted": {"all": spec["n"]},
-                 "sampled": {"all": n_have}, "short": {"all": spec["n"] - n_have} if n_have < spec["n"] else {}}
+            filled[cell] += 1
+        sampled = {c: filled[c] for c in want}
+        stats = {"upstream_records": len(up), **dict(skipped), "wanted": want, "sampled": sampled,
+                 "short": {c: k - sampled[c] for c, k in want.items() if sampled[c] < k}}
         return out, stats
 
     @staticmethod
@@ -245,31 +274,36 @@ class Run:
             if not isinstance(gen, LocalGenerator):
                 continue
             gen.records = store.records()          # projections read their upstream record
-            c: Counter = Counter()
-            for inst in self._pending(store, tid):
-                generation = gen.generation()
-                try:
-                    target = gen.target(inst)
-                except Reject as e:
-                    rec = make_record(inst, target=None, generation=generation, status="rejected",
-                                      problems=[str(e)], provenance=prov)
-                except Skip as e:
-                    rec = make_record(inst, target=None, generation=generation, status="skipped",
-                                      problems=[str(e)], provenance=prov)
-                else:
-                    rec = make_record(inst, target=target, generation=generation, status="accepted", provenance=prov)
-                    problems = check_record(rec, self.pool, self.cat, gen, self.expected_provenance())
-                    if problems:
-                        rec = make_record(inst, target=target, generation=generation, status="rejected",
-                                          problems=problems, provenance=prov)
-                store.add_record(rec)
-                c[rec["validation"]["status"]] += 1
-            report[tid] = dict(c)
+            with store.bulk():
+                report[tid] = self._generate_task(store, tid, gen, prov)
         return report
+
+    def _generate_task(self, store: RunStore, tid: str, gen: LocalGenerator, prov: dict) -> dict:
+        c: Counter = Counter()
+        for inst in self._pending(store, tid):
+            generation = gen.generation_for(inst)
+            try:
+                target = gen.target(inst)
+            except Reject as e:
+                rec = make_record(inst, target=None, generation=generation, status="rejected",
+                                  problems=[str(e)], provenance=prov)
+            except Skip as e:
+                rec = make_record(inst, target=None, generation=generation, status="skipped",
+                                  problems=[str(e)], provenance=prov)
+            else:
+                rec = make_record(inst, target=target, generation=generation, status="accepted", provenance=prov)
+                problems = check_record(rec, self.pool, self.cat, gen, self.expected_provenance())
+                if problems:
+                    rec = make_record(inst, target=target, generation=generation, status="rejected",
+                                      problems=problems, provenance=prov)
+            store.add_record(rec)
+            c[rec["validation"]["status"]] += 1
+        return dict(c)
 
     def _teacher_jobs(self, store: RunStore, tid: str) -> TeacherJobs:
         return TeacherJobs(self.generators[tid], self.teacher_settings[tid], self.provenance(store),
-                           check=lambda r: check_record(r, self.pool, self.cat, provenance=self.expected_provenance()))
+                           check=lambda r: check_record(r, self.pool, self.cat, provenance=self.expected_provenance()),
+                           identity=self.teacher_identity.get(tid))
 
     def _teacher_tasks(self, tasks: set[str] | None = None) -> list[str]:
         return [t for t, g in self.generators.items() if isinstance(g, TeacherGenerator) and (not tasks or t in tasks)]
@@ -284,7 +318,8 @@ class Run:
         while (out / f"{tid}.{gen.name}.batch-{k:03d}.jsonl").exists():
             k += 1
         path = out / f"{tid}.{gen.name}.batch-{k:03d}.jsonl"
-        reqs = self._teacher_jobs(store, tid).issue(store, ledger, self._task_instances(store, tid), path.name)
+        with store.bulk():
+            reqs = self._teacher_jobs(store, tid).issue(store, ledger, self._task_instances(store, tid), path.name)
         if not reqs:
             return [], None
         with open(path, "x", encoding="utf-8") as f:
@@ -306,7 +341,8 @@ class Run:
         ledger = Ledger(store)
         report = {}
         for tid in self._teacher_tasks(tasks):
-            stats = self._teacher_jobs(store, tid).collect(store, ledger, self._task_instances(store, tid), answers)
+            with store.bulk():
+                stats = self._teacher_jobs(store, tid).collect(store, ledger, self._task_instances(store, tid), answers)
             report[tid] = dict(stats)
         return report
 
@@ -344,6 +380,9 @@ class Run:
                     answers.update(send(prof, reqs))
                     continue
                 endpoint = load_profile(self.cfg, prof, overrides)
+                if endpoint.fingerprint() != teacher_identity(self.cfg, prof)["config_fingerprint"]:
+                    raise ValueError(f"profile {prof}: the overrides {sorted(overrides or {})} change the teacher's "
+                                     "inference settings; configure another profile instead")
                 answers.update(run_requests(endpoint, reqs, out / "runs" / f"{prof}.{endpoint.fingerprint()}",
                                             f"round {rnd}", transport=transport))
             collected = self.teacher_collect(store, answers, tasks)

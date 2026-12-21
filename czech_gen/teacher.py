@@ -32,6 +32,13 @@ An answer counts only for the attempt it answers: its `request_sha256` must equa
 request's. A part's attempts count only while its base request is unchanged (a changed budget or
 prompt makes them outdated, and the part starts again under new attempt numbers).
 
+**Teacher identity.** A job is also keyed by the teacher it is meant for: the #5 endpoint
+config fingerprint of its profile (model, revision, sampling, reasoning, response format, ...;
+not the URL or the concurrency). A changed teacher or material setting is a new job: no earlier
+answer or record of another teacher is reused. Every answer must come from the job's teacher (its
+`model` and `config_fingerprint`), otherwise it is ignored (`wrong_teacher`); without a
+configured profile the first answer of a job pins the teacher for its other parts and retries.
+
 **Records.** A job ends with one record: accepted (all parts ok, combined and validated),
 rejected (a part ran out of attempts, or the parts do not combine) or skipped. The record carries
 the model, the request hashes, the number of attempts, the token usage and the cost; the rejected
@@ -52,7 +59,7 @@ from czech_infer.store import request_sha256
 
 from . import answers as ans_mod
 from .interfaces import Reject, Skip, TeacherGenerator
-from .schema import make_record, sha16
+from .schema import canonical_json as canonical, make_record, sha16
 from .store import RunStore, _read, _repair, now_iso
 
 DEFAULTS = {"max_attempts": 3, "budget_cap": 4}
@@ -60,14 +67,29 @@ RUNNER_FIELDS = ("model", "provider", "config_fingerprint", "settings", "respons
 TERMINAL = ("ok", "exhausted", "skip")
 
 
+class MixedTeachers(Exception):
+    pass
+
+
 def part_request_id(instance_id: str, part: str, attempt: int) -> str:
     base = instance_id if part == "main" else f"{instance_id}#{part}"
     return base if attempt == 1 else f"{base}~a{attempt}"
 
 
-def job_key(instance_id: str, gen: TeacherGenerator) -> str:
+GEN_KEYS = ("generator", "generator_version", "prompt_sha256")
+
+
+def job_key(instance_id: str, gen: TeacherGenerator, identity: dict | None = None) -> str:
     g = gen.generation()
-    return f"{instance_id}|{sha16({k: g.get(k) for k in ('generator', 'generator_version', 'prompt_sha256')})}"
+    key = {k: g.get(k) for k in GEN_KEYS}
+    if identity:
+        key["config_fingerprint"] = identity["config_fingerprint"]
+    return f"{instance_id}|{sha16(key)}"
+
+
+def teacher_of(result: dict) -> dict:
+    """The teacher that produced an answer: model and endpoint config fingerprint."""
+    return {"model": result.get("model"), "config_fingerprint": result.get("config_fingerprint")}
 
 
 # ----------------------------------------------------------------------------- ledger
@@ -79,7 +101,8 @@ class Ledger:
         self.store = store
         self.path = store.root / "teacher" / "ledger.jsonl"
         self.attempts: dict[tuple[str, str], list[dict]] = {}    # (job, part) -> attempts by number
-        self.by_request: dict[str, dict] = {}
+        self.by_request: dict[tuple[str, str], dict] = {}         # (job, request id) -> attempt
+        self.jobs: set[str] = set()
         _repair(self.path)
         for ev in _read(self.path):
             self._index(ev)
@@ -88,9 +111,10 @@ class Ledger:
         if ev["type"] == "attempt":
             a = dict(ev, result=None)
             self.attempts.setdefault((ev["job"], ev["part"]), []).append(a)
-            self.by_request[ev["request_id"]] = a
+            self.by_request[(ev["job"], ev["request_id"])] = a
+            self.jobs.add(ev["job"])
         elif ev["type"] == "result":
-            a = self.by_request.get(ev["request_id"])
+            a = self.by_request.get((ev.get("job"), ev["request_id"]))
             if a is not None and a["request_sha256"] == ev["request_sha256"]:
                 a["result"] = ev
 
@@ -110,7 +134,7 @@ class Ledger:
         return self.attempts.get((job, part), [])
 
     def has_job(self, job: str) -> bool:
-        return any(k[0] == job for k in self.attempts)
+        return job in self.jobs
 
 
 # ----------------------------------------------------------------------------- attempts
@@ -147,11 +171,12 @@ def build_attempt(base: dict, history: list[dict], cap: int) -> dict:
     return prev                                     # failed / no_answer: resend
 
 
-def job_state(gen: TeacherGenerator, inst: dict, ledger: Ledger, settings: dict) -> dict:
+def job_state(gen: TeacherGenerator, inst: dict, ledger: Ledger, settings: dict,
+              identity: dict | None = None) -> dict:
     """{part: {state, ...}} with state new | outstanding | retry (with the request to send and its
     attempt number), ok | exhausted | skip (with the last result); plus `attempts`, the number of
     attempts of the current base requests."""
-    job = job_key(inst["instance_id"], gen)
+    job = job_key(inst["instance_id"], gen, identity)
     cap = int(settings.get("budget_cap", DEFAULTS["budget_cap"]))
     max_attempts = int(settings.get("max_attempts", DEFAULTS["max_attempts"]))
     parts, total = {}, 0
@@ -197,18 +222,41 @@ def _terminal(state: dict) -> bool:
 class TeacherJobs:
     """Issue and collect the teacher jobs of one task (one generator) in a run directory."""
 
-    def __init__(self, gen: TeacherGenerator, settings: dict, provenance: dict, check=None):
+    def __init__(self, gen: TeacherGenerator, settings: dict, provenance: dict, check=None,
+                 identity: dict | None = None):
         self.gen = gen
         self.settings = {**DEFAULTS, **(settings or {})}
         self.provenance = provenance
         self.check = check                      # check(record) -> problems (validate.check_record)
+        self.identity = identity                # {profile, model, config_fingerprint} of the configured teacher
+        g = gen.generation()
+        self._gen_key = {k: g.get(k) for k in GEN_KEYS}
+
+    def state(self, inst: dict, ledger: Ledger) -> dict:
+        return job_state(self.gen, inst, ledger, self.settings, self.identity)
 
     # -------------------------------------------------------------- records
     def _records_of(self, store: RunStore, inst: dict) -> list[dict]:
-        g = self.gen.generation()
-        keys = ("generator", "generator_version", "prompt_sha256")
-        return [r for r in store.records().values() if r["instance_id"] == inst["instance_id"]
-                and all(r["generation"].get(k) == g.get(k) for k in keys)]
+        """Records of this generator for the instance, from the configured teacher (a record
+        skipped before any request belongs to every teacher)."""
+        out = []
+        for r in store.records_of(inst["instance_id"]):
+            g = r["generation"]
+            if any(g.get(k) != v for k, v in self._gen_key.items()):
+                continue
+            if self.identity and g.get("attempts") and g.get("config_fingerprint") != self.identity["config_fingerprint"]:
+                continue
+            out.append(r)
+        return out
+
+    def _pinned(self, state: dict) -> dict | None:
+        """The teacher a job's answers must come from: the configured one, else that of the
+        job's first answer."""
+        if self.identity:
+            return {"model": self.identity["model"], "config_fingerprint": self.identity["config_fingerprint"]}
+        firsts = [a["result"] for p in state["parts"].values() for a in p["attempts"] if a.get("result")]
+        firsts.sort(key=lambda r: r.get("at") or "")
+        return teacher_of(firsts[0]) if firsts else None
 
     def finished(self, store: RunStore, ledger: Ledger, inst: dict, state: dict | None = None) -> bool:
         """A job is finished when a record matches its current state: an accepted or skipped
@@ -219,7 +267,7 @@ class TeacherJobs:
             return False
         if any(r["validation"]["status"] in ("accepted", "skipped") for r in recs):
             return True
-        state = state or job_state(self.gen, inst, ledger, self.settings)
+        state = state or self.state(inst, ledger)
         if not ledger.has_job(state["job"]) and not state.get("skip"):
             return True
         return _terminal(state) and any(r["generation"].get("attempts") == state["attempts"] for r in recs)
@@ -233,6 +281,10 @@ class TeacherJobs:
         finals = {p: s["attempts"][-1] for p, s in state["parts"].items() if s["attempts"]}
         res = [a["result"] for a in finals.values() if a.get("result")]
         first = res[0] if res else {}
+        every = [a["result"] for s in state["parts"].values() for a in s["attempts"] if a.get("result")]
+        if len({canonical(teacher_of(r)) for r in every}) > 1:
+            raise MixedTeachers("the answers of the job come from different teachers: "
+                                + ", ".join(sorted({str(teacher_of(r)) for r in every})))
         shas = {p: a["request_sha256"] for p, a in finals.items()}
         usage: Counter = Counter()
         for s in state["parts"].values():
@@ -256,7 +308,10 @@ class TeacherJobs:
         if not _terminal(state) or self.finished(store, ledger, inst, state):
             return None
         parts = state["parts"]
-        generation = self._generation(inst, state)
+        try:
+            generation = self._generation(inst, state)
+        except MixedTeachers as e:                 # cannot happen through collect (answers are pinned)
+            raise RuntimeError(f"{state['job']}: {e}") from None
         target, problems, status = None, [], "accepted"
         if state.get("skip"):
             status, problems = "skipped", [state["skip"]]
@@ -298,7 +353,7 @@ class TeacherJobs:
         same id and content). New attempts are entered in the ledger."""
         out = []
         for inst in insts:
-            state = job_state(self.gen, inst, ledger, self.settings)
+            state = self.state(inst, ledger)
             if self.finished(store, ledger, inst, state):
                 continue
             if _terminal(state):                        # e.g. a session stopped before writing it
@@ -317,6 +372,7 @@ class TeacherJobs:
                                        request_id=req["id"], request_sha256=request_sha256(req),
                                        base_sha256=p["base_sha256"], reason=p["reason"], batch=batch,
                                        profile=self.settings.get("profile"),
+                                       teacher=self.identity and teacher_of(self.identity),
                                        max_output_tokens=req.get("max_output_tokens"))
                 out.append(req)
         return out
@@ -357,10 +413,11 @@ class TeacherJobs:
         by_id = {i["instance_id"]: i for i in insts}
         touched: dict[str, None] = {}          # insertion order: records are written deterministically
         for inst in insts:
-            state = job_state(self.gen, inst, ledger, self.settings)
+            state = self.state(inst, ledger)
             if self.finished(store, ledger, inst, state):
                 continue
             single = list(state["parts"]) == ["main"]
+            pin = self._pinned(state)
             for part, p in state["parts"].items():
                 if p["state"] != "outstanding":
                     continue
@@ -372,6 +429,10 @@ class TeacherJobs:
                 if ans.get("request_sha256") != att["request_sha256"]:
                     stats["stale"] += 1
                     continue
+                if pin is not None and teacher_of(ans) != pin:
+                    stats["wrong_teacher"] += 1        # same request, answered by another model / config
+                    continue
+                pin = pin or teacher_of(ans)
                 outcome, problems, text, notes = self._outcome(inst, part, single, ans)
                 ledger.add_result(job=state["job"], part=part, attempt=att["attempt"], request_id=att["request_id"],
                                   request_sha256=att["request_sha256"], status=ans.get("status"), outcome=outcome,
@@ -383,7 +444,7 @@ class TeacherJobs:
                 touched[inst["instance_id"]] = None
         for iid in touched:
             inst = by_id[iid]
-            status = self.finalize(store, ledger, inst, job_state(self.gen, inst, ledger, self.settings))
+            status = self.finalize(store, ledger, inst, self.state(inst, ledger))
             if status:
                 stats[status] += 1
         return stats
@@ -391,7 +452,7 @@ class TeacherJobs:
     def progress(self, store: RunStore, ledger: Ledger, insts: list[dict]) -> Counter:
         c: Counter = Counter()
         for inst in insts:
-            state = job_state(self.gen, inst, ledger, self.settings)
+            state = self.state(inst, ledger)
             if self.finished(store, ledger, inst, state):
                 recs = self._records_of(store, inst)
                 c[recs[-1]["validation"]["status"] if recs else "finished"] += 1
@@ -428,6 +489,13 @@ def load_profile(cfg: dict, name: str, overrides: dict | None = None):
     path = prof.pop("endpoint")
     over = {**prof, **(overrides or {})}
     return load_config(path, over)
+
+
+def teacher_identity(cfg: dict, name: str) -> dict:
+    """The teacher a profile stands for: model and #5 endpoint config fingerprint (everything that
+    can change an output; not the URL or the concurrency)."""
+    ep = load_profile(cfg, name)
+    return {"profile": name, "model": ep.model, "config_fingerprint": ep.fingerprint()}
 
 
 def run_requests(endpoint, requests: list[dict], out_dir: Path, label: str = "", transport=None) -> dict[str, dict]:

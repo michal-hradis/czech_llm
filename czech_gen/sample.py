@@ -7,6 +7,9 @@ A task spec (configs/generation/*.yaml, `tasks.<task_id>`):
     generator: diacritics_strip    # registry name (fixtures.GENERATORS)
     select: {text_origin: [...], period: [...], genre: [...], source: [...], requires: [...]}
                                    # narrows the catalogue's sources.select; never widens it
+    route: teacher                 # optional: a generation route of the task (catalogue
+                                   # generation.routes): its select and length_words replace the
+                                   # task's, e.g. teacher annotation of unannotated text
     length_words: [40, 200]        # inside the catalogue's sources.length_words
     unit: passage                  # default: the catalogue's sources.unit
     parameters: {removal: full, period: {choice: {contemporary: 1, historical: 1}}}
@@ -109,9 +112,16 @@ def resolve_spec(cat: catmod.Catalogue, task_id: str, spec: dict) -> dict:
         task = cat.task(task_id)
     except KeyError:
         raise SpecError(f"{task_id}: not in the catalogue") from None
-    src = task["sources"]
+    src = dict(task["sources"])
     if not DATASET_RESOURCES & set(src.get("resources") or []):
         raise SpecError(f"{task_id}: the catalogue names no dataset source for this task")
+    route = spec.get("route")
+    if route is not None:          # another generation route: its own source selection and lengths
+        routes = task["generation"].get("routes") or {}
+        if route not in routes:
+            raise SpecError(f"{task_id}: unknown route {route!r} (routes: {sorted(routes)})")
+        src["select"] = routes[route].get("select") or {}
+        src["length_words"] = routes[route].get("length_words") or src.get("length_words")
     csel = dict(src.get("select") or {})
     sel = dict(spec.get("select") or {})
     for k, v in sel.items():

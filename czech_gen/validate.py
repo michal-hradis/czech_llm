@@ -27,6 +27,7 @@ from czech_tasks.render import NotDetermined
 
 from . import transforms
 from .pool import ExcludedDocument, SourcePool
+from .pool import matches
 from .render import check_rendered, render_target
 from .sample import param_allowed
 from .schema import INSTANCE_FIELDS, ROLES, SCHEMA_VERSION, STATES, generation_key, make_instance, primary_source
@@ -207,10 +208,7 @@ def check_record(rec: dict, pool: SourcePool, cat: catmod.Catalogue, generator=N
         task = cat.task(rec["task_id"])
     except KeyError:
         return problems
-    allowed = METHODS_ALLOWED.get(task["generation"]["method"], set())
-    if gen.get("method") not in allowed:
-        problems.append(f"generation method {gen.get('method')!r} not allowed for a "
-                        f"{task['generation']['method']} task")
+    problems += _check_method(rec, gen, task, pool)
     if gen.get("method") == "teacher" and status != "skipped" and not gen.get("model"):
         problems.append("a teacher record needs generation.model")
     if status != "accepted":
@@ -223,6 +221,37 @@ def check_record(rec: dict, pool: SourcePool, cat: catmod.Catalogue, generator=N
     if generator is not None:
         problems += generator.validate(rec, rec["target"])
     return problems
+
+
+def _check_method(rec: dict, gen: dict, task: dict, pool: SourcePool) -> list[str]:
+    """The record's generation method is the task's (catalogue generation.method), or that of the
+    route it names (generation.route: e.g. teacher annotation of unannotated text next to the
+    gold annotation route). For a task with routes, the primary document must also be eligible
+    for the record's route: a gold-annotation record needs an annotated document, and a teacher
+    record never stands in for gold annotation."""
+    routes = task["generation"].get("routes") or {}
+    route = gen.get("route")
+    if route is not None:
+        r = routes.get(route)
+        if r is None:
+            return [f"generation route {route!r} is not a route of the task"]
+        if gen.get("method") != r["method"]:
+            return [f"generation method {gen.get('method')!r} is not the {route} route's {r['method']!r}"]
+        select = r.get("select") or {}
+    else:
+        allowed = METHODS_ALLOWED.get(task["generation"]["method"], set())
+        if gen.get("method") not in allowed:
+            hint = f" (routes: {sorted(routes)})" if routes else ""
+            return [f"generation method {gen.get('method')!r} not allowed for a "
+                    f"{task['generation']['method']} task{hint}"]
+        select = task["sources"].get("select") or {}
+    if not routes:
+        return []
+    prim = primary_source(rec)
+    doc = pool.get(prim["doc_id"]) if prim else None
+    if doc is None or not matches(doc, select):
+        return [f"the primary document is not eligible for the {route or 'default'} route ({select})"]
+    return []
 
 
 def check_target(rec: dict, cat: catmod.Catalogue) -> list[str]:

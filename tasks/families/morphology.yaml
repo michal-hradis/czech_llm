@@ -67,6 +67,20 @@ tasks:
         form under that lemma and the UDPipe tag is compatible; the dictionary convention maps
         period lemmas to modern ones with a small list (býti -> být, jest -> být, kterýž -> který).
       resources: [ud_czech, udpipe, morfflex]
+      routes:
+        teacher:
+          method: teacher
+          description: >-
+            Silver annotation of general corpus passages that have no manual annotation
+            (contemporary, historical transcriptions and suitable OCR) by a teacher LLM, #23. The
+            tokens are computed by code (one word per whitespace token, the same units as the UD
+            route); the teacher gives lemma and UPOS per token id, under the instance's lemma
+            convention. Labels are silver, never gold; the record names the route, model and
+            checks.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          length_words: [5, 60]
+          resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, ud_czech]
+          validation: [every token id exactly once, UPOS from the UD inventory, punctuation and digit tokens tagged by rule, "lemma case: lowercase unless PROPN or an all-capital form", "lemma shares the form's first letter (negation and superlative prefixes removed) except known suppletive lemmas", dictionary convention has no period lemmas (býti), "frequent forms that UD Czech always analyses one way agree with it (contemporary text)"]
     validation:
       evaluation: {approach: [reference]}
       target: [every token has a lemma, "MorfFlex: (form, lemma) pair exists for non-proper-noun tokens", historical targets agree between UDPipe and MorfFlex]
@@ -166,6 +180,19 @@ tasks:
       method: annotation
       description: UD UPOS as is; Czech names and the school_10 mapping applied at rendering time.
       resources: [ud_czech, udpipe, morfflex]
+      routes:
+        teacher:
+          method: teacher
+          description: >-
+            Silver annotation of general corpus passages that have no manual annotation
+            (contemporary, historical transcriptions and suitable OCR) by a teacher LLM, #23. The
+            tokens are computed by code (one word per whitespace token, the same units as the UD
+            route); the teacher gives the UPOS of every token id. Labels are silver, never gold; the record names the route, model and
+            checks.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          length_words: [5, 60]
+          resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, ud_czech]
+          validation: [every token id exactly once, UPOS from the UD inventory, punctuation and digit tokens tagged by rule, "frequent forms that UD Czech always analyses one way agree with it (contemporary text)"]
     validation:
       evaluation: {approach: [reference]}
       target: [UPOS from the UD inventory, historical items agree between UDPipe and MorfFlex]
@@ -244,6 +271,18 @@ tasks:
       method: annotation
       description: UD features of the selected tokens; ambiguity of the form (for sampling) from MorfFlex.
       resources: [ud_czech, morfflex]
+      routes:
+        teacher:
+          method: teacher
+          description: >-
+            Silver annotation of general corpus passages without manual annotation (#23): the
+            teacher gives the UPOS of every code-computed token and the requested UD features of
+            the selected word. Requested features are drawn from the features UD Czech gives the
+            form, or "all"; a requested feature the teacher finds not applicable rejects the item.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          length_words: [4, 40]
+          resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, ud_czech]
+          validation: [every token id exactly once, UPOS from the UD inventory, "requested features present, with values from the UD inventory, and observed with the UPOS in UD Czech", "frequent forms that UD Czech always analyses one way agree with it (contemporary text)"]
     validation:
       evaluation: {approach: [reference]}
       target: [the UD tag is among the MorfFlex tags of the form]

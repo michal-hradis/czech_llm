@@ -113,6 +113,7 @@ Give the base form (lemma) of every word of a passage or of selected words in co
 | Canonical target | `token_annotation` – Tokens with lemma (and UPOS, used for filtering only). Lemmas are written in lexicon case: lowercase except proper nouns; the lemmatized_text rendering does NOT restore sentence- initial capitals. Negation and degree are removed (nejlepší -> dobrý, nepřišel -> přijít) as in UD. Multiword tokens split in UD (abych = aby + bych, naň = na + něj) are kept as one surface word whose lemma is the lemma of its first part plus the rest ("aby být"); sentences with such tokens are excluded from the all_words lemmatized_text rendering. |
 | Representations | **lemmatized_text** (default), word_slash, table, tsv, json_tokens, selected_answer |
 | Generation | **annotation** – UD lemmas converted to the lemma convention (UD and MorfFlex lemma suffixes such as "_^(...)" stripped). Historical text: UDPipe lemma accepted only when MorfFlex lists the form under that lemma and the UDPipe tag is compatible; the dictionary convention maps period lemmas to modern ones with a small list (býti -> být, jest -> být, kterýž -> který). |
+| Route `teacher` | **teacher** – Silver annotation of general corpus passages that have no manual annotation (contemporary, historical transcriptions and suitable OCR) by a teacher LLM, #23. The tokens are computed by code (one word per whitespace token, the same units as the UD route); the teacher gives lemma and UPOS per token id, under the instance's lemma convention. Labels are silver, never gold; the record names the route, model and checks. |
 | Evaluation | reference |
 | Benchmark candidate | yes (contemporary, historical) – Contemporary items from UD sentences in the test split. Historical items: UDPipe + MorfFlex agreement is not enough for evaluation; the historical benchmark items (selected mode, about 300 words) are checked manually. |
 
@@ -182,6 +183,7 @@ Assign parts of speech (UD UPOS, shown with Czech names or codes) to all words o
 | Canonical target | `token_annotation` – UPOS per token; the school_10 mapping is a deterministic many-to-one function of UPOS (+ PronType for DET). |
 | Representations | **word_slash** (default), table, tsv, json_tokens, selected_answer |
 | Generation | **annotation** – UD UPOS as is; Czech names and the school_10 mapping applied at rendering time. |
+| Route `teacher` | **teacher** – Silver annotation of general corpus passages that have no manual annotation (contemporary, historical transcriptions and suitable OCR) by a teacher LLM, #23. The tokens are computed by code (one word per whitespace token, the same units as the UD route); the teacher gives the UPOS of every token id. Labels are silver, never gold; the record names the route, model and checks. |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
@@ -242,6 +244,7 @@ Identify morphological features (case, number, gender, animacy, person, tense, a
 | Canonical target | `token_annotation` – UD feats of the selected tokens, restricted to the requested features. A requested feature that the word does not have in UD (e.g. Case of a finite verb, Person of an l-participle) is rendered as "neurčuje se". Values are rendered with ud_czech_names. |
 | Representations | **selected_answer** (default), json_tokens, table |
 | Generation | **annotation** – UD features of the selected tokens; ambiguity of the form (for sampling) from MorfFlex. |
+| Route `teacher` | **teacher** – Silver annotation of general corpus passages without manual annotation (#23): the teacher gives the UPOS of every code-computed token and the requested UD features of the selected word. Requested features are drawn from the features UD Czech gives the form, or "all"; a requested feature the teacher finds not applicable rejects the item. |
 | Evaluation | reference |
 | Benchmark candidate | no |
 

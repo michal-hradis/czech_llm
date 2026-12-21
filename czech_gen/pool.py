@@ -52,6 +52,13 @@ def has_flag(doc: dict, flag: str) -> bool:
     return bool(FLAGS[flag](doc))
 
 
+def matches(doc: dict, select: dict) -> bool:
+    """The document is in a selection (see SourcePool.eligible)."""
+    if any(k in select and doc.get(k) not in select[k] for k in ("genre", "text_origin", "period", "source")):
+        return False
+    return all(has_flag(doc, f) for f in select.get("requires") or [])
+
+
 class SourcePool:
     def __init__(self, docs: Iterable[dict], exclusions: Exclusions, splits: Iterable[str] = ("train",),
                  dataset_version: str | None = None, dataset_build_sha256: str | None = None):
@@ -121,14 +128,7 @@ class SourcePool:
     def eligible(self, select: dict) -> list[dict]:
         """Documents matching a selection: genre / text_origin / period / source value lists and
         `requires` flags (all must hold)."""
-        out = []
-        req = select.get("requires") or []
-        for d in self.docs():
-            if any(k in select and d.get(k) not in select[k] for k in ("genre", "text_origin", "period", "source")):
-                continue
-            if all(has_flag(d, f) for f in req):
-                out.append(d)
-        return out
+        return [d for d in self.docs() if matches(d, select)]
 
     def provenance(self) -> dict:
         return {"dataset_version": self.dataset_version, "dataset_build_sha256": self.dataset_build_sha256,

@@ -3,9 +3,11 @@
 * `occurrences` finds every exact occurrence of a mention in the source, at word boundaries (a
   mention "Novák" does not match inside "Nováková"); `find` falls back to occurrences up to
   whitespace and OCR line-break hyphenation, still as exact source offsets.
-* `anchor_mentions` turns teacher mentions (text, label) into labelled spans at every occurrence,
-  removes duplicates and resolves overlaps: without nesting, a span inside a longer one is
-  dropped; crossing spans and one span with two labels are a Reject.
+* `anchor_located` turns teacher mentions located by sentence (and occurrence within the
+  sentence, where a string repeats) into labelled spans: only the listed occurrences, an
+  ambiguous match is a Reject. `anchor_mentions` labels every occurrence of a string (for spans
+  that are the same item wherever they occur). Both resolve overlaps: without nesting, a span
+  inside a longer one is dropped; crossing spans and one span with two labels are a Reject.
 * `IdMap` shows canonical item ids to the teacher as consecutive numbers (or letters) and maps
   the teacher's answer back; an unknown or repeated id is a Reject.
 """
@@ -96,6 +98,59 @@ def anchor_mentions(source: str, mentions: list[tuple[str, str | None]], allow_n
     for text, label in mentions:
         for a, b in find(source, text):
             by_span.setdefault((a, b), set()).add(label)
+    return _resolve(source, by_span, allow_nested)
+
+
+def anchor_located(source: str, sentences: list[tuple[int, int]], mentions: list[dict],
+                   allow_nested: bool = False) -> list[dict]:
+    """Spans for mentions located by the teacher: {text, label, sentence (index into
+    `sentences`), occurrence (1-based within the sentence, optional)}. Only the occurrences the
+    teacher lists are labelled (a string can be an entity in one sentence and not in another).
+    Within a sentence, entries without `occurrence` take the string's occurrences in order when
+    there are as many entries as occurrences, or the only occurrence; otherwise the match is
+    ambiguous and rejected. A mention may run past its sentence end (a splitter error), but it
+    must start inside it."""
+    groups: dict[tuple[str, int], list[dict]] = {}
+    for m in mentions:
+        groups.setdefault((m["text"], m["sentence"]), []).append(m)
+    missing, ambiguous, by_span = [], [], {}
+    for (text, k), entries in groups.items():
+        a, b = sentences[k]
+        b2 = sentences[k + 1][1] if k + 1 < len(sentences) else len(source)
+        occs = [(a + x, a + y) for x, y in find(source[a:b2], text) if a + x < b]
+        if not occs:
+            missing.append(f"{text!r} (sentence {k + 1})")
+            continue
+        fixed = [e for e in entries if e.get("occurrence") is not None]
+        free = [e for e in entries if e.get("occurrence") is None]
+        for e in fixed:
+            j = e["occurrence"]
+            if not isinstance(j, int) or not 1 <= j <= len(occs):
+                ambiguous.append(f"{text!r} has no occurrence {j!r} in sentence {k + 1} ({len(occs)} found)")
+                continue
+            by_span.setdefault(occs[j - 1], set()).add(e["label"])
+        if not free:
+            continue
+        rest = [o for j, o in enumerate(occs, 1) if j not in {e["occurrence"] for e in fixed}]
+        labels = {e["label"] for e in free}
+        if len(rest) == 1 or (len(free) == len(rest) and len(labels) == 1):
+            for o in rest:
+                for lab in labels:
+                    by_span.setdefault(o, set()).add(lab)
+        else:
+            ambiguous.append(f"{text!r} occurs {len(occs)} times in sentence {k + 1}; give \"occurrence\" "
+                             "(1 = first in the sentence) for each listed one")
+    if missing:
+        raise Reject("not found verbatim in the sentence given (copy each mention exactly, including its form and "
+                     "spelling, with the number of its sentence): " + "; ".join(missing[:10]))
+    if ambiguous:
+        raise Reject("ambiguous mentions: " + "; ".join(ambiguous[:5]))
+    return _resolve(source, by_span, allow_nested)
+
+
+def _resolve(source: str, by_span: dict[tuple[int, int], set], allow_nested: bool) -> list[dict]:
+    """Labelled spans sorted by (start, -end); a span with two labels or crossing spans are a
+    Reject; a span inside another is dropped unless nesting is allowed."""
     clash = [(source[a:b], sorted(map(str, ls))) for (a, b), ls in by_span.items() if len(ls) > 1]
     if clash:
         raise Reject("the same mention is listed with different types: "

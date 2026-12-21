@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -68,6 +69,9 @@ class RunStore:
         self._inst: dict[str, str] = {}          # id -> content hash
         self._inst_list: list[dict] = []
         self._rec: dict[str, dict] = {}
+        self._by_inst: dict[str, list[str]] = {}  # instance id -> its record ids (in write order)
+        self._bulk = 0                            # > 0: appends are synced once, at the end of bulk()
+        self._dirty: set[Path] = set()
 
     # ------------------------------------------------------------------ session
     def open(self, fingerprint_parts: dict, config: dict | None = None, command: str = "") -> "RunStore":
@@ -98,8 +102,13 @@ class RunStore:
             self._inst[inst["instance_id"]] = sha16(inst)
             self._inst_list.append(inst)
         for rec in _read(self.records_path):
-            self._rec[rec["record_id"]] = rec
+            self._index_record(rec)
         return self
+
+    def _index_record(self, rec: dict) -> None:
+        if rec["record_id"] not in self._rec:
+            self._by_inst.setdefault(rec["instance_id"], []).append(rec["record_id"])
+        self._rec[rec["record_id"]] = rec
 
     def _write_run(self, run: dict) -> None:
         tmp = self.run_json.with_suffix(".tmp")
@@ -127,7 +136,26 @@ class RunStore:
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(obj, ensure_ascii=False) + "\n")
             f.flush()
-            os.fsync(f.fileno())
+            if self._bulk:
+                self._dirty.add(path)
+            else:
+                os.fsync(f.fileno())
+
+    @contextlib.contextmanager
+    def bulk(self):
+        """Many appends with one fsync per file at the end (a step over thousands of jobs). A
+        crash inside loses at most the unsynced tail, which the next session redoes: a cut last
+        line is repaired on open, and the teacher ledger re-issues what it has not recorded."""
+        self._bulk += 1
+        try:
+            yield self
+        finally:
+            self._bulk -= 1
+            if not self._bulk:
+                for path in sorted(self._dirty):
+                    with open(path, "a", encoding="utf-8") as f:
+                        os.fsync(f.fileno())
+                self._dirty.clear()
 
     def add_instance(self, inst: dict) -> bool:
         """Store a new instance; False if the same instance is already stored."""
@@ -154,7 +182,7 @@ class RunStore:
         if rec["instance_id"] not in self._inst:
             raise StoreError(f"record {rec['record_id']}: its instance is not stored")
         self._append(self.records_path, rec)
-        self._rec[rec["record_id"]] = rec
+        self._index_record(rec)
 
     def _require_session(self) -> None:
         if self._lock is None:
@@ -168,6 +196,10 @@ class RunStore:
 
     def has_record(self, record_id: str) -> bool:
         return record_id in self._rec
+
+    def records_of(self, instance_id: str) -> list[dict]:
+        """The records of one instance, oldest first (an index: no scan over all records)."""
+        return [self._rec[r] for r in self._by_inst.get(instance_id, ())]
 
 
 def read_records(root: str | Path) -> dict[str, dict]:

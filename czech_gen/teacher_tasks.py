@@ -9,7 +9,7 @@ need another teacher call.
 
 | task | sampler | generator | target |
 |---|---|---|---|
-| ext.ner | generic_text | ner_teacher | spans, anchored at every occurrence by code |
+| ext.ner | ner_passage (generic_text + the types of label_set=subset) | ner_teacher | spans: the listed occurrences (by sentence), anchored by code |
 | sum.abstractive | generic_text | summary | text |
 | hist.modernize | generic_text | modernize | text |
 | tr.translate (cs -> en/de/sk/pl) | generic_text | translate | text |
@@ -19,6 +19,8 @@ need another teacher call.
 | ret.relevant_span_highlight | highlight_from_query (from ret.query_generate) | highlight_teacher | spans of whole sentences |
 
 Every generator lists its own checks (`checks`) and limitations; `czech-gen coverage` prints them.
+Parameter values a generator does not honour are refused when the run is set up (`SUPPORTED`,
+`REQUIRED_PARAMS`). The teacher route for morphology is in morph_teacher.py.
 """
 
 from __future__ import annotations
@@ -30,9 +32,11 @@ from czech_bench.text import split_sentences, words
 from czech_corpus.utils import guess_language
 
 from . import units
-from .anchor import IdMap, anchor_mentions, find
+from .anchor import IdMap, anchor_located, find
 from .answers import parse_json, plain_text
-from .interfaces import LocalGenerator, Reject, Sampler, Skip, TeacherGenerator
+from .interfaces import (GenericSampler, LocalGenerator, Reject, Sampler, Skip, TeacherGenerator,
+                         configured_values)
+from .sample import SpecError
 from .schema import item_id, make_instance, source_ref
 
 SYSTEM = ("You are a meticulous annotator preparing training data for Czech language models. Follow the "
@@ -59,6 +63,15 @@ def _missing_numbers(source: str, target: str) -> list[str]:
     return [n for n in dict.fromkeys(_numbers(source)) if n not in have]
 
 
+def _allowed(spec: dict, task: dict, name: str, value, explicit: bool = False) -> bool:
+    """A value that follows from the input is allowed by the spec's configuration of the
+    parameter (`explicit`: only a configured value restricts, not the catalogue default)."""
+    if explicit and name not in (spec.get("parameters") or {}):
+        return True
+    vals = configured_values(spec, task, name)
+    return vals is None or str(value).lower() in {str(v).lower() for v in vals}
+
+
 def _paragraphs(text: str) -> list[str]:
     return [p for p in re.split(r"\n[ \t]*\n", text.strip()) if p.strip()]
 
@@ -70,16 +83,19 @@ def _sentences(text: str) -> int:
 # ============================================================================ ext.ner
 
 NER_LABELS = ["osoba", "místo", "organizace", "událost", "datum", "dílo", "produkt"]
+NER_DEFS = {
+    "osoba": "people (names, surnames, nicknames; also fictional and mythological persons)",
+    "místo": "places (countries, towns, streets, rivers, mountains, buildings as places)",
+    "organizace": "organizations and institutions (companies, parties, schools, offices, newspapers as publishers)",
+    "událost": "named events (wars, battles, festivals, congresses, named holidays)",
+    "datum": "dates and named time expressions with a calendar value (\"1848\", \"15. května 1920\"; \"v pondělí\" "
+             "is NOT a date)",
+    "dílo": "titles of works (books, articles, plays, songs, paintings, laws)",
+    "produkt": "named products (brands, vehicles, ships, devices)"}
 NER_PROMPT = """Annotate the named entities in the Czech text below.
 
-Entity types (use exactly these labels):
-- osoba: people (names, surnames, nicknames; also fictional and mythological persons)
-- místo: places (countries, towns, streets, rivers, mountains, buildings as places)
-- organizace: organizations and institutions (companies, parties, schools, offices, newspapers as publishers)
-- událost: named events (wars, battles, festivals, congresses, named holidays)
-- datum: dates and named time expressions with a calendar value ("1848", "15. května 1920"; "v pondělí" is NOT a date)
-- dílo: titles of works (books, articles, plays, songs, paintings, laws)
-- produkt: named products (brands, vehicles, ships, devices)
+Entity types (use exactly these labels{only}):
+{types}
 
 Guidelines:
 - Every entity exactly as written in the text: inflected form, original spelling, OCR errors included.
@@ -87,41 +103,96 @@ Guidelines:
 - A date without its governing preposition ("1848", not "roku 1848"); titles and functions ("Dr.",
   "starosta", "král") are outside person spans unless part of a name.
 - {nesting}
-- List each distinct (text, type) once, even if it occurs several times. Do not list common nouns,
-  adjectives derived from names ("pražský"), or pronouns.
-- If the text contains no entity, return an empty list.
+- The text is split into numbered sentences; the numbers in brackets are not part of the text. List
+  every occurrence of an entity separately, in the order of the text, with the number of its
+  sentence. The same string occurring again as an entity is listed again; an occurrence of the same
+  string that is not this entity is not listed ("Četl jsem knihu Růže. Růže ve váze zvadla.": only
+  the first "Růže" is a dílo).
+- If a string occurs more than once in one sentence, add "occurrence" to each listed one: 1 for its
+  first occurrence in that sentence, 2 for the second, and so on.
+- Do not list common nouns, adjectives derived from names ("pražský"), or pronouns.
+- If the text contains no entity{of_types}, return an empty list.
 
 TEXT:
 <<<
-{text}
+{numbered}
 >>>
 
-JSON: {"entities": [{"text": "...", "typ": "osoba|místo|organizace|událost|datum|dílo|produkt"}]}"""
+JSON: {"entities": [{"text": "...", "typ": "{choices}", "sentence": 1}]}"""
 NESTING = {False: "Give only the outermost entity: in \"Univerzita Karlova v Praze\" (organizace) do not list "
                   "\"Praze\" separately.",
            True: "Also list entities nested inside other entities: \"Univerzita Karlova v Praze\" (organizace) "
                  "and \"Praze\" (místo)."}
 
 
+def ner_types(inst: dict) -> list[str]:
+    """The entity types of an instance: all seven, or the subset named in its `label_set` input
+    (label_set=subset, written by the ner_passage sampler)."""
+    if inst["parameters"].get("label_set") != "subset":
+        return list(NER_LABELS)
+    named = [t.strip() for t in (inst["input"].get("label_set") or "").split(",") if t.strip()]
+    if not named or any(t not in NER_LABELS for t in named):
+        raise Skip("label_set=subset without a valid label_set input")
+    return [t for t in NER_LABELS if t in named]
+
+
+class NerPassage(GenericSampler):
+    """generic_text, and for label_set=subset 1-3 entity types chosen per document, named in the
+    `label_set` input (a configured text, derived kind "given")."""
+    name = "ner_passage"
+    version = "1"
+
+    def make(self, ctx, task, spec, doc, stratum):
+        inst = super().make(ctx, task, spec, doc, stratum)
+        if inst is None or inst["parameters"].get("label_set") != "subset":
+            return inst
+        rng = ctx.rng(task["id"], "labels", doc["id"])
+        chosen = sorted(rng.sample(NER_LABELS, rng.randint(1, 3)), key=NER_LABELS.index)
+        return make_instance(task_id=task["id"], parameters=inst["parameters"],
+                             input={**inst["input"], "label_set": ", ".join(chosen)}, sources=inst["sources"],
+                             sampler=self.info(), seed=ctx.seed, strata=stratum,
+                             derived=[{"field": "label_set", "kind": "given", "rule": "ner_label_subset"}])
+
+
 class NerTeacher(TeacherGenerator):
     name = "ner_teacher"
-    version = "2"
-    prompt_version = "ner-1"
-    max_output_tokens = 1500
-    checks = ("valid JSON with known types", "every mention occurs verbatim at word boundaries",
-              "offsets of every occurrence computed in code", "nested spans resolved per allow_nested",
-              "one mention with two types or crossing mentions rejected")
+    version = "3"
+    prompt_version = "ner-2"
+    max_output_tokens = 2000
+    SUPPORTED = {"label_set": ("all", "subset"), "allow_nested": (False, True), "dedup": ("types", "occurrences")}
+    checks = ("valid JSON with known types (the instance's types for label_set=subset)",
+              "every listed occurrence found verbatim at word boundaries in its numbered sentence",
+              "offsets computed in code for the listed occurrences only; a repeated string needs its "
+              "occurrence index, else the match is ambiguous and rejected",
+              "nested spans resolved per allow_nested", "one mention with two types or crossing mentions rejected")
     limitations = ("no NameTag pre-annotation or second annotator (the catalogue's adjudication)",
-                   "label subsets (label_set=subset) need an input field for the chosen types, which the "
-                   "gen-0.1 schema treats as text; not generated",
-                   "a string with two readings in one text (Praha as town and club) is rejected")
+                   "recall is not checked: an entity occurrence the teacher omits stays unlabelled",
+                   "sentence numbers come from the code's sentence splitter; a mention may run past a "
+                   "split but must start in its sentence")
+
+    def check_spec(self, task, spec):
+        super().check_spec(task, spec)
+        vals = configured_values(spec, task, "label_set") or []
+        if "subset" in vals and spec.get("sampler") != NerPassage.name:
+            raise SpecError(f"{task['id']}: label_set=subset needs the {NerPassage.name} sampler (it names the "
+                            "chosen types in the input)")
 
     def prompt_template(self):
-        return NER_PROMPT + repr(NESTING)
+        return NER_PROMPT + repr(NESTING) + repr(NER_DEFS)
+
+    def _sentences(self, inst):
+        return units.sentence_spans(inst["input"]["text"])
 
     def request(self, inst):
         nested = bool(inst["parameters"].get("allow_nested"))
-        prompt = fill(NER_PROMPT, nesting=NESTING[nested], text=inst["input"]["text"])
+        types = ner_types(inst)
+        text = inst["input"]["text"]
+        numbered = "\n".join(f"[{i}] {text[a:b]}" for i, (a, b) in enumerate(self._sentences(inst), 1))
+        subset = len(types) < len(NER_LABELS)
+        prompt = fill(NER_PROMPT, nesting=NESTING[nested], numbered=numbered, choices="|".join(types),
+                      types="\n".join(f"- {t}: {NER_DEFS[t]}" for t in types),
+                      only="; annotate only these types, no others" if subset else "",
+                      of_types=" of these types" if subset else "")
         return {"messages": [{"role": "system", "content": SYSTEM_JSON}, {"role": "user", "content": prompt}],
                 "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
                 "temperature": self.temperature}
@@ -133,14 +204,25 @@ class NerTeacher(TeacherGenerator):
         ents = d.get("entities")
         if not isinstance(ents, list):
             raise Reject('"entities" must be a list')
-        bad = [e for e in ents if not isinstance(e, dict) or not isinstance(e.get("text"), str)
-               or not e["text"].strip() or e.get("typ") not in NER_LABELS]
+        types = ner_types(inst)
+        sents = self._sentences(inst)
+        bad = []
+        mentions = []
+        for e in ents:
+            ok = isinstance(e, dict) and isinstance(e.get("text"), str) and e["text"].strip() \
+                and e.get("typ") in types and isinstance(e.get("sentence"), int) and 1 <= e["sentence"] <= len(sents) \
+                and (e.get("occurrence") is None or isinstance(e["occurrence"], int))
+            if not ok:
+                bad.append(e)
+                continue
+            mentions.append({"text": e["text"].strip(), "label": e["typ"], "sentence": e["sentence"] - 1,
+                             "occurrence": e.get("occurrence")})
         if bad:
-            raise Reject(f"entities need a non-empty text and a type from {NER_LABELS}: {bad[:3]!r}")
-        mentions = list(dict.fromkeys((e["text"].strip(), e["typ"]) for e in ents))
+            raise Reject(f"each entity needs a non-empty text, a type from {types} and a sentence number "
+                         f"1-{len(sents)} (and an integer occurrence if given): {bad[:3]!r}")
         nested = bool(inst["parameters"].get("allow_nested"))
-        spans = anchor_mentions(inst["input"]["text"], mentions, allow_nested=nested)
-        target = {"spans": spans, "label_set": list(NER_LABELS)}
+        spans = anchor_located(inst["input"]["text"], sents, mentions, allow_nested=nested)
+        target = {"spans": spans, "label_set": types}
         if nested:
             target["allow_nested"] = True
         return target
@@ -178,6 +260,8 @@ class SummaryTeacher(TeacherGenerator):
     version = "2"
     prompt_version = "sum-1"
     max_output_tokens = 600
+    SUPPORTED = {"language_of_summary": ("cs",)}
+    REQUIRED_PARAMS = ("length",)
     checks = ("plain paragraph without label, list, Markdown or commentary",
               "length: sentence count or word limit of the parameter", "shorter than the input",
               "Czech by language id", "every number of the summary occurs in the source (a note for OCR sources)")
@@ -256,6 +340,7 @@ class ModernizeTeacher(TeacherGenerator):
     version = "2"
     prompt_version = "mod-1"
     max_output_tokens = 600
+    SUPPORTED = {"preserve": ("names", "numbers")}     # the prompt always asks for both; numbers are checked
     checks = ("plain text without label, Markdown or commentary", "every number of the source kept",
               "word-count ratio 0.7-1.4 (catalogue)", "Czech by language id", "same number of paragraphs",
               "not identical to the input")
@@ -326,6 +411,8 @@ class TranslateTeacher(TeacherGenerator):
     version = "2"
     prompt_version = "tr-1"
     max_output_tokens = 600
+    SUPPORTED = {"direction": ("cs-en", "cs-de", "cs-sk", "cs-pl"), "preserve": ("structure", "names", "numbers")}
+    REQUIRED_PARAMS = ("direction",)
     checks = ("only cs -> X directions (X -> cs targets are human or pivot references)",
               "output language by language id (en, de, sk; pl not identifiable, noted)",
               "same number of paragraphs and lines", "every number of the source by value",
@@ -561,8 +648,12 @@ class RelevanceCandidates(Sampler):
         lo, hi = spec["length_words"]
         if not lo <= len(words(doc["text"][pos_span[0]:pos_span[1]])) <= hi:
             return None
+        style = "question" if query.endswith("?") else "keywords"
+        if not _allowed(spec, task, "query_style", style, explicit=True):
+            return None                           # the configured query style, not another one
         rng = ctx.rng(task["id"], "cands", rec["record_id"])
-        n = rng.randint(*spec.get("n_candidates", [3, 5]))
+        conf_n = configured_values(spec, task, "n_candidates") if "n_candidates" in (spec.get("parameters") or {}) else None
+        n = int(rng.choice(conf_n)) if conf_n else rng.randint(*spec.get("n_candidates", [3, 5]))
         n_random = 1 if n >= 4 and rng.random() < 0.5 else 0
         ok = lambda i: passages[i]["doc"]["component"] != doc["component"]
         hard = [passages[i] for i in index.top(terms(query), n - 1 - n_random + 5, ok)][:n - 1 - n_random]
@@ -571,7 +662,7 @@ class RelevanceCandidates(Sampler):
         rng.shuffle(rest)
         rand = rest[:n - 1 - len(hard)]            # random passages, also where BM25 finds too few
         cands = [{"doc": doc, "span": pos_span}] + hard + rand
-        if len(cands) < 2:
+        if len(cands) < 2 or (conf_n and len(cands) != n):
             return None
         ids = [item_id(c["doc"]["id"], *c["span"]) for c in cands]
         order = list(range(len(cands)))
@@ -579,8 +670,7 @@ class RelevanceCandidates(Sampler):
         inp = {"query": query, "candidates": {ids[i]: cands[i]["doc"]["text"][slice(*cands[i]["span"])] for i in order}}
         sources = [source_ref(doc, pos_span, "context", "query@context")]
         sources += [source_ref(cands[i]["doc"], cands[i]["span"], "candidate", f"candidates.{ids[i]}") for i in order]
-        params = ctx.parameters(task, spec, doc, n_candidates=len(cands), query_style="question" if query.endswith("?")
-                                else "keywords")
+        params = ctx.parameters(task, spec, doc, n_candidates=len(cands), query_style=style)
         return make_instance(task_id=task["id"], parameters=params, input=inp, sources=sources, sampler=self.info(),
                              seed=ctx.seed, strata={**stratum, "from_record": rec["record_id"]},
                              derived=[_generated_query(rec, "query@context")])
@@ -602,6 +692,7 @@ class RelevanceGrades(TeacherGenerator):
     version = "1"
     prompt_version = "grade-1"
     max_output_tokens = 200
+    SUPPORTED = {"criteria": ("none",)}
     checks = ("one independent request per candidate, so no candidate can be skipped",
               "label from the label set of the parameter", "the positive (the query's own passage) graded "
               "relevantní, else the item is rejected", "per-item labels for every candidate")
@@ -662,7 +753,10 @@ class RerankFromRelevance(Sampler):
         if not 2 <= n <= 10:
             return None
         doc = ctx.pool.get(next(s for s in rec["sources"] if s["role"] == "context")["doc_id"])
-        params = ctx.parameters(task, spec, doc, mode="pairwise" if n == 2 else "listwise", n_candidates=n, cutoff="none")
+        mode = "pairwise" if n == 2 else "listwise"
+        if not (_allowed(spec, task, "mode", mode) and _allowed(spec, task, "n_candidates", n, explicit=True)):
+            return None                           # the record cannot give the configured mode / size
+        params = ctx.parameters(task, spec, doc, mode=mode, n_candidates=n, cutoff="none")
         return make_instance(task_id=task["id"], parameters=params, input=rec["input"], sources=rec["sources"],
                              sampler=self.info(), seed=ctx.seed, derived=rec["derived"],
                              strata={**stratum, "from_record": rec["record_id"]})
@@ -674,6 +768,16 @@ class RankFromGrades(LocalGenerator):
     name = "rank_from_grades"
     version = "1"
     method = "deterministic"
+    SUPPORTED = {"cutoff": ("none",)}
+
+    def generation_for(self, inst):
+        """The projection names the graded record and the teacher that graded it."""
+        up = self.records.get(inst["strata"].get("from_record")) or {}
+        g = up.get("generation") or {}
+        return {**self.generation(), "upstream": {
+            "record_id": up.get("record_id"), "task_id": up.get("task_id"),
+            **{k: g.get(k) for k in ("method", "generator", "generator_version", "prompt_sha256", "model",
+                                     "config_fingerprint", "teacher_profile")}}}
 
     def target(self, inst):
         up = self.records.get(inst["strata"].get("from_record"))
@@ -738,6 +842,7 @@ class HighlightTeacher(TeacherGenerator):
     version = "1"
     prompt_version = "hl-1"
     max_output_tokens = 200
+    SUPPORTED = {"granularity": ("sentence",)}
     checks = ("sentence numbers mapped to sentence spans by code (offsets never from the teacher)",
               "known numbers, no repeats; exactly one for max_spans=one",
               "at least one sentence (the passage was the source of the query)")
@@ -782,6 +887,6 @@ class HighlightTeacher(TeacherGenerator):
                            "label": "relevantní"} for i in chosen], "label_set": ["relevantní"]}
 
 
-SAMPLERS = {s.name: s for s in (RelevanceCandidates(), RerankFromRelevance(), HighlightFromQuery())}
+SAMPLERS = {s.name: s for s in (NerPassage(), RelevanceCandidates(), RerankFromRelevance(), HighlightFromQuery())}
 GENERATORS = {g.name: g for g in (NerTeacher, SummaryTeacher, ModernizeTeacher, TranslateTeacher, QueryTeacher,
                                   RelevanceGrades, RankFromGrades, HighlightTeacher)}
