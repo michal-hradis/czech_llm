@@ -1,0 +1,130 @@
+"""czech-gen: sample task instances and generate canonical records (#7, #21).
+
+    czech-gen sample           --config C --out DIR     sampled instances (resumable, incremental)
+    czech-gen generate         --config C --out DIR     targets of the local generators
+    czech-gen teacher-requests --config C --out DIR     runner requests for the teacher generators
+    czech-gen teacher-collect  --config C --out DIR A.jsonl ...   records from runner answers
+    czech-gen validate         --config C --out DIR     re-validate every stored record
+    czech-gen status DIR
+
+DIR is a run directory (store.py); every step can be repeated and continues where it stopped.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+from czech_infer.store import read_results
+
+from .run import Run, status
+from .store import read_records
+from .validate import check_record
+
+
+def _run(args) -> Run:
+    return Run.from_config(args.config)
+
+
+def _print(obj) -> None:
+    print(json.dumps(obj, ensure_ascii=False, indent=1))
+
+
+def cmd_sample(args) -> None:
+    run = _run(args)
+    print(json.dumps(run.pool.provenance(), ensure_ascii=False), file=sys.stderr)
+    store = run.open(args.out, "sample")
+    rep = run.sample(store)
+    store.close(rep)
+    _print(rep)
+    short = {t: r["short"] for t, r in rep.items() if r["short"]}
+    if short:
+        print(f"WARNING: cells left short (not enough eligible documents): {short}", file=sys.stderr)
+
+
+def cmd_generate(args) -> None:
+    run = _run(args)
+    store = run.open(args.out, "generate")
+    rep = run.generate(store)
+    store.close(rep)
+    _print(rep)
+
+
+def cmd_teacher_requests(args) -> None:
+    run = _run(args)
+    store = run.open(args.out, "teacher-requests")
+    rep = run.teacher_requests(store, Path(args.out) / "teacher" / "requests")
+    store.close(rep)
+    _print(rep)
+
+
+def _answers(paths: list[str]) -> dict[str, dict]:
+    """Runner answers: export files (czech-infer export) or run directories (results.jsonl)."""
+    out: dict[str, dict] = {}
+    for p in paths:
+        p = Path(p)
+        if p.is_dir():
+            out.update(read_results(p / "results.jsonl"))
+            continue
+        with open(p, encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    r = json.loads(line)
+                    out[r["id"]] = r
+    return out
+
+
+def cmd_teacher_collect(args) -> None:
+    run = _run(args)
+    store = run.open(args.out, "teacher-collect")
+    rep = run.teacher_collect(store, _answers(args.answers))
+    store.close(rep)
+    _print(rep)
+
+
+def cmd_validate(args) -> None:
+    run = _run(args)
+    bad: Counter = Counter()
+    n = 0
+    for rec in read_records(args.out).values():
+        n += 1
+        problems = check_record(rec, run.pool, run.cat, run.generators.get(rec["task_id"]))
+        if problems:
+            bad[rec["task_id"]] += 1
+            print(f"{rec['record_id']}: {problems}", file=sys.stderr)
+    _print({"records": n, "with_problems": dict(bad)})
+    if bad:
+        sys.exit(1)
+
+
+def cmd_status(args) -> None:
+    _print(status(args.dir))
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(prog="czech-gen", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name, fn in (("sample", cmd_sample), ("generate", cmd_generate), ("teacher-requests", cmd_teacher_requests),
+                     ("validate", cmd_validate)):
+        p = sub.add_parser(name)
+        p.add_argument("--config", required=True)
+        p.add_argument("--out", required=True, help="run directory")
+        p.set_defaults(fn=fn)
+    p = sub.add_parser("teacher-collect")
+    p.add_argument("--config", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("answers", nargs="+", help="czech-infer export files or run directories")
+    p.set_defaults(fn=cmd_teacher_collect)
+    p = sub.add_parser("status")
+    p.add_argument("dir")
+    p.set_defaults(fn=cmd_status)
+    args = ap.parse_args(argv)
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

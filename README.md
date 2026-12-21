@@ -76,3 +76,20 @@ uv run czech-infer run --config configs/inference/vllm_local.yaml --requests run
 uv run czech-infer export run/gen --requests run/requests.jsonl --out run/predictions.jsonl --strict
 uv run czech-infer status run/gen
 ```
+
+## Training-data generation (#7)
+
+Foundation (#21): source sampling under the benchmark exclusions, versioned instances and
+canonical records with provenance, resumable fingerprinted runs, and both generator paths
+(deterministic and teacher through the runner). Student-facing renderings come from the records
+via the #3 renderers.
+
+* [docs/generation.md](docs/generation.md): exclusions, schema, interfaces, sampling, runs, fixtures
+* `configs/generation/`: run configs; `tests/fixtures/gen/`: fixture records for #22–#24
+
+```bash
+uv run czech-gen sample   --config configs/generation/smoke.yaml --out data/generation/smoke
+uv run czech-gen generate --config configs/generation/smoke.yaml --out data/generation/smoke
+uv run czech-gen teacher-requests --config configs/generation/smoke.yaml --out data/generation/smoke
+uv run czech-gen status data/generation/smoke
+```

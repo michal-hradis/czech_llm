@@ -1,0 +1,136 @@
+"""SourcePool: the only way generation code gets documents.
+
+Every document is checked against the exclusions when the pool is built; an excluded document
+is never stored, so a sampler cannot use it as main input, candidate, distractor or
+demonstration. `get()` of an excluded or unknown id raises. Records are checked again at
+validation (`validate.check_sources`), so a sampler that bypassed the pool is caught.
+
+The pool reads only the configured splits (default: train). The test split is never read.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+from collections import Counter
+from pathlib import Path
+from typing import Iterable, Iterator
+
+from czech_corpus.utils import DATASET_DIR
+
+from .exclusions import ExclusionError, Exclusions, file_sha256
+
+ALLOWED_SPLITS = ("train", "validation")
+
+
+class ExcludedDocument(KeyError):
+    pass
+
+
+# Document flags of tasks/resources.yaml (`requires_flags`). Approximations are documented in
+# docs/generation.md; a flag without a test here is an error, not "always true".
+def _paragraph_count(text: str) -> int:
+    from czech_bench.text import paragraphs
+    return len(paragraphs(text))
+
+
+FLAGS = {
+    "date": lambda d: d.get("year") is not None,
+    "paragraphs": lambda d: _paragraph_count(d["text"]) >= 3,
+    "parallel_en": lambda d: "en" in (d.get("variants") or {}),
+    "parallel_de": lambda d: "de" in (d.get("variants") or {}),
+    "ud_annotation": lambda d: d["source"] == "ud",
+    "ocr_pair": lambda d: d["text_origin"] == "ocr" and bool((d.get("dedup") or {}).get("near_duplicates")),
+    "headings": lambda d: d["source"] in ("wikipedia", "wikisource"),
+    "multi_article": lambda d: d["source"] == "semant" and d.get("genre") == "periodical",
+}
+
+
+def has_flag(doc: dict, flag: str) -> bool:
+    if flag not in FLAGS:
+        raise ValueError(f"unknown document flag {flag!r} (known: {sorted(FLAGS)})")
+    return bool(FLAGS[flag](doc))
+
+
+class SourcePool:
+    def __init__(self, docs: Iterable[dict], exclusions: Exclusions, splits: Iterable[str] = ("train",),
+                 dataset_version: str | None = None, dataset_build_sha256: str | None = None):
+        splits = tuple(splits)
+        bad = [s for s in splits if s not in ALLOWED_SPLITS]
+        if bad:
+            raise ExclusionError(f"splits {bad} may not be used for training generation")
+        self.exclusions = exclusions
+        self.splits = splits
+        self.dataset_version = dataset_version or exclusions.dataset_version
+        self.dataset_build_sha256 = dataset_build_sha256
+        self.excluded: Counter = Counter()
+        self._docs: dict[str, dict] = {}
+        for d in docs:
+            why = exclusions.reason(d)
+            if why is None and d.get("split") not in splits:
+                why = f"split_not_selected:{d.get('split')}"
+            if why:
+                self.excluded[why] += 1
+                continue
+            if d["id"] in self._docs:
+                raise ValueError(f"duplicate document id {d['id']}")
+            self._docs[d["id"]] = d
+
+    @classmethod
+    def from_dataset(cls, dataset_version: str, exclusions: Exclusions, splits: Iterable[str] = ("train",),
+                     sources: Iterable[str] | None = None, dataset_dir: Path | None = None) -> "SourcePool":
+        root = (dataset_dir or DATASET_DIR) / dataset_version
+        if exclusions.dataset_version != dataset_version:
+            raise ExclusionError(f"exclusions are for dataset {exclusions.dataset_version}, not {dataset_version}")
+        build = root / "build.json"
+        build_sha = file_sha256(build) if build.exists() else None
+        if exclusions.mode == "production":
+            if build_sha is None:
+                raise ExclusionError(f"{build} not found: cannot check the dataset build")
+            if exclusions.dataset_build_sha256 is None:
+                raise ExclusionError("the exclusion manifest records no dataset build (benchmark manifest.json)")
+            if build_sha != exclusions.dataset_build_sha256:
+                raise ExclusionError(f"dataset build {build_sha[:12]} differs from the one the benchmark "
+                                     f"was built from ({exclusions.dataset_build_sha256[:12]})")
+        keep = set(sources) if sources else None
+
+        def read() -> Iterator[dict]:
+            for split in splits:
+                with gzip.open(root / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
+                    for line in f:
+                        d = json.loads(line)
+                        if keep is None or d["source"] in keep:
+                            yield d
+        return cls(read(), exclusions, splits, dataset_version, build_sha)
+
+    def __len__(self) -> int:
+        return len(self._docs)
+
+    def __contains__(self, doc_id: str) -> bool:
+        return doc_id in self._docs
+
+    def get(self, doc_id: str) -> dict:
+        try:
+            return self._docs[doc_id]
+        except KeyError:
+            raise ExcludedDocument(f"{doc_id} is not in the pool (excluded, another split, or unknown)") from None
+
+    def docs(self) -> list[dict]:
+        return [self._docs[k] for k in sorted(self._docs)]
+
+    def eligible(self, select: dict) -> list[dict]:
+        """Documents matching a selection: genre / text_origin / period / source value lists and
+        `requires` flags (all must hold)."""
+        out = []
+        req = select.get("requires") or []
+        for d in self.docs():
+            if any(k in select and d.get(k) not in select[k] for k in ("genre", "text_origin", "period", "source")):
+                continue
+            if all(has_flag(d, f) for f in req):
+                out.append(d)
+        return out
+
+    def provenance(self) -> dict:
+        return {"dataset_version": self.dataset_version, "dataset_build_sha256": self.dataset_build_sha256,
+                "splits": list(self.splits), "exclusions": self.exclusions.summary(),
+                "documents": len(self._docs), "excluded": dict(sorted(self.excluded.items()))}
