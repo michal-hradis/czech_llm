@@ -422,6 +422,10 @@ def test_perturbations_inject_known_errors():
     assert swapped != t and (swapped.count("Karel"), swapped.count("Václav")) in ((2, 0), (0, 2))
     d = judge.perturb(t, "dropped_sentence", rng, "")
     assert len(split_sentences(d["text"])) == 2 and d["old"] not in d["text"]
+    for k in range(3):                     # no stray punctuation of the dropped sentence is left
+        d = judge.perturb(t, "dropped_sentence", random.Random(k), "")
+        assert ". ." not in d["text"] and not d["text"].startswith(".") and d["text"].strip()[-1] == "."
+    assert judge.find_spans(".", "Ano. Ne") == [(3, 4)] and judge.find_spans("„Ne.“", "Ano. Ne") == [(5, 7)]
     add = judge.perturb(t, "added_sentence", rng, SENTS[0])
     assert add["text"].endswith(SENTS[0]) and add["text"][slice(*add["output_spans"][0])] == SENTS[0]
     lines = judge.perturb("a b.\nc d.\ne f.", "dropped_sentence", random.Random(0), "", lines=True)
@@ -480,6 +484,9 @@ def test_validation_report_requires_the_injected_error(built):
                 assert r["category_hit_rate"] == 1.0, k
                 assert r["rate"] == (1.0 if located else 0.0), (k, located)
         assert all(j["accepted"] == located for j in rep["judges"].values())
+        # the controls report nothing, so nothing is reported at the injection places either
+        assert all(j["located_false_alarm"]["hit"] == 0 for j in rep["judges"].values()
+                   if "located_false_alarm" in j)
         assert rep["judge_config"]["runs"] == [{"model": "judge-x", "provider": None, "settings": None}]
     answers = {x["id"]: {"output": "{}"} for x in v}
     rep = judge.validation_report(v, answers, cases)

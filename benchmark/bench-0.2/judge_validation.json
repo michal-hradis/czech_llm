@@ -1,0 +1,619 @@
+{
+ "benchmark_version": "bench-0.2",
+ "date": "2026-12-21",
+ "requests": {
+  "file": "judge-validation/requests.jsonl",
+  "sha256": "1df786d568bcb979c12ce32d7d8263b8e679370aaee7bc95aed74797ef6e48df",
+  "n": 584
+ },
+ "judges": {
+  "primary": {
+   "judgements_sha256": "8b3fadeb6be3061673f358aa29911d89292d4de6712533a4858bbc8f0c1d15fa",
+   "cost_usd_all_rounds": 12.65,
+   "thresholds": {
+    "detection_rate": 0.8,
+    "false_alarm_rate": 0.2,
+    "invalid_rate": 0.02
+   },
+   "judge_config": {
+    "prompts_sha256": "db67a0b33d7800d6",
+    "runs": [
+     {
+      "model": "openai/gpt-6.2-sol",
+      "provider": "openrouter",
+      "settings": {
+       "chat_template_kwargs": null,
+       "drop_params": [
+        "temperature"
+       ],
+       "extra_body": {
+        "provider": {
+         "allow_fallbacks": true,
+         "require_parameters": true
+        },
+        "usage": {
+         "include": true
+        }
+       },
+       "generation": {
+        "extra_max_tokens": 4096,
+        "max_tokens": "request",
+        "seed": 0
+       },
+       "model": "openai/gpt-6.2-sol",
+       "model_revision": null,
+       "provider": "openrouter",
+       "reasoning": {
+        "effort": "medium"
+       },
+       "request_params": "allow",
+       "require_model_match": false,
+       "response_format": null,
+       "strip_think": false
+      }
+     }
+    ],
+    "mixed": false
+   },
+   "rows": {
+    "modernization:added_sentence": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "added_sentence",
+     "n": 28,
+     "invalid": 1,
+     "hit": 26,
+     "category_hit": 27,
+     "rate": 0.9629629629629629,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "modernization:dropped_sentence": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "dropped_sentence",
+     "n": 25,
+     "invalid": 1,
+     "hit": 24,
+     "category_hit": 24,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "modernization:name_swap": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "name_swap",
+     "n": 18,
+     "invalid": 0,
+     "hit": 18,
+     "category_hit": 18,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "modernization:negation": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "negation",
+     "n": 20,
+     "invalid": 0,
+     "hit": 20,
+     "category_hit": 20,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "modernization:none": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "none",
+     "n": 30,
+     "invalid": 0,
+     "hit": 0,
+     "category_hit": 0,
+     "rate": 0.0,
+     "category_hit_rate": 0.0,
+     "meaning": "false_alarm_rate",
+     "pass": true
+    },
+    "modernization:number": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "number",
+     "n": 12,
+     "invalid": 0,
+     "hit": 12,
+     "category_hit": 12,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "summary_faithfulness:added_sentence": {
+     "judge": "summary_faithfulness",
+     "task": "sum.abstractive",
+     "perturbation": "added_sentence",
+     "n": 30,
+     "invalid": 0,
+     "hit": 25,
+     "category_hit": 30,
+     "rate": 0.8333333333333334,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "summary_faithfulness:name_swap": {
+     "judge": "summary_faithfulness",
+     "task": "sum.abstractive",
+     "perturbation": "name_swap",
+     "n": 19,
+     "invalid": 0,
+     "hit": 17,
+     "category_hit": 18,
+     "rate": 0.8947368421052632,
+     "category_hit_rate": 0.9473684210526315,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "summary_faithfulness:negation": {
+     "judge": "summary_faithfulness",
+     "task": "sum.abstractive",
+     "perturbation": "negation",
+     "n": 21,
+     "invalid": 0,
+     "hit": 20,
+     "category_hit": 20,
+     "rate": 0.9523809523809523,
+     "category_hit_rate": 0.9523809523809523,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "summary_faithfulness:none": {
+     "judge": "summary_faithfulness",
+     "task": "sum.abstractive",
+     "perturbation": "none",
+     "n": 30,
+     "invalid": 0,
+     "hit": 1,
+     "category_hit": 1,
+     "rate": 0.03333333333333333,
+     "category_hit_rate": 0.03333333333333333,
+     "meaning": "false_alarm_rate",
+     "pass": true
+    },
+    "summary_faithfulness:number": {
+     "judge": "summary_faithfulness",
+     "task": "sum.abstractive",
+     "perturbation": "number",
+     "n": 12,
+     "invalid": 1,
+     "hit": 11,
+     "category_hit": 11,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "translation_adequacy:added_sentence": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "added_sentence",
+     "n": 60,
+     "invalid": 0,
+     "hit": 60,
+     "category_hit": 60,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "translation_adequacy:dropped_sentence": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "dropped_sentence",
+     "n": 60,
+     "invalid": 0,
+     "hit": 60,
+     "category_hit": 60,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "translation_adequacy:name_swap": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "name_swap",
+     "n": 59,
+     "invalid": 0,
+     "hit": 56,
+     "category_hit": 59,
+     "rate": 0.9491525423728814,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "translation_adequacy:negation": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "negation",
+     "n": 53,
+     "invalid": 0,
+     "hit": 52,
+     "category_hit": 53,
+     "rate": 0.9811320754716981,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "translation_adequacy:none": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "none",
+     "n": 60,
+     "invalid": 0,
+     "hit": 56,
+     "category_hit": 56,
+     "rate": 0.9333333333333333,
+     "category_hit_rate": 0.9333333333333333,
+     "meaning": "false_alarm_rate",
+     "pass": false
+    },
+    "translation_adequacy:number": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "number",
+     "n": 47,
+     "invalid": 1,
+     "hit": 46,
+     "category_hit": 46,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    }
+   },
+   "judges": {
+    "translation_adequacy": {
+     "n": 339,
+     "invalid": 1,
+     "located_false_alarm": {
+      "n": 159,
+      "hit": 16,
+      "rate": 0.10062893081761007
+     },
+     "invalid_rate": 0.0029498525073746312,
+     "accepted": false
+    },
+    "summary_faithfulness": {
+     "n": 112,
+     "invalid": 1,
+     "located_false_alarm": {
+      "n": 52,
+      "hit": 2,
+      "rate": 0.038461538461538464
+     },
+     "invalid_rate": 0.008928571428571428,
+     "accepted": true
+    },
+    "modernization": {
+     "n": 133,
+     "invalid": 2,
+     "located_false_alarm": {
+      "n": 50,
+      "hit": 0,
+      "rate": 0.0
+     },
+     "invalid_rate": 0.015037593984962405,
+     "accepted": true
+    }
+   }
+  },
+  "secondary": {
+   "judgements_sha256": "00f892824d6a7a2c6f772f389ec7d46d51e3afd79d045e3cca6c1914d2cc3ddc",
+   "cost_usd_all_rounds": 1.77,
+   "thresholds": {
+    "detection_rate": 0.8,
+    "false_alarm_rate": 0.2,
+    "invalid_rate": 0.02
+   },
+   "judge_config": {
+    "prompts_sha256": "db67a0b33d7800d6",
+    "runs": [
+     {
+      "model": "google/gemini-3.8-flash",
+      "provider": "openrouter",
+      "settings": {
+       "chat_template_kwargs": null,
+       "drop_params": [],
+       "extra_body": {
+        "provider": {
+         "require_parameters": true
+        }
+       },
+       "generation": {
+        "extra_max_tokens": 2048,
+        "max_tokens": "request",
+        "temperature": 0.0
+       },
+       "model": "google/gemini-3.8-flash",
+       "model_revision": null,
+       "provider": "openrouter",
+       "reasoning": {
+        "effort": "low"
+       },
+       "request_params": "allow",
+       "require_model_match": false,
+       "response_format": null,
+       "strip_think": false
+      }
+     }
+    ],
+    "mixed": false
+   },
+   "rows": {
+    "modernization:added_sentence": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "added_sentence",
+     "n": 28,
+     "invalid": 0,
+     "hit": 28,
+     "category_hit": 28,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "modernization:dropped_sentence": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "dropped_sentence",
+     "n": 25,
+     "invalid": 0,
+     "hit": 24,
+     "category_hit": 24,
+     "rate": 0.96,
+     "category_hit_rate": 0.96,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "modernization:name_swap": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "name_swap",
+     "n": 18,
+     "invalid": 0,
+     "hit": 18,
+     "category_hit": 18,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "modernization:negation": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "negation",
+     "n": 20,
+     "invalid": 0,
+     "hit": 20,
+     "category_hit": 20,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "modernization:none": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "none",
+     "n": 30,
+     "invalid": 0,
+     "hit": 0,
+     "category_hit": 0,
+     "rate": 0.0,
+     "category_hit_rate": 0.0,
+     "meaning": "false_alarm_rate",
+     "pass": true
+    },
+    "modernization:number": {
+     "judge": "modernization",
+     "task": "hist.modernize",
+     "perturbation": "number",
+     "n": 12,
+     "invalid": 0,
+     "hit": 12,
+     "category_hit": 12,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "summary_faithfulness:added_sentence": {
+     "judge": "summary_faithfulness",
+     "task": "sum.abstractive",
+     "perturbation": "added_sentence",
+     "n": 30,
+     "invalid": 0,
+     "hit": 28,
+     "category_hit": 30,
+     "rate": 0.9333333333333333,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "summary_faithfulness:name_swap": {
+     "judge": "summary_faithfulness",
+     "task": "sum.abstractive",
+     "perturbation": "name_swap",
+     "n": 19,
+     "invalid": 1,
+     "hit": 15,
+     "category_hit": 16,
+     "rate": 0.8333333333333334,
+     "category_hit_rate": 0.8888888888888888,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "summary_faithfulness:negation": {
+     "judge": "summary_faithfulness",
+     "task": "sum.abstractive",
+     "perturbation": "negation",
+     "n": 21,
+     "invalid": 1,
+     "hit": 18,
+     "category_hit": 18,
+     "rate": 0.9,
+     "category_hit_rate": 0.9,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "summary_faithfulness:none": {
+     "judge": "summary_faithfulness",
+     "task": "sum.abstractive",
+     "perturbation": "none",
+     "n": 30,
+     "invalid": 1,
+     "hit": 1,
+     "category_hit": 1,
+     "rate": 0.034482758620689655,
+     "category_hit_rate": 0.034482758620689655,
+     "meaning": "false_alarm_rate",
+     "pass": true
+    },
+    "summary_faithfulness:number": {
+     "judge": "summary_faithfulness",
+     "task": "sum.abstractive",
+     "perturbation": "number",
+     "n": 12,
+     "invalid": 1,
+     "hit": 11,
+     "category_hit": 11,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "translation_adequacy:added_sentence": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "added_sentence",
+     "n": 60,
+     "invalid": 1,
+     "hit": 59,
+     "category_hit": 59,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "translation_adequacy:dropped_sentence": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "dropped_sentence",
+     "n": 60,
+     "invalid": 0,
+     "hit": 60,
+     "category_hit": 60,
+     "rate": 1.0,
+     "category_hit_rate": 1.0,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "translation_adequacy:name_swap": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "name_swap",
+     "n": 59,
+     "invalid": 3,
+     "hit": 51,
+     "category_hit": 54,
+     "rate": 0.9107142857142857,
+     "category_hit_rate": 0.9642857142857143,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "translation_adequacy:negation": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "negation",
+     "n": 53,
+     "invalid": 1,
+     "hit": 50,
+     "category_hit": 50,
+     "rate": 0.9615384615384616,
+     "category_hit_rate": 0.9615384615384616,
+     "meaning": "detection_rate",
+     "pass": true
+    },
+    "translation_adequacy:none": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "none",
+     "n": 60,
+     "invalid": 1,
+     "hit": 18,
+     "category_hit": 18,
+     "rate": 0.3050847457627119,
+     "category_hit_rate": 0.3050847457627119,
+     "meaning": "false_alarm_rate",
+     "pass": false
+    },
+    "translation_adequacy:number": {
+     "judge": "translation_adequacy",
+     "task": "tr.translate",
+     "perturbation": "number",
+     "n": 47,
+     "invalid": 1,
+     "hit": 45,
+     "category_hit": 45,
+     "rate": 0.9782608695652174,
+     "category_hit_rate": 0.9782608695652174,
+     "meaning": "detection_rate",
+     "pass": true
+    }
+   },
+   "judges": {
+    "translation_adequacy": {
+     "n": 339,
+     "invalid": 7,
+     "located_false_alarm": {
+      "n": 156,
+      "hit": 4,
+      "rate": 0.02564102564102564
+     },
+     "invalid_rate": 0.02064896755162242,
+     "accepted": false
+    },
+    "summary_faithfulness": {
+     "n": 112,
+     "invalid": 4,
+     "located_false_alarm": {
+      "n": 50,
+      "hit": 0,
+      "rate": 0.0
+     },
+     "invalid_rate": 0.03571428571428571,
+     "accepted": false
+    },
+    "modernization": {
+     "n": 133,
+     "invalid": 0,
+     "located_false_alarm": {
+      "n": 50,
+      "hit": 0,
+      "rate": 0.0
+     },
+     "invalid_rate": 0.0,
+     "accepted": true
+    }
+   }
+  }
+ }
+}
