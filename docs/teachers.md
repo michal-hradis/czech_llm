@@ -4,13 +4,13 @@ Which local models, in which settings, should generate the synthetic Czech train
 (#7–#9)? Every candidate configuration was run on the frozen benchmark **bench-0.2** (#4) with
 the inference runner (#5), scored with the benchmark protocol, judged by a validated LLM judge on
 the open-ended tasks, and costed on the GPUs that will run the generation. Two closed models
-(GPT-6 Luna, Gemini 3.5 Flash-Lite) were run the same way as reference points.
+(GPT-6 Luna, Gemini 3.5 Flash-Lite, Claude Haiku 5.5) were run the same way as reference points.
 
 ## Recommendation
 
 | task family (bench tasks) | teacher and setting | why | GPU-s / 1k req |
 |---|---|---|---:|
-| correction: diacritics, OCR, spelling, whitespace | **Gemma 4 31B IT, non-thinking** | best local family rank (4.5 of 20; only the closed GPT-6 Luna and Gemini 3.5 Flash-Lite with reasoning are ahead, 3.4–3.5); Qwen3.8-27B non-thinking next (7.0); every local thinking setting is worse (reasoning loops on OCR, see below) | 238 |
+| correction: diacritics, OCR, spelling, whitespace | **Gemma 4 31B IT, non-thinking** | best local family rank (5.5 of 22; only the closed Haiku 5.5, Gemini 3.5 Flash-Lite and GPT-6 Luna with reasoning are ahead, 3.5–4.0); Qwen3.8-27B non-thinking next; every local thinking setting is worse (reasoning loops on OCR, see below) | 238 |
 | extraction (NER) | **Gemma 4 31B IT, non-thinking** | F1 0.862; thinking settings of Gemma 31B / Qwen3.8 equal within the interval at 6–10× the cost | 238 |
 | morphology (lemmatization) | **Gemma 4 31B IT, non-thinking**, with word-count validation and a retry | strict 0.867 vs 0.933 thinking, but lenient 0.931 vs 0.949: the gap is mostly dropped or merged words, which validation catches | 238 |
 | claim verification | **Gemma 4 31B IT, non-thinking**, output normalized to the verdict format | strict scores are all ≤ 0.31 because of the ambiguous verdict format (below); lenient 1.00 for Gemma 31B / Qwen3.8 | 238 |
@@ -23,13 +23,14 @@ the open-ended tasks, and costed on the GPUs that will run the generation. Two c
 | historical modernization (judge) | **Qwen3.8-27B, non-thinking**, prompt to modernize more | best meaning preservation (0.43 of texts without a meaning error, 1.0 errors per text) and fewest language errors, but leaves most archaisms (4.4 / 100 words); both judges agree on this ordering | 175 |
 
 * **One main teacher, Gemma 4 31B IT without thinking.**
-  * It has the best mean rank of the affordable local settings: 6.61 of the 20 evaluated
-    configurations, 95 % interval 6.00–7.89.
+  * It has the best mean rank of the affordable local settings: 7.25 of the 22 evaluated
+    configurations, 95 % interval 6.64–8.64.
   * In the paired bootstrap it beats every other local configuration in ≥ 97 % of resamples,
     except its own thinking mode.
-  * Its thinking mode ranks 5.96 and is ahead in 92 % of resamples, at 10.6× the GPU time.
+  * Its thinking mode ranks 6.54 and is ahead in 93 % of resamples, at 10.6× the GPU time.
   * The only configurations clearly better are the closed Gemini 3.5 Flash-Lite with reasoning
-    (4.64) and, on the gold-reference tasks only, GPT-6 Luna with reasoning. Both are reference
+    (5.14) and, on the gold-reference tasks only, GPT-6 Luna with reasoning. GPT-6 Luna and
+    Claude Haiku 5.5 with reasoning are level with it (7.57 / 7.89, not resolved). Both are reference
     points, not teachers (below).
 * **Two cheaper or complementary teachers.**
   * Qwen3.8-27B without thinking: the second family, best on modernization and grounded
@@ -41,20 +42,20 @@ the open-ended tasks, and costed on the GPUs that will run the generation. Two c
   strict scores mainly through format compliance, and it hurt correction (loops, truncation,
   ASCII quotation marks).
 * **Not recommended:**
-  * Qwen4-35B-A3B. Thinking-low ranks 10.3 of 20, the best of its settings. It is fast for its size,
+  * Qwen4-35B-A3B. Thinking-low ranks 11.5 of 22, the best of its settings. It is fast for its size,
     but writes full-sentence answers, more language errors and long summaries.
   * gpt-oss-120b outside ranking. It is weak in Czech production: 2.0–3.4 language errors per
     100 words, NER lines with trailing Markdown spaces, misspelled names.
-  * EuroLLM-22B. It ranks 16.2 of 20: weak on lemmatization, NER and QA format compliance,
+  * EuroLLM-22B. It ranks 17.9 of 22: weak on lemmatization, NER and QA format compliance,
     though its language in the judged tasks is among the cleanest.
-  * Qwen3-30B-A3B (the reference). It ranks last, 16.9.
-  * Command A+ (W4A4, reasoning). It ranks 13.5. It is the slowest local configuration (4,421
+  * Qwen3-30B-A3B (the reference). It ranks last.
+  * Command A+ (W4A4, reasoning). It ranks 14.9 of 22. It is the slowest local configuration (4,421
     GPU-s per 1,000 requests on 2 GPUs) and makes the most meaning errors in modernization.
-  * Mistral 5 Nano. It ranks 8.3 with high reasoning and 8.8 with low, evaluated through
+  * Mistral 5 Nano. It ranks 9.3 with high reasoning and 9.8 with low, evaluated through
     OpenRouter. Its quantized expert kernels do not run on these GPUs, and on the
-    gold-reference tasks it is below Gemma 31B (9.4 vs 5.8).
-* **Closed references.** GPT-6 Luna and Gemini 3.5 Flash-Lite, with reasoning, are the strongest
-  configurations and show the headroom above the local teachers. That is most visible in
+    gold-reference tasks it is below Gemma 31B (10.6 vs 6.3).
+* **Closed references.** GPT-6 Luna, Gemini 3.5 Flash-Lite and Claude Haiku 5.5, with reasoning,
+  are among the strongest configurations and show the headroom above the local teachers. That is most visible in
   modernization and summary language quality, where Luna makes 3–5× fewer language errors than
   any local model. They were evaluated as reference points only: hosted outputs are not used as
   training data (Licences).
@@ -78,41 +79,43 @@ All numbers: bench-0.2, all 1,095 requests per configuration, strict scoring unl
 
 ### Quality versus cost
 
-20 configurations:
+22 configurations:
 
-* 14 local: 7 models, served with vLLM;
-* 6 hosted on OpenRouter: Mistral 5 Nano, which cannot run on these GPUs (Candidates), and the
-  closed references GPT-6 Luna and Gemini 3.5 Flash-Lite.
+* 14 local: 8 models, served with vLLM;
+* 8 hosted on OpenRouter: Mistral 5 Nano, which cannot run on these GPUs (Candidates), and the
+  closed references GPT-6 Luna, Gemini 3.5 Flash-Lite and Claude Haiku 5.5.
 
-| configuration | where | mean rank (20) | 95 % interval | gold tasks only | lenient | truncated | completion tok / req | requests / hour | GPU-s / 1k req | $ / 1k req |
+| configuration | where | mean rank (22) | 95 % interval | gold tasks only | lenient | truncated | completion tok / req | requests / hour | GPU-s / 1k req | $ / 1k req |
 |---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
-| gemini-3.5-flash-lite.medium | API | 4.64 | 3.82–5.64 | 3.00 | 2.96 | 0.0 % | 1,477 | 26,163 | – | 3.81 |
-| gemma-4-31b.think | 2 GPU | 5.96 | 4.75–6.86 | 5.88 | 6.29 | 0.9 % | 1,719 | 2,851 | 2,526 | – |
-| gemma-4-31b.nothink | 1 GPU | 6.61 | 6.00–7.89 | 5.75 | 6.14 | 0.0 % | 119 | 15,123 | 238 | – |
-| gpt-6-luna.medium | API | 6.86 | 6.43–8.11 | 3.06 | 6.25 | 0.0 % | 468 | 28,951 | – | 0.27 |
-| mistral-5-nano.high | API | 8.29 | 7.39–9.32 | 9.44 | 8.93 | 3.5 % | 2,880 | 10,344 | – | 0.45 |
-| mistral-5-nano.low | API | 8.75 | 7.82–9.79 | 9.38 | 7.75 | 0.9 % | 1,316 | 21,783 | – | 0.22 |
-| qwen3.8-27b.nothink | 1 GPU | 8.89 | 8.14–10.07 | 9.62 | 10.18 | 0.9 % | 122 | 20,583 | 175 | – |
-| qwen3.8-27b.think-low | 1 GPU | 9.29 | 8.14–10.39 | 10.56 | 9.18 | 0.1 % | 1,313 | 2,362 | 1,524 | – |
-| gemini-3.5-flash-lite.minimal | API | 9.46 | 8.39–10.61 | 7.06 | 9.04 | 0.0 % | 125 | 170,487 | – | 0.43 |
-| gpt-6-luna.none | API | 9.79 | 8.71–10.57 | 6.50 | 10.14 | 0.0 % | 116 | 82,495 | – | 0.10 |
-| gemma-4-26b-a4b.nothink | 1 GPU | 10.04 | 9.18–11.18 | 9.94 | 10.18 | 0.4 % | 127 | 68,281 | 53 | – |
-| qwen4-35b-a3b.think-low | 2 GPU | 10.29 | 9.25–11.14 | 10.50 | 8.29 | 1.6 % | 1,051 | 11,195 | 643 | – |
-| gemma-4-26b-a4b.think | 1 GPU | 10.61 | 8.93–11.25 | 12.81 | 10.18 | 5.0 % | 3,774 | 2,136 | 1,685 | – |
-| gpt-oss-120b.medium | 1 GPU | 12.39 | 11.82–13.25 | 15.06 | 13.25 | 0.0 % | 964 | 10,108 | 356 | – |
-| qwen4-35b-a3b.think-high | 2 GPU | 12.57 | 11.57–13.57 | 13.44 | 10.46 | 4.1 % | 1,898 | 7,463 | 965 | – |
-| command-a-plus.think | 2 GPU | 13.50 | 12.64–13.96 | 15.62 | 15.36 | 0.1 % | 1,690 | 1,628 | 4,421 | – |
-| qwen4-35b-a3b.nothink | 2 GPU | 14.04 | 13.14–14.64 | 13.50 | 14.79 | 3.1 % | 129 | 73,057 | 99 | – |
-| gpt-oss-120b.low | 1 GPU | 15.00 | 14.14–15.61 | 16.25 | 15.86 | 0.0 % | 296 | 30,951 | 116 | – |
-| eurollm-22b.nothink | 1 GPU | 16.18 | 15.36–16.57 | 16.25 | 17.36 | 5.4 % | 129 | 26,777 | 134 | – |
-| qwen3-30b-a3b.nothink | 1 GPU | 16.86 | 16.36–17.25 | 16.38 | 17.43 | 1.9 % | 154 | 48,739 | 74 | – |
+| gemini-3.5-flash-lite.medium | API | 5.14 | 4.29–6.25 | 3.12 | 3.14 | 0.0 % | 1,477 | 26,163 | – | 3.81 |
+| gemma-4-31b.think | 2 GPU | 6.54 | 5.29–7.50 | 6.50 | 6.86 | 0.9 % | 1,719 | 2,851 | 2,526 | – |
+| gemma-4-31b.nothink | 1 GPU | 7.25 | 6.64–8.64 | 6.25 | 6.75 | 0.0 % | 119 | 15,123 | 238 | – |
+| gpt-6-luna.medium | API | 7.57 | 7.11–8.93 | 3.50 | 6.79 | 0.0 % | 468 | 28,951 | – | 0.27 |
+| claude-haiku-5.5.medium | API | 7.89 | 6.93–9.04 | 8.62 | 7.11 | 0.0 % | 773 | 28,827 | – | 0.44 |
+| mistral-5-nano.high | API | 9.25 | 8.21–10.39 | 10.56 | 9.79 | 3.5 % | 2,880 | 10,344 | – | 0.45 |
+| mistral-5-nano.low | API | 9.75 | 8.68–10.79 | 10.44 | 8.50 | 0.9 % | 1,316 | 21,783 | – | 0.22 |
+| qwen3.8-27b.nothink | 1 GPU | 9.96 | 9.07–11.18 | 10.75 | 11.29 | 0.9 % | 122 | 20,583 | 175 | – |
+| qwen3.8-27b.think-low | 1 GPU | 10.32 | 9.04–11.50 | 11.69 | 10.14 | 0.1 % | 1,313 | 2,362 | 1,524 | – |
+| gemini-3.5-flash-lite.minimal | API | 10.39 | 9.18–11.68 | 7.81 | 9.82 | 0.0 % | 125 | 170,487 | – | 0.43 |
+| gpt-6-luna.none | API | 10.71 | 9.57–11.57 | 7.12 | 11.00 | 0.0 % | 116 | 82,495 | – | 0.10 |
+| gemma-4-26b-a4b.nothink | 1 GPU | 11.25 | 10.18–12.36 | 11.19 | 11.25 | 0.4 % | 127 | 68,281 | 53 | – |
+| qwen4-35b-a3b.think-low | 2 GPU | 11.46 | 10.29–12.39 | 11.50 | 9.07 | 1.6 % | 1,051 | 11,195 | 643 | – |
+| gemma-4-26b-a4b.think | 1 GPU | 11.68 | 9.82–12.36 | 14.06 | 11.18 | 5.0 % | 3,774 | 2,136 | 1,685 | – |
+| claude-haiku-5.5.none | API | 13.14 | 12.36–14.14 | 12.38 | 15.29 | 7.3 % | 174 | 101,261 | – | 0.14 |
+| gpt-oss-120b.medium | 1 GPU | 13.64 | 12.96–14.46 | 16.56 | 14.54 | 0.0 % | 964 | 10,108 | 356 | – |
+| qwen4-35b-a3b.think-high | 2 GPU | 13.96 | 12.79–15.00 | 14.94 | 11.57 | 4.1 % | 1,898 | 7,463 | 965 | – |
+| command-a-plus.think | 2 GPU | 14.86 | 13.93–15.36 | 17.25 | 16.93 | 0.1 % | 1,690 | 1,628 | 4,421 | – |
+| qwen4-35b-a3b.nothink | 2 GPU | 15.43 | 14.57–16.11 | 14.88 | 16.36 | 3.1 % | 129 | 73,057 | 99 | – |
+| gpt-oss-120b.low | 1 GPU | 16.39 | 15.50–17.11 | 17.88 | 17.29 | 0.0 % | 296 | 30,951 | 116 | – |
+| eurollm-22b.nothink | 1 GPU | 17.93 | 17.04–18.32 | 18.00 | 19.21 | 5.4 % | 129 | 26,777 | 134 | – |
+| qwen3-30b-a3b.nothink | 1 GPU | 18.46 | 17.96–18.89 | 18.00 | 19.14 | 1.9 % | 154 | 48,739 | 74 | – |
 
 * **Mean rank** is over the 14 reference-based tasks, strict scoring; 1 is best.
 * **95 % interval:** from the paired case bootstrap (Confidence intervals, below).
 * **Gold tasks only:** the mean rank over the 8 tasks whose references were not made by LLM
   annotators. The six silver-reference tasks (NER, relevance, ranking, spans, grounded QA,
   claims) were drafted and checked by GPT-6.2 sol and Gemini 3.8 Flash, the families of two
-  closed references. The gold rank is the fair comparison for those two: they rank 3.06 and 3.00
+  closed references. The gold rank is the fair comparison for those two: they rank 3.50 and 3.12
   there.
 * **Requests / hour:** completed requests per hour of one server with its GPUs, at runner
   concurrency 128, on the benchmark mix. For hosted models it is measured at client concurrency
@@ -142,43 +145,44 @@ All numbers: bench-0.2, all 1,095 requests per configuration, strict scoring unl
   the eight best configurations, the share of resamples in which one ranks better.
 * **Resolved:**
   * Gemini 3.5 Flash-Lite medium is first in 94 % of resamples.
-  * Gemma 31B nothink beats Mistral 5 Nano high in 97 % of resamples and every other local
+  * Gemma 31B nothink beats Mistral 5 Nano high in 98 % of resamples and every other local
     configuration in ≥ 99 %, except its own thinking mode.
 * **Not resolved:**
-  * Gemma 31B think vs nothink: 92 % for think.
-  * Gemma 31B nothink vs GPT-6 Luna medium: 72 %.
-  * Qwen3.8 nothink vs think-low: 59 %.
-  * Mistral 5 Nano high vs low: 74 %.
+  * Gemma 31B think vs nothink: 93 % for think.
+  * Gemma 31B nothink vs GPT-6 Luna medium and vs Haiku 5.5 medium: 72 % / 70 %.
+  * Luna medium vs Haiku medium: 50 %.
+  * Qwen3.8 nothink vs think-low: 56 %.
+  * Mistral 5 Nano high vs low: 73 %.
 * **What the intervals cover.** They are case-sampling intervals only. The thinking settings
   were sampled once (seed 0), so sampling variance across seeds is not in them, and neither is
   judge variance.
 
 ### Per task family
 
-Mean rank among the 20 configurations. Single-task families swing on differences inside the
+Mean rank among the 22 configurations. Single-task families swing on differences inside the
 intervals: the period-classification top group spans 0.65–0.79 at ±0.10. The recommendation
 weighs the families by cost.
 
-| family | Gemma 31B nothink | Gemma 31B think | Qwen3.8 nothink | Gemma 26B nothink | gpt-oss medium | Command A+ think | Mistral 5 Nano high (API) | Gemini 3.5 FL medium (API) | GPT-6 Luna medium (API) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| classification | 10.0 | 4.0 | 11.0 | 5.0 | 12.5 | 18.0 | 12.5 | 1.0 | 2.0 |
-| correction (4) | 4.5 | 9.2 | 7.0 | 9.4 | 16.8 | 15.8 | 9.5 | 3.5 | 3.4 |
-| extraction | 2.0 | 4.0 | 13.0 | 11.0 | 16.0 | 18.0 | 3.0 | 1.0 | 5.0 |
-| morphology | 9.0 | 3.0 | 17.0 | 19.0 | 7.0 | 14.0 | 2.0 | 5.0 | 1.0 |
-| retrieval (4) | 10.1 | 7.9 | 8.0 | 11.0 | 5.5 | 9.8 | 5.6 | 8.8 | 12.9 |
-| reordering | 6.0 | 1.0 | 12.0 | 14.0 | 15.0 | 17.0 | 16.0 | 3.0 | 2.0 |
-| claim verification | 4.0 | 1.0 | 2.5 | 6.0 | 15.0 | 7.0 | 15.0 | 5.0 | 15.0 |
-| translation | 3.0 | 2.0 | 9.0 | 4.0 | 19.0 | 13.0 | 7.0 | 1.0 | 6.0 |
+| family | Gemma 31B nothink | Gemma 31B think | Qwen3.8 nothink | Gemma 26B nothink | gpt-oss medium | Command A+ think | Mistral 5 Nano high (API) | Gemini 3.5 FL medium (API) | GPT-6 Luna medium (API) | Haiku 5.5 medium (API) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| classification | 10.0 | 4.0 | 12.0 | 5.0 | 13.5 | 19.0 | 13.5 | 1.0 | 2.0 | 20.0 |
+| correction (4) | 5.5 | 10.5 | 8.0 | 10.9 | 18.8 | 17.8 | 11.0 | 3.8 | 4.0 | 3.5 |
+| extraction | 2.0 | 4.0 | 14.0 | 12.0 | 17.0 | 19.0 | 3.0 | 1.0 | 5.0 | 6.0 |
+| morphology | 9.0 | 3.0 | 19.0 | 21.0 | 7.0 | 15.0 | 2.0 | 5.0 | 1.0 | 13.0 |
+| retrieval (4) | 11.4 | 8.6 | 9.2 | 12.2 | 6.2 | 10.8 | 6.4 | 10.0 | 14.1 | 4.8 |
+| reordering | 6.0 | 1.0 | 13.0 | 15.0 | 16.0 | 18.0 | 17.0 | 3.0 | 2.0 | 10.0 |
+| claim verification | 4.0 | 1.0 | 2.5 | 7.0 | 16.5 | 8.0 | 16.5 | 6.0 | 16.5 | 16.5 |
+| translation | 3.0 | 2.0 | 10.0 | 5.0 | 21.0 | 15.0 | 8.0 | 1.0 | 7.0 | 12.0 |
 
 ### Contemporary versus historical Czech
 
 The mean rank within each period group is taken over 10 tasks with period metadata, in two
 groups: historical (before 1945) and contemporary (from 1990).
 
-| | Gemma 31B nothink | Gemma 31B think | Qwen3.8 nothink | Gemma 26B nothink | gpt-oss medium | Command A+ think | Mistral 5 Nano high (API) | Gemini 3.5 FL medium (API) | GPT-6 Luna medium (API) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| contemporary | 7.50 | 5.30 | 10.00 | 8.75 | 12.00 | 12.80 | 9.60 | 5.25 | 9.30 |
-| historical | 8.30 | 5.65 | 8.00 | 9.80 | 12.35 | 12.35 | 8.20 | 4.90 | 8.40 |
+| | Gemma 31B nothink | Gemma 31B think | Qwen3.8 nothink | Gemma 26B nothink | gpt-oss medium | Command A+ think | Mistral 5 Nano high (API) | Gemini 3.5 FL medium (API) | GPT-6 Luna medium (API) | Haiku 5.5 medium (API) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| contemporary | 8.20 | 5.75 | 10.85 | 9.55 | 13.15 | 14.00 | 10.45 | 5.70 | 10.15 | 9.40 |
+| historical | 9.30 | 6.25 | 9.10 | 11.00 | 13.45 | 13.65 | 9.25 | 5.65 | 9.25 | 7.60 |
 
 * Every model is worse on historical text. For the leading configurations:
   * diacritics word accuracy drops from 0.95–0.98 to 0.85–0.95;
@@ -192,7 +196,7 @@ groups: historical (before 1945) and contemporary (from 1990).
 ### Open-ended tasks (judge)
 
 Judge `claude-sonnet-5.5`, 30 cases per task. The table shows the configurations of the
-recommendation; the added models follow below, and all 20 are in the full report.
+recommendation; the added models follow below, and all 22 are in the full report.
 
 | task / property | metric | Gemma 31B nothink | Gemma 31B think | Gemma 26B think | Qwen3.8 nothink | Qwen3.8 think-low | Qwen4 think-low | Qwen4 think-high | gpt-oss medium | EuroLLM |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -226,47 +230,49 @@ supported claim without a quotation.
 The added configurations, with the same judge and cases. The best local value is shown for
 comparison.
 
-| task / property | metric | best local | Luna none | Luna medium | Gemini FL minimal | Gemini FL medium | Mistral 5 Nano low | Mistral 5 Nano high | Command A+ think |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| summary, fidelity | faithful ↑ | 0.73 (Gemma 26B think) | **0.77** | 0.67 | 0.47 | 0.50 | 0.70 | 0.70 | 0.17 |
-| | hallucinated claims ↓ | 0.041 (Gemma 26B think) | **0.035** | 0.053 | 0.091 | 0.077 | 0.037 | 0.052 | 0.153 |
-| summary, completeness | omissions per summary ↓ | 1.8 (Qwen4 think-high) | 2.5 | 2.5 | 2.7 | 2.6 | 2.5 | 2.4 | 2.4 |
-| summary, language | errors / 100 words ↓ | 0.81 (EuroLLM) | **0.40** | **0.40** | 1.39 | 0.65 | 1.31 | 1.43 | 1.89 |
-| summary | words | | 44 | 44 | 53 | 54 | 49 | 53 | 75 |
-| modernization, fidelity | no meaning error ↑ | 0.43 (Qwen3.8 nothink) | 0.23 | 0.40 | 0.17 | 0.17 | 0.13 | 0.20 | 0.03 |
-| | meaning errors per text ↓ | 1.0 (Qwen3.8 nothink) | 1.7 | 1.1 | 1.4 | 1.6 | 2.7 | 2.1 | 4.6 |
-| modernization, task | archaisms left / 100 words ↓ | 0.4 (EuroLLM) | 1.2 | 1.0 | 4.5 | 2.1 | 1.2 | 1.2 | 1.3 |
-| | unnecessary changes per text ↓ | 2.3 (Qwen3.8 nothink) | 4.5 | 3.6 | **1.4** | 2.1 | 4.6 | 4.2 | 5.6 |
-| modernization, language | errors / 100 words ↓ | 0.77 (Qwen3.8 nothink) | 0.70 | **0.28** | 0.96 | 0.73 | 1.15 | 1.33 | 1.25 |
-| modernization, adherence | length within bounds | | 100 % | 100 % | 60 % | 57 % | 100 % | 100 % | 100 % |
+| task / property | metric | best local | Luna none | Luna medium | Gemini FL minimal | Gemini FL medium | Haiku none | Haiku medium | Mistral 5 Nano low | Mistral 5 Nano high | Command A+ think |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| summary, fidelity | faithful ↑ | 0.73 (Gemma 26B think) | **0.77** | 0.67 | 0.47 | 0.50 | 0.37 | 0.53 | 0.70 | 0.70 | 0.17 |
+| | hallucinated claims ↓ | 0.041 (Gemma 26B think) | **0.035** | 0.053 | 0.091 | 0.077 | 0.092 | 0.072 | 0.037 | 0.052 | 0.153 |
+| summary, completeness | omissions per summary ↓ | 1.8 (Qwen4 think-high) | 2.5 | 2.5 | 2.7 | 2.6 | 2.4 | 2.6 | 2.5 | 2.4 | 2.4 |
+| summary, language | errors / 100 words ↓ | 0.81 (EuroLLM) | **0.40** | **0.40** | 1.39 | 0.65 | 1.17 | 1.09 | 1.31 | 1.43 | 1.89 |
+| summary | words | | 44 | 44 | 53 | 54 | 50 | 57 | 49 | 53 | 75 |
+| modernization, fidelity | no meaning error ↑ | 0.43 (Qwen3.8 nothink) | 0.23 | 0.40 | 0.17 | 0.17 | 0.27 | 0.30 | 0.13 | 0.20 | 0.03 |
+| | meaning errors per text ↓ | 1.0 (Qwen3.8 nothink) | 1.7 | 1.1 | 1.4 | 1.6 | 2.3 | 1.6 | 2.7 | 2.1 | 4.6 |
+| modernization, task | archaisms left / 100 words ↓ | 0.4 (EuroLLM) | 1.2 | 1.0 | 4.5 | 2.1 | 1.4 | 0.9 | 1.2 | 1.2 | 1.3 |
+| | unnecessary changes per text ↓ | 2.3 (Qwen3.8 nothink) | 4.5 | 3.6 | **1.4** | 2.1 | 4.4 | 4.2 | 4.6 | 4.2 | 5.6 |
+| modernization, language | errors / 100 words ↓ | 0.77 (Qwen3.8 nothink) | 0.70 | **0.28** | 0.96 | 0.73 | 0.62 | 0.84 | 1.15 | 1.33 | 1.25 |
+| modernization, adherence | length within bounds | | 100 % | 100 % | 60 % | 57 % | 100 % | 100 % | 100 % | 100 % | 100 % |
 
-* **GPT-6 Luna writes the cleanest Czech of all 20 configurations.** It makes 0.3–0.4 language
+* **GPT-6 Luna writes the cleanest Czech of all 22 configurations.** It makes 0.3–0.4 language
   errors per 100 words, against 0.8 for the best local model.
 * **Luna with reasoning is the only configuration that preserves meaning about as well as
   Qwen3.8 while modernizing far more:** 1.0 archaisms left per 100 words against Qwen3.8's 4.4.
 * **Luna also has the most faithful summaries** (0.77, without reasoning).
 * **Mistral 5 Nano summarizes faithfully** (0.70, hallucination 0.04–0.05), but its language
   errors are at the level of the local models.
+* **Claude Haiku 5.5 is in the middle of the closed references on both judged tasks.** Its
+  scores come from a judge of its own family (Judge reliability, below).
 * **Command A+ is the weakest in both judged tasks.**
 
 ### Judge reliability and favouritism check
 
 The second judge, `gpt-6.2-sol`, judged the same 10 + 10 cases for every configuration
-(`czech-bench judge-agreement`, 200 judgements per task).
+(`czech-bench judge-agreement`, 220 judgements per task).
 
-| metric | case-level agreement | rank correlation of configurations (20) |
+| metric | case-level agreement | rank correlation of configurations (22) |
 |---|---|---:|
-| modernization: no meaning error | 92 % same verdict | 0.49 |
-| modernization: meaning errors per text | r = 0.78 | 0.90 |
-| modernization: archaisms left | r = 0.71 | 0.73 |
-| modernization: language errors | r = 0.59 | 0.79 |
-| summary: faithful | 75 % same verdict | 0.56 |
-| summary: hallucinated claims | r = 0.61 | 0.77 |
-| summary: omissions | r = 0.28 | 0.43 |
-| summary: language errors | r = 0.74 | 0.90 |
+| modernization: no meaning error | 92 % same verdict | 0.44 |
+| modernization: meaning errors per text | r = 0.76 | 0.90 |
+| modernization: archaisms left | r = 0.70 | 0.68 |
+| modernization: language errors | r = 0.60 | 0.83 |
+| summary: faithful | 74 % same verdict | 0.46 |
+| summary: hallucinated claims | r = 0.62 | 0.81 |
+| summary: omissions | r = 0.28 | 0.34 |
+| summary: language errors | r = 0.75 | 0.89 |
 
 * **Robust across judges:** the counted metrics (meaning errors, language errors, hallucinated
-  claims), with rank correlations 0.77–0.90. The recommendations rest on these.
+  claims), with rank correlations 0.81–0.90. The recommendations rest on these.
 * **Not robust:**
   * the binary verdicts ("no meaning error", "faithful"): with 10 cases a configuration's rate
     moves in steps of 0.1;
@@ -281,6 +287,15 @@ The second judge, `gpt-6.2-sol`, judged the same 10 + 10 cases for every configu
     claims, against a typical +0.07 for the others, and finds fewer meaning errors in Luna's
     modernizations than Sonnet does (−0.1 / −0.4, where most configurations get more).
   * It is also milder on Gemini's meaning errors (−0.2 / −0.5).
+  * **Claude Haiku 5.5 shares a family with the primary judge** (Claude Sonnet 5.5), and the
+    judges were kept unchanged. On Haiku the second judge finds the same or fewer meaning
+    errors than Sonnet (−0.9 / −0.1, against a median +0.3 for the others), the usual extra
+    hallucinated claims (+0.06 / +0.09, median +0.07), and marks 0.3–0.4 fewer summaries
+    faithful (others 0–0.6). That shows no sign of Sonnet being lenient on Haiku, but 10 cases
+    cannot rule out a small effect.
+  * Such relations are inherent in the setup. Benchmark sources, annotators, judges and models
+    may share training data or lineage in ways we cannot see, so judge differences between
+    closely ranked configurations should not be over-read.
   * Neither moves a conclusion. gpt-oss stays in the bottom group under both judges, and the
     numbers in this report are the primary judge's, which belongs to no evaluated family.
 * **The primary judge is Anthropic's,** and no evaluated model is from Anthropic.
@@ -344,7 +359,7 @@ Mistral 5 Nano's open weights carry the Mistral 5 Ecosystem Open-Weight License.
 research and commercial use except a model-as-a-service business or organizations above $1B
 revenue, which would cover this project's use if the model is ever served locally.
 
-The closed references (GPT-6 Luna, Gemini 3.5 Flash-Lite) and the judges (Claude Sonnet 5.5,
+The closed references (GPT-6 Luna, Gemini 3.5 Flash-Lite, Claude Haiku 5.5) and the judges (Claude Sonnet 5.5,
 GPT-6.2 sol) are used only for evaluation. Their outputs are not training data, which keeps clear
 of the providers' terms on training competing models.
 
@@ -393,14 +408,14 @@ of the providers' terms on training competing models.
   Hosted requests per hour depend on the provider and the account limits.
 * **Cost of this evaluation:**
   * about 16 GPU-hours of local inference;
-  * about $33 on OpenRouter:
+  * about $36 on OpenRouter:
 
     | item | cost |
     |---|---:|
     | judge validation | $6.4 |
-    | primary judge, 20 configurations | $14.4 |
+    | primary judge, 22 configurations | $15.7 |
     | second judge | $5.3 |
-    | hosted benchmark runs | $5.8 |
+    | hosted benchmark runs | $6.4 |
     | discarded judge run before the runner fix | $1.0 |
 
 ## Method
@@ -423,6 +438,7 @@ families, Command A+, and a smaller reference. All were served locally with vLLM
 | CohereLabs/command-a-plus-05-2026-w4a4 | MoE (25B active, 218B), NVFP4 experts, reasons | Apache 2.0 | vLLM 0.35.0 + `cohere_melody` 0.15.3, TP 2 |
 | mistralai/mistral-5-nano (open weights NemoChonk-Nano-95B-A7B-Preview) | MoE (6.7B active), MXFP4, always reasons (low / high / max) | Mistral 5 Ecosystem | **OpenRouter** (the fork's kernels do not run on SM120, see Limitations) |
 | openai/gpt-6-luna | closed reference, reasoning levels none … max | proprietary | OpenRouter |
+| anthropic/claude-haiku-5.5 | closed reference, reasoning levels none … max; same family as the primary judge | proprietary | OpenRouter |
 | google/gemini-3.5-flash-lite | closed reference ("small fast Gemini"), reasoning minimal … high | proprietary | OpenRouter |
 
 Configurations of the added models:
@@ -433,6 +449,9 @@ Configurations of the added models:
   temperature 1.0 is not accepted through OpenRouter.
 * **GPT-6 Luna:** `none` and `medium` (the default). No temperature setting is accepted.
 * **Gemini 3.5 Flash-Lite:** `minimal` (the default, temperature 0) and `medium`.
+* **Claude Haiku 5.5:** `none` and `medium`. Neither temperature nor seed is accepted. Without
+  reasoning it often writes its reasoning into the answer and runs out of the short benchmark
+  budgets (7.3 % truncated, mostly reordering and lemmatization).
 
 The hosted runs use `scripts/run_hosted_references.sh` with client concurrency 32 and seed 0.
 They are scored and judged exactly like the local ones. Benchmark texts sent to OpenRouter are
