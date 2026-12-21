@@ -1,0 +1,25 @@
+# Teacher selection (#6), docs/teachers.md. Command A+ (05-2026, W4A4), reasoning on (the template's
+# default); the model card's sampling. Server: scripts/run_teachers.sh command-a-plus.
+name: command-a-plus.think
+provider: vllm
+base_url: http://127.0.0.1:8016/v1
+api_key_env: null
+model: CohereLabs/command-a-plus-05-2026-w4a4
+model_revision: ebd2d72c0f9a84389c6b057136d38c435aea2700
+generation:
+  temperature: 0.9
+  top_p: 0.95
+  repetition_penalty: 1.04
+  seed: 0
+  max_tokens: request
+  extra_max_tokens: 16384
+chat_template_kwargs:
+  reasoning: true
+strip_think: true
+response_format: null
+request_params: allow
+require_model_match: true
+client:
+  concurrency: 128
+  timeout_s: 3600
+  max_retries: 3

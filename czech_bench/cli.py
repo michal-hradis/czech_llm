@@ -10,6 +10,11 @@
     czech-bench judge-validation            fixed outputs with injected errors (judge acceptance test)
     czech-bench judge-validation-report J.jsonl
     czech-bench ocr-stats                   OCR confusions in aligned semANT/Wikisource train pairs
+    czech-bench teacher-report --run-dir R  teacher selection report (#6, docs/teachers.md)
+    czech-bench teacher-inspect --run-dir R --out F.md   disagreements to read (#6)
+    czech-bench teacher-manifest --run-dir R --out F.json   text-free record of the runs (#6)
+    czech-bench judge-subset --out IDS      fixed subset of judge cases for a second judge (#6)
+    czech-bench judge-agreement --run-dir R --a A --b B   agreement and bias of two judges (#6)
 
 Requests are OpenAI-style chat records {id, messages, max_output_tokens, ...} for the runner of
 #5; predictions are {id, output, usage?, latency_s?, error?}; judge answers are {id, output}.
@@ -547,6 +552,79 @@ def cmd_ocr_stats(args) -> None:
         print(f"{r!r:>8} -> {o_!r:<8} {v}")
 
 
+def _configs(run_dir: Path, arg: str | None) -> list[str]:
+    if arg:
+        return arg.split(",")
+    return sorted(p.name[:-len(".json")] for p in (run_dir / "results").glob("*.json")
+                  if not p.name.endswith(".cases.json"))
+
+
+def cmd_teacher_report(args) -> None:
+    from .selection import load_entry, teacher_report
+    run_dir = Path(args.run_dir)
+    entries = [load_entry(run_dir, c) for c in _configs(run_dir, args.configs)]
+    sj = MANIFEST_DIR / str(entries[0]["results"].get("benchmark_version")) / "silver.json"
+    silver = list(json.loads(sj.read_text(encoding="utf-8"))["stats"]["tasks"]) if sj.exists() else None
+    text, summary = teacher_report(entries, silver_tasks=silver)
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+    if args.json:
+        Path(args.json).write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(text)
+
+
+def cmd_teacher_manifest(args) -> None:
+    from .selection import teacher_manifest
+    run_dir = Path(args.run_dir)
+    acc = None
+    if args.acceptance:
+        rep = json.loads(Path(args.acceptance).read_text(encoding="utf-8"))
+        acc = {"validation_requests": {"file": Path(args.acceptance_requests).name,
+                                       "sha256": file_sha256(Path(args.acceptance_requests))},
+               "judgements_sha256": file_sha256(Path(args.acceptance_judgements)),
+               "judges": {j: {k: v[k] for k in v if k != "rows"} for j, v in rep["judges"].items()},
+               "rows": rep.get("rows"), "judge_config": rep.get("judge_config")}
+    man = teacher_manifest(run_dir, _configs(run_dir, args.configs), Path(args.config_dir),
+                           Path(args.report) if args.report else None, acc)
+    man["date"] = args.date
+    Path(args.out).write_text(json.dumps(man, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"wrote {args.out}: {len(man['configs'])} configurations")
+
+
+def cmd_teacher_inspect(args) -> None:
+    from .selection import inspection
+    run_dir = Path(args.run_dir)
+    cases = load_cases(args.version, Path(args.cases) if args.cases else None)
+    text = inspection(run_dir, _configs(run_dir, args.configs), cases, args.per_task)
+    Path(args.out).write_text(text + "\n", encoding="utf-8")
+    print(f"wrote {args.out}")
+
+
+def cmd_judge_subset(args) -> None:
+    from .selection import judge_subset
+    ids = judge_subset(load_cases(args.version, Path(args.cases) if args.cases else None), args.per_task)
+    Path(args.out).write_text("".join(f"{i}\n" for i in ids), encoding="utf-8")
+    print(f"wrote {len(ids)} case ids to {args.out}")
+
+
+def cmd_judge_agreement(args) -> None:
+    from .selection import judge_agreement
+    run_dir = Path(args.run_dir)
+    cases = {c["case_id"]: c for c in load_cases(args.version, Path(args.cases) if args.cases else None)}
+    cfgs = _configs(run_dir, args.configs)
+
+    def judgements(label, cfg):
+        p = run_dir / "judge" / label / f"{cfg}.jsonl"
+        return {r["id"]: r for r in read_jsonl(p)} if p.exists() else {}
+    preds = {c: {r["id"]: r for r in read_jsonl(run_dir / "predictions" / f"{c}.jsonl")} for c in cfgs}
+    res = judge_agreement(cases, preds, {c: judgements(args.a, c) for c in cfgs},
+                          {c: judgements(args.b, c) for c in cfgs})
+    text = json.dumps(res, ensure_ascii=False, indent=1)
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+    print(text)
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="czech-bench")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -630,6 +708,43 @@ def main(argv=None) -> None:
     common(p)
     p.add_argument("--tokenizer", action="append", required=True, help="tokenizer.json (repeatable)")
     p.set_defaults(fn=cmd_check_budgets)
+    p = sub.add_parser("teacher-report", help="teacher selection report (#6)")
+    p.add_argument("--run-dir", required=True, help="scripts/run_teachers.sh output (results/, predictions/, runs/, servers/)")
+    p.add_argument("--configs", help="comma-separated configuration names (default: every results/*.json)")
+    p.add_argument("--out", help="Markdown report")
+    p.add_argument("--json", help="summary (ranks, throughput, validity) as JSON")
+    p.set_defaults(fn=cmd_teacher_report)
+    p = sub.add_parser("teacher-manifest", help="text-free record of the teacher runs: hashes, settings, costs (#6)")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--configs")
+    p.add_argument("--config-dir", default="configs/teachers")
+    p.add_argument("--report", help="the committed report (its hash is recorded)")
+    p.add_argument("--acceptance", help="judge-validation-report output of the primary judge")
+    p.add_argument("--acceptance-requests", help="the validation requests it was run on")
+    p.add_argument("--acceptance-judgements", help="the judgements it was computed from")
+    p.add_argument("--date", required=True)
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_teacher_manifest)
+    p = sub.add_parser("teacher-inspect", help="cases on which configurations disagree, for reading (#6)")
+    common(p)
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--configs")
+    p.add_argument("--per-task", type=int, default=3)
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_teacher_inspect)
+    p = sub.add_parser("judge-subset", help="fixed subset of judge cases for the second judge (#6)")
+    common(p)
+    p.add_argument("--per-task", type=int, default=10)
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_judge_subset)
+    p = sub.add_parser("judge-agreement", help="agreement and per-configuration bias of two judges (#6)")
+    common(p)
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--a", required=True, help="label of the first judge: <run-dir>/judge/<label>/<config>.jsonl")
+    p.add_argument("--b", required=True, help="label of the second judge")
+    p.add_argument("--configs")
+    p.add_argument("--out")
+    p.set_defaults(fn=cmd_judge_agreement)
     p = sub.add_parser("ocr-stats")
     p.add_argument("--dataset", default="v0.2")
     p.add_argument("--top", type=int, default=60)

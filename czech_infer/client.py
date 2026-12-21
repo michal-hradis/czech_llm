@@ -98,6 +98,10 @@ def parse_response(resp: dict, cfg: EndpointConfig) -> dict:
         content, think = split_think(content)
         if think:
             reasoning = (reasoning + "\n" + think) if reasoning else think
+    if reasoning and content:
+        # the line breaks after </think> separate the reasoning from the answer in the chat format
+        # (Qwen: "</think>\n\n"); a server's reasoning parser leaves them at the start of the answer
+        content = content.lstrip("\r\n")
     finish = ch.get("finish_reason")
     out: dict[str, Any] = {"output": content, "reasoning": reasoning or None, "finish_reason": finish,
                            "usage": normalize_usage(resp.get("usage")), "response_model": resp.get("model"),

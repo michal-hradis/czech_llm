@@ -1,0 +1,23 @@
+# Teacher selection (#6), docs/teachers.md. Qwen3.8-27B (dense), thinking off.
+# Server: scripts/run_teachers.sh qwen3.8-27b (base_url is overridden with the GPU's port).
+name: qwen3.8-27b.nothink
+provider: vllm
+base_url: http://127.0.0.1:8016/v1
+api_key_env: null
+model: Qwen/Qwen3.8-27B
+model_revision: 37561816e66b5b9153b1b64c10968c18c1e6f4a0
+generation:
+  temperature: 0.0
+  seed: 0
+  max_tokens: request
+  extra_max_tokens: 0
+chat_template_kwargs:
+  enable_thinking: false
+strip_think: true
+response_format: null
+request_params: allow
+require_model_match: true
+client:
+  concurrency: 128
+  timeout_s: 3600
+  max_retries: 3

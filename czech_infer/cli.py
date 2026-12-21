@@ -191,6 +191,35 @@ def cmd_status(args) -> None:
             print("last session: " + json.dumps(throughput(sess, last["wall_s"])))
 
 
+REPARSED = ("output", "reasoning", "finish_reason", "status", "error", "model_mismatch", "refusal")
+
+
+def cmd_reparse(args) -> None:
+    """Apply the current response parser to the raw responses stored in run directories (after a
+    parser fix), without sending any request. Records without a raw response (HTTP errors) are
+    kept as they are."""
+    from .client import RetryableError, parse_response
+    cfg = load_config(args.config)
+    for d in args.runs:
+        store = RunStore(d)
+        meta = store.read_meta()
+        if meta is None or meta["fingerprint"] != cfg.fingerprint():
+            raise SystemExit(f"{d}: not a run of {args.config} (fingerprint "
+                             f"{(meta or {}).get('fingerprint')} vs {cfg.fingerprint()})")
+
+        def fn(rec):
+            if not rec.get("raw"):
+                return rec
+            try:
+                res = parse_response(rec["raw"], cfg)
+            except RetryableError:
+                return rec
+            new = {**rec, **{k: res.get(k) for k in REPARSED if k in res or k in rec}}
+            return {k: v for k, v in new.items() if not (k == "refusal" and v is None)}
+        info = store.reparse(fn, note=args.note)
+        print(f"{d}: {info['changed']} of {info['records']} records changed (previous file: {info['backup']})")
+
+
 def export_record(rec: dict, meta: dict, with_reasoning: bool, with_meta: bool, kind: str = "predictions") -> dict:
     """A prediction (czech-bench score) or judgement (czech-bench judge-score) record:
     {id, output, error, usage, latency_s, model, provider, settings, request_sha256, ...}.
@@ -326,6 +355,11 @@ def main(argv=None) -> None:
     p.add_argument("--later-wins", action="store_true",
                    help="a done result of a later run directory replaces an earlier one (retries)")
 
+    p = sub.add_parser("reparse", help="re-derive answers from the stored raw responses with the current parser")
+    p.add_argument("runs", nargs="+")
+    p.add_argument("--config", required=True, help="the config of the runs (fingerprint must match)")
+    p.add_argument("--note", default="reparse", help="recorded in run.json")
+
     p = sub.add_parser("models")
     endpoint(p)
 
@@ -347,7 +381,7 @@ def main(argv=None) -> None:
         args.shuffle_seed = None
     try:
         {"run": cmd_run, "status": cmd_status, "export": cmd_export, "models": cmd_models,
-         "sweep": cmd_sweep}[args.cmd](args)
+         "sweep": cmd_sweep, "reparse": cmd_reparse}[args.cmd](args)
     except (ConfigError, StoreError, RequestError) as e:
         raise SystemExit(f"error: {e}")
 
