@@ -1,6 +1,6 @@
 # Generated dataset: example questions and answers (#22)
 
-These examples come from the deterministic and annotation-based batch on dataset v0.2 (`data/generation/det-22`, 562 records, see [generation_deterministic.md](generation_deterministic.md)). The batch has up to two randomly picked records for each of the 15 tasks.
+These examples come from the deterministic and annotation-based batch on dataset v0.2 (`data/generation/det-22`, 562 records, see [generation_deterministic.md](generation_deterministic.md)). For each of the 15 tasks, up to two records were picked at random.
 
 Each example shows:
 
