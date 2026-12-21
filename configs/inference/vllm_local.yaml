@@ -1,0 +1,25 @@
+# Local vLLM server (scripts/serve_vllm.sh). One config per model and setting; replicas of the same
+# model use the same config with --base-url (and --shard) on the command line.
+name: local-vllm
+provider: vllm
+base_url: http://127.0.0.1:8015/v1
+api_key_env: null              # or VLLM_API_KEY if the server was started with --api-key
+model: Qwen/Qwen3-30B-A3B-Instruct-2507   # must equal the served model name (vllm serve --served-model-name)
+model_revision: null           # HF revision / commit the server loaded (recorded, not enforced)
+generation:
+  temperature: 0.0
+  seed: 0
+  max_tokens: request          # the request's max_output_tokens (benchmark budgets)
+  extra_max_tokens: 0          # add room for reasoning when thinking is on
+# Qwen3-style hybrid models: thinking off for non-reasoning runs. Remove for models without the switch.
+chat_template_kwargs:
+  enable_thinking: false
+strip_think: true              # split <think>...</think> out of the answer if the server has no reasoning parser
+response_format: null          # default structured output; requests may set their own (e.g. judge requests)
+request_params: allow          # request-level temperature / response_format override the defaults above
+require_model_match: true      # vLLM answers with the served name: a different one is an error
+client:
+  concurrency: 128             # in-flight requests per replica; 256 was best for Qwen3-30B-A3B on one
+                               # 96 GB GPU (docs/inference.md); tune per model with `czech-infer sweep`
+  timeout_s: 600
+  max_retries: 6
