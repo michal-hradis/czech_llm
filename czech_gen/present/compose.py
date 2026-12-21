@@ -39,6 +39,10 @@ LANG_FROM = {"cs": "z češtiny", "en": "z angličtiny", "de": "z němčiny", "s
 LENGTH_GEN = {"one_sentence": "jedné věty", "2-3_sentences": "dvou až tří vět", "max_50_words": "nejvýše 50 slov",
               "max_100_words": "nejvýše 100 slov", "max_200_words": "nejvýše 200 slov"}
 NUMERALS = {1: "jeden", 2: "dva", 3: "tři", 4: "čtyři", 5: "pět", 6: "šest", 7: "sedm", 8: "osm"}
+# placeholders whose value comes from the record's input: an instruction using one of them names
+# something specific to this input (a word, the label subset, the first item), so it cannot be
+# shared with a demonstration on another input
+INPUT_DEPENDENT = {"words", "word", "features", "label_set", "types", "first_id"}
 UNIT = {"sentence": ("věta", "větu"), "paragraph": ("odstavec", "odstavec"), "line": ("řádek", "řádek"),
         "clause": ("klauze", "klauzi")}
 
@@ -224,7 +228,7 @@ class Presenter:
             ex = self._compose(rec, r, out, shown, layout, u, rng)
             if ex is None:
                 continue
-            if demos and u("demo") < self.demo_share:
+            if demos and not ex["_input_dependent"] and u("demo") < self.demo_share:
                 self._add_demo(ex, rec, r, demos, layout, seed, epoch)
             ex["meta"].update(record_id=rec["record_id"], task_id=rec["task_id"], epoch=epoch, seed=seed,
                               presentation_version=self.spec.version, pool_version=self.pool_version(rec["task_id"]))
@@ -364,7 +368,6 @@ class Presenter:
             f["json_keys"] = '"text"'
         f.update(self._tspec(rec).get("fill") or {})
         f["grade_names"] = opts.get("grade_names", "2 = relevantní, 1 = částečně relevantní, 0 = nerelevantní")
-        f["cutoff_clause"] = ""
         return f
 
     def _token_fields(self, rec: dict, opts: dict) -> list[str]:
@@ -421,6 +424,7 @@ class Presenter:
         of_style = [c for c in cores if c.get("style") == style] or cores
         core = of_style[int(u("core") * len(of_style))]
         parts = [self.fill(core["text"], fills)]
+        used = [core["text"]]
         stated_meta = []
         states = set(core.get("states") or [])
         for i, st in enumerate(tspec.get("stated") or []):
@@ -431,6 +435,7 @@ class Presenter:
             if txt is None:
                 return None
             stated_meta.append(f"{i}.{k}")
+            used.append(st["text"][k])
             if txt:
                 parts.append(txt)
         fmt = self.spec.formats[f"{ttype}.{rendering}"]
@@ -463,7 +468,8 @@ class Presenter:
                 "ids": ({"scheme": layout["scheme"], "decoration": layout["decoration"],
                          "shown": shown["view"].to_shown} if shown["view"] else None)}
         return {"messages": [{"role": "user", "content": content}, {"role": "assistant", "content": output}],
-                "meta": meta, "_shown": shown, "_instruction": instruction}
+                "meta": meta, "_shown": shown, "_instruction": instruction,
+                "_input_dependent": any("{" + x + "}" in t for t in used + [clause] for x in INPUT_DEPENDENT)}
 
     # -------------------------------------------------------------- input display
     def _input_block(self, rec: dict, shown: dict, layout: dict) -> tuple[str, dict]:
@@ -500,19 +506,37 @@ class Presenter:
         return out
 
     # -------------------------------------------------------------- demonstrations
+    def _demo_key(self, rec: dict) -> tuple:
+        """Records that can demonstrate each other: same task and the same values of every
+        partition and stated parameter."""
+        tspec = self._tspec(rec)
+        keys = sorted({st["param"] for st in tspec.get("stated") or []} | set(tspec.get("partition") or {}))
+        v = self.values(rec)
+        return (rec["task_id"], json.dumps([v.get(k) for k in keys], sort_keys=True, default=str))
+
+    def _demo_bucket(self, demos: list[dict], rec: dict) -> list[dict]:
+        """The compatible demonstration records (an index built once per demos list)."""
+        if getattr(self, "_demo_src", None) is not demos:
+            index: dict[tuple, list[dict]] = {}
+            for d in demos:
+                if d.get("target") is not None and d["task_id"] in self.spec.tasks:
+                    index.setdefault(self._demo_key(d), []).append(d)
+            self._demo_src, self._demo_index = demos, index
+        return self._demo_index.get(self._demo_key(rec), [])
+
     def _add_demo(self, ex: dict, rec: dict, rendering: str, demos: list[dict], layout: dict, seed: int,
                   epoch: int) -> None:
         """One worked example of the same task, the same stated parameters and the same
-        rendering, from another document, in the same layout (its own displayed ids)."""
-        tspec = self._tspec(rec)
-        keys = {st["param"] for st in tspec.get("stated") or []} | set(tspec.get("partition") or {})
-        mine = self.values(rec)
+        rendering, from another source component, in the same layout (its own displayed ids).
+        At most a few compatible records are tried (bounded cost per example)."""
+        bucket = self._demo_bucket(demos, rec)
+        if not bucket:
+            return
         comp = rec["sources"][0].get("component")
-        cands = [d for d in demos if d["task_id"] == rec["task_id"] and d["record_id"] != rec["record_id"]
-                 and d["sources"][0].get("component") != comp and d.get("target") is not None
-                 and all(self.values(d).get(k) == mine.get(k) for k in keys)]
-        cands.sort(key=lambda d: stable_unit(seed, rec["record_id"], epoch, "demo", d["record_id"]))
-        for d in cands[:5]:
+        rng = random.Random(stable_hash(seed, rec["record_id"], epoch, "demo"))
+        for d in (bucket[rng.randrange(len(bucket))] for _ in range(min(8, len(bucket)))):
+            if d["record_id"] == rec["record_id"] or d["sources"][0].get("component") == comp:
+                continue
             drng = lambda *part, _d=d: random.Random(stable_hash(seed, _d["record_id"], epoch, "as_demo", *part))  # noqa: E731
             dshown = self._shown(d, layout, drng)
             out = self._output(d, rendering, dshown)

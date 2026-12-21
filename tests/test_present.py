@@ -380,8 +380,8 @@ def test_demonstrations_come_from_other_records(presenter, records):
 
 def test_export_is_reproducible(tmp_path, records):
     cfg = exp.load_config()
-    a = exp.export([FIX], tmp_path / "a", config=cfg)
-    b = exp.export([FIX], tmp_path / "b", config=cfg)
+    a = exp.export([FIX], tmp_path / "a", config=cfg, allow_smoke=True)
+    b = exp.export([FIX], tmp_path / "b", config=cfg, allow_smoke=True)
     assert a["sha256"] == b["sha256"] and a["examples"] > len(records)
     assert (tmp_path / "a" / "train.jsonl").read_bytes() == (tmp_path / "b" / "train.jsonl").read_bytes()
     man = json.loads((tmp_path / "a" / "manifest.json").read_text())
@@ -436,3 +436,58 @@ def test_committed_pools_meet_their_targets(cat, presenter):
         cores = presenter.cores(t)
         texts = [c["text"] for c in cores]
         assert len(texts) == len(set(texts)), t
+
+
+def test_export_takes_production_records_only_by_default(tmp_path, records):
+    smoke = [r for r in records if r["provenance"]["mode"] != "production"]
+    assert smoke                                   # the fixture holds #23 smoke records
+    rep = exp.export([FIX], tmp_path / "x")
+    assert rep["not_exported"] == {"mode 'smoke'": len(smoke)}
+    for line in (tmp_path / "x" / "train.jsonl").open():
+        rid = json.loads(line)["meta"]["record_id"].split("~")[0]
+        assert next(r for r in records if r["record_id"] == rid)["provenance"]["mode"] == "production"
+    r = copy.deepcopy(records[0])
+    r["provenance"]["exclusions"]["benchmark_version"] = "bench-0.1"
+    assert exp.provenance_problem(r, exp.load_config()["require"])
+    assert exp.provenance_problem(r, None) is None
+    assert not exp.load_config()["demonstrations"]
+
+
+def test_ner_subsets_are_projected_only_from_nested_annotations(records):
+    rec = copy.deepcopy([r for r in by_task(records, "ext.ner", label_set="all") if r["target"]["spans"]][0])
+    rec["target"].pop("allow_nested", None)
+    rec["parameters"]["allow_nested"] = False
+    assert exp.project_subset(rec, random.Random(0)) is None
+
+
+def test_input_specific_instructions_get_no_demonstration(presenter, records):
+    """A demonstration shares the instruction: never when it names input-specific words,
+    categories, label subsets or items."""
+    proj = [exp.project_selected(r, 1, random.Random(0)) for r in by_task(records, "morph.lemmatize", mode="all_words")]
+    pool = records + [p for p in proj if p]
+    for rec in pool:
+        for e in range(12):
+            ex = presenter.example(rec, epoch=e, demos=pool)
+            if ex["meta"].get("demonstration"):
+                assert rec["task_id"] not in ("morph.feature_identify", "cls.period_estimate")
+                assert rec["parameters"].get("mode") != "selected" and rec["parameters"].get("label_set") != "subset"
+                assert not rec["parameters"].get("anchor_first")
+
+
+def test_composed_ranking_and_correction_prompts_are_consistent(cat, presenter, records):
+    """Representative composed prompts: what the instruction asks for is what the answer is."""
+    for rec in records:
+        for ex in examples(presenter, rec, 12):
+            m, user = ex["meta"], ex["messages"][0]["content"]
+            if rec["task_id"] == "ret.rerank":
+                assert m["rendering"] != "graded_lines"
+                if m["rendering"] == "reordered_passages":
+                    assert "všechny pasáže" in user
+                elif not m["format"]["own"]:
+                    assert "všech" in user
+            if rec["task_id"] in ("corr.spelling_correct", "corr.ocr_correct"):
+                assert m["rendering"] != "flagged_spans"
+            if rec["task_id"] in ("seg.insertion_point", "seg.intruder"):
+                assert "odpověz, že" not in user
+            if rec["task_id"] == "ret.relevant_span_highlight" and m["rendering"].startswith("json"):
+                assert "null" in user

@@ -148,7 +148,8 @@ def cmd_pools(args) -> None:
 
 def cmd_export(args) -> None:
     from .present import export
-    _print(export.export(args.runs, Path(args.out), config=export.load_config(args.config)))
+    _print(export.export(args.runs, Path(args.out), config=export.load_config(args.config),
+                         allow_smoke=args.allow_smoke))
 
 
 def cmd_render(args) -> None:
@@ -210,6 +211,8 @@ def main(argv=None) -> None:
     p.add_argument("--runs", nargs="+", required=True, help="run directories")
     p.add_argument("--out", required=True)
     p.add_argument("--config", default="configs/presentation/export.yaml")
+    p.add_argument("--allow-smoke", action="store_true",
+                   help="also export smoke and fixture records (training-infrastructure tests only)")
     p.set_defaults(fn=cmd_export)
     p = sub.add_parser("render", help="presentations of one record (#24)")
     p.add_argument("--runs", nargs="+", required=True)

@@ -61,6 +61,8 @@ tasks:
         when: {keep_line_breaks: [false]}
         text: ["Řádky spoj do souvislého textu a rozdělená slova na koncích řádků spoj.", "Konce řádků odstraň a slova rozdělená na konci řádku spoj."]
     unstated: {noise_level: the input shows it, input_kind: provenance of the target}
+    renderings:
+      exclude: {flagged_spans: the cores ask to correct; flagging without correcting is corr.ocr_flag}
     input: [{field: text, kind: text}]
 
   corr.ocr_flag:
@@ -81,6 +83,8 @@ tasks:
     partition: {}
     stated: []
     unstated: {error_types: the kinds of errors injected; the instruction asks to correct every error, n_errors: the input shows it}
+    renderings:
+      exclude: {flagged_spans: the cores ask to correct; flagging without correcting is corr.ocr_flag}
     input: [{field: text, kind: text}]
 
   corr.whitespace_hyphenation:
@@ -213,7 +217,7 @@ tasks:
     stated:
       - param: may_be_none
         when: {may_be_none: [true]}
-        text: ["Je možné, že tam žádný takový úsek není.", "Pokud do textu patří všechny úseky, odpověz, že žádný.", "Může se stát, že takový úsek v textu není."]
+        text: ["Je možné, že tam žádný takový úsek není.", "Možná do textu patří všechny úseky.", "Může se stát, že takový úsek v textu není."]
     unstated: {difficulty: the input shows it}
     input: [{field: items, kind: items}]
 
@@ -223,7 +227,7 @@ tasks:
     stated:
       - param: may_be_none
         when: {may_be_none: [true]}
-        text: ["Pokud do textu nepatří nikam, odpověz, že nikam.", "Je možné, že do textu nepatří vůbec."]
+        text: ["Je možné, že do textu nepatří nikam.", "Je možné, že do textu nepatří vůbec."]
     input: [{field: sentence, kind: sentence}, {field: text, kind: text}]
     fixed_ids: true
 
@@ -236,7 +240,7 @@ tasks:
   # ------------------------------------------------------------------ extraction
   ext.ner:
     empty: true
-    fill: {span_noun: výraz, span_noun_pl: výrazy}
+    fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: "", typ_value: kategorie}
     partition: {}
     stated:
       - param: label_set
@@ -358,11 +362,12 @@ tasks:
     input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
     shuffle: true
     renderings:
+      exclude: {graded_lines: "every rerank core asks for an order; per-passage grades in input order are ret.relevance_classify"}
       options: [{set: {grade_names: "2 = relevantní, 1 = částečně relevantní, 0 = nerelevantní"}}]
 
   ret.relevant_span_highlight:
     empty: true
-    fill: {span_noun: úsek, span_noun_pl: úseky}
+    fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: '; "typ" je vždy null', typ_value: "null"}
     partition: {}
     stated:
       - param: max_spans

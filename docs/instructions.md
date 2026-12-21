@@ -79,13 +79,29 @@ For a record, seed and epoch, every choice is `stable_unit(seed, record_id, epoc
    * A seed whose wording specifies its own output (`format: own`) gets neither clause.
    * In terse and user-request styles, half of the plain-text renderings leave the format
      clause out.
-6. **Demonstration** (`with_demonstration`, 10%).
+6. **Demonstration** (`with_demonstration`, 10% when enabled; **off by default in the export**:
+   longer contexts, and the benefit for small models is not established).
+   * Never added when the instruction names something specific to the input (selected words,
+     the word and its categories, a label subset or the period labels, the first item), since
+     the demonstration shares the instruction.
+   * Candidates come from an index by task and partition/stated parameter values built once
+     per demonstration list; at most 8 are tried per example.
    * The demonstration is a worked example of the same task, the same stated and partition
      parameters, and the same rendering.
    * It comes from another record of the export with a different source component, and is shown
      in the same layout.
    * Only accepted training records are used, so a demonstration can never come from the
      benchmark.
+
+Instruction–answer consistency (beyond the format check):
+* Ranking clauses ask for **all** passages (`cutoff: none`); `graded_lines` is not offered for
+  `ret.rerank`, whose cores ask for an order (grades in input order are
+  `ret.relevance_classify`).
+* `flagged_spans` is not offered for `corr.spelling_correct` and `corr.ocr_correct`, whose cores
+  ask to correct (flagging is `corr.ocr_flag`).
+* May-be-none clauses of `seg.intruder` and `seg.insertion_point` do not prescribe an answer;
+  the empty-answer clause does („Žádný“).
+* Unlabelled span JSON (highlights) says that `typ` is null.
 
 Parameter-consistent rendering:
 * **POS tagging.** `tag_names` chooses the values. With `upos_codes` the output has UD codes
@@ -197,7 +213,10 @@ The current counts, per cell and per style, are in `tasks/presentation/pools/rep
 
 ## Training export (`czech_gen/present/export.py`)
 
-`czech-gen export` reads the accepted records of the given runs. It writes one example per
+`czech-gen export` reads the accepted records of the given runs. By default it takes only
+production records with the configured dataset version (v0.2) and the definitive benchmark
+exclusions (bench-0.2, not the fixture); smoke and fixture records need `--allow-smoke`
+(training-infrastructure tests). The manifest counts the records left out by reason. It writes one example per
 record and presentation in record-id order, plus a manifest. The manifest holds:
 
 * the configuration;
@@ -224,7 +243,7 @@ records:
 | task | projection | target |
 |---|---|---|
 | `morph.lemmatize`, `morph.pos_tag` | `all_words` → `selected` | the same tokens, with 1–3 selected words (POS: one word). Only words whose form occurs once in the text are used, so naming the word identifies it. |
-| `ext.ner` | `all` → `subset` | the spans of 1–3 of the types. Present types are preferred; 20% are drawn from all types, which can give an empty answer. |
+| `ext.ner` | `all` → `subset` | only from annotations with nested entities (`allow_nested: true`): without them an entity inside a wider one of another type is not annotated, and a subset without the wider type would miss it. The spans of 1–3 of the types. Present types are preferred; 20% are drawn from all types, which can give an empty answer. |
 
 A projected record gets the id `<record_id>~selected` / `~subset` and `generation.projection =
 {from, rule}`.

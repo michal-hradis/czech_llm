@@ -16,6 +16,10 @@ teacher call (they are the same canonical target restricted to a subset):
     all_words -> selected   morph.lemmatize / morph.pos_tag: a few words of a fully annotated text
     all -> subset           ext.ner: the spans of some of the entity types
 
+Only production records are exported by default: provenance mode production, the configured
+dataset version and the definitive benchmark exclusions (`require` in the config); smoke and
+fixture records need allow_smoke (--allow-smoke), for training-infrastructure tests.
+
 Only format, identifier and grounding checks apply here (the presenter checks every rendered
 answer with the #3 validator in its displayed context); no semantic filter.
 """
@@ -72,7 +76,13 @@ def project_selected(rec: dict, n: int, rng: random.Random) -> dict | None:
 
 def project_subset(rec: dict, rng: random.Random, max_types: int = 3) -> dict | None:
     """An ext.ner record with label_set=all restricted to a subset of the entity types: present
-    types are preferred, an absent one is sometimes included (an empty answer for it)."""
+    types are preferred, an absent one is sometimes included (an empty answer for it).
+
+    Exact only for annotations with nested entities (allow_nested=true): without them, an
+    entity inside a wider one of another type ("Praze" in "Univerzita Karlova v Praze") is not
+    annotated, and a subset without the wider type would miss it. None otherwise."""
+    if not rec["target"].get("allow_nested"):
+        return None
     labels = list(rec["target"].get("label_set") or [])
     present = [x for x in labels if any(s["label"] == x for s in rec["target"]["spans"])]
     if len(labels) < 2:
@@ -122,12 +132,37 @@ def projections(records: list[dict], cfg: dict, seed: int) -> list[dict]:
 
 # ----------------------------------------------------------------------------- export
 
-def accepted(runs: list[str | Path]) -> list[dict]:
+def provenance_problem(rec: dict, require: dict | None) -> str | None:
+    """Why a record may not be exported as training data (None: it may). `require`: the
+    production provenance a record must have (dataset_version, benchmark_version); None
+    accepts smoke and fixture records (training-infrastructure tests only)."""
+    if require is None:
+        return None
+    p = rec.get("provenance") or {}
+    ex = p.get("exclusions") or {}
+    if p.get("mode") != "production":
+        return f"mode {p.get('mode')!r}"
+    if p.get("dataset_version") != require["dataset_version"]:
+        return f"dataset {p.get('dataset_version')!r}"
+    if ex.get("benchmark_version") != require["benchmark_version"] or p.get("exclusions_fixture") is not False:
+        return f"exclusions {ex.get('benchmark_version')!r}{' (fixture)' if p.get('exclusions_fixture') else ''}"
+    return None
+
+
+def accepted(runs: list[str | Path], require: dict | None = None, rejected: Counter | None = None) -> list[dict]:
+    """Accepted records of the runs that have the required provenance (rejected ones counted
+    by reason)."""
     recs = {}
     for d in runs:
         for rid, r in read_records(d).items():
-            if r["validation"]["status"] == "accepted" and r.get("target") is not None:
-                recs[rid] = r
+            if r["validation"]["status"] != "accepted" or r.get("target") is None:
+                continue
+            why = provenance_problem(r, require)
+            if why:
+                if rejected is not None:
+                    rejected[why] += 1
+                continue
+            recs[rid] = r
     return [recs[k] for k in sorted(recs)]
 
 
@@ -140,14 +175,18 @@ def epoch_examples(presenter: Presenter, records: list[dict], *, epoch: int = 0,
             yield ex
 
 
-def export(runs: list[str | Path], out: Path, config: dict | None = None, presenter: Presenter | None = None) -> dict:
+def export(runs: list[str | Path], out: Path, config: dict | None = None, presenter: Presenter | None = None,
+           allow_smoke: bool = False) -> dict:
+    """Export the runs. Only production records with the configured dataset and benchmark
+    exclusions are exported, unless allow_smoke (training-infrastructure tests)."""
     cfg = config or load_config()
     seed = int(cfg.get("seed", 0))
     p = presenter or Presenter(config=cfg.get("presenter"))
-    records = accepted(runs)
+    not_exported: Counter = Counter()
+    records = accepted(runs, None if allow_smoke else cfg["require"], not_exported)
     records = records + projections(records, cfg, seed)
     records.sort(key=lambda r: r["record_id"])
-    demos = records if cfg.get("demonstrations", True) else None
+    demos = records if cfg.get("demonstrations", False) else None
     out.mkdir(parents=True, exist_ok=True)
     counts: dict[str, Counter] = {k: Counter() for k in ("task", "rendering", "style", "core_origin", "scheme",
                                                           "wrapper", "skipped", "demonstration", "projection")}
@@ -179,7 +218,8 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                 if m.get("demonstration"):
                     counts["demonstration"][rec["task_id"]] += 1
     manifest = {
-        "examples": n, "records": len(records), "sha256": h.hexdigest(), "config": cfg,
+        "examples": n, "records": len(records), "sha256": h.hexdigest(), "config": cfg, "allow_smoke": allow_smoke,
+        "not_exported": dict(sorted(not_exported.items())),
         "presentation_version": p.spec.version,
         "pools": {t: p.pool_version(t) for t in sorted({r["task_id"] for r in records})},
         "runs": [_run_info(d) for d in runs],
@@ -188,7 +228,7 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
     with open(out / "manifest.json", "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1, sort_keys=True)
     return {k: manifest[k] for k in ("examples", "records", "sha256", "presentation_version")} | \
-        {"skipped": manifest["counts"]["skipped"]}
+        {"skipped": manifest["counts"]["skipped"], "not_exported": manifest["not_exported"]}
 
 
 def _run_info(d) -> dict:

@@ -82,13 +82,13 @@ renderings:
     empty: ["Pokud nic nenajdeš, napiš „Žádné“."]
   spans.json_records:
     clauses:
-      - 'Odpověz pouze polem JSON objektů s klíči "text" a "typ".'
-      - 'Vrať JSON pole, kde každý prvek je {"text": přesný výraz z textu, "typ": kategorie}.'
+      - 'Odpověz pouze polem JSON objektů s klíči "text" a "typ"{typ_note}.'
+      - 'Vrať JSON pole, kde každý prvek je {"text": přesný {span_noun} z textu, "typ": {typ_value}}.'
     empty: ["Pokud nic nenajdeš, vrať prázdné pole []."]
   spans.json_offsets:
     clauses:
-      - 'Odpověz pouze polem JSON objektů s klíči "text", "typ", "start" a "end" (pozice znaků v textu počítané od 0, konec nezahrnut).'
-      - 'Vrať JSON pole objektů {"text", "typ", "start", "end"}; start a end jsou pozice znaků v textu od 0, end už do výrazu nepatří.'
+      - 'Odpověz pouze polem JSON objektů s klíči "text", "typ", "start" a "end" (pozice znaků v textu počítané od 0, konec nezahrnut){typ_note}.'
+      - 'Vrať JSON pole objektů {"text", "typ", "start", "end"}; start a end jsou pozice znaků v textu od 0, end už do úseku nepatří{typ_note}.'
     empty: ["Pokud nic nenajdeš, vrať []."]
   spans.inline_tags:
     clauses:
@@ -159,20 +159,20 @@ renderings:
 
   ranking.id_list:
     clauses:
-      - "Odpověz pouze identifikátory pasáží seřazenými od nejrelevantnější, oddělenými čárkou{cutoff_clause}."
+      - "Odpověz pouze identifikátory všech pasáží seřazenými od nejrelevantnější po nejméně relevantní, oddělenými čárkou."
       - "Vypiš označení všech pasáží od nejrelevantnější po nejméně relevantní, oddělená čárkou."
   ranking.json_ids:
     clauses:
-      - "Odpověz pouze polem JSON s identifikátory seřazenými od nejrelevantnější."
+      - "Odpověz pouze polem JSON s identifikátory všech pasáží seřazenými od nejrelevantnější."
       - "Vrať JSON pole identifikátorů všech pasáží, nejrelevantnější první."
   ranking.graded_lines:
     clauses:
-      - "Pro každou pasáž uveď na řádek identifikátor a hodnocení ({grade_names})."
-      - "Na každý řádek napiš identifikátor pasáže, dvojtečku a stupeň relevance ({grade_names})."
+      - "Neřaď je: pro každou pasáž v pořadí, v jakém jsou uvedeny, napiš na řádek její identifikátor, dvojtečku a hodnocení ({grade_names})."
+      - "Pasáže nepřeřazuj; v jejich původním pořadí uveď na každý řádek identifikátor, dvojtečku a stupeň relevance ({grade_names})."
   ranking.reordered_passages:
     clauses:
-      - "Vypiš relevantní pasáže v plném znění seřazené od nejrelevantnější."
-      - "Zopakuj pasáže v plném znění, seřazené od nejrelevantnější."
+      - "Vypiš všechny pasáže v plném znění, seřazené od nejrelevantnější po nejméně relevantní."
+      - "Zopakuj všechny pasáže v plném znění (i ty nerelevantní), seřazené od nejrelevantnější."
 
   segmentation.line_per_segment:
     clauses:
@@ -203,7 +203,7 @@ renderings:
   item_selection.json_ids:
     clauses:
       - "Odpověz pouze polem JSON s identifikátory."
-      - "Vrať JSON pole s označením vybraných úseků."
+      - "Vrať JSON pole s vybranými označeními."
     empty: ["Pokud žádný nevyhovuje, vrať []."]
   item_selection.quoted_items:
     clauses:
