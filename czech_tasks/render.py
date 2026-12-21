@@ -300,10 +300,16 @@ def _json_key(field: str) -> str:
     return _ascii_key(_field_name(field))
 
 
+NOT_APPLICABLE = "neurčuje se"     # a requested feature the word does not have (feats value None)
+
+
 def _field_value(tok: dict, field: str, values: str = "czech"):
     if field in ("form", "lemma"):
         return tok.get(field)
-    raw = tok.get("upos") if field == "upos" else (tok.get("feats") or {}).get(field)
+    feats = tok.get("feats") or {}
+    if field != "upos" and field in feats and feats[field] is None:
+        return NOT_APPLICABLE
+    raw = tok.get("upos") if field == "upos" else feats.get(field)
     if raw is None or values == "ud":
         return raw
     return ud_names()["UPOS" if field == "upos" else field]["values"].get(raw, raw)

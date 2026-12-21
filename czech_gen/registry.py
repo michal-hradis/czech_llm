@@ -1,12 +1,30 @@
-"""All registered samplers and generators: the #21 fixtures and the #22 task implementations
-(det/). A run config names them under `sampler` / `generator`."""
+"""The samplers and generators a run config can name: the #21 fixture examples, the deterministic
+and annotation-based generators of #22 (det/) and the teacher task adapters of #23
+(teacher_tasks.py, morph_teacher.py)."""
 
 from __future__ import annotations
 
-from . import det, fixtures
+from . import det, fixtures, morph_teacher, teacher_tasks
 
-SAMPLERS = {**fixtures.SAMPLERS, **det.SAMPLERS}
-GENERATORS = {**fixtures.GENERATORS, **det.GENERATORS}
-if len(SAMPLERS) != len(fixtures.SAMPLERS) + len(det.SAMPLERS) or \
-        len(GENERATORS) != len(fixtures.GENERATORS) + len(det.GENERATORS):
+_PARTS = (fixtures, det, teacher_tasks, morph_teacher)
+SAMPLERS = {k: v for m in _PARTS for k, v in m.SAMPLERS.items()}
+GENERATORS = {k: v for m in _PARTS for k, v in m.GENERATORS.items()}
+if len(SAMPLERS) != sum(len(m.SAMPLERS) for m in _PARTS) or \
+        len(GENERATORS) != sum(len(m.GENERATORS) for m in _PARTS):
     raise RuntimeError("duplicate sampler or generator name")
+
+
+def coverage() -> list[dict]:
+    """Every registered generator: name, version, method; for teachers the prompt version,
+    output budget, checks, diagnostics and limitations."""
+    from .interfaces import TeacherGenerator
+    out = []
+    for name, cls in GENERATORS.items():
+        g = cls(None)
+        row = {"generator": name, "version": g.version, "method": g.method}
+        if isinstance(g, TeacherGenerator):
+            row.update(prompt_version=g.prompt_version, max_output_tokens=g.max_output_tokens,
+                       checks=list(g.checks),
+                       diagnostics=list(getattr(g, "diagnostics", ())), limitations=list(g.limitations))
+        out.append(row)
+    return out

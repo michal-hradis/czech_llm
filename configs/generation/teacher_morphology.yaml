@@ -1,0 +1,47 @@
+# Teacher route for morphology (#23): lemmas, parts of speech and features of general corpus text
+# that has no manual annotation (contemporary, historical transcriptions, OCR). The UD annotation
+# route of #22 (configs/generation/deterministic.yaml) covers the UD treebank sentences; the two
+# routes share the tasks' semantics, canonical target and renderings, and run in separate configs.
+# Records are silver (generation.route: teacher, label_quality: silver). docs/teacher_generation.md
+#
+#   uv run czech-gen sample      --config configs/generation/teacher_morphology.yaml --out DIR
+#   uv run czech-gen teacher-run --config configs/generation/teacher_morphology.yaml --out DIR
+#   uv run czech-gen validate    --config configs/generation/teacher_morphology.yaml --out DIR
+name: teacher-morphology-smoke
+mode: smoke                    # temporary teacher: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 0
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.nothink.yaml
+    concurrency: 64
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  morph.lemmatize:
+    n: 24
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [5, 40]
+    parameters: {mode: {choice: {all_words: 2, selected: 1}}, lemma_convention: dictionary}
+    mixture: {by: text_origin, weights: {born_digital: 1, transcription: 1, ocr: 1}}
+  morph.pos_tag:
+    n: 12
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [5, 40]
+    parameters: {mode: {choice: {all_words: 1, selected: 1}}}
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
+  morph.feature_identify:
+    n: 12
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [4, 30]
+    sentences: [1, 1]
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}

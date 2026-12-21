@@ -421,14 +421,13 @@ tasks:
     generation:
       method: teacher
       description: >-
-        Teacher generates candidate queries; each is kept only if (1) a judge confirms the passage
-        answers it, (2) the retriever ranks the source passage in the top 10 of its split (for
-        lexical_overlap=avoid the dense retriever only), (3) for lexical_overlap=avoid, the
-        content-lemma overlap with the passage is zero (UDPipe lemmas, stop words excluded).
+        Teacher generates natural queries grounded in the source under the requested style and
+        lexical overlap variant. For allowed overlap, permit exact phrases, names, and short or
+        long queries. Retrieval success, answerability and overlap are pilot quality diagnostics.
       resources: [teacher_llm, judge_llm, retriever, udpipe]
     validation:
       evaluation: {approach: [judge], notes: "plus automatic retrieval success and lexical overlap"}
-      target: [answerable from passage (judge), source passage retrieved in top 10, lemma overlap 0 when avoid, no duplicate queries]
+      target: ["requested query count","non-empty, distinct queries","requested style and lexical overlap variant in the prompt; semantic quality assessed on a pilot sample"]
       format: [representation checks, count == n_queries]
       metric: [judge answerability and naturalness, retrieval success rate of the generated queries, lexical overlap rate]
     edge_cases:
@@ -490,13 +489,14 @@ tasks:
     generation:
       method: hybrid
       description: >-
-        The generating sentence is a known positive; a teacher marks any further relevant sentences
-        (or the minimal clause/phrase within them) and a judge confirms each span; spans are
-        anchored to the source and snapped to sentence/clause boundaries.
+        The generating sentence is a sampling hint, not proof of relevance. A teacher selects
+        relevant sentences, clauses or phrases; permit multiple spans or an empty result if
+        none is relevant. Anchor exact spans in the source and verify requested granularity.
+        Assess relevance and coverage on a pilot sample.
       resources: [sentence_splitter, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver]}
-      target: [spans are verbatim substrings, generating sentence included (sentence granularity), judge confirms each span relevant and no remaining sentence relevant]
+      target: ["verbatim source-anchored spans","requested granularity","at most one span when max_spans=one, including empty","relevance and coverage assessed on a pilot sample"]
       format: [representation checks, lines are substrings of the source]
       metric: [span-level precision/recall/F1 (exact and overlap), "accuracy on empty items"]
     edge_cases:

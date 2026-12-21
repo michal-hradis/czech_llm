@@ -31,9 +31,10 @@ czech_tasks/             loader + validator (catalogue.py), reference renderers 
    * a tool (UDPipe, NameTag), validated;
    * a teacher LLM, validated.
 
-   A teacher never replaces a reliable known target. A teacher target always comes with
-   automatic checks (substring, schema, preserved names and numbers, length). A separate judge
-   call is added only where those checks cannot cover semantic quality; it is not mandatory.
+   Prefer reliable known targets where available, but also generate teacher annotations on
+   general corpus passages to extend coverage and scale. Trust the selected teacher's
+   linguistic and semantic decisions initially. Use simple mechanically verifiable checks;
+   assess semantic quality on a stratified pilot sample (#8).
 3. **One canonical target, many renderings.** The expensive part is computed once per input and
    semantic configuration (see below). Output formats are derived from it deterministically.
 4. **Distinct tasks stay distinct.** OCR correction, spelling correction, grammar correction,
@@ -217,10 +218,45 @@ Multi-document inputs and distractors come from the same split as the main docum
 
 The two are separate:
 
-* **Generation time (#7)**: `validation.target` and `validation.format` decide whether a
-  canonical target or a teacher output is kept. They are automatic wherever possible: anchoring,
-  schemas, preserved items, length, agreement with tools. A judge call is optional and used only
-  where automatic checks cannot cover semantic quality.
+* **Generation time (#7, #23, #24)**: use simple, task-appropriate acceptance checks.
+  This policy takes precedence over older task-level generation and validation prose that
+  suggests mandatory semantic filters. The latter describe desired answer quality or possible
+  pilot diagnostics, not required production rejection gates.
+  * **Hard checks:** schema, types, required fields, valid and unique IDs, token coverage,
+    declared label/feature inventories, exact source anchoring, valid permutations,
+    exact requested counts and mechanically verifiable constraints, applicable renderings,
+    and source/provenance/exclusion integrity. Maintain exact known-target checks for
+    deterministic and existing-annotation routes. Malformed outputs must produce per-item
+    errors, not crash a run.
+  * **Teacher judgment:** prompt for linguistic correctness, factual fidelity, relevance,
+    preservation of meaning, output language and style. Do not require per-record second
+    annotators, judges, dictionaries, analyzers or heuristic semantic filters.
+  * **Diagnostics only:** estimated language, length ratios (as opposed to explicit requested
+    counts), lexical overlap, name/number matches, dictionary agreement, retriever rank,
+    and other proxies that valid answers can fail. Do not make them acceptance gates.
+    Measure semantic quality, coverage and false rejections on a stratified sample in #8;
+    add targeted filters later only if the pilot establishes a benefit.
+  * Empty, unchanged, not-applicable and negative answers are valid when the task allows
+    them. Do not manufacture changes or require evidence that does not exist.
+  * In teacher morphology, compute and anchor token IDs in code, check coverage and
+    annotation inventory, and require non-empty lemmas. Follow the requested convention in
+    the prompt, not first-letter, casing, period-lemma or context-free UD lexicon heuristics.
+    Select words/features without requiring a dictionary; permit not-applicable features.
+    Known UD annotations remain usable as gold data.
+  * In free-text tasks, enforce explicit, well-defined length/count and structure requests,
+    not universal length ratios or line matching. Preserve meaningful names, numbers and
+    other content according to the instruction, allowing valid inflection, notation and
+    formatting changes. Clean only clearly extraneous wrappers.
+  * In retrieval/query tasks, permit natural queries (including names and exact phrases);
+    enforce the requested count and distinctness. Lexical avoidance is a distinct prompted
+    variant, not a universal length/overlap/punctuation restriction. Allow multiple anchored
+    evidence spans and valid empty highlights; a constructed positive is not proof of
+    relevance.
+  * Reuse compatible canonical annotations for subset/projection variants and renderings.
+    Make a new teacher call only when the requested semantic target actually changes or
+    cannot be derived from an existing target.
+  * Keep validation and scoring of the frozen benchmarks (#4, #6) independent of these
+    training-data acceptance rules.
 * **Evaluation time (#4)**: `validation.evaluation.approach` recommends how model outputs are
   scored, and `validation.metric` lists the metrics. There are three approaches:
 

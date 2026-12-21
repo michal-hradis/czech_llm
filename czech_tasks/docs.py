@@ -54,6 +54,8 @@ def _task(t: dict, cat: Catalogue) -> list[str]:
         ("Canonical target", f"`{ct['type']}`" + (f" – {ct['notes'].strip()}" if ct.get("notes") else "")),
         ("Representations", f"**{reps['default']}** (default)" + (", " + ", ".join(other) if other else "")),
         ("Generation", f"**{t['generation']['method']}** – {t['generation']['description'].strip()}"),
+        *[(f"Route `{name}`", f"**{r['method']}** – {r['description'].strip()}")
+          for name, r in (t["generation"].get("routes") or {}).items()],
         ("Evaluation", ", ".join(t["validation"]["evaluation"]["approach"])
          + (f" – {t['validation']['evaluation']['notes']}" if t["validation"]["evaluation"].get("notes") else "")),
         ("Benchmark candidate", bm_s + (f" – {bm['notes']}" if bm.get("notes") else "")),
