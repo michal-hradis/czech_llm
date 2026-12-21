@@ -122,6 +122,35 @@ def test_parse_plain_and_vllm_reasoning():
     assert r["status"] == "ok" and r["output"] == ""
 
 
+def test_separator_after_reasoning_is_not_part_of_the_answer():
+    c = cfg()
+    r = CL.parse_response(chat("\n\nosoba: Karel\n  odsazený řádek", reasoning_content="úvaha"), c)
+    assert r["output"] == "osoba: Karel\n  odsazený řádek"
+    assert CL.parse_response(chat("\nbez úvahy"), c)["output"] == "\nbez úvahy"   # no reasoning: verbatim
+
+
+def test_reparse_applies_the_current_parser_to_stored_responses(tmp_path, monkeypatch):
+    c = cfg()
+    store = RunStore(tmp_path / "run")
+    done = store.open(c.settings(), c.fingerprint(), {})
+    old = {"id": "r1", "status": "ok", "output": "\n\nA", "reasoning": "úvaha", "raw": chat("\n\nA", reasoning_content="úvaha")}
+    store.write(old)
+    store.write({"id": "r2", "status": "failed", "output": None, "error": "HTTP 400", "raw": None})
+    store.close({})
+    p = tmp_path / "c.yaml"
+    p.write_text(json.dumps(VLLM))
+    ICLI.main(["reparse", str(tmp_path / "run"), "--config", str(p), "--note", "test"])
+    latest = read_results(tmp_path / "run" / "results.jsonl")
+    assert latest["r1"]["output"] == "A" and latest["r1"]["reasoning"] == "úvaha"
+    assert latest["r2"] == {"id": "r2", "status": "failed", "output": None, "error": "HTTP 400", "raw": None}
+    meta = json.loads((tmp_path / "run" / "run.json").read_text())
+    assert meta["reparses"][0]["changed"] == 1 and (tmp_path / "run" / meta["reparses"][0]["backup"]).exists()
+    other = tmp_path / "o.yaml"
+    other.write_text(json.dumps({**VLLM, "model": "other/model"}))
+    with pytest.raises(SystemExit, match="not a run of"):
+        ICLI.main(["reparse", str(tmp_path / "run"), "--config", str(other)])
+
+
 def test_parse_openrouter_reasoning_usage_and_cost():
     usage = {"prompt_tokens": 100, "completion_tokens": 300, "total_tokens": 400, "cost": 0.0123,
              "completion_tokens_details": {"reasoning_tokens": 250}, "prompt_tokens_details": {"cached_tokens": 64}}

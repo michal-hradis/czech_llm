@@ -1,0 +1,1908 @@
+{
+ "benchmark_version": "bench-0.2",
+ "judge_configs": [
+  {
+   "prompts_sha256": "db67a0b33d7800d6",
+   "runs": [
+    {
+     "model": "anthropic/claude-sonnet-5.5",
+     "provider": "openrouter",
+     "settings": {
+      "chat_template_kwargs": null,
+      "drop_params": [
+       "temperature"
+      ],
+      "extra_body": {
+       "provider": {
+        "allow_fallbacks": true,
+        "require_parameters": true
+       },
+       "usage": {
+        "include": true
+       }
+      },
+      "generation": {
+       "extra_max_tokens": 0,
+       "max_tokens": "request"
+      },
+      "model": "anthropic/claude-sonnet-5.5",
+      "model_revision": null,
+      "provider": "openrouter",
+      "reasoning": null,
+      "request_params": "allow",
+      "require_model_match": false,
+      "response_format": null,
+      "strip_think": false
+     }
+    }
+   ],
+   "mixed": false
+  }
+ ],
+ "requests": {
+  "file": "requests.jsonl",
+  "sha256": "40ca300521090d56db6a1f82c9b036bd8a5d52f58cf23250ade9dbc26f2cd881",
+  "n": 1095
+ },
+ "configs": {
+  "claude-haiku-5.5.medium": {
+   "config_sha256": "49e3430ce3f195a91e836f13b72a371e87c9e102b9fd62669d6d7126c95e7c99",
+   "settings": {
+    "provider": "openrouter",
+    "model": "anthropic/claude-haiku-5.5",
+    "model_revision": null,
+    "generation": {
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": {
+     "effort": "medium"
+    },
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {
+     "provider": {
+      "require_parameters": true,
+      "allow_fallbacks": true
+     },
+     "usage": {
+      "include": true
+     }
+    },
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [
+     "temperature",
+     "seed"
+    ],
+    "require_model_match": false
+   },
+   "fingerprint": "54a0548832a84d8a",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T17:20:03+00:00",
+     "sent": 1095,
+     "wall_s": 136.746,
+     "concurrency": 32
+    }
+   ],
+   "serving": "hosted (OpenRouter)",
+   "artifacts": {
+    "predictions_sha256": "a9b7f9b81122b33fb7b6602a0e133de58bc20699bca3a0a62179f7b9b7333e0a",
+    "results_sha256": "34120cffe066e9bc60f6f5f9a0b99fefc4264985ff90924751ffde1a2afe46b0",
+    "cases_sha256": "7cbb4632f06e5a09a8aa7c4da0ca5353e75a53abb4f9a12e9ca573dd44ace5a7",
+    "judge_requests_sha256": "49716c07cd369ed8c4f181979ab1a0a4a5113e655c71e400c6b9993320135d1c",
+    "judgements_primary_sha256": "2fb1c0bf34675e0360ad0688cf19da1cbb552ca6dee25314f9eaa4856bfdb1d2",
+    "judgements_second_sha256": "061f8507cd584398f97d11549885c83121c72d9500ec59a18bbb5fd3b14ee84d"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1095,
+    "truncated": 0,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 773.3808219178082,
+    "reasoning_tokens_mean": 607.6794520547945,
+    "requests_per_hour": 28827.168619191783,
+    "gpu_s_per_1k": null,
+    "usd_per_1k": 0.4402831050228311
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.48211000000000004,
+    "primary_judge": 0.7586579999999999,
+    "second_judge": 0.23394299999999993
+   }
+  },
+  "claude-haiku-5.5.none": {
+   "config_sha256": "b9987839a9dca73a07dde8b9e80d6799ab059f4c8bc7fb6a76798a240a3fbd3c",
+   "settings": {
+    "provider": "openrouter",
+    "model": "anthropic/claude-haiku-5.5",
+    "model_revision": null,
+    "generation": {
+     "max_tokens": "request",
+     "extra_max_tokens": 0
+    },
+    "reasoning": {
+     "effort": "none"
+    },
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {
+     "provider": {
+      "require_parameters": true,
+      "allow_fallbacks": true
+     },
+     "usage": {
+      "include": true
+     }
+    },
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [
+     "temperature",
+     "seed"
+    ],
+    "require_model_match": false
+   },
+   "fingerprint": "80777dd6dda7dda1",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T17:19:21+00:00",
+     "sent": 1095,
+     "wall_s": 38.929,
+     "concurrency": 32
+    }
+   ],
+   "serving": "hosted (OpenRouter)",
+   "artifacts": {
+    "predictions_sha256": "714736411855000a80f467df1c61e7f2be0ab2c9854c809f21e593fbcea2360c",
+    "results_sha256": "80c75d61c6277e0c04ca0fd748d4fd1cc6d295b21943484f12c455ca06647ae0",
+    "cases_sha256": "a003d1031de682b7e7767624e9a592faf5ab6a88551342037279c31de948f2b9",
+    "judge_requests_sha256": "2d82ade651fd4f363ddd81b3475295c9b6ce191545d3ba8ecdca351032f66fac",
+    "judgements_primary_sha256": "f8425e8ac845a51010e5e5b783c5e8df8a71e8fc7c1fa2b19bdf196fe1ba3f71",
+    "judgements_second_sha256": "2479d0890a580f2cd226beb4fe79a18e1fd862cdd0f3d58586d0bb66881c1280"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1015,
+    "truncated": 80,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 174.1415525114155,
+    "reasoning_tokens_mean": 0.0,
+    "requests_per_hour": 101261.27051812274,
+    "gpu_s_per_1k": null,
+    "usd_per_1k": 0.14046347031963471
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.1538075,
+    "primary_judge": 0.825502,
+    "second_judge": 0.27114999999999995
+   }
+  },
+  "command-a-plus.think": {
+   "config_sha256": "a19700693af7bdb125ba62f0bb01b450602f7ec115fdeb2829b40ae16984fcf2",
+   "settings": {
+    "provider": "vllm",
+    "model": "CohereLabs/command-a-plus-05-2026-w4a4",
+    "model_revision": "ebd2d72c0f9a84389c6b057136d38c435aea2700",
+    "generation": {
+     "temperature": 0.9,
+     "top_p": 0.95,
+     "repetition_penalty": 1.04,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": null,
+    "chat_template_kwargs": {
+     "reasoning": true
+    },
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "0d58d71b21bf919d",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T16:17:01+00:00",
+     "sent": 1095,
+     "wall_s": 2420.748,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "command-a-plus",
+    "model": "CohereLabs/command-a-plus-05-2026-w4a4",
+    "vllm": "vllm-venv/bin/vllm",
+    "vllm_version": "0.35.0",
+    "gpus": "3,6",
+    "tp": 2,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser cohere_command4 --limit-mm-per-prompt {\"image\": 0, \"video\": 0}",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "9a637db078793ba40d5dd10b8f1a635ade281bc1c8b5a36a252c8a275113c237",
+    "results_sha256": "00bda318df639405531dbb780ea29b2286315e1fa7f6b3ef52bbb7d8cb1a2e9f",
+    "cases_sha256": "d0ab4d5a1deba4074c91ae426d8fbf12b75f1e70d47d0ad0ada481cdcda14615",
+    "judge_requests_sha256": "67bca63e792ec066ac05d7d151ee81e78072be1135b4f39e07bd7b323ee4ce26",
+    "judgements_primary_sha256": "accb62cb16e3daa480c3cb41b78e88a42450ceeaea818389d9209993d08f44af",
+    "judgements_second_sha256": "b010c12972fcb2152b358dbf3758a21177564420f414ccacc3f697fa51ed8cd4"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1094,
+    "truncated": 1,
+    "failed": 0,
+    "empty_output": 1,
+    "completion_tokens_mean": 1689.5141552511416,
+    "reasoning_tokens_mean": 0.0,
+    "requests_per_hour": 1628.4222893089243,
+    "gpu_s_per_1k": 4421.457534246575,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.7810480000000001,
+    "second_judge": 0.2889835
+   }
+  },
+  "eurollm-22b.nothink": {
+   "config_sha256": "c5ddf96eb58e29b6591a836faf4de0482e81e8705fcc5acacbc2d3733b9667d2",
+   "settings": {
+    "provider": "vllm",
+    "model": "utter-project/EuroLLM-22B-Instruct-2512",
+    "model_revision": "e689d865bb4ef02485e6f61a2035cbcd79592abe",
+    "generation": {
+     "temperature": 0.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 0
+    },
+    "reasoning": null,
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "ba8874d94ca4c4d3",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T14:35:01+00:00",
+     "sent": 1095,
+     "wall_s": 147.218,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "eurollm-22b",
+    "model": "utter-project/EuroLLM-22B-Instruct-2512",
+    "vllm": "vllm-venv/bin/vllm",
+    "vllm_version": "0.35.0",
+    "gpus": "6",
+    "tp": 1,
+    "max_len": 16384,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "6e8401e728be02d36747dbab20fff0950b3442fc82e30cb781568d84c8dc6d9f",
+    "results_sha256": "7965c0eaf53b7e2bc13ccec2b3062edc013ea1fb4eae3235261bd843a2169a7f",
+    "cases_sha256": "99c53115d3c60d27b833d9df324f30a5ff8b397173265052a89210b751b8d0a4",
+    "judge_requests_sha256": "221cfaf30da7e785690f52e528a175ab1722fddcd479b01038c81e4d05e1b93a",
+    "judgements_primary_sha256": "4a7f29462edacc32525458420ade2127d53252b71a209bc10d810d3edff9350b",
+    "judgements_second_sha256": "7550db1cfd4516efd3de61097980d1adbd2ece68352ccb0cd0919fddc5bd530f"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1036,
+    "truncated": 59,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 128.751598173516,
+    "reasoning_tokens_mean": null,
+    "requests_per_hour": 26776.616989770275,
+    "gpu_s_per_1k": 134.44566210045662,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.8050499999999999,
+    "second_judge": 0.2889595
+   }
+  },
+  "gemini-3.5-flash-lite.medium": {
+   "config_sha256": "fd736353add525a0ed7611b9ae77dd64ed9517f8dd786d6da96c21b6684a9fe6",
+   "settings": {
+    "provider": "openrouter",
+    "model": "google/gemini-3.5-flash-lite",
+    "model_revision": null,
+    "generation": {
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": {
+     "effort": "medium"
+    },
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {
+     "provider": {
+      "require_parameters": true,
+      "allow_fallbacks": true
+     },
+     "usage": {
+      "include": true
+     }
+    },
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [
+     "temperature"
+    ],
+    "require_model_match": false
+   },
+   "fingerprint": "3ef7278b392f3574",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T16:18:50+00:00",
+     "sent": 1095,
+     "wall_s": 150.67,
+     "concurrency": 32
+    }
+   ],
+   "serving": "hosted (OpenRouter)",
+   "artifacts": {
+    "predictions_sha256": "30ecb512551b5a1bc3c08387e43e5599c1ad450e2cf7909a91fa5889ef9f6c48",
+    "results_sha256": "92d92418069e57c191ff7f6a968eadf2ddc638bd901d5641cfb99a3e7b1baf27",
+    "cases_sha256": "2814041d288603246d275b7b9ec532d1345afb2c78ed51cb0b436a1fe8e8ab23",
+    "judge_requests_sha256": "af63a0e05a26feb8978a83f0d1c0f1bca95c53802b990fe0fd23d64c3fc1bd2a",
+    "judgements_primary_sha256": "a2c016e9f411443328915ee99f5277e6eee03f598df7fddbf0893cc10a535acd",
+    "judgements_second_sha256": "ffac55aa5723e4c9d15da95740642e07845dcbcf00ca387e3e7d1699c6172c43"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1095,
+    "truncated": 0,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 1476.641095890411,
+    "reasoning_tokens_mean": 1353.0438356164384,
+    "requests_per_hour": 26163.13798367293,
+    "gpu_s_per_1k": null,
+    "usd_per_1k": 3.805729315068493
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 4.1672736,
+    "primary_judge": 0.7053020000000001,
+    "second_judge": 0.23941750000000003
+   }
+  },
+  "gemini-3.5-flash-lite.minimal": {
+   "config_sha256": "69623d324fbb7151c91223b33a4a5df58be954f6dad6ac6e6b95026c39ab228f",
+   "settings": {
+    "provider": "openrouter",
+    "model": "google/gemini-3.5-flash-lite",
+    "model_revision": null,
+    "generation": {
+     "temperature": 0.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 4096
+    },
+    "reasoning": {
+     "effort": "minimal"
+    },
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {
+     "provider": {
+      "require_parameters": true,
+      "allow_fallbacks": true
+     },
+     "usage": {
+      "include": true
+     }
+    },
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": false
+   },
+   "fingerprint": "c66275630e7a232e",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T16:16:04+00:00",
+     "sent": 1095,
+     "wall_s": 23.122,
+     "concurrency": 32
+    }
+   ],
+   "serving": "hosted (OpenRouter)",
+   "artifacts": {
+    "predictions_sha256": "bc1dd67cdad882a64962224a1f5beb435db4ce93be2eafc2ca55f21948009abd",
+    "results_sha256": "dd9efc9f5cb5c5c19884fafe4348369b5314ceea7551c7e77b1a409e57c2a47b",
+    "cases_sha256": "f52afd2560cb28f97db81711ff158bca623a3496f2ad91be66889d92f1d1b095",
+    "judge_requests_sha256": "40740612d4a7f64656ba40a058d946731825e1d1925fd88e9c75eef27d51c9cc",
+    "judgements_primary_sha256": "b4620367b558e65ee57caa7c8b6c84c87be514665fd4713f5d4af872b9cb1875",
+    "judgements_second_sha256": "0f74646e99ad33481d60e817cd8dc1287a588e3486e83326b878e238f440cdbd"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1095,
+    "truncated": 0,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 124.56803652968037,
+    "reasoning_tokens_mean": 0.0,
+    "requests_per_hour": 170486.98209497446,
+    "gpu_s_per_1k": null,
+    "usd_per_1k": 0.42584666666666665
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.4663021,
+    "primary_judge": 0.6452300000000002,
+    "second_judge": 0.238361
+   }
+  },
+  "gemma-4-26b-a4b.nothink": {
+   "config_sha256": "3cbc7ef523a404f223e7d16a17addaf3bd930db99ae981eec1e7bd0356632a18",
+   "settings": {
+    "provider": "vllm",
+    "model": "google/gemma-4-26B-A4B-it",
+    "model_revision": "4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
+    "generation": {
+     "temperature": 0.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 0
+    },
+    "reasoning": null,
+    "chat_template_kwargs": {
+     "enable_thinking": false
+    },
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "44d007af1c611ec3",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T14:42:00+00:00",
+     "sent": 1095,
+     "wall_s": 57.732,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "gemma-4-26b-a4b",
+    "model": "google/gemma-4-26B-A4B-it",
+    "vllm": "vllm-venv/bin/vllm",
+    "vllm_version": "0.35.0",
+    "gpus": "7",
+    "tp": 1,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser gemma4 --limit-mm-per-prompt {\"image\": 0, \"video\": 0}",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "87783d983cda05f27e6fab639b5adc3c4be25c772111472cf1481944b9f534b7",
+    "results_sha256": "ea306a7ce807c0c1aabafca0508a03fcee75de6c0117cc8d0f569c38b84c107d",
+    "cases_sha256": "5db620924d1b2f50c2b2dfcfeb5f10c02ae378f96872811467dc8245c18499ba",
+    "judge_requests_sha256": "c1759a8756c5fa7f126c98e6ea9712df0d2e08651770bc0159e5ebe539e0a4c5",
+    "judgements_primary_sha256": "27a98c4c1132caae092a6867416cdfa42e3fb84d10f78ecc3bf6aa9d212b1647",
+    "judgements_second_sha256": "1ac2e8da57ff9fbc244bf6c4b0f9d723facfa5f1119573df3a8ae532fe5c18a3"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1091,
+    "truncated": 4,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 127.40547945205479,
+    "reasoning_tokens_mean": 0.0,
+    "requests_per_hour": 68281.02265641239,
+    "gpu_s_per_1k": 52.723287671232875,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.6937160000000001,
+    "second_judge": 0.2606505
+   }
+  },
+  "gemma-4-26b-a4b.think": {
+   "config_sha256": "b843b9c2142b29fd4890382f08724a7b1f9e929a84b96d7ad05c2d79c35f9360",
+   "settings": {
+    "provider": "vllm",
+    "model": "google/gemma-4-26B-A4B-it",
+    "model_revision": "4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
+    "generation": {
+     "temperature": 1.0,
+     "top_p": 0.95,
+     "top_k": 64,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": null,
+    "chat_template_kwargs": {
+     "enable_thinking": true
+    },
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "08c477201ae175ce",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T14:43:01+00:00",
+     "sent": 1095,
+     "wall_s": 1845.447,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "gemma-4-26b-a4b",
+    "model": "google/gemma-4-26B-A4B-it",
+    "vllm": "vllm-venv/bin/vllm",
+    "vllm_version": "0.35.0",
+    "gpus": "7",
+    "tp": 1,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser gemma4 --limit-mm-per-prompt {\"image\": 0, \"video\": 0}",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "4e2869a6aa26c5ab965fea74ebede8b05e54548ba57d632bdce2df70b35e55e7",
+    "results_sha256": "7720b62e0e68e0c9210e03ebf3991270c8a7673f2804f6036902dfbbd3587bda",
+    "cases_sha256": "15b9ee87886b9dda31608dc9a845dbe1a090a9663a92ef56f8d0221c92952140",
+    "judge_requests_sha256": "935eea74975cdb3b1a7560a771e57cff7432d9748ffd7a17d6cb39c35f6d1600",
+    "judgements_primary_sha256": "d31ae754450cfba50d97bebb0fa9199fe954a01ac236e854cee9e4d6eaad9109",
+    "judgements_second_sha256": "f366371a38d543901fa24013a071529383f0d767265dc6f8cb96c1c1d0ff0dff"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1040,
+    "truncated": 55,
+    "failed": 0,
+    "empty_output": 54,
+    "completion_tokens_mean": 3774.390867579909,
+    "reasoning_tokens_mean": 3649.1698630136984,
+    "requests_per_hour": 2136.067846976912,
+    "gpu_s_per_1k": 1685.3397260273973,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.661726,
+    "second_judge": 0.2556745
+   }
+  },
+  "gemma-4-31b.nothink": {
+   "config_sha256": "6d97e20daddd35ed8511ebc92384f3acf1271a1a55e533cc09c5e627b7e78c65",
+   "settings": {
+    "provider": "vllm",
+    "model": "google/gemma-4-31B-it",
+    "model_revision": "842da3794eaa0b77d5f08bae87a17459d91ff475",
+    "generation": {
+     "temperature": 0.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 0
+    },
+    "reasoning": null,
+    "chat_template_kwargs": {
+     "enable_thinking": false
+    },
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "4b2e3f49e3d3b680",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T14:08:01+00:00",
+     "sent": 1095,
+     "wall_s": 260.661,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "gemma-4-31b",
+    "model": "google/gemma-4-31B-it",
+    "vllm": "vllm-venv/bin/vllm",
+    "vllm_version": "0.35.0",
+    "gpus": "6",
+    "tp": 1,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser gemma4 --limit-mm-per-prompt {\"image\": 0, \"video\": 0}",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "40296b9d6ad1bd13ee1a49a84216f22d70508bd9a68b9e9f20ee73fb362cae9e",
+    "results_sha256": "158cc36bbc174c352d49adf4f94a38bc059a433b12070443dc77e667ca925582",
+    "cases_sha256": "dcb69ac81179ed8fcc1cf974e16bb2bd58d40d45d371b683e5aab1bf6f0acd6f",
+    "judge_requests_sha256": "697edc0dadd2692277e01019d987faef7841b1458a0c4d33298fba691bf8eee5",
+    "judgements_primary_sha256": "1d4297c16015c521469d6b7b8d5253e2be332e1f723ff227ccee1c93e9be24cb",
+    "judgements_second_sha256": "068511f255d78ff0cb7945395df23aea41f5eec5018b03ea4e2796f431bcd8db"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1095,
+    "truncated": 0,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 118.6365296803653,
+    "reasoning_tokens_mean": 0.0,
+    "requests_per_hour": 15123.090911183492,
+    "gpu_s_per_1k": 238.04657534246576,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.6488460000000003,
+    "second_judge": 0.22138999999999998
+   }
+  },
+  "gemma-4-31b.think": {
+   "config_sha256": "c7bf1fb3f3545c59b6a129d87fe5893eafdacc956075eeef2bdddb8673fa495c",
+   "settings": {
+    "provider": "vllm",
+    "model": "google/gemma-4-31B-it",
+    "model_revision": "842da3794eaa0b77d5f08bae87a17459d91ff475",
+    "generation": {
+     "temperature": 1.0,
+     "top_p": 0.95,
+     "top_k": 64,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": null,
+    "chat_template_kwargs": {
+     "enable_thinking": true
+    },
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "22ca129ce4200ff8",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T15:28:19+00:00",
+     "sent": 1095,
+     "wall_s": 1382.748,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "gemma-4-31b",
+    "model": "google/gemma-4-31B-it",
+    "vllm": "vllm-venv/bin/vllm",
+    "vllm_version": "0.35.0",
+    "gpus": "3,6",
+    "tp": 2,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser gemma4 --limit-mm-per-prompt {\"image\": 0, \"video\": 0}",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "06ffcd2ebed755079b31df90dcee6ded0a515f3e50afefc70e67fd1f10c953d4",
+    "results_sha256": "d180f4ec24655099e23aca19d3486da94af88147c48aabbfbad3a1d58bf67448",
+    "cases_sha256": "5cbe1a49aabd0ec051b7e161680328c40ac8d0f12d578331736cae4d3d577449",
+    "judge_requests_sha256": "1bf22c10c0f6c3d3cca4d8a63a4070d68efa209689d453af1eb38c49ffa0983e",
+    "judgements_primary_sha256": "300caf0684a6321ee27832868af584a46d8f806bf0141cdbf99e5266e084cd4c",
+    "judgements_second_sha256": "f43bf30238001e6f5f6346fc0518f3458bb861707dafec1c6a623269584f51de"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1085,
+    "truncated": 10,
+    "failed": 0,
+    "empty_output": 9,
+    "completion_tokens_mean": 1718.6429223744292,
+    "reasoning_tokens_mean": 1598.1789954337899,
+    "requests_per_hour": 2850.8448394067464,
+    "gpu_s_per_1k": 2525.567123287671,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.648846,
+    "second_judge": 0.22936949999999998
+   }
+  },
+  "gpt-6-luna.medium": {
+   "config_sha256": "13b9b2995deec5d5ab94191e49f8a47dfb65d8ff75b2244723933ea15abda2c1",
+   "settings": {
+    "provider": "openrouter",
+    "model": "openai/gpt-6-luna",
+    "model_revision": null,
+    "generation": {
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": {
+     "effort": "medium"
+    },
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {
+     "provider": {
+      "require_parameters": true,
+      "allow_fallbacks": true
+     },
+     "usage": {
+      "include": true
+     }
+    },
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [
+     "temperature"
+    ],
+    "require_model_match": false
+   },
+   "fingerprint": "13cd918f2f78556a",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T16:16:31+00:00",
+     "sent": 1095,
+     "wall_s": 136.159,
+     "concurrency": 32
+    }
+   ],
+   "serving": "hosted (OpenRouter)",
+   "artifacts": {
+    "predictions_sha256": "b3acd846d0cf3c72aff685d4f9bbfcdf6a9956e9448ae74b2ac3698266659b1f",
+    "results_sha256": "a749cf2a180d83d2b537915f7549ce2b71583a33ad0b37dccfcfc40667c6e572",
+    "cases_sha256": "9439c92b5a432749a7d56c5d5f2423e3e95ce26c9b0e90de71254d854e430a2e",
+    "judge_requests_sha256": "1a4e15b984245783e11cdddd7ef4083c205a57d12f29336f5b6da34d696a4c30",
+    "judgements_primary_sha256": "833caaf3ad4194c65326aad6093a119fbf62ab5a47a9f8296e81d59159c2c1ec",
+    "judgements_second_sha256": "1b8d1ad54db7947097f755f2f73f7cc48d9194596811964f6f41488fa746a40c"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1095,
+    "truncated": 0,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 468.44931506849315,
+    "reasoning_tokens_mean": 348.78173515981734,
+    "requests_per_hour": 28951.446470670322,
+    "gpu_s_per_1k": null,
+    "usd_per_1k": 0.2746587899543379
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.300751375,
+    "primary_judge": 0.6701560000000003,
+    "second_judge": 0.21447799999999995
+   }
+  },
+  "gpt-6-luna.none": {
+   "config_sha256": "4c93fa10b9f982545ab0d07b584416ebef7ec6d1630d4b4e3ea3dfa8cb81c4ab",
+   "settings": {
+    "provider": "openrouter",
+    "model": "openai/gpt-6-luna",
+    "model_revision": null,
+    "generation": {
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 0
+    },
+    "reasoning": {
+     "effort": "none"
+    },
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {
+     "provider": {
+      "require_parameters": true,
+      "allow_fallbacks": true
+     },
+     "usage": {
+      "include": true
+     }
+    },
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [
+     "temperature"
+    ],
+    "require_model_match": false
+   },
+   "fingerprint": "3c524491de54fc68",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T16:15:13+00:00",
+     "sent": 1095,
+     "wall_s": 47.785,
+     "concurrency": 32
+    }
+   ],
+   "serving": "hosted (OpenRouter)",
+   "artifacts": {
+    "predictions_sha256": "b6189321dd7de3ce0ea356ad98edb6ae8547d999229ea2130b15cddac0de5c31",
+    "results_sha256": "3644281b0160d62048273ede9394d2cde67590032b035867bdcd73a485087b4e",
+    "cases_sha256": "e1553d8873be95f239c4d6051c29b284317df4df366c6c45b0a94962d68ed707",
+    "judge_requests_sha256": "7b7d4e36e021f426e68d1e83f4076c93007b60b9589cc368122fdbc0dfefd824",
+    "judgements_primary_sha256": "75da406f34717c4c04218ad1affd8a59e3bd26f538bb48534a0ca7e5074906cd",
+    "judgements_second_sha256": "cbd8a1598c863fd8c0301c7181676e4a7f7646d3dd29425771f827eb5c0fd0ad"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1095,
+    "truncated": 0,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 115.54429223744292,
+    "reasoning_tokens_mean": 0.0,
+    "requests_per_hour": 82494.50664434447,
+    "gpu_s_per_1k": null,
+    "usd_per_1k": 0.09820627853881278
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.10753587499999999,
+    "primary_judge": 0.65366,
+    "second_judge": 0.22052650000000001
+   }
+  },
+  "gpt-oss-120b.low": {
+   "config_sha256": "4018edd0cc6001a8ca82eda603e46097a8b8705a386f67aec635c948afe16c03",
+   "settings": {
+    "provider": "vllm",
+    "model": "openai/gpt-oss-120b",
+    "model_revision": "b5c939de8f754692c1647ca79fbf85e8c1e70f8a",
+    "generation": {
+     "temperature": 1.0,
+     "top_p": 1.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": {
+     "effort": "low"
+    },
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "1c25f1f7a674a61e",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T14:45:25+00:00",
+     "sent": 1095,
+     "wall_s": 127.364,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "gpt-oss-120b",
+    "model": "openai/gpt-oss-120b",
+    "vllm": "vllm-venv/bin/vllm",
+    "vllm_version": "0.35.0",
+    "gpus": "6",
+    "tp": 1,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser openai_gptoss",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "56df2e75aa2ef4aef02fd821c14ef6913f967a9c850f8a792cd8e45e10e7b8d7",
+    "results_sha256": "0d4a6a9ef6b3e1b66192f019ddd00b76992154a6e78c7ba70f8426d06e29f8a2",
+    "cases_sha256": "4a2e8e6b6ad9e48f878a5fad532cd4577bbd5226b7469c81773ca6a78125855f",
+    "judge_requests_sha256": "10f85e7d88e9a19df11211236a32d9356a5524ced9503765622d0a048c45c620",
+    "judgements_primary_sha256": "3b6250e49f973a366b1f7653b6a20bb42da9085ecb02fe42753830a8ffc0a03d",
+    "judgements_second_sha256": "944a834726322aabdb51f9b9fb96436efa0ec85f5834a066defb7895113530d2"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1095,
+    "truncated": 0,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 296.27671232876713,
+    "reasoning_tokens_mean": 168.35068493150686,
+    "requests_per_hour": 30950.661097327342,
+    "gpu_s_per_1k": 116.31415525114156,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.7678599999999999,
+    "second_judge": 0.30959899999999996
+   }
+  },
+  "gpt-oss-120b.medium": {
+   "config_sha256": "b17120cb8952f4e6feadd42eed81d690807fbd95f099a42d03202a61b0efab09",
+   "settings": {
+    "provider": "vllm",
+    "model": "openai/gpt-oss-120b",
+    "model_revision": "b5c939de8f754692c1647ca79fbf85e8c1e70f8a",
+    "generation": {
+     "temperature": 1.0,
+     "top_p": 1.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": {
+     "effort": "medium"
+    },
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "58bda7944688dae3",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T14:47:35+00:00",
+     "sent": 1095,
+     "wall_s": 389.974,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "gpt-oss-120b",
+    "model": "openai/gpt-oss-120b",
+    "vllm": "vllm-venv/bin/vllm",
+    "vllm_version": "0.35.0",
+    "gpus": "6",
+    "tp": 1,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser openai_gptoss",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "0e5d25ec7599cdfb3fea9a03623032aa319951e6be2b2b4b891cb2a4d6d06a0c",
+    "results_sha256": "1e7667c1e55c7af317bb7e4e87ab41627e2b713703f7b4afaaa2430fedef3b95",
+    "cases_sha256": "ec654de7e796771f1bcf5b9b5e14ab2f15fb92b0c70c6e3f4b4d3403531ab72b",
+    "judge_requests_sha256": "5bae0c31401a2e20d3955612719cd24a6ef70f28ed287c6c2c00675946d6872f",
+    "judgements_primary_sha256": "fff86f798b7651f21b711071e5d6ecbd49f5e3cd639130ba952753367538a208",
+    "judgements_second_sha256": "86e72221c972f29fdc9988ab5909f841653d638ee23a4e467c2eecb3c94b391f"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1095,
+    "truncated": 0,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 963.5945205479452,
+    "reasoning_tokens_mean": 833.5936073059361,
+    "requests_per_hour": 10108.366198772226,
+    "gpu_s_per_1k": 356.1406392694064,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.7654199999999999,
+    "second_judge": 0.31330299999999994
+   }
+  },
+  "mistral-5-nano.high": {
+   "config_sha256": "dc9707d5ca8ea31362f54c64e71075ea176cea6a8c3586afc776685d18742b4c",
+   "settings": {
+    "provider": "openrouter",
+    "model": "mistralai/mistral-5-nano",
+    "model_revision": null,
+    "generation": {
+     "top_p": 1.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": {
+     "effort": "high"
+    },
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {
+     "provider": {
+      "require_parameters": true,
+      "allow_fallbacks": true
+     },
+     "usage": {
+      "include": true
+     }
+    },
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [
+     "temperature"
+    ],
+    "require_model_match": false
+   },
+   "fingerprint": "3897ad3547eb1247",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T16:22:13+00:00",
+     "sent": 1095,
+     "wall_s": 381.082,
+     "concurrency": 32
+    }
+   ],
+   "serving": "hosted (OpenRouter)",
+   "artifacts": {
+    "predictions_sha256": "6128f1560486708b49de23785492c8056704bd3abc7a288b5042f83877f9cde6",
+    "results_sha256": "38276f55e01377d0b19fda31a09bce7f5d8d562087d858bf2bf116427a7f503f",
+    "cases_sha256": "f0e15a0c0e9a77197dcdcc365c21cca8069fc64e408c05dafef86ce6af1623e4",
+    "judge_requests_sha256": "39a3106f0c4dffc3ec03ef90680bbb111bcd4b57fc0b6ecb5dbc4ecfa485d6ee",
+    "judgements_primary_sha256": "b5734565c1a821dc22295856265ee053e1660ceff662305825e56f8bdda28cc5",
+    "judgements_second_sha256": "cdf438a6475bd206e445fe64b71028537260fa2d2a1d4568373615e3d304a6a4"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1057,
+    "truncated": 38,
+    "failed": 0,
+    "empty_output": 37,
+    "completion_tokens_mean": 2880.013698630137,
+    "reasoning_tokens_mean": 2760.470319634703,
+    "requests_per_hour": 10344.230375614698,
+    "gpu_s_per_1k": null,
+    "usd_per_1k": 0.4539677671232877
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.497094705,
+    "primary_judge": 0.6357599999999999,
+    "second_judge": 0.240225
+   }
+  },
+  "mistral-5-nano.low": {
+   "config_sha256": "b31da27a92539fc9fd13ced64b545a91da3c8d5bd956db92108abef63be46570",
+   "settings": {
+    "provider": "openrouter",
+    "model": "mistralai/mistral-5-nano",
+    "model_revision": null,
+    "generation": {
+     "top_p": 1.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": {
+     "effort": "low"
+    },
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {
+     "provider": {
+      "require_parameters": true,
+      "allow_fallbacks": true
+     },
+     "usage": {
+      "include": true
+     }
+    },
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [
+     "temperature"
+    ],
+    "require_model_match": false
+   },
+   "fingerprint": "026e88b8ccc9c104",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T16:19:09+00:00",
+     "sent": 1095,
+     "wall_s": 180.967,
+     "concurrency": 32
+    }
+   ],
+   "serving": "hosted (OpenRouter)",
+   "artifacts": {
+    "predictions_sha256": "79cacf7796ecce917223885402cc3a0235da2e13d72fe7c4f84a6aa7a72b7a0b",
+    "results_sha256": "8319ccf5d42dd619ee18fc654ca7945d20953bc9b38676df2a442253bef1640c",
+    "cases_sha256": "5cfbc97e2f341bf9bb580e6594bde5301e2357e8974c0c954ef934fd5e4d4bd2",
+    "judge_requests_sha256": "a673d63a6afe579a44a5137c41b372d5e6b4dd654f1875d38caac5526e48d451",
+    "judgements_primary_sha256": "101def113ea5e9f07e1a0ccc1df627ea71b66481384df9664c09d5960f64e6f0",
+    "judgements_second_sha256": "7c8c10ecdfc50465d6c94fa05a0c8d07fb691b60d28b7074dce31877acb8db7d"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1085,
+    "truncated": 10,
+    "failed": 0,
+    "empty_output": 10,
+    "completion_tokens_mean": 1316.3762557077625,
+    "reasoning_tokens_mean": 1193.035616438356,
+    "requests_per_hour": 21782.977006857604,
+    "gpu_s_per_1k": null,
+    "usd_per_1k": 0.2194221506849315
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.240267255,
+    "primary_judge": 0.597642,
+    "second_judge": 0.23440149999999998
+   }
+  },
+  "qwen3-30b-a3b.nothink": {
+   "config_sha256": "c2b3fb6cccceec15eabe1ed2a5bf60b93e9786077200a1006830dec7d1a446c3",
+   "settings": {
+    "provider": "vllm",
+    "model": "Qwen/Qwen3-30B-A3B-Instruct-2507",
+    "model_revision": "0d7cf23991f47feeb3a57ecb4c9cee8ea4a17bfe",
+    "generation": {
+     "temperature": 0.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 0
+    },
+    "reasoning": null,
+    "chat_template_kwargs": null,
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "1450518e0849d3b4",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T15:01:09+00:00",
+     "sent": 1095,
+     "wall_s": 80.879,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "qwen3-30b-a3b",
+    "model": "Qwen/Qwen3-30B-A3B-Instruct-2507",
+    "vllm": "vllm-venv/bin/vllm",
+    "vllm_version": "0.35.0",
+    "gpus": "6",
+    "tp": 1,
+    "max_len": 16384,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "6119d7063e0ab17085e7e96074cb303a6255d30326b7615520ce0736ed05518f",
+    "results_sha256": "83de0e0ca847579605851e7e7c37cdaee71294df8b5b104da3b86cd8b17c0d38",
+    "cases_sha256": "32ae1f9d22496bae91eb8acd489412215c0a663abf6c58c775a97e20d820dd29",
+    "judge_requests_sha256": "d5d29f987f520be1ac0ad99895af90ebfee4426266ef07b4fe2bbb1958189e34",
+    "judgements_primary_sha256": "0ac399d003756f8dae6d2bb023a7de1855209d5ec7dc85a7b0dbbcd356b50ad6",
+    "judgements_second_sha256": "83d0e4a787b42ceab2fb09ea839e46e6801543a0de416b05959280a734e829ad"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1074,
+    "truncated": 21,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 154.3799086757991,
+    "reasoning_tokens_mean": null,
+    "requests_per_hour": 48739.47501823711,
+    "gpu_s_per_1k": 73.86210045662101,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.7558560000000003,
+    "second_judge": 0.265486
+   }
+  },
+  "qwen3.8-27b.nothink": {
+   "config_sha256": "e2f45028b807c821d48f88f0e5edcf348915f2ef667a9b2d4d68cad8227bf718",
+   "settings": {
+    "provider": "vllm",
+    "model": "Qwen/Qwen3.8-27B",
+    "model_revision": "37561816e66b5b9153b1b64c10968c18c1e6f4a0",
+    "generation": {
+     "temperature": 0.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 0
+    },
+    "reasoning": null,
+    "chat_template_kwargs": {
+     "enable_thinking": false
+    },
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "b8b0fb988929c3b8",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T14:06:53+00:00",
+     "sent": 1095,
+     "wall_s": 191.516,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "qwen3.8-27b",
+    "model": "Qwen/Qwen3.8-27B",
+    "vllm": "vllm-venv/bin/vllm",
+    "vllm_version": "0.35.0",
+    "gpus": "7",
+    "tp": 1,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser qwen3 --limit-mm-per-prompt {\"image\": 0, \"video\": 0}",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "678a3d5b967eb51555146659bad9df91326e23f84c9c830b523504643f36b8d4",
+    "results_sha256": "daf978dfbf31d3fddbbb61ba5f3084fe37b2c548e3444e0a1293b83939dd8de9",
+    "cases_sha256": "cae46eb64120b88a6deb0b4daf2a20f4e2269db67a1c7899dcf647d0d463c2f9",
+    "judge_requests_sha256": "9fd9d3cdd4c00665ef0e543e4b5e8bfd31ced07000e0cba007daeb539574cf02",
+    "judgements_primary_sha256": "82d0df10df3c942ecc04b26448690f4b18642700147b253d021579b12313404d",
+    "judgements_second_sha256": "56097ef74e5daf798ced0823968a112d5565395b4e68d39322b95ab9c9d04ecb"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1085,
+    "truncated": 10,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 122.38812785388127,
+    "reasoning_tokens_mean": 0.0,
+    "requests_per_hour": 20583.136656989496,
+    "gpu_s_per_1k": 174.90045662100457,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.584958,
+    "second_judge": 0.21863849999999999
+   }
+  },
+  "qwen3.8-27b.think-low": {
+   "config_sha256": "27418d3b74b3b479ed10079898355f5eca7716ccbdf514b1fc7e71e9a8ef96ea",
+   "settings": {
+    "provider": "vllm",
+    "model": "Qwen/Qwen3.8-27B",
+    "model_revision": "37561816e66b5b9153b1b64c10968c18c1e6f4a0",
+    "generation": {
+     "temperature": 1.0,
+     "top_p": 0.95,
+     "top_k": 20,
+     "min_p": 0.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": null,
+    "chat_template_kwargs": {
+     "enable_thinking": true,
+     "reasoning_effort": "low"
+    },
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "71751b9107daf37e",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T14:10:07+00:00",
+     "sent": 1095,
+     "wall_s": 1669.151,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "qwen3.8-27b",
+    "model": "Qwen/Qwen3.8-27B",
+    "vllm": "vllm-venv/bin/vllm",
+    "vllm_version": "0.35.0",
+    "gpus": "7",
+    "tp": 1,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser qwen3 --limit-mm-per-prompt {\"image\": 0, \"video\": 0}",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "4b1e65cdeb874cf8bedf3eaae2f69f8733d6ab0d60987e613bffde0448412665",
+    "results_sha256": "961c91f356d663b2585362190806aa103007e9768f8a176bf69ce6aadabc2e63",
+    "cases_sha256": "a923893c4e34e9f65aa4b217a1065e3ebe6a47e968f316d9b39470e9c4d64b8b",
+    "judge_requests_sha256": "77fe7d9ed7610b3c9987461fcfdd9f96479baf2dd420fb6c31f79e79ddcfc758",
+    "judgements_primary_sha256": "14ac97fd4fb0a68bfe6b5f3ab409372e7d48a34900ebca43e43d9c4d09ff79e5",
+    "judgements_second_sha256": "b42eb851511253c2dea7dcffef94dca579b9f266687bed71b4bdf535c2f0e2c1"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1094,
+    "truncated": 1,
+    "failed": 0,
+    "empty_output": 1,
+    "completion_tokens_mean": 1312.7223744292237,
+    "reasoning_tokens_mean": 1187.7470319634704,
+    "requests_per_hour": 2361.6796802685917,
+    "gpu_s_per_1k": 1524.3388127853882,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.7763659999999999,
+    "second_judge": 0.26955099999999993
+   }
+  },
+  "qwen4-35b-a3b.nothink": {
+   "config_sha256": "59271108032ce05a2bfef7dc98e1fe32d1d924bd71b80db1ae9add9a342af6b5",
+   "settings": {
+    "provider": "vllm",
+    "model": "Qwen/Qwen4-35B-A3B",
+    "model_revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+    "generation": {
+     "temperature": 0.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 0
+    },
+    "reasoning": null,
+    "chat_template_kwargs": {
+     "reasoning_effort": "off"
+    },
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "15d9d77115751d11",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T15:09:40+00:00",
+     "sent": 1095,
+     "wall_s": 53.958,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "qwen4-35b-a3b",
+    "model": "Qwen/Qwen4-35B-A3B",
+    "vllm": "vllm-nightly-venv/bin/vllm",
+    "vllm_version": "0.36.0rc1.dev509+g8cd19a63a",
+    "gpus": "3,6",
+    "tp": 2,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser qwen4 --limit-mm-per-prompt {\"image\": 0, \"video\": 0}",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "a995491f2c9b9c50ffa1969716acb43704cb91fb20a52304e86cfcf5e72a6f8c",
+    "results_sha256": "06653b100ba927621145722cd97ed802ff764685b550ebe3c1d484a3aecc4e91",
+    "cases_sha256": "8494326bc59445022607baabd647c62687ead7ec3efecd3475e1eba2774c9d7e",
+    "judge_requests_sha256": "6ef67b7b20b089a4f6298811a00a84e0a6207f90ab770c6fcdd8a2836e511d07",
+    "judgements_primary_sha256": "0ac803a2a32c4a29287ea80be8036ee00c43bdab19e9e4e1e318f79c0f3be227",
+    "judgements_second_sha256": "d92703e2f2c77b911498831db870cbdb8920f790cbc5d2cc694936de26c814c1"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1061,
+    "truncated": 34,
+    "failed": 0,
+    "empty_output": 0,
+    "completion_tokens_mean": 129.28675799086759,
+    "reasoning_tokens_mean": 0.0,
+    "requests_per_hour": 73056.8219726454,
+    "gpu_s_per_1k": 98.55342465753425,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.6585879999999998,
+    "second_judge": 0.2724855
+   }
+  },
+  "qwen4-35b-a3b.think-high": {
+   "config_sha256": "728ae27d11525b6744b3d342e85d579774d734bf67f4ad87417d60b3624b97ac",
+   "settings": {
+    "provider": "vllm",
+    "model": "Qwen/Qwen4-35B-A3B",
+    "model_revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+    "generation": {
+     "temperature": 1.0,
+     "top_p": 0.95,
+     "top_k": 20,
+     "min_p": 0.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": null,
+    "chat_template_kwargs": {
+     "reasoning_effort": "high"
+    },
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "623badad0ed3629c",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T15:10:37+00:00",
+     "sent": 1095,
+     "wall_s": 528.207,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "qwen4-35b-a3b",
+    "model": "Qwen/Qwen4-35B-A3B",
+    "vllm": "vllm-nightly-venv/bin/vllm",
+    "vllm_version": "0.36.0rc1.dev509+g8cd19a63a",
+    "gpus": "3,6",
+    "tp": 2,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser qwen4 --limit-mm-per-prompt {\"image\": 0, \"video\": 0}",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "2b6a7493c23ac1dcff5991da55f7e22cfdeff104137c0651ace08c79d2d7c7b6",
+    "results_sha256": "9e5069eb5eda7f3711cf5a38aa9b4180242c19850f555acb44501a4c7d31f287",
+    "cases_sha256": "120198666e084437d33f557339dbd807a635134444f26eecdaa32a6207a962d9",
+    "judge_requests_sha256": "6b8f9288358c26674f8bd88a8f36c32eae36cabe6ae44798936c204c85ab3d38",
+    "judgements_primary_sha256": "668a454698fdebd79ecb52c1b763374383bf507e9034115f2054e6a006f0049b",
+    "judgements_second_sha256": "147b4519f402d89592ccd719da0dcfcdc38da8537ce5eb0f6138f9ff5ac4b9d1"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1050,
+    "truncated": 45,
+    "failed": 0,
+    "empty_output": 44,
+    "completion_tokens_mean": 1898.0849315068492,
+    "reasoning_tokens_mean": 1760.0529680365296,
+    "requests_per_hour": 7462.98326224378,
+    "gpu_s_per_1k": 964.7616438356165,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": true,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.923936,
+    "second_judge": 0.3379295
+   }
+  },
+  "qwen4-35b-a3b.think-low": {
+   "config_sha256": "73c6e3b18e8d2a15492297706ce34b8579f1d071745fce61df89d44e8b5902e1",
+   "settings": {
+    "provider": "vllm",
+    "model": "Qwen/Qwen4-35B-A3B",
+    "model_revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+    "generation": {
+     "temperature": 1.0,
+     "top_p": 0.95,
+     "top_k": 20,
+     "min_p": 0.0,
+     "seed": 0,
+     "max_tokens": "request",
+     "extra_max_tokens": 16384
+    },
+    "reasoning": null,
+    "chat_template_kwargs": {
+     "reasoning_effort": "low"
+    },
+    "response_format": null,
+    "extra_body": {},
+    "request_params": "allow",
+    "strip_think": true,
+    "drop_params": [],
+    "require_model_match": true
+   },
+   "fingerprint": "f4ea2dc0d407c5ca",
+   "sessions": [
+    {
+     "started_at": "2026-12-21T15:19:28+00:00",
+     "sent": 1095,
+     "wall_s": 352.127,
+     "concurrency": 128
+    }
+   ],
+   "serving": {
+    "server": "qwen4-35b-a3b",
+    "model": "Qwen/Qwen4-35B-A3B",
+    "vllm": "vllm-nightly-venv/bin/vllm",
+    "vllm_version": "0.36.0rc1.dev509+g8cd19a63a",
+    "gpus": "3,6",
+    "tp": 2,
+    "max_len": 24576,
+    "gpu_util": 0.92,
+    "max_seqs": 256,
+    "extra": "--reasoning-parser qwen4 --limit-mm-per-prompt {\"image\": 0, \"video\": 0}",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+   },
+   "artifacts": {
+    "predictions_sha256": "40bd142f88f3139f7ec69cee846eea47f818cfb4e4fd093058e994329dce074b",
+    "results_sha256": "14cfce80c7d807d6d5c4821bddbca2ad4e921569ed2023149750095ae4d5e070",
+    "cases_sha256": "a8dda27ed974c7a6bd6ac2e0718458bac25f59cc33451d8614d5fa6986322cb8",
+    "judge_requests_sha256": "71731432ed89f553526060d532f170ad2a98bee79fc0001225c7492533466f5d",
+    "judgements_primary_sha256": "bddaafb7a42e9f53f4b6fe3995355b75499e1379a4e47e700be3ea8f20243720",
+    "judgements_second_sha256": "48e0ba06f5f034c82b960a735b0c59180d6ed467f32fbf0c348ae5f7d58f74fd"
+   },
+   "stats": {
+    "n": 1095,
+    "ok": 1078,
+    "truncated": 17,
+    "failed": 0,
+    "empty_output": 16,
+    "completion_tokens_mean": 1051.4219178082192,
+    "reasoning_tokens_mean": 919.8447488584475,
+    "requests_per_hour": 11194.824594535494,
+    "gpu_s_per_1k": 643.1543378995433,
+    "usd_per_1k": null
+   },
+   "judge_complete": {
+    "sum.abstractive": false,
+    "hist.modernize": true
+   },
+   "cost_usd": {
+    "generation": 0.0,
+    "primary_judge": 0.9912679999999997,
+    "second_judge": 0.34367099999999995
+   }
+  }
+ },
+ "primary_judge_acceptance": {
+  "validation_requests": {
+   "file": "validation_sum_mod.jsonl",
+   "sha256": "8c437953fc7d86dd0c363bbf8f44ebff71c0566a6b09feb88d9f28e13f0dfc72"
+  },
+  "judgements_sha256": "2476706951c59915cb676cad1e89e2bac53ce3307bd6a06f5761b9d06f377f3d",
+  "judges": {
+   "summary_faithfulness": {
+    "n": 112,
+    "invalid": 1,
+    "located_false_alarm": {
+     "n": 51,
+     "hit": 0,
+     "rate": 0.0
+    },
+    "invalid_rate": 0.008928571428571428,
+    "accepted": true
+   },
+   "modernization": {
+    "n": 133,
+    "invalid": 1,
+    "located_false_alarm": {
+     "n": 48,
+     "hit": 0,
+     "rate": 0.0
+    },
+    "invalid_rate": 0.007518796992481203,
+    "accepted": true
+   }
+  },
+  "rows": {
+   "modernization:added_sentence": {
+    "judge": "modernization",
+    "task": "hist.modernize",
+    "perturbation": "added_sentence",
+    "n": 28,
+    "invalid": 0,
+    "hit": 28,
+    "category_hit": 28,
+    "rate": 1.0,
+    "category_hit_rate": 1.0,
+    "meaning": "detection_rate",
+    "pass": true
+   },
+   "modernization:dropped_sentence": {
+    "judge": "modernization",
+    "task": "hist.modernize",
+    "perturbation": "dropped_sentence",
+    "n": 25,
+    "invalid": 0,
+    "hit": 25,
+    "category_hit": 25,
+    "rate": 1.0,
+    "category_hit_rate": 1.0,
+    "meaning": "detection_rate",
+    "pass": true
+   },
+   "modernization:name_swap": {
+    "judge": "modernization",
+    "task": "hist.modernize",
+    "perturbation": "name_swap",
+    "n": 18,
+    "invalid": 0,
+    "hit": 18,
+    "category_hit": 18,
+    "rate": 1.0,
+    "category_hit_rate": 1.0,
+    "meaning": "detection_rate",
+    "pass": true
+   },
+   "modernization:negation": {
+    "judge": "modernization",
+    "task": "hist.modernize",
+    "perturbation": "negation",
+    "n": 20,
+    "invalid": 0,
+    "hit": 20,
+    "category_hit": 20,
+    "rate": 1.0,
+    "category_hit_rate": 1.0,
+    "meaning": "detection_rate",
+    "pass": true
+   },
+   "modernization:none": {
+    "judge": "modernization",
+    "task": "hist.modernize",
+    "perturbation": "none",
+    "n": 30,
+    "invalid": 1,
+    "hit": 0,
+    "category_hit": 0,
+    "rate": 0.0,
+    "category_hit_rate": 0.0,
+    "meaning": "false_alarm_rate",
+    "pass": true
+   },
+   "modernization:number": {
+    "judge": "modernization",
+    "task": "hist.modernize",
+    "perturbation": "number",
+    "n": 12,
+    "invalid": 0,
+    "hit": 12,
+    "category_hit": 12,
+    "rate": 1.0,
+    "category_hit_rate": 1.0,
+    "meaning": "detection_rate",
+    "pass": true
+   },
+   "summary_faithfulness:added_sentence": {
+    "judge": "summary_faithfulness",
+    "task": "sum.abstractive",
+    "perturbation": "added_sentence",
+    "n": 30,
+    "invalid": 0,
+    "hit": 26,
+    "category_hit": 29,
+    "rate": 0.8666666666666667,
+    "category_hit_rate": 0.9666666666666667,
+    "meaning": "detection_rate",
+    "pass": true
+   },
+   "summary_faithfulness:name_swap": {
+    "judge": "summary_faithfulness",
+    "task": "sum.abstractive",
+    "perturbation": "name_swap",
+    "n": 19,
+    "invalid": 0,
+    "hit": 16,
+    "category_hit": 17,
+    "rate": 0.8421052631578947,
+    "category_hit_rate": 0.8947368421052632,
+    "meaning": "detection_rate",
+    "pass": true
+   },
+   "summary_faithfulness:negation": {
+    "judge": "summary_faithfulness",
+    "task": "sum.abstractive",
+    "perturbation": "negation",
+    "n": 21,
+    "invalid": 0,
+    "hit": 20,
+    "category_hit": 20,
+    "rate": 0.9523809523809523,
+    "category_hit_rate": 0.9523809523809523,
+    "meaning": "detection_rate",
+    "pass": true
+   },
+   "summary_faithfulness:none": {
+    "judge": "summary_faithfulness",
+    "task": "sum.abstractive",
+    "perturbation": "none",
+    "n": 30,
+    "invalid": 1,
+    "hit": 1,
+    "category_hit": 1,
+    "rate": 0.034482758620689655,
+    "category_hit_rate": 0.034482758620689655,
+    "meaning": "false_alarm_rate",
+    "pass": true
+   },
+   "summary_faithfulness:number": {
+    "judge": "summary_faithfulness",
+    "task": "sum.abstractive",
+    "perturbation": "number",
+    "n": 12,
+    "invalid": 0,
+    "hit": 12,
+    "category_hit": 12,
+    "rate": 1.0,
+    "category_hit_rate": 1.0,
+    "meaning": "detection_rate",
+    "pass": true
+   }
+  },
+  "judge_config": {
+   "prompts_sha256": "db67a0b33d7800d6",
+   "runs": [
+    {
+     "model": "anthropic/claude-sonnet-5.5",
+     "provider": "openrouter",
+     "settings": {
+      "chat_template_kwargs": null,
+      "drop_params": [
+       "temperature"
+      ],
+      "extra_body": {
+       "provider": {
+        "allow_fallbacks": true,
+        "require_parameters": true
+       },
+       "usage": {
+        "include": true
+       }
+      },
+      "generation": {
+       "extra_max_tokens": 0,
+       "max_tokens": "request"
+      },
+      "model": "anthropic/claude-sonnet-5.5",
+      "model_revision": null,
+      "provider": "openrouter",
+      "reasoning": null,
+      "request_params": "allow",
+      "require_model_match": false,
+      "response_format": null,
+      "strip_think": false
+     }
+    }
+   ],
+   "mixed": false
+  }
+ },
+ "report": {
+  "file": "teachers_report.md",
+  "sha256": "99bfb1dd61eccdacf657573766e9a754a5b7d6e35200c9888b14253c89cecef2"
+ },
+ "date": "2026-12-21"
+}

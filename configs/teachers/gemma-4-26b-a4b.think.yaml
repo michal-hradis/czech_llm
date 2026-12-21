@@ -1,0 +1,25 @@
+# Teacher selection (#6), docs/teachers.md. Gemma 4 26B-A4B IT, thinking on (no effort levels); the model card's sampling.
+# Server: scripts/run_teachers.sh gemma-4-26b-a4b (base_url is overridden with the GPU's port).
+name: gemma-4-26b-a4b.think
+provider: vllm
+base_url: http://127.0.0.1:8016/v1
+api_key_env: null
+model: google/gemma-4-26B-A4B-it
+model_revision: 4d7ae4984b7db7de8f8457170b3f1a419ee76d52
+generation:
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 64
+  seed: 0
+  max_tokens: request
+  extra_max_tokens: 16384
+chat_template_kwargs:
+  enable_thinking: true
+strip_think: true
+response_format: null
+request_params: allow
+require_model_match: true
+client:
+  concurrency: 128
+  timeout_s: 3600
+  max_retries: 3

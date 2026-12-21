@@ -1,0 +1,27 @@
+# Teacher selection (#6), docs/teachers.md: closed reference model through OpenRouter (not a teacher
+# candidate: outputs of hosted models are not used as training data). anthropic/claude-haiku-5.5, reasoning effort medium.
+# Same family as the primary judge (Claude Sonnet 5.5): its judge scores may be biased (docs/teachers.md).
+name: claude-haiku-5.5.medium
+provider: openrouter
+base_url: https://openrouter.ai/api/v1
+api_key_env: OPENROUTER_API_KEY
+model: anthropic/claude-haiku-5.5
+generation:
+  max_tokens: request
+  extra_max_tokens: 16384
+drop_params: [temperature, seed]   # the model accepts neither
+reasoning:
+  effort: medium
+extra_body:
+  provider:
+    require_parameters: true
+    allow_fallbacks: true
+  usage:
+    include: true
+strip_think: true
+request_params: allow
+require_model_match: false
+client:
+  concurrency: 32
+  timeout_s: 900
+  max_retries: 8
