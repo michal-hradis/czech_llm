@@ -19,7 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REQUIRED = ("benchmark_version", "dataset_version", "splits", "sources", "components", "documents")
-REQUIRED_SOURCES = ("wmt",)          # benchmark-only sources: never training material
+REQUIRED_SOURCES = ("wmt",)
+LIST_FIELDS = ("splits", "sources", "components", "documents", "non_test_documents")          # benchmark-only sources: never training material
 
 
 class ExclusionError(RuntimeError):
@@ -54,6 +55,10 @@ class Exclusions:
         missing = [k for k in REQUIRED if k not in data]
         if missing:
             raise ExclusionError(f"{path}: missing {missing}")
+        for k in LIST_FIELDS:
+            v = data.get(k, [])
+            if not isinstance(v, list) or not all(isinstance(x, str) and x for x in v):
+                raise ExclusionError(f"{path}: {k} must be a list of non-empty strings")
         if "test" not in data["splits"]:
             raise ExclusionError(f"{path}: the test split is not excluded")
         missing_src = [s for s in REQUIRED_SOURCES if s not in data["sources"]]
@@ -97,6 +102,9 @@ class Exclusions:
     @classmethod
     def fixture(cls, dataset_version: str, splits=("test",), sources=(), components=(), documents=()) -> "Exclusions":
         """Explicit exclusions for smoke tests (never production)."""
+        for name, v in (("splits", splits), ("sources", sources), ("components", components), ("documents", documents)):
+            if isinstance(v, str) or not all(isinstance(x, str) and x for x in v):
+                raise ExclusionError(f"exclusions_fixture: {name} must be a list of non-empty strings")
         canon = json.dumps({"dataset_version": dataset_version, "splits": sorted(splits), "sources": sorted(sources),
                             "components": sorted(components), "documents": sorted(documents)}, sort_keys=True)
         return cls(dataset_version=dataset_version, splits=frozenset(splits), sources=frozenset(sources),

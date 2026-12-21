@@ -33,6 +33,7 @@ from czech_tasks import catalogue as catmod
 
 from . import units
 from .pool import FLAGS, SourcePool
+from .schema import primary_source
 
 SELECT_KEYS = ("genre", "text_origin", "period", "source", "requires")
 MIXTURE_BY = {"period_group": lambda d: period_group(d.get("period")), "period": lambda d: d.get("period"),
@@ -189,6 +190,10 @@ def sample_task(ctx: SampleCtx, spec: dict, sampler) -> tuple[list[dict], dict]:
         if inst is None:
             no_input += 1
             continue
+        primary = primary_source(inst)
+        if primary is None or primary["doc_id"] != d["id"]:
+            raise ValueError(f"sampler {sampler.name}: the primary source of {inst['instance_id']} must be the "
+                             f"sampled document {d['id']} (role main, or context without a main source)")
         left[cell] -= 1
         out.append(inst)
     got = Counter(i["strata"]["cell"] for i in out)

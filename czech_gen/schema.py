@@ -15,6 +15,10 @@ An **instance** is a task input with its semantic parameters, before any target 
                   fields of its contexts]}); every other input text is its verbatim source span
     sampler       {name, version}; seed; strata (the mixture cell it was drawn for)
 
+The **primary source** is the sampled document: the first source with role main, or, in
+instances without one (retrieval: candidates and a query context), the first with role context.
+Every instance has one; the component cap counts its component (primary_source()).
+
 A **canonical record** is an instance plus one canonical target:
 
     record_id     "<instance_id>@<16 hex>": the instance and the generation key (generator,
@@ -41,6 +45,18 @@ GENERATION_KEY = ("method", "generator", "generator_version", "model", "config_f
                   "tools")
 INSTANCE_FIELDS = ("instance_id", "task_id", "parameters", "input", "sources", "derived", "sampler", "seed",
                    "strata")
+
+
+PRIMARY_ROLES = ("main", "context")
+
+
+def primary_source(inst: dict) -> dict | None:
+    """The source of the sampled document (see the module docstring), or None."""
+    for role in PRIMARY_ROLES:
+        for s in inst.get("sources") or []:
+            if s.get("role") == role:
+                return s
+    return None
 
 
 def canonical_json(obj) -> str:

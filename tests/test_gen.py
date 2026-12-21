@@ -12,7 +12,8 @@ from czech_gen.pool import ExcludedDocument, SourcePool
 from czech_gen.render import applicable_renderings, check_rendered, render_target
 from czech_gen.run import Run
 from czech_gen.sample import SampleCtx, SpecError, resolve_spec, sample_task
-from czech_gen.schema import make_instance, source_ref
+from czech_gen.interfaces import GenericSampler
+from czech_gen.schema import make_instance, primary_source, source_ref
 from czech_gen.store import RunStore, StoreError, read_records
 from czech_gen.validate import check_instance, check_record
 from czech_infer.store import request_sha256
@@ -378,6 +379,9 @@ def test_line_passages_prefer_sentence_boundaries():
     (lambda e, m: m["counts"].update(components=5), "manifest counts"),
     (lambda e, m: m.update(benchmark_version="bench-other"), "benchmark_version"),
     (lambda e, m: m.update(cases=[]), "no case documents"),
+    (lambda e, m: e.update(sources="wmt"), "list of non-empty strings"),
+    (lambda e, m: e.update(splits="test"), "list of non-empty strings"),
+    (lambda e, m: e.update(documents=[1]), "list of non-empty strings"),
 ])
 def test_exclusions_must_agree_with_the_benchmark_manifest(data, change, match):
     _, path = data
@@ -490,3 +494,46 @@ def test_teacher_request_batches_are_immutable(pool, tmp_path):
         first = a.read_text()
         b = Path(run.teacher_requests(st, tmp_path / "req")["sum.abstractive"]["file"])
     assert a.name.endswith("batch-001.jsonl") and b.name.endswith("batch-002.jsonl") and a.read_text() == first
+
+
+def test_fixture_exclusions_reject_a_bare_string():
+    with pytest.raises(ExclusionError, match="list of non-empty strings"):
+        Exclusions.fixture("vtest", sources="wmt")
+
+
+class _RerankSampler(GenericSampler):
+    """A retrieval-shaped sampler: a generated query from the sampled document (role context) and
+    candidate passages, one from it and two from other documents; no main source."""
+    name = "rerank_fixture"
+    version = "1"
+
+    def make(self, ctx, task, spec, doc, stratum):
+        others = [d for d in ctx.pool.docs() if d["component"] != doc["component"]][:2]
+        docs = [doc, *others]
+        ids = [f"k{i}" for i in range(3)]
+        sources = [source_ref(doc, (0, 120), "context", "query@context")]
+        sources += [source_ref(d, (0, 60), "candidate", f"candidates.{k}") for k, d in zip(ids, docs)]
+        gen = {"field": "query", "kind": "generated", "generator": "query_teacher", "generator_version": "1",
+               "method": "teacher", "model": "teacher-x", "prompt_sha256": "p1", "request_sha256": "r1",
+               "from": ["query@context"]}
+        return make_instance(task_id=task["id"], parameters={}, sampler=self.info(), seed=ctx.seed,
+                             input={"query": f"Otázka k {doc['id']}?",
+                                    "candidates": {k: d["text"][:60] for k, d in zip(ids, docs)}},
+                             sources=sources, derived=[gen], strata=stratum)
+
+
+def test_retrieval_instances_go_through_run_sample(pool, tmp_path):
+    cfg = config(tasks={"ret.rerank": {"n": 4, "sampler": "rerank_fixture"}})
+    run = Run(cfg, pool, CAT, samplers={**fixtures.SAMPLERS, "rerank_fixture": _RerankSampler()})
+    with run.open(tmp_path / "run", "s") as st:
+        report = run.sample(st)["ret.rerank"]
+        insts = list(st.instances())
+        assert report["invalid"] == 0 and report["new"] == 4 == len(insts)
+        assert len({primary_source(i)["component"] for i in insts}) == 4
+        run.sample(st)                                     # extending: the cap check over stored ones
+        no_primary = {**insts[0], "sources": [s for s in insts[0]["sources"] if s["role"] != "context"]}
+        with pytest.raises(StoreError, match="primary"):
+            run._check_cap(st, "ret.rerank", run.specs["ret.rerank"], [no_primary])
+    assert any("no primary source" in p for p in check_instance(make_instance(
+        **{**{k: no_primary[k] for k in ("task_id", "parameters", "input", "sources", "sampler", "seed",
+                                         "strata", "derived")}}), pool, CAT))

@@ -31,7 +31,7 @@ from .exclusions import ExclusionError, Exclusions
 from .interfaces import LocalGenerator, Reject, Skip, TeacherGenerator
 from .pool import SourcePool
 from .sample import SampleCtx, resolve_spec, sample_task
-from .schema import SCHEMA_VERSION, make_record, sha16
+from .schema import SCHEMA_VERSION, make_record, primary_source, sha16
 from .store import RunStore, StoreError
 from .teacher import collect, requests_for
 from .validate import check_instance, check_record
@@ -162,10 +162,15 @@ class Run:
     @staticmethod
     def _check_cap(store: RunStore, tid: str, spec: dict, new: list[dict]) -> None:
         """Stored and new instances together respect max_per_component (the component of an
-        instance is that of its first main source)."""
+        instance is that of its primary source, schema.primary_source)."""
         insts = {i["instance_id"]: i for i in store.instances() if i["task_id"] == tid}
         insts.update({i["instance_id"]: i for i in new})
-        used = Counter(next(s["component"] for s in i["sources"] if s["role"] == "main") for i in insts.values())
+        primaries = {iid: primary_source(i) for iid, i in insts.items()}
+        lacking = [iid for iid, p in primaries.items() if p is None]
+        if lacking:
+            raise StoreError(f"{tid}: {len(lacking)} instances without a primary (main or context) source, "
+                             f"e.g. {lacking[0]}")
+        used = Counter(p["component"] for p in primaries.values())
         over = {c: k for c, k in used.items() if k > spec["max_per_component"]}
         if over:
             raise StoreError(f"{tid}: extending the run would exceed max_per_component for {len(over)} components")

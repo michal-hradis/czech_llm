@@ -37,6 +37,8 @@ and any other context all come from the pool, and nothing else reads the dataset
 
   A document without split or component information is excluded.
 * **What it checks.** The exclusion file is refused if any of these fails:
+  * its splits, sources, components and documents are lists of non-empty strings (a bare string
+    such as `"sources": "wmt"` is refused, also in a fixture);
   * it excludes the test split and WMT;
   * a `manifest.json` sits next to it;
   * that manifest agrees with it: same benchmark and dataset version, every document of every
@@ -187,6 +189,11 @@ tasks:
 * **Component cap.** Each split component offers only its first `max_per_component` documents
   (default 1) of that order, whatever their cell. Every cell therefore takes a prefix of a fixed
   candidate list.
+* **Primary source.** The cap counts the component of an instance's primary source: the sampled
+  document. That is its first source with role `main`, or, in an instance without one (retrieval:
+  candidate passages and the context of a generated query), its first source with role `context`.
+  Every instance must have a primary source, and a sampler whose primary source is not the
+  sampled document is an error.
 * **Determinism.** The same pool, seed and spec give the same instances. A larger `n` only adds
   instances and never exceeds the cap, even when a component spans several cells. Extending a
   run also checks the cap over the stored and new instances together.

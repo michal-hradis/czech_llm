@@ -27,7 +27,7 @@ from . import transforms
 from .pool import ExcludedDocument, SourcePool
 from .render import check_rendered, render_target
 from .sample import param_allowed
-from .schema import INSTANCE_FIELDS, ROLES, SCHEMA_VERSION, STATES, generation_key, make_instance
+from .schema import INSTANCE_FIELDS, ROLES, SCHEMA_VERSION, STATES, generation_key, make_instance, primary_source
 
 SOURCE_META = ("component", "split", "source", "period", "genre", "text_origin")
 # record provenance fields that must equal the run's (validate against the run that made them)
@@ -123,6 +123,8 @@ def check_instance(inst: dict, pool: SourcePool, cat: catmod.Catalogue) -> list[
     names = {i["name"] for i in task["inputs"]}
     problems += [f"input field {k!r} is not an input of {task['id']}" for k in inst["input"] if k not in names]
     problems += check_sources(inst, pool)
+    if inst["sources"] and primary_source(inst) is None:
+        problems.append("no primary source (role main, or context without a main source)")
     if problems:
         return problems
     # every input text is extracted (its source span), transformed (a recorded transform of its
