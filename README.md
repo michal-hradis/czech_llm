@@ -60,3 +60,19 @@ uv run czech-bench score predictions.jsonl --out results.json
 uv run czech-bench report results_a.json results_b.json
 uv run czech-bench silver-select                       # bench-0.2: annotation requests (then silver-check, silver-freeze)
 ```
+
+## Inference runner (#5)
+
+One asynchronous client for local vLLM and OpenRouter (or any OpenAI-compatible API) with
+durable, resumable per-request results; used for teacher evaluation (#6), judges/annotation (#4)
+and data generation (#7).
+
+* [docs/inference.md](docs/inference.md): request/result format, configuration, resuming, vLLM serving, throughput
+* `configs/inference/`: endpoint configs; `scripts/serve_vllm.sh`: temporary local vLLM server
+
+```bash
+GPUS=6 MODEL=Qwen/Qwen3-30B-A3B-Instruct-2507 scripts/serve_vllm.sh      # on your assigned GPU
+uv run czech-infer run --config configs/inference/vllm_local.yaml --requests run/requests.jsonl --out run/gen
+uv run czech-infer export run/gen --requests run/requests.jsonl --out run/predictions.jsonl --strict
+uv run czech-infer status run/gen
+```
