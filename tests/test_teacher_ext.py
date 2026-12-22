@@ -254,17 +254,32 @@ def test_orthography_word_changes_are_retried_then_excluded(pool, tmp_path):
             feedback.append(req["messages"][-1]["content"])
         out = _normalize(_text_of(req)).rsplit(" ", 1)
         return out[0] + " slovíčko"
-    spec = {**ORTHO["hist.orthography_normalize"], "teacher": {"max_attempts": 2}}
+    spec = {**ORTHO["hist.orthography_normalize"], "generator": "orthography_teacher_conservative",
+            "teacher": {"max_attempts": 2}}
     run, rep, recs = run_tasks(pool, tmp_path, {"hist.orthography_normalize": spec}, respond)
     assert rep["progress"] == {"hist.orthography_normalize": {"rejected": 3}}, rep
     for r in recs:                          # still changed after one retry: excluded, never a dropped edit
         assert r["generation"]["attempts"] == 2 and r["target"] is None
         assert "-> 'slovíčko" in " ".join(r["validation"]["problems"])
-    assert len(feedback) == 3 and all("original vocabulary and grammatical forms" in f for f in feedback)
+    assert len(feedback) == 3 and all("suspected changes of the word or its form" in f for f in feedback)
+
+
+def test_orthography_general_route_keeps_unclassified_edits(pool, tmp_path):
+    def respond(req, attempt):              # the last word replaced: kept, typed other, with a note
+        out = _normalize(_text_of(req)).rsplit(" ", 1)
+        return out[0] + " slovíčko"
+    run, rep, recs = run_tasks(pool, tmp_path, ORTHO, respond)
+    assert rep["progress"] == {"hist.orthography_normalize": {"accepted": 3}}, rep
+    for r in recs:
+        assert r["generation"]["attempts"] == 1 and r["target"]["text"].rstrip(".").endswith("slovíčko")
+        assert r["target"]["edits"][-1]["type"] == "other"
+        assert any(n.startswith("diagnostic: suspected lexical change") for n in r["generation"]["notes"])
+    _check_and_present(run, pool, recs)
 
 
 def test_orthography_retry_can_fix_the_word():
-    gen = OrthographyTeacher(None)
+    from czech_gen.teacher_ext.orthography import ConservativeOrthographyTeacher
+    gen = ConservativeOrthographyTeacher(None)
     src = "Starosta přigel do obce."
     rec = {"input": {"text": src}, "parameters": {"orthography": "bratrsky"}}
     with pytest.raises(Reject, match="'Starosta' -> 'Předseda'"):
@@ -274,14 +289,19 @@ def test_orthography_retry_can_fix_the_word():
     bad = {"text": "Předseda přigel do obce.", "edits": [{"original": "Starosta", "replacement": "Předseda",
                                                           "start": 0, "end": 8, "type": "other"}]}
     assert any("changes the word" in p for p in gen.validate(rec, bad))
+    general = OrthographyTeacher(None)                       # the general route keeps it, with a note
+    assert general.parse(rec, "Předseda přijel do obce.")["text"] == "Předseda přijel do obce."
+    assert general.validate(rec, bad) == []
 
 
 def test_orthography_rewrites_are_rejected(pool, tmp_path):
     def respond(req, attempt):              # mostly lexical changes
         return " ".join("slovo" for _ in _text_of(req).split())
-    run, rep, recs = run_tasks(pool, tmp_path, ORTHO, respond, teacher={"profile": "mock", "max_attempts": 1})
+    spec = {**ORTHO["hist.orthography_normalize"], "generator": "orthography_teacher_conservative"}
+    run, rep, recs = run_tasks(pool, tmp_path, {"hist.orthography_normalize": spec}, respond,
+                               teacher={"profile": "mock", "max_attempts": 1})
     assert rep["progress"] == {"hist.orthography_normalize": {"rejected": 3}}, rep
-    assert "changes of the word or its form" in " ".join(recs[0]["validation"]["problems"])
+    assert "suspected changes of the word or its form" in " ".join(recs[0]["validation"]["problems"])
 
 
 # ----------------------------------------------------------------------------- shortening

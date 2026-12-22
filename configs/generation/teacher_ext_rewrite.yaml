@@ -41,8 +41,8 @@ tasks:
   hist.orthography_normalize:
     n: 16
     sampler: orthography_passage
-    generator: orthography_teacher
-    teacher: {max_attempts: 2}       # one retry for an answer that changes words or forms, then excluded
+    generator: orthography_teacher_conservative   # initial production mix; orthography_teacher keeps
+    teacher: {max_attempts: 2}       # other edits with a note. Here: one retry for suspected lexical changes, then excluded
     length_words: [30, 200]
     select: {text_origin: [ocr, transcription]}
     parameters: {orthography: {choice: {bratrsky: 3, 19th_century: 1}}}

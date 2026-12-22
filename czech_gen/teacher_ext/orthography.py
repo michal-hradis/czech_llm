@@ -10,14 +10,19 @@ diagnostic approximation of Czech orthography, not an oracle: a change they do n
 `other` and never silently removed.
 
 Gates are structural: words added or removed (other than split or merged), a rewritten run of
-more than three words, a change across a line break. An answer with `other` edits is suspicious
-(the task preserves the vocabulary and the grammatical forms): it is retried with the edits
-listed and explicit feedback to keep the original words and forms. Individual edits are never
-dropped; a record whose answer still has `other` edits when the attempts are used up (the
-config allows one retry) is rejected, i.e. excluded from the production set, and its answers
-stay in the ledger for inspection. Some of those may be valid spellings the classes do not
-cover: the exclusion is a production data-quality choice, not a judgement on every edit. Old
-spellings left in a bratrsky target (w, final -au, consonant + j, ss) are a diagnostic note,
+more than three words, a change across a line break. Individual edits are never dropped.
+
+Two policies for `other` edits:
+* `orthography_teacher` (general): they stay in the target, with a note "suspected lexical
+  change" (a diagnostic, not a verdict: the classes are incomplete).
+* `orthography_teacher_conservative` (the configured production route for the initial mix): an
+  answer with `other` edits is retried with the edits listed as suspected changes of the word or
+  its form; a record whose answer still has them when the attempts are used up (the config
+  allows one retry) is rejected, i.e. excluded from the production set. Its answers stay in the
+  ledger for inspection. Some excluded edits may be valid spellings the classes do not cover:
+  the exclusion is a production data-quality choice, not a judgement on every edit.
+
+Old spellings left in a bratrsky target (w, final -au, consonant + j, ss) are a diagnostic note,
 since such strings also occur in names and foreign material.
 """
 
@@ -278,22 +283,20 @@ class OrthographyPassage(GenericSampler):
 
 class OrthographyTeacher(TeacherGenerator):
     name = "orthography_teacher"
-    version = "6"
+    version = "7"
+    conservative = False       # the conservative subclass retries, then excludes, answers with other edits
     prompt_version = "ortho-2"
     max_output_tokens = 800
     SUPPORTED = {"keep_archaic_forms": (True,)}
     checks = ("the rewritten words aligned to the input words; added or removed words (other than a split "
               "or merged word), a rewritten run of more than 3 words or a change across a line break "
               "reject the answer",
-              "an answer with changes of no orthographic class (`other`: a possible change of the vocabulary or "
-              "grammatical forms) is retried with explicit feedback; a record whose last answer still has them is "
-              "rejected (excluded from production; no edit is dropped from an accepted target)",
               "edits typed graph / digraph / quantity / capitalization / word_separation, else other; the "
               "target is the input with the teacher's edits (layout kept)")
-    diagnostics = ("old spellings left in a bratrsky target (w, final -au, consonant + j, ss): notes, not gates",)
+    diagnostics = ("edits of no orthographic class (`other`): a note 'suspected lexical change', not a gate",
+                   "old spellings left in a bratrsky target (w, final -au, consonant + j, ss): notes, not gates")
     limitations = ("silver: the teacher's normalization; an old spelling it keeps stays in the target",
-                   "records whose answers keep an `other` edit after the retry are excluded, including some valid "
-                   "spellings the classes do not cover",
+                   "an `other` edit may be a change of the word or its form (kept, with a note)",
                    "the orthographic classes are an approximation (diagnostic typing, not an oracle)",
                    "the orthography parameter is inferred from the passage (w- and -au marks) and its period",
                    "OCR inputs keep their recognition errors (the task normalizes spelling only)")
@@ -316,8 +319,10 @@ class OrthographyTeacher(TeacherGenerator):
         edits, other, changed = orthographic_edits(src, out)
         if other:
             listed = ", ".join(f"{o!r} -> {r!r}" for o, r in other[:12])
-            raise Reject(f"{len(other)} of {changed} changed words look like changes of the word or its form, not "
-                         f"of its spelling: {listed}")
+            if self.conservative:
+                raise Reject(f"suspected changes of the word or its form (not covered by the spelling "
+                             f"correspondences), {len(other)} of {changed} changed words: {listed}")
+            self.note(f"diagnostic: suspected lexical change: {listed}")
         target = {"text": apply_edits(src, edits), "edits": edits}
         left = old_spellings(target["text"])
         if left and inst["parameters"].get("orthography") == "bratrsky":
@@ -326,13 +331,15 @@ class OrthographyTeacher(TeacherGenerator):
 
     def feedback(self, problems):
         listed = "\n".join(f"- {p}" for p in problems)
-        return ("Your answer changes more than the spelling:\n" + listed +
-                "\n\nThe task preserves the original vocabulary and grammatical forms: the same words with the "
-                "same endings, the same word order and punctuation; only the way each word is written changes "
-                "(letters, digraphs, length marks, capitals, word separation). For each change listed above, "
-                "write the original word again, changing only its spelling where current orthography requires "
-                "it (e.g. \"jest\" stays \"jest\", \"swýho\" becomes \"svýho\", not \"svého\"). Keep all "
-                "your other changes. Answer with the whole rewritten text only.")
+        return ("Some of your changes may change more than the spelling:\n" + listed +
+                "\n\nThese are suspected changes of the word or its form. The task preserves the original "
+                "vocabulary and grammatical forms: the same words with the same endings, the same word order and "
+                "punctuation; only the way each word is written changes (letters, digraphs, length marks, "
+                "capitals, word separation). Check each change listed above: if it replaces the word or its form, "
+                "write the original word with only its spelling updated where current orthography requires it "
+                "(e.g. \"jest\" stays \"jest\", \"swýho\" becomes \"svýho\", not \"svého\"); if it is a "
+                "spelling change only, you may keep it. Keep all your other changes. Answer with the whole "
+                "rewritten text only.")
 
     def validate(self, rec, target):
         src = rec["input"]["text"]
@@ -343,10 +350,23 @@ class OrthographyTeacher(TeacherGenerator):
                 p.append(f"edit {e['original']!r} -> {e['replacement']!r} is typed {e.get('type')}, not {typ}")
             if "\n" in e["original"]:
                 p.append(f"edit {e['original']!r} crosses a line break")
-            if typ == "other":
+            if typ == "other" and self.conservative:
                 p.append(f"edit {e['original']!r} -> {e['replacement']!r} changes the word or its form")
         return p
 
 
+class ConservativeOrthographyTeacher(OrthographyTeacher):
+    """The conservative production route for the initial mix: an answer with `other` edits is
+    retried (once, with the config's max_attempts: 2) and the record excluded if they remain."""
+    name = "orthography_teacher_conservative"
+    conservative = True
+    checks = OrthographyTeacher.checks + (
+        "conservative: an answer with `other` edits (suspected lexical changes) is retried with feedback; a "
+        "record whose last answer still has them is rejected (excluded from production, kept in the ledger)",)
+    limitations = OrthographyTeacher.limitations + (
+        "conservative: records keeping an `other` edit after the retry are excluded, including some valid "
+        "spellings the classes do not cover; a retry may leave a word in its old spelling",)
+
+
 SAMPLERS = [OrthographyPassage()]
-GENERATORS = [OrthographyTeacher]
+GENERATORS = [OrthographyTeacher, ConservativeOrthographyTeacher]

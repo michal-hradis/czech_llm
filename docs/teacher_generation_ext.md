@@ -27,7 +27,7 @@ diagnostics and limitations.
 |---|---|---|
 | `corr.ocr_correct` (route `teacher`, `input_kind: teacher`; optional, not in the initial production mix) | `real_ocr_passage` → `ocr_teacher_conservative` (configured); `ocr_teacher` for analysis only | text_edit on a real OCR passage. Each correction is checked as described in "Real OCR correction" below. |
 | `corr.ocr_flag` (route `teacher`) | `real_ocr_passage` → `ocr_teacher` | The same target, rendered as flagged spans. |
-| `hist.orthography_normalize` | `orthography_passage` → `orthography_teacher` | text_edit of the teacher's spelling changes, typed `graph`, `digraph`, `quantity`, `capitalization` or `word_separation`. An answer with `other` edits (a possible change of the word or its form) is retried once; if it keeps them, the record is excluded. |
+| `hist.orthography_normalize` | `orthography_passage` → `orthography_teacher_conservative` (configured for the initial mix) or `orthography_teacher` | text_edit of the teacher's spelling changes, typed `graph`, `digraph`, `quantity`, `capitalization`, `word_separation` or `other`. The general generator keeps `other` edits with a note ("suspected lexical change"); the conservative route retries such an answer once and excludes the record if they remain. |
 | `rw.shorten` | `shorten_passage` → `shorten_teacher` | text within `max_words`. The kept items are checked as far as they are mechanical. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
@@ -111,13 +111,20 @@ vocabulary, word forms and syntax; changing those is `hist.modernize`.
 4. **When an answer is rejected:**
    - structural gates: words were added or removed, other than a split or merged word; a
      rewritten run of more than 3 words, or a change across a line break;
-   - **`other` edits (review of #39).** The task preserves the vocabulary and the grammatical
-     forms, so an answer with `other` edits is suspicious. It is retried once (`max_attempts: 2`
-     in the config) with the edits listed and explicit feedback to keep the original words and
-     their forms. A record whose second answer still has `other` edits is rejected, i.e.
-     excluded from the production set; its answers stay in the ledger for inspection. Some of
-     the excluded edits may be valid spellings the classes do not cover: this is a production
-     data-quality choice, not a judgement on each edit.
+   - **`other` edits: two policies (reviews of #39).** The classes are incomplete, so an
+     `other` edit is a *suspected* change of the word or its form, not proof of one.
+     - **General (`orthography_teacher`).** The edit stays in the target, typed `other`, with a
+       note `diagnostic: suspected lexical change: ...`. Nothing is rejected or dropped, and a
+       valid but unfamiliar spelling is never forced back to the original. Note that this route
+       has no guard against a wholesale rewrite other than the structural gates.
+     - **Conservative production route (`orthography_teacher_conservative`, configured for the
+       initial mix).** An answer with `other` edits is retried once (`max_attempts: 2` in the
+       config); the feedback lists them as suspected changes and asks to restore the word with
+       only its spelling updated if it is one, or to keep a change that is spelling only. A record
+       whose second answer still has `other` edits is rejected, i.e. excluded from the initial
+       production set; its answers stay in the ledger for inspection. Some excluded edits may be
+       valid spellings: this is a data-quality choice for the initial mix, not a judgement on each
+       edit.
 5. **Diagnostics.** For `bratrsky`, the old spellings left in the target (w, a final -au,
    consonant + j, ss) are a note, not a gate: such strings also occur in names (`Wagner`,
    `Strauss`) and foreign material.
@@ -170,11 +177,13 @@ the capitalized words that were lost.
 |---|---|---|---|---|---|
 | corr.ocr_correct (conservative) | 15 | 0 | 1.53 | 13 unchanged, 6 corrections | $0.003 |
 | corr.ocr_flag (conservative) | 8 | 0 | 1.12 | 6 unchanged, 2 flags | $0.001 |
-| hist.orthography_normalize | 11 | 5 | 1.50 | 8 retried for `other` edits: 3 fixed, 5 excluded; 120 edits, none `other` | $0.005 |
+| hist.orthography_normalize (conservative policy) | 11 | 5 | 1.50 | 8 retried for `other` edits: 3 fixed, 5 excluded; 120 edits, none `other` | $0.005 |
 | rw.shorten | 15 | 1 | 1.25 | 1 within the limit (no request); persons or places requested in 8 of 16 | $0.003 |
 
-`teacher-ext-rewrite-6` was the same config with the unrestricted `ocr_teacher` and the `other`
-edits kept: OCR 15 accepted with 22 corrections and 28 flags; orthography 16 accepted with 33
+Run `-7` predates the split into a general and a conservative orthography generator; its policy is
+the conservative one (the retry feedback has since been reworded to "suspected" changes).
+`teacher-ext-rewrite-6` corresponds to the general policy: the same config with the unrestricted
+`ocr_teacher` and the `other` edits kept: OCR 15 accepted with 22 corrections and 28 flags; orthography 16 accepted with 33
 `other` edits among 310. Five development runs preceded those (`-2` to `-5`). All seven runs
 together cost $0.08.
 
