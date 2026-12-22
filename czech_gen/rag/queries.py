@@ -46,6 +46,7 @@ from .. import transforms
 from ..answers import parse_json
 from ..interfaces import Reject, TeacherGenerator
 from ..sample import SpecError
+from ..anchor import find
 from ..teacher_tasks import JSON_FORMAT, OVERLAP_Q, STYLE_Q, SYSTEM_JSON, QueryTeacher, fill
 from .common import FromRecord, FromRecordSampler, generated_input, given_input, n_words, one_line, unknown_words
 
@@ -110,12 +111,13 @@ PAIRS = (("context", "followup"), ("underspecified", "clarification"))
 
 class QueryBundleTeacher(QueryTeacher):
     """ret.query_generate with the query variants as intermediate annotations (target
-    `variants`, one dict per query, and `combined`). The queries themselves are checked as by
-    query_teacher (a failure rejects the bundle); a variant that fails its format check is left
-    out of the bundle (a note), and the projections that need it skip that query. No variant
-    problem rejects the bundle or asks for a retry."""
+    `variants`, one dict per query, and `combined`) and the offsets of every query's evidence
+    quotes in the passage (target `evidence`: per query a list of [start, end]). The queries
+    themselves are checked as by query_teacher (a failure rejects the bundle); a variant that
+    fails its format check is left out of the bundle (a note), and the projections that need it
+    skip that query. No variant problem rejects the bundle or asks for a retry."""
     name = "query_bundle"
-    version = "3"
+    version = "4"
     prompt_version = "bundle-3"
     max_output_tokens = 2600
     checks = QueryTeacher.checks + (
@@ -172,7 +174,13 @@ class QueryBundleTeacher(QueryTeacher):
                 combined = None
             if combined and refers_to_passage(combined):
                 self.note("diagnostic: combined may refer to the passage")
-        return {**target, "variants": variants, "combined": combined}
+        text = inst["input"]["text"]
+        evidence = []
+        for q in qs:
+            ev = q.get("evidence", q.get("answer_sentence"))
+            ev = [ev] if isinstance(ev, str) else ev
+            evidence.append([list(find(text, e.strip().strip('„“"'))[0]) for e in ev])
+        return {**target, "variants": variants, "combined": combined, "evidence": evidence}
 
     def query_variants(self, query: str, q: dict) -> dict:
         """The usable variants of one query: each that passes its format check (others are left

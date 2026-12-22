@@ -555,7 +555,15 @@ tasks:
       supported: [answer_only, json, answer_with_quote, evidence_only]
     generation:
       method: hybrid
-      description: Teacher writes the question from the two linked passages and states the answer and evidence; validated by a judge that answers (1) with all passages - must match - and (2) with each single needed passage - must fail; questions answerable from one passage are dropped.
+      description: >-
+        Teacher writes the question from the two linked passages and states the answer and
+        evidence; validated by a judge that answers (1) with all passages - must match - and (2)
+        with each single needed passage - must fail; questions answerable from one passage are
+        dropped. Implemented route (#35, multi_passage_from_bundle + grounded_answer_teacher):
+        aggregation only - a query bundle's combined question, its passage cut at sentence
+        boundaries into one part per query's evidence, plus BM25 negatives; the teacher's
+        evidence must cite every part; with one part removed (20 %, its evidence in no other
+        passage) the answer must be null. No judge yet.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
       evaluation: {approach: [silver]}

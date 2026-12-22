@@ -93,7 +93,8 @@ def _describe_cell(tcfg: dict, cell: dict) -> str:
 def _input_desc(spec_task: dict) -> str:
     kinds = {"text": "a text", "items": "a list of parts, each with an identifier",
              "candidates": "a list of passages, each with an identifier", "query": "a search query",
-             "sentence": "the removed unit"}
+             "sentence": "the removed unit", "passages": "retrieved passages, each with an identifier",
+             "history": "an earlier user message", "schema": "the description of a search interface"}
     return ", ".join(kinds[f["kind"]] for f in spec_task["input"])
 
 

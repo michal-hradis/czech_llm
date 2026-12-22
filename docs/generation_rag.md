@@ -9,7 +9,8 @@ student-facing presentation of #24 ([instructions.md](instructions.md)).
 The code is in `czech_gen/rag/`:
 
 - query understanding: `queries.py`, run config `configs/generation/rag_query.yaml`;
-- structured search requests: `search.py`, `configs/generation/rag_search.yaml`.
+- structured search requests: `search.py`, `configs/generation/rag_search.yaml`;
+- tasks over retrieved passages: `evidence.py`, `configs/generation/rag_evidence.yaml`.
 
 SQL generation is out of scope (#33). Read-only SQL over synthetic databases may follow the
 search-request route later: a canonical query first, then the teacher writes the question.
@@ -353,3 +354,148 @@ nejstaršího". A degenerate bound "do roku 2026" (the current year) still occur
   OpenAPI-style definitions are not generated.
 - **Document type.** It comes from the document's genre (news → noviny, encyclopedic →
   encyklopedie…), which is coarse for periodicals and books.
+
+## Tasks over retrieved passages
+
+These tasks start from query bundles: queries with verbatim evidence quotes. The bundle target
+stores each quote's offsets in the passage (`evidence`, bundle version 3). Search results are the
+question's own passage and BM25 hard negatives from other split components of the pool, as for
+ret.relevance_classify (#23). None of the negatives contains the question's evidence quote.
+
+### `ret.grounded_answer`
+
+**Instance (`grounded_from_bundle`).**
+- One bundle question (question-style queries only).
+- 2–4 passages: the own passage and negatives, or, in `unanswerable_share` of the instances
+  (0.2 in the smoke config), negatives only (construction `removed_source`).
+
+**Target (`grounded_answer_teacher`).** The teacher answers only from the numbered passages,
+with an exact quote per piece of evidence, or answers null. The record stores each quote as the
+passage's own text, located exactly or up to whitespace and line-break hyphenation, with the
+passage's canonical id.
+
+**Mechanical checks (rejection with feedback):**
+- Every quote is in the passage it names and is at most one sentence (60 words).
+- `answer_type: span`: the answer occurs in a quote and is stored as the passage text.
+- `short_free`: at most 15 words.
+- A null answer has no evidence, and an answer has evidence.
+- The answer does not refer to "the passages".
+- Construction `answerable`: an answer is required ("The passages do contain the answer…").
+- Construction `removed_source`: answering is the teacher's call. An answer found in a negative
+  is a note.
+
+### `sem.multi_passage_qa` (aggregation)
+
+**Instance (`multi_passage_from_bundle`).**
+- The question is the bundle's combined question, which asks for every query's information.
+- The bundle passage is cut at the sentence boundary nearest the middle between consecutive
+  queries' evidence, so each part holds one query's evidence. Bundles whose evidence overlaps,
+  or whose parts would be shorter than 12 words, are skipped.
+- Negatives bring the passages to 3–4.
+- In `insufficient_share` of the instances (0.25), one part is left out (construction
+  `missing_part`). No other passage contains its evidence.
+
+**Target.** The same teacher writes a short answer of at most 25 words with all the requested
+information.
+- **`complete`:** the evidence must cite every part.
+- **`missing_part`:** the answer must be null ("Not everything the question asks for is in the
+  passages…").
+
+Only `reasoning: aggregation` is generated. Bridge, comparison and temporal questions would
+need linked documents and a judge (catalogue route).
+
+### `ret.evidence_sufficiency` (new)
+
+**Task.** The next step of a search assistant, given the question and the retrieved passages.
+The target is one JSON record:
+- `rozhodnuti`: `odpovědět`, `hledat dál` or `doptat se`;
+- `dotaz`: the follow-up search query, for `hledat dál`;
+- `otazka`: the question to the user, for `doptat se`.
+
+**Route.** These are projections of ret.grounded_answer records (`sufficiency_from_grounded`,
+no teacher call):
+- **odpovědět:** the grounded teacher answered.
+- **hledat dál:** the teacher found no answer. The follow-up query is the bundle's keyword form
+  of the question, keeping only the words whose stem is in the question. The keyword form was
+  written from the passage and can name the answer ("poslanec Dr. Moravec hasiči…"), which the
+  assistant does not know.
+- **doptat se:** in `clarify_share` (0.25) of the answered records with their own passage, the
+  bundle's underspecified form of the question replaces it, and the target is the bundle's
+  clarifying question.
+
+Validation recomputes the input and target from the grounded and bundle records. Sampling a
+derived task may now read the run's records: a sampler with `needs_records = True` gets
+`records` before `make_derived`. This is a two-line change to `run.py`.
+
+### Presentation
+
+- Passages are a new input kind `passages` (Pasáže / Nalezené pasáže / Výsledky vyhledávání /
+  Zdroje), with displayed identifiers like candidates.
+- `grounded_answer` format clauses cover answer_only, answer_with_quote, evidence_only and json,
+  with their empty forms ("V textu není uvedeno.", "Žádný", `{"odpoved": null, "dukaz": []}`).
+- `answer_type` is stated.
+- `ret.evidence_sufficiency` uses `records.json_object`.
+
+### Smoke run (2026-12-22)
+
+- **Configuration:** `configs/generation/rag_evidence.yaml`: v0.2 train with the bench-0.2
+  exclusions, `mode: smoke`. The bundles were made on passages of 80–250 words, with 2–3
+  questions each.
+- **Teacher:** Gemma 4 31B IT through OpenRouter (temperature 0, seed 0, thinking off).
+- **Storage:** `data/generation/rag-evidence-35`.
+- **Cost:** $0.034 for the whole chain.
+
+| task | accepted | rejected | composition |
+|---|---|---|---|
+| ret.query_generate (bundles) | 36 | 4 | |
+| ret.grounded_answer | 28 | 4 | 23 answerable, 5 own passage removed (all answered null); span 19, short_free 9; 2–4 passages |
+| sem.multi_passage_qa | 20 | 3 | 13 complete (evidence from every part), 7 one part missing (null) |
+| ret.evidence_sufficiency | 28 | 0 | odpovědět 15, doptat se 8, hledat dál 5 |
+
+Rejections:
+- the teacher answered null although the own passage was there (3; one passage was OCR with
+  hyphenated line breaks);
+- a quote that was not exact;
+- a span answer longer than 12 words;
+- a multi-passage answer without evidence from every part, or one that referred to "the
+  passages".
+
+26 of 28 grounded answers needed one attempt. 18 of 20 multi-passage answers needed one, which
+means the teacher answered null for a missing part unprompted. `czech-gen validate` finds no
+problems.
+
+### What the samples show
+
+- **Grounded answers:**
+  - Span answers are exact and short ("6 563 bodů", "ve 30. letech 20. století").
+  - short_free answers are mostly full sentences restating the question.
+  - Evidence is the supporting clause, never the whole passage.
+  - Questions from poor OCR give poor answers ("Ang" from "Ang ssliž k nassý"). Grounded
+    answers inherit the bundle question's quality.
+- **Combined questions** join the bundle's queries, which can be unrelated ("Kdo byl vévodou v
+  Brabantě … a kam se cestovatelé vydali …"). The data is aggregation over two facts, not
+  reasoning that links them.
+- **Clarification cases** are the weakest:
+  - Some underspecified questions are clear enough in the context of the retrieved passages
+    ("Kolik českých návštěvníků přijíždělo ročně v nejlepších letech?" with passages about
+    Croatia).
+  - Some clarifying questions are awkward ("Máte na mysli vodní díla v těchto lokalitách?").
+- **Follow-up queries** were filtered to the question's words after the first smoke run showed
+  keyword forms that named the answer.
+
+### Limitations
+
+- **No judge.** Answers and their support are the teacher's. Unanswerable items are confirmed
+  only by the teacher (removed_source) or by construction (missing_part).
+- **Negatives.** Hard negatives come from BM25. A negative "about the same entity with another
+  date" (the catalogue's design) is not constructed deliberately.
+- **Multi-passage reasoning.** Only aggregation, and the parts come from one document. Bridge
+  and comparison questions over linked documents are not generated.
+- **Evidence sufficiency:**
+  - There are no partial cases (answer part, search for the rest) and no conversation history.
+  - The follow-up query is a filtered keyword form, not a query aimed at the missing
+    information, and it is not checked by retrieval.
+  - Clarification labels assume that the underspecified question stays ambiguous despite the
+    passages.
+- **Not yet implemented:** sum.focused and ret.query_title (generate mode) are left for a
+  follow-up PR.

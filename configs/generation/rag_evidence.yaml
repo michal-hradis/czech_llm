@@ -1,0 +1,56 @@
+# Tasks over retrieved passages (#35): grounded answers, multi-passage questions and the
+# evidence-sufficiency decision, from query bundles; a small smoke batch on dataset v0.2 train
+# with the definitive bench-0.2 exclusions. Teacher: Gemma 4 31B IT through OpenRouter (smoke
+# teacher, Apache 2.0).
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   uv run czech-gen sample --config configs/generation/rag_evidence.yaml --out DIR
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run ...  # bundles
+#   uv run czech-gen sample ...                                  # grounded / multi-passage instances
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run ...  # their answers
+#   uv run czech-gen sample ... ; uv run czech-gen generate ...  # evidence sufficiency (no teacher)
+#   uv run czech-gen validate ...
+name: rag-evidence
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 35
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  ret.query_generate:            # query bundles (queries with evidence offsets and variants)
+    n: 40
+    sampler: generic_text
+    generator: query_bundle
+    length_words: [80, 250]
+    parameters: {n_queries: {choice: {2: 3, 3: 1}}, style: question}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 2}}
+  ret.grounded_answer:
+    n: 32
+    from_task: ret.query_generate
+    sampler: grounded_from_bundle
+    generator: grounded_answer_teacher
+    parameters: {n_passages: {choice: {2: 1, 3: 2, 4: 1}}, answer_type: {choice: {span: 2, short_free: 1}}}
+    unanswerable_share: 0.2
+    length_words: [50, 200]
+    retrieval_docs: 4000
+  sem.multi_passage_qa:
+    n: 24
+    from_task: ret.query_generate
+    sampler: multi_passage_from_bundle
+    generator: grounded_answer_teacher
+    parameters: {n_passages: {choice: {3: 1, 4: 1}}, reasoning: aggregation}
+    insufficient_share: 0.25
+    length_words: [50, 250]
+    retrieval_docs: 4000
+  ret.evidence_sufficiency:
+    n: 32
+    from_task: ret.grounded_answer
+    sampler: sufficiency_from_grounded
+    generator: sufficiency_from_grounded
+    clarify_share: 0.25

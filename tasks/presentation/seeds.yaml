@@ -61,6 +61,9 @@ seeds:
     0: {when: {mode: [all_words]}}
     1: {when: {mode: [all_words], tag_names: [upos_codes], include_punctuation: [false]}, states: [tag_names, include_punctuation], renderings: [word_slash], format: own}
     2: {when: {mode: [selected]}}
+  ret.grounded_answer:
+    0: {renderings: [answer_only], format: own}       # says what to answer when the passages do not answer
+    1: {renderings: [answer_with_quote]}
   ret.query_generate:
     0: {exclude: "\"{n_queries} vyhledávací dotazy\" is ungrammatical for 1 and 5; the count is a stated clause"}
     1: {when: {lexical_overlap: [avoid]}, states: [lexical_overlap]}
@@ -140,3 +143,5 @@ seeds:
     0: {when: {direction: [en-cs, de-cs, sk-cs, pl-cs], preserve: {contains: structure}}, states: [direction, preserve]}
     1: {when: {direction: [cs-en]}, states: [direction]}
     2: {when: {direction: [de-cs], style: [literal]}, states: [direction, style]}
+  sem.multi_passage_qa:
+    1: {renderings: [answer_with_quote]}

@@ -638,6 +638,76 @@ tasks:
       and sort wording in the request are checked by instruction only.
     related: [ret.query_classify, ret.query_rewrite, ret.query_decompose]
 
+  - id: ret.evidence_sufficiency
+    name: Postačují nalezené zdroje?
+    purpose: Decide the next step of a search assistant from a user's question and the passages retrieved for it - answer, search again with a better query, or ask the user what they mean - and give the follow-up query or the clarifying question.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: query, description: "the user's question"}
+      - {name: passages, description: "1-5 labelled passages retrieved for it (possibly OCR)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, retriever]
+      unit: query
+      notes: >-
+        Projections of ret.grounded_answer records (query bundle questions with their own
+        passage and BM25 negatives, or negatives only): answer when the teacher answered from
+        the passages, search more when it did not, ask the user for the bundle's
+        underspecified form of an answered question.
+    parameters:
+      - {name: n_passages, values: "1-5", default: 3}
+    canonical_target:
+      type: records
+      notes: >-
+        One record {rozhodnuti, dotaz, otazka}: rozhodnuti is odpovědět, hledat dál or doptat
+        se; dotaz is the follow-up search query (hledat dál only, else null); otazka is the
+        question to the user (doptat se only, else null). The answer itself is not part of the
+        target (ret.grounded_answer gives it).
+    representations:
+      default: json_object
+      supported: [json_object]
+    generation:
+      method: hybrid
+      description: >-
+        Implemented route (#35, sufficiency_from_grounded): odpovědět / hledat dál follow the
+        grounded-answer teacher's answer or null on the same question and passages; doptat se
+        uses the query bundle's underspecified form of an answered question with the bundle's
+        clarifying question; the follow-up query of hledat dál is the bundle's keyword form of
+        the question. No new teacher call.
+      resources: [teacher_llm, retriever]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [decision consistent with the grounded answer of the same passages, follow-up query only for hledat dál, question only for doptat se, recomputed from the upstream records]
+      format: [json_parse, schema_valid]
+      metric: [decision accuracy and macro-F1, follow-up query retrieval of the source passage (later), judge for clarifying questions (later)]
+    edge_cases:
+      description: "Passages about the same subject that do not answer the question (hledat dál, not odpovědět)."
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Rozhodni, zda nalezené pasáže stačí k odpovědi na dotaz. Pokud ne, navrhni nový vyhledávací dotaz; pokud je dotaz nejasný, polož uživateli doplňující otázku.", style: descriptive}
+      - {text: "Odpovědět, hledat dál, nebo se doptat? Rozhodni podle nalezených pasáží.", style: terse}
+      - {text: "Tohle mi našel vyhledávač. Dá se z toho odpovědět, nebo mám hledat jinak?", style: user_request}
+    examples:
+      - input:
+          query: "Kdy byla zahájena Jubilejní zemská výstava?"
+          passages: {"1": "Průmyslový palác byl postaven podle návrhu Bedřicha Münzbergera.", "2": "Výstaviště hostí každoročně řadu veletrhů."}
+        parameters: {n_passages: 2}
+        target:
+          fields: {rozhodnuti: {type: str, required: true, enum: [odpovědět, hledat dál, doptat se]}, dotaz: {type: str}, otazka: {type: str}}
+          records:
+            - {rozhodnuti: hledat dál, dotaz: "Jubilejní zemská výstava 1891 zahájení", otazka: null}
+          value_spans: null
+        representation: json_object
+        output: '{"rozhodnuti": "hledat dál", "dotaz": "Jubilejní zemská výstava 1891 zahájení", "otazka": null}'
+    limitations: >-
+      Labels follow the grounded-answer teacher (silver, no judge). The follow-up query is the
+      bundle's keyword form of the question, not a query targeted at the missing information,
+      and is not checked by retrieval. Clarification cases use an underspecified query with
+      passages that include its source, where an assistant might also answer; partial answers
+      (answer and search more) and conversation history are not generated.
+    related: [ret.grounded_answer, ret.query_clarify, ret.query_rewrite, sem.multi_passage_qa]
+
   - id: ret.query_generate
     name: Tvorba vyhledávacích dotazů k dokumentu
     purpose: Generate realistic search queries that the given passage answers, including paraphrased queries that avoid the passage's own keywords.
@@ -876,6 +946,11 @@ tasks:
         supporting span and, for short_free, phrases the answer; a judge (without the source
         document id) checks that the answer follows from the evidence and that no other passage
         gives a conflicting answer. Unanswerable by construction, confirmed by the judge.
+        Implemented route (#35, grounded_from_bundle + grounded_answer_teacher): the question is a
+        query bundle's question, the passages its own passage and BM25 hard negatives from other
+        components (or negatives only, 15 %); the teacher answers with exact quotes located in
+        the named passages, must answer when the own passage is present and decides otherwise.
+        No judge yet.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
       evaluation: {approach: [silver]}
