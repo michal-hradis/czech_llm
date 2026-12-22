@@ -363,15 +363,28 @@ tasks:
   # ------------------------------------------------------------------ summarization / rewriting / translation
   rw.selective_edit:
     empty: {n_matches: [0]}
-    partition: {operation: [replace, remove, redact, remove_sentence]}
+    partition: {operation: [replace, remove, redact, remove_sentence, case, wrap, remove_chars, replace_chars,
+                            remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup, compound]}
     stated:
       - param: matching
+        when: {matching: [exact_word], operation: [replace, remove, redact, remove_sentence]}
         text: ["Hledej přesně tento tvar jako celé slovo a rozlišuj velká a malá písmena.",
                "Počítá se jen přesná shoda celých slov včetně velkých a malých písmen; jiné tvary nebo výskyty uvnitř delších slov se nepočítají.",
                "Jde jen o přesně tento řetězec jako samostatné slovo (s ohledem na velká a malá písmena)."]
+      - param: matching
+        when: {matching: [exact_string], operation: [replace, remove, redact, remove_sentence]}
+        text: ["Hledej přesně tento řetězec znaků kdekoli, i uvnitř delších slov, a rozlišuj velká a malá písmena.",
+               "Počítá se každý výskyt těchto znaků, i jako část jiného slova, ale jen se stejnými velkými a malými písmeny.",
+               "Jde o přesně tento řetězec, i když je součástí delšího slova (velká a malá písmena se rozlišují)."]
       - param: occurrence
         when: {occurrence: [first], operation: [replace, remove, redact]}
         text: ["Uprav jen první výskyt.", "Týká se to pouze prvního výskytu.", "Změň jen jeho první výskyt, další nech."]
+      - param: occurrence
+        when: {occurrence: [second], operation: [replace, remove, redact]}
+        text: ["Uprav jen druhý výskyt.", "Týká se to pouze druhého výskytu.", "Změň jen jeho druhý výskyt, ostatní nech."]
+      - param: occurrence
+        when: {occurrence: [third], operation: [replace, remove, redact]}
+        text: ["Uprav jen třetí výskyt.", "Týká se to pouze třetího výskytu.", "Změň jen jeho třetí výskyt, ostatní nech."]
       - param: occurrence
         when: {occurrence: [last], operation: [replace, remove, redact]}
         text: ["Uprav jen poslední výskyt.", "Týká se to pouze posledního výskytu.", "Změň jen jeho poslední výskyt, předchozí nech."]
@@ -382,14 +395,26 @@ tasks:
         when: {occurrence: [first], operation: [remove_sentence]}
         text: ["Odstraň jen větu s jeho prvním výskytem.", "Týká se to jen věty, ve které se vyskytuje poprvé."]
       - param: occurrence
+        when: {occurrence: [second], operation: [remove_sentence]}
+        text: ["Odstraň jen větu s jeho druhým výskytem.", "Týká se to jen věty, ve které se vyskytuje podruhé."]
+      - param: occurrence
+        when: {occurrence: [third], operation: [remove_sentence]}
+        text: ["Odstraň jen větu s jeho třetím výskytem.", "Týká se to jen věty, ve které se vyskytuje potřetí."]
+      - param: occurrence
         when: {occurrence: [last], operation: [remove_sentence]}
         text: ["Odstraň jen větu s jeho posledním výskytem.", "Týká se to jen věty, ve které se vyskytuje naposledy."]
       - param: occurrence
         when: {occurrence: [all], operation: [remove_sentence]}
         text: ["Odstraň všechny takové věty.", "Platí to pro každou větu, ve které se vyskytuje.", ""]
-    unstated: {n_matches: "the text shows it; there may be none"}
-    input_placeholders: [pattern, replacement]
-    core_placeholders: [pattern]
+    unstated: {n_matches: "the text shows it; there may be none",
+               n_commands: "the command (input) states the commands", sequencing: "the command (input) states it"}
+    input_placeholders: [pattern, replacement, command]
+    core_placeholders: [[pattern, command]]        # a core quotes the pattern or the command
+    input: [{field: text, kind: text}]
+
+  rw.apply_inline_edits:
+    empty: {n_edits: [0]}
+    unstated: {n_edits: "the text shows the tags; there may be none"}
     input: [{field: text, kind: text}]
 
   sum.abstractive:

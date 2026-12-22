@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**115 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**116 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -14,7 +14,7 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [retrieval](#retrieval) | 14 | 6 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
 | [discourse](#discourse) | 10 | 3 | 3 |
-| [rewriting](#rewriting) | 8 | 2 | 1 |
+| [rewriting](#rewriting) | 9 | 2 | 1 |
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 7 | 3 | 2 |
 | [translation](#translation) | 5 | 1 | 1 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 3 | 2 | 0 |
 
-Generation method: annotation 6, deterministic 25, hybrid 70, teacher 13, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 34, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 20, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 6, deterministic 26, hybrid 70, teacher 13, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 35, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 21, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -4733,6 +4733,7 @@ Rewriting a passage while changing exactly one requested property (wording, leng
 | [`rw.speech_perspective`](#rwspeech_perspective--změna-přímé-a-nepřímé-řeči-a-perspektivy) | Změna přímé a nepřímé řeči a perspektivy | 2 | `text` | hybrid |  |
 | [`rw.anonymize`](#rwanonymize--anonymizace-vybraných-údajů) | Anonymizace vybraných údajů | 1 | `text_edit` | hybrid |  |
 | [`rw.selective_edit`](#rwselective_edit--cílená-úprava-zadaného-řetězce) | Cílená úprava zadaného řetězce | 2 | `text_edit` | deterministic |  |
+| [`rw.apply_inline_edits`](#rwapply_inline_edits--provedení-úprav-vyznačených-přímo-v-textu) | Provedení úprav vyznačených přímo v textu | 2 | `text_edit` | deterministic |  |
 
 ### `rw.paraphrase` – Parafráze se zachováním smyslu
 
@@ -5091,24 +5092,24 @@ Related: `ext.ner`, `ext.custom_entities`, `ext.coreference`
 
 ### `rw.selective_edit` – Cílená úprava zadaného řetězce
 
-Apply an exactly specified edit (replace, remove, redact, or remove the sentences containing a given string) to all, the first or the last occurrence of a named string, leaving everything else unchanged.
+Apply exactly specified edits and leave everything else unchanged. Pattern operations replace, remove or redact a named string, or remove the sentences containing it, for all, the first, the second, the third or the last occurrence. Commands (#55) change the letter case of selected spans, wrap them in delimiters, remove or replace digits or punctuation, remove, swap, move or duplicate a sentence or paragraph by position, number paragraphs or regroup sentences into paragraphs, and combine 2-3 such commands (independently or step by step).
 
 | | |
 |---|---|
 | Priority / feasibility | P2 / high |
-| Inputs | `text`: passage of 40-300 words; `pattern`: the exact string to act on: a word, a phrase of 2-3 words or a two-word name, matched case-sensitively as whole words; `replacement`: operation=replace only: the string to put in its place |
+| Inputs | `text`: passage of 40-300 words; `pattern`: the exact string to act on: a word, a phrase of 2-3 words or a two-word name, matched case-sensitively as whole words; `replacement`: operation=replace only: the string to put in its place; `command`: commands (#55): the Czech command, derived in code from the plan; part of the instruction; `plan`: commands (#55): the machine-readable edit plan (JSON) the command and the target follow from; never shown to the student |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–300 words. Clean passages (contemporary edited text, historical transcriptions). The pattern is a word (2+ letters), a phrase of 2-3 words or a two-word name (both words capitalized) of the passage with exactly n_matches exact whole-word occurrences. Distractors are preferred in half of the draws: the pattern also occurs in another letter case, inside a longer word, or in another form. For n_matches=0 the pattern is a word of the same document absent from the passage, or a case variant of a passage word (only a looser reading would match). Replacement strings are arbitrary literal strings of the same document (a word, a phrase of the same length, another name for a name): the edit is mechanical, not a meaningful substitution. |
-| Canonical target | `text_edit` – Edits typed by the operation. Removals separated only by spaces are merged; a removal takes the space that joins it (the following one, or the preceding one before punctuation or a line end); a removal that empties a paragraph takes the paragraph with its blank line. |
-| Representations | **corrected_text** (default), unchanged_marker |
-| Generation | **deterministic** – The matches are found in code (exact, case-sensitive, whole words) and the operation applied to the selected ones (czech_gen.det.selective, |
+| Canonical target | `text_edit` – Edits typed by the operation (a sequential compound command: edits of the character alignment between the input and the result, type compound). Removals separated only by spaces are merged; a removal takes the space that joins it (the following one, or the preceding one before punctuation or a line end); a removal that empties a paragraph takes the paragraph with its blank line. Removing characters deletes only them, except that a whitespace-separated word left empty is removed with its space. Moved or duplicated sentences are joined by one space, paragraphs by a blank line; a numbered paragraph starts with "1. " or "1) ". |
+| Representations | **corrected_text** (default), unchanged_marker, inline_edit_markup |
+| Generation | **deterministic** – The matches are found in code (exact, case-sensitive, whole words or any string) and the operation applied to the selected ones (czech_gen.det.selective, |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `operation` (replace, remove, redact, remove_sentence) – redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete the sentence containing each selected occurrence (only in prose paragraphs: one line ending like a sentence); `occurrence` (all, first, last) – first / last: the first or last occurrence of the pattern (for remove_sentence, the sentence containing it); `matching` (exact_word) – the matching rule the instruction states: the exact form, case-sensitive, whole words only; `n_matches` (0-4) – occurrences of the pattern in the passage
+**Parameters:** `operation` (replace, remove, redact, remove_sentence, case, wrap, remove_chars, replace_chars, remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup, compound) – pattern operations: redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete the sentence containing each selected occurrence (only in prose paragraphs: one line ending like a sentence). Commands (#55), stated by the input command: case (upper / lower / capitalize each word of a pattern, a sentence, a paragraph or the whole text), wrap (a pattern or a unit in quotes, parentheses, brackets or asterisks), remove_chars (digits, punctuation, commas, quotation marks, parentheses), replace_chars (digits by #, typographic quotes by ", dashes by -), remove_unit / swap_units / move_unit (to the start or the end) / duplicate_unit (a sentence or paragraph by position), number_paragraphs, regroup (paragraphs of 2 or 3 sentences), compound (2-3 commands); `occurrence` (all, first, second, third, last) – which occurrence of the pattern (for remove_sentence, the sentence containing it); not a parameter of a command without a pattern; `matching` (exact_word, exact_string) – the matching rule the instruction states, both case-sensitive: exact_word = the exact form as a whole word; exact_string = the exact string anywhere, also inside a longer word; `n_matches` (0-4) – occurrences of the pattern in the passage; for a command without a pattern, 1 when it changes the text and 0 when there is nothing to do (an absent character class, a position past the end); not a parameter of compound; `n_commands` (2-3) – compound only: the number of commands; `sequencing` (independent, sequential) – compound only: independent = every command refers to the original text (positions and occurrences counted there; the edits do not overlap); sequential = each applies to the result of the previous one
 
-**Validation:** target – recomputed from the pattern and parameters; the pattern has exactly n_matches exact whole-word occurrences. Format – representation checks. Metric – exact match.
+**Validation:** target – recomputed from the pattern and parameters or from the plan; the pattern has exactly n_matches occurrences under the matching rule; the command is the one the plan gives. Format – representation checks. Metric – exact match.
 
-**Empty / no-change cases:** The pattern does not occur (n_matches=0): the text unchanged / BEZ ZMĚN. (share 0.1)
+**Empty / no-change cases:** Nothing to do (n_matches=0): the pattern or the character class does not occur, or the position is past the end of the text (the command then says to leave the text unchanged): the text unchanged / BEZ ZMĚN. (share 0.1)
 
 **Instruction seeds:**
 
@@ -5120,6 +5121,12 @@ Apply an exactly specified edit (replace, remove, redact, or remove the sentence
 - „Než text pošlu dál, potřebuju v něm skrýt „{pattern}“ – dej místo toho […] a jinak nic neměň.“ *(user_request)*
 - „Odstraň z textu větu, ve které je výraz „{pattern}“. Ostatní věty ponech přesně tak, jak jsou.“ *(explicit_output)*
 - „Vyhoď z textu věty s výrazem „{pattern}“, nic jiného neměň.“ *(user_request)*
+- „{command} Ostatní text ponech přesně tak, jak je.“ *(explicit_output)*
+- „Uprav text podle tohoto pokynu: {command} Nic jiného neměň.“ *(descriptive)*
+- „Potřebuju v textu jednu úpravu. {command} Zbytek nech beze změny.“ *(user_request)*
+- „{command}“ *(terse)*
+- „Proveď v textu tyto úpravy. {command} Všechno ostatní zůstane beze změny.“ *(explicit_output)*
+- „Potřebuju v textu udělat několik změn. {command} Jinak text neměň.“ *(user_request)*
 
 **Example 1** (representation `corrected_text`; operation: replace; occurrence: all; n_matches: 2):
 
@@ -5152,9 +5159,70 @@ Output:
 BEZ ZMĚN
 ```
 
-**Limitations:** Only the exact-word matching mode is generated (no case-insensitive or substring variants). Removing a word can leave a sentence ungrammatical or starting in lower case: the task is the exact operation, not a fluent rewrite. Patterns are words, phrases and names only (no regular expressions, character classes, or numbers).
+**Example 3** (representation `corrected_text`; operation: compound; n_commands: 2; sequencing: independent):
 
-Related: `rw.anonymize`, `corr.artifact_cleanup`, `ext.text_diff`
+```text
+{
+ "text": "Obec leží u Labe. Má školu. Je stará.",
+ "command": "Odstraň první větu. Napiš poslední větu velkými písmeny. Pořadí vět a odstavců i výskyty počítej vždy v původním textu.",
+ "plan": "{\"commands\": [{\"index\": 1, \"op\": \"remove_unit\", \"unit\": \"sentence\", \"v\": 0}, {\"mode\": \"upper\", \"op\": \"case\", \"select\": {\"index\": -1, \"unit\": \"sentence\"}, \"v\": 0}], \"op\": \"compound\", \"sequencing\": \"independent\", \"v\": 0}"
+}
+```
+
+Output:
+
+```text
+Má školu. JE STARÁ.
+```
+
+**Limitations:** Matching is case-sensitive (exact word or exact string); no case-insensitive mode, regular expressions or numbers as patterns. Removing a word can leave a sentence ungrammatical or starting in lower case: the task is the exact operation, not a fluent rewrite. Positional commands use sentences and paragraphs of prose passages with unambiguous sentence boundaries only (no words, lines or sections by position); positions go up to the tenth and the last / last but one. Compound commands combine different operations; independent ones never overlap, sequential ones are not required to depend on their order.
+
+Related: `rw.anonymize`, `corr.artifact_cleanup`, `ext.text_diff`, `rw.apply_inline_edits`
+
+### `rw.apply_inline_edits` – Provedení úprav vyznačených přímo v textu
+
+Apply edits marked inline in the text (delete, insert, replace, upper or lower case) with an explicit tag convention and return the clean edited text, leaving everything outside the tags unchanged (#56). The input modality differs from rw.selective_edit, where the edit is a separate command.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: passage of 30-300 words with inline edit tags: <delete>…</delete>, <insert>…</insert>, <replace new="…">…</replace>, <uppercase>…</uppercase>, <lowercase>…</lowercase> (czech_tasks/inline_edits.py) |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 30–300 words. Clean passages (contemporary edited text, historical transcriptions) without any tag string of the convention. The tags are placed in code on words and phrases of 1-3 words: a deletion takes the space that joins it, an insertion is a word or phrase of the same document with its space, a replacement is another word of the document, a case change affects 1-3 words. Adjacent tags, empty tags and attribute values with escaped quotation marks occur by configurable shares. |
+| Canonical target | `text_edit` – Edits of the marked input: each tag (with its content) replaced by its result: nothing (delete, or an empty tag), the inserted text, the new value, the content in upper or lower case. Edit types are the tag names. Text outside the tags is unchanged. |
+| Representations | **corrected_text** (default), unchanged_marker |
+| Generation | **deterministic** – Tags are placed on the passage in code (a recorded replace_spans transform of the source span); the target applies them (czech_gen.det.inline, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `n_edits` (0-6) – tags in the text, empty ones included (n_edits=0: no markup, the text stays as it is)
+
+**Validation:** target – recomputed from the source span and the recorded tags; applying the markup to the input gives the target; reverting it gives the source span. Format – representation checks. Metric – exact match.
+
+**Empty / no-change cases:** No tags (n_edits=0): the text unchanged / BEZ ZMĚN. Empty tags (<insert></insert>, <delete></delete>) change nothing but disappear. (share 0.1)
+
+**Instruction seeds:**
+
+- „Text obsahuje vyznačené úpravy: <delete>…</delete> smaž, <insert>…</insert> vlož, <replace new="X">…</replace> nahraď textem X, <uppercase>…</uppercase> převeď na velká písmena a <lowercase>…</lowercase> na malá. V hodnotě new znamená &amp; znak &, &quot; uvozovky ", &lt; znak < a &gt; znak >. Proveď úpravy a značky odstraň; mezery uvnitř značek patří k úpravě a mimo značky nic neměň.“ *(descriptive)*
+- „Proveď v textu všechny úpravy zapsané značkami (<delete> smazat, <insert> vložit, <replace new="…"> nahradit hodnotou new, <uppercase> a <lowercase> změnit velikost písmen). Zbytek textu ponech přesně tak, jak je.“ *(explicit_output)*
+- „V textu jsou značky úprav. Uplatni je: obsah <delete> zmizí, obsah <insert> se vloží, <replace new="…"> se nahradí hodnotou new, <uppercase> a <lowercase> změní velikost písmen. Text mimo značky se nemění.“ *(explicit_output)*
+- „Do textu jsem zapsal úpravy jako značky <delete>, <insert>, <replace new="…">, <uppercase> a <lowercase>. Můžeš je provést a poslat mi čistý text bez značek?“ *(user_request)*
+- „Proveď úpravy vyznačené značkami <delete>, <insert>, <replace new="…">, <uppercase> a <lowercase>.“ *(terse)*
+
+**Example 1** (representation `corrected_text`; n_edits: 3):
+
+```text
+Večer přijel vlakem do <delete>malého </delete>města u řeky. Ráno navštívil <replace new="Brno">Prahu</replace> a odpoledne se vrátil domů. <uppercase>pozor</uppercase>, vlak jede.
+```
+
+Output:
+
+```text
+Večer přijel vlakem do města u řeky. Ráno navštívil Brno a odpoledne se vrátil domů. POZOR, vlak jede.
+```
+
+**Limitations:** One flat tag convention: no nesting, no overlapping tags, no other attributes or entities than &amp; and &quot; in new. Tags act on words and phrases of 1-3 words within a line; the edits are mechanical (an inserted or replacing word is any word of the document). A text that contains a tag string literally is not used. The opposite direction (marking the edits of a command in the original text) is the inline_edit_markup representation of rw.selective_edit.
+
+Related: `rw.selective_edit`, `corr.ocr_correct`, `ext.text_diff`
 
 ## summarization
 

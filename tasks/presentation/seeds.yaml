@@ -140,6 +140,12 @@ seeds:
     5: {when: {operation: [redact]}}
     6: {when: {operation: [remove_sentence]}}
     7: {when: {operation: [remove_sentence]}}
+    8: {when: {operation: [case, wrap, remove_chars, replace_chars, remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup]}}
+    9: {when: {operation: [case, wrap, remove_chars, replace_chars, remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup]}}
+    10: {when: {operation: [case, wrap, remove_chars, replace_chars, remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup]}}
+    11: {when: {operation: [case, wrap, remove_chars, replace_chars, remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup]}}
+    12: {when: {operation: [compound]}}
+    13: {when: {operation: [compound]}}
   seg.structure_restore:
     0: {when: {elements: [all]}}
     1: {when: {elements: [all]}}

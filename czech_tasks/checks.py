@@ -337,6 +337,15 @@ def _c_text_edit(r, out, c, errs):
             errs.append("malformed or unexpected markup")
         elif src is not None and reverted != src:
             errs.append("reverting the corrections does not give the source exactly")
+    elif r == "inline_edit_markup":
+        from .inline_edits import MarkupError, revert
+        try:
+            reverted = revert(out)
+        except MarkupError as e:
+            errs.append(f"malformed edit markup: {e}")
+            return
+        if src is not None and reverted != src:
+            errs.append("reverting the marked edits does not give the source exactly")
     elif r == "flagged_spans":
         plain, spans, e = parse_markup(out, allowed={"chyba"})
         errs.extend(e)

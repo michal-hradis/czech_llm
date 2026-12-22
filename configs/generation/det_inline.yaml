@@ -1,0 +1,27 @@
+# Inline edit instructions (#56, docs/generation_documents.md): rw.apply_inline_edits on dataset
+# v0.2 train with the definitive bench-0.2 exclusions. No teacher: a production run. The opposite
+# direction (marking a command's edits inline) is the inline_edit_markup rendering of
+# rw.selective_edit records (configs/generation/det_commands.yaml), not a separate run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_inline.yaml --out data/generation/det-56-inline
+#   uv run czech-gen generate --config configs/generation/det_inline.yaml --out data/generation/det-56-inline
+#   uv run czech-gen validate --config configs/generation/det_inline.yaml --out data/generation/det-56-inline
+name: det-inline
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 56
+tasks:
+  rw.apply_inline_edits:
+    n: 80
+    sampler: inline_tags
+    generator: inline_applied
+    length_words: [30, 300]
+    operations: {delete: 2, insert: 2, replace: 2, uppercase: 1, lowercase: 1}
+    empty_share: 0.1                 # one empty <insert></insert> / <delete></delete> in a record
+    adjacent_share: 0.2              # a tag right after the previous one
+    literal_share: 0.1               # a replacement value in straight quotes (&quot; in the attribute)
+    parameters:
+      n_edits: {choice: {0: 1, 1: 2, 2: 3, 3: 3, 4: 2, 5: 1, 6: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}

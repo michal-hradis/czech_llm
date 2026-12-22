@@ -1,0 +1,40 @@
+# Command-directed selective editing (#55, docs/generation_documents.md): literal, positional and
+# compound commands of rw.selective_edit on dataset v0.2 train with the definitive bench-0.2
+# exclusions. No teacher: a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_commands.yaml --out data/generation/det-55-commands
+#   uv run czech-gen generate --config configs/generation/det_commands.yaml --out data/generation/det-55-commands
+#   uv run czech-gen validate --config configs/generation/det_commands.yaml --out data/generation/det-55-commands
+name: det-commands
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 55
+tasks:
+  rw.selective_edit:
+    n: 150
+    sampler: selective_edits
+    generator: selective_target
+    length_words: [40, 300]
+    pattern_kinds: {word: 2, phrase: 1, name: 1}
+    distractor_share: 0.5            # prefer patterns with case / substring / inflection distractors
+    max_removed_share: 0.5           # sampling preference: a removal keeps at least half the passage
+    guard_share: 0.25                # positional commands that say what to do past the end, when not needed
+    string_share: 0.2                # exact_string patterns inside compound commands
+    units: {sentence: 2, paragraph: 1}
+    selectors: {pattern: 2, unit: 2, whole: 0.5}
+    case_modes: {upper: 2, lower: 1, capitalize_words: 1}
+    delims: {quotes: 1, parentheses: 1, brackets: 1, asterisks: 1}
+    chars: {digits: 1, punctuation: 1, comma: 1, quotes: 1, parentheses: 1, dashes: 1}
+    regroup_sizes: {2: 1, 3: 1}
+    parameters:
+      operation: {choice: {replace: 1, remove: 1, redact: 0.5, remove_sentence: 0.5, case: 2, wrap: 1,
+                           remove_chars: 1, replace_chars: 1, remove_unit: 1, swap_units: 1, move_unit: 1,
+                           duplicate_unit: 1, number_paragraphs: 1, regroup: 1, compound: 1.5}}
+      occurrence: {choice: {all: 3, first: 1, second: 1, last: 1}}
+      matching: {choice: {exact_word: 3, exact_string: 1}}
+      n_matches: {choice: {0: 1, 1: 3, 2: 3, 3: 2}}
+      n_commands: {choice: {2: 3, 3: 1}}
+      sequencing: {choice: {independent: 1, sequential: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
