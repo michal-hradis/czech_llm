@@ -6784,6 +6784,7 @@ Convert the same information losslessly between running text, lists, tables and 
 | Canonical target | `records` – The records themselves; input and output are renderings of the same records. Field values are verbatim from the input except for requested type normalization. |
 | Representations | **markdown_table** (default), json, json_object, lines, prose |
 | Generation | **hybrid** – Structured -> structured: deterministic (parse the input rendering, render the target). Text -> structured: the teacher extracts records; accepted only if every value is a verbatim substring of the text and, conversely, every enumerated item of the text (separated by commas/semicolons/conjunctions) is covered. Structured -> prose uses the fixed prose templates (deterministic). |
+| Route `catalogue_metadata` | **deterministic** – Real catalogue metadata of the dataset's documents as known records (#28): Wikisource works (název, autor, rok, žánr, překladatel), Kramerius items of semANT (název, druh, místo vydání, vydavatel, rok; historical catalogue spelling kept) and parliamentary stenographic records of PSP (označení, schůze, den, datum). 2-8 records of one catalogue with a subset of its fields; missing values (no author, no place) stay null. The input is the records in from_format, the target the records themselves; the generator recomputes both from the documents (czech_gen/det/records.py). |
 | Evaluation | reference – the input data is the reference |
 | Benchmark candidate | no |
 
@@ -6798,6 +6799,10 @@ Convert the same information losslessly between running text, lists, tables and 
 - „Převeď údaje do tabulky se sloupci {columns}.“ *(terse)*
 - „Přepiš tabulku do formátu JSON. Nic nevynechávej ani nepřidávej; chybějící údaje uveď jako null.“ *(explicit_output)*
 - „Mám tady výčet v textu, potřebuji z něj udělat přehlednou tabulku. Zachovej jména přesně tak, jak jsou napsaná.“ *(user_request)*
+- „Převeď následující záznamy do jiného formátu.“ *(terse)*
+- „Tady jsou záznamy z katalogu. Potřebuji je v jiné podobě, obsah ale musí zůstat stejný.“ *(user_request)*
+- „Přepiš uvedené údaje do požadovaného formátu; každý záznam převeď celý a ve stejném pořadí.“ *(explicit_output)*
+- „Převeď data z jednoho zápisu do jiného beze ztráty informací.“ *(descriptive, held out)*
 
 **Example 1** (representation `markdown_table`; from_format: text; to_format: markdown_table; type_normalization: none):
 
