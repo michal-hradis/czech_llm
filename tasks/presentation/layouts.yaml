@@ -27,6 +27,9 @@ labels:
   request: {labels: [Zadání, Úloha, Požadavek], tag: zadani}
   response: {labels: [Odpověď, Odpověď ke kontrole, Návrh odpovědi], tag: odpoved}
   feedback: {labels: [Připomínky, Zpětná vazba, Výtky], tag: pripominky}
+  claim: {labels: [Tvrzení, Ověřované tvrzení, Výrok ke kontrole], tag: tvrzeni}
+  premise: {labels: [Text, Výchozí text, Premisa], tag: premisa}
+  hypothesis: {labels: [Hypotéza, Tvrzení, Věta ke kontrole], tag: hypoteza}
 
 # displayed identifiers of items and candidates: the scheme is drawn per example, the canonical
 # ids of the record never change (czech_gen/present/ids.py)

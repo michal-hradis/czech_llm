@@ -579,6 +579,7 @@ tasks:
       - {text: "Vypiš z textu věty, které vyjadřují názor autora nebo jiné osoby. Věty uváděj v přesném znění.", style: descriptive}
       - {text: "Najdi hlavní tvrzení textu a ocituj ho.", style: terse}
       - {text: "Odděl v textu fakta od názorů: věty s fakty označ <fakt>…</fakt> a věty s názory <názor>…</názor>.", style: explicit_output, representation: inline_tags}
+      - {text: "Vypiš z textu věty, které uvádějí fakta, tedy ověřitelné údaje, ne názory ani hodnocení. Věty uváděj v přesném znění.", style: descriptive}
     examples:
       - input: {text: "Nová lávka přes Vltavu byla otevřena v pondělí. Podle mého názoru je to nejhezčí stavba posledních let. Lávka stála 180 milionů korun."}
         parameters: {statement_type: opinion, granularity: sentence}
@@ -597,6 +598,88 @@ tasks:
       removes the hardest cases, so the data under-represents subtle opinions; the benchmark should
       add manually labelled items before this task enters it.
     related: [sem.assertion_status, cls.text_type, ext.quotations, sum.extractive]
+
+  - id: ext.atomic_claims
+    name: Rozklad textu na jednoduchá tvrzení
+    purpose: Decompose a passage into standalone, minimal, checkable claims in natural Czech, each with the source sentence that states it, its kind (fact, opinion, assumption) and whether it is stated explicitly or inferred; optionally with subject, relation and object.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: "passage, 40-200 words (contemporary or historical)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, sentence_splitter, teacher_llm]
+      select:
+        genre: [news, periodical, web, administrative, scientific, encyclopedic, nonfiction, spoken]
+        text_origin: [born_digital, transcription, ocr_corrected]
+      unit: passage
+      length_words: [40, 200]
+      notes: >-
+        Informative genres (claims about the world, opinions and assumptions of named sources).
+        The same annotation is the intermediate record of claim verification (sem.claim_verify),
+        NLI (sem.nli) and statement extraction (ext.statements): the teacher also writes minimally
+        edited contradicting claims and plausible unstated claims, which those tasks reuse
+        without another teacher call for the claims.
+    parameters:
+      - {name: claim_types, values: [all, facts_only], default: all, description: "all kinds, or only claims presented as facts"}
+      - {name: include_inferred, values: [true, false], default: false, description: "also list claims that follow from the text without being stated (then marked odvozeně)"}
+      - {name: structure, values: [claims, with_triples], default: claims, description: "with_triples: also subject, relation and object where the claim has them (null otherwise; claims are never forced into triples)"}
+    canonical_target:
+      type: records
+      notes: >-
+        Fields: tvrzeni (the claim, a standalone Czech sentence: pronouns resolved, time, place,
+        quantity, negation, modality, conditions and attribution kept), druh (fakt | názor |
+        předpoklad), zpusob (výslovně | odvozeně; only with include_inferred), doklad (the
+        source sentence, verbatim, anchored by code), with structure=with_triples also subjekt,
+        vztah, objekt (null when the claim is not a simple relation). Records in text order. The
+        target is one valid decomposition, not an exhaustive or unique gold one.
+    representations:
+      default: json
+      supported: [json, lines, markdown_table]
+    generation:
+      method: teacher
+      description: >-
+        The passage is split into numbered sentences; the teacher writes the claims with the number
+        of the sentence that states each (offsets are the code's), their kind and explicitness, and
+        optionally triples. In the same answer it writes minimal contradicting edits of some claims
+        (one changed property: negation, quantity, name, date, temporal order, modality) and
+        plausible claims the text does not state, for the derived verification tasks.
+      resources: [sentence_splitter, teacher_llm]
+    validation:
+      evaluation: {approach: [silver], notes: "many valid decompositions exist; compare information coverage and correctness on samples, not exact strings"}
+      target: [every claim has a valid source sentence, claims are distinct, kinds from the enum, contradicting edits differ from their claim in a few words]
+      format: [schema valid, doklad verbatim in the text]
+      metric: [claim precision/recall after semantic matching, kind accuracy, evidence sentence accuracy]
+    edge_cases:
+      description: "facts_only on an opinion piece: only the few factual claims (possibly none: [] / Žádné)."
+      share: 0.05
+    benchmark:
+      initial: false
+    instructions:
+      - {text: "Rozlož text na jednoduchá samostatná tvrzení. Každé tvrzení musí být srozumitelné i bez textu a obsahovat jen jednu informaci.", style: descriptive}
+      - {text: "Vypiš jednotlivá tvrzení obsažená v textu.", style: terse}
+      - {text: "Rozepiš mi, co všechno se v tom textu tvrdí, bod po bodu.", style: user_request}
+      - {text: "Převeď text na seznam atomických tvrzení. U každého uveď druh (fakt, názor, předpoklad) a větu textu, ze které pochází.", style: explicit_output, heldout: true}
+    examples:
+      - input:
+          text: "Nová lávka přes Vltavu byla otevřena v pondělí. Podle starosty je to nejhezčí stavba posledních let. Lávka stála 180 milionů korun."
+        parameters: {claim_types: all, include_inferred: false, structure: claims}
+        target:
+          fields:
+            tvrzeni: {type: str, required: true}
+            druh: {type: enum, enum: [fakt, názor, předpoklad], required: true}
+            doklad: {type: str, verbatim: true, in: text}
+          records:
+            - {tvrzeni: "Nová lávka přes Vltavu byla otevřena v pondělí.", druh: fakt, doklad: "Nová lávka přes Vltavu byla otevřena v pondělí."}
+            - {tvrzeni: "Podle starosty je nová lávka přes Vltavu nejhezčí stavbou posledních let.", druh: názor, doklad: "Podle starosty je to nejhezčí stavba posledních let."}
+            - {tvrzeni: "Nová lávka přes Vltavu stála 180 milionů korun.", druh: fakt, doklad: "Lávka stála 180 milionů korun."}
+        representation: json
+        output: '[{"tvrzeni": "Nová lávka přes Vltavu byla otevřena v pondělí.", "druh": "fakt", "doklad": "Nová lávka přes Vltavu byla otevřena v pondělí."}, {"tvrzeni": "Podle starosty je nová lávka přes Vltavu nejhezčí stavbou posledních let.", "druh": "názor", "doklad": "Podle starosty je to nejhezčí stavba posledních let."}, {"tvrzeni": "Nová lávka přes Vltavu stála 180 milionů korun.", "druh": "fakt", "doklad": "Lávka stála 180 milionů korun."}]'
+    limitations: >-
+      Teacher silver: the decomposition is one of many valid ones and need not be exhaustive; the
+      fact/opinion/assumption boundary is graded. Inferred claims are the teacher's judgement. The
+      source sentence comes from the code's sentence splitter, so a claim stated across a splitter
+      error points to one part.
+    related: [ext.statements, sem.claim_verify, sem.nli, sem.assertion_status]
 
   - id: ext.quotations
     name: Extrakce citací a jejich mluvčích

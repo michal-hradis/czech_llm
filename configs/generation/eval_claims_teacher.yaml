@@ -1,0 +1,61 @@
+# Atomic claims and their verification (#36): a smoke run with Gemma 4 31B IT through OpenRouter.
+# One claim annotation per passage (ext.atomic_claims). The derived tasks reuse its claims, its
+# contradicting edits and its unstated claims without asking for claims again:
+#   - sem.claim_verify (with BM25 distractor passages) and sem.nli: one blind verification call
+#     each; a record is kept only when the teacher's verdict equals the construction;
+#   - ext.statements: a projection, with no call.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_claims_teacher.yaml --out data/generation/eval-36-claims
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/eval_claims_teacher.yaml --out data/generation/eval-36-claims
+#   uv run czech-gen sample      ...      # the derived instances from the accepted annotations
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run ...   # the blind verifications
+#   uv run czech-gen generate    ...      # the ext.statements projection
+#   uv run czech-gen validate    ...
+name: eval-claims-teacher
+mode: smoke                    # a temporary teacher configuration: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 36
+
+teachers:
+  gemma-31b-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b-or, max_attempts: 3}
+
+tasks:
+  ext.atomic_claims:
+    n: 30
+    sampler: generic_text
+    generator: claims_teacher
+    length_words: [60, 180]
+    select: {genre: [news, periodical, encyclopedic]}
+    parameters:
+      include_inferred: {choice: {false: 2, true: 1}}
+      structure: {choice: {claims: 2, with_triples: 1}}
+      claim_types: {choice: {all: 3, facts_only: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
+  sem.claim_verify:
+    n: 15
+    from_task: ext.atomic_claims
+    sampler: claims_to_verify
+    generator: claim_verifier
+    length_words: [40, 200]
+    retrieval_docs: 15000
+    parameters:
+      claim_kind: {choice: {supported: 1, refuted: 1, not_enough_info: 1}}
+      n_passages: {choice: {1: 1, 2: 2, 3: 2}}
+  sem.nli:
+    n: 15
+    from_task: ext.atomic_claims
+    sampler: claims_to_nli
+    generator: nli_verifier
+    length_words: [10, 120]
+    labels: {entailment: 1, contradiction: 1, neutral: 1}
+  ext.statements:
+    n: 12
+    from_task: ext.atomic_claims
+    sampler: statements_from_claims
+    generator: statements_projection
+    parameters: {statement_type: {choice: {fact: 1, opinion: 1}}}

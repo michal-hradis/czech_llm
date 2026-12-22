@@ -4,13 +4,13 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**107 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**108 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
 | [morphology](#morphology) | 10 | 5 | 4 |
 | [correction](#correction) | 17 | 8 | 9 |
-| [extraction](#extraction) | 12 | 5 | 5 |
+| [extraction](#extraction) | 13 | 6 | 5 |
 | [retrieval](#retrieval) | 10 | 5 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
 | [discourse](#discourse) | 10 | 3 | 3 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 2 | 2 | 0 |
 
-Generation method: annotation 5, deterministic 23, hybrid 66, teacher 12, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 31, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 15, `ordering` 1, `ranking` 1, `records` 18, `segmentation` 3, `spans` 10, `text` 20, `text_edit` 18, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 5, deterministic 23, hybrid 66, teacher 13, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 31, reference+judge 10, reference+silver 8, silver 34, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 15, `ordering` 1, `ranking` 1, `records` 19, `segmentation` 3, `spans` 10, `text` 20, `text_edit` 18, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -1710,6 +1710,7 @@ Extracting information that is present in the source, in the source's exact word
 | [`ext.coreference`](#extcoreference--zmínky-o-entitě-a-koreference) | Zmínky o entitě a koreference | 2 | `spans` | hybrid |  |
 | [`ext.metadata`](#extmetadata--extrakce-metadat-dokumentu) | Extrakce metadat dokumentu | 1 | `records` | hybrid | ✓ |
 | [`ext.statements`](#extstatements--extrakce-tvrzení-faktů-názorů-a-argumentů) | Extrakce tvrzení, faktů, názorů a argumentů | 2 | `spans` | teacher |  |
+| [`ext.atomic_claims`](#extatomic_claims--rozklad-textu-na-jednoduchá-tvrzení) | Rozklad textu na jednoduchá tvrzení | 1 | `records` | teacher |  |
 | [`ext.quotations`](#extquotations--extrakce-citací-a-jejich-mluvčích) | Extrakce citací a jejich mluvčích | 2 | `records` | hybrid |  |
 | [`ext.keyphrases`](#extkeyphrases--extrakce-klíčových-slov-a-frází) | Extrakce klíčových slov a frází | 2 | `spans` | hybrid |  |
 | [`ext.schema_records`](#extschema_records--extrakce-záznamů-podle-zadaného-schématu) | Extrakce záznamů podle zadaného schématu | 1 | `records` | teacher | ✓ |
@@ -2058,6 +2059,7 @@ Extract the sentences or clauses that are main claims, statements of fact, opini
 - „Vypiš z textu věty, které vyjadřují názor autora nebo jiné osoby. Věty uváděj v přesném znění.“ *(descriptive)*
 - „Najdi hlavní tvrzení textu a ocituj ho.“ *(terse)*
 - „Odděl v textu fakta od názorů: věty s fakty označ <fakt>…</fakt> a věty s názory <názor>…</názor>.“ *(explicit_output)*
+- „Vypiš z textu věty, které uvádějí fakta, tedy ověřitelné údaje, ne názory ani hodnocení. Věty uváděj v přesném znění.“ *(descriptive)*
 
 **Example 1** (representation `span_list`; statement_type: opinion; granularity: sentence):
 
@@ -2086,6 +2088,50 @@ Output:
 **Limitations:** The fact/opinion boundary is graded (evaluative adjectives in news). Two-pass agreement removes the hardest cases, so the data under-represents subtle opinions; the benchmark should add manually labelled items before this task enters it.
 
 Related: `sem.assertion_status`, `cls.text_type`, `ext.quotations`, `sum.extractive`
+
+### `ext.atomic_claims` – Rozklad textu na jednoduchá tvrzení
+
+Decompose a passage into standalone, minimal, checkable claims in natural Czech, each with the source sentence that states it, its kind (fact, opinion, assumption) and whether it is stated explicitly or inferred; optionally with subject, relation and object.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / medium |
+| Inputs | `text`: passage, 40-200 words (contemporary or historical) |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `sentence_splitter`, `teacher_llm`; select: genre: news, periodical, web, administrative, scientific, encyclopedic, nonfiction, spoken; text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 40–200 words. Informative genres (claims about the world, opinions and assumptions of named sources). The same annotation is the intermediate record of claim verification (sem.claim_verify), NLI (sem.nli) and statement extraction (ext.statements): the teacher also writes minimally edited contradicting claims and plausible unstated claims, which those tasks reuse without another teacher call for the claims. |
+| Canonical target | `records` – Fields: tvrzeni (the claim, a standalone Czech sentence: pronouns resolved, time, place, quantity, negation, modality, conditions and attribution kept), druh (fakt \| názor \| předpoklad), zpusob (výslovně \| odvozeně; only with include_inferred), doklad (the source sentence, verbatim, anchored by code), with structure=with_triples also subjekt, vztah, objekt (null when the claim is not a simple relation). Records in text order. The target is one valid decomposition, not an exhaustive or unique gold one. |
+| Representations | **json** (default), lines, markdown_table |
+| Generation | **teacher** – The passage is split into numbered sentences; the teacher writes the claims with the number of the sentence that states each (offsets are the code's), their kind and explicitness, and optionally triples. In the same answer it writes minimal contradicting edits of some claims (one changed property: negation, quantity, name, date, temporal order, modality) and plausible claims the text does not state, for the derived verification tasks. |
+| Evaluation | silver – many valid decompositions exist; compare information coverage and correctness on samples, not exact strings |
+| Benchmark candidate | no |
+
+**Parameters:** `claim_types` (all, facts_only) – all kinds, or only claims presented as facts; `include_inferred` (True, False) – also list claims that follow from the text without being stated (then marked odvozeně); `structure` (claims, with_triples) – with_triples: also subject, relation and object where the claim has them (null otherwise; claims are never forced into triples)
+
+**Validation:** target – every claim has a valid source sentence; claims are distinct; kinds from the enum; contradicting edits differ from their claim in a few words. Format – schema valid; doklad verbatim in the text. Metric – claim precision/recall after semantic matching; kind accuracy; evidence sentence accuracy.
+
+**Empty / no-change cases:** facts_only on an opinion piece: only the few factual claims (possibly none: [] / Žádné). (share 0.05)
+
+**Instruction seeds:**
+
+- „Rozlož text na jednoduchá samostatná tvrzení. Každé tvrzení musí být srozumitelné i bez textu a obsahovat jen jednu informaci.“ *(descriptive)*
+- „Vypiš jednotlivá tvrzení obsažená v textu.“ *(terse)*
+- „Rozepiš mi, co všechno se v tom textu tvrdí, bod po bodu.“ *(user_request)*
+- „Převeď text na seznam atomických tvrzení. U každého uveď druh (fakt, názor, předpoklad) a větu textu, ze které pochází.“ *(explicit_output, held out)*
+
+**Example 1** (representation `json`; claim_types: all; include_inferred: False; structure: claims):
+
+```text
+Nová lávka přes Vltavu byla otevřena v pondělí. Podle starosty je to nejhezčí stavba posledních let. Lávka stála 180 milionů korun.
+```
+
+Output:
+
+```text
+[{"tvrzeni": "Nová lávka přes Vltavu byla otevřena v pondělí.", "druh": "fakt", "doklad": "Nová lávka přes Vltavu byla otevřena v pondělí."}, {"tvrzeni": "Podle starosty je nová lávka přes Vltavu nejhezčí stavbou posledních let.", "druh": "názor", "doklad": "Podle starosty je to nejhezčí stavba posledních let."}, {"tvrzeni": "Nová lávka přes Vltavu stála 180 milionů korun.", "druh": "fakt", "doklad": "Lávka stála 180 milionů korun."}]
+```
+
+**Limitations:** Teacher silver: the decomposition is one of many valid ones and need not be exhaustive; the fact/opinion/assumption boundary is graded. Inferred claims are the teacher's judgement. The source sentence comes from the code's sentence splitter, so a claim stated across a splitter error points to one part.
+
+Related: `ext.statements`, `sem.claim_verify`, `sem.nli`, `sem.assertion_status`
 
 ### `ext.quotations` – Extrakce citací a jejich mluvčích
 

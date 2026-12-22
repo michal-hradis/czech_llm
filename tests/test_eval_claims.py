@@ -1,0 +1,186 @@
+"""Atomic claims and their verification (#36): the claim annotation (ext.atomic_claims), the
+derived sem.claim_verify / sem.nli instances with blind teacher verification, the ext.statements
+projection, and presentation of the records. Mock teachers only."""
+
+import json
+import re
+
+import pytest
+
+from czech_gen.evaluation.claims import ClaimsTeacher, claims_target, edit_size
+from czech_gen.interfaces import Reject
+from czech_gen.present.compose import Presenter
+from czech_gen.run import Run
+from czech_gen.validate import check_record
+from czech_tasks.checks import check_output
+
+from test_teacher_gen import CAT, Mock, config, numbered_sentences, pool  # noqa: F401
+
+CLAIMS = {
+    "ext.atomic_claims": {"n": 6, "sampler": "generic_text", "generator": "claims_teacher", "length_words": [40, 200],
+                          "parameters": {"include_inferred": {"choice": {True: 1, False: 1}},
+                                         "structure": {"choice": {"claims": 1, "with_triples": 1}}}},
+    "sem.claim_verify": {"n": 6, "from_task": "ext.atomic_claims", "sampler": "claims_to_verify",
+                         "generator": "claim_verifier", "length_words": [20, 200], "retrieval_docs": 200,
+                         "parameters": {"claim_kind": {"choice": {"supported": 1, "refuted": 1, "not_enough_info": 1}},
+                                        "n_passages": {"choice": {1: 1, 2: 2}}}},
+    "sem.nli": {"n": 6, "from_task": "ext.atomic_claims", "sampler": "claims_to_nli", "generator": "nli_verifier",
+                "length_words": [10, 120]},
+    "ext.statements": {"n": 4, "from_task": "ext.atomic_claims", "sampler": "statements_from_claims",
+                       "generator": "statements_projection",
+                       "parameters": {"statement_type": {"choice": {"fact": 1, "opinion": 1}}}},
+}
+
+
+def _claim(sent: str) -> str:
+    return " ".join(sent.split()[:20])
+
+
+class ClaimsMock:
+    """Claims = the sentences (first 20 words); odd sentences are opinions. A contradiction negates
+    the first claim; the unstated claim is about the first word of the first sentence. The verifier
+    answers from what it wrote (`wrong` flips the verdict of one kind)."""
+
+    def __init__(self, wrong: str | None = None):
+        self.truth = {}                                     # claim -> (verdict, its sentence)
+        self.wrong = wrong
+
+    def __call__(self, req, attempt):
+        c = req["messages"][1]["content"]
+        if "Decompose the Czech passage" in c:
+            sents = numbered_sentences(c.split("SENTENCES:\n", 1)[1].split("\n\nJSON:", 1)[0])
+            claims = []
+            for k, s in enumerate(sents[:8], 1):
+                claims.append({"claim": _claim(s), "type": "opinion" if k % 2 == 0 else "fact", "explicit": True,
+                               "sentence": k, "subject": "X" if k == 1 else None, "relation": "je" if k == 1 else None,
+                               "object": "Y" if k == 1 else None})
+                self.truth[_claim(s)] = ("supported", " ".join(s.split()[:20]))
+            neg = "Není pravda, že " + claims[0]["claim"]
+            uns = f"{sents[0].split()[0]} vlastní modrý automobil."
+            self.truth[neg] = ("refuted", " ".join(sents[0].split()[:20]))
+            self.truth[uns] = ("not_enough_info", None)
+            return json.dumps({"claims": claims, "contradictions": [{"claim": 1, "text": neg, "change": "negation"}],
+                               "unstated": [{"text": uns, "sentence": 1}]}, ensure_ascii=False)
+        if c.startswith("Decide whether the claim"):
+            claim = re.search(r"CLAIM: (.*)", c).group(1)
+            v, quote = self.truth[claim]
+            if v == self.wrong:
+                return json.dumps({"verdict": "not_enough_info", "evidence": []})
+            ev = []
+            if quote:
+                blocks = re.split(r"(?m)^\[(\w+)\]\n", c.split("PASSAGES:\n", 1)[1])
+                num = next(blocks[i] for i in range(1, len(blocks), 2) if quote in " ".join(blocks[i + 1].split()))
+                ev = [{"passage": int(num), "quote": quote}]
+            return json.dumps({"verdict": v, "evidence": ev}, ensure_ascii=False)
+        if c.startswith("Decide the relation"):
+            hyp = re.search(r"HYPOTHESIS: (.*)", c).group(1)
+            v = self.truth[hyp][0]
+            label = {"supported": "entailment", "refuted": "contradiction", "not_enough_info": "neutral"}[v]
+            return json.dumps({"label": label})
+        raise AssertionError(c[:60])
+
+
+def _run(pool, tmp_path, teacher):  # noqa: F811
+    run = Run(config(CLAIMS), pool, CAT)
+    out = tmp_path / "run"
+    mock = Mock(teacher)
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        run.sample(st)                                     # the derived tasks from the annotations
+        run.teacher_run(st, out / "teacher", send=mock)
+        run.generate(st)
+        recs = list(st.records().values())
+    return run, recs, mock
+
+
+def test_claims_chain(pool, tmp_path):  # noqa: F811
+    run, recs, mock = _run(pool, tmp_path, ClaimsMock())
+    by = {}
+    for r in recs:
+        by.setdefault(r["task_id"], []).append(r)
+    assert set(by) == set(CLAIMS)
+    for tid, rs in by.items():
+        assert {r["validation"]["status"] for r in rs} == {"accepted"}, (tid, [r["validation"] for r in rs])
+    ann_calls = [c for c in mock.calls if "Decompose the Czech passage" in c["messages"][1]["content"]]
+    assert len(ann_calls) == len(by["ext.atomic_claims"])        # derived tasks ask no claims again
+    p = Presenter(CAT)
+    for r in recs:
+        assert check_record(r, pool, CAT, run.generators[r["task_id"]], run.expected_provenance()) == [], r["task_id"]
+        ex = p.example(r, seed=0, epoch=0)
+        assert ex is not None, r["task_id"]
+    for r in by["sem.claim_verify"]:
+        kind = r["parameters"]["claim_kind"]
+        assert r["target"]["verdict"] == {"supported": "podporováno", "refuted": "vyvráceno",
+                                          "not_enough_info": "nedostatek informací"}[kind]
+        assert bool(r["target"]["evidence"]) == (kind != "not_enough_info")
+        for e in r["target"]["evidence"]:
+            assert r["input"]["passages"][e["source_id"]][e["start"]:e["end"]] == e["text"]
+    for r in by["ext.atomic_claims"]:
+        t = r["target"]
+        assert ("zpusob" in t["fields"]) == (r["parameters"]["include_inferred"] is True)
+        assert ("subjekt" in t["fields"]) == (r["parameters"]["structure"] == "with_triples")
+        assert all(x["doklad"] in r["input"]["text"] for x in t["records"])
+        ex = p.example(r, seed=0, epoch=0)
+        fmt = ex["meta"]["rendering"]
+        assert check_output("records", fmt, ex["messages"][-1]["content"], fields=t["fields"],
+                            sources={"text": r["input"]["text"]}) == [] or fmt != "json"
+    for r in by["ext.statements"]:
+        lab = {"fact": "fakt", "opinion": "názor"}[r["parameters"]["statement_type"]]
+        assert all(s["label"] == lab for s in r["target"]["spans"])
+
+
+def test_blind_disagreement_is_skipped(pool, tmp_path):  # noqa: F811
+    _, recs, _ = _run(pool, tmp_path, ClaimsMock(wrong="refuted"))
+    ver = [r for r in recs if r["task_id"] == "sem.claim_verify"]
+    refuted = [r for r in ver if r["parameters"]["claim_kind"] == "refuted"]
+    assert refuted and all(r["validation"]["status"] == "skipped" for r in refuted)
+    assert all("differs from the construction" in r["validation"]["problems"][0] for r in refuted)
+    assert all(r["validation"]["status"] == "accepted" for r in ver if r not in refuted)
+
+
+def _inst(text, params=None):
+    return {"task_id": "ext.atomic_claims", "parameters": params or {}, "input": {"text": text}}
+
+
+def test_annotation_checks():
+    t = ClaimsTeacher()
+    text = "Most stál 180 milionů korun. Starosta ho považuje za krásný."
+    ok = {"claims": [{"claim": "Most stál 180 milionů korun.", "type": "fact", "explicit": True, "sentence": 1},
+                     {"claim": "Starosta považuje most za krásný.", "type": "opinion", "explicit": True, "sentence": 2},
+                     {"claim": "Most existuje.", "type": "fact", "explicit": False, "sentence": 1}],
+          "contradictions": [{"claim": 1, "text": "Most stál 250 milionů korun.", "change": "quantity"},
+                             {"claim": 1, "text": "Most stál 180 milionů korun a byl postaven v roce 1990 firmou "
+                                                  "Novák a synové z Brna.", "change": "date"},
+                             {"claim": 3, "text": "Most neexistuje.", "change": "negation"}],
+          "unstated": [{"text": "Most má modré zábradlí.", "sentence": 1}]}
+    v = t.parse(_inst(text), json.dumps(ok, ensure_ascii=False))
+    notes = t.take_notes()
+    assert [c["text"] for c in v["contradictions"]] == ["Most stál 250 milionů korun."]
+    assert any("changing" in n for n in notes) and any("inferred" in n for n in notes)
+    tg = claims_target(v, {"include_inferred": False, "claim_types": "all"}, text)
+    assert [r["druh"] for r in tg["records"]] == ["fakt", "názor"]
+    assert tg["records"][0]["doklad"] == "Most stál 180 milionů korun."
+    tg = claims_target(v, {"include_inferred": True, "claim_types": "facts_only", "structure": "with_triples"}, text)
+    assert [r["zpusob"] for r in tg["records"]] == ["výslovně", "odvozeně"] and "subjekt" in tg["fields"]
+    # a quantity edit to a number the sentence states supports the claim: dropped
+    same = dict(ok, contradictions=[{"claim": 1, "text": "Most stál 180 korun.", "change": "quantity"}])
+    assert t.parse(_inst(text), json.dumps(same, ensure_ascii=False))["contradictions"] == []
+    for bad in ({"claims": []},
+                {"claims": [{"claim": "x", "type": "fact", "explicit": True, "sentence": 7}]},
+                {"claims": [{"claim": "x", "type": "fakt", "explicit": True, "sentence": 1}]},
+                {"claims": [{"claim": "x", "type": "fact", "explicit": True, "sentence": 1}] * 2}):
+        with pytest.raises(Reject):
+            t.parse(_inst(text), json.dumps(bad, ensure_ascii=False))
+    assert edit_size("a b c d", "a x c d") == 1 and edit_size("a b", "a b c d") == 2
+
+
+def test_statement_sentences_are_unmixed():
+    from czech_gen.evaluation.claims import statement_sentences
+    ann = {"claims": [{"type": "fact", "explicit": True, "start": 0, "end": 10},
+                      {"type": "opinion", "explicit": True, "start": 0, "end": 10},     # a mixed sentence
+                      {"type": "fact", "explicit": True, "start": 11, "end": 20},
+                      {"type": "opinion", "explicit": False, "start": 11, "end": 20},   # inferred: ignored
+                      {"type": "assumption", "explicit": True, "start": 21, "end": 30}]}
+    assert statement_sentences(ann, "fact") == [(11, 20)]
+    assert statement_sentences(ann, "opinion") == [(0, 10)]
