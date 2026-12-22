@@ -17,8 +17,9 @@ tasks:
     sampler: numeric_normalize_passages
     generator: numeric_normalize
     length_words: [10, 200]
+    synthetic_share: 0.35        # contemporary documents: filler background (complete annotation)
     parameters:
-      # a drawn combination that is not generated takes the form's own expression types
+      # an incompatible drawn pair is drawn again from the configured compatible pairs
       target_form: {choice: {iso_date: 2, digits: 3, words: 2}}
       expression_types: {choice: {dates: 2, numbers: 2, currency: 1, units: 1, all: 1}}
     mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
@@ -27,6 +28,7 @@ tasks:
     sampler: temporal_passages
     generator: temporal_spans
     length_words: [10, 300]
+    synthetic_share: 0.35
     parameters:
       resolve_relative: {choice: {true: 2, false: 1}}
     mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}

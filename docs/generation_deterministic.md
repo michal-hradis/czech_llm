@@ -231,12 +231,22 @@ Presented samples: `data/generation/det-59-inverse/long_features_presented.md`.
 `czech_gen/det/numeric.py` builds `corr.numeric_normalize` and `ext.temporal_expressions` from
 values drawn in code, so the value of every expression is known.
 
-- **Background.** A passage of whole single-line paragraphs of running text (4+ words, ending
-  a sentence: no headings or link lists) from contemporary edited text or a historical
-  transcription. It must contain no digit, Roman numeral, number word, ordinal, month, weekday,
-  money or measure word, and no time word (rok, den, ráno, tehdy, doba, letopočet, ...). The
-  screen is deliberately broad: a temporal expression left in the background would be a
-  missing span. About 4 % of the documents tried pass.
+- **Two backgrounds** (run-config key `synthetic_share`, default 0.35, drawn per contemporary
+  document):
+  - **synthetic**: 2–7 filler sentences written for this purpose (`numeric.FILLERS`, a test
+    checks each against the screen below) and the template sentences. The annotation is
+    complete by construction, empty cases included. The input is a generated text; the sampled
+    document is only its anchor source (role `context`, field `anchor`: split component,
+    exclusions, stratum), its text is not used.
+  - **real**: a passage of whole single-line paragraphs of running text (4+ words, ending a
+    sentence: no headings or link lists) from contemporary edited text or a historical
+    transcription. It must contain no digit, Roman numeral, number word, ordinal, month,
+    weekday, money or measure word, and no time word (rok, den, ráno, tehdy, doba, letopočet,
+    ...). About 4 % of the documents tried pass. **The screen is a curated word list, not a
+    temporal annotator**, and it is not extended further: an expression outside its tables
+    (`o Velikonocích`, `za úsvitu`, `v adventu`) can pass and is then a missing span or an
+    unconverted value. These records keep natural, on-topic backgrounds; check them by reading
+    (the smoke sample lists the real backgrounds separately).
 - **Insertion.** 1–5 template sentences go between the passage's sentences (a recorded
   `replace_spans` transform; the recipe lists each expression's kind, form and value).
   Prepositions (v/ve, dne, roku, v letech) are outside the span.
@@ -249,10 +259,14 @@ values drawn in code, so the value of every expression is known.
     with the noun in the accusative: `tři dny`, `25 návrhů`, `jednu korunu`.
   Numbers in words are 1–9999 with fixed agreement: 1–4 with the noun's gender, otherwise not
   ending in 1–4 (except teens), written `dvacet pět` (not `pětadvacet`).
-- **Targets.** The generator does not copy the recipe: it scans the input with the same grammar,
-  requires the result to equal the recorded expressions, and derives the target from the scan.
+- **Targets** are built from the recipe (offsets, kind, value, form; for numbers the numeral's
+  offsets, value and noun). The grammar (`scan()`) is the round-trip check, when sampling and
+  in `validate()`: it must read exactly the recorded expressions from the whole input.
   Values: dates `1868-03-12` / `1868-03` / `1868`, times `T14:30`, durations `P3D`, `P2W`,
   `P5M`, `P1Y`, `PT4H`, `PT30M`, periods `1880/1889`, weekly `XXXX-WXX-3`.
+- **Parameters.** `target_form` and `expression_types` are drawn independently; a pair that is
+  not generated is drawn again from the configured compatible pairs (weight w(form) × w(types)),
+  never an unconfigured value.
 - **Distractors.** `corr.numeric_normalize`: expressions of the other types, in any form (never
   a written-out date unless dates are requested; never a date with `words`, since its year
   would be a number). `ext.temporal_expressions`: temporal expressions of the other types and

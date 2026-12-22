@@ -161,10 +161,63 @@ def test_a_tampered_record_is_rejected(num_pool, tmp_path):
     run, _, _, recs = run_tasks(num_pool, tmp_path, task(TMP, 4, length_words=[10, 200]))
     r = accepted(recs, TMP)[0]
     g = run.generators[TMP]
-    d = r["derived"][0]["params"]["recipe"]["expressions"][0]
+    d = N.recorded(r)[0]
     bad = json.loads(json.dumps(r))
-    bad["derived"][0]["params"]["recipe"]["expressions"][0]["value"] = "1111" if d["value"] != "1111" else "1112"
+    N.recorded(bad)[0]["value"] = "1111" if d["value"] != "1111" else "1112"
     assert g.validate(bad, r["target"])
+
+
+def test_fillers_are_backgrounds():
+    assert all(N.background_ok(f) for f in N.FILLERS)
+    assert len(set(N.FILLERS)) == len(N.FILLERS)
+
+
+@pytest.mark.parametrize("share", [0.0, 1.0])
+def test_synthetic_and_real_backgrounds(num_pool, tmp_path, share):
+    tasks = {**task(NUM, 10, length_words=[10, 200], synthetic_share=share,
+                    parameters={"target_form": "digits", "expression_types": "all"}),
+             **task(TMP, 10, length_words=[10, 200], synthetic_share=share)}
+    run, sample, gen, recs = run_tasks(num_pool, tmp_path, tasks)
+    for tid in (NUM, TMP):
+        acc = accepted(recs, tid)
+        assert acc, (sample[tid], gen.get(tid))
+        for r in acc:
+            assert check_record(r, num_pool, CAT, run.generators[tid], run.expected_provenance()) == []
+            d = r["derived"][0]
+            synthetic = d.get("background") == "synthetic"
+            assert synthetic == (share == 1.0) or not synthetic
+            if synthetic:
+                assert [s["role"] for s in r["sources"]] == ["context"]
+                assert r["sources"][0]["field"] == "anchor"
+                # complete annotation: every sentence is a filler or a template sentence
+                assert N.mismatch(r["input"]["text"], N.recorded(r)) is None
+            # the target comes from the recipe and agrees with what the grammar reads
+            assert [(e["start"], e["value"]) for e in N.recorded(r)] == \
+                [(x["start"], x["value"]) for x in N.scan(r["input"]["text"])]
+    if share == 1.0:
+        assert any(r["derived"][0].get("background") == "synthetic" for r in recs.values())
+
+
+def test_incompatible_draws_stay_inside_the_configured_mixture():
+    """form words with types dates (or iso_date with currency) is drawn again from the configured
+    compatible pairs: never an unconfigured value, both compatible pairs occur."""
+    spec = {"parameters": {"target_form": {"choice": {"words": 1, "iso_date": 1}},
+                           "expression_types": {"choice": {"currency": 1, "dates": 1}}}}
+    s = N.NumericNormalizeSampler()
+    rng = random.Random(5)
+    seen = set()
+    for f in ("words", "iso_date"):
+        for t in ("currency", "dates"):
+            for _ in range(30):
+                out = s.plan({"id": NUM}, spec, {"target_form": f, "expression_types": t}, rng)
+                p = out["params"]
+                assert (p["target_form"], p["expression_types"]) in {("words", "currency"), ("iso_date", "dates")}
+                kinds = {k for k, _ in out["kinds"]}
+                assert kinds <= {"date", "count", "currency", "unit"}
+                if p["expression_types"] == "currency":
+                    assert "date" not in kinds        # words: no date distractors either
+                seen.add((p["target_form"], p["expression_types"]))
+    assert seen == {("words", "currency"), ("iso_date", "dates")}
 
 
 def test_unsupported_settings_are_refused(det_pool):

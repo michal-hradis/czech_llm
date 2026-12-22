@@ -20,11 +20,22 @@ drew and rendered in a Czech surface form from small explicit tables (no general
 Numbers in words are 1-9999 in the accusative of the template's noun, limited to forms whose
 agreement is fixed (1-4 with the noun's gender; above 4 not ending in 1-4, except teens).
 
-The insertion is a recorded replace_spans transform; its recipe lists each expression with its
-kind, value and form. The target is not read from the recipe: the generator scans the whole input
-with the same grammar (scan()), which must find exactly the recipe's expressions (so the
-background has no hit and every inserted expression parses back to its value), and derives the
-target from the scan:
+Two backgrounds (spec key `synthetic_share`, default 0.35, drawn per document):
+
+* real       a clean passage of the document, screened by background_ok(). The screen is a
+             curated word list, not a temporal annotator: an expression outside its tables
+             ("o Velikonocích", "za úsvitu") can pass and then stays unannotated. The input is a
+             recorded replace_spans transform of the source span.
+* synthetic  2-7 sentences of FILLERS (written for this purpose, no expression of any kind) and
+             the template sentences: the annotation is complete by construction. The input is a
+             generated text; the sampled (contemporary) document is only its anchor source (role
+             context, field anchor: split component, exclusions, stratum), its text is not used.
+
+The recipe records every inserted expression with its offsets, kind, value and form (and the
+numeral's offsets, n and noun for numbers). The target is built from the recipe; the grammar
+(scan()) is the round-trip check: at sampling and in validate() it must read exactly the recorded
+expressions from the whole input (so the background has no hit and every inserted expression
+parses back to its value):
 
 * corr.numeric_normalize   text_edit: each expression of the requested types is rewritten in the
                            target form; an edit covers only the number part (pět -> 5 in "pět
@@ -493,22 +504,63 @@ def _insert(text: str, sents: list[tuple[int, int]], items: list[tuple[str, dict
 
 
 def expressions_of(edits: list[list], recipe_items: list[dict]) -> list[dict]:
-    """The recorded expressions at their offsets in the transformed text."""
+    """The recorded expressions at their offsets in the transformed text (number: the numeral's
+    offsets in the text)."""
     out, shift = [], 0
     for (pos, _, rep, *_), item in zip(sorted(edits, key=lambda x: x[0]), recipe_items):
         lead = 1 if rep.startswith(" ") else 0
         start = pos + shift + lead + item["offset"]
-        out.append({**{k: v for k, v in item.items() if k != "offset"}, "start": start,
-                    "end": start + len(item["text"])})
+        e = {**{k: v for k, v in item.items() if k != "offset"}, "start": start, "end": start + len(item["text"])}
+        if item.get("number"):
+            e["number"] = [start + item["number"][0], start + item["number"][1]]
+        else:
+            e.pop("number", None)
+        out.append(e)
         shift += len(rep)
     return out
+
+
+# Background sentences of the synthetic route: no number, date, time or quantity word (a test
+# runs them through background_ok()).
+FILLERS = [
+    "Starosta přivítal hosty a poděkoval jim za pomoc.",
+    "Výbor spolku projednal návrh nových stanov.",
+    "Členové se shodli, že akci zopakují.",
+    "Knihovna rozšířila nabídku o naučnou literaturu.",
+    "Občané si stěžovali na hluk z nedaleké stavby.",
+    "Radnice slíbila, že situaci prověří.",
+    "Na náměstí se sešlo mnoho lidí.",
+    "Hasiči předvedli novou techniku.",
+    "Ředitelka školy ocenila práci učitelů.",
+    "Návrh podpořila většina přítomných.",
+    "Opozice požadovala podrobnější vysvětlení.",
+    "Most přes řeku potřeboval opravu.",
+    "Obec získala na projekt dotaci z kraje.",
+    "Místní firma nabídla pomoc s úklidem.",
+    "Spolek pořádá také přednášky o historii regionu.",
+    "Kronikář zaznamenal průběh slavnosti.",
+    "Farář připomněl zásluhy zakladatelů obce.",
+    "Divadelní soubor sklidil velký potlesk.",
+    "Zastupitelé se k návrhu ještě vrátí.",
+    "Muzeum připravilo výstavu lidových krojů.",
+    "Silnice byla kvůli opravám uzavřena.",
+    "Účastníci si prohlédli zrekonstruovanou budovu.",
+    "Správa parku vysadila nové keře.",
+    "Redakce děkuje čtenářům za podněty.",
+    "Komise doporučila žádost schválit.",
+    "Obyvatelé ulice uvítali nové osvětlení.",
+    "Sportovní klub hledá nové trenéry.",
+    "Akce se konala za příznivého počasí.",
+    "Výsledky ankety budou zveřejněny na webu obce.",
+    "Pořadatelé děkují všem dobrovolníkům.",
+]
 
 
 class NumericPassages(DetSampler):
     """Both tasks: a clean background passage with 1-5 template sentences carrying expressions of
     known value (see the module docstring); task-specific mixes in plan()."""
     name = "numeric_passages"
-    version = "1"
+    version = "2"
 
     def check_spec(self, task, spec):
         super().check_spec(task, spec)
@@ -521,6 +573,10 @@ class NumericPassages(DetSampler):
     def make(self, ctx, task, spec, doc, stratum):
         if clean_kind(doc) is None:
             return None
+        synthetic = clean_kind(doc) == "contemporary" and \
+            ctx.u(task["id"], "background", doc["id"]) < float(spec.get("synthetic_share", 0.35))
+        if synthetic:
+            return self._make(ctx, task, spec, doc, stratum, None)
         lo, hi = spec["length_words"]
         span = blocks_window(doc["text"], ctx.u(task["id"], "pos", doc["id"]), (lo, max(lo, hi - 40)))
         if span is None:
@@ -531,6 +587,9 @@ class NumericPassages(DetSampler):
         sents = [(a - span[0], b - span[0]) for a, b in units.sentence_spans(doc["text"], span[0], span[1])]
         if not sents:
             return None
+        return self._make(ctx, task, spec, doc, stratum, (span, raw, sents))
+
+    def _make(self, ctx, task, spec, doc, stratum, real):
         params = self.params(ctx, task, spec, doc)
         if params is None:
             return None
@@ -541,33 +600,51 @@ class NumericPassages(DetSampler):
         if plan is None:
             return None
         params = plan.pop("params", params)
+        if real is None:                 # synthetic background: filler sentences
+            fill = rng.sample(FILLERS, rng.randint(2, 7))
+            raw, sents, pos = " ".join(fill), [], 0
+            for f in fill:
+                sents.append((pos, pos + len(f)))
+                pos += len(f) + 1
+        else:
+            span, raw, sents = real
         items, recipe = [], []
         for kind, numeral in plan["kinds"]:
             e = draw(kind, rng, ref, numeral)
             s, off = sentence(kind, e, rng)
             items.append((s, e, off))
             recipe.append({"kind": e["kind"], "text": e["text"], "value": e["value"], "form": e["form"],
-                           "offset": off})
+                           "offset": off, **{k: e[k] for k in ("number", "n", "noun") if e.get(k)}})
         edits = _insert(raw, sents, items, rng)
         order = sorted(range(len(edits)), key=lambda i: edits[i][0])     # stable: insertion order kept
         edits = [edits[i] for i in order]
-        recipe = [recipe[i] for i in order]
-        tp = {"edits": edits, "recipe": {"rule": f"{self.name}-{self.version}", "seed": seed, "expressions": recipe}}
+        exprs = expressions_of(edits, [recipe[i] for i in order])
+        recipe = {"rule": f"{self.name}-{self.version}", "seed": seed, "expressions": exprs}
+        tp = {"edits": edits, "recipe": recipe}
         text = apply_transform("replace_spans", raw, tp)
-        found = [(x["start"], x["end"], x["kind"], x["value"]) for x in scan(text)]
-        want = [(x["start"], x["end"], x["kind"], x["value"] if x["kind"] != "relative" else None)
-                for x in expressions_of(edits, recipe)]
-        if found != want:
+        if mismatch(text, exprs):
             return None                  # the background or a neighbour changes what the grammar reads
         inp = {"text": text}
-        derived = [{"field": "text", "kind": "transform", "transform": "replace_spans", "params": tp}]
+        if real is None:
+            # nothing of the document is in the text; the document is the instance's anchor (its
+            # split component, exclusions and stratum), as every sampled instance needs one
+            derived = [{"field": "text", "kind": "generated", "method": "deterministic", "generator": self.name,
+                        "generator_version": self.version, "from": ["anchor"], "background": "synthetic",
+                        "recipe": recipe,
+                        "rule": "filler sentences without any expression (numeric.FILLERS) and template sentences "
+                                "with expressions of known value drawn in code; the anchor document's text is "
+                                "not used"}]
+            sources = [source_ref(doc, (0, len(doc["text"])), "context", "anchor")]
+        else:
+            derived = [{"field": "text", "kind": "transform", "transform": "replace_spans", "params": tp}]
+            sources = [source_ref(doc, span, "main", "text")]
         if plan.get("reference_date"):
             inp["reference_date"] = ref.isoformat()
             derived.append({"field": "reference_date", "kind": "given",
                             "rule": "a date in the document's year (or a random year of its period) drawn in code; "
                                     "relative expressions are resolved against it"})
         return make_instance(task_id=task["id"], parameters=params, input=inp,
-                             sources=[source_ref(doc, span, "main", "text")], sampler=self.info(),
+                             sources=sources, sampler=self.info(),
                              seed=ctx.seed, strata=stratum, derived=derived)
 
     @staticmethod
@@ -603,9 +680,13 @@ class NumericNormalizeSampler(NumericPassages):
     def plan(self, task, spec, params, rng):
         form, types = params["target_form"], params["expression_types"]
         if not _combo_ok(form, types):
-            # a drawn combination that is not generated: the matching expression_types instead
-            types = {"iso_date": "dates", "words": rng.choice(["numbers", "currency", "units"])}.get(form, types)
-            params = {**params, "expression_types": types}
+            # parameters are drawn independently; an incompatible pair is drawn again from the
+            # configured compatible pairs, weight w(form) * w(types): overall the same as rejecting
+            # incompatible draws, and never a value the spec does not configure
+            fw, tw = _weights(spec, "target_form", form), _weights(spec, "expression_types", types)
+            pairs = [(f, t) for f in fw for t in tw if _combo_ok(f, t)]
+            form, types = rng.choices(pairs, [fw[f] * tw[t] for f, t in pairs])[0]
+            params = {**params, "target_form": form, "expression_types": types}
         target_kinds = sorted(EXPR_KINDS[types])
         others = [k for k in ("count", "currency", "unit", "date") if k not in target_kinds]
         if form == "words":
@@ -633,6 +714,13 @@ class NumericNormalizeSampler(NumericPassages):
                 kinds.append((k, rng.choice(["digits", "words"])))
         rng.shuffle(kinds)
         return {"kinds": kinds, "params": params}
+
+
+def _weights(spec: dict, name: str, drawn: str) -> dict:
+    v = (spec.get("parameters") or {}).get(name, drawn)
+    if isinstance(v, dict) and "choice" in v:
+        return {str(k): float(w) for k, w in v["choice"].items()}
+    return {str(v): 1.0}
 
 
 def _combo_ok(form: str, types: str) -> bool:
@@ -672,22 +760,30 @@ class TemporalSampler(NumericPassages):
 
 # ----------------------------------------------------------------------------- generators
 
-def _recorded(instance: dict) -> tuple[list[dict], list[dict]]:
+def recorded(instance: dict) -> list[dict]:
+    """The expressions the sampler inserted (recipe of the text's transform or given text)."""
     d = next(x for x in instance.get("derived") or [] if x["field"] == "text")
-    tp = d["params"]
-    return tp["edits"], tp["recipe"]["expressions"]
+    recipe = d["params"]["recipe"] if d.get("kind") == "transform" else d["recipe"]
+    return recipe["expressions"]
 
 
-def _scan_matches_recipe(instance: dict) -> list[dict]:
-    text = instance["input"]["text"]
-    found = scan(text)
-    edits, recipe = _recorded(instance)
-    want = expressions_of(edits, recipe)
-    a = [(x["start"], x["end"], x["kind"], x["value"]) for x in found]
-    b = [(x["start"], x["end"], x["kind"], x["value"]) for x in want]
-    if a != b:
-        raise Reject("the expressions found in the input are not the recorded ones")
-    return found
+def mismatch(text: str, exprs: list[dict]) -> str | None:
+    """The round-trip check: the grammar reads exactly the recorded expressions from the text."""
+    for e in exprs:
+        if text[e["start"]:e["end"]] != e["text"]:
+            return f"recorded expression {e['text']!r} is not the input at its offsets"
+    found = [(x["start"], x["end"], x["kind"], x["value"], x.get("number")) for x in scan(text)]
+    want = [(x["start"], x["end"], x["kind"], x["value"], x.get("number")) for x in exprs]
+    if found != want:
+        return "the expressions the grammar reads in the input are not the recorded ones"
+    return None
+
+
+def _recorded_checked(instance: dict) -> list[dict]:
+    why = mismatch(instance["input"]["text"], recorded(instance))
+    if why:
+        raise Reject(why)
+    return recorded(instance)
 
 
 def converted(e: dict, form: str) -> tuple[int, int, str] | None:
@@ -715,7 +811,7 @@ class NumericNormalize(LocalGenerator):
     """The input with each expression of the requested types in the target form (edits with
     attrs: date or value)."""
     name = "numeric_normalize"
-    version = "1"
+    version = "2"
     method = "deterministic"
     tools = {"grammar": "czech_gen.det.numeric.scan (explicit Czech date/number tables)"}
 
@@ -726,7 +822,7 @@ class NumericNormalize(LocalGenerator):
             raise Reject(f"target_form {form} with expression_types {p['expression_types']} is not generated")
         text = instance["input"]["text"]
         edits = []
-        for e in _scan_matches_recipe(instance):
+        for e in _recorded_checked(instance):
             if e["kind"] not in kinds:
                 continue
             if form == "words" and e["kind"] == "date":
@@ -745,6 +841,9 @@ class NumericNormalize(LocalGenerator):
 
     def validate(self, rec, target):
         p = check_text_edit(rec["input"]["text"], target)
+        why = mismatch(rec["input"]["text"], recorded(rec))
+        if why:
+            p.append(why)
         form, kinds = rec["parameters"]["target_form"], EXPR_KINDS[rec["parameters"]["expression_types"]]
         # what is left of the requested types is in the target form, and every value is kept
         before = [x for x in scan(rec["input"]["text"]) if x["kind"] != "invalid"]
@@ -762,7 +861,7 @@ class NumericNormalize(LocalGenerator):
 class TemporalSpans(LocalGenerator):
     """Spans of the requested temporal types with attrs.hodnota."""
     name = "temporal_spans"
-    version = "1"
+    version = "2"
     method = "deterministic"
     tools = {"grammar": "czech_gen.det.numeric.scan (explicit Czech date/number tables)"}
 
@@ -771,12 +870,15 @@ class TemporalSpans(LocalGenerator):
         ref = instance["input"].get("reference_date") if instance["parameters"].get("resolve_relative") else None
         spans = [{"start": e["start"], "end": e["end"], "text": e["text"], "label": LABEL[e["kind"]],
                   "attrs": {"hodnota": resolve(e, ref)}}
-                 for e in _scan_matches_recipe(instance) if LABEL.get(e["kind"]) in types]
+                 for e in _recorded_checked(instance) if LABEL.get(e["kind"]) in types]
         return {"spans": spans, "label_set": list(types)}
 
     def validate(self, rec, target):
         p = []
         text = rec["input"]["text"]
+        why = mismatch(text, recorded(rec))
+        if why:
+            p.append(why)
         types = rec["parameters"]["types"]
         ref = rec["input"].get("reference_date")
         if rec["parameters"].get("resolve_relative") and not ref:
