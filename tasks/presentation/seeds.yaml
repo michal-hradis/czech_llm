@@ -38,6 +38,17 @@ seeds:
   corr.whitespace_hyphenation:
     0: {when: {operations: [join_lines], keep_paragraphs: [true]}, states: [keep_paragraphs]}
     1: {when: {operations: [word_boundaries]}}
+  cls.topic:
+    0: {when: {label_mode: [single]}, states: [label_set, label_mode, other]}
+    1: {when: {label_mode: [multi]}, states: [label_mode]}
+    2: {when: {label_mode: [single]}, states: [label_set]}
+  cls.custom_categories:
+    0: {when: {multi_label: [true]}, states: [categories, multi_label, other]}
+    1: {states: [categories]}
+    2: {states: [categories, other]}
+  ext.keyphrases:
+    0: {when: {k: [5, 6, 7, 8, 9, 10]}, states: [k, verbatim]}
+    1: {states: [verbatim]}
   ext.ner:
     0: {when: {label_set: [all]}, states: [label_set]}
     1: {exclude: "names two fixed types (a subset the record may not have)"}
@@ -49,6 +60,9 @@ seeds:
   hist.modernize:
     0: {states: [preserve]}
     1: {states: [preserve]}
+  hist.orthography_normalize:
+    0: {states: [keep_archaic_forms]}
+    1: {when: {orthography: [bratrsky]}, states: [keep_archaic_forms]}
   morph.feature_identify:
     0: {when: {features: [[Case, Number, Gender]]}, states: [features]}
     1: {exclude: "refers to a marked word; the input does not mark it"}
@@ -61,6 +75,12 @@ seeds:
     0: {when: {mode: [all_words]}}
     1: {when: {mode: [all_words], tag_names: [upos_codes], include_punctuation: [false]}, states: [tag_names, include_punctuation], renderings: [word_slash], format: own}
     2: {when: {mode: [selected]}}
+  rw.shorten:
+    0: {when: {keep: [[main_message, dates, persons]]}, states: [max_words, keep, no_new_information]}
+    1: {states: [max_words]}
+  sum.keywords_generate:
+    0: {when: {kind: [keywords]}, states: [n]}
+    1: {when: {kind: [topic_labels]}, states: [kind, form]}
   ret.grounded_answer:
     0: {renderings: [answer_only], format: own}       # says what to answer when the passages do not answer
     1: {renderings: [answer_with_quote]}
@@ -139,10 +159,36 @@ seeds:
     0: {when: {length: [one_sentence]}, states: [length]}
     1: {states: [length]}
     2: {when: {length: [2-3_sentences], audience: [children]}, states: [length, audience]}
+  sum.extractive:
+    0: {states: [k], renderings: [ids], format: own}
+    1: {states: [k], renderings: [quoted_items], format: own}
+  sum.title:
+    0: {when: {kind: [title]}, states: []}
+    1: {when: {kind: [annotation]}, states: []}
+    2: {when: {kind: [title]}, states: []}
+  sum.structured:
+    0: {when: {mode: [timeline]}, states: [date_format]}
+    1: {when: {mode: [arguments]}, states: []}
+    2: {when: {mode: [thesis]}, states: [max_items]}
   tr.translate:
     0: {when: {direction: [en-cs, de-cs, sk-cs, pl-cs], preserve: {contains: structure}}, states: [direction, preserve]}
     1: {when: {direction: [cs-en]}, states: [direction]}
     2: {when: {direction: [de-cs], style: [literal]}, states: [direction, style]}
+  eval.response_errors:
+    3: {states: [_error_types]}
+  eval.refine:
+    2: {when: {feedback: [given]}, states: [feedback]}
+  ext.statements:
+    0: {when: {statement_type: [opinion]}, states: [statement_type]}
+    1: {exclude: "main_claim, not generated"}
+    2: {exclude: "names two types and fixes inline tags"}
+    3: {when: {statement_type: [fact]}, states: [statement_type]}
+  sem.claim_verify:
+    0: {states: [_verdicts], renderings: [verdict_with_evidence], format: own}
+  sem.nli:
+    2: {states: [_labels], renderings: [label_only], format: own}
+  eval.instruction_compliance:
+    3: {states: [_labels]}
   sem.multi_passage_qa:
     1: {renderings: [answer_with_quote]}
 

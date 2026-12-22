@@ -1,0 +1,30 @@
+# Flawed responses with known errors (#36): eval.response_errors and eval.refine from the
+# accepted records of the #23 teacher smoke runs (OpenRouter Gemma: teacher-smoke-or, teacher-morph-or).
+# The upstream records are smoke records, so this run is a smoke run; its records are silver.
+#
+#   uv run czech-gen sample   --config configs/generation/eval_responses_teacher.yaml --out data/generation/eval-36-responses-teacher
+#   uv run czech-gen generate --config configs/generation/eval_responses_teacher.yaml --out data/generation/eval-36-responses-teacher
+#   uv run czech-gen validate --config configs/generation/eval_responses_teacher.yaml --out data/generation/eval-36-responses-teacher
+name: eval-responses-teacher
+mode: smoke                    # upstream teacher records are smoke records
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 36
+tasks:
+  eval.response_errors:
+    n: 30
+    sampler: flawed_response
+    generator: response_errors
+    from_runs: [data/generation/teacher-smoke-or, data/generation/teacher-morph-or]
+    parameters: {n_errors: {choice: {0: 1, 1: 2, 2: 1}}}
+    format_share: 0.2
+    max_words: 700
+  eval.refine:
+    n: 20
+    sampler: flawed_response
+    generator: refined_response
+    from_runs: [data/generation/teacher-smoke-or, data/generation/teacher-morph-or]
+    parameters: {n_errors: {choice: {0: 1, 1: 3, 2: 1}}, feedback: {choice: {given: 1, none: 1}}}
+    format_share: 0.2
+    max_words: 700
