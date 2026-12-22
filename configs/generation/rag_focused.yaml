@@ -35,7 +35,7 @@ tasks:
     sampler: focus_from_bundle
     generator: focused_teacher
     parameters: {n_points: up_to_5, focus_kind: {choice: {query: 2, aspect: 1}}, multi_document: false}
-    foreign_share: 0.15
+    foreign_share: 0.15          # own/foreign and empty controls; exact counts: rag_focused_exact.yaml
   ret.query_title:
     n: 20
     from_task: ret.query_generate

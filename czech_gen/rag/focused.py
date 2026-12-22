@@ -28,7 +28,8 @@ from czech_bench.text import split_sentences, words
 
 from ..anchor import find
 from ..answers import parse_json
-from ..interfaces import Reject, Sampler, TeacherGenerator
+from ..interfaces import Reject, Sampler, Skip, TeacherGenerator
+from ..sample import SpecError
 from ..schema import make_instance, source_ref
 from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, fill
 from .common import context_source, generated_input, n_words, one_line, unknown_words
@@ -64,6 +65,20 @@ class FocusFromBundle(Sampler):
     needs_records = True
     records: dict = {}
     _index: tuple = (None, [])
+
+    def check_spec(self, task, spec):
+        def configured(name):
+            v = (spec.get("parameters") or {}).get(name)
+            if isinstance(v, dict) and "choice" in v:
+                return list(v["choice"])
+            return v if isinstance(v, list) else ([] if v is None else [v])
+        exact = [n for n in configured("n_points") if str(n) != "up_to_5" and int(n) >= 2]
+        if exact:
+            if spec.get("foreign_share", 0.12):
+                raise SpecError(f"{task['id']}: exact n_points {exact} need foreign_share: 0 (an unrelated focus "
+                                "has no points to count); keep the foreign and empty controls in the up_to_5 route")
+            if "query" in [str(k) for k in configured("focus_kind")] or not configured("focus_kind"):
+                raise SpecError(f"{task['id']}: exact n_points {exact} take broad aspect focuses: focus_kind: aspect")
 
     def eligible(self, task_id: str) -> list[dict]:
         """The accepted bundles of the run (sorted by record id), indexed once per record set."""
@@ -140,7 +155,9 @@ TEXT:
 
 JSON: {"points": [{"text": "...", "support": ["..."]}]}"""
 N_RULE = {"up_to_5": "at most 5 points (as many as the text gives, fewer if it says little).",
-          1: "exactly 1 point.", 2: "exactly 2 points.", 3: "exactly 3 points.", 5: "exactly 5 points."}
+          **{n: f"exactly {n} point{'s' if n > 1 else ''} if the text gives that many distinct relevant points; "
+                f"if it gives fewer, list only those (never invent, split or repeat a point to reach {n})."
+             for n in (1, 2, 3, 5)}}
 KIND_EN = {"query": "a user's question", "aspect": "a topic"}
 
 
@@ -150,11 +167,12 @@ class FocusedTeacher(TeacherGenerator):
     focus is the teacher's call; own/foreign, the overlap with the query's evidence and the quote
     order are diagnostics."""
     name = "focused_teacher"
-    version = "3"
-    prompt_version = "focused-2"
+    version = "4"
+    prompt_version = "focused-3"
     max_output_tokens = 900
     SUPPORTED = {"multi_document": (False,)}
-    checks = ("the number of points matches n_points (exact, or at most 5 for up_to_5)",
+    checks = ("the number of points matches n_points (exact, or at most 5 for up_to_5); for an exact count, fewer "
+              "points skip the instance without a retry (never pushing the teacher to invent points)",
               "each point a single sentence of at most 40 words (abbreviations such as 'Jul.' do not end it), "
               "all different",
               "every point has one or more supporting quotes, each located in the text")
@@ -220,12 +238,15 @@ class FocusedTeacher(TeacherGenerator):
                 support.append(spans)
         if n == "up_to_5" and len(items) > 5:
             problems.append(f"{len(items)} points, at most 5")
-        if n != "up_to_5" and items and len(items) != int(n):
+        if n != "up_to_5" and len(items) > int(n):
             problems.append(f"{len(items)} points, exactly {n} required")
         if len({s.casefold() for s in items}) != len(items):
             problems.append("the points are not all different")
         if problems:
             raise Reject("; ".join(problems))
+        if n != "up_to_5" and len(items) < int(n):
+            # the text has fewer relevant points: no retry that would push the teacher to invent one
+            raise Skip(f"the text gives {len(items)} relevant points, fewer than n_points={n}")
         firsts = [min(a for a, _ in sp) for sp in support]
         if any(b < a for a, b in zip(firsts, firsts[1:])):
             self.note("diagnostic: points not in text order")

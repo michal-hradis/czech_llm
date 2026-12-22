@@ -511,9 +511,14 @@ The query's evidence offsets make the focus check mechanical.
 **Instance (`focus_from_bundle`).**
 - The text is the bundle passage.
 - The focus is a bundle question (`focus_kind: query`) or its keyword form (`aspect`).
-- An exact `n_points` of 2 or more takes a broader focus: the bundle's `broad` form of a query
-  (focus_kind aspect); a query focus is skipped, so that a narrow single-fact question never
-  asks for several points. `up_to_5` is the main route.
+- Exact counts have their own run config, `configs/generation/rag_focused_exact.yaml`, so every
+  weighted choice is homogeneous (`n_points: {choice: {2: 2, 3: 2, 5: 1}}`) and the config
+  fingerprinting is unchanged. An exact count of 2 or more takes the bundle's `broad` form of a
+  query (`focus_kind: aspect`, required) and no foreign focus (`foreign_share: 0`, required);
+  other settings are refused. The teacher is told to list fewer points if the text has fewer;
+  such an instance is skipped without a retry, so an exact count never pushes the teacher to
+  invent, split or repeat a point. The own/foreign and empty controls stay in the up_to_5 route
+  (`rag_focused.yaml`).
 - In `foreign_share` of the instances (0.15), the focus comes from another bundle of another
   document (construction `foreign`). That bundle's passage is the focus's generation context
   (`focus@context`). It is drawn by seeded random sampling from an index of the accepted
@@ -582,13 +587,28 @@ Relevance and faithfulness are checked by sample review.
   - Titles name the relevant part, not the passage's topic ("Rok dopadu meteoritu Allende",
     "Autoři textů knihy Trafology").
 
+### Smoke run with exact counts (2026-12-22)
+
+`configs/generation/rag_focused_exact.yaml`, Gemma 4 31B through OpenRouter, 24 bundles on
+150–300-word passages, `data/generation/rag-focused-exact-35`, $0.05.
+
+| n_points | accepted | skipped (fewer relevant points) | rejected |
+|---|---|---|---|
+| 2 | 7 | 3 | 0 |
+| 3 | 4 | 1 | 0 |
+| 5 | 0 | 4 | 1 (a point of two sentences, three times) |
+
+The teacher declined to pad: it listed 1–4 points where the passage had no more ("the text
+gives 4 relevant points, fewer than n_points=5"), and those instances were skipped. Five points
+are rarely available in a 150–300-word passage about one broad focus: production should weight
+2 and 3, or use longer passages for 5. The accepted points are distinct and supported ("Io byla
+dcerou argolského Inacha." with its quote); one pair of points was close in content (both on
+Io's parentage, from two different quotes). `czech-gen validate` finds no problems.
+
 ### Limitations
 
 - **Narrow focuses.** A bundle query is narrow, so most focused summaries have one point. Broader
   aspects (a topic spanning several paragraphs) need another focus source.
-- **Only `up_to_5`.** Exact point counts (1, 2, 3, 5) are checked, and exact counts of 2+ take the
-  broad focus, but they are not generated in the smoke run: the run config cannot mix integer and
-  string values in one weighted choice.
 - **No judge.** Whether each point follows from its quotes, and whether a title is relevant and
   faithful, is the teacher's call (sample review).
 - **Single passages.** `multi_document` summaries are not generated.

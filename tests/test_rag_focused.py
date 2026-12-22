@@ -7,12 +7,13 @@ import re
 import pytest
 
 from czech_gen.exclusions import Exclusions
-from czech_gen.interfaces import Reject
+from czech_gen.interfaces import Reject, Skip
 from czech_gen.pool import SourcePool
 from czech_gen.present import Presenter
 from czech_gen.rag.focused import FocusedTeacher, TitleTeacher
 from czech_gen.render import applicable_renderings, check_rendered, render_target
 from czech_gen.run import Run
+from czech_gen.sample import SpecError
 from czech_gen.validate import check_record
 from czech_tasks import catalogue as catmod
 
@@ -139,8 +140,13 @@ def test_focused_checks():
     assert gen.parse(inst, json.dumps(two, ensure_ascii=False))["support"] == [[[0, 31], [32, 66]]]
     exact = _inst("sum.focused", TEXT, {"n_points": 2, "focus_kind": "aspect"},
                   {"from_record": "r1", "query": 0, "construction": "own"}, focus="Činnost obecní rady")
-    with pytest.raises(Reject, match="exactly 2"):
+    # fewer points than an exact count: skipped, never retried towards invented points
+    with pytest.raises(Skip, match="fewer than n_points=2"):
         gen.parse(exact, json.dumps(ok, ensure_ascii=False))
+    three = {"points": [two["points"][0], ok["points"][0],
+                        {"text": "Hasiči dostali podporu.", "support": "Hasiči dostali podporu 2 000 Kč."}]}
+    with pytest.raises(Reject, match="exactly 2"):
+        gen.parse(exact, json.dumps(three, ensure_ascii=False))
     foreign = _inst("sum.focused", TEXT, {"n_points": "up_to_5", "focus_kind": "aspect"},
                     {"from_record": "r1", "query": 0, "construction": "foreign"}, focus="vinařství")
     assert gen.parse(foreign, '{"points": []}')["items"] == []
@@ -148,7 +154,7 @@ def test_focused_checks():
 
 def test_exact_counts_take_a_broad_focus(pool, tmp_path):
     tasks = {**TASKS, "sum.focused": {**TASKS["sum.focused"], "foreign_share": 0.0,
-                                      "parameters": {"n_points": 2, "focus_kind": {"choice": {"query": 1, "aspect": 1}},
+                                      "parameters": {"n_points": {"choice": {2: 1, 3: 1}}, "focus_kind": "aspect",
                                                      "multi_document": False}}}
     tasks.pop("ret.query_title")
     run = Run(config(tasks), pool, CAT)
@@ -160,6 +166,16 @@ def test_exact_counts_take_a_broad_focus(pool, tmp_path):
         insts = [i for i in st.instances() if i["task_id"] == "sum.focused"]
     assert insts and all(i["parameters"]["focus_kind"] == "aspect" for i in insts)
     assert all(i["derived"][0]["variant"] == "broad" and i["input"]["focus"] == "Dějiny obce" for i in insts)
+
+
+def test_exact_counts_refuse_foreign_and_query_focuses(pool):
+    for change in ({"foreign_share": 0.2}, {"parameters": {"n_points": 3, "focus_kind": "query", "multi_document": False},
+                                            "foreign_share": 0}):
+        tasks = {"ret.query_generate": TASKS["ret.query_generate"],
+                 "sum.focused": {**TASKS["sum.focused"], "parameters": {"n_points": 3, "focus_kind": "aspect",
+                                                                         "multi_document": False}, **change}}
+        with pytest.raises(SpecError, match="exact n_points"):
+            Run(config(tasks), pool, CAT)
 
 
 def test_title_checks():
