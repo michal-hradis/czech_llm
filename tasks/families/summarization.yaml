@@ -136,7 +136,7 @@ tasks:
       share: 0.02
     benchmark: {initial: false}
     instructions:
-      - {text: "Vyber věty, které text nejlépe shrnují (počet vět: {k}). Odpověz jejich čísly.", style: explicit_output}
+      - {text: "Vyber věty, které text nejlépe shrnují (počet vět: {k}). Odpověz jejich označeními.", style: explicit_output}
       - {text: "Které věty jsou pro obsah textu nejdůležitější? Vypiš {k} z nich v přesném znění.", style: user_request, representation: quoted_items}
     examples:
       - input:

@@ -1,0 +1,242 @@
+family: evaluation
+title: Evaluating and refining responses
+description: |
+  Judging a response to a task request and improving it (#36). The request is a complete task
+  prompt (instruction and input) as a student model sees it; the response is an answer to it.
+  Shared rules:
+
+  * **Localized, typed errors instead of scores.** A judgment lists the concrete errors of the
+    response (what is wrong, the erroneous text, what the correct answer has), never a global
+    1-5 rating. A correct response has no errors; this is a regular answer.
+  * **Errors are known by construction where possible.** Flawed responses are made from canonical
+    records by controlled perturbations (czech_gen/perturb.py): missing or extra items, wrong
+    values, labels, identifiers or order, malformed format. The error records are the
+    difference between the correct and the flawed answer.
+  * **Valid alternatives are not errors.** Perturbations never produce another valid answer
+    (e.g. a reordering of equally relevant passages), and a limit ("nejvýše tři") is not a
+    requirement to reach it.
+  * **Silver stays silver.** When the correct answer comes from a teacher record, the judgment
+    is only as good as that record; records keep their upstream provenance.
+
+tasks:
+
+  - id: eval.response_errors
+    name: Nalezení chyb v odpovědi
+    purpose: Given a task request and a response to it, list the errors of the response - each with its type, the erroneous text of the response and what the correct answer has - or report that the response is correct.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: request, description: "the complete task prompt: instruction and input, as presented to a student model"}
+      - {name: response, description: "a response to the request, correct or with 1-3 errors"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr]
+      unit: passage
+      length_words: [5, 1000]
+      notes: >-
+        Requests and correct answers are #24 presentations of accepted canonical records of earlier
+        runs (deterministic #22 and teacher #23 records); the sources are those of the upstream
+        record, so the exclusions apply unchanged. Flawed responses are controlled perturbations of
+        the canonical target re-rendered in the same format, or format errors of the rendered answer.
+    parameters:
+      - {name: n_errors, values: 0-3, description: "number of errors made in the response (0 = correct response); not stated in the instruction"}
+      - {name: source_task, values: "task id of the upstream record", description: "metadata: the task of the request"}
+    canonical_target:
+      type: records
+      notes: >-
+        Fields: typ (chybějící údaj | nadbytečný údaj | chybná hodnota | chybné pořadí | chybný
+        identifikátor | chybný formát | neopravená chyba | nežádoucí změna), uryvek (verbatim,
+        span of the response, widened to its JSON object or line when the text alone is not unique; null when a whole item is missing), spravne (what the
+        correct answer has there; null when the text should be removed). Records in response order,
+        missing content last. A correct response has no records.
+    representations:
+      default: json
+      supported: [json, lines, markdown_table]
+    generation:
+      method: deterministic
+      description: >-
+        The upstream record is presented (#24); perturbations chosen on its canonical target (by
+        canonical ids, span offsets or token indices) are re-rendered in the same rendering, format
+        errors are applied to the rendered answer. The difference between the correct and the
+        flawed answer, split by perturbation, gives the error records; an instance whose errors
+        touch or cannot be told apart is not used.
+      resources: [align_tool]
+    validation:
+      evaluation: {approach: [reference], notes: "errors are known by construction; a teacher-derived upstream answer makes the record silver"}
+      target: [undoing the recorded errors gives the correct answer, uryvek is a span of its error region of the response, the number of errors is n_errors, typ from the enum]
+      format: [schema valid, verbatim fields are substrings of the response]
+      metric: [error detection precision/recall per type (matched by uryvek overlap and typ), binary accuracy correct vs. flawed]
+    edge_cases:
+      description: "A correct response: no records - [] (json) or Žádné (lines, markdown_table)."
+      share: 0.25
+    benchmark:
+      initial: false
+    instructions:
+      - {text: "Zkontroluj, zda odpověď správně plní zadání. Vypiš všechny chyby, které obsahuje: u každé uveď typ chyby, chybný úsek odpovědi a správné znění.", style: descriptive}
+      - {text: "Najdi chyby v odpovědi na zadání.", style: terse}
+      - {text: "Mohl bys projít tuhle odpověď a říct mi, co je v ní špatně?", style: user_request}
+      - {text: "Posuď odpověď na zadanou úlohu. Pro každou chybu urči její typ (chybějící údaj, nadbytečný údaj, chybná hodnota, chybné pořadí, chybný identifikátor, chybný formát, neopravená chyba, nežádoucí změna), ocituj chybné místo odpovědi a uveď, co tam má být.", style: explicit_output, heldout: true}
+    examples:
+      - input:
+          request: "Seřaď věty tak, aby dávaly smysl. Odpověz pouze pořadím identifikátorů oddělených čárkou.\n\n[A] Pak jsme šli domů.\n[B] Ráno jsme vstali.\n[C] Odpoledne jsme byli v lese."
+          response: "B, A, C"
+        parameters: {n_errors: 1, source_task: seg.reorder}
+        target:
+          fields:
+            typ: {type: enum, enum: [chybějící údaj, nadbytečný údaj, chybná hodnota, chybné pořadí, chybný identifikátor, chybný formát, neopravená chyba, nežádoucí změna], required: true}
+            uryvek: {type: str, verbatim: true, in: response}
+            spravne: {type: str}
+          records:
+            - {typ: chybné pořadí, uryvek: "A, C", spravne: "C, A"}
+        representation: json
+        output: '[{"typ": "chybné pořadí", "uryvek": "A, C", "spravne": "C, A"}]'
+      - input:
+          request: "Vypiš z textu všechna jména osob, každé na samostatný řádek.\n\nText:\nKarel Čapek psal s bratrem Josefem."
+          response: "Karel Čapek\nJosefem"
+        parameters: {n_errors: 0, source_task: ext.ner}
+        target:
+          fields:
+            typ: {type: enum, enum: [chybějící údaj, nadbytečný údaj, chybná hodnota, chybné pořadí, chybný identifikátor, chybný formát, neopravená chyba, nežádoucí změna], required: true}
+            uryvek: {type: str, verbatim: true, in: response}
+            spravne: {type: str}
+          records: []
+        representation: lines
+        output: Žádné
+    limitations: >-
+      Perturbations are simpler and more regular than natural model errors; responses of real models
+      judged by a teacher are the planned complement. Errors are only those of the canonical answer's
+      format and content: other valid answers (paraphrased summaries, other tie orders) are never shown
+      as responses, so the task does not teach accepting them. A teacher-derived correct answer can
+      itself be wrong.
+    related: [eval.refine, sum.faithfulness_check, tr.error_detect]
+
+  - id: eval.refine
+    name: Oprava odpovědi podle zadání
+    purpose: Given a task request, a response and optionally feedback naming its errors, return the corrected response - correct errors only and keep everything that is already correct, including the format.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: request, description: "the complete task prompt: instruction and input"}
+      - {name: response, description: "a response, correct or with 1-3 errors"}
+      - {name: feedback, description: "optional: the errors of the response, one per line (feedback=given)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr]
+      unit: passage
+      length_words: [5, 1000]
+      notes: As eval.response_errors; the feedback is written from the known error records.
+    parameters:
+      - {name: n_errors, values: 0-3, description: "number of errors in the response; not stated"}
+      - {name: feedback, values: [given, none], default: none, description: "whether the errors are listed in the input; with none the model finds them itself (a correct response is returned unchanged)"}
+      - {name: source_task, values: "task id of the upstream record", description: "metadata: the task of the request"}
+    canonical_target:
+      type: text
+      notes: The correct answer in the response's output format (the upstream record's rendering).
+    representations:
+      default: plain
+      supported: [plain]
+    generation:
+      method: deterministic
+      description: The correct answer of the presented upstream record (see eval.response_errors); the feedback lists the recorded errors in fixed Czech templates.
+      resources: [align_tool]
+    validation:
+      evaluation: {approach: [reference], notes: "the correct answer is known; silver when the upstream record is a teacher record"}
+      target: [undoing the recorded errors of the response gives the target, a response without errors is returned unchanged]
+      format: [non-empty]
+      metric: [exact match after format normalization, error-fix rate, rate of changes to correct parts]
+    edge_cases:
+      description: "feedback=none and a correct response: the response unchanged."
+      share: 0.2
+    benchmark:
+      initial: false
+    instructions:
+      - {text: "Oprav odpověď tak, aby správně plnila zadání. Neměň nic, co je už správně, a zachovej formát odpovědi. Vrať jen opravenou odpověď.", style: descriptive}
+      - {text: "Oprav chyby v odpovědi.", style: terse}
+      - {text: "Uprav odpověď podle připomínek. Oprav jen to, co připomínky uvádějí, a vrať celou opravenou odpověď.", style: descriptive}
+      - {text: "Tahle odpověď asi není úplně dobře. Oprav ji, ať odpovídá zadání.", style: user_request, heldout: true}
+    examples:
+      - input:
+          request: "Seřaď věty tak, aby dávaly smysl. Odpověz pouze pořadím identifikátorů oddělených čárkou.\n\n[A] Pak jsme šli domů.\n[B] Ráno jsme vstali.\n[C] Odpoledne jsme byli v lese."
+          response: "B, A, C"
+          feedback: "- Pořadí „A, C“ je špatné, správně je „C, A“."
+        parameters: {n_errors: 1, feedback: given, source_task: seg.reorder}
+        target: {text: "B, C, A"}
+        representation: plain
+        output: "B, C, A"
+    limitations: Only errors made by the perturbations are corrected; the target is the canonical answer, so a response that is correct in another valid way never occurs as input.
+    related: [eval.response_errors]
+
+  - id: eval.instruction_compliance
+    name: Kontrola dodržení pokynů zadání
+    purpose: Given a task request, a response and a list of requirements quoted from the request (format, length, count, what to answer when there is nothing), decide for each requirement whether the response meets it.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: request, description: "the complete task prompt: instruction and input"}
+      - {name: response, description: "a response, meeting all requirements or breaking 1-2 of them"}
+      - {name: requirements, description: "1-5 labelled requirement clauses quoted verbatim from the request"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr]
+      unit: passage
+      length_words: [5, 1000]
+      notes: >-
+        As eval.response_errors. The requirements are the clauses the #24 presenter composed from
+        the record's parameters and rendering: stated parameter clauses, the format clause and the
+        empty-answer clause; the core task instruction is not a requirement (content correctness is
+        eval.response_errors).
+    parameters:
+      - {name: n_violations, values: 0-2, description: "number of requirements the response breaks; not stated"}
+      - {name: source_task, values: "task id of the upstream record", description: "metadata: the task of the request"}
+    canonical_target:
+      type: labels
+      label_set: [splněno, nesplněno]
+      notes: >-
+        One label per requirement (per_item). A requirement is judged on its own: a limit ("nejvýše
+        50 slov") is met by a shorter answer, and the content of the answer is not judged.
+    representations:
+      default: per_item_lines
+      supported: [per_item_lines, json]
+    generation:
+      method: deterministic
+      description: >-
+        Only mechanically checkable, applicable clauses are labelled (format, the empty answer for an
+        empty target, the number of queries, summary length, kept line breaks). Every requirement is
+        checked on the correct answer (which must meet all) and on the response; the labels are the
+        check results. Violations are deterministic: another offered rendering of the same target,
+        an unclosed JSON answer, commentary when the format clause asks for the answer alone, a prose
+        sentence instead of the prescribed empty answer, a query fewer than asked, source sentences
+        appended to the canonical summary and re-rendered, joined line breaks. A response whose
+        broken requirements are not exactly the intended ones is not used.
+      resources: [align_tool]
+    validation:
+      evaluation: {approach: [reference], notes: "violations are known by construction; a teacher-derived upstream answer makes the 'splněno' labels silver"}
+      target: [exactly n_violations requirements are nesplněno and they are the intended ones, the correct answer meets every requirement, every requirement is verbatim in the request, a response without violations equals the correct answer]
+      format: [every requirement id labelled once]
+      metric: [per-requirement accuracy, accuracy on nesplněno]
+    edge_cases:
+      description: "A response that meets every requirement: all splněno."
+      share: 0.25
+    benchmark:
+      initial: false
+    instructions:
+      - {text: "Zkontroluj, zda odpověď dodržuje uvedené požadavky zadání. U každého požadavku napiš, zda je splněn. Věcnou správnost odpovědi neposuzuj.", style: descriptive}
+      - {text: "Splňuje odpověď jednotlivé požadavky?", style: terse}
+      - {text: "Koukni, jestli ta odpověď dodržela, co se po ní chtělo – projdi ty body jeden po druhém.", style: user_request}
+      - {text: "Pro každý vypsaný požadavek urči „splněno“, nebo „nesplněno“ podle toho, zda ho odpověď dodržuje. Obsah odpovědi nehodnoť, jen dodržení požadavků.", style: explicit_output, heldout: true}
+    examples:
+      - input:
+          request: "Napiš k textu dotazy, na které odpovídá. Napiš dva dotazy. Každý dotaz napiš na samostatný řádek.\n\nText:\nKarel Čapek napsal hru R.U.R. v roce 1920."
+          response: "Kdo napsal R.U.R.?"
+          requirements:
+            q1: "Napiš dva dotazy."
+            q2: "Každý dotaz napiš na samostatný řádek."
+        parameters: {n_violations: 1, source_task: ret.query_generate}
+        target:
+          per_item: {q1: [nesplněno], q2: [splněno]}
+          label_set: [splněno, nesplněno]
+        representation: per_item_lines
+        output: "q1: nesplněno\nq2: splněno"
+    limitations: >-
+      Only requirements the presenter composes are covered, and only some can be broken
+      deterministically (format, empty answer, count, summary length, line breaks); topical or
+      stylistic requirements (audience, style of queries) are always met in the data. The correct
+      answer's compliance is assumed, which is silver for teacher records.
+    related: [eval.response_errors, eval.refine]
