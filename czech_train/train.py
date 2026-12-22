@@ -177,19 +177,28 @@ def make_trainer_class(strategy: str):
                 rank=a.process_index if a.world_size > 1 else 0,
                 seed=a.data_seed if a.data_seed is not None else a.seed, drop_last=a.dataloader_drop_last)
 
-        def _get_eval_sampler(self, eval_dataset):
+        def get_eval_dataloader(self, eval_dataset=None):
+            """Length-grouped batches dealt to the ranks, each example exactly once. Not prepared by
+            Accelerate, which repeats examples to give all ranks equally many batches; ranks may differ here,
+            because evaluation runs the unwrapped model and communicates only at the end."""
             import torch
 
-            return LengthGroupedSampler(self.args.eval_batch_size, lengths=eval_dataset.lengths,
-                                        generator=torch.Generator().manual_seed(self.args.seed))
+            ds = eval_dataset if eval_dataset is not None else self.eval_dataset
+            a = self.args
+            order = list(LengthGroupedSampler(a.eval_batch_size, lengths=ds.lengths,
+                                              generator=torch.Generator().manual_seed(a.seed)))
+            batches = [order[i:i + a.eval_batch_size] for i in range(0, len(order), a.eval_batch_size)]
+            return torch.utils.data.DataLoader(
+                ds, batch_sampler=batches[a.process_index::max(1, a.world_size)], collate_fn=self.data_collator,
+                num_workers=a.dataloader_num_workers, pin_memory=a.dataloader_pin_memory)
 
         def evaluation_loop(self, dataloader, description, prediction_loss_only=None, ignore_keys=None,
                             metric_key_prefix="eval"):
-            """Mean loss per supervised token. The Trainer's own loop averages batch means, which makes
+            """Mean loss per supervised token over all ranks, for ``get_eval_dataloader``. The Trainer's own loop averages batch means, which makes
             the value depend on the evaluation batch size and layout."""
             import torch
 
-            model = self._wrap_model(self.model, training=False, dataloader=dataloader)
+            model = self.model  # never the DDP wrapper: ranks can have different numbers of batches
             model.eval()
             total = torch.zeros(2, dtype=torch.float64, device=self.args.device)  # loss sum, targets
             for inputs in dataloader:

@@ -365,6 +365,32 @@ def test_optimized_batches_give_the_reference_loss_and_gradients(tmp_path, tiny_
         torch.testing.assert_close(grads1[k], grads0[k], rtol=1e-3, atol=1e-6)
 
 
+def test_bench_probes_both_extremes_over_all_epochs_and_refuses_reuse(tmp_path, tiny_model):
+    from czech_train.bench import bench, extreme_micro_batches
+    from czech_train.train import PACKED, make_train_sampler
+
+    cfg = make_cfg(tmp_path, tiny_model, write_export(tmp_path / "t.jsonl"), num_train_epochs=3)
+    cfg["data"]["packing"] = True
+    ds = D.TokenizedDataset(D.build_cache(cfg, num_proc=1, log=lambda *a: None), D.TRAIN)
+    batches = []
+    for epoch in range(3):
+        s = make_train_sampler(PACKED, ds.lengths, batch_size=2, grad_accum=2, world=1, rank=0, seed=0)
+        s.set_epoch(epoch)
+        batches += list(s)
+    tokens = lambda b: sum(ds.lengths[i] for i in b)
+    targets = lambda b: sum(int(ds.index[i][1] - ds.index[i][2]) for i in b)
+    most_tokens, most_targets = extreme_micro_batches(cfg, ds, 1, 0)
+    assert tokens(most_tokens) == max(map(tokens, batches)) and targets(most_targets) == max(map(targets, batches))
+
+    with pytest.raises(SystemExit, match="exceed one epoch"):
+        bench(cfg, steps=1000, warmup=1)
+    out = tmp_path / "bench" / "tiny"
+    out.mkdir(parents=True)
+    (out / "bench.json").write_text("{}")
+    with pytest.raises(SystemExit, match="choose another name"):
+        bench(cfg, steps=2, warmup=1)
+
+
 def test_packing_check_refuses_leaking_models(tmp_path, tiny_model):
     from czech_train.train import check_packing_isolation, load_model
 
@@ -549,3 +575,52 @@ def test_loss_is_normalised_per_token_across_accumulation(tmp_path, tiny_model):
         torch.testing.assert_close(results[0][k], results[1][k], rtol=1e-4, atol=1e-6)
         moved += int(not torch.equal(results[0][k], base[k].to(results[0][k].dtype)))
     assert moved > 0
+
+
+@pytest.mark.parametrize("packing", [False, True])
+def test_two_ranks_give_the_step_and_eval_loss_of_one(tmp_path, tiny_model, packing):
+    """The same SGD step on one and two DDP ranks, whose shares have different numbers of supervised tokens,
+    gives the same weights; and 7 validation examples of different response lengths, which do not divide into
+    global batches of 4, each count once in the eval loss."""
+    import os
+    import subprocess
+
+    import yaml
+
+    from czech_train.train import balance_tokens, train
+
+    rows = [row("Přepiš: " + "ahoj svete " * (1 + i), "Ahoj světe " * (1 + (3 * i) % 7), f"doc:{i}") for i in range(4)]
+    export, validation = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
+    export.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    validation.write_text("".join(json.dumps(row(f"Oprav: ahoj {i}", "Dobře, děkuji. " * (1 + i * i % 11), f"val:{i}"),
+                                             ensure_ascii=False) + "\n" for i in range(7)))
+    weights, evals = [], []
+    for world in (1, 2):
+        cfg = make_cfg(tmp_path / f"w{world}", tiny_model, export, optim="sgd", max_steps=1, save_steps=1,
+                       eval_steps=1, max_grad_norm=0.0, learning_rate=0.1, per_device_eval_batch_size=2,
+                       per_device_train_batch_size=4 // world, gradient_accumulation_steps=1)
+        cfg["data"].update(validation=[str(validation)], packing=packing)
+        cfg["cache_root"] = str(tmp_path / "cache")
+        if world == 1:
+            run = train(cfg, log=lambda *a: None).parent
+        else:
+            path = tmp_path / "ddp.yaml"
+            path.write_text(yaml.safe_dump(cfg))
+            done = subprocess.run([sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node", "2",
+                                   "-m", "czech_train.cli", "train", str(path)], capture_output=True, text=True,
+                                  timeout=120, env={**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "2"},
+                                  cwd=Path(__file__).resolve().parent.parent)
+            assert done.returncode == 0, done.stderr[-3000:]
+            run = tmp_path / "w2" / "runs" / "tiny"
+        checkpoint = run / "checkpoints" / "checkpoint-1"
+        weights.append(_weights(checkpoint))
+        history = json.loads((checkpoint / "trainer_state.json").read_text())["log_history"]
+        evals.append([h["eval_loss"] for h in history if "eval_loss" in h])
+    ds = D.TokenizedDataset(next((tmp_path / "cache").glob("*/tokens.npy")).parent, D.TRAIN)
+    targets = [sum(t != D.IGNORE for i in g for t in ds[i]["labels"]) for g in balance_tokens(list(range(4)), ds.lengths, 2)]
+    assert targets[0] != targets[1]
+    base = _weights(tiny_model)
+    assert any(not torch.equal(weights[0][k], base[k]) for k in base)
+    for k in base:
+        torch.testing.assert_close(weights[1][k], weights[0][k], rtol=1e-4, atol=1e-6)
+    assert len(evals[0]) >= 1 and evals[1] == pytest.approx(evals[0], rel=1e-5)

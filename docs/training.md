@@ -28,7 +28,8 @@ czech-train prepare configs/training/qwen3-0.6b-pilot.yaml [--world-size 4]
 # Optimized path, one RTX PRO 6000 (2.6x the reference); one 24 GB GPU: qwen3-0.6b-pilot-24gb.yaml.
 CUDA_VISIBLE_DEVICES=7 czech-train train configs/training/qwen3-0.6b-pilot-fast.yaml
 
-# Throughput and worst-case memory of any config (torchrun for DDP; --memory-gib emulates a smaller card).
+# Throughput and peak training memory of any config (torchrun for DDP; --memory-gib caps the memory).
+# Each benchmark needs its own name.
 CUDA_VISIBLE_DEVICES=7 czech-train bench configs/training/qwen3-0.6b-pilot-fast.yaml --steps 100
 
 # Reference, one RTX PRO 6000: 4 per device x 16 accumulation = 64 samples per step.
@@ -140,8 +141,8 @@ number of supervised tokens in the whole optimizer step: all accumulated micro-b
 whatever the batching. The CPU test checks this: one SGD step on two examples of different lengths
 gives the same weights as one micro-batch of 2 or as two accumulated micro-batches of 1.
 
-**Evaluation loss.** The mean over all supervised validation tokens, whatever the evaluation batch size
-or layout. (The Trainer's own value averages batch means and changes with the batch size; values from
+**Evaluation loss.** The mean over all supervised validation tokens, whatever the evaluation batch size,
+layout or number of GPUs: the ranks share the validation batches without repeating any example. (The Trainer's own value averages batch means and changes with the batch size; values from
 before #62 are not comparable.)
 
 **Batching** (`training.train_sampling_strategy`; `data.packing` replaces both, see
@@ -286,7 +287,9 @@ precision stay the same:
   element-wise work (RMSNorm, rotary embedding, MLP), which otherwise takes about a third of the GPU time.
 
 **Measured** on the pilot export with `czech-train bench` (RTX PRO 6000 Blackwell Max-Q, 300 W; 64 examples
-per step, 100 steps after 15 warm-up steps; peak memory includes the epoch's largest micro-batch):
+per step, 100 steps after 15 warm-up steps). Peak memory is measured over training steps, including the planned
+micro-batches with the most tokens and with the most supervised tokens. It does not cover evaluation,
+checkpoints or export, and is not a guarantee for a whole run:
 
 | configuration (examples × accumulation) | tokens/s | response tokens/s | examples/s | step | peak memory | GPU util. | pilot epoch |
 |---|---|---|---|---|---|---|---|
@@ -367,7 +370,8 @@ training steps, and 10 of 12 of Qwen3-1.7B after 30 (limit 120 new tokens). With
 
 ## Known limits
 
-* The 24 GB preset was measured on a capped RTX PRO 6000, not on an RTX 4090 or A5500. Expect the memory to
+* The 24 GB preset was benchmarked (training steps only) on a capped RTX PRO 6000, not on an RTX 4090 or A5500, so it
+  is not verified for a 24 GB card. Full training there, evaluation and resume included, remains in #62. Expect the memory to
   carry over and the speed to be lower.
 * In #62 DDP was measured on 2 GPUs; 4 were not free.
 * In one of the smoke runs, ClearML's offline `close()` stalled after the run had finished. It is now

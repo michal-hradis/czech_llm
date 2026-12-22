@@ -1,5 +1,5 @@
 # qwen3-0.6b-pilot-fast.yaml with smaller micro-batches for one 24 GB GPU (RTX 4090, A5500); #62.
-# Verified on an RTX PRO 6000 with the process capped at 22.5 GiB, not yet on a real 24 GB card.
+# Training steps benchmarked on an RTX PRO 6000 with the process capped at 22.5 GiB; not verified on a real 24 GB card.
 # N GPUs: per_device_train_batch_size x accumulation x N = 64 (4 GPUs: gradient_accumulation_steps=2).
 name: qwen3-0.6b-pilot-24gb
 seed: 0
