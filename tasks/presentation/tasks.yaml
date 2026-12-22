@@ -140,6 +140,34 @@ tasks:
         inline_corrections: {corruption: [lowercase, sentence_start, names, mixed, none]}
     input: [{field: text, kind: text}]
 
+  corr.numeric_normalize:
+    empty: true
+    partition: {target_form: [iso_date, digits, words]}
+    stated:
+      - param: expression_types
+        when: {expression_types: [numbers]}
+        text: ["Týká se to jen počtů (např. návrhů, knih nebo stromů), ne peněžních částek, měr ani dat.",
+               "Převáděj jen čísla vyjadřující počet věcí; částky, jednotky a data ponech, jak jsou."]
+      - param: expression_types
+        when: {expression_types: [currency]}
+        text: ["Převáděj jen peněžní částky; ostatní čísla ponech, jak jsou.",
+               "Týká se to pouze částek v penězích (koruny, zlaté, eura, dolary)."]
+      - param: expression_types
+        when: {expression_types: [units]}
+        text: ["Převáděj jen údaje s jednotkami (délka, hmotnost, objem, plocha, procenta); ostatní čísla ponech.",
+               "Týká se to pouze měr a procent; počty, částky a data neměň."]
+      - param: expression_types
+        when: {expression_types: [dates], target_form: [digits]}
+        text: ["Týká se to jen dat; den zapiš jako „12.“, zbytek data ponech. Ostatní čísla neměň.",
+               "Převáděj pouze data (den slovy -> „12.“); počty, částky a jednotky ponech."]
+      - param: expression_types
+        when: {expression_types: [all]}
+        text: ["Týká se to všech počtů, částek, měr i dat (den data zapiš jako „12.“).",
+               "Převeď všechny takové údaje: počty, peníze, jednotky i dny v datech (jako „12.“)."]
+    unstated: {expression_types: "iso_date: the core says dates (the only generated combination)"}
+    supported: {target_form: [iso_date, digits, words]}
+    input: [{field: text, kind: text}]
+
   corr.whitespace_hyphenation:
     empty: true
     partition: {operations: [dehyphenate, join_lines, word_boundaries, all]}
@@ -288,6 +316,26 @@ tasks:
           set: {joiner: "\n\n"}
         - when: {unit: [line]}
           set: {joiner: "\n"}
+
+  ext.temporal_expressions:
+    empty: true
+    fill: {span_noun: časový údaj, span_noun_pl: časové údaje,
+           typ_note: '; každý objekt má navíc klíč "hodnota" s normalizovanou hodnotou (datum RRRR-MM-DD, neúplné datum RRRR-MM nebo RRRR, čas T14:30, doba trvání P3D, P2W, P5M, P1Y, PT4H nebo PT30M, období 1880/1889, opakování XXXX-WXX-3 pro každou středu), nebo null, když hodnotu nelze určit',
+           typ_value: 'typ údaje, "hodnota": normalizovaná hodnota (datum RRRR-MM-DD nebo RRRR-MM nebo RRRR, čas T14:30, doba trvání P3D/P2W/P5M/P1Y/PT4H/PT30M, období 1880/1889, opakování XXXX-WXX-3) nebo null'}
+    partition: {}
+    stated:
+      - param: types
+        text: ["Hledej jen tyto typy údajů: {types}.", "Zajímají mě pouze tyto typy: {types}; ostatní vynech.",
+               "Typy údajů: {types}."]
+      - param: resolve_relative
+        when: {resolve_relative: [true]}
+        text: ["Text dokumentu je ze dne {reference_date}; relativní údaje (např. „včera“) vztahuj k tomuto dni.",
+               "Dokument pochází ze dne {reference_date}.", "Datum dokumentu: {reference_date}."]
+      - param: resolve_relative
+        when: {resolve_relative: [false]}
+        text: ["Datum dokumentu není známo.", ""]
+    input_placeholders: [reference_date]
+    input: [{field: text, kind: text}]
 
   ext.text_diff:
     empty: true

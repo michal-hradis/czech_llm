@@ -36,9 +36,11 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `corr.whitespace_hyphenation` | `layout_reflow` → `restore_layout` | Single-line paragraphs are laid out as a narrow column with Czech hyphenation; 0–2 words are glued or split. Real hyphens are never split. Edits come from a character alignment widened to words. | operations all / word_boundaries; a share unchanged |
 | `corr.spelling_correct` | `spelling_noise` → `spelling_inverse` | Clean contemporary text gets n typed misspellings: i/y, mě/mně, s-/z-, ú/ů, bje/bě, doubled letters, keyboard typos, capitalization. A misspelling that is itself a word form of the pool lexicon is never used. Each edit is typed and inverts one corruption. | error_types all / typos / orthography / capitalization; n_errors 0–8 |
 | `corr.capitalization_restore` | `case_corruption` → `restore_case` | Only the letter case of a clean passage (contemporary text or a historical transcription, whose period capitalization is kept) is corrupted: the whole passage lower- or upper-cased, the capitals of sentence starts dropped, every capitalized or upper-case word inside a sentence lower-cased (names, places, acronyms as the source writes them), or a random 15–40 % of the words given missing or wrong case. Letters whose other case is not one letter (ß, ſ) are never recased. The original is the target, with one capitalization edit per changed word. Run config `configs/generation/det_capitalization.yaml` (#57). | corruption lowercase / uppercase / sentence_start / names / mixed / none |
+| `corr.numeric_normalize` | `numeric_normalize_passages` → `numeric_normalize` | A clean prose passage with no number, date or time word gets 1–5 template sentences carrying full dates, counts, money amounts or measures of known value (see [Dates, times and numbers](#dates-times-and-numbers-28)). The target rewrites the requested types in the target form; an edit covers the number only (`pět` → `5`, `dvanáctého` → `12.`) or the whole date (→ ISO), with the value in `attrs`. Run config `configs/generation/det_numeric.yaml`. | target_form iso_date (dates) / digits (any) / words (numbers, currency, units); 8 % unchanged |
 | `corr.punctuation_restore` | `punctuation_strip` → `restore_punctuation` | Punctuation of the scope is removed (and the text lower-cased) from Wikipedia, written UD or BUT-LCC news text. The target is the original. | scope commas_only / all_punctuation / punctuation_and_case; a share unchanged |
 | `corr.ocr_correct` | `ocr_passages` → `ocr_reference` | **synthetic:** a clean historical transcription with OCR noise (the benchmark's confusion model) at the requested level. **aligned_real:** a real OCR passage, with its manual transcription as a `reference` source (see below). The original OCR lines are kept. | noise_level clean / light / medium / heavy; input_kind synthetic / aligned_real |
 | `corr.ocr_flag` | `ocr_passages` → `ocr_reference` | The same target as `corr.ocr_correct`, rendered as flagged spans. | granularity word |
+| `ext.temporal_expressions` | `temporal_passages` → `temporal_spans` | The same construction with dates (full, month, year), relative day and year words, times, durations, periods and weekly repetition, plus numeric distractors. Spans of the requested types with `attrs.hodnota`; relative words resolved against `reference_date`, else null. | types (drawn: all five, datum, or 2–3 of them); resolve_relative; 8 % empty |
 | `seg.reorder` | `reorder_units` → `document_order_v2` | n consecutive units, shown in an order that is not the identity and keeps at most half of the items in place. The target is the document order. | unit sentence / paragraph / line (OCR lines); id_style; anchor_first |
 | `seg.split` | `split_units` → `gold_segments` | Segments joined into one line. **sentence:** UD gold sentences only, and only where every segment has at least 3 words and final punctuation. **paragraph:** the source's paragraph breaks. | unit sentence / paragraph; a share of single sentences with an inner period |
 | `seg.intruder` | `intruder_items` → `inserted_item` | 3–9 sentences of one paragraph, with one sentence inserted at a non-initial position. The inserted sentence comes from another document of the same split, period, genre and text origin, in another component. | difficulty easy; may_be_none with a share without an intruder |
@@ -108,6 +110,10 @@ On top of these, each generator checks its own target:
   - **capitalization:** input and target have the same length and the same case-folded text
     (punctuation, whitespace, diacritics and digits unchanged); a whole-text corruption is
     exactly the target lower- or upper-cased; corruption none has no edits, any other has some.
+  - **dates and numbers:** the grammar (`scan`) finds in the input exactly the recorded
+    expressions with their values (so the background has none); every remaining expression
+    of the target parses to the same kind and value, and none of the requested types is left
+    in the source form; spans are the input at their offsets and values are TIMEX-like.
   - **OCR:** at least 70 % of the words are unchanged; a clean input has no edits; a noisy input
     has edits; an aligned_real record has its reference transcription.
 - **ordering:** the order is a permutation of the item ids, not the presented order, and its
@@ -219,6 +225,45 @@ passages exceed the pilot trainer's `max_length: 4096` (input + output)
 and would be dropped there. Selected mode stays under 800 input tokens. The configs' length bins
 set the share of such passages; no extra filter.
 Presented samples: `data/generation/det-59-inverse/long_features_presented.md`.
+
+## Dates, times and numbers (#28)
+
+`czech_gen/det/numeric.py` builds `corr.numeric_normalize` and `ext.temporal_expressions` from
+values drawn in code, so the value of every expression is known.
+
+- **Background.** A passage of whole single-line paragraphs of running text (4+ words, ending
+  a sentence: no headings or link lists) from contemporary edited text or a historical
+  transcription. It must contain no digit, Roman numeral, number word, ordinal, month, weekday,
+  money or measure word, and no time word (rok, den, ráno, tehdy, doba, letopočet, ...). The
+  screen is deliberately broad: a temporal expression left in the background would be a
+  missing span. About 4 % of the documents tried pass.
+- **Insertion.** 1–5 template sentences go between the passage's sentences (a recorded
+  `replace_spans` transform; the recipe lists each expression's kind, form and value).
+  Prepositions (v/ve, dne, roku, v letech) are outside the span.
+- **Forms**, from small explicit tables, no general morphology:
+  - full dates `12. března 1868`, `12. 3. 1868`, `12.3.1868`, `12. III. 1868`, `1868-03-12`,
+    `dvanáctého března 1868`; `v březnu 1868`, `roku 1868`, `v letech 1880–1889`;
+  - relative `předevčírem`, `včera`, `dnes`, `zítra`, `pozítří`, `loni`, `letos`;
+  - times `ve 14:30`, `v 8.15 hod.`, `v devět hodin večer`; weekly `každou středu`;
+  - durations, counts, money (koruny, zlaté, eura, dolary) and measures (km, kg, l, m, ha, %)
+    with the noun in the accusative: `tři dny`, `25 návrhů`, `jednu korunu`.
+  Numbers in words are 1–9999 with fixed agreement: 1–4 with the noun's gender, otherwise not
+  ending in 1–4 (except teens), written `dvacet pět` (not `pětadvacet`).
+- **Targets.** The generator does not copy the recipe: it scans the input with the same grammar,
+  requires the result to equal the recorded expressions, and derives the target from the scan.
+  Values: dates `1868-03-12` / `1868-03` / `1868`, times `T14:30`, durations `P3D`, `P2W`,
+  `P5M`, `P1Y`, `PT4H`, `PT30M`, periods `1880/1889`, weekly `XXXX-WXX-3`.
+- **Distractors.** `corr.numeric_normalize`: expressions of the other types, in any form (never
+  a written-out date unless dates are requested; never a date with `words`, since its year
+  would be a number). `ext.temporal_expressions`: temporal expressions of the other types and
+  counts, money and measures. About 8 % of the records have no target (unchanged text, `[]`).
+- **Not generated:** `written_out_for_speech`; words with dates or `all`; `iso_date` with
+  anything but dates (refused when the run is set up); years, decimals and times in words for
+  normalization; abbreviated units (Kč, km); dates without a year; feast-day datings, centuries
+  and decades; the CNEC and teacher routes of the catalogue.
+- **Limits.** The template sentences are not about the passage's topic, and relative words
+  are shown with a tense that fits them but not the passage. The reference date is drawn in
+  the document's year (or its period).
 
 ## Real OCR and its transcriptions
 

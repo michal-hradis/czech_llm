@@ -1605,7 +1605,7 @@ Normalize dates, numbers, currencies and units to a requested form (ISO date, di
 | Sources | resources: `dataset_historical`, `dataset_contemporary`, `teacher_llm`; unit: passage; length: 10–200 words |
 | Canonical target | `text_edit` – Each edit replaces one expression; edits carry attrs with the normalized value (e.g. date=1868-03-12). |
 | Representations | **corrected_text** (default), edit_list, edit_json |
-| Generation | **hybrid** – Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value. |
+| Generation | **hybrid** – Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value. Deterministic route (#28, czech_gen/det/numeric.py): a clean passage screened for any number, date or time word receives template sentences with dates, counts, amounts and measures of known value in a source form (iso_date: non-ISO full dates; digits: numbers and written-out days in words; words: numbers in digits, 1-9999 with fixed agreement only) plus distractors of other types; edits cover only the number part (the whole date for ISO). written_out_for_speech is not generated, nor words with dates. |
 | Evaluation | silver – values parsed and compared automatically |
 | Benchmark candidate | no |
 
@@ -1619,6 +1619,10 @@ Normalize dates, numbers, currencies and units to a requested form (ISO date, di
 
 - „Převeď všechna data v textu do formátu RRRR-MM-DD. Jinak text neměň.“ *(explicit_output)*
 - „Přepiš číslovky v textu slovy tak, aby se text dal plynule přečíst nahlas.“ *(descriptive)*
+- „Čísla zapsaná slovy přepiš číslicemi (bez mezer mezi řády, např. 2500). Jinak text neměň.“ *(explicit_output)*
+- „Čísla zapsaná číslicemi přepiš slovy ve tvaru, který odpovídá větě (např. „25 korun“ → „dvacet pět korun“, ne „pětadvacet“). Zbytek textu ponech beze změny.“ *(descriptive)*
+- „Sjednoť zápis dat: každé úplné datum přepiš do tvaru RRRR-MM-DD, nic jiného neměň.“ *(terse)*
+- „Nahraď číslovky vyjádřené slovy číslicemi (bez mezer mezi řády); ostatní text zůstane stejný.“ *(terse)*
 
 **Example 1** (representation `corrected_text`; target_form: iso_date; expression_types: dates):
 
@@ -2431,11 +2435,11 @@ Find dates and temporal expressions (absolute, relative, durations, periods, his
 | Sources | resources: `dataset_historical`, `dataset_contemporary`, `dataset_ocr`, `cnec`, `teacher_llm`, `judge_llm`; select: genre: news, periodical, administrative, encyclopedic, nonfiction; text_origin: born_digital, transcription, ocr_corrected, ocr; requires: date; unit: passage; length: 10–300 words. Date-dense passages: news (relative dates: včera, minulý týden), parliamentary records, chronicles, historical datings (o sv. Janě, léta Páně 1620, 3. t. m. = tohoto měsíce, ult. = ultimo), Roman-numeral months (3. IV. 1921). CNEC t* annotations give gold spans for contemporary sentences. |
 | Canonical target | `spans` – attrs.hodnota is a TIMEX3-like normalized value: ISO date/partial date (1918-10-28, 1885-01, 1620), time (T14:00), duration (P3D), period (1880/1889), set (každou středu -> XXXX-WXX-3); "null" when the expression cannot be normalized (e.g. "kdysi"). |
 | Representations | **json_records** (default), json_offsets, span_list, inline_tags |
-| Generation | **hybrid** – Spans: CNEC gold (contemporary) or rule-based Czech date grammar (month names incl. historical and genitive forms, Roman numerals, relative expressions, feast days from a calendar list) + teacher for misses. Values: the deterministic normalizer computes the value from the span and reference_date; teacher values are used only where the normalizer returns nothing, and then judge-checked. |
+| Generation | **hybrid** – Spans: CNEC gold (contemporary) or rule-based Czech date grammar (month names incl. historical and genitive forms, Roman numerals, relative expressions, feast days from a calendar list) + teacher for misses. Values: the deterministic normalizer computes the value from the span and reference_date; teacher values are used only where the normalizer returns nothing, and then judge-checked. Deterministic route (#28, czech_gen/det/numeric.py): a clean passage screened for any number, date or time word receives template sentences with expressions of known value (full and partial dates, years, periods, times, durations, weekly repetition, relative day/year words) and numeric distractors; spans and values come from the same explicit grammar and must equal the recorded ones. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
-**Parameters:** `types` (subset of [datum, čas, doba_trvání, období, opakování]); `resolve_relative` (True, False) – true only when reference_date is given
+**Parameters:** `types` (datum, čas, doba_trvání, období, opakování) – the requested types (a non-empty subset; the label set of the target); `resolve_relative` (True, False) – true only when reference_date is given
 
 **Validation:** target – spans are substrings at their offsets; normalizer and teacher agree on value (or judge); values are valid TIMEX-like strings; relative values only with reference_date. Format – representation checks; hodnota parses. Metric – span F1; value accuracy on matched spans.
 
@@ -2445,6 +2449,9 @@ Find dates and temporal expressions (absolute, relative, durations, periods, his
 
 - „Najdi v textu všechny časové údaje a ke každému uveď jeho hodnotu ve tvaru RRRR-MM-DD. Text dokumentu je ze dne {reference_date}.“ *(explicit_output)*
 - „Vypiš všechna data, která se v textu objevují, v přesném znění.“ *(terse)*
+- „Najdi v textu časové údaje a urči jejich typ.“ *(terse)*
+- „Vyhledej v textu všechny časové údaje požadovaných typů. Každý uveď v přesném znění, v jakém se v textu vyskytuje.“ *(descriptive)*
+- „Projdi text a vypiš z něj časové údaje: data, časy, doby trvání, období nebo pravidelná opakování, podle zadání níže.“ *(descriptive)*
 
 **Example 1** (representation `json_records`; types: [datum]; resolve_relative: True):
 
