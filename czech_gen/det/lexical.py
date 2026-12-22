@@ -66,19 +66,33 @@ def fold(s: str) -> str:
     return "".join(out)
 
 
-def find(text: str, term: str, matching: str) -> list[tuple[int, int]]:
-    if matching == "exact_word":
-        return find_matches(text, term)
-    if matching == "exact_string":
-        return [(m.start(), m.end()) for m in re.finditer(re.escape(term), text)]
+def _regex(term: str, matching: str, text: str) -> tuple[str, str, int]:
+    """(pattern, haystack, flags) of a term under a matching rule; offsets in haystack are text's."""
     whole = r"(?<![^\W\d_])" + "{}" + r"(?![^\W\d_])"
+    if matching == "exact_word":
+        return whole.format(re.escape(term)), text, 0
+    if matching == "exact_string":
+        return re.escape(term), text, 0
     if matching == "ignore_case":
-        return [(m.start(), m.end()) for m in re.finditer(whole.format(re.escape(term)), text, re.IGNORECASE)
-                if len(m.group(0)) == len(term)]
+        return whole.format(re.escape(term)), text, re.IGNORECASE
     if matching == "ignore_case_diacritics":
-        ft = fold(text)
-        return [(m.start(), m.end()) for m in re.finditer(whole.format(re.escape(fold(term))), ft)]
+        return whole.format(re.escape(fold(term))), fold(text), 0
     raise ValueError(f"unknown matching {matching!r}")
+
+
+def find(text: str, term: str, matching: str) -> list[tuple[int, int]]:
+    pat, hay, flags = _regex(term, matching, text)
+    return [(m.start(), m.end()) for m in re.finditer(pat, hay, flags)
+            if matching != "ignore_case" or len(m.group(0)) == len(term)]
+
+
+def has_overlap(text: str, term: str, matching: str) -> bool:
+    """Two occurrences of the term overlap ("velmi velmi" in "velmi velmi velmi"): non-overlapping
+    search would miss one, so such plans are refused."""
+    pat, hay, flags = _regex(term, matching, text)
+    starts = [m.start() for m in re.finditer(f"(?=({pat}))", hay, flags)
+              if matching != "ignore_case" or len(m.group(1)) == len(term)]
+    return len(starts) > len(find(text, term, matching))
 
 
 def selected(matches: list, occurrence: str) -> list:
@@ -307,7 +321,8 @@ def _absent_term(text: str, outside: str, matching: str, rng) -> str | None:
         cands = [c for c in cands if not find(text, c, matching)]
         if cands:
             return _pick(rng, cands)
-    w = _pick(rng, [w for w in _words(outside) if len(w) >= 4 and fold(w) not in fold(text)])
+    ft = fold(text)
+    w = _pick(rng, [w for w in _words(outside) if len(w) >= 4 and fold(w) not in ft])
     if w and matching == "ignore_case_diacritics":
         w = fold(w)
     return w
@@ -394,7 +409,11 @@ def sample_plan(op: str, params: dict, text: str, outside: str, rng) -> dict | N
         occ = params["occurrence"]
         need = {"second": 2, "third": 3}.get(occ, 1)
         if empty:
-            term = _absent_term(text, outside, matching, rng)
+            term = None
+            if need > 1 and rng.random() < 0.5:      # present, but fewer times than requested
+                few = [w for w in dict.fromkeys(_words(text)) if 0 < len(find(text, w, matching)) < need]
+                term = _pick(rng, few)
+            term = term or _absent_term(text, outside, matching, rng)
         else:
             term = _term(text, matching, rng, 2) if occ in ("all", "last") and rng.random() < 0.6 else None
             term = term or _term(text, matching, rng, need)
@@ -443,6 +462,9 @@ def sample_plan(op: str, params: dict, text: str, outside: str, rng) -> dict | N
 
 def check_plan(text: str, plan: dict) -> list[tuple[int, int]]:
     """The answer spans, or ValueError when the plan would be ambiguous on this text."""
+    terms = plan["terms"] if "terms" in plan else [plan["term"]] if "term" in plan else []
+    if any(has_overlap(text, t, plan.get("matching", "exact_word")) for t in terms):
+        raise ValueError("two occurrences of a term overlap")
     spans = plan_spans(text, plan)
     texts = [text[a:b] for a, b in spans]
     if len(set(texts)) != len(texts) and plan["op"] != "occurrences":

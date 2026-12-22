@@ -85,6 +85,21 @@ def test_ambiguous_plans_are_refused():
                             "occurrence": "all"})
 
 
+def test_overlapping_occurrences_are_refused():
+    text = "Bylo to velmi velmi velmi dobré."
+    assert L.has_overlap(text, "velmi velmi", "exact_word")
+    assert not L.has_overlap(text, "velmi", "exact_word")
+    assert L.has_overlap("Ano ANO ano.", "ano ano", "ignore_case")
+    assert L.has_overlap("aaaa", "aa", "exact_string")
+    for occ in ("all", "second", "last"):
+        with pytest.raises(ValueError):
+            L.check_plan(text, {"op": "occurrences", "term": "velmi velmi", "matching": "exact_word",
+                                "occurrence": occ})
+    with pytest.raises(ValueError):
+        L.check_plan(text, {"op": "boolean", "terms": ["velmi velmi", "dobré"], "matching": "exact_word",
+                            "unit": "sentence", "condition": "and"})
+
+
 def test_every_plan_has_czech_wording():
     plans = [
         {"op": "occurrences", "term": "x", "matching": m, "occurrence": o, "v": v}
@@ -132,6 +147,9 @@ def test_lexical_records(prose_pool, tmp_path):  # noqa: F811
         assert r["input"]["plan"] not in ex["messages"][0]["content"]
         if plan["op"] == "occurrences":
             assert ex["meta"]["rendering"] == "inline_tags"
+        # the empty-answer clause is offered whatever the answer is, so it does not give it away
+        if ex["meta"]["format"]["clause"] is not None and ex["meta"]["rendering"] in ("span_list", "json_records"):
+            assert ex["meta"]["format"]["empty"] is not None, ex["meta"]
     # a stored command that is not the plan's is caught, and so is a wrong target
     r = next(r for r in acc if r["target"]["spans"])
     bad = dict(r, input=dict(r["input"], command=r["input"]["command"] + " Navíc."))

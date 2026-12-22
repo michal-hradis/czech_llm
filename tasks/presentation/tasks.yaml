@@ -366,7 +366,7 @@ tasks:
     input: [{field: text, kind: text}]
 
   ext.lexical_match:
-    empty: {result: [empty]}
+    empty: true          # the same clause whatever the result, so it does not give the answer away
     fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: '; "typ" je vždy "shoda"', typ_value: '"shoda"',
            tag_examples: "<shoda>…</shoda>"}
     partition: {}
