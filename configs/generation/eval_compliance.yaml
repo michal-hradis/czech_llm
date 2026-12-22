@@ -1,0 +1,21 @@
+# Instruction compliance (#36): eval.instruction_compliance from the accepted records of the #22
+# deterministic run det-22 (production); eval_compliance_teacher.yaml is the smoke variant from the
+# #23 OpenRouter teacher smoke runs. Deterministic: no teacher calls.
+#
+#   uv run czech-gen sample   --config configs/generation/eval_compliance.yaml --out data/generation/eval-36-compliance
+#   uv run czech-gen generate --config configs/generation/eval_compliance.yaml --out data/generation/eval-36-compliance
+#   uv run czech-gen validate --config configs/generation/eval_compliance.yaml --out data/generation/eval-36-compliance
+name: eval-compliance
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 36
+tasks:
+  eval.instruction_compliance:
+    n: 60
+    sampler: compliance_response
+    generator: compliance_labels
+    from_runs: [data/generation/det-22]
+    parameters: {n_violations: {choice: {0: 1, 1: 2, 2: 1}}}
+    max_words: 700

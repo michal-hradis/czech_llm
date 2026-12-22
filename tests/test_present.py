@@ -145,7 +145,11 @@ def semantic_answer(cat, rec, ex):
 
 
 def presenter_items_field(rec):
-    return "candidates" if "candidates" in rec["input"] else "items"
+    """The input field of the items: candidates, items, or another dict of texts (sentences)."""
+    for k in ("candidates", "items"):
+        if k in rec["input"]:
+            return k
+    return next(k for k, v in rec["input"].items() if isinstance(v, dict))
 
 
 ID_FREE = {"reordered_text", "renumbered_items", "reordered_passages"}   # renderings of items without ids

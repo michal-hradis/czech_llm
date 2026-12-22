@@ -1,0 +1,66 @@
+# Teacher generators of #34, part 2: keyphrases (verbatim, ranked), generated keywords / topic
+# labels, topic classification and user-defined categories, on dataset v0.2 train with the
+# definitive bench-0.2 exclusions. A smoke run (mode: smoke): Gemma 4 31B IT (Apache 2.0)
+# through OpenRouter, thinking off.
+# docs/teacher_generation_ext.md.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/teacher_ext_keywords.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_ext_keywords.yaml --out DIR
+name: teacher-ext-keywords
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  ext.keyphrases:
+    n: 16
+    sampler: generic_text
+    generator: keyphrase_teacher
+    length_words: [60, 300]
+    parameters:
+      k: {choice: {3: 1, 5: 2, 7: 1, 10: 1}}
+      phrase_length: {choice: {both: 2, words: 1, phrases: 1}}
+    mixture: {by: period_group, weights: {contemporary: 3, historical: 1}}
+  sum.keywords_generate:
+    n: 16
+    sampler: generic_text
+    generator: keywords_teacher
+    length_words: [60, 400]
+    parameters:
+      n: {choice: {3: 1, 5: 2, 7: 1}}
+      kind: {choice: {keywords: 2, topic_labels: 1}}
+    mixture: {by: text_origin, weights: {born_digital: 2, transcription: 1, ocr: 1}}
+  cls.topic:
+    n: 16
+    sampler: topic_passage
+    generator: topic_teacher
+    length_words: [40, 300]
+    escape_share: 0.1                # every hinted topic left out: jiné controls
+    hint_share: 0.6                  # hinted topics offered; the rest are random label sets
+    parameters:
+      label_mode: {choice: {single: 2, multi: 1}}
+      label_source: teacher
+      definitions: {choice: {names_only: 2, with_definitions: 1}}
+      label_set_size: {choice: {4: 1, 5: 1, 6: 1, 8: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
+  cls.custom_categories:
+    n: 12
+    sampler: category_items
+    generator: categories_teacher
+    length_words: [60, 900]
+    item_words: [15, 150]
+    hint_share: 0.75                 # hinted topics among the categories; the rest random
+    parameters:
+      multi_label: {choice: {true: 2, false: 1}}
+      definitions: {choice: {names_only: 1, with_definitions: 1, with_exclusions: 1}}
+      uncertain_label: {choice: {none: 3, nelze rozhodnout: 1}}
+      n_items: {choice: {3: 1, 4: 1, 5: 1, 6: 1}}
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}

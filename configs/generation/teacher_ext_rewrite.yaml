@@ -1,0 +1,56 @@
+# Teacher generators of #34, part 1: real-OCR correction and flagging (teacher route),
+# orthography normalization and shortening, on dataset v0.2 train with the definitive bench-0.2
+# exclusions. A smoke run (mode: smoke): Gemma 4 31B IT (Apache 2.0) through OpenRouter, thinking
+# off; production runs use the teacher chosen in #8. docs/teacher_generation_ext.md.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/teacher_ext_rewrite.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_ext_rewrite.yaml --out DIR
+#   uv run czech-gen validate --config configs/generation/teacher_ext_rewrite.yaml --out DIR
+name: teacher-ext-rewrite
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  # Real-OCR teacher route: optional, NOT in the initial production mix. Synthetic OCR noise on
+  # clean text (#22) is the main source, with real OCR aligned to manual transcriptions where
+  # available. At most a small, inspected conservative subset may be added later; the
+  # unrestricted `ocr_teacher` is for analysis only. Unchanged records are not verified clean OCR.
+  corr.ocr_correct:
+    n: 16
+    route: teacher                   # real uncorrected OCR, teacher target (input_kind teacher)
+    sampler: real_ocr_passage
+    generator: ocr_teacher_conservative
+    length_words: [40, 200]
+    select: {period: [1800-1849, 1850-1899, 1900-1944]}
+    mixture: {by: period, weights: {1800-1849: 1, 1850-1899: 2, 1900-1944: 2}}
+  corr.ocr_flag:
+    n: 8
+    route: teacher
+    sampler: real_ocr_passage
+    generator: ocr_teacher_conservative
+    length_words: [40, 200]
+  hist.orthography_normalize:
+    n: 16
+    sampler: orthography_passage
+    generator: orthography_teacher_conservative   # initial production mix; orthography_teacher keeps
+    teacher: {max_attempts: 2}       # other edits with a note. Here: one retry for suspected lexical changes, then excluded
+    length_words: [30, 200]
+    select: {text_origin: [ocr, transcription]}
+    parameters: {orthography: {choice: {bratrsky: 3, 19th_century: 1}}}
+    mixture: {by: period, weights: {pre1800: 2, 1800-1849: 1, 1850-1899: 1}}
+  rw.shorten:
+    n: 16
+    sampler: shorten_passage
+    generator: shorten_teacher
+    length_words: [80, 400]
+    within_limit_share: 0.06
+    mixture: {by: period_group, weights: {contemporary: 3, historical: 1}}
