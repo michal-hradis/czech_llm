@@ -140,6 +140,35 @@ All numbers: bench-0.2, all 1,095 requests per configuration, strict scoring unl
   Gemma 31B nothink, Qwen3.8 nothink and Gemma 26B nothink.
 * **No request failed** in any run.
 
+### FP8 weights (checked in #8)
+
+[RedHatAI/gemma-4-31B-it-FP8-block](https://huggingface.co/RedHatAI/gemma-4-31B-it-FP8-block)
+(FP8 block-quantized weights, bf16 KV cache) was run on bench-0.2 with the same workflow,
+config `gemma-4-31b-fp8.nothink`. It was added after this table, so the ranks below come from the
+23-configuration report, in which every rank shifts slightly.
+
+| | bf16 (`gemma-4-31b.nothink`) | FP8 (`gemma-4-31b-fp8.nothink`) |
+|---|---:|---:|
+| weights in GPU memory | 57.9 GiB | 30.6 GiB |
+| KV cache at GPU_UTIL 0.92, one GPU | 25.5 GiB | 53.6 GiB (85k tokens) |
+| requests / s (runner concurrency 128) | 4.20 | 7.63 |
+| GPU-s / 1k requests | 238 | 131 |
+| mean rank (23 configurations), 95 % interval | 7.50 (6.93–9.07) | 7.96 (7.21–9.36) |
+| gold-reference tasks only | 6.44 | 7.38 |
+| P(bf16 ranks ahead), paired bootstrap | | 73 % |
+
+* **Quality:** every per-task difference is inside the 95 % intervals. Small losses on
+  spelling (edit F0.5 0.830 → 0.815), NER (0.862 → 0.854) and claim verification; gains on
+  lemmatization (0.867 → 0.896 strict, fewer dropped words; lenient 0.931 vs 0.928) and relevant
+  spans (0.897 → 0.928). Translation chrF 62.4 vs 62.3, OCR CER 0.025 vs 0.026.
+* **Judge:** summaries faithful 0.63 vs 0.57 (30 items), hallucinated claims 0.077 vs 0.073,
+  language errors 1.6 vs 1.2 per 100 words; modernization meaning preserved 0.23 vs 0.27, fewer
+  unnecessary changes (2.4 vs 1.8). No consistent direction.
+* **Throughput:** the 1.8× speed-up comes from the larger KV cache (more sequences per batch)
+  and FP8 matrix kernels on Blackwell; the bf16 model is KV-limited on one GPU.
+* **Conclusion:** FP8 is an acceptable replacement for bf16 for bulk generation where the
+  1.8× throughput matters. The bf16 model stays the reference.
+
 ### Confidence intervals
 
 * **Per task.** Every task score has a 95 % percentile bootstrap interval over its main cases
