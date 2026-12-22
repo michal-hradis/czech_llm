@@ -1,0 +1,44 @@
+# Query-focused output over a passage (#35): sum.focused and ret.query_title (generate_title)
+# from query bundles; a small smoke batch on dataset v0.2 train with the definitive bench-0.2
+# exclusions. Teacher: Gemma 4 31B IT through OpenRouter (smoke teacher, Apache 2.0).
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   uv run czech-gen sample --config configs/generation/rag_focused.yaml --out DIR
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run ...  # bundles
+#   uv run czech-gen sample ...                                  # focused / title instances
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run ...  # points and titles
+#   uv run czech-gen validate ...
+name: rag-focused
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 35
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  ret.query_generate:            # query bundles on longer, multi-paragraph passages
+    n: 36
+    sampler: generic_text
+    generator: query_bundle
+    length_words: [120, 300]
+    parameters: {n_queries: 3, style: question}
+    select: {genre: [news, periodical, administrative, encyclopedic, nonfiction], requires: [paragraphs]}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  sum.focused:
+    n: 24
+    from_task: ret.query_generate
+    sampler: focus_from_bundle
+    generator: focused_teacher
+    parameters: {n_points: up_to_5, focus_kind: {choice: {query: 2, aspect: 1}}, multi_document: false}
+    foreign_share: 0.15
+  ret.query_title:
+    n: 20
+    from_task: ret.query_generate
+    sampler: title_from_bundle
+    generator: query_title_teacher
+    parameters: {mode: generate_title, max_words: {choice: {6: 1, 8: 2, 10: 1}}}

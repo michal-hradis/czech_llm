@@ -377,7 +377,9 @@ class Run:
             ledger = Ledger(store)
             by_profile: dict[str, list[dict]] = {}
             issued = {}
+            recs = store.records()
             for tid in self._teacher_tasks(tasks):
+                self.generators[tid].records = recs  # teachers whose checks read the upstream record
                 prof = self.teacher_settings[tid].get("profile")
                 if not prof and send is None:
                     raise ValueError(f"{tid}: no teacher profile configured (teacher: {{profile: ...}})")

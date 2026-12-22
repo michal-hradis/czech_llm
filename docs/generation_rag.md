@@ -10,7 +10,8 @@ The code is in `czech_gen/rag/`:
 
 - query understanding: `queries.py`, run config `configs/generation/rag_query.yaml`;
 - structured search requests: `search.py`, `configs/generation/rag_search.yaml`;
-- tasks over retrieved passages: `evidence.py`, `configs/generation/rag_evidence.yaml`.
+- tasks over retrieved passages: `evidence.py`, `configs/generation/rag_evidence.yaml`;
+- query-focused output over a passage: `focused.py`, `configs/generation/rag_focused.yaml`.
 
 SQL generation is out of scope (#33). Read-only SQL over synthetic databases may follow the
 search-request route later: a canonical query first, then the teacher writes the question.
@@ -499,5 +500,78 @@ facts, not reasoning that links them).
   - The follow-up query is the question's own words, not a query aimed at the missing
     information, and it is not checked by retrieval.
   - `doptat se` has no examples yet (needs a teacher decision from the new input).
-- **Not yet implemented:** sum.focused and ret.query_title (generate mode) are left for a
-  follow-up PR.
+
+## Query-focused output over a passage
+
+Both tasks take a query bundle's passage as the input text and one of its queries as the focus.
+The query's evidence offsets make the focus check mechanical.
+
+### `sum.focused`
+
+**Instance (`focus_from_bundle`).**
+- The text is the bundle passage.
+- The focus is a bundle question (`focus_kind: query`) or its keyword form (`aspect`).
+- In `foreign_share` of the instances (0.15), the focus comes from another bundle of another
+  document (construction `foreign`). That bundle's passage is the focus's generation context
+  (`focus@context`). The sampler reads the run's records for it.
+- The focus is part of the instruction: the catalogue seeds contain `{focus}`, and it is a core
+  placeholder.
+
+**Target (`focused_teacher`).** Points, each one Czech sentence, with an exact supporting quote.
+The checks are:
+- the number of points (exact, or at most 5);
+- one sentence each, at most 40 words (abbreviations such as "Jul." do not end a sentence);
+- all points different;
+- every quote located in the text, in text order;
+- **own focus:** at least one point, and one quote overlapping the query's evidence;
+- **foreign focus:** whether the text says anything is the teacher's call. An empty list is
+  presented as „Žádné“.
+
+### `ret.query_title` (generate_title)
+
+**Instance (`title_from_bundle`).** A bundle question and its passage.
+
+**Target (`query_title_teacher`).** A title of the part of the text that answers the query. The
+checks are:
+- at most `max_words` words, one line;
+- no question and no final period;
+- not the query itself, and no reference to "the text";
+- at least one word sharing its stem with the query's evidence quotes (about the relevant part);
+- its lower-case words are in the pool lexicon or share a stem with the text.
+
+`extract_heading` needs documents with section headings and is not generated.
+
+### Smoke run (2026-12-22)
+
+- **Configuration:** `configs/generation/rag_focused.yaml`: bundles of 3 questions on passages
+  of 120–300 words with paragraphs, half historical.
+- **Teacher:** Gemma 4 31B IT through OpenRouter (temperature 0, seed 0, thinking off).
+- **Storage:** `data/generation/rag-focused-35`.
+- **Cost:** $0.038, plus $0.038 for an earlier run whose sentence check rejected abbreviations
+  ("Jul. Hancy…").
+
+| task | accepted | rejected | composition |
+|---|---|---|---|
+| ret.query_generate (bundles) | 31 | 5 | |
+| sum.focused | 23 | 1 | 21 own focus, 2 foreign (both empty); 12 query, 11 aspect; points: 16 × 1, 2 × 2, 2 × 3, 1 × 5 |
+| ret.query_title | 11 | 1 | max_words 6/8/10 |
+
+- **Rejections:** the points missed the evidence of the focus (1), and a misspelled title word
+  ("postojevu").
+- 20 of 23 focused summaries and 9 of 11 titles needed one attempt.
+- `czech-gen validate` finds no problems.
+- **Samples.**
+  - Points paraphrase the relevant sentence faithfully ("Malé nezávislé pivovary mají roční
+    výstav do 200 tisíc hektolitrů piva.").
+  - Titles name the relevant part, not the passage's topic ("Termín demolice celého bloku v
+    místě Trafačky", "Získání titulu juniorské mistryně Evropy v sedmiboji").
+
+### Limitations
+
+- **Narrow focuses.** A bundle query is narrow, so most focused summaries have one point. Broader
+  aspects (a topic spanning several paragraphs) need another focus source.
+- **Only `up_to_5`.** Exact point counts (1, 2, 3, 5) are checked but not generated in the smoke
+  run. The run config cannot mix integer and string values in one weighted choice.
+- **No judge.** Whether each point follows from its quote is the teacher's call, and so is
+  whether a title is faithful beyond the stem overlap.
+- **Single passages.** `multi_document` summaries are not generated.

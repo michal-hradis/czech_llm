@@ -521,6 +521,14 @@ tasks:
     input: [{field: question, kind: query}, {field: passages, kind: passages}]
     empty: true
 
+  ret.query_title:
+    partition: {}
+    stated:
+      - param: max_words
+        text: ["Titulek má nejvýše {max_words} slov.", "Použij nejvýše {max_words} slov."]
+    supported: {mode: [generate_title]}
+    input: [{field: query, kind: query}, {field: text, kind: text}]
+
   ret.evidence_sufficiency:
     partition: {}
     stated: []
@@ -572,3 +580,18 @@ tasks:
         when: {granularity: [sentence]}
         text: ["Vybírej celé věty.", "Úseky jsou celé věty.", ""]
     input: [{field: query, kind: query}, {field: text, kind: text}]
+
+  sum.focused:
+    partition: {}
+    stated:
+      - param: n_points
+        when: {n_points: [up_to_5]}
+        text: ["Uveď nejvýše 5 bodů.", "Napiš nejvýše pět bodů."]
+      - param: n_points
+        when: {n_points: [1, 2, 3, 5]}
+        text: ["Počet bodů: {n_points}.", "Napiš přesně tolik bodů: {n_points}."]
+    unstated: {focus_kind: the input shows it}
+    core_placeholders: [focus]
+    supported: {multi_document: [false]}
+    input: [{field: text, kind: text}]                # the focus is in the instruction (core_placeholders)
+    empty: true
