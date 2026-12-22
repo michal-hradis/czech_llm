@@ -217,6 +217,86 @@ rejected by the Latin-script check added after this run; they are diagnostics fo
 - Topic is not a classification dimension (cls.topic covers it).
 - inflected_forms expansion and need_facets decomposition are not generated.
 
+## Query expansion: teacher comparison and the corpus-informed route
+
+### Query-only teachers compared (review of #41)
+
+`scripts/compare_expansion_teachers.py` sends the same `expansion_teacher` request for 40
+keyword queries of the `rag-query-35b` bundles (max_items 8, the four expansion types in
+rotation) to Gemma 4 31B and to Qwen3.5-397B-A17B (open weights, Apache 2.0;
+`configs/teachers/qwen3.5-397b-a17b.openrouter.yaml`), both through OpenRouter, and parses the
+answers with the generator's checks (at the time, an expression repeating a query term rejected
+the whole answer).
+
+| teacher | accepted | rejected | expressions | empty lists | words not in the lexicon | cost |
+|---|---|---|---|---|---|---|
+| Gemma 4 31B | 34 | 6 | 109 | 7 | 5 | $0.002 |
+| Qwen3.5-397B-A17B | 25 | 15 | 115 | 9 | 5 | $0.014 |
+
+Neither teacher is reliable for query-only historical vocabulary. Qwen gives more inflected
+forms and real exonyms ("Wittingau" for Třeboň, "Košuth", "Rabacu/Rabaci"), but it repeats
+query terms and writes rewordings of more than 4 words (most of its rejections), and it invents
+history to fill the type ("biograf Trafačka", "Pernštejn" for Pirna). Gemma is terser and
+drifts too ("Francouzsko", "městské přistupnictvo", a Cyrillic word). The stronger teacher does
+not justify 7× the cost for this route. Two consequences:
+- the query-only route now leaves out a bad expression (repeating the query, more than 4 words,
+  not Latin script, a repeat) with a note and keeps the rest, instead of rejecting the answer;
+  rerun with this rule on the same 40 queries: Gemma 40 accepted, 138 expressions, 8 empty
+  lists, 12 lexicon notes ($0.002); Qwen 40 accepted, 145 expressions, 15 empty lists (mostly
+  every expression repeated a query term), 4 lexicon notes ($0.013);
+- historical vocabulary should come from the corpus-informed route below.
+
+### Corpus-informed expansion (`expansion_corpus_teacher`)
+
+A separate route of `ret.query_expansion` (`configs/generation/rag_expansion_corpus.yaml`;
+`czech_gen/rag/expansion.py`):
+
+- **Passages.** `expansion_corpus_from_bundle` takes the query or its keyword form from a bundle
+  (as the query-only route). Passage 1 is the bundle's own passage, a known relevant text
+  (`own_passage`, default true). It adds `n_passages` (5) passages retrieved for the query from
+  other documents with the BM25 index of #23 over the pool, one per document, interleaved by
+  period group (historical first) so that both appear when the hits have both. The passages are
+  `reference` sources of the instance
+  (`expansion@reference.<i>`), with item ids in `strata.passage_ids`: provenance, never a
+  student input. The student input is the query only.
+- **Teacher.** The teacher sees the query and the numbered passages and copies at most
+  max_items expressions from them (old spellings, variant and inflected forms, synonyms or
+  closely related terms of a query term), naming the passage.
+- **Attestation.** An expression is kept only if `anchor.find` (the span anchoring of #23)
+  locates it in one of the passages: exactly, case-sensitive, at word boundaries and with its
+  punctuation ("Karel IV" is not attested by "Karla, IV." or "karel IV"). Only whitespace runs (a
+  line break for a space) and OCR line-break hyphenation ("Kar-⏎líně" for "Karlíně") may differ.
+  Each item's `support` entry records the passage (`source_id`), the offsets in it and the
+  attested source text; validation repeats the same test at the recorded span. Unattested,
+  repeated, overlong or query-repeating expressions are left out with a note.
+- **Empty answers.** If the teacher proposed expressions and none survived the checks, the
+  instance is skipped: a failed generation, not a negative example. An explicitly empty answer is
+  a valid no-result example, but it is kept only for the instances the sampler marked
+  (`empty_keep_share`, default 0.25, `strata.keep_empty`); on the others it is skipped, so
+  no-result examples stay a small share.
+
+**Smoke run after the #53 review** (`data/generation/rag-expansion-corpus-35b`, same seed and
+bundles, Gemma 4 31B, $0.049 with the bundles): 22 expansions; 20 accepted, all with
+expressions (57 in total, 1–8 each), so the positive yield is 20/22. 2 were skipped: one
+proposed only unattested or invalid expressions, one was an explicit empty answer not marked
+to be kept. 41 of the 57 expressions come from the bundle's own passage and 16 from retrieved
+passages: "Mattea Viscontiho", "Viscontiův" for Visconti; "kněhkupectví", "kněhkupectvích",
+"racionelního včelařství" for a bookshop query; "pohřbův" for "pohřby"; "Božská miľost" in its
+source spelling; "rozvodňo-⏎vání-se potoků a řek" across a line break. Weak points remain: the
+own passage gives contextual terms more than variants of a query term ("generální ředitel",
+"deficit" for a television budget query), and the relation is still the teacher's call.
+
+**First smoke run** (`data/generation/rag-expansion-corpus-35`, whole-word case-insensitive
+attestation, no own passage, Gemma 4 31B, $0.05): 20 bundles (half
+historical), 20 expansions, all accepted; 10 with expressions (1–7), 10 empty. Attested
+expressions came from historical passages as often as from contemporary ones (9 each, plus 5
+from 1945–1989): "jesuity", "jesuité", "jesuita" for "Jesuiterové"; "Kněhkupectví",
+"kněhkupectvích" for a bookshop query; "Visconta" for Visconti. Weak points: BM25 often finds
+passages that share only a common word, so half of the lists are empty, and the teacher still
+copies loosely related terms ("Palné střelné zbraně" from an encyclopedia list for a Karadžić
+query; "Mařka" for Marka). Attestation proves that a form occurs in the collection, not that it
+means the query term; the relation remains the teacher's (sample review, no judge).
+
 ## Structured search requests (`ret.search_request`, new)
 
 The input is the user's request (or a two-message conversation whose last message completes it)

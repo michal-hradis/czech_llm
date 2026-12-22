@@ -318,9 +318,14 @@ tasks:
       description: >-
         Deterministic for inflected forms (MorfFlex paradigm); resource lookup plus teacher
         completion for synonyms, related entities and historical vocabulary, each item validated
-        by a judge for the requested relation. Implemented route (#35, expansion_teacher): teacher
-        list for the keyword form of bundle queries, mechanically checked (count, distinct, short
-        expressions); inflected_forms needs MorfFlex and is not generated yet.
+        by a judge for the requested relation. Implemented routes (#35): expansion_teacher, a
+        teacher list for the keyword form of bundle queries (bad expressions left out, count
+        checked); expansion_corpus_teacher, expressions copied from the bundle's own passage and
+        BM25 pool passages retrieved for the query across period groups, kept only if attested
+        exactly (case, punctuation and word boundaries; only whitespace and OCR line-break
+        hyphenation may differ; the passages are reference sources, the student input is the
+        query); answers emptied by the checks are skipped and explicit empty answers kept for a
+        small share. inflected_forms needs MorfFlex and is not generated yet.
       resources: [morfflex, wiktionary_cs, czech_wordnet, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver, judge]}
