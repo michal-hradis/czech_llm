@@ -136,3 +136,50 @@ def test_validation_catches_a_changed_command_or_plan(cat_pool, tmp_path):
     bad = {**r, "input": {**r["input"], "plan": R.dumps(plan)}}
     problems = gen.validate(bad, r["target"])
     assert "the command is not the one derived from the plan" in problems
+
+
+def test_numeric_filter_with_identical_values_is_skipped_not_crashing():
+    import random
+    rows = [{"název": n, "autor": None, "rok": "1900", "žánr": None} for n in "ABCD"]
+    for seed in range(200):
+        s = R._filter_step(random.Random(seed), "wikisource", KEYS, rows, lambda f: [], empty=False)
+        assert s is None or s["cmp"] not in ("lt", "gt", "between")
+
+
+def test_nullable_fields_keep_their_source_nullability():
+    f = R.target_fields("wikisource", ["autor", R.COUNT])
+    assert f["autor"]["required"] is False and f[R.COUNT]["required"] is True
+    f = R.target_fields("wikisource", ["žánr", "název"])
+    assert f["žánr"]["required"] is False and f["název"]["required"] is True
+
+
+@pytest.mark.parametrize("to_format", ["json", "markdown_table"])
+def test_null_in_the_first_output_column_is_presented(cat_pool, tmp_path, to_format):
+    tasks = task(TID, 3, route="catalogue_metadata", length_words=[10, 400],
+                 parameters={"operation": "filter", "from_format": "json", "to_format": to_format, "result": "nonempty"})
+    run, _, _, recs = run_tasks(cat_pool, tmp_path, tasks)
+    r = accepted(recs, TID)[0]
+    keys = ["autor", R.COUNT]
+    r = {**r, "target": {"fields": R.target_fields("wikisource", keys), "value_spans": None,
+                         "records": [{"autor": None, R.COUNT: 2}, {"autor": "X", R.COUNT: 1}]}}
+    pres = Presenter(CAT, load_spec(), {"default_share": 0.4})
+    ex = pres.example(r, seed=0, epoch=0)
+    assert ex is not None
+    if to_format == "json":
+        assert json.loads(ex["messages"][-1]["content"])[0] == {"autor": None, R.COUNT: 2}
+
+
+def test_empty_clause_does_not_reveal_the_result(cat_pool, tmp_path):
+    spec = load_spec()
+    pres = Presenter(CAT, spec, {"default_share": 0.4})
+    seen = {}
+    for result in ("empty", "nonempty"):
+        tasks = task(TID, 6, route="catalogue_metadata", length_words=[10, 400],
+                     parameters={"operation": "filter", "from_format": "markdown_table", "to_format": "json",
+                                 "result": result})
+        _, _, _, recs = run_tasks(cat_pool, tmp_path / result, tasks)
+        acc = accepted(recs, TID)
+        assert acc
+        seen[result] = [pres.example(r, seed=s, epoch=0)["meta"] for r in acc for s in range(4)]
+    clause = {res: {m.get("format", {}).get("empty") is not None for m in metas} for res, metas in seen.items()}
+    assert clause["empty"] == clause["nonempty"] == {True}

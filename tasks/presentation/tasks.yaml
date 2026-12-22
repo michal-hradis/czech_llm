@@ -222,7 +222,8 @@ tasks:
     input: [{field: data, kind: text}]
 
   gen.record_operations:
-    empty: {result: [empty]}
+    # by operation, never by the actual result: every filtering command may select nothing
+    empty: {operation: [filter, filter_sort, filter_project_sort, filter_group_count]}
     partition: {operation: [filter, sort, project, group_count, join, filter_sort, filter_project_sort,
                             project_deduplicate, filter_group_count]}
     unstated: {operation: "the command (input) states it", from_format: the input shows it,

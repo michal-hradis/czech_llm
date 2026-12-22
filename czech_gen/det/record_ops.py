@@ -139,10 +139,13 @@ def apply_plan(plan: dict, cat: str, a_rows: list[dict], b_rows: list[dict] | No
 
 
 def target_fields(cat: str, keys: list[str]) -> dict:
+    """Output fields; a field is required by its source, not by its output position: only the
+    catalogue's key field (never missing) and the count are required."""
     spec = fields_spec(cat, [k for k in keys if k != COUNT], "none")
+    key = CATALOGUES[cat][0][0]
     out = {}
     for k in keys:
-        out[k] = {"type": "int", "required": True} if k == COUNT else {**spec[k], "required": k == keys[0]}
+        out[k] = {"type": "int", "required": True} if k == COUNT else {**spec[k], "required": k == key}
     return out
 
 
@@ -223,7 +226,7 @@ def dumps(plan: dict) -> str:
 
 # ----------------------------------------------------------------------------- sampling a plan
 
-def _filter_step(rng, cat, keys, rows, pool_rows, empty: bool) -> dict | None:
+def _filter_step(rng, cat, keys, rows, pool_values, empty: bool) -> dict | None:
     kinds = _kinds(cat)
     cands = []
     for f in keys:
@@ -243,10 +246,15 @@ def _filter_step(rng, cat, keys, rows, pool_rows, empty: bool) -> dict | None:
         elif how == "eq":
             if empty:
                 shown = {r.get(f) for r in rows}
-                others = sorted({r.get(f) for r in pool_rows} - shown - {None})
-                if not others:
+                pool = pool_values(f)                # sorted distinct non-null values of the catalogue
+                value = None
+                for _ in range(20):
+                    x = rng.choice(pool) if pool else None
+                    if x is not None and x not in shown:
+                        value = x
+                        break
+                if value is None:
                     continue
-                value = rng.choice(others)
             else:
                 vals = [r.get(f) for r in rows if r.get(f) is not None]
                 repeated = sorted({x for x in vals if vals.count(x) > 1})
@@ -256,6 +264,8 @@ def _filter_step(rng, cat, keys, rows, pool_rows, empty: bool) -> dict | None:
             step = {"op": "filter", "field": f, "cmp": "eq", "value": value, "kind": kind}
         else:
             have = sorted({(_num(r, f, kind), r[f]) for r in rows if r.get(f) is not None})
+            if not empty and len(have) < 2:
+                continue                             # a nonempty strict comparison needs two distinct values
             cmp = rng.choice(["lt", "gt", "between"] if len(have) >= 3 else ["lt", "gt"])
             if empty:
                 if cmp == "between" or len(have) < 1:
@@ -282,14 +292,14 @@ def _filter_step(rng, cat, keys, rows, pool_rows, empty: bool) -> dict | None:
     return None
 
 
-def sample_plan(rng, operation: str, cat: str, keys: list[str], rows: list[dict], pool_rows: list[dict],
+def sample_plan(rng, operation: str, cat: str, keys: list[str], rows: list[dict], pool_values,
                 empty: bool) -> dict | None:
     """A plan for an operation other than join (the sampler builds a join's two tables)."""
     kinds = _kinds(cat)
     steps = []
     for name in STEPS[operation]:
         if name == "filter":
-            s = _filter_step(rng, cat, keys, rows, pool_rows, empty)
+            s = _filter_step(rng, cat, keys, rows, pool_values, empty)
         elif name == "sort":
             cands = [f for f in keys if kinds[f] in ("int", "date") and sum(r.get(f) is not None for r in rows) >= 2]
             if not cands:
@@ -344,6 +354,16 @@ class RecordOpsSampler(DetSampler):
 
     def __init__(self):
         self._cat = CatalogueSampler()            # its per-source index of catalogue rows
+        self._values: dict = {}
+
+    def _pool_values(self, ctx, cat: str):
+        """f -> the sorted distinct non-null values of field f over the catalogue (built once)."""
+        def get(f: str) -> list:
+            key = (id(ctx.pool), cat, f)
+            if key not in self._values:
+                self._values[key] = sorted({r.get(f) for _, r in self._cat._rows(ctx, cat)} - {None})
+            return self._values[key]
+        return get
 
     def make(self, ctx, task, spec, doc, stratum):
         cat = doc["source"]
@@ -404,7 +424,7 @@ class RecordOpsSampler(DetSampler):
             keys = [fields[0][0]] + [k for k in optional if any(r.get(k) is not None for r in rows)]
             if len(keys) < 3:
                 return None
-            plan = sample_plan(rng, op, cat, keys, rows, [r for _, r in index], empty)
+            plan = sample_plan(rng, op, cat, keys, rows, self._pool_values(ctx, cat), empty)
             if plan is None:
                 return None
             plan["a"] = order
