@@ -406,29 +406,38 @@ tasks:
     priority: 1
     feasibility: medium
     inputs:
-      - {name: text, description: text spanning 2-3 consecutive OCR pages (or a reflowed transcription with injected page furniture)}
+      - {name: text, description: text spanning 2-4 consecutive printed pages as OCR serializes them (a reflowed clean passage with injected page furniture, or real OCR pages)}
     sources:
-      resources: [dataset_ocr, dataset_historical]
-      select: {text_origin: [ocr, transcription]}
+      resources: [dataset_ocr, dataset_historical, dataset_contemporary]
+      select: {text_origin: [ocr, transcription, born_digital]}
       unit: multi_page
       length_words: [150, 900]
-      notes: Synthetic insertion of realistic page furniture (title of the work, page number, signature marks, "Pokračování"); real OCR pages from semANT where running heads repeat across consecutive pages.
+      notes: >-
+        Synthetic route (#28): a clean passage (contemporary edited text or a historical
+        transcription, never real OCR, whose own furniture is not annotated) is laid out as a printed
+        column of 40-72 characters with Czech line-end hyphenation, broken into pages of 8-16 lines,
+        and realistic page furniture is inserted at the breaks: running heads (author or title of the
+        work, alternating verso/recto), page numbers in one consistent style (— 24 —, [24], 24.),
+        page headers combining both, catchwords (historical prints) and footnote markers glued to
+        words. Real OCR pages from semANT where running heads repeat across consecutive pages are a
+        later teacher-confirmed route.
     parameters:
       - {name: artifact_types, values: [running_head, page_number, footnote_marker, catchword, all], default: all}
-      - {name: return, values: [clean_text, removed_lines], default: clean_text}
+      - {name: return, values: [clean_text, removed_lines], default: clean_text, description: "clean_text: the text without the artifacts; removed_lines: list (or mark) only the removed parts"}
     canonical_target:
       type: text_edit
-      notes: Deletions only (whole lines or line fragments); plus re-joining of the text around a removed page break when join_lines is requested.
+      notes: "Deletions only: a whole inserted line together with its line break, or a footnote marker glued to a word. Edit types: running_head, page_number, page_header (number and head on one line), catchword, footnote_marker. The line structure of the text (including words hyphenated across a page break) is kept."
     representations:
       default: corrected_text
-      supported: [corrected_text, edit_list, flagged_spans]
+      default_by: {parameter: return, values: {removed_lines: removed_list}}
+      supported: [corrected_text, unchanged_marker, removed_list, edit_json, flagged_spans]
     generation:
       method: hybrid
-      description: Deterministic for injected artifacts. For real pages, repeated running heads are detected across consecutive pages heuristically and confirmed by a teacher; ambiguous pages are dropped.
+      description: Deterministic for injected artifacts (czech_gen.det.documents, #28); the target is the column without the inserted lines and markers. For real pages, repeated running heads are detected across consecutive pages heuristically and confirmed by a teacher; ambiguous pages are dropped (not implemented yet).
       resources: [align_tool, teacher_llm]
     validation:
       evaluation: {approach: [reference, silver], notes: "reference for injected artifacts, silver for real pages"}
-      target: [only deletions; every deleted line matches an artifact pattern or repeats across pages]
+      target: [only deletions; every deleted line matches an artifact pattern or repeats across pages, removing the injected artifacts gives the column exactly]
       format: [output is the input with some lines removed]
       metric: [line-level precision/recall of removed artifacts, character retention of body text]
     edge_cases:
@@ -441,16 +450,89 @@ tasks:
       - {text: "Odstraň z textu záhlaví, čísla stran a další prvky sazby, které nepatří do souvislého textu. Ostatní text ponech beze změny.", style: descriptive}
       - {text: "Vypiš řádky, které jsou živým záhlavím nebo číslem stránky.", style: terse}
       - {text: "Z přepisu několika stran knihy odstraň vše, co nepatří do souvislého textu (opakované názvy, paginaci, kustody).", style: descriptive, heldout: true}
+      - {text: "Text pochází z několika stran tištěné knihy. Smaž z něj živá záhlaví, čísla stran, kustody a odkazy na poznámky pod čarou, nic jiného neměň.", style: explicit_output}
+      - {text: "Při převodu z PDF se mi do textu dostala čísla stránek a záhlaví. Můžeš je odstranit?", style: user_request}
+      - {text: "Najdi v textu prvky sazby, které nepatří do souvislého textu: živá záhlaví, čísla stran, kustody nebo značky poznámek pod čarou.", style: descriptive}
     examples:
       - input: {text: "a když se vrátil domů, nalezl dvéře\n— 24 —\nDĚJINY OBCE LIBOCHOVICE\notevřené a světnici prázdnou."}
         parameters: {artifact_types: all, return: clean_text}
         target:
           text: "a když se vrátil domů, nalezl dvéře\notevřené a světnici prázdnou."
-          edits: [{original: "— 24 —\nDĚJINY OBCE LIBOCHOVICE\n", replacement: ""}]
+          edits: [{original: "— 24 —\n", replacement: ""}, {original: "DĚJINY OBCE LIBOCHOVICE\n", replacement: ""}]
         representation: corrected_text
         output: "a když se vrátil domů, nalezl dvéře\notevřené a světnici prázdnou."
-    limitations: Footnotes are content, not artifacts; moving them is out of scope (they are kept in place).
-    related: [corr.whitespace_hyphenation, seg.article_split]
+      - input: {text: "a když se vrátil domů, nalezl dvéře\n— 24 —\nDĚJINY OBCE LIBOCHOVICE\notevřené a světnici prázdnou."}
+        parameters: {artifact_types: all, return: removed_lines}
+        target:
+          text: "a když se vrátil domů, nalezl dvéře\notevřené a světnici prázdnou."
+          edits: [{original: "— 24 —\n", replacement: ""}, {original: "DĚJINY OBCE LIBOCHOVICE\n", replacement: ""}]
+        representation: removed_list
+        output: "— 24 —\nDĚJINY OBCE LIBOCHOVICE"
+    limitations: Footnotes are content, not artifacts; moving them is out of scope (they are kept in place). The synthetic route lays out clean text, so other OCR errors are absent; real OCR furniture (column headers, signature marks, ornaments) is more varied than the injected patterns.
+    related: [corr.whitespace_hyphenation, corr.duplicate_remove, seg.discontinuity, seg.article_split]
+
+  - id: corr.duplicate_remove
+    name: Odstranění zdvojeného textu
+    purpose: Remove text that was accidentally repeated (a line, sentence or paragraph copied twice by OCR serialization or copy-paste), keeping one copy and changing nothing else.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage of 60-500 words; lines of a printed column, running text or paragraphs, with 0-2 repeated units"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical]
+      select: {text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [60, 500]
+      notes: >-
+        Clean passages (contemporary edited text, historical transcriptions). unit=line lays the
+        passage out as a printed column (40-72 characters, Czech hyphenation) and repeats 1-2
+        consecutive lines inside a paragraph right after themselves, as OCR serialization does;
+        unit=sentence repeats a sentence right after itself; unit=paragraph repeats a whole
+        paragraph. A share of passages has no repetition (n_duplicates=0).
+    parameters:
+      - {name: unit, values: [line, sentence, paragraph], default: sentence}
+      - {name: n_duplicates, values: 0-2, description: "number of repeated units (a repeated block of 2 lines counts once)"}
+    canonical_target:
+      type: text_edit
+      notes: "Deletions only: each second copy (with the line break or space that joins it) is one edit of type duplicate. The first copy is kept."
+    representations:
+      default: corrected_text
+      supported: [corrected_text, unchanged_marker, removed_list, edit_json, flagged_spans]
+    generation:
+      method: deterministic
+      description: The repetition is a recorded transform of a clean source span (czech_gen.det.documents, #28); the target is the source (or its column) and the edits delete the inserted copies.
+      resources: [dataset_contemporary, dataset_historical]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [edits are deletions of exactly the inserted copies, the target is the source text]
+      format: [representation checks]
+      metric: [exact match, precision/recall of removed copies]
+    edge_cases:
+      description: "No repetition (n_duplicates=0): unchanged / BEZ ZMĚN. Legitimate repetitions of the source (refrains, repeated phrases) stay."
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "V textu se omylem zopakovaly některé části. Odstraň opakování tak, aby každá část zůstala jen jednou, a nic jiného neměň.", style: descriptive}
+      - {text: "Smaž zdvojené řádky.", style: terse}
+      - {text: "Odstraň z textu omylem zdvojené věty. Ostatní text ponech přesně tak, jak je.", style: explicit_output}
+      - {text: "Při kopírování se mi v textu některé odstavce objevily dvakrát. Oprav to prosím.", style: user_request}
+    examples:
+      - input: {text: "Obec leží na levém břehu Labe. Obec leží na levém břehu Labe. Její katastr měří 412 hektarů."}
+        parameters: {unit: sentence, n_duplicates: 1}
+        target:
+          text: "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů."
+          edits: [{original: " Obec leží na levém břehu Labe.", replacement: ""}]
+        representation: corrected_text
+        output: "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů."
+      - input: {text: "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů."}
+        parameters: {unit: sentence, n_duplicates: 0}
+        target:
+          text: "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů."
+          edits: []
+        representation: unchanged_marker
+        output: "BEZ ZMĚN"
+    limitations: Only exact repetitions immediately after the original are generated; near-duplicates with OCR differences and distant repetitions are not. A source text that legitimately repeats a sentence (a refrain) is not distinguished from an injected repetition by the student, but the injected copy always follows its original directly.
+    related: [corr.artifact_cleanup, seg.discontinuity]
 
   - id: corr.abbreviation_expand
     name: Rozepsání zkratek

@@ -50,6 +50,29 @@ tasks:
     unstated: {removal: the input shows it, period: the input shows it}
     input: [{field: text, kind: text}]
 
+  corr.artifact_cleanup:
+    empty: true
+    partition: {return: [clean_text, removed_lines]}
+    stated: []
+    unstated: {artifact_types: the input contains only the artifacts of these types; every one is removed}
+    renderings:
+      require:
+        corrected_text: {return: [clean_text]}
+        unchanged_marker: {return: [clean_text]}
+        removed_list: {return: [removed_lines]}
+        edit_json: {return: [removed_lines]}
+      exclude: {flagged_spans: "its clauses speak of errors; an artifact line would be marked with its line break"}
+    input: [{field: text, kind: text}]
+
+  corr.duplicate_remove:
+    empty: true
+    partition: {unit: [line, sentence, paragraph]}
+    stated: []
+    unstated: {n_duplicates: the input shows it}
+    renderings:
+      exclude: {flagged_spans: "the cores ask to remove the repetitions; its clauses speak of errors"}
+    input: [{field: text, kind: text}]
+
   corr.ocr_correct:
     empty: true
     partition: {}
@@ -210,6 +233,15 @@ tasks:
           set: {joiner: "\n\n"}
         - when: {unit: [line]}
           set: {joiner: "\n"}
+
+  seg.discontinuity:
+    empty: true
+    fill: {span_noun: řádek, span_noun_pl: řádky, typ_note: "", typ_value: druh chyby}
+    partition: {defect_types: [duplicate, gap, swap, all]}
+    stated: []
+    supported: {unit: [line]}
+    unstated: {n_defects: "the instruction asks for every defect; there may be none"}
+    input: [{field: text, kind: text}]
 
   seg.intruder:
     empty: {may_be_none: [true]}

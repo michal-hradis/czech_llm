@@ -59,6 +59,12 @@ renderings:
       - 'Odpověz pouze polem JSON objektů s klíči "puvodni", "oprava" a "start" (pozice znaku v původním textu, počítáno od 0).'
       - 'Opravy vrať jako JSON pole objektů {"puvodni": …, "oprava": …, "start": …}, kde start je pozice prvního znaku v původním textu (od 0).'
     empty: ["Pokud není co opravit, vrať prázdné pole []."]
+  text_edit.removed_list:
+    clauses:
+      - "Vypiš pouze části textu, které je třeba odstranit, každou na samostatném řádku v přesném znění."
+      - "Neopisuj celý text, jen pod sebe vypiš doslovně to, co z něj má být odstraněno."
+      - "Na každý řádek napiš jednu odstraňovanou část přesně tak, jak je v textu."
+    empty: ["Pokud není co odstranit, napiš „Žádné“.", "Když v textu nic takového není, odpověz „Žádné“."]
   text_edit.inline_corrections:
     clauses:
       - 'Vrať původní text, ve kterém každou opravu označíš značkou <opr puv="původní">opraveno</opr>. Jinak text neměň.'

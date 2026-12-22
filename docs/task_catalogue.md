@@ -4,16 +4,16 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**99 tasks** in 12 families. Benchmark candidates: **38 tasks**.
+**101 tasks** in 12 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
 | [morphology](#morphology) | 10 | 5 | 4 |
-| [correction](#correction) | 14 | 8 | 9 |
+| [correction](#correction) | 15 | 8 | 9 |
 | [extraction](#extraction) | 11 | 5 | 5 |
 | [retrieval](#retrieval) | 10 | 5 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
-| [discourse](#discourse) | 9 | 3 | 3 |
+| [discourse](#discourse) | 10 | 3 | 3 |
 | [rewriting](#rewriting) | 7 | 2 | 1 |
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 7 | 3 | 2 |
@@ -21,9 +21,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [generation](#generation) | 6 | 0 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
 
-Generation method: annotation 5, deterministic 15, hybrid 66, teacher 12, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 23, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 3, `labels` 15, `ordering` 1, `ranking` 1, `records` 17, `segmentation` 3, `spans` 9, `text` 18, `text_edit` 15, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 5, deterministic 17, hybrid 66, teacher 12, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 25, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 3, `labels` 15, `ordering` 1, `ranking` 1, `records` 17, `segmentation` 3, `spans` 10, `text` 18, `text_edit` 16, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -849,6 +849,7 @@ agreed marker), and instructions always name the kind of correction requested.
 | [`corr.whitespace_hyphenation`](#corrwhitespace_hyphenation--oprava-mezer-dělení-slov-a-zalomení-řádků) | Oprava mezer, dělení slov a zalomení řádků | 1 | `text_edit` | deterministic | ✓ |
 | [`corr.grammar_correct`](#corrgrammar_correct--oprava-gramatických-chyb) | Oprava gramatických chyb | 1 | `text_edit` | hybrid | ✓ |
 | [`corr.artifact_cleanup`](#corrartifact_cleanup--odstranění-artefaktů-ocr-a-sazby) | Odstranění artefaktů OCR a sazby | 1 | `text_edit` | hybrid | ✓ |
+| [`corr.duplicate_remove`](#corrduplicate_remove--odstranění-zdvojeného-textu) | Odstranění zdvojeného textu | 2 | `text_edit` | deterministic |  |
 | [`corr.abbreviation_expand`](#corrabbreviation_expand--rozepsání-zkratek) | Rozepsání zkratek | 2 | `text_edit` | hybrid |  |
 | [`corr.numeric_normalize`](#corrnumeric_normalize--normalizace-dat-čísel-a-jednotek) | Normalizace dat, čísel a jednotek | 2 | `text_edit` | hybrid |  |
 | [`corr.asr_cleanup`](#corrasr_cleanup--úprava-přepisu-mluvené-řeči) | Úprava přepisu mluvené řeči | 3 | `text_edit` | deterministic |  |
@@ -1196,17 +1197,17 @@ Remove running heads, page numbers, footers, catchwords, column headers and othe
 | | |
 |---|---|
 | Priority / feasibility | P1 / medium |
-| Inputs | `text`: text spanning 2-3 consecutive OCR pages (or a reflowed transcription with injected page furniture) |
-| Sources | resources: `dataset_ocr`, `dataset_historical`; select: text_origin: ocr, transcription; unit: multi_page; length: 150–900 words. Synthetic insertion of realistic page furniture (title of the work, page number, signature marks, "Pokračování"); real OCR pages from semANT where running heads repeat across consecutive pages. |
-| Canonical target | `text_edit` – Deletions only (whole lines or line fragments); plus re-joining of the text around a removed page break when join_lines is requested. |
-| Representations | **corrected_text** (default), edit_list, flagged_spans |
-| Generation | **hybrid** – Deterministic for injected artifacts. For real pages, repeated running heads are detected across consecutive pages heuristically and confirmed by a teacher; ambiguous pages are dropped. |
+| Inputs | `text`: text spanning 2-4 consecutive printed pages as OCR serializes them (a reflowed clean passage with injected page furniture |
+| Sources | resources: `dataset_ocr`, `dataset_historical`, `dataset_contemporary`; select: text_origin: ocr, transcription, born_digital; unit: multi_page; length: 150–900 words. Synthetic route (#28): a clean passage (contemporary edited text or a historical transcription, never real OCR, whose own furniture is not annotated) is laid out as a printed column of 40-72 characters with Czech line-end hyphenation, broken into pages of 8-16 lines, and realistic page furniture is inserted at the breaks: running heads (author or title of the work, alternating verso/recto), page numbers in one consistent style (— 24 —, [24], 24.), page headers combining both, catchwords (historical prints) and footnote markers glued to words. Real OCR pages from semANT where running heads repeat across consecutive pages are a later teacher-confirmed route. |
+| Canonical target | `text_edit` – Deletions only: a whole inserted line together with its line break, or a footnote marker glued to a word. Edit types: running_head, page_number, page_header (number and head on one line), catchword, footnote_marker. The line structure of the text (including words hyphenated across a page break) is kept. |
+| Representations | **corrected_text** (default), unchanged_marker, removed_list, edit_json, flagged_spans |
+| Generation | **hybrid** – Deterministic for injected artifacts (czech_gen.det.documents, |
 | Evaluation | reference, silver – reference for injected artifacts, silver for real pages |
 | Benchmark candidate | yes (ocr, applications) |
 
-**Parameters:** `artifact_types` (running_head, page_number, footnote_marker, catchword, all); `return` (clean_text, removed_lines)
+**Parameters:** `artifact_types` (running_head, page_number, footnote_marker, catchword, all); `return` (clean_text, removed_lines) – clean_text: the text without the artifacts; removed_lines: list (or mark) only the removed parts
 
-**Validation:** target – only deletions; every deleted line matches an artifact pattern or repeats across pages. Format – output is the input with some lines removed. Metric – line-level precision/recall of removed artifacts; character retention of body text.
+**Validation:** target – only deletions; every deleted line matches an artifact pattern or repeats across pages; removing the injected artifacts gives the column exactly. Format – output is the input with some lines removed. Metric – line-level precision/recall of removed artifacts; character retention of body text.
 
 **Empty / no-change cases:** Pages without artifacts - unchanged. (share 0.1)
 
@@ -1215,6 +1216,9 @@ Remove running heads, page numbers, footers, catchwords, column headers and othe
 - „Odstraň z textu záhlaví, čísla stran a další prvky sazby, které nepatří do souvislého textu. Ostatní text ponech beze změny.“ *(descriptive)*
 - „Vypiš řádky, které jsou živým záhlavím nebo číslem stránky.“ *(terse)*
 - „Z přepisu několika stran knihy odstraň vše, co nepatří do souvislého textu (opakované názvy, paginaci, kustody).“ *(descriptive, held out)*
+- „Text pochází z několika stran tištěné knihy. Smaž z něj živá záhlaví, čísla stran, kustody a odkazy na poznámky pod čarou, nic jiného neměň.“ *(explicit_output)*
+- „Při převodu z PDF se mi do textu dostala čísla stránek a záhlaví. Můžeš je odstranit?“ *(user_request)*
+- „Najdi v textu prvky sazby, které nepatří do souvislého textu: živá záhlaví, čísla stran, kustody nebo značky poznámek pod čarou.“ *(descriptive)*
 
 **Example 1** (representation `corrected_text`; artifact_types: all; return: clean_text):
 
@@ -1232,9 +1236,81 @@ a když se vrátil domů, nalezl dvéře
 otevřené a světnici prázdnou.
 ```
 
-**Limitations:** Footnotes are content, not artifacts; moving them is out of scope (they are kept in place).
+**Example 2** (representation `removed_list`; artifact_types: all; return: removed_lines):
 
-Related: `corr.whitespace_hyphenation`, `seg.article_split`
+```text
+a když se vrátil domů, nalezl dvéře
+— 24 —
+DĚJINY OBCE LIBOCHOVICE
+otevřené a světnici prázdnou.
+```
+
+Output:
+
+```text
+— 24 —
+DĚJINY OBCE LIBOCHOVICE
+```
+
+**Limitations:** Footnotes are content, not artifacts; moving them is out of scope (they are kept in place). The synthetic route lays out clean text, so other OCR errors are absent; real OCR furniture (column headers, signature marks, ornaments) is more varied than the injected patterns.
+
+Related: `corr.whitespace_hyphenation`, `corr.duplicate_remove`, `seg.discontinuity`, `seg.article_split`
+
+### `corr.duplicate_remove` – Odstranění zdvojeného textu
+
+Remove text that was accidentally repeated (a line, sentence or paragraph copied twice by OCR serialization or copy-paste), keeping one copy and changing nothing else.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: passage of 60-500 words; lines of a printed column, running text or paragraphs, with 0-2 repeated units |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 60–500 words. Clean passages (contemporary edited text, historical transcriptions). unit=line lays the passage out as a printed column (40-72 characters, Czech hyphenation) and repeats 1-2 consecutive lines inside a paragraph right after themselves, as OCR serialization does; unit=sentence repeats a sentence right after itself; unit=paragraph repeats a whole paragraph. A share of passages has no repetition (n_duplicates=0). |
+| Canonical target | `text_edit` – Deletions only: each second copy (with the line break or space that joins it) is one edit of type duplicate. The first copy is kept. |
+| Representations | **corrected_text** (default), unchanged_marker, removed_list, edit_json, flagged_spans |
+| Generation | **deterministic** – The repetition is a recorded transform of a clean source span (czech_gen.det.documents, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `unit` (line, sentence, paragraph); `n_duplicates` (0-2) – number of repeated units (a repeated block of 2 lines counts once)
+
+**Validation:** target – edits are deletions of exactly the inserted copies; the target is the source text. Format – representation checks. Metric – exact match; precision/recall of removed copies.
+
+**Empty / no-change cases:** No repetition (n_duplicates=0): unchanged / BEZ ZMĚN. Legitimate repetitions of the source (refrains, repeated phrases) stay. (share 0.15)
+
+**Instruction seeds:**
+
+- „V textu se omylem zopakovaly některé části. Odstraň opakování tak, aby každá část zůstala jen jednou, a nic jiného neměň.“ *(descriptive)*
+- „Smaž zdvojené řádky.“ *(terse)*
+- „Odstraň z textu omylem zdvojené věty. Ostatní text ponech přesně tak, jak je.“ *(explicit_output)*
+- „Při kopírování se mi v textu některé odstavce objevily dvakrát. Oprav to prosím.“ *(user_request)*
+
+**Example 1** (representation `corrected_text`; unit: sentence; n_duplicates: 1):
+
+```text
+Obec leží na levém břehu Labe. Obec leží na levém břehu Labe. Její katastr měří 412 hektarů.
+```
+
+Output:
+
+```text
+Obec leží na levém břehu Labe. Její katastr měří 412 hektarů.
+```
+
+**Example 2** (representation `unchanged_marker`; unit: sentence; n_duplicates: 0):
+
+```text
+Obec leží na levém břehu Labe. Její katastr měří 412 hektarů.
+```
+
+Output:
+
+```text
+BEZ ZMĚN
+```
+
+**Limitations:** Only exact repetitions immediately after the original are generated; near-duplicates with OCR differences and distant repetitions are not. A source text that legitimately repeats a sentence (a refrain) is not distinguished from an injected repetition by the student, but the injected copy always follows its original directly.
+
+Related: `corr.artifact_cleanup`, `seg.discontinuity`
 
 ### `corr.abbreviation_expand` – Rozepsání zkratek
 
@@ -3361,6 +3437,7 @@ Recovering the structure of a text: where sentences, paragraphs, topical section
 | [`seg.insertion_point`](#seginsertion_point--určení-místa-vynechané-věty) | Určení místa vynechané věty | 2 | `item_selection` | deterministic |  |
 | [`seg.discourse_relation`](#segdiscourse_relation--určení-vztahu-mezi-dvěma-úseky-textu) | Určení vztahu mezi dvěma úseky textu | 2 | `labels` | hybrid |  |
 | [`seg.structure_restore`](#segstructure_restore--obnovení-struktury-dokumentu-z-plochého-textu) | Obnovení struktury dokumentu z plochého textu | 2 | `text_edit` | deterministic |  |
+| [`seg.discontinuity`](#segdiscontinuity--nalezení-porušené-návaznosti-textu) | Nalezení porušené návaznosti textu | 2 | `spans` | deterministic |  |
 
 ### `seg.split` – Rozdělení textu na věty a odstavce
 
@@ -3969,6 +4046,69 @@ BEZ ZMĚN
 **Limitations:** Headings run into the following sentence are recoverable only when they lack final punctuation and are short; very ambiguous cases are filtered by requiring the source heading to be <= 8 words. The task uses text_edit because the output is the restored text; a dedicated segmentation rendering with element types (heading / paragraph / list item) would allow element-level scoring without Markdown parsing.
 
 Related: `seg.split`, `seg.section_type`, `corr.whitespace_hyphenation`, `gen.format_convert`
+
+### `seg.discontinuity` – Nalezení porušené návaznosti textu
+
+Locate defects of the text flow of a printed page as OCR serializes it - repeated lines, missing lines and swapped neighbouring lines - without inventing the lost content; distinguishes broken continuity from ordinary OCR errors.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: a printed column of 60-400 words (lines of 40-72 characters, Czech hyphenation), possibly with defects |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 60–400 words. Clean passages (contemporary edited text, historical transcriptions) laid out as a printed column; 0-2 defects are applied inside paragraphs, at least two lines apart: 1-2 lines repeated right after themselves, 1-2 lines left out (the text breaks off mid-paragraph), or two neighbouring lines swapped. Real OCR line order (semANT) is not used as gold: its discontinuities are not annotated. |
+| Canonical target | `spans` – Whole lines of the input: opakování = the second copy of a repeated line; výpadek = the line before which text is missing (it does not continue the previous line); přehození = both swapped lines. label_set = the labels of the requested defect_types (one label: unlabelled renderings). No defect: []. |
+| Representations | **span_list** (default), grouped, json_records, json_offsets, marked_source, inline_tags |
+| Generation | **deterministic** – The defects are a recorded transform (line_defects) of a clean source span; the spans are computed from the same recorded operations (czech_gen.det.documents, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `unit` (line); `defect_types` (duplicate, gap, swap, all) – the kinds of defects the input may contain (the instruction names them); `n_defects` (0-2)
+
+**Validation:** target – spans are whole lines of the input; labels from the label set; one span per repeated line; one per gap; two per swap. Format – representation checks. Metric – span F1 by label; false-alarm rate on columns without defects.
+
+**Empty / no-change cases:** A column without defects (n_defects=0): Žádné / []. Hyphenated words at line ends and OCR-like line breaks are not defects. (share 0.15)
+
+**Instruction seeds:**
+
+- „Text vznikl přepisem tištěné stránky a některé řádky se při tom mohly zopakovat, vypadnout nebo prohodit. Najdi tato místa: zopakovaný řádek označ jako opakování, řádek, před kterým chybí text, jako výpadek, a oba prohozené řádky jako přehození.“ *(descriptive)*
+- „Najdi řádky, které v textu nenavazují: opakování, výpadek, přehození.“ *(terse)*
+- „Najdi v textu řádky, které se omylem zopakovaly, a vypiš je.“ *(explicit_output)*
+- „Po převodu skenu mi v textu něco nesedí, jako by řádky nešly po sobě. Kde je problém?“ *(user_request)*
+- „Z textu mohly při přepisu vypadnout řádky. Najdi řádky, před kterými text chybí, tedy které nenavazují na předchozí řádek.“ *(descriptive)*
+- „Najdi v textu sousední řádky, které jsou navzájem přehozené.“ *(terse)*
+
+**Example 1** (representation `span_list`; unit: line; defect_types: all; n_defects: 1):
+
+```text
+Obecní zastupitelstvo se usneslo, že nová
+škola bude postavena na návsi vedle kostela.
+škola bude postavena na návsi vedle kostela.
+Náklad uhradí obec z obecní pokladny.
+```
+
+Output:
+
+```text
+opakování: škola bude postavena na návsi vedle kostela.
+```
+
+**Example 2** (representation `span_list`; unit: line; defect_types: gap; n_defects: 1):
+
+```text
+Starosta oznámil, že stavba začne na jaře
+výboru. Stavbu provede zednický mistr
+Josef Říha z Chrudimě.
+```
+
+Output:
+
+```text
+výboru. Stavbu provede zednický mistr
+```
+
+**Limitations:** Synthetic defects of a clean column; a left-out line occasionally leaves grammatical text (the student cannot see the gap), and OCR noise is not combined with the defects yet. Only lines are units; sentence- and paragraph-level discontinuities (seg.reorder, seg.intruder, seg.insertion_point) are separate tasks.
+
+Related: `seg.reorder`, `seg.insertion_point`, `corr.duplicate_remove`, `corr.artifact_cleanup`
 
 ## rewriting
 

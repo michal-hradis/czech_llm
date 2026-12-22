@@ -16,6 +16,10 @@ the input is reproducible from the source span. Randomized transforms take their
 * mask_gaps          {gaps: [[start, end], ...], numbered}: gaps -> [DOPLŇ] / [DOPLŇ k]
 * gap_markers        {units: [[start, end], ...], removed}: drop unit `removed`, number the gaps
                      [1] ... [n+1] around the remaining units (joined by a space)
+* page_furniture     {width, breaks, markers}: a printed column with running heads, page numbers,
+                     catchwords and footnote markers (czech_gen.layout.furnish, #28)
+* line_defects       {width, ops}: a printed column with repeated, left-out or swapped lines
+                     (czech_gen.layout.line_defects, #28)
 """
 
 from __future__ import annotations
@@ -25,6 +29,8 @@ import re
 
 from czech_bench import corrupt
 from czech_bench.text import mask_years, strip_diacritics
+
+from .layout import line_defects_t, page_furniture_t
 
 _WORD = re.compile(r"\w+")
 
@@ -114,7 +120,7 @@ def gap_markers_t(text: str, units: list, removed: int) -> str:
 TRANSFORMS = {"strip_diacritics": strip_diacritics_t, "ocr_noise": ocr_noise_t, "reflow": reflow_t,
               "remove_punctuation": remove_punctuation_t, "mask_years": mask_years_t,
               "join_lines": join_lines_t, "replace_spans": replace_spans_t, "mask_gaps": mask_gaps_t,
-              "gap_markers": gap_markers_t}
+              "gap_markers": gap_markers_t, "page_furniture": page_furniture_t, "line_defects": line_defects_t}
 
 
 def apply(name: str, text: str, params: dict | None = None) -> str:

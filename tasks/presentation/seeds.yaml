@@ -15,6 +15,16 @@ seeds:
   cls.period_estimate:
     0: {states: [label_set]}
     1: {when: {years_masked: [true]}, states: [years_masked], renderings: [label_only], format: own}
+  corr.artifact_cleanup:
+    0: {when: {return: [clean_text]}}
+    1: {when: {return: [removed_lines], artifact_types: [running_head, page_number]}, renderings: [removed_list]}
+    3: {when: {return: [clean_text]}}
+    4: {when: {return: [clean_text], artifact_types: [running_head, page_number]}}
+    5: {when: {return: [removed_lines]}}
+  corr.duplicate_remove:
+    1: {when: {unit: [line]}}
+    2: {when: {unit: [sentence]}}
+    3: {when: {unit: [paragraph]}}
   corr.ocr_correct:
     0: {when: {keep_line_breaks: [true]}, states: [keep_line_breaks]}
     1: {when: {keep_line_breaks: [true]}, states: [keep_line_breaks]}
@@ -68,6 +78,13 @@ seeds:
   seg.insertion_point:
     0: {when: {unit: [sentence]}, renderings: [ids], format: own}
     1: {when: {unit: [sentence]}}
+  seg.discontinuity:
+    0: {when: {defect_types: [all]}}
+    1: {when: {defect_types: [all]}}
+    2: {when: {defect_types: [duplicate]}, renderings: [span_list]}
+    3: {when: {defect_types: [all]}}
+    4: {when: {defect_types: [gap]}}
+    5: {when: {defect_types: [swap]}}
   seg.intruder:
     0: {when: {unit: [sentence], may_be_none: [true]}, states: [may_be_none], renderings: [ids], format: own}
   seg.reorder:
