@@ -41,6 +41,7 @@ PREFIXES = {
     "tr": "translation",
     "gen": "generation",
     "comp": "composite",
+    "eval": "evaluation",
 }
 METHODS = {"deterministic", "annotation", "tool", "teacher", "hybrid"}
 FEASIBILITY = {"high", "medium", "low"}

@@ -35,9 +35,9 @@ renderings:
     empty: ["Pokud není co uvést, napiš „Žádné“."]
   text_list.comma_separated:
     clauses:
-      - "Položky uveď na jednom řádku oddělené čárkou."
-      - "Napiš je za sebou, oddělené čárkami."
-      - "Odpověz jedním řádkem, položky odděl čárkou."
+      - "Uveď položky na jednom řádku oddělené čárkou."
+      - "Napiš je na jeden řádek a odděl čárkami."
+      - "Odpověz jedním řádkem: položky oddělené čárkou a mezerou."
     empty: ["Pokud není co uvést, napiš „Žádné“."]
   text_list.json_array:
     clauses:
@@ -159,8 +159,8 @@ renderings:
   labels.label_list:
     clauses:
       - "Uveď všechny platné kategorie oddělené čárkou."
-      - "Napiš všechny odpovídající kategorie, oddělené čárkami."
-      - "Odpověz výčtem platných kategorií (oddělených čárkou), bez dalšího komentáře."
+      - "Napiš názvy kategorií na jeden řádek, oddělené čárkou."
+      - "Odpověz jen názvy kategorií oddělenými čárkou, bez zdůvodnění."
   labels.per_item_lines:
     clauses:
       - "Pro každou položku uveď na samostatný řádek její identifikátor, dvojtečku a kategorii."
@@ -245,3 +245,37 @@ renderings:
     clauses:
       - "Vrať všechny úseky a vybrané označ hvězdičkou na začátku."
       - "Vypiš všechny úseky pod sebe (bez označení) a před vybraný dej hvězdičku."
+
+  # records: {json_keys}, {columns} and {line_template} are filled per task (tasks.yaml fill)
+  verdict.verdict_only:
+    clauses:
+      - "Odpověz pouze jedním z výroků: {label_set}."
+      - "Napiš jen výrok ({label_set}), bez zdůvodnění."
+  verdict.verdict_with_evidence:
+    clauses:
+      - "Na první řádek napiš výrok ({label_set}). Na další řádky uveď doslovné citace, které výrok dokládají, v uvozovkách „ “ a s identifikátorem úryvku v hranatých závorkách."
+      - "Nejdřív na samostatný řádek výrok ({label_set}), pak každou dokládající citaci na vlastní řádek ve tvaru [identifikátor] „přesná citace“. U výroku nedostatek informací citace neuváděj."
+  verdict.evidence_sources:
+    clauses:
+      - "Odpověz pouze identifikátory úryvků, které tvrzení potvrzují nebo vyvracejí, oddělenými čárkou. Pokud žádný, napiš „Žádný“."
+      - "Vypiš jen označení úryvků, podle kterých lze tvrzení potvrdit nebo vyvrátit, oddělená čárkou; když takový není, napiš „Žádný“."
+  verdict.json:
+    clauses:
+      - 'Odpověz pouze objektem JSON {"vyrok": ..., "dukazy": [{"zdroj": ..., "text": ...}]}, kde vyrok je jeden z výroků {label_set} a text je doslovná citace.'
+      - 'Vrať JSON objekt s klíči "vyrok" ({label_set}) a "dukazy" (pole objektů {"zdroj": identifikátor úryvku, "text": přesná citace}; u výroku nedostatek informací prázdné).'
+
+  records.json:
+    clauses:
+      - 'Odpověz pouze polem JSON objektů s klíči {json_keys}. Chybějící údaj uveď jako null.'
+      - 'Vrať JSON pole objektů s klíči {json_keys}; údaj, který nemá hodnotu, zapiš jako null.'
+    empty: ["Pokud nic nenajdeš, vrať prázdné pole [].", "Když není co uvést, odpověz []."]
+  records.lines:
+    clauses:
+      - "Každý záznam uveď na samostatném řádku ve tvaru {line_template}."
+      - "Pro každý záznam napiš jeden řádek: {line_template}."
+    empty: ["Pokud nic nenajdeš, napiš „Žádné“.", "Když není co uvést, odpověz „Žádné“."]
+  records.markdown_table:
+    clauses:
+      - "Odpověz tabulkou se sloupci {columns}. Chybějící údaj označ pomlčkou."
+      - "Výsledek zapiš do tabulky v Markdownu se sloupci {columns}; prázdnou buňku vyplň pomlčkou."
+    empty: ["Pokud nic nenajdeš, napiš „Žádné“."]
