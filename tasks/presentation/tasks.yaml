@@ -128,6 +128,18 @@ tasks:
       exclude: {flagged_spans: the cores ask to correct; flagging without correcting is corr.ocr_flag}
     input: [{field: text, kind: text}]
 
+  corr.capitalization_restore:
+    empty: true
+    partition: {}
+    stated: []
+    unstated: {corruption: the input shows it; every core asks to restore the case and change nothing else}
+    renderings:
+      require:          # an upper-cased passage changes every word: shown as the corrected text
+        edit_list: {corruption: [lowercase, sentence_start, names, mixed, none]}
+        edit_json: {corruption: [lowercase, sentence_start, names, mixed, none]}
+        inline_corrections: {corruption: [lowercase, sentence_start, names, mixed, none]}
+    input: [{field: text, kind: text}]
+
   corr.whitespace_hyphenation:
     empty: true
     partition: {operations: [dehyphenate, join_lines, word_boundaries, all]}

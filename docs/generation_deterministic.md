@@ -35,6 +35,7 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `corr.diacritics_restore` | `strip_diacritics` → `restore_diacritics` | A clean passage is stripped of diacritics, fully or for a seeded 30–70 % of the words. The original is the target, with word edits. | removal full / partial / none; contemporary and historical (Wikisource before 1945) |
 | `corr.whitespace_hyphenation` | `layout_reflow` → `restore_layout` | Single-line paragraphs are laid out as a narrow column with Czech hyphenation; 0–2 words are glued or split. Real hyphens are never split. Edits come from a character alignment widened to words. | operations all / word_boundaries; a share unchanged |
 | `corr.spelling_correct` | `spelling_noise` → `spelling_inverse` | Clean contemporary text gets n typed misspellings: i/y, mě/mně, s-/z-, ú/ů, bje/bě, doubled letters, keyboard typos, capitalization. A misspelling that is itself a word form of the pool lexicon is never used. Each edit is typed and inverts one corruption. | error_types all / typos / orthography / capitalization; n_errors 0–8 |
+| `corr.capitalization_restore` | `case_corruption` → `restore_case` | Only the letter case of a clean passage (contemporary text or a historical transcription, whose period capitalization is kept) is corrupted: the whole passage lower- or upper-cased, the capitals of sentence starts dropped, every capitalized or upper-case word inside a sentence lower-cased (names, places, acronyms as the source writes them), or a random 15–40 % of the words given missing or wrong case. Letters whose other case is not one letter (ß, ſ) are never recased. The original is the target, with one capitalization edit per changed word. Run config `configs/generation/det_capitalization.yaml` (#57). | corruption lowercase / uppercase / sentence_start / names / mixed / none |
 | `corr.punctuation_restore` | `punctuation_strip` → `restore_punctuation` | Punctuation of the scope is removed (and the text lower-cased) from Wikipedia, written UD or BUT-LCC news text. The target is the original. | scope commas_only / all_punctuation / punctuation_and_case; a share unchanged |
 | `corr.ocr_correct` | `ocr_passages` → `ocr_reference` | **synthetic:** a clean historical transcription with OCR noise (the benchmark's confusion model) at the requested level. **aligned_real:** a real OCR passage, with its manual transcription as a `reference` source (see below). The original OCR lines are kept. | noise_level clean / light / medium / heavy; input_kind synthetic / aligned_real |
 | `corr.ocr_flag` | `ocr_passages` → `ocr_reference` | The same target as `corr.ocr_correct`, rendered as flagged spans. | granularity word |
@@ -103,6 +104,9 @@ On top of these, each generator checks its own target:
   - **punctuation:** the words and their order are the same, and removing the scope's
     punctuation from the target gives the input.
   - **spelling:** the number of edits equals n_errors, and their types are within error_types.
+  - **capitalization:** input and target have the same length and the same case-folded text
+    (punctuation, whitespace, diacritics and digits unchanged); a whole-text corruption is
+    exactly the target lower- or upper-cased; corruption none has no edits, any other has some.
   - **OCR:** at least 70 % of the words are unchanged; a clean input has no edits; a noisy input
     has edits; an aligned_real record has its reference transcription.
 - **ordering:** the order is a permutation of the item ids, not the presented order, and its
