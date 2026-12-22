@@ -19,6 +19,7 @@ Task-specific samplers and local generators, by family:
 * selective.py       selective edits of an exactly named string (#28) and edit commands (#55,
                      commands.py)
 * inline.py          inline edit instructions (#56)
+* numeric.py         dates, times and numbers of known value in template sentences (#28)
 * records.py         lossless format conversion of catalogue metadata records (#28)
 * anonymize.py       anonymization of requested identifier types inserted at known positions (#28)
 
@@ -30,11 +31,11 @@ See docs/generation.md (#22) for what each one does and its limits.
 from __future__ import annotations
 
 from . import (anonymize, classification, correction, documents, hypotheses, infill, inline, lemma_restore,
-               morphology, records, segmentation, selective, structure, versions)
+               morphology, numeric, records, segmentation, selective, structure, versions)
 from .common import rechecked
 
 MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses, structure,
-           versions, selective, inline, records, anonymize)
+           versions, selective, inline, numeric, records, anonymize)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it

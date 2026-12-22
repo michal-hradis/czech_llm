@@ -914,7 +914,7 @@ tasks:
         ult. = ultimo), Roman-numeral months (3. IV. 1921). CNEC t* annotations give gold spans
         for contemporary sentences.
     parameters:
-      - {name: types, values: "subset of [datum, čas, doba_trvání, období, opakování]", default: "[datum]"}
+      - {name: types, values: [datum, čas, doba_trvání, období, opakování], default: [datum], description: "the requested types (a non-empty subset; the label set of the target)"}
       - {name: resolve_relative, values: [true, false], default: true, description: "true only when reference_date is given"}
     canonical_target:
       type: spans
@@ -933,7 +933,11 @@ tasks:
         historical and genitive forms, Roman numerals, relative expressions, feast days from a
         calendar list) + teacher for misses. Values: the deterministic normalizer computes the
         value from the span and reference_date; teacher values are used only where the normalizer
-        returns nothing, and then judge-checked.
+        returns nothing, and then judge-checked. Deterministic route (#28, czech_gen/det/numeric.py):
+        a clean passage screened for any number, date or time word receives template sentences with
+        expressions of known value (full and partial dates, years, periods, times, durations, weekly
+        repetition, relative day/year words) and numeric distractors; spans and values come from
+        the same explicit grammar and must equal the recorded ones.
       resources: [cnec, teacher_llm, judge_llm, temporal_normalizer]
     validation:
       evaluation: {approach: [silver]}
@@ -947,6 +951,9 @@ tasks:
     instructions:
       - {text: "Najdi v textu všechny časové údaje a ke každému uveď jeho hodnotu ve tvaru RRRR-MM-DD. Text dokumentu je ze dne {reference_date}.", style: explicit_output}
       - {text: "Vypiš všechna data, která se v textu objevují, v přesném znění.", style: terse}
+      - {text: "Najdi v textu časové údaje a urči jejich typ.", style: terse}
+      - {text: "Vyhledej v textu všechny časové údaje požadovaných typů. Každý uveď v přesném znění, v jakém se v textu vyskytuje.", style: descriptive}
+      - {text: "Projdi text a vypiš z něj časové údaje: data, časy, doby trvání, období nebo pravidelná opakování, podle zadání níže.", style: descriptive}
     examples:
       - input:
           text: "Schůze se konala předevčírem a příští zasedání svoláno bude na 2. února."
