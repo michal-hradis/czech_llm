@@ -516,12 +516,15 @@ returned the numbered Czech passages (OCR errors are possible). Decide the next 
 
 - "odpovědět": the passages contain everything needed to answer the query as the user means it.
 - "hledat dál": the query is clear, but the passages do not answer it, or answer only part of it.
-  Give "dotaz": a new Czech search query (at most 12 words) for the missing information. Use only
-  what the user asked and what the passages say; do not guess the answer.
+  Give "dotaz": a new Czech search query (at most 12 words) aimed at the information that is
+  missing, not a repetition of the whole query: name the part the passages leave open, with the
+  names, places or dates the query and the passages give. Do not guess the answer.
 - "doptat se": it is unclear what the user means (an unresolved reference such as "on", "ta
   smlouva", "tehdy", an ambiguous subject, or a missing constraint the answer depends on), and
-  the passages do not settle it. Give "otazka": one concrete Czech question to the user that
-  names the options or the missing detail (e.g. "Myslíte Karla IV., nebo Karla Havlíčka?").
+  the passages do not settle it. Give "otazka": one Czech question to the user about the missing
+  constraint or reference (e.g. "Kterou smlouvu máte na mysli?", "O jaké období jde?"). Offer
+  options only if the query or the passages name them (e.g. "Myslíte Karla IV., nebo Karla
+  Havlíčka?" when both appear); never invent options they do not support.
 
 Choose "doptat se" only when the ambiguity is real: if the passages make clear what is meant and
 answer it, choose "odpovědět". Give "dotaz" only for "hledat dál" and "otazka" only for "doptat
@@ -541,7 +544,7 @@ class SufficiencyTeacher(TeacherGenerator):
     The construction and the grounded record's answerability are diagnostics only."""
     name = "sufficiency_teacher"
     version = "1"
-    prompt_version = "sufficiency-1"
+    prompt_version = "sufficiency-2"
     max_output_tokens = 400
     checks = ("rozhodnuti is one of odpovědět, hledat dál, doptat se",
               "dotaz (a single line of at most 12 words) only and always for hledat dál; otazka (a single-line "

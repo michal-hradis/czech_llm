@@ -519,9 +519,10 @@ no teacher call):
   grounded record.
 - **Decision.** The teacher sees the query and the passages and chooses odpovědět (the passages
   answer everything asked), hledat dál (a clear query the passages do not fully answer; a
-  follow-up query of at most 12 words, without guessing the answer) or doptat se (a real
-  ambiguity the passages do not settle; one concrete question naming the options or the missing
-  detail), with a one-sentence reason (`target.reason`, for inspection).
+  follow-up query of at most 12 words aimed at the part the passages leave open, without
+  guessing the answer) or doptat se (a real ambiguity the passages do not settle; one question
+  about the missing constraint or reference, offering options only when the query or the
+  passages name them), with a one-sentence reason (`target.reason`, for inspection).
 - **No label from the construction.** The underspecified form may be resolved by the passages,
   and a partial answer is not sufficiency; the grounded record's answerability and the input
   variant are diagnostics only.
@@ -539,6 +540,17 @@ accepted: odpovědět 14, doptat se 8, hledat dál 5.
 - Weak points: some clarifying questions only restate the pronoun ("Koho přesně máte na mysli
   slovem „jeho“?") instead of naming candidates, and some follow-up queries repeat the question
   verbatim. A judge or a stronger teacher would help before production.
+
+Rerun with prompt sufficiency-2 (`data/generation/rag-sufficiency-35b`, $0.07 with the
+upstream tasks; the wording only, no new checks): 28 decisions, all accepted: odpovědět 16,
+doptat se 9, hledat dál 3.
+- Clarifying questions ask about the missing referent ("Kterou knihu máte na mysli?", "O jaké
+  těleso nebo objekt se jedná?") and offer options only where the passages name candidates
+  ("Kterou osobu máte na mysli (např. královnu Alžbětu II. nebo velkovévodkyni Alžbětu)?").
+- Follow-up queries still mostly restate the question as keywords ("čistá ztráta SFE
+  Technologies za devět měsíců ukončených 29. července"); when nothing of the question is
+  answered, the missing information is the whole question. One clarification still only restates
+  the question ("S čím jsou srovnány konkrétně které věci nebo pojmy?").
 
 Validation recomputes the input and target from the grounded and bundle records. Sampling a
 derived task may now read the run's records: a sampler with `needs_records = True` gets
