@@ -168,3 +168,21 @@ def test_unsupported_settings_are_refused(det_pool):
     Run(config(task(TID, 1, length_words=[10, 200], parameters={"gender": "female"})), det_pool, CAT)
     with pytest.raises(SpecError):
         Run(config(task(TID, 1, length_words=[10, 200], parameters={"gender": "neuter"})), det_pool, CAT)
+
+
+def test_preposition_s_is_vocalized_and_kept_by_renaming():
+    eva = {"first": "Eva", "last": "Nováková", "female": True, "idx": 0}
+    zuzana = {"first": "Zuzana", "last": "Nováková", "female": True, "idx": 0}
+    t = "Rozhovor s {1:ins} trval téměř hodinu."
+    text, _ = R.mentions_of(R.realize(t, {"1": zuzana}, {"1": "full"}), 0)
+    assert text.startswith("Rozhovor se Zuzanou Novákovou")
+    sv = {"first": "Petr", "last": "Svoboda", "female": False, "idx": 0}
+    text, _ = R.mentions_of(R.realize("S {1:ins} se pak setkal starosta.", {"1": sv}, {"1": "title"}), 0)
+    assert text.startswith("S panem Svobodou")          # the title, not the surname, follows s
+    text, _ = R.mentions_of(R.realize("S {1:ins} se pak setkal starosta.", {"1": sv}, {"1": "full"}), 0)
+    assert text.startswith("S Petrem Svobodou")
+    sents = [R.realize(t, {"1": eva}, {"1": "full"})]
+    assert R.same_preposition(sents, {"first": "Jana", "last": "Černá", "female": True})
+    assert not R.same_preposition(sents, {"first": "Zuzana", "last": "Černá", "female": True})
+    zs = [R.realize(t, {"1": zuzana}, {"1": "full"})]
+    assert not R.same_preposition(zs, {"first": "Eva", "last": "Černá", "female": True})

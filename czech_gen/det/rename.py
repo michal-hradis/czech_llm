@@ -203,6 +203,22 @@ FILLERS = ["Schůze se konala v sále kulturního domu.", "Počasí tentokrát p
 _SLOT = re.compile(r"\{([12]):(\w+)\}|\[([12]):([^\]/]*)/([^\]]*)\]")
 
 
+_PREP_S = re.compile(r"(?<!\w)([sS])(e?) $")
+
+
+def needs_se(mention: str) -> bool:
+    """The preposition s is vocalized (se) before a word starting with s, z, š or ž."""
+    return mention[:1].lower() in "szšž"
+
+
+def vocalize(before: str, mention: str) -> str:
+    """The text before a mention with a final s / se in the form the mention needs."""
+    m = _PREP_S.search(before)
+    if not m:
+        return before
+    return before[:m.start()] + m.group(1) + ("e" if needs_se(mention) else "") + " "
+
+
 def template_slots(t: str) -> list[tuple[str, str]]:
     return [(m.group(1), m.group(2)) for m in _SLOT.finditer(t) if m.group(1)]
 
@@ -215,6 +231,13 @@ def realize(template: str, people: dict[str, dict], forms: dict[str, str]) -> li
         parts.append(template[cur:m.start()])
         if m.group(1):
             who, case = people[m.group(1)], m.group(2)
+            if case == "voc":
+                nxt = surname(who, case)
+            elif forms[m.group(1)] == "title":
+                nxt = TITLE[who["female"]][case]
+            else:
+                nxt = full(who, case)
+            parts[-1] = vocalize(parts[-1], nxt)      # s / se fitting the next word
             if case == "voc":
                 parts.append((who["idx"], case, "surname", surname(who, case)))
             elif forms[m.group(1)] == "title":
@@ -324,6 +347,17 @@ def build_sentences(rng, people: list[dict], n_mentions: int, style: str, spec: 
     return sents
 
 
+def same_preposition(sents: list[list], new: dict) -> bool:
+    """Renaming changes the name only: a mention of the target right after s / se must need the
+    same preposition form under the new name (s Evou -> s Janou, never s Evou -> s Zuzanou)."""
+    for parts in sents:
+        for before, p in zip(parts, parts[1:]):
+            if isinstance(p, tuple) and p[0] == 0 and isinstance(before, str) and _PREP_S.search(before):
+                if needs_se(p[3]) != needs_se(mention_text(new, p[1], p[2])):
+                    return False
+    return True
+
+
 def mentions_of(chunk_parts: list, base: int) -> tuple[str, list]:
     text, ms = "", []
     for p in chunk_parts:
@@ -395,7 +429,7 @@ class PersonMentions(DetSampler):
     synthetic_share, default 0.5) or inserted into a clean contemporary passage that holds no
     surname of the table."""
     name = "person_mentions"
-    version = "1"
+    version = "2"
     SUPPORTED = {"gender": GENDERS, "mention_style": STYLES}
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -434,7 +468,7 @@ class PersonMentions(DetSampler):
         if n == 0 and len(people) == 1:
             return None
         sents = build_sentences(rng, people, n, params["mention_style"], spec)
-        if not sents:
+        if not sents or not same_preposition(sents, new):
             return None
         synthetic = rng.random() < spec.get("synthetic_share", 0.5)
         if synthetic:
@@ -551,6 +585,12 @@ class RenameTarget(LocalGenerator):
         for i, _c, _f, a, b in r["mentions"]:
             if i and any(s < b and a < e for s, e in spans):
                 p.append(f"the distractor mention {text[a:b]!r} was changed")
+        edits_at = {e.get("start"): e.get("replacement", "") for e in target.get("edits") or []}
+        for i, _c, _f, a, b in r["mentions"]:   # s / se fits the mention before and after renaming
+            m = _PREP_S.search(text, max(0, a - 4), a)
+            if m and (bool(m.group(2)) != needs_se(text[a:b]) or
+                      (i == 0 and bool(m.group(2)) != needs_se(edits_at.get(a, text[a:b])))):
+                p.append(f"the preposition before {text[a:b]!r} does not fit the name")
         masked, cur = [], 0     # complete annotation: no surname of the table outside the mentions
         for _i, _c, _f, a, b in sorted(r["mentions"], key=lambda m: m[3]):
             masked.append(text[cur:a])
