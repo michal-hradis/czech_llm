@@ -81,6 +81,15 @@ seeds:
   ext.text_diff:
     2: {when: {unit: [word]}}
     3: {when: {unit: [sentence]}}
+  rw.selective_edit:
+    0: {when: {operation: [replace]}}
+    1: {when: {operation: [replace]}}
+    2: {when: {operation: [remove]}}
+    3: {when: {operation: [remove]}}
+    4: {when: {operation: [redact]}}
+    5: {when: {operation: [redact]}}
+    6: {when: {operation: [remove_sentence]}}
+    7: {when: {operation: [remove_sentence]}}
   seg.structure_restore:
     0: {when: {elements: [all]}}
     1: {when: {elements: [all]}}

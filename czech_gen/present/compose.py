@@ -366,6 +366,9 @@ class Presenter:
                 f["tag_examples"] = ", ".join(f"<{x}>…</{x}>" for x in tgt["label_set"])
         if ttype == "segmentation":
             f["json_keys"] = '"text"'
+        for k in self._tspec(rec).get("input_placeholders") or []:      # given texts named in cores
+            if isinstance(inp.get(k), str):
+                f[k] = inp[k]
         f.update(self._tspec(rec).get("fill") or {})
         f["grade_names"] = opts.get("grade_names", "2 = relevantní, 1 = částečně relevantní, 0 = nerelevantní")
         return f
@@ -469,7 +472,8 @@ class Presenter:
                          "shown": shown["view"].to_shown} if shown["view"] else None)}
         return {"messages": [{"role": "user", "content": content}, {"role": "assistant", "content": output}],
                 "meta": meta, "_shown": shown, "_instruction": instruction,
-                "_input_dependent": any("{" + x + "}" in t for t in used + [clause] for x in INPUT_DEPENDENT)}
+                "_input_dependent": any("{" + x + "}" in t for t in used + [clause]
+                                        for x in INPUT_DEPENDENT | set(self._tspec(rec).get("input_placeholders") or []))}
 
     # -------------------------------------------------------------- input display
     def _input_block(self, rec: dict, shown: dict, layout: dict) -> tuple[str, dict]:

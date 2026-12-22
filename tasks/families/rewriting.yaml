@@ -502,3 +502,80 @@ tasks:
       "opravy"; for redaction a wording such as "nahrazené údaje" would be more natural (to be
       added to representations.yaml as a task-specific clause).
     related: [ext.ner, ext.custom_entities, ext.coreference]
+
+  - id: rw.selective_edit
+    name: Cílená úprava zadaného řetězce
+    purpose: Apply an exactly specified edit (replace, remove, redact, or remove the sentences containing a given string) to all, the first or the last occurrence of a named string, leaving everything else unchanged.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage of 40-300 words"}
+      - {name: pattern, description: "the exact string to act on: a word, a phrase of 2-3 words or a two-word name, matched case-sensitively as whole words"}
+      - {name: replacement, description: "operation=replace only: the string to put in its place"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical]
+      select: {text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [40, 300]
+      notes: >-
+        Clean passages (contemporary edited text, historical transcriptions). The pattern is a word
+        (2+ letters), a phrase of 2-3 words or a two-word name (both words capitalized) of the
+        passage with exactly n_matches exact whole-word occurrences. Distractors are preferred in
+        half of the draws: the pattern also occurs in another letter case, inside a longer word,
+        or in another form. For n_matches=0 the pattern is a word of the same document absent from
+        the passage, or a case variant of a passage word (only a looser reading would match).
+        Replacement strings are arbitrary literal strings of the same document (a word, a phrase
+        of the same length, another name for a name): the edit is mechanical, not a meaningful
+        substitution.
+    parameters:
+      - {name: operation, values: [replace, remove, redact, remove_sentence], default: replace, description: "redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete the sentence containing each selected occurrence (only in prose paragraphs: one line ending like a sentence)"}
+      - {name: occurrence, values: [all, first, last], default: all, description: "first / last: the first or last occurrence of the pattern (for remove_sentence, the sentence containing it)"}
+      - {name: matching, values: [exact_word], default: exact_word, description: "the matching rule the instruction states: the exact form, case-sensitive, whole words only"}
+      - {name: n_matches, values: 0-4, description: "occurrences of the pattern in the passage"}
+    canonical_target:
+      type: text_edit
+      notes: "Edits typed by the operation. Removals separated only by spaces are merged; a removal takes the space that joins it (the following one, or the preceding one before punctuation or a line end); a removal that empties a paragraph takes the paragraph with its blank line."
+    representations:
+      default: corrected_text
+      supported: [corrected_text, unchanged_marker]
+    generation:
+      method: deterministic
+      description: The matches are found in code (exact, case-sensitive, whole words) and the operation applied to the selected ones (czech_gen.det.selective, #28).
+      resources: [dataset_contemporary, dataset_historical]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [recomputed from the pattern and parameters, the pattern has exactly n_matches exact whole-word occurrences]
+      format: [representation checks]
+      metric: [exact match]
+    edge_cases:
+      description: "The pattern does not occur (n_matches=0): the text unchanged / BEZ ZMĚN."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "V textu nahraď „{pattern}“ výrazem „{replacement}“. Jinak nic neměň.", style: explicit_output}
+      - {text: "Potřebuju v tom textu zaměnit „{pattern}“ za „{replacement}“, zbytek nech, jak je.", style: user_request}
+      - {text: "Odstraň z textu „{pattern}“ (přesně v tomto tvaru) a nic jiného neupravuj.", style: explicit_output}
+      - {text: "Vymaž z textu výraz „{pattern}“, ostatní ponech beze změny.", style: user_request}
+      - {text: "Začerni v textu výraz „{pattern}“: nahraď ho značkou […]. Zbytek textu neměň.", style: explicit_output}
+      - {text: "Než text pošlu dál, potřebuju v něm skrýt „{pattern}“ – dej místo toho […] a jinak nic neměň.", style: user_request}
+      - {text: "Odstraň z textu větu, ve které je výraz „{pattern}“. Ostatní věty ponech přesně tak, jak jsou.", style: explicit_output}
+      - {text: "Vyhoď z textu věty s výrazem „{pattern}“, nic jiného neměň.", style: user_request}
+    examples:
+      - input: {text: "Obec leží u Labe. Obec má 600 obyvatel a obec je stará.", pattern: "Obec", replacement: "Ves"}
+        parameters: {operation: replace, occurrence: all, n_matches: 2}
+        target:
+          text: "Ves leží u Labe. Ves má 600 obyvatel a obec je stará."
+          edits: [{original: "Obec", replacement: "Ves", type: replace}, {original: "Obec", replacement: "Ves", type: replace, occurrence: 1}]
+        representation: corrected_text
+        output: "Ves leží u Labe. Ves má 600 obyvatel a obec je stará."
+      - input: {text: "Obec leží u Labe.", pattern: "Praha"}
+        parameters: {operation: remove, occurrence: all, n_matches: 0}
+        target: {text: "Obec leží u Labe.", edits: []}
+        representation: unchanged_marker
+        output: "BEZ ZMĚN"
+    limitations: >-
+      Only the exact-word matching mode is generated (no case-insensitive or substring variants).
+      Removing a word can leave a sentence ungrammatical or starting in lower case: the task is
+      the exact operation, not a fluent rewrite. Patterns are words, phrases and names only (no
+      regular expressions, character classes, or numbers).
+    related: [rw.anonymize, corr.artifact_cleanup, ext.text_diff]

@@ -34,6 +34,8 @@
 #               never presented (every catalogue parameter is partition, stated, unstated or
 #               supported: checked by czech_gen.present.compose.spec_problems)
 #   fill        fixed placeholder values of the task's format clauses
+#   input_placeholders  given input texts (not shown as input fields) that fill a {placeholder}
+#               (such examples get no demonstration: the strings are the record's own)
 #   fixed_ids   identifiers are part of the input text (insertion markers): no display scheme
 #   empty       true, or a condition: the answer may be empty / unchanged, so the format's
 #               `empty` clause (what to answer then) is added
@@ -320,6 +322,37 @@ tasks:
     input: [{field: text, kind: text}]
 
   # ------------------------------------------------------------------ summarization / rewriting / translation
+  rw.selective_edit:
+    empty: {n_matches: [0]}
+    partition: {operation: [replace, remove, redact, remove_sentence]}
+    stated:
+      - param: matching
+        text: ["Hledej přesně tento tvar jako celé slovo a rozlišuj velká a malá písmena.",
+               "Počítá se jen přesná shoda celých slov včetně velkých a malých písmen; jiné tvary nebo výskyty uvnitř delších slov se nepočítají.",
+               "Jde jen o přesně tento řetězec jako samostatné slovo (s ohledem na velká a malá písmena)."]
+      - param: occurrence
+        when: {occurrence: [first], operation: [replace, remove, redact]}
+        text: ["Uprav jen první výskyt.", "Týká se to pouze prvního výskytu.", "Změň jen jeho první výskyt, další nech."]
+      - param: occurrence
+        when: {occurrence: [last], operation: [replace, remove, redact]}
+        text: ["Uprav jen poslední výskyt.", "Týká se to pouze posledního výskytu.", "Změň jen jeho poslední výskyt, předchozí nech."]
+      - param: occurrence
+        when: {occurrence: [all], operation: [replace, remove, redact]}
+        text: ["Platí to pro všechny výskyty.", "Uprav každý jeho výskyt.", ""]
+      - param: occurrence
+        when: {occurrence: [first], operation: [remove_sentence]}
+        text: ["Odstraň jen větu s jeho prvním výskytem.", "Týká se to jen věty, ve které se vyskytuje poprvé."]
+      - param: occurrence
+        when: {occurrence: [last], operation: [remove_sentence]}
+        text: ["Odstraň jen větu s jeho posledním výskytem.", "Týká se to jen věty, ve které se vyskytuje naposledy."]
+      - param: occurrence
+        when: {occurrence: [all], operation: [remove_sentence]}
+        text: ["Odstraň všechny takové věty.", "Platí to pro každou větu, ve které se vyskytuje.", ""]
+    unstated: {n_matches: "the text shows it; there may be none"}
+    input_placeholders: [pattern, replacement]
+    core_placeholders: [pattern]
+    input: [{field: text, kind: text}]
+
   sum.abstractive:
     partition: {}
     stated:
