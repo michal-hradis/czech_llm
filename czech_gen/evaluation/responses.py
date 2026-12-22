@@ -270,10 +270,11 @@ def present(p, rec: dict, seed: int, epoch: int) -> dict | None:
 
 # ----------------------------------------------------------------------------- sampler
 
-class FlawedResponseSampler(Sampler):
-    """An upstream record of the sampled document, presented (#24) and given 0-3 known errors."""
-    name = "flawed_response"
-    version = VERSION
+class UpstreamSampler(Sampler):
+    """Shared by the samplers that present an upstream record (#36: flawed responses, instruction
+    compliance): the presenter, the from_runs spec check, and the upstream record of the sampled
+    document with its presented example."""
+    salt = "upstream"
 
     def __init__(self):
         self._presenter = None
@@ -289,18 +290,41 @@ class FlawedResponseSampler(Sampler):
         if not spec.get("from_runs"):
             raise SpecError(f"{task['id']}: sampler {self.name} needs from_runs (runs of upstream records)")
 
-    def make(self, ctx, task, spec, doc, stratum):
+    def upstream(self, ctx, task, spec, doc):
+        """(presenter, upstream record, rng, parameters, epoch, presented example) or None."""
         p = self.presenter(ctx.cat)
         recs = upstream_index(spec["from_runs"], spec.get("from_tasks"), p, getattr(ctx, "mode", None)).get(doc["id"])
         if not recs:
             return None
-        rng = ctx.rng(task["id"], "flaw", doc["id"])
+        rng = ctx.rng(task["id"], self.salt, doc["id"])
         rec = recs[rng.randrange(len(recs))]
         params = ctx.parameters(task, spec, doc, source_task=rec["task_id"])
         epoch = rng.randrange(1000)
         ex = present(p, rec, ctx.seed, epoch)
         if ex is None:
             return None
+        return p, rec, rng, params, epoch, ex
+
+    @staticmethod
+    def request_entry(p, rec: dict, seed: int, epoch: int) -> tuple[dict, dict]:
+        """The `derived` fields common to both (the upstream sources' fields) and the request's
+        entry."""
+        common = {"kind": "generated", "method": "deterministic", "from": sorted({s["field"] for s in rec["sources"]})}
+        return common, {"field": "request", "generator": "presenter", "generator_version": p.spec.version,
+                        **common, "seed": seed, "epoch": epoch}
+
+
+class FlawedResponseSampler(UpstreamSampler):
+    """An upstream record of the sampled document, presented (#24) and given 0-3 known errors."""
+    name = "flawed_response"
+    version = VERSION
+    salt = "flaw"
+
+    def make(self, ctx, task, spec, doc, stratum):
+        up = self.upstream(ctx, task, spec, doc)
+        if up is None:
+            return None
+        p, rec, rng, params, epoch, ex = up
         n = int(params["n_errors"])
         made = flawed_answer(p, rec, ex, n, rng, float(spec.get("format_share", 0.25)))
         if made is None:
@@ -310,10 +334,8 @@ class FlawedResponseSampler(Sampler):
         if len(words(request)) + len(words(flawed)) > int(spec.get("max_words", 700)):
             return None
         inp = {"request": request, "response": flawed}
-        fields = sorted({s["field"] for s in rec["sources"]})
-        common = {"kind": "generated", "method": "deterministic", "from": fields}
-        derived = [{"field": "request", "generator": "presenter", "generator_version": p.spec.version, **common,
-                    "seed": ctx.seed, "epoch": epoch},
+        common, req_entry = self.request_entry(p, rec, ctx.seed, epoch)
+        derived = [req_entry,
                    {"field": "response", "generator": "perturb", "generator_version": VERSION, **common,
                     "upstream": upstream_info(rec), "correct": ex["messages"][1]["content"],
                     "rendering": ex["meta"]["rendering"], "ops": ops, "errors": errs}]

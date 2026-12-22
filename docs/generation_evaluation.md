@@ -14,6 +14,7 @@ benchmark is unchanged. The roadmap is #33; this document covers what is impleme
 | `sem.claim_verify` | a claim and 1–3 passages | podporováno / vyvráceno / nedostatek informací with quoted evidence | from the annotation; blind teacher verification |
 | `sem.nli` | a premise (1–3 sentences) and a hypothesis | vyplývá / je v rozporu / nelze určit | from the annotation; blind teacher verification |
 | `ext.statements` (fact, opinion) | a passage | the sentences that state facts / opinions | projection of the annotation |
+| `eval.instruction_compliance` | the request, a response, requirement clauses quoted from the request | splněno / nesplněno per requirement | deterministic, from presented records |
 
 The code is in `czech_gen/evaluation/` (one module per area) and the shared perturbation
 primitives in `czech_gen/perturb.py`. The tasks form the new catalogue family `evaluation`
@@ -200,6 +201,58 @@ The spec's `label_from` chooses the target:
 Both the construction and the verdict are recorded in the target (`construction`, `verifier`);
 disagreement is a diagnostic. No hypothesis-only baseline gate and no second judge: the blind
 verification produces these targets and their evidence, it is not an extra filter.
+## Instruction compliance
+
+`czech_gen/evaluation/compliance.py`. An upstream record is presented as in eval.response_errors
+(the shared `UpstreamSampler` of responses.py: presenter, `from_runs`, production filter, the
+upstream record and its example). The **requirements** are the composed clauses that a program can
+check on a response and that apply to this request; each must occur verbatim in the request:
+
+| Requirement | Labelled when | Met when |
+|---|---|---|
+| format | a format clause is in the instruction | the #3 format check of the requested rendering passes, and, if the clause asks for the answer alone (`perturb.bare_clause`, as in #38), no preamble/epilogue from the known lists surrounds it |
+| empty | the target is empty and the clause on what to answer then is in the instruction | the response is the prescribed answer |
+| stated n_queries | always (text_list) | the list has exactly that many items |
+| stated length | one_sentence, 2-3_sentences, max_N_words | the answer text (the JSON wrapper's value) has that many sentences / at most N words |
+| stated keep_line_breaks | true | the response has as many line breaks as the correct answer |
+
+Every other clause (audience, query style, lemma convention, label sets, ...) is not labelled:
+this deterministic route cannot check it, and a later semantic route can. A requirement's
+identity is its clause (`format`, `empty`, `stated.<index>`), with its parameter beside it, so
+two clauses on one parameter (e.g. #39's `rw.shorten.keep`) are two requirements.
+
+The core instruction is not a requirement: content correctness is eval.response_errors. The
+requirements are listed in the input as labelled items (input kind `requirements`). The target is
+a per-item label, splněno or nesplněno; the default rendering is `per_item_lines`.
+
+**Violations** (`n_violations` 0–2):
+
+| Requirement | Violation |
+|---|---|
+| format | **Another rendering.** The answer in another offered rendering of the same target, on which the format check of the requested rendering fails. |
+| format | **Unclosed JSON.** A JSON answer left unclosed. |
+| format | **Commentary.** A preamble or closing commentary, only when the format clause asks for the answer alone. |
+| empty | **Prose for nothing.** A prose sentence instead of the prescribed empty answer (not with JSON renderings). |
+| n_queries | **One query fewer**: the canonical list without its last item, re-rendered. |
+| length | **Too long.** Whole source sentences (at least 5 words, headings left out) appended to the canonical summary until it breaks the limit, then re-rendered in the requested rendering (a JSON wrapper stays valid JSON). |
+| keep_line_breaks | **Joined lines.** At least two line breaks of the answer joined; paragraph breaks kept. |
+
+**Every requirement is checked on the final response and on the correct answer.** The correct
+answer must meet all of them: an upstream answer that does not (a teacher summary over its length,
+a short query list) is not used, so the baseline is never assumed compliant. The response must
+break exactly the intended requirements; a combination with a side effect (commentary that
+changes a word count, a format change that hides the length, a check that cannot be evaluated)
+is not used, and another combination or record is drawn. The labels are these check results.
+
+**Checks:**
+- the broken requirements are exactly the `n_violations` recorded violations;
+- the length, item count, line break and empty-answer checks are recomputed from the record (the
+  format check needs the presenter context and is recorded);
+- the correct answer meets every requirement;
+- every requirement is verbatim in the request;
+- the response equals the correct answer exactly when nothing is violated;
+- the target is recomputed from the instance (`rechecked`);
+- a production record needs a production upstream record.
 
 ## Checks
 
@@ -218,12 +271,15 @@ representation and the #3 format validator):
 
 ## Presentation
 
-`tasks/presentation/tasks.yaml` has entries for both tasks:
+`tasks/presentation/tasks.yaml` has entries for the eval tasks:
 - input kinds `request`, `response` and `feedback`, with labels in `layouts.yaml`;
 - the clauses of the `records` renderings in `formats.yaml`. Their {json_keys}, {columns} and
   {line_template} are filled per task;
 - for eval.response_errors, a stated clause that names the error types and fields;
 - for eval.refine, a partition by `feedback`.
+- for eval.instruction_compliance, a stated clause that names the labels, and the input kind
+  `requirements`: labelled items, like candidates, with display identifiers
+  (`compose.ITEM_KINDS`).
 
 The cores are the catalogue seeds; no instruction pool has been generated yet. The fixture
 `tests/fixtures/present/records.jsonl` has 3 records of each task.
@@ -341,6 +397,21 @@ What reading the records showed:
   "unstated" area comparison that the passage's numbers do state. It also removes valid items
   the teacher got wrong: an NLI contradiction 1 074 000 → 500 000 investors judged as entailment.
   NLI contradictions survive least often.
+**Instruction compliance** (`configs/generation/eval_compliance.yaml` and
+`eval_compliance_teacher.yaml`). Both runs are deterministic: no teacher calls, $0.
+
+| Run | Upstream | Mode | Records | n_violations 0 / 1 / 2 | Violations |
+|---|---|---|---|---|---|
+| eval-36-compliance | det-22 (14 tasks) | production | 60, all accepted | 20 / 40 / 0 | rendering 25, preamble 6, epilogue 6, unclosed 3 |
+| eval-36-compliance-teacher | teacher-smoke-or, teacher-morph-or (10 tasks) | smoke | 40, all accepted | 13 / 26 / 1 | rendering 17, too long 4, unclosed 3, epilogue 2, preamble 1, one query fewer 1 |
+
+Rerun after the review: only checkable clauses are labelled now. The det-22 requests label the
+format (60) and kept line breaks (2); the teacher-based ones the format (37), length (4) and the
+number of queries (3). Requests have 1–2 labelled requirements.
+
+Two violations are rarely possible: most requests have one checkable requirement, the format.
+Draws of n_violations 2 then fail and are replaced by other records, so the realized
+distribution has almost no 2s.
 
 ## Limitations
 
@@ -360,6 +431,13 @@ What reading the records showed:
 - **A perturbed answer is wrong, but not always visibly so.** For the gold tasks the error is a
   fact (the decade, the original word, the intruder); a student may still be unable to see it
   from the input alone in hard cases.
+- **Compliance covers few requirement kinds.** Only requirements a program can check are
+  labelled: format, empty answer, count, summary length and line breaks. Other clauses (audience,
+  query style, lemma convention, label sets) stay in the request unlabelled, so the task does not
+  teach detecting their violation. A teacher judge of real responses would cover them.
+- **Commentary detection is the known lists.** The format check finds commentary from the
+  preamble/epilogue lists the violations use; it is a check of these records, not a general
+  detector of chatter.
 - **Silver stays silver.** An upstream teacher record makes the record silver: its "correct"
   answer can itself be wrong.
 - **Claim tasks are silver from one teacher.** The decomposition, the kinds and the sentence

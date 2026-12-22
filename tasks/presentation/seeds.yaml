@@ -166,3 +166,5 @@ seeds:
     0: {states: [_verdicts], renderings: [verdict_with_evidence], format: own}
   sem.nli:
     2: {states: [_labels], renderings: [label_only], format: own}
+  eval.instruction_compliance:
+    3: {states: [_labels]}
