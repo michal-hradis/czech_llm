@@ -499,7 +499,7 @@ tasks:
       both entita nebo událost and faktografický), which is why intent is multi-label. Topic of
       the query is not a dimension here (see cls.topic). User-defined taxonomies are groupings
       of the default labels, not arbitrary new categories.
-    related: [ret.query_rewrite, ret.query_clarify, cls.custom_categories]
+    related: [ret.query_rewrite, ret.query_clarify, ret.search_request, cls.custom_categories]
 
   - id: ret.query_clarify
     name: Rozpoznání nejasného dotazu a doplňující otázka
@@ -560,6 +560,83 @@ tasks:
       ambiguity (multiple word senses and vague topics are not constructed). Whether a teacher's
       clean query is really specific is not checked beyond the query generation prompt.
     related: [ret.query_rewrite, ret.query_classify]
+
+  - id: ret.search_request
+    name: Strukturovaný vyhledávací požadavek
+    purpose: From a user's query or a short conversation and a supplied search API schema, construct the standalone search request - topic search terms, filter predicates with normalized values and correct inclusive/exclusive bounds, sorting and a result limit - using only the schema's fields and only constraints the user states.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: query, description: "the user's request in natural Czech (or the last message of a conversation)"}
+      - {name: context, description: "optional: the preceding user message of the conversation (gives the topic)"}
+      - {name: schema, description: "the search API: request keys, filter syntax, operators, the filterable fields with their types and allowed values (Czech description)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm]
+      unit: query
+      notes: >-
+        Reverse generation from search bundles (ret.query_generate, generator search_bundle): a
+        constraint spec (year, year range or bound containing the document's year, its document
+        type, language, sort order, limit, or none) is drawn from the reliable metadata of a v0.2
+        document, and the teacher writes the topic's search terms and a natural request (and a
+        two-message conversation) that states exactly these constraints. The schema is drawn per
+        record: key and field names (Czech, English, short), a year or an ISO date field,
+        operator symbols or words, Czech or code enum values, distractor fields. The passage is
+        a generation context only, never shown.
+    parameters:
+      - {name: form, values: [query, history], default: query, description: "a single request, or a conversation whose last message completes the request"}
+      - {name: n_filters, values: "0-6", description: "number of filter predicates of the target (a year range is two); follows from the request"}
+    canonical_target:
+      type: records
+      notes: >-
+        One record with the schema's four keys: search terms (str), filters (list of {field, op,
+        value} in the schema's field order: date, document type, language), sort ({field, order}
+        or null) and limit (int or null). Year fields take integers, date fields ISO dates: a
+        range of years on a date field is >= YYYY-01-01 and <= YYYY-12-31; "after 1918" is >
+        1918-12-31 (> 1918 on a year field), "before 1938" is < 1938-01-01. Unstated constraints
+        are absent (empty filters, null sort and limit); distractor fields are never used.
+    representations:
+      default: json_object
+      supported: [json_object]
+    generation:
+      method: hybrid
+      description: >-
+        Filters, sort and limit are deterministic: the constraint spec mapped to the record's
+        schema. The search terms are the teacher's (silver). The teacher's request is checked
+        mechanically to state every year and the limit of the spec and no other year.
+      resources: [teacher_llm]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [only schema keys and fields, operators and enum values of the schema, dates normalized to the field type, filters recomputed from the constraint spec]
+      format: [json_parse, schema_valid]
+      metric: [exact match of filters, sort and limit; token F1 of the search terms; execution equivalence on synthetic records (later)]
+    edge_cases:
+      description: "Requests without any constraint: empty filters, null sort and limit."
+      share: 0.12
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Převeď požadavek uživatele na vyhledávací požadavek podle uvedeného schématu. Použij jen pole ze schématu a jen omezení, která uživatel uvedl.", style: descriptive}
+      - {text: "Sestav pro tento dotaz požadavek na vyhledávací rozhraní.", style: terse}
+      - {text: "Mám vyhledávač s tímhle API. Co mu mám poslat, abych našel, co chci?", style: user_request}
+    examples:
+      - input:
+          query: "Najdi české novinové články z let 1918–1938 o elektrifikaci železnic, zejména u Prahy."
+          schema: "Vyhledávací rozhraní digitální knihovny. Požadavek je objekt JSON s klíči: \"query\", \"filters\" (seznam {\"field\", \"op\", \"value\"}; operátory: eq, lt, lte, gt, gte), \"sort\", \"limit\". Pole: \"year\" (celé číslo), \"type\" (newspaper, magazine, book, ...), \"lang\" (cs, de, en, ...)."
+        parameters: {form: query, n_filters: 4}
+        target:
+          fields: {query: {type: str, required: true}, filters: {type: list}, sort: {}, limit: {type: int}}
+          records:
+            - {query: "elektrifikace železnic Praha", filters: [{field: year, op: gte, value: 1918}, {field: year, op: lte, value: 1938}, {field: type, op: eq, value: newspaper}, {field: lang, op: eq, value: cs}], sort: null, limit: null}
+          value_spans: null
+        representation: json_object
+        output: '{"query": "elektrifikace železnic Praha", "filters": [{"field": "year", "op": "gte", "value": 1918}, {"field": "year", "op": "lte", "value": 1938}, {"field": "type", "op": "eq", "value": "newspaper"}, {"field": "lang", "op": "eq", "value": "cs"}], "sort": null, "limit": null}'
+    limitations: >-
+      Constraints are limited to dates, document type, language, sort by date and a result
+      limit; author, title or place filters, Boolean OR/NOT and several requests (e.g. comparing
+      periods) are not generated, and read-only SQL over synthetic databases is left for later.
+      Schemas always contain the fields a request needs, so refusing a constraint the schema
+      cannot express is not trained. Search terms are teacher silver; document type, language
+      and sort wording in the request are checked by instruction only.
+    related: [ret.query_classify, ret.query_rewrite, ret.query_decompose]
 
   - id: ret.query_generate
     name: Tvorba vyhledávacích dotazů k dokumentu

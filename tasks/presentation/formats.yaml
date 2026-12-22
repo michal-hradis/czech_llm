@@ -170,6 +170,12 @@ renderings:
       - "Odpověz pouze objektem JSON {json_shape}."
       - "Výsledek vrať jako JSON objekt ve tvaru {json_shape}."
 
+  records.json_object:
+    clauses:
+      - "Odpověz pouze objektem JSON s klíči {json_keys}. Chybějící údaj uveď jako null."
+      - "Výsledek vrať jako jeden objekt JSON s klíči {json_keys}; co chybí, uveď jako null."
+      - "Výstupem je jen objekt JSON (klíče {json_keys}), bez komentáře."
+
   ordering.id_sequence:
     clauses:
       - "Odpověz pouze pořadím identifikátorů oddělených čárkou, např. {example}."

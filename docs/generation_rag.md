@@ -6,8 +6,13 @@ passages. They extend the #23 query/relevance chain and use the shared foundatio
 (sampler, exclusions, canonical schema, validation; [generation.md](generation.md)) and the
 student-facing presentation of #24 ([instructions.md](instructions.md)).
 
-The code is in `czech_gen/rag/`. This page covers the first part, query understanding
-(`czech_gen/rag/queries.py`, run config `configs/generation/rag_query.yaml`).
+The code is in `czech_gen/rag/`:
+
+- query understanding: `queries.py`, run config `configs/generation/rag_query.yaml`;
+- structured search requests: `search.py`, `configs/generation/rag_search.yaml`.
+
+SQL generation is out of scope (#33). Read-only SQL over synthetic databases may follow the
+search-request route later: a canonical query first, then the teacher writes the question.
 
 ## Query understanding
 
@@ -209,3 +214,142 @@ rejected by the Latin-script check added after this run; they are diagnostics fo
   Document-free topic/discovery, known-document and mixed-intent needs are a follow-up.
 - Topic is not a classification dimension (cls.topic covers it).
 - inflected_forms expansion and need_facets decomposition are not generated.
+
+## Structured search requests (`ret.search_request`, new)
+
+The input is the user's request (or a two-message conversation whose last message completes it)
+and a search API schema described in Czech. The target is one JSON request with the schema's
+four keys:
+
+- topic search terms;
+- filter predicates `{field, op, value}`;
+- sorting by date (or null);
+- a result limit (or null).
+
+### Reverse generation
+
+1. **Constraint spec.** `constraint_spec` draws a spec per passage, seeded by the instance, from
+   the document's reliable metadata, so that the passage matches it:
+   - a year, a year range or a bound (≥, >, ≤, <) that contains the document's year, never later
+     than 2026;
+   - the document type of its genre (noviny, časopis, encyklopedie, úřední dokument, kniha…);
+   - the language;
+   - a sort order by date;
+   - a limit of 5, 10 or 20;
+   - in 12 % of cases, no constraint at all (control).
+2. **Teacher request.** `search_bundle` is a query bundle (above) with a search part. For the
+   spec, given as English constraints, and the passage's topic, the teacher writes:
+   - the request in natural Czech;
+   - the same request as two user messages: the topic, then the constraints with a reference
+     back;
+   - the topic's search terms.
+
+   The teacher never sees a schema.
+3. **Schema.** `ret.search_request` (`search_request_from_bundle`) draws a schema per record. It
+   is a `given` input whose rule is the schema's parameters. Schemas vary in:
+   - key and field names (Czech, English or short: `dotaz/filtry/razeni`, `query/filters/sort`,
+     `q/where/order_by`);
+   - a year field (integer) or a date field (ISO);
+   - operators as symbols (`>=`) or words (`gte`);
+   - document types as Czech values or English codes;
+   - languages as codes or names;
+   - distractor fields (page count, shelfmark) that no request uses.
+4. **Target.** The target is the spec mapped to the schema (`canonical_request`). The filters,
+   sort and limit are exact; the search terms are the teacher's (silver).
+   - One filter per bound: a year range is two filters.
+   - A year range on a date field is `>= YYYY-01-01` and `<= YYYY-12-31`.
+   - "after 1918" is `> 1918-12-31` (`> 1918` on a year field); "before 1938" is `< 1938-01-01`.
+   - A single year on a date field is two bounds.
+   - Unstated constraints are absent.
+
+   Validation recomputes the input and target from the bundle and checks them against the
+   schema (`schema_problems`):
+   - keys;
+   - fields in the schema;
+   - operators and enum values of the schema;
+   - integer years and ISO dates;
+   - sort field and order;
+   - a positive limit.
+
+### Checks of the teacher's search part
+
+The search part is independent of the query variants. If it fails these format checks it is
+left out of the bundle (`search: null`, a note) and the rest of the bundle is kept; a left-out
+query variant does not affect it. There is no retry for it.
+
+- **Shape.** Terms, a request and a two-message conversation, each a non-empty single line;
+  terms of at most 8 words.
+- **Requested values.** Every year of the spec is in the request and in the conversation, in
+  digits; the limit is stated, in digits or as a Czech number word.
+
+Diagnostics (notes for inspection, not gates; they do not prove or disprove that the wording
+means the spec):
+- other years in the request: a topic date ("1. světová válka, 1914") is valid;
+- a constraint year or the limit repeated in the terms (a number of the topic, "Charta 77",
+  "Škoda 120", is valid);
+- a term word without a word of the same stem in the request (inflection changes such as
+  Praha/Praze are valid);
+- a demonstrative instead of the topic ("o této atletce"), a possible passage reference, words
+  not in the pool lexicon;
+- a bound or sort direction without its usual wording cue (`wording_notes`: "od", "po roce",
+  "před", "nejpozději", "od nejnovějších"…).
+
+The target is the exact mapping of the *sampled spec*, not a parse of the teacher's wording:
+whether a request says a publication year rather than a historical date, or reads a bound as
+exclusive, is by instruction. To cover the boundary conditions with known semantics,
+`template_share` (0.2 in the smoke config) of the requests are fixed Czech templates of the same
+spec and the teacher's terms (`template_request`, recorded as a `transform` of the input and
+recomputed by validation): every bound in two wordings ("vydané až po roce 1918 (rok 1918 už
+ne)", "vydané do roku 1938 včetně"), both sort directions, no constraint, and the conversation
+form.
+
+### Presentation
+
+- The schema is shown as the input kind `schema`, the first message of a conversation as
+  `history`.
+- `records.json_object` format clauses list the target's keys (`json_keys` comes from the
+  record's `fields`).
+- The output is the request as JSON.
+
+### Smoke run (2026-12-22, after the review of #43)
+
+- **Configuration:** `configs/generation/rag_search.yaml`: v0.2 train with the bench-0.2
+  exclusions, `mode: smoke`. The passages are 50–200 words, of genres with a reliable document
+  type, half historical.
+- **Teacher:** Gemma 4 31B IT through OpenRouter (temperature 0, seed 0, thinking off).
+- **Storage:** `data/generation/rag-search-35b` (the first run, with the stricter gates, is
+  `rag-search-35`).
+- **Cost:** about $0.02.
+
+| task | accepted | rejected |
+|---|---|---|
+| ret.query_generate (search bundles) | 36 | 0 |
+| ret.search_request | 34 | 0 |
+
+- **Bundles:** two search parts were left out (a one-message history, empty terms); their query
+  bundles were kept. Diagnostics: terms without a same-stem word in the request (6), a range or
+  single year without its usual cue in the conversation (4), one demonstrative ("o této
+  atletce", with the terms "atletka sediboj", which the earlier gate rejected).
+- **Requests:** 20 single requests and 14 conversations, 6 from templates; date constraints of
+  every kind (≤ 7, ≥ 5, > 4, = 5, range 4, < 1), both sort directions, 9 without a date.
+- `czech-gen validate`: no problems.
+
+The first run (`rag-search-35`) rejected 5 bundles and needed retries for 16 of 36, mostly for
+the lexical gates now turned into diagnostics. The inspected wordings read correctly: "do roku
+2002", "po roce 1988", "v roce 1992 nebo dříve", "od roku 1759 do roku 1769", "seřaď je od
+nejstaršího". A degenerate bound "do roku 2026" (the current year) still occurs.
+
+### Limitations
+
+- **Constraints.** Only dates, document type, language, sorting by date and a limit. There are
+  no author, title, place or subject-field filters, no OR or NOT, and no multiple requests (for
+  example comparing two periods).
+- **Schemas.** A schema always has the fields a request needs. Refusing or flagging a
+  constraint the schema cannot express ("only Slovak documents" with no language field) is not
+  generated yet; such a case needs an explicit refusal target.
+- **Teacher silver.** The search terms are the teacher's. Exact match is too strict for them, so
+  evaluation should use token F1 or retrieval with the terms.
+- **Schema descriptions.** The schemas are Czech prose descriptions of JSON. JSON Schema and
+  OpenAPI-style definitions are not generated.
+- **Document type.** It comes from the document's genre (news → noviny, encyclopedic →
+  encyklopedie…), which is coarse for periodicals and books.

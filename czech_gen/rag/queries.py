@@ -47,7 +47,7 @@ from ..answers import parse_json
 from ..interfaces import Reject, TeacherGenerator
 from ..sample import SpecError
 from ..teacher_tasks import JSON_FORMAT, OVERLAP_Q, STYLE_Q, SYSTEM_JSON, QueryTeacher, fill
-from .common import FromRecord, FromRecordSampler, generated_input, given_input, n_words, one_line
+from .common import FromRecord, FromRecordSampler, generated_input, given_input, n_words, one_line, unknown_words
 
 # ============================================================================ the query bundle
 
@@ -593,15 +593,6 @@ class ExpansionTeacher(TeacherGenerator):
     def prompt_template(self):
         return EXPANSION_PROMPT + repr(EXPANSION_EN)
 
-    def unknown_words(self, x: str) -> list[str]:
-        """Lower-case words of an expression that are not in the pool lexicon (names, words with
-        digits and the words of the query are not checked)."""
-        if self.pool is None:
-            return []
-        from ..det.correction import lexicon
-        lex, _ = lexicon(self.pool)
-        return [w for w in words(x) if w.isalpha() and w[:1].islower() and w.casefold() not in lex]
-
     def request(self, inst):
         p = inst["parameters"]
         prompt = fill(EXPANSION_PROMPT, max_items=p.get("max_items", 8), kind=EXPANSION_EN[p["expansion_type"]],
@@ -631,7 +622,7 @@ class ExpansionTeacher(TeacherGenerator):
                 problems.append(f"{x!r} is not in Latin script")
             if in_query(x, q):
                 problems.append(f"{x!r} is already in the query; give other expressions")
-            unknown = self.unknown_words(x)
+            unknown = unknown_words(self.pool, x)
             if unknown:
                 self.note(f"diagnostic: {x!r}: {', '.join(unknown)} not in the pool lexicon")
             items.append(x)

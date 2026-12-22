@@ -114,3 +114,22 @@ def n_words(s: str) -> int:
 
 
 QUESTION_RE = re.compile(r"\?\s*$")
+
+
+def unknown_words(pool, text: str, sentence_initial: bool = False) -> list[str]:
+    """Lower-case words of `text` that are not word forms of the pool lexicon (seen 3+ times in
+    non-OCR text): misspelled or invented words. Names (capitalized) and words with digits are
+    not checked; with `sentence_initial` the first word is checked lower-cased too."""
+    if pool is None:
+        return []
+    from ..det.correction import lexicon
+    lex, _ = lexicon(pool)
+    ws = words(text)
+    out = []
+    for i, w in enumerate(ws):
+        if not w.isalpha():
+            continue
+        if w[:1].islower() or (sentence_initial and i == 0 and w[1:].islower()):
+            if w.casefold() not in lex:
+                out.append(w)
+    return out
