@@ -656,7 +656,7 @@ tasks:
         output: "Večer přijel vlakem do města u řeky. Ráno navštívil Brno a odpoledne se vrátil domů. POZOR, vlak jede."
     limitations: >-
       One flat tag convention: no nesting, no overlapping tags, no other attributes or entities
-      than &amp; and &quot; in new. Tags act on words and phrases of 1-3 words within a line; the
+      than &amp;, &quot;, &lt; and &gt; in new. Tags act on words and phrases of 1-3 words within a line; the
       edits are mechanical (an inserted or replacing word is any word of the document). A text
       that contains a tag string literally is not used. The opposite direction (marking the
       edits of a command in the original text) is the inline_edit_markup representation of

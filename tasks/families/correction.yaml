@@ -46,7 +46,7 @@ tasks:
       notes: "Edits are character-level, aligned to the OCR input; edit types: substitution, insertion, deletion, split, merge."
     representations:
       default: corrected_text
-      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans]
+      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans, inline_edit_markup]
     generation:
       method: hybrid
       description: >-
@@ -305,7 +305,7 @@ tasks:
       notes: "Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography."
     representations:
       default: corrected_text
-      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans]
+      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans, inline_edit_markup]
     generation:
       method: deterministic
       description: Corrupt clean text with typed error rules; the target is the clean text and the edits are the inverse of the corruption. AKCES-GEC edits of spelling type are used as is.
@@ -371,7 +371,7 @@ tasks:
       notes: "Case changes only: one edit (type capitalization) per word whose case differs; input and target have the same length and the same case-folded text."
     representations:
       default: corrected_text
-      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections]
+      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, inline_edit_markup]
     generation:
       method: deterministic
       description: The case corruption is a recorded transform of a clean source span (whole-text recase, or word replacements with their seed); the target is the source span and the edits invert the corruption (czech_gen.det.correction, #57).
@@ -435,7 +435,7 @@ tasks:
       notes: Word-level edits; the target is the original text.
     representations:
       default: corrected_text
-      supported: [corrected_text, unchanged_marker, edit_list, inline_corrections]
+      supported: [corrected_text, unchanged_marker, edit_list, inline_corrections, inline_edit_markup]
     generation:
       method: deterministic
       description: Strip diacritics (NFD, drop combining marks) from clean text; the original is the target.
@@ -483,7 +483,7 @@ tasks:
       notes: Insertions of punctuation and case changes only.
     representations:
       default: corrected_text
-      supported: [corrected_text, edit_list]
+      supported: [corrected_text, edit_list, inline_edit_markup]
     generation:
       method: deterministic
       description: Remove punctuation in scope (and lowercase) from edited text; the original is the target. Source texts are filtered for punctuation quality (e.g. Wikipedia, news, UD).
@@ -532,7 +532,7 @@ tasks:
       type: text_edit
     representations:
       default: corrected_text
-      supported: [corrected_text, edit_list, inline_corrections]
+      supported: [corrected_text, edit_list, inline_corrections, inline_edit_markup]
     generation:
       method: deterministic
       description: Apply layout corruption to clean text; the clean text (with paragraphs) is the target.
@@ -643,7 +643,7 @@ tasks:
     representations:
       default: corrected_text
       default_by: {parameter: return, values: {removed_lines: removed_list}}
-      supported: [corrected_text, unchanged_marker, removed_list, edit_json, flagged_spans]
+      supported: [corrected_text, unchanged_marker, removed_list, edit_json, flagged_spans, inline_edit_markup]
     generation:
       method: hybrid
       description: Deterministic for injected artifacts (czech_gen.det.documents, #28); the target is the column without the inserted lines and markers. For real pages, repeated running heads are detected across consecutive pages heuristically and confirmed by a teacher; ambiguous pages are dropped (not implemented yet).
@@ -710,7 +710,7 @@ tasks:
       notes: "Deletions only: each repeated unit - a block of 1-2 column lines, a sentence or a paragraph - is one edit of type duplicate that deletes its second copy (with the line break or space that joins it). The first copy is kept."
     representations:
       default: corrected_text
-      supported: [corrected_text, unchanged_marker, removed_list, edit_json, flagged_spans]
+      supported: [corrected_text, unchanged_marker, removed_list, edit_json, flagged_spans, inline_edit_markup]
     generation:
       method: deterministic
       description: The repetition is a recorded transform of a clean source span (czech_gen.det.documents, #28); the target is the source (or its column) and the edits delete the inserted copies.
@@ -913,7 +913,7 @@ tasks:
       notes: Word-internal letter edits only (orthographic), no lexical substitutions; edit type graph/digraph/quantity/capitalization/word_separation.
     representations:
       default: corrected_text
-      supported: [corrected_text, edit_list, inline_corrections]
+      supported: [corrected_text, edit_list, inline_corrections, inline_edit_markup]
     generation:
       method: hybrid
       description: Deterministic transliteration rules + teacher repair; target accepted only if every edit is orthographic (same word, letter-level change consistent with a rule class).

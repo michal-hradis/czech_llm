@@ -109,7 +109,7 @@ def revert(text: str) -> str:
 
 def edit_tags(original: str, replacement: str) -> str:
     """The markup of one edit original -> replacement: an insertion, a deletion, a change of
-    letter case, an addition around the original (two insertions, e.g. wrapping in brackets), a
+    letter case (of the letters that change), an addition around the original (two insertions, e.g. wrapping in brackets), a
     removal around it (two deletions), or a replacement."""
     if original == replacement:
         return original
@@ -117,6 +117,33 @@ def edit_tags(original: str, replacement: str) -> str:
         return tag("insert", replacement)
     if not replacement:
         return tag("delete", original)
+    # punctuation, quotes and spaces both sides share stay outside the tag ("pritelem,“" ->
+    # "přítelem,“" marks only the word)
+    a = 0
+    while a < min(len(original), len(replacement)) and original[a] == replacement[a] and not original[a].isalnum():
+        a += 1
+    b = 0
+    while (b < min(len(original), len(replacement)) - a and original[-1 - b] == replacement[-1 - b]
+           and not original[-1 - b].isalnum()):
+        b += 1
+    if a or b:
+        end = len(original) - b
+        return original[:a] + edit_tags(original[a:end], replacement[a:len(replacement) - b]) + original[end:]
+    # a change of spaces, hyphens or punctuation only ("zdestál" -> "zde stál", "pro-\nblém" ->
+    # "problém") marks just that change
+    n = min(len(original), len(replacement))
+    p = 0
+    while p < n and original[p] == replacement[p]:
+        p += 1
+    q = 0
+    while q < n - p and original[-1 - q] == replacement[-1 - q]:
+        q += 1
+    mo, mr = original[p:len(original) - q], replacement[p:len(replacement) - q]
+    if (p or q) and not any(c.isalnum() for c in mo + mr):
+        return original[:p] + edit_tags(mo, mr) + original[len(original) - q:]
+    cased = _case_runs(original, replacement)
+    if cased is not None:
+        return cased
     if replacement == original.upper():
         return tag("uppercase", original)
     if replacement == original.lower():
@@ -130,6 +157,27 @@ def edit_tags(original: str, replacement: str) -> str:
         a, b = original[:k], original[k + len(replacement):]
         return (tag("delete", a) if a else "") + replacement + (tag("delete", b) if b else "")
     return tag("replace", original, replacement)
+
+
+def _case_runs(original: str, replacement: str) -> str | None:
+    """A change of letter case only, marked on the letters that change (e.g. "praha" -> "Praha"
+    is <uppercase>p</uppercase>raha); None if the edit is not a pure change of case."""
+    if len(original) != len(replacement):
+        return None
+    kinds = []
+    for c, r in zip(original, replacement):
+        kinds.append(None if c == r else "uppercase" if r == c.upper() else "lowercase" if r == c.lower() else "x")
+    if "x" in kinds:
+        return None
+    out, i = [], 0
+    while i < len(original):
+        j = i
+        while j < len(original) and kinds[j] == kinds[i]:
+            j += 1
+        out.append(original[i:j] if kinds[i] is None else tag(kinds[i], original[i:j]))
+        i = j
+    marked = "".join(out)
+    return marked if apply(marked) == replacement else None
 
 
 def mark_edits(source: str, edits: list[dict]) -> str:
