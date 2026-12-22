@@ -103,7 +103,7 @@ via the #3 renderers.
   morphology on text without annotation), retries, teacher identity, resumable ledger
 * [docs/generation_rag.md](docs/generation_rag.md): query understanding, structured search and retrieval
   evidence (#35): query bundles and the rewrite, decomposition, clarification, expansion and
-  classification tasks
+  classification tasks; structured search requests in supplied schemas
 * `configs/generation/`: run configs; `tests/fixtures/gen/`: fixture records for #22–#24
 
 ```bash

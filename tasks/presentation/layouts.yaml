@@ -25,6 +25,7 @@ labels:
   items: {labels: [Úseky, Části textu, Položky], tag: useky}
   candidates: {labels: [Pasáže, Kandidáti, Výsledky vyhledávání, Úryvky], tag: pasaze}
   history: {labels: [Předchozí konverzace, Kontext rozhovoru, Předchozí zpráva uživatele], tag: kontext}
+  schema: {labels: [Schéma vyhledávání, Popis vyhledávacího rozhraní, Rozhraní vyhledávače], tag: schema}
 
 # displayed identifiers of items and candidates: the scheme is drawn per example, the canonical
 # ids of the record never change (czech_gen/present/ids.py)

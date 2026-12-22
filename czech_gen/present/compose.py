@@ -369,6 +369,8 @@ class Presenter:
         for k in self._tspec(rec).get("input_placeholders") or []:      # given texts named in cores
             if isinstance(inp.get(k), str):
                 f[k] = inp[k]
+        if ttype == "records" and isinstance(tgt.get("fields"), dict):
+            f["json_keys"] = ", ".join(f'"{k}"' for k in tgt["fields"])
         for k, v in p.items():             # integer parameters (max_items, n_items) as such
             if isinstance(v, int) and not isinstance(v, bool):
                 f.setdefault(k, v)

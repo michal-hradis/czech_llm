@@ -500,6 +500,12 @@ tasks:
     unstated: {ambiguous: the model must decide it}
     input: [{field: query, kind: query}]
 
+  ret.search_request:
+    partition: {}
+    stated: []
+    unstated: {form: the input shows it, n_filters: the model must decide it}
+    input: [{field: schema, kind: schema}, {field: context, kind: history}, {field: query, kind: query}]
+
   ret.relevance_classify:
     partition: {_single: [true, false]}
     stated:
