@@ -518,6 +518,16 @@ tasks:
     unstated: {n_edits: "the text shows the tags; there may be none"}
     input: [{field: text, kind: text}]
 
+  rw.entity_replace:
+    empty: {n_mentions: [0]}
+    partition: {}
+    unstated: {n_mentions: "the text shows it; there may be none", mention_style: "the text shows it",
+               gender: "the names show it"}
+    supported: {gender: [male, female], mention_style: [full_name, full_and_surname]}
+    input_placeholders: [old, new, old_acc, new_acc]
+    core_placeholders: [[old, old_acc]]        # a core names the person (nominative or accusative)
+    input: [{field: text, kind: text}]
+
   sum.abstractive:
     partition: {}
     stated:
