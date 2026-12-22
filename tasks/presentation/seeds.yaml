@@ -29,6 +29,13 @@ seeds:
     1: {when: {unit: [line]}}
     2: {when: {unit: [sentence]}}
     3: {when: {unit: [paragraph]}}
+  corr.numeric_normalize:
+    0: {when: {target_form: [iso_date], expression_types: [dates]}, states: [expression_types]}
+    1: {exclude: "written_out_for_speech, not generated"}
+    2: {when: {target_form: [digits]}}
+    3: {when: {target_form: [words]}}
+    4: {when: {target_form: [iso_date], expression_types: [dates]}, states: [expression_types]}
+    5: {when: {target_form: [digits]}}
   corr.ocr_correct:
     0: {when: {keep_line_breaks: [true]}, states: [keep_line_breaks]}
     1: {when: {keep_line_breaks: [true]}, states: [keep_line_breaks]}
@@ -132,6 +139,9 @@ seeds:
   seg.insertion_point:
     0: {when: {unit: [sentence]}, renderings: [ids], format: own}
     1: {when: {unit: [sentence]}}
+  ext.temporal_expressions:
+    0: {when: {types: [[datum]], resolve_relative: [true]}, states: [resolve_relative], renderings: [json_records, json_offsets]}
+    1: {when: {types: [[datum]]}, states: [types], renderings: [span_list]}
   ext.text_diff:
     2: {when: {unit: [word]}}
     3: {when: {unit: [sentence]}}
