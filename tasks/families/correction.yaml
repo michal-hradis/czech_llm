@@ -140,6 +140,117 @@ tasks:
     limitations: Without the correction, rare historical words and real OCR errors are hard to tell apart; the reference only flags edits confirmed by alignment.
     related: [corr.ocr_correct]
 
+  - id: corr.ocr_select
+    name: Výběr nejlepší varianty OCR
+    purpose: Choose the most accurate of several OCR readings of the same printed text (e.g. outputs of different engines or settings), judging recognition errors rather than length or layout.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: items, description: "2-5 OCR hypotheses of the same passage (a printed column), with ids, in random order"}
+    sources:
+      resources: [dataset_historical, ocr_noise_model]
+      select: {text_origin: [transcription], period: [pre1800, 1800-1849, 1850-1899, 1900-1944]}
+      unit: passage
+      length_words: [30, 400]
+      notes: >-
+        Synthetic route (#28): a clean historical transcription laid out as a printed column; each
+        hypothesis applies the OCR confusion model word by word at its own severity (2-20 % of the
+        words), with shared errors (the same misreading in several hypotheses), a damaged line, and
+        occasionally a dropped or repeated line. length_words counts all hypotheses together. Real
+        alternative OCR outputs of the same page (input_kind real) can be added when available and
+        are kept apart by input_kind.
+    parameters:
+      - {name: n_hypotheses, values: 2-5}
+      - {name: input_kind, values: [synthetic, real], default: synthetic, description: provenance of the hypotheses}
+      - {name: misreadings, values: [any, nonwords], default: any, description: "any: misreadings of the OCR confusion model, real word forms included; nonwords: an easy subset in which no misreading is a word form"}
+      - {name: margin, values: [clear, small], default: clear, description: "clear: the best hypothesis beats every other by at least 3 character edits and 1 % of the length; small: by any difference (harder)"}
+    canonical_target:
+      type: item_selection
+      notes: "selected = [id of the hypothesis with the lowest character error rate against the correct (known) text]; never a tie. The winner is defined by the known CER; the student estimates it from the apparent quality of the text."
+    representations:
+      default: ids
+      supported: [ids, json_ids, quoted_items]
+    generation:
+      method: deterministic
+      description: Hypotheses are recorded ocr_variant transforms of the source span; the CER of each against the correct column is computed in code (czech_gen.det.hypotheses, #28).
+      resources: [ocr_noise_model]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [the selected hypothesis has the unique lowest CER by the margin, ids from the input]
+      format: [ids_from_candidates]
+      metric: [accuracy, CER regret (CER of the chosen minus the best)]
+    edge_cases:
+      description: "Hypotheses of very similar quality are not generated (no ties); a hypothesis may be error-free."
+      share: 0.0
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Následující varianty jsou různé výsledky automatického rozpoznání (OCR) téhož textu. Vyber variantu s nejméně chybami a odpověz jejím identifikátorem.", style: explicit_output}
+      - {text: "Která z variant přepisu obsahuje nejméně chyb rozpoznávání?", style: terse}
+      - {text: "Několik programů přečetlo stejnou stránku a každý udělal jiné chyby. Která verze je nejpřesnější?", style: user_request}
+    examples:
+      - input:
+          items: {"A": "Obecní rada se usnesla, že nová škola bnde\notevřena v září.", "B": "Obecní rada se usnesla, že nová škola bude\notevřena v září.", "C": "Obecní rada se usnesła, že nová skola bnde\notevřena v zařl."}
+        parameters: {n_hypotheses: 3, input_kind: synthetic}
+        target: {selected: ["B"]}
+        representation: ids
+        output: "B"
+    limitations: Synthetic hypotheses share the line layout and come from one confusion model; real engines differ more (segmentation, reading order). Length is a weak cue (dropped lines shorten a hypothesis) that is not removed.
+    related: [corr.ocr_consolidate, corr.ocr_correct, corr.ocr_flag]
+
+  - id: corr.ocr_consolidate
+    name: Sloučení variant OCR do správného textu
+    purpose: Reconstruct the correct text from several OCR readings of the same printed text, taking each word from a hypothesis that reads it correctly, without inventing text that no hypothesis supports.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: items, description: "2-5 OCR hypotheses of the same passage (a printed column), with ids, in random order"}
+    sources:
+      resources: [dataset_historical, ocr_noise_model]
+      select: {text_origin: [transcription], period: [pre1800, 1800-1849, 1850-1899, 1900-1944]}
+      unit: passage
+      length_words: [30, 400]
+      notes: >-
+        As corr.ocr_select, but the errors are placed so that the correct text is recoverable:
+        every word is read correctly by at least one hypothesis, no misreading is a word form of
+        the pool lexicon (so the correct reading is decidable), and no hypothesis is already
+        error-free. A dropped line in one hypothesis is present in the others.
+    parameters:
+      - {name: n_hypotheses, values: 2-5}
+      - {name: input_kind, values: [synthetic, real], default: synthetic, description: provenance of the hypotheses}
+      - {name: misreadings, values: [any, nonwords], default: any, description: "any: misreadings of the OCR confusion model, real word forms included; nonwords: an easy subset in which no misreading is a word form"}
+    canonical_target:
+      type: text
+      notes: "The correct text with the line breaks of the column (as the hypotheses show them). Every character position and line boundary of it is kept by at least one hypothesis (checked on the recorded edits); which hypothesis is right at a given place is decided by majority and context. A share of inputs holds an already correct or a repeated hypothesis."
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: deterministic
+      description: The correct column of the source span; recoverability is checked by aligning every hypothesis to it token by token (czech_gen.det.hypotheses, #28).
+      resources: [ocr_noise_model]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [every word of the target is read correctly by some hypothesis, no hypothesis equals the target]
+      format: [representation checks]
+      metric: [CER and WER against the reference, exact match]
+    edge_cases:
+      description: "Words misread in every hypothesis are never generated (the target never requires guessing)."
+      share: 0.0
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Následující varianty jsou různé výsledky automatického rozpoznání (OCR) téhož textu a každá obsahuje jiné chyby. Sestav z nich správné znění textu. Nic nepřidávej, dobový pravopis zachovej a konce řádků ponech.", style: descriptive}
+      - {text: "Slouč varianty přepisu do jednoho bezchybného textu se stejným zalomením řádků.", style: terse}
+      - {text: "Mám několik přepisů stejné stránky, každý s jinými chybami. Dej mi z nich jednu správnou verzi a řádky nech, jak jsou.", style: user_request}
+    examples:
+      - input:
+          items: {"A": "Obecní rada se usnesla, že nová škola bnde\notevřena v září.", "B": "Obecní rada se usnesła, že nová škola bude\notevřena v zařl."}
+        parameters: {n_hypotheses: 2, input_kind: synthetic}
+        target: {text: "Obecní rada se usnesla, že nová škola bude\notevřena v září."}
+        representation: plain
+        output: "Obecní rada se usnesla, že nová škola bude\notevřena v září."
+    limitations: Synthetic hypotheses only; with two hypotheses the correct reading of a word is decided by language knowledge, which the lexicon rule keeps decidable but not always easy (rare historical forms). Uncertain positions (no correct reading) are not generated, so the task does not teach marking uncertainty.
+    related: [corr.ocr_select, corr.ocr_correct]
+
   - id: corr.spelling_correct
     name: Oprava překlepů a pravopisu
     purpose: Correct misspellings and typos in contemporary Czech (i/y, s/z prefixes, mě/mně, capitalization, doubled letters) without other changes.

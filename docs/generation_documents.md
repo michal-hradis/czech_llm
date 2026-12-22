@@ -16,6 +16,7 @@ This page grows with each #28 PR. Implemented so far:
 | PR part | Tasks |
 |---|---|
 | Page furniture, duplicates, discontinuities | `corr.artifact_cleanup`, `corr.duplicate_remove` (new), `seg.discontinuity` (new) |
+| OCR hypotheses | `corr.ocr_select` (new), `corr.ocr_consolidate` (new) |
 
 ## Page furniture, duplicated text and discontinuities
 
@@ -152,3 +153,71 @@ record is accepted, and `czech-gen validate` finds no problems.
   Near-duplicates with OCR differences and distant repetitions are not generated.
 - **Lines only.** seg.discontinuity works on lines. Sentence- and paragraph-level discontinuity is
   covered by seg.reorder, seg.intruder and seg.insertion_point.
+
+## OCR hypothesis selection and consolidation
+
+Code: `czech_gen/det/hypotheses.py` and the `ocr_variant` transform (`czech_gen/layout.py`). Run
+config: `configs/generation/det_ocr_hypotheses.yaml`.
+
+```bash
+uv run czech-gen sample   --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+uv run czech-gen generate --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+uv run czech-gen validate --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+```
+
+**The input.** A clean historical transcription is laid out as one printed column, which all
+hypotheses share. The record shows 2–5 synthetic OCR hypotheses of it as items, in a random
+order.
+
+**Each hypothesis** is a recorded `ocr_variant` transform: explicit replacements in column
+coordinates. The misreadings come from the #4 confusion model (`czech_bench.corrupt.ocr_noise`),
+applied word by word:
+- **Severity:** each hypothesis has its own, 2–20 % of the words.
+- **Shared errors:** about one word in twelve may get the same misreading in several hypotheses
+  (correlated engine errors).
+- **Concentrated errors:** in a quarter of the hypotheses, one line is damaged, with 70 % of its
+  words misread.
+- **Line errors:** one hypothesis may drop a whole line (25 %) or repeat one (12 %).
+
+| Task | Canonical target | Guarantee |
+|---|---|---|
+| `corr.ocr_select` (new) | item_selection: the hypothesis with the lowest character error rate against the correct column | The best has the lowest known CER. With `margin: clear` it beats every other hypothesis by at least 3 character edits and 1 % of the length; with `margin: small`, by any difference. Ties are not generated. The CER is hidden: the student estimates it from the apparent quality of the text. |
+| `corr.ocr_consolidate` (new) | text: the correct column, with its line breaks | Every character position and line boundary of the correct column is kept by at least one hypothesis. This is checked on the recorded edits in source coordinates, so whitespace, punctuation and dropped lines count. A dropped or repeated line always differs from its neighbours, so its position is known. Which hypothesis is right at a given place is left to majority and context. A share of inputs (`redundant_share`, 10 %) holds an already correct or a repeated hypothesis. |
+
+**Parameters and presentation.**
+- `n_hypotheses` is configured, or drawn from the spec's `n_hypotheses` range (default 2–4).
+- `misreadings`: `any` keeps the confusion model's output, real word forms included (realistic
+  real-word confusions that need context). `nonwords` is an easy subset: no misreading is a word
+  form of the pool lexicon. The batch draws `any` for 2/3 of selection and half of consolidation.
+- `margin` (selection): `clear` or `small`, drawn 2 : 1.
+- `input_kind` is `synthetic`. Real alternative OCR outputs of the same page are a later route,
+  kept apart by this parameter.
+- `length_words` counts all hypotheses together.
+- The tasks are presented with labelled items (#24 display ids). The consolidation seeds ask to
+  keep the line breaks.
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is `configs/generation/det_ocr_hypotheses.yaml` (seed 28), stored in
+`data/generation/det-28-ocr`. It took about 27 s. All 60 records are accepted, and validation
+finds no problems.
+
+| Task | Records | Hypotheses (2 / 3 / 4) | Notes |
+|---|---|---|---|
+| corr.ocr_select | 30 | 9 / 13 / 8 | margin clear 14 / small 16; misreadings any 20 / nonwords 10. Display position of the best: 10 / 9 / 10 / 1 (positions 1–4). The best is the longest hypothesis in 17 records and the shortest in 8. |
+| corr.ocr_consolidate | 30 | 7 / 10 / 13 | misreadings any 13 / nonwords 17; 2 inputs with an already correct hypothesis, 1 with a repeated one |
+
+### Limitations
+
+- **One synthetic model.** All hypotheses come from one confusion model and share the column
+  layout. Real engines differ more: segmentation, reading order, different confusions.
+- **Length is a cue for selection.** A dropped line shortens a hypothesis, so the best is the
+  longest hypothesis in 17 of 30 records (about 10 by chance). It is not removed.
+- **Consolidation is not proven decidable.** The coverage check guarantees that the information
+  is present, not that the student can tell which reading is right: with two hypotheses or a
+  real-word misreading, the choice relies on language knowledge, and rare historical forms or
+  names can be hard. The `nonwords` subset is easier, but a lexicon is no proof either.
+- **No ties in selection.** Equally good hypotheses would need an instruction and rendering that
+  accept any of them.
+- **No uncertainty.** Words misread by every hypothesis are never generated, so marking
+  uncertain positions is not taught.
