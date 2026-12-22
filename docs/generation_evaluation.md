@@ -309,8 +309,12 @@ The 8 disagreements, read one by one:
   Czech economy; a ministry's goals for future generations), and a claim drawn from a Wikipedia
   category list that the verifier would not accept as stated.
 
-So the verifier's label is right or defensible in about 6 of the 8 and wrong in 2, i.e. roughly
-2-3 % of the items have a wrong silver label in either mode. Wikipedia category tails still slip
+So among the 8 disagreements the verifier's label is right or defensible in 6 and clearly wrong
+in 2. These 2 are 2 of 79 items found by adjudicating the *disagreements* only; the agreeing items
+were mostly not adjudicated one by one (only spot-checked), so this is not an estimate of the
+overall label error rate: an agreeing item can still be wrong when construction and verifier
+share a mistake. Both construction and verifier errors occur, which supports keeping the
+verifier's verdict as a silver label. Wikipedia category tails still slip
 into the passages (one disagreement); a later selection filter can drop them. The contradicting
 edits are negation 69, name 20, quantity 20, date 20. The run cost $0.049 (the earlier 30-passage
 rerun $0.028).
