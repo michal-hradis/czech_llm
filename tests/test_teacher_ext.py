@@ -13,7 +13,7 @@ from czech_gen.pool import SourcePool
 from czech_gen.present.compose import Presenter
 from czech_gen.run import Run
 from czech_gen.teacher_ext.ocr import numbered_lines, ocr_edits
-from czech_gen.teacher_ext.orthography import edit_type, orthographic_edits
+from czech_gen.teacher_ext.orthography import OrthographyTeacher, edit_type, orthographic_edits
 from czech_gen.validate import check_record
 from czech_tasks import catalogue as catmod
 
@@ -130,32 +130,47 @@ def test_ocr_corrections_are_anchored_and_checked():
     text = "Obecní rada se usnesla, že nová škola bnde\notevřena bnde v září a škola bnde nová."
     lines, block = numbered_lines(text)
     assert block.startswith("[1] Obecní") and len(lines) == 2
-    e = ocr_edits(text, [{"line": 1, "original": "bnde", "replacement": "bude"}], None)
-    assert e == [{"original": "bnde", "replacement": "bude", "start": 38, "end": 42}]
+    e, flags = ocr_edits(text, [{"line": 1, "original": "bnde", "replacement": "bude"}], None)
+    assert not flags and e == [{"original": "bnde", "replacement": "bude", "start": 38, "end": 42}]
     with pytest.raises(Reject, match="occurs 2 times"):          # repeated in its line, no occurrence
         ocr_edits(text, [{"line": 2, "original": "bnde", "replacement": "bude"}], None)
-    e = ocr_edits(text, [{"line": 2, "original": "bnde", "replacement": "bude", "occurrence": 1}], None)
+    e, _ = ocr_edits(text, [{"line": 2, "original": "bnde", "replacement": "bude", "occurrence": 1}], None)
     assert e[0]["start"] == text.index("bnde v září")
-    with pytest.raises(Reject, match="not a recognition error"):
-        ocr_edits(text, [{"line": 1, "original": "usnesla", "replacement": "rozhodla"}], None)
-    with pytest.raises(Reject, match="valid Czech word"):
-        ocr_edits(text, [{"line": 1, "original": "nová", "replacement": "nové"}], {"nová"})
+    # heuristic doubts are diagnostics by default and reject only in the conservative route
+    e, flags = ocr_edits(text, [{"line": 1, "original": "nová", "replacement": "nové"}], {"nová"})
+    assert len(e) == 1 and any("word form of the lexicon" in f for f in flags)   # a real-word error is kept
+    e, flags = ocr_edits(text, [{"line": 1, "original": "usnesla", "replacement": "rozhodla"}], None)
+    assert len(e) == 1 and any("not a typical recognition error" in f for f in flags)
+    with pytest.raises(Reject, match="not a typical recognition error"):
+        ocr_edits(text, [{"line": 1, "original": "usnesla", "replacement": "rozhodla"}], None, strict=True)
+    with pytest.raises(Reject, match="word form of the lexicon"):
+        ocr_edits(text, [{"line": 1, "original": "nová", "replacement": "nové"}], {"nová"}, strict=True)
     with pytest.raises(Reject, match="not a word of line 1"):
         ocr_edits(text, [{"line": 1, "original": "otevřena", "replacement": "otevřena"}], None)
     with pytest.raises(Reject, match="one word"):
         ocr_edits(text, [{"line": 1, "original": "se usnesla že", "replacement": "se usnesla, že"}], None)
     # a wrongly split word is joined
-    e = ocr_edits("Staro sta oznámil", [{"line": 1, "original": "Staro sta", "replacement": "Starosta"}], None)
+    e, _ = ocr_edits("Staro sta oznámil", [{"line": 1, "original": "Staro sta", "replacement": "Starosta"}], None)
     assert e[0]["original"] == "Staro sta" and e[0]["replacement"] == "Starosta"
 
 
-def test_ocr_bad_corrections_are_retried(pool, tmp_path):
-    def respond(req, attempt):
-        if attempt == 1:                        # a lexical change: rejected with the reason
-            return json.dumps({"corrections": [{"line": 1, "original": _lines(req)[0].split()[0],
-                                                "replacement": "Předseda"}]}, ensure_ascii=False)
-        return ocr_teacher(req, attempt)
-    run, rep, recs = run_tasks(pool, tmp_path, {"corr.ocr_correct": OCR_TASKS["corr.ocr_correct"]}, respond)
+def _lexical_first(req, attempt):
+    if attempt == 1:                            # a lexical change, which the heuristics doubt
+        return json.dumps({"corrections": [{"line": 1, "original": _lines(req)[0].split()[0],
+                                            "replacement": "Předseda"}]}, ensure_ascii=False)
+    return ocr_teacher(req, attempt)
+
+
+def test_ocr_doubted_corrections_are_diagnostics(pool, tmp_path):
+    run, rep, recs = run_tasks(pool, tmp_path, {"corr.ocr_correct": OCR_TASKS["corr.ocr_correct"]}, _lexical_first)
+    assert rep["progress"] == {"corr.ocr_correct": {"accepted": 3}}, rep
+    assert all(r["generation"]["attempts"] == 1 for r in recs)
+    assert all(any(n.startswith("diagnostic: ") for n in r["generation"]["notes"]) for r in recs)
+
+
+def test_ocr_conservative_route_retries_doubted_corrections(pool, tmp_path):
+    spec = {**OCR_TASKS["corr.ocr_correct"], "generator": "ocr_teacher_conservative"}
+    run, rep, recs = run_tasks(pool, tmp_path, {"corr.ocr_correct": spec}, _lexical_first)
     assert rep["progress"] == {"corr.ocr_correct": {"accepted": 3}}, rep
     assert all(r["generation"]["attempts"] == 2 for r in recs)
 
@@ -178,12 +193,37 @@ def test_orthographic_classes():
     assert edit_type("nejen", "ne jen") == "word_separation"
     assert edit_type("jest", "je") is None                      # a word form, not spelling
     assert edit_type("starosta", "předseda") is None
-    edits, dropped, changed = orthographic_edits("W Holomauci jest „wlast“.", "V Holomouci je \"vlast\".")
+    edits, other, changed = orthographic_edits("W Holomauci jest „wlast“.", "V Holomouci je \"vlast\".")
     assert [(e["original"], e["replacement"], e["type"]) for e in edits] == \
-        [("W", "V", "graph"), ("Holomauci", "Holomouci", "digraph"), ("„wlast“.", "„vlast“.", "graph")]
-    assert dropped == [("jest", "je")] and changed == 4
+        [("W", "V", "graph"), ("Holomauci", "Holomouci", "digraph"), ("jest", "je", "other"),
+         ("„wlast“.", "„vlast“.", "graph")]
+    assert other == [("jest", "je")] and changed == 4      # kept as the teacher gave it, typed other
     with pytest.raises(Reject, match="removed"):
         orthographic_edits("W Holomauci jest wlast.", "V Holomouci vlast.")
+
+
+def test_orthography_split_and_merge():
+    edits, other, _ = orthographic_edits("Ne gen on, ale wssecko ne=\nwěděli nic", "Nejen on, ale všecko ne-\nvěděli nic")
+    assert [(e["original"], e["replacement"], e["type"]) for e in edits] == [
+        ("Ne gen", "Nejen", "word_separation"), ("wssecko", "všecko", "digraph"), ("wěděli", "věděli", "graph")]
+    assert not other
+    edits, other, _ = orthographic_edits("nač to", "na č to")
+    assert edits[0]["type"] == "word_separation"
+    with pytest.raises(Reject, match="line break"):
+        orthographic_edits("ne\ngen", "nejen")
+
+
+def test_orthography_keeps_unchanged_names():
+    src = "Pan Wagner přigel do Brussel s Johannem Strauss a widěl Hauptmanna."
+    out = "Pan Wagner přijel do Brussel s Johannem Strauss a viděl Hauptmanna."
+    edits, other, _ = orthographic_edits(src, out)
+    assert [(e["original"], e["replacement"]) for e in edits] == [("přigel", "přijel"), ("widěl", "viděl")]
+    assert not other
+    rec = {"input": {"text": src}, "parameters": {"orthography": "bratrsky"}}
+    gen = OrthographyTeacher(None)
+    target = gen.parse(rec, out)
+    assert target["text"] == out and gen.validate(rec, target) == []
+    assert any("old spellings left: Wagner" in n for n in gen.take_notes())   # a diagnostic, not a gate
 
 
 ORTHO = {"hist.orthography_normalize": {"n": 3, "sampler": "orthography_passage", "generator": "orthography_teacher",
@@ -196,13 +236,13 @@ def _normalize(text: str) -> str:
 
 def test_orthography_normalization(pool, tmp_path):
     def respond(req, attempt):
-        return _normalize(_text_of(req)).replace("Starosta", "Předseda")      # one lexical change: dropped
+        return _normalize(_text_of(req)).replace("Starosta", "Předseda")      # one lexical change: kept, other
     run, rep, recs = run_tasks(pool, tmp_path, ORTHO, respond)
     assert rep["progress"] == {"hist.orthography_normalize": {"accepted": 3}}, rep
     for r in recs:
         assert r["parameters"]["orthography"] == "bratrsky"
-        assert r["target"]["text"] == _normalize(r["input"]["text"])           # the lexical change dropped
-        assert {e["type"] for e in r["target"]["edits"]} <= {"graph", "digraph"}
+        assert r["target"]["text"] == _normalize(r["input"]["text"]).replace("Starosta", "Předseda")
+        assert {e["type"] for e in r["target"]["edits"]} <= {"graph", "digraph", "other"}
         if "Starosta" in r["input"]["text"]:
             assert any("Předseda" in n for n in r["generation"]["notes"])
     _check_and_present(run, pool, recs)
@@ -263,12 +303,14 @@ def test_shortening_constraints(pool, tmp_path):
 
 
 
-def test_ocr_keeps_the_older_orthography():
+def test_ocr_older_orthography_changes_are_flagged():
     text = "báby sypaly mauku za okna, aby\nsi pro nj přišla, gak se wěřilo, že gest."
+    e, flags = ocr_edits(text, [{"line": 1, "original": "mauku", "replacement": "muku"}], None)
+    assert len(e) == 1 and any("period spelling" in f for f in flags)
     with pytest.raises(Reject, match="period spelling"):
-        ocr_edits(text, [{"line": 1, "original": "mauku", "replacement": "muku"}], None)
+        ocr_edits(text, [{"line": 1, "original": "mauku", "replacement": "muku"}], None, strict=True)
     with pytest.raises(Reject, match="period spelling"):
-        ocr_edits(text, [{"line": 2, "original": "nj", "replacement": "ni"}], None)
+        ocr_edits(text, [{"line": 2, "original": "nj", "replacement": "ni"}], None, strict=True)
 
 
 def test_consonant_hacek_is_not_spelling():
@@ -280,3 +322,19 @@ def test_consonant_hacek_is_not_spelling():
     assert edit_type("swýho", "svého") is None                 # another word form
     edits, dropped, _ = orthographic_edits("ta=\nkowau wěc", "ta-\nkovou věc")
     assert [(e["original"], e["replacement"]) for e in edits] == [("kowau", "kovou"), ("wěc", "věc")] and not dropped
+
+
+def test_shortening_within_limit_needs_no_request(pool, tmp_path):
+    calls = []
+
+    def respond(req, attempt):
+        calls.append(req)
+        return shorten_teacher(req, attempt)
+    spec = {**SHORTEN["rw.shorten"], "within_limit_share": 1.0}
+    run, rep, recs = run_tasks(pool, tmp_path, {"rw.shorten": spec}, respond)
+    assert recs and all(r["validation"]["status"] == "accepted" for r in recs), [r["validation"] for r in recs]
+    for r in recs:
+        assert len(r["input"]["text"].split()) <= r["parameters"]["max_words"]
+        assert r["target"]["text"] == r["input"]["text"] and r["generation"]["attempts"] == 0
+    assert not calls
+    _check_and_present(run, pool, recs)

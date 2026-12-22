@@ -4,16 +4,16 @@ kinds of information and adding none.
 The sampler draws the limit `max_words` from the catalogue values between 20 % and 60 % of the
 passage length, so the shortening is real, and a small share (`within_limit_share`, default 0.05)
 of passages already within a limit: their target is the passage itself (the instruction says
-"at most"), which the teacher must return unchanged. `keep` always contains main_message and up to
-two kinds of items the passage has (dates, numbers, persons, places); dates or numbers are not
-requested when keeping them alone would need more than 70 % of the limit (the catalogue's
-excluded combinations), persons or places only when the passage has at most 6 capitalized words
-(after the start of a sentence) and at most one per 8 words of the limit.
+"at most"), made directly without a teacher request. `keep` always contains main_message and up to
+two kinds of items the passage has (dates, numbers, persons, places); an item kind is requested
+only when keeping all its items is feasible within the limit (about 3 words a date, 2 a number or
+a name, together at most 70 % of the limit: the catalogue's excluded combinations).
 
 Gates (mechanical, the explicit constraints): the word limit (whitespace tokens) and at least half
 of it unless the passage is shorter; keep=numbers or dates: their digit groups in the output; no
-digit group that is not in the passage (no new information); the within-limit passage unchanged.
-Persons and places are not checked (no NER here): a diagnostic note lists capitalized words of the
+digit group that is not in the passage (no new information). The digit checks are lightweight
+proxies (a year may be a non-date; a kept digit group does not prove the date is kept). Persons
+and places are not checked (no NER here): a diagnostic note lists capitalized words of the
 passage whose stem the output lacks.
 """
 
@@ -76,7 +76,7 @@ class ShortenPassage(GenericSampler):
     configured max_words or keep is honoured as far as the passage allows (else no instance).
     Passages of mostly short lines (lists, references, category lines) are not used."""
     name = "shorten_passage"
-    version = "3"
+    version = "4"
 
     def make(self, ctx, task, spec, doc, stratum):
         inst = super().make(ctx, task, spec, doc, stratum)
@@ -109,7 +109,7 @@ class ShortenPassage(GenericSampler):
         if _numbers(text) and len(set(_numbers(text))) * 2 <= 0.7 * max_words:
             avail.append("numbers")
         caps = _caps(text)
-        if caps and len(caps) <= min(6, max_words / 8):       # few names: keeping all of them is feasible
+        if caps and len(caps) * 2 <= 0.7 * max_words:          # keeping all the names fits the limit
             avail += ["persons", "places"]
         if "keep" in conf:
             keep = conf["keep"]
@@ -127,7 +127,7 @@ class ShortenPassage(GenericSampler):
 
 class ShortenTeacher(TeacherGenerator):
     name = "shorten_teacher"
-    version = "1"
+    version = "2"
     prompt_version = "shorten-2"
     max_output_tokens = 700
     SUPPORTED = {"no_new_information": (True,)}
@@ -137,7 +137,7 @@ class ShortenTeacher(TeacherGenerator):
               "keep=dates / numbers: their digit groups occur in the output",
               "no digit group that is not in the passage (no new information)",
               "no letters of another script than the passage's (Cyrillic glitches)",
-              "a passage already within the limit is returned unchanged")
+              "a passage already within the limit: the target is the passage itself, without a teacher request")
     diagnostics = ("capitalized words (names) of the passage missing from the output; language id (notes)",)
     limitations = ("main message, persons and places are the teacher's (no NER or judge here)",
                    "numbers written as words are not checked")
@@ -156,6 +156,17 @@ class ShortenTeacher(TeacherGenerator):
         return {"messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
                 "max_output_tokens": max(self.max_output_tokens, int(p["max_words"] * 4)),
                 "temperature": self.temperature}
+
+    def requests(self, inst):
+        if len(inst["input"]["text"].split()) <= int(inst["parameters"]["max_words"]):
+            return {}                         # already within the limit: no teacher request (combine)
+        return {"main": self.request(inst)}
+
+    def combine(self, inst, values):
+        if not values:
+            self.note("no teacher request: the passage is already within the limit, the target is the passage")
+            return {"text": inst["input"]["text"]}
+        return values["main"]
 
     def parse(self, inst, output):
         text, notes = plain_text(output, source=inst["input"]["text"])

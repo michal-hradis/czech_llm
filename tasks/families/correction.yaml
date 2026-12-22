@@ -61,14 +61,15 @@ tasks:
           description: >-
             (c) Real uncorrected OCR (semANT pages without a transcription) with a teacher target,
             #34. The teacher lists the misread words of numbered lines with their corrections; code
-            anchors them, accepts only explainable OCR confusions (at most 2 character edits and a
-            third of the word, a split or a merge, no edition spelling, never a word form of the pool
-            lexicon) and builds the edits on the OCR input, layout kept and nothing added. Silver:
-            the record has input_kind teacher and names the route and the model.
+            anchors them and builds the edits on the OCR input, layout kept and nothing added.
+            Recognition-error heuristics (more than 2 character edits, edition spelling, a lexicon
+            word form) are diagnostic flags; an explicit conservative subset
+            (ocr_teacher_conservative) rejects them. Silver: the record has input_kind teacher and
+            names the route and the model; unchanged passages are not verified negatives.
           select: {text_origin: [ocr]}
           length_words: [30, 300]
           resources: [dataset_ocr, teacher_llm, align_tool]
-          validation: ["corrections anchored to their line", "explainable OCR confusions only", "a lexicon word is never corrected", "unchanged words ratio >= 0.7"]
+          validation: ["corrections anchored to their line", "no overlapping corrections, no foreign script", "unchanged words ratio >= 0.7", "heuristic OCR-confusion flags as diagnostics (gates in the conservative subset)"]
     validation:
       evaluation: {approach: [reference]}
       target: [edits apply to source and yield text, no edits outside OCR confusion classes, "unchanged words ratio >= 0.7", orthography preserved (historical spellings from a list are never edited)]

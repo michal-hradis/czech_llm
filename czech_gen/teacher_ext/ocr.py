@@ -7,15 +7,20 @@ recognizes as misread, each with its correction. The code then
 
 * anchors every correction to its line, at word boundaries (offsets never come from the teacher;
   a string repeated in the line needs its occurrence index),
-* accepts it only if it is an explainable OCR confusion: at most two character edits and at most a
-  third of the word, not an orthographic edition difference (w/v, au/ou, jest/je), and the OCR
-  form is not a word form of the pool lexicon (a valid word is never "corrected"),
+* flags, as diagnostics, corrections that a recognition-error heuristic would doubt: more than two
+  character edits or a third of the word, an orthographic edition difference (w/v, au/ou, g/j),
+  or an OCR form that is a word form of the pool lexicon. These are imperfect heuristics, not
+  correctness constraints (real-word OCR errors and misread w/g/au exist), so the default route
+  only records them (`generation.notes`); the conservative route (`ocr_teacher_conservative`)
+  rejects them and asks the teacher to leave those words,
 * builds the text_edit target from the input: the original layout, line breaks and hyphenation
   stay; nothing is added, so missing or unreadable text is never reconstructed.
 
 A record of this route has `input_kind: teacher` (corr.ocr_correct), `generation.route: teacher`
 and the teacher's provenance: silver, never gold, and distinguishable from the synthetic and
-aligned_real records. corr.ocr_flag renders the same target as flagged spans (the source side of
+aligned_real records. A passage the teacher leaves unchanged is the teacher's judgement only: these
+records are not verified clean OCR (no-op labels are not verified negatives), and the synthetic
+route of #22 remains the primary source of OCR correction data. corr.ocr_flag renders the same target as flagged spans (the source side of
 the edits).
 """
 
@@ -53,7 +58,7 @@ Do not change anything else:
 - do not add missing words and do not reconstruct lost, cut-off or unreadable text: leave
   garbled characters and fragments as they are when the printed word cannot be recognized with
   confidence;
-- a correction changes at most two characters of a word; if a word would need more, leave it.
+- if a word is so damaged that you cannot tell the printed word, leave it.
 
 Only correct a word when you are confident which printed word it was. A clean text has no
 corrections: return an empty list.
@@ -94,11 +99,27 @@ def _old_spelling_changed(o: str, r: str, old: bool) -> bool:
     return any(lo.count(x) != lr.count(x) for x in ("w", "g", "au") + (("j", "y") if old else ()))
 
 
-def ocr_edits(text: str, corrections: list, lex: set[str] | None) -> list[dict]:
-    """Anchored, checked edits from the teacher's corrections (Reject listing every problem)."""
+def doubts(o: str, r: str, lex: set[str] | None, old: bool) -> list[str]:
+    """Why a recognition-error heuristic would doubt the correction o -> r (empty: none)."""
+    out = []
+    if not _ocr_explainable(o, r):
+        out.append(f"{o!r} -> {r!r} is not a typical recognition error (more than two characters, or a "
+                   "spelling or word-form change)")
+    if _old_spelling_changed(o, r, old):
+        out.append(f"{o!r} -> {r!r} changes letters of the period spelling (w, g, j, y, au)")
+    if lex is not None and " " not in o and _is_word(o, lex):
+        out.append(f"{o!r} is a word form of the lexicon (a real-word error at most)")
+    return out
+
+
+def ocr_edits(text: str, corrections: list, lex: set[str] | None,
+              strict: bool = False) -> tuple[list[dict], list[str]]:
+    """(anchored edits, diagnostic flags) from the teacher's corrections. Structural problems
+    (anchoring, occurrence, overlap, another script) reject (Reject listing every problem); the
+    heuristic doubts (`doubts`) reject only when `strict`, else they are returned as flags."""
     lines, _ = numbered_lines(text)
     old = orthography_of({}, text) == "bratrsky"
-    problems, edits = [], []
+    problems, edits, flags = [], [], []
     for c in corrections:
         ok = isinstance(c, dict) and isinstance(c.get("line"), int) and 1 <= c["line"] <= len(lines) \
             and isinstance(c.get("original"), str) and c["original"].strip() \
@@ -127,21 +148,14 @@ def ocr_edits(text: str, corrections: list, lex: set[str] | None) -> list[dict]:
         s, e = hits[(occ or 1) - 1]
         if _norm_token(o) == _norm_token(r):
             continue                                   # a quote or dash style only: not an edit
-        if not _ocr_explainable(o, r):
-            problems.append(f"{o!r} -> {r!r} is not a recognition error (more than two characters, or a "
-                            "spelling or word-form change); leave the word as it is")
-            continue
         if foreign_letters(r, text):
             problems.append(f"{o!r} -> {r!r}: letters of another script; use the letters of the text")
             continue
-        if _old_spelling_changed(o, r, old):
-            problems.append(f"{o!r} -> {r!r} changes the period spelling (w, g, j, y, au), which is not a "
-                            "recognition error; leave the word as it is")
+        doubt = doubts(o, r, lex, old)
+        if doubt and strict:
+            problems += [d + "; leave the word as it is" for d in doubt]
             continue
-        if lex is not None and " " not in o and _is_word(o, lex):
-            problems.append(f"{o!r} is a valid Czech word form; leave it unchanged unless the recognition "
-                            "clearly damaged it into another word")
-            continue
+        flags += doubt
         edits.append({"original": text[s:e], "replacement": r, "start": s, "end": e})
     edits.sort(key=lambda x: x["start"])
     for x, y in zip(edits, edits[1:]):
@@ -149,7 +163,7 @@ def ocr_edits(text: str, corrections: list, lex: set[str] | None) -> list[dict]:
             problems.append(f"corrections {x['original']!r} and {y['original']!r} overlap")
     if problems:
         raise Reject("; ".join(dict.fromkeys(problems)))
-    return edits
+    return edits, flags
 
 
 class RealOcrPassages(Sampler):
@@ -179,25 +193,27 @@ class RealOcrPassages(Sampler):
 
 class OcrTeacher(TeacherGenerator):
     name = "ocr_teacher"
-    version = "2"
-    prompt_version = "ocr-1"
+    version = "3"
+    prompt_version = "ocr-2"
     route = "teacher"
     max_output_tokens = 1200
+    strict = False             # the conservative subclass rejects the heuristic doubts
     SUPPORTED = {"keep_line_breaks": (True,), "input_kind": ("teacher",), "granularity": ("word",)}
     checks = ("valid JSON; each correction anchored by code to a word of its numbered line (occurrence "
-              "index for repeated strings), corrections do not overlap",
-              "every correction an explainable OCR confusion: at most 2 character edits and a third of the "
-              "word, a split or a merge; no edition spelling (w/v, au/ou, jest/je)",
-              "a word form of the pool lexicon is never corrected; letters of the older orthography (w, g, "
-              "au; j and y in a passage in that orthography) are never changed",
+              "index for repeated strings), within the line, corrections do not overlap",
+              "no letters of another script than the passage's",
               "at most 30 % of the words changed; the target is the input with the edits (layout kept, "
               "nothing added)")
-    diagnostics = ("character error rate of the corrections (a note)",)
-    limitations = ("recall is the teacher's: a recognition error the teacher misses stays in the target",
-                   "real-word OCR errors (a misreading that is itself a valid word) are never corrected",
-                   "errors needing more than two character edits are left as they are",
+    diagnostics = ("corrections a recognition-error heuristic doubts (more than 2 character edits or a third "
+                   "of the word; w/g/au/j/y spelling letters changed; the OCR form a lexicon word): notes "
+                   "'diagnostic: ...', not gates",
+                   "corrected characters as a share of the input (a note)")
+    limitations = ("silver: recall and precision are the teacher's; a passage left unchanged is not verified "
+                   "clean OCR (not a verified negative)",
                    "the noise level of the input is not a parameter of these records (unknown before the "
-                   "teacher answers); the measured CER is a note")
+                   "teacher answers); the corrected share is a note",
+                   "the synthetic route of #22 stays the primary source of OCR correction data; the mixture "
+                   "weight of this route follows a read sample of the diagnostics")
 
     def prompt_template(self):
         return OCR_PROMPT
@@ -226,7 +242,9 @@ class OcrTeacher(TeacherGenerator):
         if not isinstance(corr, list):
             raise Reject('"corrections" must be a list')
         text = inst["input"]["text"]
-        edits = ocr_edits(text, corr, self._lexicon())
+        edits, flags = ocr_edits(text, corr, self._lexicon(), strict=self.strict)
+        for f in flags:
+            self.note("diagnostic: " + f)
         target = {"text": apply_edits(text, edits), "edits": edits}
         if changed_word_ratio(text, target["text"]) > MAX_CHANGED:
             raise Reject("more than 30 % of the words corrected: correct only clear recognition errors")
@@ -239,9 +257,10 @@ class OcrTeacher(TeacherGenerator):
         p = check_text_edit(text, target)
         if changed_word_ratio(text, target["text"]) > MAX_CHANGED:
             p.append("more than 30 % of the words changed")
+        old = orthography_of({}, text) == "bratrsky"
         for e in target["edits"]:
-            if not _ocr_explainable(" ".join(e["original"].split()), e["replacement"]):
-                p.append(f"edit {e['original']!r} -> {e['replacement']!r} is not an explainable OCR confusion")
+            if self.strict:
+                p += doubts(" ".join(e["original"].split()), e["replacement"], self._lexicon(), old)
             if "\n" in e["original"] or "\n" in e["replacement"]:
                 p.append(f"edit {e['original']!r} crosses a line break")
         if rec["parameters"].get("input_kind", "teacher") != "teacher":
@@ -249,5 +268,19 @@ class OcrTeacher(TeacherGenerator):
         return p
 
 
+class ConservativeOcrTeacher(OcrTeacher):
+    """An explicit conservative subset: the heuristic doubts reject the correction (the retry asks
+    the teacher to leave those words). Its unchanged passages are still the teacher's judgement,
+    not verified clean OCR, and real-word errors and longer misreadings are never corrected here."""
+    name = "ocr_teacher_conservative"
+    strict = True
+    checks = OcrTeacher.checks + (
+        "conservative: a correction with more than 2 character edits or a third of the word, changing "
+        "w/g/au (j/y in the older orthography), or of a lexicon word form is refused",)
+    limitations = OcrTeacher.limitations + (
+        "conservative: real-word OCR errors and misreadings of more than two characters are never "
+        "corrected; the subset is biased to light corrections",)
+
+
 SAMPLERS = [RealOcrPassages()]
-GENERATORS = [OcrTeacher]
+GENERATORS = [OcrTeacher, ConservativeOcrTeacher]

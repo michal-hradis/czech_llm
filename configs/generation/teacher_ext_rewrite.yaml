@@ -24,7 +24,7 @@ tasks:
     n: 16
     route: teacher                   # real uncorrected OCR, teacher target (input_kind teacher)
     sampler: real_ocr_passage
-    generator: ocr_teacher
+    generator: ocr_teacher           # ocr_teacher_conservative: the explicit conservative subset
     length_words: [40, 200]
     select: {period: [1800-1849, 1850-1899, 1900-1944]}
     mixture: {by: period, weights: {1800-1849: 1, 1850-1899: 2, 1900-1944: 2}}

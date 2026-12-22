@@ -2,17 +2,19 @@
 word, keeping the vocabulary, word forms and syntax of the period (unlike hist.modernize).
 
 The teacher rewrites the passage in current spelling. The code aligns its words to the input
-words and keeps a changed word only if the change is orthographic: the old form can be rewritten
-into the new one letter by letter, each letter kept, given another length mark or case, or
-replaced by a known spelling correspondence (w/v, g/j, j/í, y/j, au/ou, ss/š, ie/í, ſ/s, ß/ss,
-cz/č, rz/ř, th/t, ph/f, s/z, c/k, = /-, doubled consonants; `CORRESPONDENCES`), or the forms
-differ only in word separation. A change that is not orthographic (another word or word form, "jest" -> "je",
-a corrected OCR error, changed punctuation) is dropped: the target keeps the input word there, as
-the task requires. The target is the input with the kept edits, so the layout is the input's.
-Every edit is typed (graph, digraph, quantity, capitalization, word_separation).
+words (runs of up to three words for split and merged words) and takes the teacher's changes as
+edits on the input, so the layout is the input's. Each edit is typed by `edit_type`: the old form
+rewritten into the new one letter by letter (length marks, case, the spelling correspondences of
+`CORRESPONDENCES`: w/v, g/j, j/í, au/ou, ss/š, ...) or by word separation. These classes are a
+diagnostic approximation of Czech orthography, not an oracle: a change they do not cover is kept
+as the teacher gave it, typed `other` and listed in a note.
 
-A passage whose answer adds or removes words, or whose changes are mostly not orthographic, is
-rejected (with the reason, for the retry).
+Gates are structural: words added or removed (other than split or merged), a rewritten run of
+more than three words, a change across a line break, and an answer whose changes are mostly
+(more than half) `other`, which is a modernization or rewrite rather than a spelling
+normalization (rejected with the reason, for the retry). Old spellings left in a bratrsky target
+(w, final -au, consonant + j, ss) are a diagnostic note, since such strings also occur in names
+and foreign material.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from ..interfaces import GenericSampler, Reject, TeacherGenerator
 from ..schema import make_instance
 from ..teacher_tasks import SYSTEM, fill
 
-EDIT_TYPES = {"graph", "digraph", "quantity", "capitalization", "word_separation"}
+EDIT_TYPES = {"graph", "digraph", "quantity", "capitalization", "word_separation", "other"}
 # spelling correspondences between older and current Czech orthography (lower case, old -> current);
 # besides these a letter may only get another length mark (_same_letter)
 CORRESPONDENCES = [("w", "v"), ("g", "j"), ("j", "í"), ("j", "i"), ("j", "ý"), ("y", "j"), ("y", "i"), ("i", "y"),
@@ -38,10 +40,9 @@ CORRESPONDENCES = [("w", "v"), ("g", "j"), ("j", "í"), ("j", "i"), ("j", "ý"),
                    ("ie", "ě"), ("th", "t"), ("ph", "f"), ("s", "z"), ("z", "s"), ("c", "k"), ("qu", "kv"),
                    ("x", "ks"), ("=", "-"), ("nn", "n"), ("ll", "l"), ("tt", "t"), ("mm", "m"), ("ff", "f"),
                    ("pp", "p"), ("rr", "r")]
-MAX_DROPPED = 0.25          # changed words that are not orthographic, at most this share of the changes
+MAX_OTHER = 0.5             # changes of no orthographic class, at most this share of the changes
+MAX_RUN = 3                 # an aligned run of split or merged words has at most this many words a side
 BRATRSKY_RATE = 0.03
-MAX_LEFT = 2                # old spellings left in a bratrsky target (names such as Wagner pass):
-LEFT_SHARE = 0.02           # at most max(2, 2 % of the words)
 _OLD = re.compile(r"[wW]|au$|[bcdfhklmnprstvzčďňřšťž]j$|ss", re.I)
 
 
@@ -159,48 +160,87 @@ def _keep_punct(orig: str, rep: str) -> str:
     return lead + core + trail if core else rep
 
 
+def _runs(a: list[str], b: list[str]) -> list[tuple[list[int], list[int]]]:
+    """Aligned runs of differing words, ([input word indices], [output word indices]). A replaced
+    word is a 1:1 run; an inserted or deleted word joins the adjacent run whose letters it splits
+    or merges (`_joined_close`), else it is a run with an empty side (an added or removed word)."""
+    ops = []
+    for op in Levenshtein.opcodes(a, b):
+        if op.tag == "equal":
+            continue
+        n, m = op.src_end - op.src_start, op.dest_end - op.dest_start
+        for k in range(min(n, m)):
+            ops.append(([op.src_start + k], [op.dest_start + k]))
+        if n > m:
+            ops += [([op.src_start + k], []) for k in range(m, n)]
+        elif m > n:
+            ops += [([], [op.dest_start + k]) for k in range(n, m)]
+    out: list[tuple[list[int], list[int]]] = []
+    for ii, jj in ops:
+        if ii and jj:
+            out.append((ii, jj))
+            continue
+        prev = out[-1] if out else None
+        if prev and prev[0] and prev[1] and _adjacent(prev, (ii, jj)) and \
+                _joined_close([a[i] for i in prev[0] + ii], [b[j] for j in prev[1] + jj]):
+            out[-1] = (prev[0] + ii, prev[1] + jj)
+            continue
+        out.append((ii, jj))
+    # an insertion or deletion before the run it belongs to
+    merged: list[tuple[list[int], list[int]]] = []
+    for run in out:
+        prev = merged[-1] if merged else None
+        if prev and not (prev[0] and prev[1]) and run[0] and run[1] and _adjacent(prev, run) and \
+                _joined_close([a[i] for i in prev[0] + run[0]], [b[j] for j in prev[1] + run[1]]):
+            merged[-1] = (prev[0] + run[0], prev[1] + run[1])
+            continue
+        merged.append(run)
+    return merged
+
+
+def _adjacent(x, y) -> bool:
+    """Run y follows run x directly on the side(s) where both have words."""
+    return all(not p or not q or q[0] == p[-1] + 1 for p, q in ((x[0], y[0]), (x[1], y[1])))
+
+
+def _joined_close(o: list[str], r: list[str]) -> bool:
+    """The runs spell the same letters up to word separation: the joined forms are equal, or an
+    orthographic class covers them, or they differ in at most a third of the letters."""
+    jo, jr = "".join(o).lower(), "".join(r).lower()
+    if jo == jr or _corresponds(jo, jr)[0]:
+        return True
+    return Levenshtein.distance(jo, jr) <= max(1, len(jo) // 3)
+
+
 def orthographic_edits(src: str, out: str) -> tuple[list[dict], list[tuple[str, str]], int]:
-    """(kept edits on src, dropped non-orthographic changes, number of changed words). Reject on
-    added or removed words."""
+    """(edits on src, changes of no orthographic class (typed other), number of changes). Reject
+    on added or removed words, a rewritten run, or a change across a line break."""
     st = [(m.start(), m.end()) for m in re.finditer(r"\S+", src)]
     a = [_norm_token(src[s:e]) for s, e in st]
     raw = out.split()
     b = [_norm_token(t) for t in raw]
-    edits, dropped, changed = [], [], 0
-    for op in Levenshtein.opcodes(a, b):
-        if op.tag == "equal":
-            continue
-        i1, i2, j1, j2 = op.src_start, op.src_end, op.dest_start, op.dest_end
-        if op.tag in ("insert", "delete"):
-            raise Reject(f"words were {'added' if op.tag == 'insert' else 'removed'} "
-                         f"({' '.join((b[j1:j2] if op.tag == 'insert' else a[i1:i2]))[:80]!r}); keep every word")
-        if i2 - i1 == j2 - j1:
-            pairs = [([i], [j]) for i, j in zip(range(i1, i2), range(j1, j2))]
-        elif max(i2 - i1, j2 - j1) <= 2:
-            pairs = [(list(range(i1, i2)), list(range(j1, j2)))]
-        else:
+    edits, other = [], []
+    for ii, jj in _runs(a, b):
+        if not ii or not jj:
+            words_ = " ".join(b[j] for j in jj) if jj else " ".join(a[i] for i in ii)
+            raise Reject(f"words were {'added' if jj else 'removed'} ({words_[:80]!r}); keep every word "
+                         "(only split or join words where current spelling requires it)")
+        if max(len(ii), len(jj)) > MAX_RUN:
             raise Reject("a run of words was rewritten; change only the spelling of single words")
+        pairs = [(ii, jj)]
         for ii, jj in pairs:
-            o = " ".join(a[i] for i in ii)
-            r = " ".join(b[j] for j in jj)
-            changed += 1
-            typ = edit_type(o, r)
-            if typ is None:
-                dropped.append((o, r))
-                continue
             s, e = st[ii[0]][0], st[ii[-1]][1]
             if "\n" in src[s:e]:
-                dropped.append((o, r))
-                continue
+                raise Reject(f"{src[s:e]!r} spans a line break; keep the line breaks and change words within lines")
             rep = _keep_punct(src[s:e], " ".join(raw[j] for j in jj))
             if rep == src[s:e]:
                 continue                      # only the punctuation (e.g. "=" for "-") differed: kept
             typ = edit_type(src[s:e], rep)
             if typ is None:
-                dropped.append((o, r))
-                continue
+                typ = "other"
+                other.append((src[s:e], rep))
             edits.append({"original": src[s:e], "replacement": rep, "start": s, "end": e, "type": typ})
-    return edits, dropped, changed
+    return edits, other, len(edits)
 
 
 def orthography_of(doc: dict, text: str) -> str:
@@ -235,24 +275,23 @@ class OrthographyPassage(GenericSampler):
 
 class OrthographyTeacher(TeacherGenerator):
     name = "orthography_teacher"
-    version = "4"
+    version = "5"
     prompt_version = "ortho-2"
     max_output_tokens = 800
     SUPPORTED = {"keep_archaic_forms": (True,)}
-    checks = ("the rewritten words aligned to the input words; added or removed words, or a rewritten run "
-              "of words, reject the answer",
-              "a change is kept only if it is orthographic (letter by letter: length marks, case and the "
-              "known spelling correspondences; or word separation); other changes are dropped (the input word stays)",
-              "more than 25 % of the changes not orthographic rejects the answer",
-              "bratrsky: more than max(2, 2 % of the words) still in the old spelling (w, final -au, consonant + j, ss) "
+    checks = ("the rewritten words aligned to the input words; added or removed words (other than a split "
+              "or merged word), a rewritten run of more than 3 words or a change across a line break "
               "reject the answer",
-              "edits typed graph / digraph / quantity / capitalization / word_separation; the target is the "
-              "input with the kept edits (layout kept)")
-    diagnostics = ("dropped non-orthographic changes; old spellings left within the allowance (notes, not gates)",)
-    limitations = ("the orthography parameter is inferred from the passage (w- and -au marks) and its period",
-                   "recall is the teacher's: an old spelling the teacher keeps stays in the target",
-                   "the correspondences accept any change they cover, e.g. a changed vowel length "
-                   "that is a different word form (rare)",
+              "more than half of the changes of no orthographic class (a modernization or rewrite) rejects "
+              "the answer",
+              "edits typed graph / digraph / quantity / capitalization / word_separation, else other; the "
+              "target is the input with the teacher's edits (layout kept)")
+    diagnostics = ("changes of no orthographic class (typed other); old spellings left in a bratrsky target "
+                   "(w, final -au, consonant + j, ss): notes, not gates",)
+    limitations = ("silver: the teacher's normalization; an old spelling it keeps stays in the target, and an "
+                   "`other` edit may be a word-form change (within the 50 % allowance)",
+                   "the orthographic classes are an approximation (diagnostic typing, not an oracle)",
+                   "the orthography parameter is inferred from the passage (w- and -au marks) and its period",
                    "OCR inputs keep their recognition errors (the task normalizes spelling only)")
 
     def prompt_template(self):
@@ -270,29 +309,29 @@ class OrthographyTeacher(TeacherGenerator):
         for n in notes:
             self.note(n)
         src = inst["input"]["text"]
-        edits, dropped, changed = orthographic_edits(src, out)
-        if changed and len(dropped) > MAX_DROPPED * changed:
-            listed = ", ".join(f"{o!r} -> {r!r}" for o, r in dropped[:8])
-            raise Reject(f"{len(dropped)} of {changed} changed words are not spelling changes ({listed}); "
+        edits, other, changed = orthographic_edits(src, out)
+        if changed and len(other) > MAX_OTHER * changed:
+            listed = ", ".join(f"{o!r} -> {r!r}" for o, r in other[:8])
+            raise Reject(f"{len(other)} of {changed} changed words are not spelling changes ({listed}); "
                          "change only how words are written, never the words or their forms")
-        if dropped:
-            self.note("dropped non-orthographic changes: " + ", ".join(f"{o}->{r}" for o, r in dropped[:10]))
+        if other:
+            self.note("diagnostic: changes of no orthographic class: " +
+                      ", ".join(f"{o}->{r}" for o, r in other[:10]))
         target = {"text": apply_edits(src, edits), "edits": edits}
-        if inst["parameters"].get("orthography") == "bratrsky":
-            left = old_spellings(target["text"])
-            if len(left) > max(MAX_LEFT, round(LEFT_SHARE * len(words(src)))):
-                raise Reject(f"these words are still in the old spelling: {', '.join(left[:12])}; write them in "
-                             "current spelling too (change only the letters, keep the word and its form)")
-            if left:
-                self.note(f"diagnostic: old spellings left: {', '.join(left[:10])}")
+        left = old_spellings(target["text"])
+        if left and inst["parameters"].get("orthography") == "bratrsky":
+            self.note(f"diagnostic: old spellings left: {', '.join(left[:10])}")
         return target
 
     def validate(self, rec, target):
         src = rec["input"]["text"]
         p = check_text_edit(src, target, EDIT_TYPES)
         for e in target["edits"]:
-            if edit_type(" ".join(e["original"].split()), e["replacement"]) != e.get("type"):
-                p.append(f"edit {e['original']!r} -> {e['replacement']!r} is not an orthographic {e.get('type')} edit")
+            typ = edit_type(" ".join(e["original"].split()), e["replacement"]) or "other"
+            if typ != e.get("type"):
+                p.append(f"edit {e['original']!r} -> {e['replacement']!r} is typed {e.get('type')}, not {typ}")
+            if "\n" in e["original"]:
+                p.append(f"edit {e['original']!r} crosses a line break")
         return p
 
 
