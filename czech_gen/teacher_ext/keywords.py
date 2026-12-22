@@ -3,12 +3,18 @@
 * ext.keyphrases: the k most important words or phrases *of the text*, verbatim, in importance
   order (spans with `ranked: true`). The teacher selects them; the code anchors each one to its
   first occurrence (offsets never come from the teacher) and checks the count, the phrase length
-  and near-duplicates. The catalogue's UDPipe noun-phrase candidates are not available; any
-  verbatim phrase of up to five words is accepted.
+  and exact duplicates. A phrase may cross a plain line break (wrapped OCR or transcribed text);
+  renderings of one span per line cannot show it and are not used for such a record. The
+  catalogue's UDPipe noun-phrase candidates are not available; any verbatim phrase of up to five
+  words is accepted.
 * sum.keywords_generate: n generated keywords or topic labels (text_list, importance order),
   in the nominative and in contemporary spelling, also for historical and OCR text. Checked: the
-  count, distinct items (also after a rough stem comparison), item length by kind, no generic
-  words (text, článek, ...), no commas inside an item.
+  count, distinct items (exact, after case and whitespace normalization), item length by kind,
+  no commas inside an item.
+
+Possible near-duplicates (the same words up to their endings, by a rough prefix comparison) and
+generic words (text, článek, informace, ...) are diagnostic notes, not gates: a prefix match
+also pairs different words ("rada" / "radost"), and a generic word can be the real topic.
 """
 
 from __future__ import annotations
@@ -41,7 +47,21 @@ def _stem(w: str) -> str:
     return w.lower()[:max(3, min(5, len(w) - 2))]
 
 
+def _key(x: str) -> str:
+    return " ".join(x.casefold().split())
+
+
+def exact_duplicates(items: list[str]) -> list[str]:
+    seen, dup = set(), []
+    for x in items:
+        if _key(x) in seen:
+            dup.append(x)
+        seen.add(_key(x))
+    return dup
+
+
 def near_duplicates(items: list[str]) -> list[str]:
+    """Pairs with the same rough stems (a diagnostic: prefixes also pair different words)."""
     seen, dup = {}, []
     for x in items:
         k = stems(x)
@@ -77,15 +97,16 @@ JSON: {"keyphrases": ["...", "..."]}"""
 
 class KeyphraseTeacher(TeacherGenerator):
     name = "keyphrase_teacher"
-    version = "2"
+    version = "3"
     prompt_version = "kp-1"
     max_output_tokens = 400
     SUPPORTED = {"phrase_length": ("words", "phrases", "both")}
     REQUIRED_PARAMS = ("k",)
     checks = ("exactly k keyphrases, each a verbatim continuous part of the text at word boundaries (anchored "
-              "by code to its first occurrence), on one line",
+              "by code to its first occurrence); across a line break only at a plain break (not a hyphenation)",
               "phrase length by phrase_length (words: 1, phrases: 2-5, both: 1-5 words)",
-              "no duplicates or near-duplicates (the same words up to their endings), no generic words")
+              "no exact duplicates (case and whitespace normalized)")
+    diagnostics = ("possible near-duplicates (rough stem comparison) and generic words (notes)",)
     limitations = ("no UDPipe noun-phrase candidates (the catalogue's candidate list): any verbatim phrase is "
                    "accepted",
                    "importance and ranking are the teacher's; no Wikipedia link/category recall check, no judge")
@@ -123,23 +144,24 @@ class KeyphraseTeacher(TeacherGenerator):
             if not lo <= n <= hi:
                 problems.append(f"{x!r} has {n} words; {LENGTH_EN[p.get('phrase_length', 'both')]} are required")
             if x.lower() in GENERIC:
-                problems.append(f"{x!r} is a generic word")
-            occ = find(text, x)              # exact, else up to whitespace (no-break spaces)
+                self.note(f"diagnostic: generic keyphrase {x!r}")
+            occ = find(text, x)              # exact, else up to whitespace and line-break hyphenation
             if not occ:
                 problems.append(f"{x!r} is not written like this in the text (copy it exactly)")
                 continue
             a, b = occ[0]
-            if "\n" in text[a:b]:
-                problems.append(f"{x!r} runs over a line break")
+            if " ".join(text[a:b].split()) != " ".join(x.split()):
+                problems.append(f"{x!r} is hyphenated at a line end in the text; choose another phrase")
                 continue
             spans.append({"start": a, "end": b, "text": text[a:b]})
-        dup = near_duplicates(phrases)
-        if dup:
-            problems.append(f"near-duplicate keyphrases: {'; '.join(dup[:4])}")
-        if len({(s["start"], s["end"]) for s in spans}) != len(spans):
-            problems.append("a keyphrase is listed twice")
+        dup = exact_duplicates(phrases)
+        if dup or len({(s["start"], s["end"]) for s in spans}) != len(spans):
+            problems.append(f"a keyphrase is listed twice: {', '.join(dup[:4])}")
         if problems:
             raise Reject("; ".join(problems))
+        near = near_duplicates(phrases)
+        if near:
+            self.note(f"diagnostic: possible near-duplicate keyphrases: {'; '.join(near[:4])}")
         return {"spans": spans, "label_set": None, "ranked": True}
 
     def validate(self, rec, target):
@@ -185,15 +207,16 @@ JSON: {"items": ["...", "..."]}"""
 
 class KeywordsTeacher(TeacherGenerator):
     name = "keywords_teacher"
-    version = "1"
+    version = "2"
     prompt_version = "kw-2"
     max_output_tokens = 400
     SUPPORTED = {"kind": ("keywords", "topic_labels")}
     REQUIRED_PARAMS = ("n",)
-    checks = ("exactly n distinct items (also after a rough stem comparison)",
+    checks = ("exactly n distinct items (case and whitespace normalized)",
               "item length by kind (keywords 1-4 words, topic_labels 2-5 words), no commas, no final period",
-              "no generic words (text, článek, informace, ...), no letters of another script")
-    diagnostics = ("items none of whose words shares a stem with the text (a note when more than half)",)
+              "no letters of another script")
+    diagnostics = ("items none of whose words shares a stem with the text (a note when more than half)",
+                   "possible near-duplicates (rough stem comparison) and generic words (notes)")
     limitations = ("nominative form and lower case are the teacher's (no UDPipe check)",
                    "relevance and specificity are the teacher's; no Wikipedia category reference, no judge")
 
@@ -229,16 +252,19 @@ class KeywordsTeacher(TeacherGenerator):
             if not lo <= k <= hi:
                 problems.append(f"{x!r} has {k} words; {lo}-{hi} are required")
             if x.lower() in GENERIC:
-                problems.append(f"{x!r} is too generic")
+                self.note(f"diagnostic: generic item {x!r}")
             if "," in x or ";" in x:
                 problems.append(f"{x!r} contains a comma; one item per keyword")
             if foreign_letters(x, text):
                 problems.append(f"{x!r} contains letters of another script")
-        dup = near_duplicates(items)
-        if dup or len({x.casefold() for x in items}) != len(items):
-            problems.append(f"duplicate items: {'; '.join(dup[:4]) or 'the same item twice'}")
+        dup = exact_duplicates(items)
+        if dup:
+            problems.append(f"duplicate items: {', '.join(dup[:4])}")
         if problems:
             raise Reject("; ".join(problems))
+        near = near_duplicates(items)
+        if near:
+            self.note(f"diagnostic: possible near-duplicate items: {'; '.join(near[:4])}")
         text_stems = {_stem(w) for w in words(text)}
         unrelated = [x for x in items if not any(s in text_stems for s in stems(x))]
         if len(unrelated) > len(items) / 2:
@@ -250,7 +276,7 @@ class KeywordsTeacher(TeacherGenerator):
         items = target["items"]
         if len(items) != int(rec["parameters"]["n"]):
             p.append("the number of items is not n")
-        if len({x.casefold() for x in items}) != len(items):
+        if exact_duplicates(items):
             p.append("duplicate items")
         return p
 

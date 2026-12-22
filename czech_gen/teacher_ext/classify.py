@@ -2,19 +2,22 @@
 
 * cls.topic: one passage, a label set of 3-12 broad topics (always with "jiné"), one label
   (label_mode single) or all that apply (multi). The label set is drawn by the sampler from a
-  topic inventory (TOPICS), using a keyword hint (stems of each topic) so that the set usually
-  contains the passage's topic plus distractors, one of them a near miss when there is one; in
-  about 8 % of instances (escape_share) every hinted topic is left out, so "jiné" is expected.
-  The teacher labels the passage twice, with the label set in two orders; the two answers must
-  agree (multi: Jaccard >= 0.8, then the intersection), else the record is rejected (no judge).
+  topic inventory (TOPICS). A keyword hint (stems of each topic) only enriches the sets: in
+  `hint_share` of the instances the hinted topics (all of them, so near-equal and multi-topic
+  passages stay ambiguous as they are) are offered among random distractors; otherwise the set is
+  random, independent of the hints, and passages without hint words are used too. In
+  `escape_share` of the instances every hinted topic is left out ("jiné" controls). One teacher
+  call; the labels come from the teacher, never from the hints.
 * cls.custom_categories: 2-10 paragraphs of one document, 2-6 categories invented for the
-  example (topics of the inventory hinted by the paragraphs plus distractors, or a content-type
-  schema), with names only, definitions or definitions with exclusions; "jiné" always and
-  "nelze rozhodnout" when uncertain_label offers it. One teacher call per paragraph and category
-  order (three orders: as given, reversed, rotated): labels do not depend on neighbouring
-  paragraphs. A paragraph's label set is the one at least two of the three answers give (the
-  same set); a paragraph without such a majority rejects the record. The third order stands in
-  for the catalogue's judge, which resolves disagreements of two runs.
+  example (topics of the inventory, hinted ones preferred when there are any, plus random ones;
+  or a content-type schema), with names only, definitions or definitions with exclusions; "jiné"
+  always and "nelze rozhodnout" when uncertain_label offers it. One teacher call labels all the
+  paragraphs at once, as the student does; the prompt shows the same information as the
+  student's input (no source genre).
+
+Checks are mechanical: schema, labels from the set, every item labelled once, single vs multi
+label, "jiné" / "nelze rozhodnout" only alone. Label-order dependence is not a gate (it can be
+measured on a small optional sample).
 
 The label set is given text (derived kind `given`); the target keeps the label names only.
 """
@@ -158,7 +161,7 @@ def _labels(d: dict, key: str, names: list[str], multi: bool, alone: tuple) -> l
 class TopicPassage(GenericSampler):
     """generic_text with a label set (see the module docstring)."""
     name = "topic_passage"
-    version = "1"
+    version = "2"
 
     def make(self, ctx, task, spec, doc, stratum):
         inst = super().make(ctx, task, spec, doc, stratum)
@@ -166,41 +169,36 @@ class TopicPassage(GenericSampler):
             return None
         text = inst["input"]["text"]
         hits = topic_hits(text)
-        strong = sorted((t for t, n in hits.items() if n >= 2), key=lambda t: (-hits[t], t))
-        if not strong:
-            return None                     # no topic hint: the label set would be a blind guess
+        hinted = sorted((t for t, n in hits.items() if n >= 2), key=lambda t: (-hits[t], t))
         rng = ctx.rng(task["id"], "labels", doc["id"])
         p = dict(inst["parameters"])
         size = p.get("label_set_size")
         size = int(size) if isinstance(size, int) else rng.randint(4, 8)
-        escape = rng.random() < spec.get("escape_share", 0.08)
-        top = hits[strong[0]]
-        hinted = [t for t in strong if hits[t] * 2 >= top]
-        if escape:
-            chosen = []
-            excluded = set(hits)            # nothing that the text mentions
+        r = rng.random()
+        if r < spec.get("escape_share", 0.08) and hits:
+            kind = "escape"                 # nothing the text mentions: jiné expected
+            labels = [t for t in TOPICS if t not in hits]
+            rng.shuffle(labels)
+            labels = labels[:size - 1]
+        elif hinted and r < spec.get("escape_share", 0.08) + spec.get("hint_share", 0.6):
+            kind = "hinted"                 # every hinted topic, plus random distractors
+            rest = [t for t in TOPICS if t not in hinted]
+            rng.shuffle(rest)
+            labels = hinted[:size - 2] + rest[:max(1, size - 1 - len(hinted[:size - 2]))]
         else:
-            chosen = hinted[:2] if p.get("label_mode") == "multi" else hinted[:1]
-            excluded = set(hinted) - set(chosen)    # near-equal hints would make the gold ambiguous
-        near = [t for t in hits if t not in chosen and t not in excluded]
-        rest = [t for t in TOPICS if t not in hits]
-        rng.shuffle(near)
-        rng.shuffle(rest)
-        need = size - 1 - len(chosen)
-        if need < 1:
+            kind = "random"                 # independent of the hints
+            labels = list(TOPICS)
+            rng.shuffle(labels)
+            labels = labels[:size - 1]
+        if len(labels) < 2:
             return None
-        pool = near[:1] + rest if not escape else rest
-        distract = pool[:need]
-        if len(distract) < need:
-            return None
-        labels = chosen + distract
         rng.shuffle(labels)
         mode = p.get("definitions", "names_only")
         given = ", ".join([describe(t, mode, TOPICS) for t in labels] + [OTHER])
         p.update(label_set_size=len(labels) + 1, label_source="teacher")
         return make_instance(task_id=task["id"], parameters=p, input={"text": text, "label_set": given},
                              sources=inst["sources"], sampler=self.info(), seed=ctx.seed,
-                             strata={**stratum, "label_hint": "escape" if escape else "topic"},
+                             strata={**stratum, "label_hint": kind},
                              derived=[{"field": "label_set", "kind": "given", "rule": "topic_label_set"}])
 
 
@@ -227,56 +225,35 @@ MODE_EN = {"single": "Choose exactly one label: the main topic of the text.",
 
 class TopicTeacher(TeacherGenerator):
     name = "topic_teacher"
-    version = "1"
+    version = "2"
     prompt_version = "topic-1"
     max_output_tokens = 200
     SUPPORTED = {"label_mode": ("single", "multi"), "label_source": ("teacher",),
                  "definitions": ("names_only", "with_definitions")}
-    checks = ("the passage labelled twice, with the label set in two orders; labels from the set; exactly one "
-              "(single); jiné only alone",
-              "the two answers agree (single: the same label; multi: Jaccard >= 0.8, then the intersection)")
+    checks = ("labels from the given set; exactly one (single); jiné only alone",)
     diagnostics = ("an escape instance (every hinted topic left out) not labelled jiné (a note)",)
-    limitations = ("no metadata-mapped labels (Wikipedia categories, rubrics) and no judge: agreement of one "
-                   "teacher with itself under reordering, not of two teachers",
+    limitations = ("no metadata-mapped labels (Wikipedia categories, rubrics) and no judge: one teacher call",
                    "hierarchical labels are not generated",
-                   "the label set is drawn with a keyword hint; topics without hint words are not offered")
+                   "the topic inventory is fixed (18 broad topics); the hint only enriches the label sets")
 
     def prompt_template(self):
         return TOPIC_PROMPT + repr(MODE_EN)
 
-    def _prompt(self, inst, order):
+    def request(self, inst):
         items = _SPLIT.split(inst["input"]["label_set"])
-        if order == "b":
-            items = items[:-1][::-1] + items[-1:]       # jiné stays last
-        return fill(TOPIC_PROMPT, labels="\n".join(f"- {x.strip()}" for x in items),
-                    mode=MODE_EN[inst["parameters"].get("label_mode", "single")], text=inst["input"]["text"])
+        prompt = fill(TOPIC_PROMPT, labels="\n".join(f"- {x.strip()}" for x in items),
+                      mode=MODE_EN[inst["parameters"].get("label_mode", "single")], text=inst["input"]["text"])
+        return {"messages": [{"role": "system", "content": SYSTEM_JSON}, {"role": "user", "content": prompt}],
+                "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
+                "temperature": self.temperature}
 
-    def requests(self, inst):
-        return {o: {"messages": [{"role": "system", "content": SYSTEM_JSON},
-                                 {"role": "user", "content": self._prompt(inst, o)}],
-                    "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
-                    "temperature": self.temperature} for o in ("a", "b")}
-
-    def parse_part(self, inst, part, output):
+    def parse(self, inst, output):
         d, notes = parse_json(output)
         for n in notes:
             self.note(n)
         names = label_names(inst["input"]["label_set"])
-        return _labels(d, "labels", names, inst["parameters"].get("label_mode") == "multi", (OTHER,))
-
-    def combine(self, inst, values):
-        a, b = values["a"], values["b"]
-        names = label_names(inst["input"]["label_set"])
         multi = inst["parameters"].get("label_mode") == "multi"
-        if multi:
-            j = len(set(a) & set(b)) / len(set(a) | set(b))
-            labels = [x for x in names if x in a and x in b]
-            if j < 0.8 or not labels:
-                raise Reject(f"the two label orders disagree: {a} / {b}")
-        else:
-            if a != b:
-                raise Reject(f"the two label orders disagree: {a[0]} / {b[0]}")
-            labels = a
+        labels = _labels(d, "labels", names, multi, (OTHER,))
         if inst.get("strata", {}).get("label_hint") == "escape" and labels != [OTHER]:
             self.note(f"diagnostic: escape instance labelled {', '.join(labels)}")
         return {"labels": labels, "label_set": names, "multi_label": multi, "per_item": None}
@@ -299,14 +276,13 @@ class TopicTeacher(TeacherGenerator):
 
 class CategoryItems(Sampler):
     """n_items consecutive paragraphs (blocks) of one document, each `item_words` long, and a
-    category set: topics hinted by the paragraphs plus distractors (2-6 categories), or the
-    content-type schema (content_type_share). The categories are given text, described by the
-    `definitions` parameter. Non-fiction genres only, and topic categories only when at least half
-    of the paragraphs have topic words (source genres are coarse: narrative texts are labelled
-    nonfiction too); the content-type schema only for news, periodicals, web and administrative
-    texts."""
+    category set: topics hinted by the paragraphs (in `hint_share` of the instances, when there
+    are any) plus random ones (2-6 categories), or the content-type schema (content_type_share).
+    The categories are given text, described by the `definitions` parameter. Non-fiction genres
+    only (a topic schema on fiction would give only jiné); the content-type schema only for news,
+    periodicals, web and administrative texts."""
     name = "category_items"
-    version = "2"
+    version = "3"
 
     GENRES = ("news", "periodical", "encyclopedic", "nonfiction", "administrative", "web", "scientific")
     EVENT_GENRES = ("news", "periodical", "web", "administrative")
@@ -340,18 +316,14 @@ class CategoryItems(Sampler):
             rule = "content_type_categories"
         else:
             hits: dict[str, int] = {}
-            hinted_items = 0
             for t in texts:
-                strong = [k for k, v in topic_hits(t).items() if v >= 2]
-                hinted_items += bool(strong)
-                for k in strong:
+                for k in (k for k, v in topic_hits(t).items() if v >= 2):
                     hits[k] = hits.get(k, 0) + 1
-            if hinted_items * 2 < n:
-                return None                 # mostly no topic words (narrative text labelled nonfiction)
-            hinted = sorted(hits, key=lambda k: (-hits[k], k))[:rng.randint(1, 3)]
-            if not hinted:
-                return None
-            rest = [t for t in TOPICS if t not in hits]
+            # hinted topics enrich the set when there are any; a set without them is still valid
+            # (the paragraphs then get jiné, or the teacher finds a fit the hints missed)
+            hinted = sorted(hits, key=lambda k: (-hits[k], k))[:rng.randint(1, 3)] \
+                if rng.random() < spec.get("hint_share", 0.75) else []
+            rest = [t for t in TOPICS if t not in hinted]
             rng.shuffle(rest)
             k = rng.randint(max(2, len(hinted) + 1), 6)
             cats = hinted + rest[:k - len(hinted)]
@@ -367,47 +339,42 @@ class CategoryItems(Sampler):
                              derived=[{"field": "categories", "kind": "given", "rule": rule}])
 
 
-CATEGORY_PROMPT = """Assign the Czech passage below to the categories a user defined.
+CATEGORY_PROMPT = """Assign each Czech passage below to the categories a user defined.
 
 Categories (with their meaning where given):
 {categories}
 
 {mode}
 - Use the category names exactly as listed (without the explanation in brackets).
-- Decide from this passage alone, by what it is about; a passing mention does not count.
+- Decide each passage by what it is about; a passing mention does not count.
 - "jiné": the passage fits none of the categories; use it only alone.{uncertain}
 
-The passage is one of several paragraphs of a {source}.
+PASSAGES:
+{passages}
 
-PASSAGE:
-<<<
-{text}
->>>
-
-JSON: {"categories": ["..."]}"""
-CAT_MODE_EN = {True: "Give every category that fits (one or more).",
-               False: "Give exactly one category: the one that fits best."}
+Give the categories of every passage, by its number.
+JSON: {"passages": {"1": ["..."], "2": ["..."]}}"""
+CAT_MODE_EN = {True: "For each passage give every category that fits (one or more).",
+               False: "For each passage give exactly one category: the one that fits best."}
 UNCERTAIN_EN = ('\n- "nelze rozhodnout": only when the passage itself does not contain enough information to '
                 "decide (e.g. a fragment, or it refers to something not shown); use it only alone.")
 
 
 class CategoriesTeacher(TeacherGenerator):
     name = "categories_teacher"
-    version = "2"
-    prompt_version = "cat-1"
-    max_output_tokens = 200
+    version = "3"
+    prompt_version = "cat-2"
+    max_output_tokens = 400
     SUPPORTED = {"definitions": ("names_only", "with_definitions", "with_exclusions")}
-    checks = ("every passage labelled on its own three times, with the categories in three orders; labels "
-              "from the set; exactly one unless multi_label; jiné and nelze rozhodnout only alone",
-              "at least two of the three answers of every passage are the same set (else the record is "
-              "rejected)")
-    diagnostics = ("passages labelled jiné and nelze rozhodnout, passages decided 2:1 (counts in a note)",)
-    limitations = ("no metadata-derived labels and no judge: a majority of one teacher under reordering; a "
-                   "passage without a majority rejects the record, so records with many or borderline "
-                   "passages are under-represented",
+    checks = ("one call labels every passage (numbered as the student sees them); every passage labelled "
+              "exactly once, labels from the set; exactly one unless multi_label; jiné and nelze rozhodnout "
+              "only alone",)
+    diagnostics = ("passages labelled jiné and nelze rozhodnout (counts in a note)",)
+    limitations = ("no metadata-derived labels and no judge: one teacher call (the catalogue's judge for "
+                   "disagreements is not run)",
                    "nelze rozhodnout is the teacher's decision, not judge-confirmed",
-                   "the category sets are drawn from a topic inventory with a keyword hint and a content-type "
-                   "schema, not from application schemas")
+                   "the category sets are drawn from a topic inventory and a content-type schema, not from "
+                   "application schemas")
 
     def prompt_template(self):
         return CATEGORY_PROMPT + repr(CAT_MODE_EN) + UNCERTAIN_EN
@@ -418,49 +385,48 @@ class CategoriesTeacher(TeacherGenerator):
             names.append(UNCERTAIN)
         return names
 
-    def requests(self, inst):
+    def request(self, inst):
         cats = _SPLIT.split(inst["input"]["categories"])
-        src = (inst["sources"][0].get("genre") or "document")
-        out = {}
-        for k, text in inst["input"]["items"].items():
-            half = len(cats) // 2
-            for o, order in (("a", cats), ("b", cats[::-1]), ("c", cats[half:] + cats[:half])):
-                prompt = fill(CATEGORY_PROMPT, categories="\n".join(f"- {x.strip()}" for x in order),
-                              mode=CAT_MODE_EN[bool(inst["parameters"].get("multi_label", True))],
-                              uncertain=UNCERTAIN_EN if inst["parameters"].get("uncertain_label") == UNCERTAIN else "",
-                              source=f"{src} text", text=text)
-                out[f"{k}/{o}"] = {"messages": [{"role": "system", "content": SYSTEM_JSON},
-                                                {"role": "user", "content": prompt}],
-                                   "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
-                                   "temperature": self.temperature}
-        return out
+        passages = "\n\n".join(f"[{i}]\n{t}" for i, t in enumerate(inst["input"]["items"].values(), 1))
+        prompt = fill(CATEGORY_PROMPT, categories="\n".join(f"- {x.strip()}" for x in cats),
+                      mode=CAT_MODE_EN[bool(inst["parameters"].get("multi_label", True))],
+                      uncertain=UNCERTAIN_EN if inst["parameters"].get("uncertain_label") == UNCERTAIN else "",
+                      passages=passages)
+        return {"messages": [{"role": "system", "content": SYSTEM_JSON}, {"role": "user", "content": prompt}],
+                "response_format": JSON_FORMAT,
+                "max_output_tokens": max(self.max_output_tokens, 60 * len(inst["input"]["items"])),
+                "temperature": self.temperature}
 
-    def parse_part(self, inst, part, output):
+    def parse(self, inst, output):
         d, notes = parse_json(output)
         for n in notes:
             self.note(n)
-        return _labels(d, "categories", self._names(inst), bool(inst["parameters"].get("multi_label", True)),
-                       (OTHER, UNCERTAIN))
-
-    def combine(self, inst, values):
-        per, bad, split = {}, [], 0
-        for k in inst["input"]["items"]:
-            answers = [values[f"{k}/{o}"] for o in "abc"]
-            best = max(answers, key=answers.count)
-            if answers.count(best) < 2:
-                bad.append(" vs ".join("/".join(a) for a in answers))
-            split += answers.count(best) == 2
-            per[k] = best
-        if bad:
-            raise Reject(f"no majority of the three category orders on {len(bad)} passage(s): {'; '.join(bad)}")
-        if split:
-            self.note(f"diagnostic: {split} passage(s) decided 2:1")
+        got = d.get("passages")
+        keys = list(inst["input"]["items"])
+        if not isinstance(got, dict):
+            raise Reject('"passages" must be an object mapping each passage number to its categories')
+        want = {str(i) for i in range(1, len(keys) + 1)}
+        have = {str(k).strip("[] ") for k in got}
+        if have != want:
+            raise Reject(f"give the categories of passages 1-{len(keys)}, each exactly once "
+                         f"(missing: {sorted(want - have, key=int)}, extra: {sorted(have - want)})")
+        names = self._names(inst)
+        multi = bool(inst["parameters"].get("multi_label", True))
+        per, problems = {}, []
+        for k, v in got.items():
+            i = int(str(k).strip("[] "))
+            try:
+                per[keys[i - 1]] = _labels({"categories": v}, "categories", names, multi, (OTHER, UNCERTAIN))
+            except Reject as e:
+                problems.append(f"passage {i}: {e}")
+        if problems:
+            raise Reject("; ".join(problems))
+        per = {k: per[k] for k in keys}
         other = sum(v == [OTHER] for v in per.values())
         unc = sum(v == [UNCERTAIN] for v in per.values())
         if other or unc:
             self.note(f"diagnostic: {other} passage(s) jiné, {unc} nelze rozhodnout")
-        return {"per_item": per, "labels": None, "label_set": self._names(inst),
-                "multi_label": bool(inst["parameters"].get("multi_label", True))}
+        return {"per_item": per, "labels": None, "label_set": names, "multi_label": multi}
 
     def validate(self, rec, target):
         p = []

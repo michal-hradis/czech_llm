@@ -433,14 +433,36 @@ def test_keyphrase_and_keyword_checks():
         kp.parse(inst, json.dumps({"keyphrases": ["oprava mostu", "obecní zastupitelstvo"]}, ensure_ascii=False))
     with pytest.raises(Reject, match="exactly 2"):
         kp.parse(inst, json.dumps({"keyphrases": ["most"]}, ensure_ascii=False))
-    with pytest.raises(Reject, match="near-duplicate"):
-        kp.parse(inst, json.dumps({"keyphrases": ["Obecní zastupitelstvo", "obecní zastupitelstvo"]}, ensure_ascii=False))
+    with pytest.raises(Reject, match="listed twice"):
+        kp.parse(inst, json.dumps({"keyphrases": ["Obecní zastupitelstvo", "obecní  zastupitelstvo"]}, ensure_ascii=False))
+    kp.take_notes()
     kw = KeywordsTeacher(None)
     inst = {"input": {"text": text}, "parameters": {"n": 3, "kind": "topic_labels"}}
     with pytest.raises(Reject) as e:
-        kw.parse(inst, json.dumps({"items": ["text", "most, potok", "oprava mostů", "opravy mostu"]}, ensure_ascii=False))
+        kw.parse(inst, json.dumps({"items": ["oprava mostu", "most, potok", "Oprava  mostu", "stavba"]}, ensure_ascii=False))
     msg = str(e.value)
-    assert "exactly 3" in msg and "generic" in msg and "comma" in msg and "duplicate" in msg
+    assert "exactly 3" in msg and "comma" in msg and "duplicate items: Oprava mostu" in msg
+    # near-duplicates by prefix and generic words are diagnostics: different words can share a prefix
+    kw.take_notes()
+    t = kw.parse({"input": {"text": "Rada obce měla radost z informace."}, "parameters": {"n": 3, "kind": "keywords"}},
+                 json.dumps({"items": ["rada obce", "radost", "informace"]}, ensure_ascii=False))
+    notes = " ".join(kw.take_notes())
+    assert t["items"] == ["rada obce", "radost", "informace"] and "generic item 'informace'" in notes
+
+
+def test_keyphrase_across_a_line_break():
+    from czech_gen.teacher_ext.keywords import KeyphraseTeacher
+    text = "Obecní zastupitelstvo schválilo stavbu nového\nobecního vodovodu a opra-\nvu silnice."
+    kp = KeyphraseTeacher(None)
+    inst = {"input": {"text": text}, "parameters": {"k": 1, "phrase_length": "phrases"}}
+    t = kp.parse(inst, json.dumps({"keyphrases": ["nového obecního vodovodu"]}, ensure_ascii=False))
+    assert t["spans"][0]["text"] == "nového\nobecního vodovodu"      # wrapped text: the span keeps the break
+    with pytest.raises(Reject, match="hyphenated"):
+        kp.parse(inst, json.dumps({"keyphrases": ["opravu silnice"]}, ensure_ascii=False))
+    from czech_tasks.render import NotDetermined, render
+    with pytest.raises(NotDetermined):                                # one span per line cannot show it
+        render("spans", "span_list", t, text)
+    assert "nového\\nobecního" in render("spans", "json_records", t, text)
 
 
 # ----------------------------------------------------------------------------- topic, custom categories
@@ -458,8 +480,10 @@ def classify_teacher(req, attempt):
     c = req["messages"][1]["content"]
     labels = [x[2:].split(" (")[0] for x in c.split("\n") if x.startswith("- ") and not x.startswith("- Use")
               and not x.startswith("- Judge") and not x.startswith("- Decide") and not x.startswith('- "')]
-    key = "labels" if c.startswith("Classify") else "categories"
-    return json.dumps({key: [sorted(labels)[0]]}, ensure_ascii=False)     # order-independent
+    if c.startswith("Classify"):
+        return json.dumps({"labels": [sorted(labels)[0]]}, ensure_ascii=False)
+    n = len(re.findall(r"^\[\d+\]$", c, re.M))
+    return json.dumps({"passages": {str(i): [sorted(labels)[0]] for i in range(1, n + 1)}}, ensure_ascii=False)
 
 
 def test_topic_and_categories(pool, tmp_path, monkeypatch):
@@ -485,28 +509,25 @@ def test_classify_checks():
     inst = {"input": {"text": "x", "label_set": "sport (zápasy, kluby), kultura, jiné"},
             "parameters": {"label_mode": "multi"}, "strata": {}}
     tt = TopicTeacher(None)
-    reqs = tt.requests(inst)
-    assert reqs["a"]["messages"][1]["content"].index("- sport") < reqs["a"]["messages"][1]["content"].index("- kultura")
-    assert reqs["b"]["messages"][1]["content"].index("- kultura") < reqs["b"]["messages"][1]["content"].index("- sport")
-    assert tt.parse_part(inst, "a", '{"labels": ["Kultura", "sport (zápasy, kluby)"]}') == ["sport", "kultura"]
+    assert list(tt.requests(inst)) == ["main"]                       # one call, no order agreement
+    assert tt.parse(inst, '{"labels": ["Kultura", "sport (zápasy, kluby)"]}')["labels"] == ["sport", "kultura"]
     with pytest.raises(Reject, match="not in the label set"):
-        tt.parse_part(inst, "a", '{"labels": ["politika"]}')
+        tt.parse(inst, '{"labels": ["politika"]}')
     with pytest.raises(Reject, match="only alone"):
-        tt.parse_part(inst, "a", '{"labels": ["jiné", "sport"]}')
-    assert tt.combine(inst, {"a": ["sport", "kultura"], "b": ["sport", "kultura"]})["labels"] == ["sport", "kultura"]
-    with pytest.raises(Reject, match="disagree"):
-        tt.combine(inst, {"a": ["sport"], "b": ["sport", "kultura"]})
+        tt.parse(inst, '{"labels": ["jiné", "sport"]}')
     single = {**inst, "parameters": {"label_mode": "single"}}
     with pytest.raises(Reject, match="exactly one"):
-        tt.parse_part(single, "a", '{"labels": ["sport", "kultura"]}')
+        tt.parse(single, '{"labels": ["sport", "kultura"]}')
     ct = CategoriesTeacher(None)
-    ci = {"input": {"items": {"k1": "a", "k2": "b"}, "categories": "sport, kultura"},
+    ci = {"input": {"items": {"k1": "Zápas skončil.", "k2": "Přišel dopis."}, "categories": "sport, kultura"},
           "parameters": {"multi_label": False, "uncertain_label": "nelze rozhodnout"}, "sources": [{"genre": "news"}]}
-    assert len(ct.requests(ci)) == 6
-    assert ct.parse_part(ci, "k1/a", '{"categories": ["nelze rozhodnout"]}') == ["nelze rozhodnout"]
-    t = ct.combine(ci, {"k1/a": ["sport"], "k1/b": ["sport"], "k1/c": ["kultura"],
-                        "k2/a": ["jiné"], "k2/b": ["jiné"], "k2/c": ["jiné"]})
-    assert t["per_item"] == {"k1": ["sport"], "k2": ["jiné"]} and t["label_set"][-2:] == ["jiné", "nelze rozhodnout"]
-    with pytest.raises(Reject, match="no majority .* on 1"):
-        ct.combine(ci, {"k1/a": ["sport"], "k1/b": ["kultura"], "k1/c": ["jiné"],
-                        "k2/a": ["jiné"], "k2/b": ["jiné"], "k2/c": ["jiné"]})
+    reqs = ct.requests(ci)
+    prompt = reqs["main"]["messages"][1]["content"]
+    assert list(reqs) == ["main"] and "[1]\nZápas skončil." in prompt and "[2]\nPřišel dopis." in prompt
+    assert "news" not in prompt                                         # no hidden source genre
+    t = ct.parse(ci, '{"passages": {"1": ["sport"], "2": ["nelze rozhodnout"]}}')
+    assert t["per_item"] == {"k1": ["sport"], "k2": ["nelze rozhodnout"]} and t["label_set"][-2:] == ["jiné", "nelze rozhodnout"]
+    with pytest.raises(Reject, match="missing: \\['2'\\]"):
+        ct.parse(ci, '{"passages": {"1": ["sport"]}}')
+    with pytest.raises(Reject, match="passage 2: exactly one"):
+        ct.parse(ci, '{"passages": {"1": ["sport"], "2": ["sport", "kultura"]}}')

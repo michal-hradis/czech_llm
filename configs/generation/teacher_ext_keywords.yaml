@@ -43,7 +43,8 @@ tasks:
     sampler: topic_passage
     generator: topic_teacher
     length_words: [40, 300]
-    escape_share: 0.1
+    escape_share: 0.1                # every hinted topic left out: jiné controls
+    hint_share: 0.6                  # hinted topics offered; the rest are random label sets
     parameters:
       label_mode: {choice: {single: 2, multi: 1}}
       label_source: teacher
@@ -56,6 +57,7 @@ tasks:
     generator: categories_teacher
     length_words: [60, 900]
     item_words: [15, 150]
+    hint_share: 0.75                 # hinted topics among the categories; the rest random
     parameters:
       multi_label: {choice: {true: 2, false: 1}}
       definitions: {choice: {names_only: 1, with_definitions: 1, with_exclusions: 1}}
