@@ -1,0 +1,27 @@
+# Structured record operations over catalogue records (#28, docs/generation_deterministic.md):
+# filter, sort, project, deduplicate, count per value, join and explicit combinations, applied to
+# real catalogue metadata of Wikisource works, Kramerius (semANT) items and parliamentary records
+# (PSP). No teacher is involved, so the run is a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_record_ops.yaml --out data/generation/det-28-recops
+#   uv run czech-gen generate --config configs/generation/det_record_ops.yaml --out data/generation/det-28-recops
+#   uv run czech-gen validate --config configs/generation/det_record_ops.yaml --out data/generation/det-28-recops
+name: det-record-ops
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 28
+tasks:
+  gen.record_operations:
+    n: 120
+    route: catalogue_metadata
+    sampler: record_operations
+    generator: record_operations
+    parameters:
+      operation: {choice: {filter: 3, sort: 2, project: 1, group_count: 2, join: 2, filter_sort: 3,
+                           filter_project_sort: 2, project_deduplicate: 2, filter_group_count: 1}}
+      from_format: {choice: {bullets: 2, markdown_table: 3, json: 3, key_value_lines: 2}}
+      to_format: {choice: {markdown_table: 3, json: 2}}
+      result: {choice: {nonempty: 9, empty: 1}}
+    mixture: {by: source, weights: {wikisource: 3, semant: 2, psp: 1}}
