@@ -1,0 +1,26 @@
+# Full-parameter SFT of EuroLLM-1.7B-2512 (base) on the pilot export; one RTX PRO 6000 (96 GB). Measurements: docs/training.md, Models.
+name: eurollm-1.7b-pilot
+seed: 0
+model:
+  name: utter-project/EuroLLM-1.7B-2512
+  revision: 9ec691a0f61de89db16f1192022468d50d99ec4b
+  attn_implementation: flash_attention_2
+  compile_layers: true    # ~15 s at the start
+data:
+  train: ["${CZECH_CORPUS_DATA}/generation/pilot-export/train.jsonl"]
+  val_fraction: 0.01
+  max_length: 4096
+  chat_template_kwargs: {}
+  chat_template: configs/training/templates/chatml.jinja   # the base tokenizer has none; format of EuroLLM-Instruct
+  packing: true           # needs flash_attention_2; sampling strategy and padding do not apply
+training:
+  learning_rate: 2.0e-5
+  num_train_epochs: 2
+  per_device_train_batch_size: 16
+  per_device_eval_batch_size: 8
+  gradient_accumulation_steps: 4
+  eval_steps: 250
+  save_steps: 500
+clearml:
+  project: czech_llm/students
+  tags: [pilot, eurollm-1.7b]

@@ -1,0 +1,27 @@
+# qwen3-0.6b-pilot-fast.yaml with smaller micro-batches for one 24 GB GPU (RTX 4090, A5500); #62.
+# Training steps benchmarked on an RTX PRO 6000 with the process capped at 22.5 GiB; not verified on a real 24 GB card.
+# N GPUs: per_device_train_batch_size x accumulation x N = 64 (4 GPUs: gradient_accumulation_steps=2).
+name: qwen3-0.6b-pilot-24gb
+seed: 0
+model:
+  name: Qwen/Qwen3-0.6B-Base
+  revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+  attn_implementation: flash_attention_2
+  compile_layers: true    # ~15 s at the start
+data:
+  train: ["${CZECH_CORPUS_DATA}/generation/pilot-export/train.jsonl"]
+  val_fraction: 0.01
+  max_length: 4096
+  chat_template_kwargs: {enable_thinking: false}
+  packing: true           # needs flash_attention_2; sampling strategy and padding do not apply
+training:
+  learning_rate: 2.0e-5
+  num_train_epochs: 2
+  per_device_train_batch_size: 8
+  per_device_eval_batch_size: 4
+  gradient_accumulation_steps: 8
+  eval_steps: 250
+  save_steps: 500
+clearml:
+  project: czech_llm/students
+  tags: [pilot, qwen3-0.6b]
