@@ -1,0 +1,39 @@
+# Query-focused summaries with an exact number of points (#35, the review of #48): a separate run
+# config from rag_focused.yaml (up_to_5), so that every weighted choice is homogeneous and the
+# config fingerprinting is unchanged. Exact counts of 2+ take the bundle's broad focus (focus_kind
+# aspect), with no foreign or unrelated focus (foreign_share: 0): an exact count must not push the
+# teacher to invent points. A text with fewer relevant points skips the instance without a retry.
+# The own/foreign and empty controls stay in the up_to_5 route (rag_focused.yaml).
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   OPENROUTER_API_KEY="$key" uv run czech-gen sample      --config configs/generation/rag_focused_exact.yaml --out DIR
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run --config configs/generation/rag_focused_exact.yaml --out DIR
+#   (sample and teacher-run once more for sum.focused), then czech-gen validate
+name: rag-focused-exact
+mode: smoke                    # inexpensive smoke teacher: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 36
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  ret.query_generate:            # query bundles on longer, multi-paragraph passages
+    n: 24
+    sampler: generic_text
+    generator: query_bundle
+    length_words: [150, 300]
+    parameters: {n_queries: 3, style: question}
+    select: {genre: [news, periodical, administrative, encyclopedic, nonfiction], requires: [paragraphs]}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  sum.focused:
+    n: 20
+    from_task: ret.query_generate
+    sampler: focus_from_bundle
+    generator: focused_teacher
+    parameters: {n_points: {choice: {2: 2, 3: 2, 5: 1}}, focus_kind: aspect, multi_document: false}
+    foreign_share: 0

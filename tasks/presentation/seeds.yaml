@@ -191,3 +191,6 @@ seeds:
     3: {states: [_labels]}
   sem.multi_passage_qa:
     1: {renderings: [answer_with_quote]}
+
+  sum.focused:
+    0: {when: {n_points: [1, 2, 3, 5]}, states: [n_points]}

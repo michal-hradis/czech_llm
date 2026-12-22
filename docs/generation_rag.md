@@ -10,7 +10,8 @@ The code is in `czech_gen/rag/`:
 
 - query understanding: `queries.py`, run config `configs/generation/rag_query.yaml`;
 - structured search requests: `search.py`, `configs/generation/rag_search.yaml`;
-- tasks over retrieved passages: `evidence.py`, `configs/generation/rag_evidence.yaml`.
+- tasks over retrieved passages: `evidence.py`, `configs/generation/rag_evidence.yaml`;
+- query-focused output over a passage: `focused.py`, `configs/generation/rag_focused.yaml`.
 
 SQL generation is out of scope (#33). Read-only SQL over synthetic databases may follow the
 search-request route later: a canonical query first, then the teacher writes the question.
@@ -499,5 +500,115 @@ facts, not reasoning that links them).
   - The follow-up query is the question's own words, not a query aimed at the missing
     information, and it is not checked by retrieval.
   - `doptat se` has no examples yet (needs a teacher decision from the new input).
-- **Not yet implemented:** sum.focused and ret.query_title (generate mode) are left for a
-  follow-up PR.
+
+## Query-focused output over a passage
+
+Both tasks take a query bundle's passage as the input text and one of its queries as the focus.
+The query's evidence offsets make the focus check mechanical.
+
+### `sum.focused`
+
+**Instance (`focus_from_bundle`).**
+- The text is the bundle passage.
+- The focus is a bundle question (`focus_kind: query`) or its keyword form (`aspect`).
+- Exact counts have their own run config, `configs/generation/rag_focused_exact.yaml`, so every
+  weighted choice is homogeneous (`n_points: {choice: {2: 2, 3: 2, 5: 1}}`) and the config
+  fingerprinting is unchanged. An exact count of 2 or more takes the bundle's `broad` form of a
+  query (`focus_kind: aspect`, required) and no foreign focus (`foreign_share: 0`, required);
+  other settings are refused. The teacher is told to list fewer points if the text has fewer;
+  such an instance is skipped without a retry, so an exact count never pushes the teacher to
+  invent, split or repeat a point. The own/foreign and empty controls stay in the up_to_5 route
+  (`rag_focused.yaml`).
+- In `foreign_share` of the instances (0.15), the focus comes from another bundle of another
+  document (construction `foreign`). That bundle's passage is the focus's generation context
+  (`focus@context`). It is drawn by seeded random sampling from an index of the accepted
+  bundles, built once per record set (no scan of the run per instance).
+- The focus is part of the instruction: the catalogue seeds contain `{focus}`, and it is a core
+  placeholder.
+
+**Target (`focused_teacher`).** Points, each one Czech sentence, with one or more exact
+supporting quotes. The target keeps the quotes' offsets in the text (`support`, per point a list
+of [start, end]) for inspection and reuse; the student output is the points. The checks are:
+- the number of points (exact, or at most 5);
+- one sentence each, at most 40 words (abbreviations such as "Jul." do not end a sentence);
+- all points different;
+- every quote located in the text.
+
+Whether the text says anything about the focus is the teacher's call for every focus: the
+query's recorded evidence is one span, not an exhaustive record of the relevant information (a
+paraphrased point may rest on another valid quote), and a bundle query may not be supported as
+intended. Diagnostics: no points for the passage's own query, no quote overlapping its recorded
+evidence, points for a foreign focus, points not in text order (the target is unordered). An
+empty list is presented as „Žádné“.
+
+### `ret.query_title` (generate_title)
+
+**Instance (`title_from_bundle`).** A bundle question and its passage.
+
+**Target (`query_title_teacher`).** A title of the part of the text that answers the query. The
+checks are:
+- at most `max_words` words, one line;
+- not a question; no final period, except after an abbreviation or ordinal ("Karel IV.",
+  "č. 5.");
+- not the query itself.
+
+Diagnostics only: no word sharing a stem with the query's evidence (a synonym or higher-level
+description is valid), words not in the pool lexicon (rare names, historical terms, acronyms),
+a lexical cue of a reference to the text ("Text státní hymny" is a legitimate title).
+Relevance and faithfulness are checked by sample review.
+
+`extract_heading` needs documents with section headings and is not generated.
+
+### Smoke run (2026-12-22, after the review of #48)
+
+- **Configuration:** `configs/generation/rag_focused.yaml`: bundles of 3 questions on passages
+  of 120–300 words with paragraphs, half historical.
+- **Teacher:** Gemma 4 31B IT through OpenRouter (temperature 0, seed 0, thinking off).
+- **Storage:** `data/generation/rag-focused-35b` (the first run, with the stricter gates, is
+  `rag-focused-35`).
+- **Cost:** under $0.1.
+
+| task | accepted | rejected | composition |
+|---|---|---|---|
+| ret.query_generate (bundles) | 32 | 4 | |
+| sum.focused | 24 | 0 | 22 own focus, 2 foreign (both empty); points: 17 × 1, 2 × 2, 1 × 3, 1 × 4, 1 × 5 |
+| ret.query_title | 12 | 1 | max_words 6/8/10 |
+
+- **Rejections:** bundles whose evidence quotes were not exact (OCR passages); one title over
+  its word limit three times.
+- All focused summaries needed one attempt; there were no focus diagnostics (every own focus
+  had points overlapping the recorded evidence). One title shared no stem with the evidence
+  ("Druhá fáze běžeckého závodu" for "Kdy přestane běžec vnímat všechno kolem sebe…"), a
+  legitimate higher-level title that the earlier gate rejected.
+- `czech-gen validate` finds no problems.
+- **Samples.**
+  - Points paraphrase the relevant sentence faithfully ("Návrh rozpočtu předpokládá po
+    devalvaci pesety inflaci 5,2 procenta.").
+  - Titles name the relevant part, not the passage's topic ("Rok dopadu meteoritu Allende",
+    "Autoři textů knihy Trafology").
+
+### Smoke run with exact counts (2026-12-22)
+
+`configs/generation/rag_focused_exact.yaml`, Gemma 4 31B through OpenRouter, 24 bundles on
+150–300-word passages, `data/generation/rag-focused-exact-35`, $0.05.
+
+| n_points | accepted | skipped (fewer relevant points) | rejected |
+|---|---|---|---|
+| 2 | 7 | 3 | 0 |
+| 3 | 4 | 1 | 0 |
+| 5 | 0 | 4 | 1 (a point of two sentences, three times) |
+
+The teacher declined to pad: it listed 1–4 points where the passage had no more ("the text
+gives 4 relevant points, fewer than n_points=5"), and those instances were skipped. Five points
+are rarely available in a 150–300-word passage about one broad focus: production should weight
+2 and 3, or use longer passages for 5. The accepted points are distinct and supported ("Io byla
+dcerou argolského Inacha." with its quote); one pair of points was close in content (both on
+Io's parentage, from two different quotes). `czech-gen validate` finds no problems.
+
+### Limitations
+
+- **Narrow focuses.** A bundle query is narrow, so most focused summaries have one point. Broader
+  aspects (a topic spanning several paragraphs) need another focus source.
+- **No judge.** Whether each point follows from its quotes, and whether a title is relevant and
+  faithful, is the teacher's call (sample review).
+- **Single passages.** `multi_document` summaries are not generated.

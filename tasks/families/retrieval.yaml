@@ -879,7 +879,13 @@ tasks:
       supported: [plain, json_wrapper]
     generation:
       method: hybrid
-      description: Deterministic for extract_heading (the heading of the generating section). Teacher for generate_title, judged for focus (describes the relevant part, not the main topic of the text) and faithfulness.
+      description: >-
+        Deterministic for extract_heading (the heading of the generating section). Teacher for
+        generate_title, judged for focus (describes the relevant part, not the main topic of the
+        text) and faithfulness. Implemented route (#35, title_from_bundle + query_title_teacher,
+        generate_title only): a query bundle question over its passage; the title must fit
+        max_words and not be a question or a sentence (a final abbreviation or ordinal period is
+        allowed); a stem overlap with the evidence and the lexicon are diagnostics. No judge yet.
       resources: [wikipedia_markup, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [reference, judge], notes: "extract mode: exact match; generate mode: judge"}
