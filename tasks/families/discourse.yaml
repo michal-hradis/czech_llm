@@ -652,3 +652,73 @@ tasks:
       a dedicated segmentation rendering with element types (heading / paragraph / list item)
       would allow element-level scoring without Markdown parsing.
     related: [seg.split, seg.section_type, corr.whitespace_hyphenation, gen.format_convert]
+
+  - id: seg.discontinuity
+    name: Nalezení porušené návaznosti textu
+    purpose: Locate defects of the text flow of a printed page as OCR serializes it - repeated lines, missing lines and swapped neighbouring lines - without inventing the lost content; distinguishes broken continuity from ordinary OCR errors.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "a printed column of 60-400 words (lines of 40-72 characters, Czech hyphenation), possibly with defects"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical]
+      select: {text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [60, 400]
+      notes: >-
+        Clean passages (contemporary edited text, historical transcriptions) laid out as a printed
+        column; 0-2 defects are applied inside paragraphs, at least two lines apart: 1-2 lines
+        repeated right after themselves, 1-2 lines left out (the text breaks off mid-paragraph), or
+        two neighbouring lines swapped. Gaps and swaps are a conservative synthetic subset: each
+        breaks a word hyphenated across a line end, so the defect is visible without the original
+        (a left-out line or a swap of whole sentences can leave coherent text and is not
+        generated). Real OCR line order (semANT) is not used as gold: its discontinuities are not
+        annotated.
+    parameters:
+      - {name: unit, values: [line], default: line}
+      - {name: defect_types, values: [duplicate, gap, swap, all], default: all, description: "the kinds of defects the input may contain (the instruction names them)"}
+      - {name: n_defects, values: 0-2}
+    canonical_target:
+      type: spans
+      label_set: [opakování, výpadek, přehození]
+      notes: "Whole lines of the input: opakování = the second copy of a repeated line; výpadek = the line before which text is missing (it does not continue the previous line); přehození = both swapped lines. label_set = the labels of the requested defect_types (one label: unlabelled renderings). No defect: []."
+    representations:
+      default: span_list
+      supported: [span_list, grouped, json_records, json_offsets, marked_source, inline_tags]
+    generation:
+      method: deterministic
+      description: The defects are a recorded transform (line_defects) of a clean source span; the spans are computed from the same recorded operations (czech_gen.det.documents, #28).
+      resources: [dataset_contemporary, dataset_historical]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [spans are whole lines of the input, labels from the label set, one span per repeated line, one per gap, two per swap]
+      format: [representation checks]
+      metric: [span F1 by label, false-alarm rate on columns without defects]
+    edge_cases:
+      description: "A column without injected defects (n_defects=0): Žádné / []. Hyphenated words at line ends and OCR-like line breaks are not defects. The source itself is clean edited text, but a column without injected defects is not guaranteed to read as flawless everywhere."
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Text vznikl přepisem tištěné stránky a některé řádky se při tom mohly zopakovat, vypadnout nebo prohodit. Najdi tato místa: zopakovaný řádek označ jako opakování, řádek, před kterým chybí text, jako výpadek, a oba prohozené řádky jako přehození.", style: descriptive}
+      - {text: "Najdi řádky, které v textu nenavazují: opakování, výpadek, přehození.", style: terse}
+      - {text: "Najdi v textu řádky, které se omylem zopakovaly, a vypiš je.", style: explicit_output}
+      - {text: "Po převodu skenu mi v textu něco nesedí, jako by řádky nešly po sobě. Kde je problém?", style: user_request}
+      - {text: "Z textu mohly při přepisu vypadnout řádky. Najdi řádky, před kterými text chybí, tedy které nenavazují na předchozí řádek.", style: descriptive}
+      - {text: "Najdi v textu sousední řádky, které jsou navzájem přehozené.", style: terse}
+    examples:
+      - input: {text: "Obecní zastupitelstvo se usneslo, že nová\nškola bude postavena na návsi vedle kostela.\nškola bude postavena na návsi vedle kostela.\nNáklad uhradí obec z obecní pokladny."}
+        parameters: {unit: line, defect_types: all, n_defects: 1}
+        target:
+          label_set: [opakování, výpadek, přehození]
+          spans: [{text: "škola bude postavena na návsi vedle kostela.", label: opakování, occurrence: 1}]
+        representation: span_list
+        output: "opakování: škola bude postavena na návsi vedle kostela."
+      - input: {text: "Starosta oznámil, že stavba začne na ja-\nokresního výboru. Stavbu provede mistr\nJosef Říha z Chrudimě."}
+        parameters: {unit: line, defect_types: gap, n_defects: 1}
+        target:
+          label_set: [výpadek]
+          spans: [{text: "okresního výboru. Stavbu provede mistr", label: výpadek}]
+        representation: span_list
+        output: "okresního výboru. Stavbu provede mistr"
+    limitations: Synthetic defects of a clean column; gaps and swaps are limited to those that break a hyphenated word, so the subtler gaps and swaps of real OCR (a whole sentence left out, coherent text) are not taught, and OCR noise is not combined with the defects yet. Only lines are units; sentence- and paragraph-level discontinuities (seg.reorder, seg.intruder, seg.insertion_point) are separate tasks.
+    related: [seg.reorder, seg.insertion_point, corr.duplicate_remove, corr.artifact_cleanup]

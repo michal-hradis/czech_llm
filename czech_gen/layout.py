@@ -1,0 +1,133 @@
+"""Pure layout functions of the #28 document tasks (recorded transforms, czech_gen.transforms):
+a clean passage laid out as a printed column, with page furniture or line defects added. Each
+returns the laid-out text and the spans of what was added, so generators recompute targets from
+the same recorded parameters."""
+
+from __future__ import annotations
+
+import random
+import re
+
+from czech_bench import corrupt
+
+DEFECT_TYPES = ("duplicate", "gap", "swap")
+
+
+def column(text: str, width: int) -> list[str]:
+    """The lines of `text` (single-line paragraphs) laid out at `width` characters with Czech
+    line-end hyphenation; a blank line separates paragraphs."""
+    pars = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
+    if any("\n" in p for p in pars):
+        raise ValueError("a column needs single-line paragraphs")
+    return corrupt.reflow(pars, width, random.Random(0), 0).split("\n")
+
+
+def furnish(text: str, width: int, breaks: list, markers: list) -> tuple[str, list[tuple[int, int, str]]]:
+    """The column of `text` with page furniture, and the artifact spans (start, end, type) in it.
+
+    breaks: [[line, [[type, artifact line], ...]], ...] inserts the artifact lines after column
+    line `line` (never after the last line); markers: [[line, word, marker], ...] glues a footnote
+    marker to the end of whitespace token `word` of column line `line`. Deleting the spans gives
+    the column exactly (each inserted line is deleted with its line break)."""
+    lines = column(text, width)
+    after: dict[int, list] = {}
+    for li, arts in breaks:
+        if not 0 <= li < len(lines) - 1:
+            raise ValueError(f"page break after line {li} outside the column of {len(lines)} lines")
+        after.setdefault(li, []).extend(arts)
+    marks: dict[int, dict[int, str]] = {}
+    for li, wi, m in markers:
+        marks.setdefault(li, {})[wi] = m
+    out, spans, pos = [], [], 0
+    for i, line in enumerate(lines):
+        if i in marks:
+            toks, buf = line.split(" "), ""
+            if max(marks[i]) >= len(toks):
+                raise ValueError(f"footnote marker after token {max(marks[i])} of a line of {len(toks)} tokens")
+            for wi, tok in enumerate(toks):
+                buf += (" " if wi else "") + tok
+                if wi in marks[i]:
+                    s = pos + len(buf)
+                    buf += marks[i][wi]
+                    spans.append((s, s + len(marks[i][wi]), "footnote_marker"))
+            line = buf
+        out.append(line + "\n")
+        pos += len(line) + 1
+        for typ, art in after.get(i, []):
+            if "\n" in art or not art.strip():
+                raise ValueError("an artifact is one non-empty line")
+            spans.append((pos, pos + len(art) + 1, typ))
+            out.append(art + "\n")
+            pos += len(art) + 1
+    return "".join(out)[:-1], spans
+
+
+def page_furniture_t(text: str, width: int, breaks: list, markers: list) -> str:
+    return furnish(text, width, breaks, markers)[0]
+
+
+def line_defects(text: str, width: int, ops: list) -> tuple[str, list[tuple[int, int, str]]]:
+    """The column of `text` with line defects, and the defect spans (start, end, kind) in it.
+
+    ops ([kind, line, m], column line indices, not overlapping):
+      duplicate  lines line..line+m-1 are repeated right after themselves; the copies are marked
+      gap        lines line..line+m-1 are left out; the line after the gap is marked
+      swap       lines line and line+1 change places (m = 2); both are marked"""
+    lines = column(text, width)
+    plan: dict[int, tuple[str, int]] = {}
+    for kind, li, m in ops:
+        if kind not in DEFECT_TYPES or not 0 <= li < len(lines) or m < 1 or li + m > len(lines):
+            raise ValueError(f"bad line defect {[kind, li, m]}")
+        # a gap also consumes (and marks) the line after it
+        reach = li + m + (1 if kind == "gap" else 0)
+        if reach > len(lines):
+            raise ValueError("a gap needs a following line")
+        if any(k in plan for k in range(li, reach)):
+            raise ValueError("line defects overlap")
+        plan.update({k: ("covered", 0) for k in range(li, reach)})
+        plan[li] = (kind, m)
+    out: list[tuple[str, bool]] = []        # (line, marked)
+    i = 0
+    while i < len(lines):
+        kind, m = plan.get(i, (None, 1))
+        if kind == "duplicate":
+            out += [(x, False) for x in lines[i:i + m]] + [(x, True) for x in lines[i:i + m]]
+        elif kind == "gap":
+            if i + m >= len(lines):
+                raise ValueError("a gap needs a following line")
+            out.append((lines[i + m], True))
+            m += 1
+        elif kind == "swap":
+            if m != 2:
+                raise ValueError("a swap exchanges two lines")
+            out += [(lines[i + 1], True), (lines[i], True)]
+        else:
+            out.append((lines[i], False))
+        i += m
+    text_out, spans, pos = [], [], 0
+    labels = []
+    for k, (line, marked) in enumerate(out):
+        if marked:
+            if not line.strip():
+                raise ValueError("a marked line is empty")
+            labels.append((pos, pos + len(line)))
+        text_out.append(line)
+        pos += len(line) + 1
+    # the kind of each marked span, in order
+    kinds = []
+    for i in sorted(plan):
+        kind, m = plan[i]
+        if kind == "duplicate":
+            kinds += ["duplicate"] * m
+        elif kind == "gap":
+            kinds.append("gap")
+        elif kind == "swap":
+            kinds += ["swap", "swap"]
+    spans = [(s, e, kd) for (s, e), kd in zip(labels, kinds)]
+    return "\n".join(text_out), spans
+
+
+def line_defects_t(text: str, width: int, ops: list) -> str:
+    return line_defects(text, width, ops)[0]
+
+

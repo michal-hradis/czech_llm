@@ -113,6 +113,14 @@ target_types:
         requires: [edits]
         empty_output: "<the source text unchanged>"
         checks: [tags_balanced, stripping_tags_gives_target, puv_attributes_match_source]
+      removed_list:
+        description: >-
+          Deletion-only edits (artifact or duplicate removal): one line per removed part, its
+          source text without the surrounding whitespace, in source order (#28).
+        format_clause: "Vypiš pouze části textu, které je třeba odstranit, každou na samostatném řádku v přesném znění."
+        requires: [edits]
+        empty_output: "Žádné"
+        checks: [lines_are_substrings_of_source]
       flagged_spans:
         description: >-
           Source text with the edited source spans marked but NOT corrected (detection only).

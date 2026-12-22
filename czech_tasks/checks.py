@@ -227,6 +227,12 @@ def _c_text_edit(r, out, c, errs):
                 errs.append(f"line {line!r} is not 'původní → opravené'")
             elif not c.verbatim(line.split(" → ")[0]):
                 errs.append(f"{line.split(' → ')[0]!r} is not in the source")
+    elif r == "removed_list":
+        if out.strip() in EMPTY_LIST:
+            return
+        for line in _lines(out):
+            if not c.verbatim(line):
+                errs.append(f"{line!r} is not in the source")
     elif r == "edit_json":
         d = _json(out, errs)
         if d is _BAD:

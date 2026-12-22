@@ -9,6 +9,8 @@ Task-specific samplers and local generators, by family:
 * infill.py          masked word / sentence / paragraph gaps
 * classification.py  period of the language from metadata
 * morphology.py      lemmas, UPOS and features from the UD Czech treebanks
+* documents.py       page furniture, duplicated units and line discontinuities of a printed
+                     column (#28)
 
 `REGISTRY` lists the samplers and generators under their registry names (czech_gen/registry.py
 merges them with the fixtures); `TASKS` says which sampler and generator make each task.
@@ -17,10 +19,10 @@ See docs/generation.md (#22) for what each one does and its limits.
 
 from __future__ import annotations
 
-from . import classification, correction, infill, morphology, segmentation
+from . import classification, correction, documents, infill, morphology, segmentation
 from .common import rechecked
 
-MODULES = (correction, segmentation, infill, classification, morphology)
+MODULES = (correction, segmentation, infill, classification, morphology, documents)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it

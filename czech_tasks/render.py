@@ -174,6 +174,12 @@ def _text_edit(rendering, t, source, opts):
     if rendering == "edit_list" and any("\n" in e["original"] or "\n" in e["replacement"] or not e["original"]
                                         for e in edits):
         raise NotDetermined("edit_list cannot express insertions or edits spanning line breaks")
+    if rendering == "removed_list":
+        if any(e["replacement"] or not e["original"].strip() for e in edits):
+            raise NotDetermined("removed_list expresses deletions only")
+        parts = [e["original"].strip() for e in edits]
+        _single_lines(parts, rendering)
+        return "\n".join(parts) or EMPTY
     if rendering == "edit_list":
         return "\n".join(f"{e['original']} → {e['replacement']}" for e in edits) or EMPTY
     if rendering == "edit_json":
