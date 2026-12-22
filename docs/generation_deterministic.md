@@ -37,6 +37,7 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `corr.spelling_correct` | `spelling_noise` → `spelling_inverse` | Clean contemporary text gets n typed misspellings: i/y, mě/mně, s-/z-, ú/ů, bje/bě, doubled letters, keyboard typos, capitalization. A misspelling that is itself a word form of the pool lexicon is never used. Each edit is typed and inverts one corruption. | error_types all / typos / orthography / capitalization; n_errors 0–8 |
 | `corr.capitalization_restore` | `case_corruption` → `restore_case` | Only the letter case of a clean passage (contemporary text or a historical transcription, whose period capitalization is kept) is corrupted: the whole passage lower- or upper-cased, the capitals of sentence starts dropped, every capitalized or upper-case word inside a sentence lower-cased (names, places, acronyms as the source writes them), or a random 15–40 % of the words given missing or wrong case. Letters whose other case is not one letter (ß, ſ) are never recased. The original is the target, with one capitalization edit per changed word. Run config `configs/generation/det_capitalization.yaml` (#57). | corruption lowercase / uppercase / sentence_start / names / mixed / none |
 | `gen.format_convert` | `catalogue_records` → `catalogue_records` (route `catalogue_metadata`) | 2–8 real catalogue records of one source with a subset of its fields: Wikisource works (název, autor, rok, žánr, překladatel), Kramerius items of semANT (název, druh, místo vydání, vydavatel, rok) and PSP stenographic records (označení, schůze, den, datum). The input is the records rendered as running text (fixed sentence phrases), bullets, a Markdown table, JSON or key-value blocks; the target is the records, presented as a Markdown table or JSON. Missing values (no author, no place) stay null; a field without any value is not shown. Values are verbatim unless `numbers` (years and sitting numbers become JSON numbers; JSON output only) or `dates` (the Czech date of a sitting becomes ISO) is asked for. Run config `configs/generation/det_records.yaml` (#28). | from_format text / bullets / markdown_table / json / key_value_lines; to_format markdown_table / json; type_normalization none / numbers / dates |
+| `gen.record_operations` | `record_operations` → `record_operations` (route `catalogue_metadata`) | 4–10 catalogue records of one source (the records of `gen.format_convert`) and a Czech command derived in code from a JSON plan: filter (an exact text value, a present or missing value, a number or sitting date less than / greater than / in a closed range; records without the value never match), sort (numbers and dates only, ties in input order, missing values last), project, project + deduplicate (first occurrence kept), count per value (groups in first-occurrence order, missing values as one group), join of two tables A and B by the unique title or designation (left or inner, A's order), and the combinations filter + sort, filter + sort + project and filter + count. `result` = empty asks for a filter nothing satisfies. Text fields are never sorted (Czech collation is not stated). Run config `configs/generation/det_record_ops.yaml` (#28). | operation; from_format bullets / markdown_table / json / key_value_lines (join: markdown_table / json); to_format markdown_table / json; result nonempty / empty |
 | `corr.punctuation_restore` | `punctuation_strip` → `restore_punctuation` | Punctuation of the scope is removed (and the text lower-cased) from Wikipedia, written UD or BUT-LCC news text. The target is the original. | scope commas_only / all_punctuation / punctuation_and_case; a share unchanged |
 | `corr.ocr_correct` | `ocr_passages` → `ocr_reference` | **synthetic:** a clean historical transcription with OCR noise (the benchmark's confusion model) at the requested level. **aligned_real:** a real OCR passage, with its manual transcription as a `reference` source (see below). The original OCR lines are kept. | noise_level clean / light / medium / heavy; input_kind synthetic / aligned_real |
 | `corr.ocr_flag` | `ocr_passages` → `ocr_reference` | The same target as `corr.ocr_correct`, rendered as flagged spans. | granularity word |
@@ -220,6 +221,26 @@ passages exceed the pilot trainer's `max_length: 4096` (input + output)
 and would be dropped there. Selected mode stays under 800 input tokens. The configs' length bins
 set the share of such passages; no extra filter.
 Presented samples: `data/generation/det-59-inverse/long_features_presented.md`.
+
+## Record operations (#28)
+
+`gen.record_operations` reuses the catalogue records of `gen.format_convert`
+(`czech_gen/det/records.py`) and adds an operation. The sampler draws a small JSON plan (input
+field `plan`, never shown to the student) from the shown records; the Czech command (`command`,
+part of the instruction) and the target both follow from it in code (`czech_gen/det/record_ops.py`),
+and validation re-derives the input rendering, the command and the target. Policies the
+student cannot guess are stated in the command: records without a compared value never match a
+filter, ties keep the input order, records without the sort value go last, groups follow first
+occurrence and a missing value is its own group, a left join keeps every A record with missing
+values. Filters select a strict non-empty subset (or nothing, for `result` = empty);
+project + deduplicate and counting are only sampled when values repeat; a sort needs at least two
+records to order.
+
+Smoke batch on v0.2 train (`configs/generation/det_record_ops.yaml`, 120 records, all accepted,
+`czech-gen validate` without problems, every record presented): filter 23, filter + sort 25,
+count 14, sort 13, project + deduplicate 11, project 11, filter + sort + project 9, join 8,
+filter + count 5; 6 empty results; output sizes 0-10 records (median 3). The sample is in
+`/mnt/maia/czech_llm_data/generation/det-28-recops/` (`sample.md`).
 
 ## Real OCR and its transcriptions
 

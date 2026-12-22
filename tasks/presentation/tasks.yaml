@@ -193,6 +193,21 @@ tasks:
     supported: {to_format: [markdown_table, json]}
     input: [{field: data, kind: text}]
 
+  gen.record_operations:
+    empty: {result: [empty]}
+    partition: {operation: [filter, sort, project, group_count, join, filter_sort, filter_project_sort,
+                            project_deduplicate, filter_group_count]}
+    unstated: {operation: "the command (input) states it", from_format: the input shows it,
+               result: "the records show it; there may be none"}
+    renderings:
+      require:
+        markdown_table: {to_format: [markdown_table]}
+        json: {to_format: [json]}
+    supported: {to_format: [markdown_table, json]}
+    input_placeholders: [command]
+    core_placeholders: [[command]]        # a core quotes the command
+    input: [{field: data, kind: text}]
+
   # ------------------------------------------------------------------ classification
   cls.period_estimate:
     partition: {}

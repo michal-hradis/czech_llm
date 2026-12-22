@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**116 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**117 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -18,13 +18,13 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 7 | 3 | 2 |
 | [translation](#translation) | 5 | 1 | 1 |
-| [generation](#generation) | 6 | 0 | 0 |
+| [generation](#generation) | 7 | 0 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 3 | 2 | 0 |
 
-Generation method: annotation 6, deterministic 26, hybrid 70, teacher 13, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 35, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 21, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 6, deterministic 27, hybrid 70, teacher 13, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 36, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 17, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 21, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -6454,6 +6454,7 @@ Generation that is tightly constrained by the input: filling gaps in real text, 
 | [`gen.definition_examples`](#gendefinition_examples--příklady-a-protipříklady-k-definici) | Příklady a protipříklady k definici | 3 | `text_list` | hybrid |  |
 | [`gen.minimal_pairs`](#genminimal_pairs--minimální-dvojice) | Minimální dvojice | 2 | `records` | hybrid |  |
 | [`gen.format_convert`](#genformat_convert--převod-mezi-textem-seznamem-tabulkou-a-záznamy) | Převod mezi textem, seznamem, tabulkou a záznamy | 2 | `records` | hybrid |  |
+| [`gen.record_operations`](#genrecord_operations--operace-se-záznamy-výběr-řazení-seskupení-spojení) | Operace se záznamy (výběr, řazení, seskupení, spojení) | 2 | `records` | deterministic |  |
 
 ### `gen.infill` – Doplnění vynechaného textu
 
@@ -6841,6 +6842,76 @@ Output:
 **Limitations:** Verbatim values keep their inflected form from the text ("předsedou"); converting them to the nominative (předseda) is a different, explicitly requested operation (morph.lemmatize / morph.inflect composition) and is not part of this task. Selecting only some records is ext.schema_records.
 
 Related: `ext.schema_records`, `gen.data_to_text`, `seg.structure_restore`
+
+### `gen.record_operations` – Operace se záznamy (výběr, řazení, seskupení, spojení)
+
+Apply an explicitly stated operation to structured records: filter by a value or a condition, keep chosen fields, sort, remove duplicates, count per value, join two tables by a key, or an explicit combination of these; including metadata-constrained selection (works of one author, items printed in one place, sittings before a date).
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `data`: 4-10 records as bullets, a markdown table, JSON or key-value blocks; for a join two tables A and B; `command`: the Czech operation, derived in code from the plan; part of the instruction; `plan`: the machine-readable operation plan (JSON) the command and the target follow from; never shown to the student |
+| Sources | resources: `dataset_historical`, `dataset_ocr`; unit: multi_document; length: 10–400 words. Real catalogue metadata of the dataset's documents (the records of gen.format_convert, czech_gen/det/records.py): Wikisource works, Kramerius items of semANT and PSP stenographic records, with their missing values. Records of one catalogue, one per work or sitting. |
+| Canonical target | `records` – The records the operation yields, values verbatim from the input (a count is an integer); missing values stay null. Fields: those of the input, the projected ones in their order, the grouped field and počet, or A's fields followed by the joined B fields. |
+| Representations | **markdown_table** (default), json |
+| Generation | **deterministic** – A plan (operation, field, value or threshold, direction, join type) is sampled in code from the shown records; the Czech command and the target both follow from it; there is no natural-language parser (czech_gen/det/record_ops.py). |
+| Route `catalogue_metadata` | **deterministic** – 4-10 catalogue records of one source (gen.format_convert's records); a join shows two tables sharing the title or designation as a unique key, B with only some of A's records (in another order) and 1-2 others. Filters select a strict non-empty subset, or nothing for result=empty; deduplication and grouping need repeated values. |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `operation` (filter, sort, project, group_count, join, filter_sort, filter_project_sort, project_deduplicate, filter_group_count) – filter = an exact text value, a present or missing value, or a number / sitting date less than, greater than or in a closed range (records without the value never match); sort = by a number or a date, ascending or descending, ties in input order, records without the value last; project = the listed fields in the listed order; deduplicate (after project) = records equal in every shown field once, at the first occurrence; group_count = records per value of a field, in order of first occurrence, records without the value as one group with a missing value; join = tables A and B by the key field, left (every A record) or inner (records in both), in A's order; combinations apply in the stated order; `from_format` (bullets, markdown_table, json, key_value_lines) – join: markdown_table or json; `to_format` (markdown_table, json); `result` (nonempty, empty) – empty = a filter nothing satisfies (only operations with a filter)
+
+**Validation:** target – the target recomputed from the plan; verbatim values in the input. Format – table/JSON parse; the fields in the stated order; null for missing values. Metric – record-level exact match; order exact match.
+
+**Empty / no-change cases:** No record satisfies the filter: [] / Žádné. A field without a value stays null, never filled in. (share 0.1)
+
+**Instruction seeds:**
+
+- „{command}“ *(terse)*
+- „Proveď se záznamy tuto operaci: {command} Hodnoty opiš přesně tak, jak jsou uvedeny.“ *(explicit_output)*
+- „Potřebuji z těchto katalogových záznamů něco vytáhnout. {command}“ *(user_request)*
+- „Zpracuj uvedené záznamy podle pokynu. {command} Nic nepřidávej a hodnoty neměň.“ *(explicit_output)*
+- „Upravte seznam záznamů takto: {command}“ *(descriptive, held out)*
+
+**Example 1** (representation `markdown_table`; operation: filter_sort; from_format: markdown_table; to_format: markdown_table; result: nonempty):
+
+```text
+{
+ "data": "| název | autor | rok |\n| --- | --- | --- |\n| Máj | Karel Hynek Mácha | 1836 |\n| Babička | Božena Němcová | 1855 |\n| Kytice | Karel Jaromír Erben | 1853 |\n| Povídky malostranské | Jan Neruda | 1878 |",
+ "command": "Nejprve: vyber jen záznamy, u nichž je rok větší než 1840; záznamy bez tohoto údaje nevyhovují. Potom: seřaď záznamy podle údaje rok vzestupně (od nejmenšího); při shodě zachovej původní pořadí a záznamy bez této hodnoty dej na konec.",
+ "plan": "{\"keys\": [\"název\", \"autor\", \"rok\"], \"steps\": [{\"op\": \"filter\", \"field\": \"rok\", \"cmp\": \"gt\", \"lo\": 1840}, {\"op\": \"sort\", \"field\": \"rok\", \"desc\": false}]}"
+}
+```
+
+Output:
+
+```text
+| název | autor | rok |
+| --- | --- | --- |
+| Kytice | Karel Jaromír Erben | 1853 |
+| Babička | Božena Němcová | 1855 |
+| Povídky malostranské | Jan Neruda | 1878 |
+```
+
+**Example 2** (representation `json`; operation: group_count; from_format: json; to_format: json; result: nonempty):
+
+```text
+{
+ "data": "[{\"název\": \"Máj\", \"žánr\": \"beletrie\"}, {\"název\": \"O vodě\", \"žánr\": \"naučná literatura\"}, {\"název\": \"Kytice\", \"žánr\": \"beletrie\"}, {\"název\": \"Pražská jména\", \"žánr\": null}]",
+ "command": "Spočítej, kolik záznamů má jednotlivé hodnoty údaje žánr: pro každou hodnotu uveď záznam s údaji žánr a počet. Hodnoty uveď v pořadí, v jakém se poprvé objevují; záznamy bez údaje žánr započítej jako jednu skupinu s chybějící hodnotou.",
+ "plan": "{\"keys\": [\"název\", \"žánr\"], \"steps\": [{\"op\": \"group_count\", \"field\": \"žánr\"}]}"
+}
+```
+
+Output:
+
+```text
+[{"žánr": "beletrie", "počet": 2}, {"žánr": "naučná literatura", "počet": 1}, {"žánr": null, "počet": 1}]
+```
+
+**Limitations:** Text fields are compared only for exact equality and are not sorted: Czech alphabetical order (ch after h) is not stated to the student and differs from code-point order. Numbers and dates are compared as values (the PSP date by its ISO form). Selecting records by a semantic condition from running text is a different task (comp.filter_sort_extract, ext.schema_records); this task is exact operations on given records.
+
+Related: `gen.format_convert`, `ext.schema_records`, `comp.filter_sort_extract`
 
 ## composite
 
