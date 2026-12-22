@@ -551,3 +551,113 @@ def test_categories_instructions_get_no_cross_record_demo():
             named += 1
             assert len(ex["messages"]) == 2, "a demonstration with another record's categories"
     assert named
+# ----------------------------------------------------------------------------- summaries
+
+SUMMARIES = {"sum.extractive": {"n": 2, "sampler": "sentence_run", "generator": "extractive_teacher",
+                                "length_words": [100, 800], "n_sentences": [6, 12], "parameters": {"k": 1}},
+             "sum.title": {"n": 2, "sampler": "title_passage", "generator": "title_teacher",
+                           "length_words": [40, 300], "parameters": {"kind": "title", "style": "neutral"}}}
+
+
+def summary_teacher(req, attempt):
+    c = req["messages"][-1]["content"]
+    text = c.split("<<<\n", 1)[1].split("\n>>>", 1)[0]
+    if c.startswith("Summarize"):
+        return json.dumps({"summary": " ".join(text.split()[:12])}, ensure_ascii=False)
+    return "Zpráva z obce"
+
+
+def test_extractive_and_title(pool, tmp_path):
+    run, rep, recs = run_tasks(pool, tmp_path, SUMMARIES, summary_teacher)
+    acc = {t: v.get("accepted", 0) for t, v in rep["progress"].items()}
+    assert acc.get("sum.extractive", 0) >= 1 and acc.get("sum.title", 0) >= 1, rep
+    for r in recs:
+        if r["task_id"] == "sum.extractive" and r.get("target"):
+            assert r["target"]["selected"] == [next(iter(r["input"]["sentences"]))]   # the first sentence
+            assert r["target"]["reference"] and r["target"]["oracle_score"] is not None
+            from czech_gen import units
+            doc = pool.get(r["sources"][0]["doc_id"])
+            spans = [(x["start"], x["end"]) for x in r["sources"]]
+            allspans = units.sentence_spans(doc["text"])
+            i = allspans.index(spans[0])
+            assert allspans[i:i + len(spans)] == spans                         # a contiguous run, none left out
+    _check_and_present(run, pool, recs)
+
+
+def test_summary_checks():
+    from czech_gen.teacher_ext.summaries import StructuredTeacher, oracle, title_diagnostics, title_problems
+    sents = {"a": "Vltava je nejdelší řeka v Česku.", "b": "Její jméno je germánského původu.",
+             "c": "Pramení na Šumavě a u Mělníka se vlévá do Labe.", "d": "Vltava je nejdelší česká řeka."}
+    sel, _ = oracle(sents, "Vltava je nejdelší řeka v Česku a vlévá se do Labe u Mělníka.", 2)
+    assert sel == ["a", "c"]                                    # d overlaps a: a soft penalty
+    assert oracle(sents, "Vltava.", 9)[0] == list(sents)        # never fewer than min(k, n)
+    text = "Spolek obnovil činnost v roce 1919. Založen byl roku 1868. Dne 14. května 1885 otevřel knihovnu."
+    assert title_problems("Dějiny spolku.", text, "title") == ["no final period in a title"]
+    # capitalization, digits and a copied sentence are diagnostics, not gates
+    assert title_problems("Spolek otevřel Knihovnu", text, "title") == []
+    assert "capitalized, lower case in the text" in title_diagnostics("Spolek otevřel Knihovnu", text, "title")[0]
+    assert title_problems("Spolek v roce 1920", text, "title") == []
+    assert any("digit groups not in the text: 1920" in d for d in title_diagnostics("Spolek v roce 1920", text, "title"))
+    assert title_problems("Spolek obnovil činnost v roce 1919", text, "title") == []
+    # a label before the answer, unless the text is about such labels
+    assert "no label" in title_problems("Nadpis: Dějiny spolku", text, "title")[0]
+    about = "Nadpis článku má být krátký. Redakce proto zkracuje nadpisy."
+    assert title_problems("Nadpis: jak ho psát", about, "title") == []
+    st = StructuredTeacher(None)
+    inst = {"input": {"text": text}, "parameters": {"mode": "timeline", "max_items": 5}}
+    ev = [{"date_text": "v roce 1919", "date": "1919", "event": "obnovení činnosti"},
+          {"date_text": "roku 1868", "date": "1868", "event": "založení spolku"},
+          {"date_text": "14. května 1885", "date": "14. 5. 1885", "event": "otevření knihovny"}]
+    t = st.parse(inst, json.dumps({"events": ev}, ensure_ascii=False))
+    assert t["items"] == ["1868 – založení spolku", "14. 5. 1885 – otevření knihovny", "1919 – obnovení činnosti"]
+    assert t["events"][1] == {"date_text": "14. května 1885", "start": text.index("14. května"),
+                              "end": text.index("14. května") + 15, "date": "14. 5. 1885", "event": "otevření knihovny"}
+    assert st.validate({"parameters": inst["parameters"]}, t) == []
+    with pytest.raises(Reject, match="text writes 14. 5"):
+        st.parse(inst, json.dumps({"events": [{**ev[2], "date": "14. 6. 1885"}]}, ensure_ascii=False))
+    with pytest.raises(Reject, match="use the year only"):                # no invented day and month
+        st.parse(inst, json.dumps({"events": [{**ev[1], "date": "1. 1. 1868"}]}, ensure_ascii=False))
+    with pytest.raises(Reject, match="use D. M. YYYY"):                   # the written precision is kept
+        st.parse(inst, json.dumps({"events": [{**ev[2], "date": "1885"}]}, ensure_ascii=False))
+    with pytest.raises(Reject, match="not written like this"):
+        st.parse(inst, json.dumps({"events": [{**ev[0], "date_text": "1920"}]}, ensure_ascii=False))
+    assert st.parse(inst, '{"events": []}')["items"] == []
+    # numeric dates by position, and calendar validity
+    num = {"input": {"text": "Schůze se konala 3. 4. 1920 a další 30. 4. 1920."}, "parameters": inst["parameters"]}
+    e1 = {"date_text": "3. 4. 1920", "date": "3. 4. 1920", "event": "schůze"}
+    assert st.parse(num, json.dumps({"events": [e1]}, ensure_ascii=False))["items"] == ["3. 4. 1920 – schůze"]
+    with pytest.raises(Reject, match="day 4 and month 3"):                # swapped day and month
+        st.parse(num, json.dumps({"events": [{**e1, "date": "4. 3. 1920"}]}, ensure_ascii=False))
+    rom = {"input": {"text": "Přednáška dne 16. XI. 1939 se nekonala."}, "parameters": inst["parameters"]}
+    with pytest.raises(Reject, match="text writes 16. 11"):
+        st.parse(rom, json.dumps({"events": [{"date_text": "16. XI. 1939", "date": "16. 9. 1939",
+                                              "event": "přednáška"}]}, ensure_ascii=False))
+    feb = {"input": {"text": "Výnos z 31. 2. 1920 platil."}, "parameters": inst["parameters"]}
+    with pytest.raises(Reject, match="not a calendar date"):
+        st.parse(feb, json.dumps({"events": [{"date_text": "31. 2. 1920", "date": "31. 2. 1920",
+                                              "event": "výnos"}]}, ensure_ascii=False))
+    # a feast-day date stays the teacher's normalization, with a diagnostic
+    feast = {"input": {"text": "Na sv. Václava roku 1850 vyhořela fara."}, "parameters": inst["parameters"]}
+    st.take_notes()
+    t = st.parse(feast, json.dumps({"events": [{"date_text": "Na sv. Václava roku 1850", "date": "28. 9. 1850",
+                                                "event": "požár fary"}]}, ensure_ascii=False))
+    assert t["items"] == ["28. 9. 1850 – požár fary"] and any("normalized by the teacher" in n for n in st.take_notes())
+    thesis = {"input": {"text": text}, "parameters": {"mode": "thesis", "max_items": 1}}
+    with pytest.raises(Reject, match="exactly one"):
+        st.parse(thesis, '{"items": ["a", "b"]}')
+    assert st.parse(thesis, '{"items": []}')["items"] == []                # no thesis in a narrative text
+
+
+def test_extractive_select_all_needs_no_request(pool, tmp_path):
+    calls = []
+
+    def respond(req, attempt):
+        calls.append(req)
+        return summary_teacher(req, attempt)
+    spec = {**SUMMARIES["sum.extractive"], "parameters": {"k": 2}, "select_all_share": 1.0}
+    run, rep, recs = run_tasks(pool, tmp_path, {"sum.extractive": spec}, respond)
+    acc = [r for r in recs if r["validation"]["status"] == "accepted"]
+    assert acc and not calls, rep
+    for r in acc:
+        assert r["target"]["selected"] == list(r["input"]["sentences"]) and len(r["input"]["sentences"]) == 2
+    _check_and_present(run, pool, acc)

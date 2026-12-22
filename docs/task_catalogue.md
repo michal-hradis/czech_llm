@@ -4837,7 +4837,7 @@ Select the K sentences that best summarize a text, returned as ids or verbatim.
 
 **Instruction seeds:**
 
-- „Vyber věty, které text nejlépe shrnují (počet vět: {k}). Odpověz jejich čísly.“ *(explicit_output)*
+- „Vyber věty, které text nejlépe shrnují (počet vět: {k}). Odpověz jejich označeními.“ *(explicit_output)*
 - „Které věty jsou pro obsah textu nejdůležitější? Vypiš {k} z nich v přesném znění.“ *(user_request)*
 
 **Example 1** (representation `ids`; k: 2; order: document_order):

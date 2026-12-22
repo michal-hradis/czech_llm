@@ -385,6 +385,47 @@ tasks:
     supported: {language_of_summary: [cs]}
     input: [{field: text, kind: text}]
 
+  sum.extractive:
+    partition: {}
+    param_placeholders: [k]
+    stated:
+      - param: k
+        text: ["Vyber přesně {k} vět.", "Počet vět: {k}.", "Vět má být {k}."]
+      - param: order
+        text: ["Uveď je v pořadí, v jakém jsou v textu.", "Zachovej pořadí vět z textu."]
+    input: [{field: sentences, kind: items}]
+
+  sum.title:
+    partition: {kind: [title, annotation]}
+    stated:
+      - param: style
+        when: {style: [newspaper]}
+        text: ["Ať zní jako v novinách, ale bez senzacechtivosti.", "Novinový styl, ale věcně."]
+      - param: style
+        when: {style: [scholarly]}
+        text: ["Piš věcně jako v odborném katalogu.", "Odborný, přesný styl."]
+    supported: {kind: [title, annotation]}
+    input: [{field: text, kind: text}]
+
+  sum.structured:
+    partition: {mode: [timeline, arguments, thesis]}
+    param_placeholders: [max_items]
+    empty: {mode: [timeline, arguments, thesis]}   # no dates; no arguments / thesis in a non-argumentative text
+    stated:
+      - param: max_items
+        when: {mode: [timeline, arguments]}
+        text: ["Uveď nejvýše {max_items} bodů.", "Nejvýše {max_items} položek.", "Bodů může být nanejvýš {max_items}."]
+      - param: date_format
+        when: {mode: [timeline]}
+        note: the target's item prefix
+        text: ["Každý bod začni datem (rok, nebo „D. M. RRRR“, když je znám den) a pomlčkou.", "Řádek začni datem ve tvaru RRRR nebo D. M. RRRR, pak pomlčka a událost."]
+      - param: arguments_order
+        when: {mode: [arguments]}
+        note: arguments are ordered as in the text
+        text: ["Řaď je tak, jak jdou v textu.", "Zachovej pořadí, v jakém je autor uvádí."]
+    supported: {mode: [timeline, arguments, thesis]}
+    input: [{field: text, kind: text}]
+
   hist.modernize:
     partition: {}
     stated:
