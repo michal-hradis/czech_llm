@@ -65,6 +65,7 @@ tasks:
         unchanged_marker: {return: [clean_text]}
         removed_list: {return: [removed_lines]}
         edit_json: {return: [removed_lines]}
+        inline_edit_markup: {return: [clean_text]}
       exclude: {flagged_spans: "its clauses speak of errors; an artifact line would be marked with its line break"}
     input: [{field: text, kind: text}]
 
@@ -90,6 +91,8 @@ tasks:
     unstated: {noise_level: the input shows it, input_kind: provenance of the target}
     renderings:
       exclude: {flagged_spans: the cores ask to correct; flagging without correcting is corr.ocr_flag}
+      require:          # joining lines would mark every line break as replaced, an invisible edit
+        inline_edit_markup: {keep_line_breaks: [true]}
     input: [{field: text, kind: text}]
 
   corr.ocr_select:
@@ -138,6 +141,7 @@ tasks:
         edit_list: {corruption: [lowercase, sentence_start, names, mixed, none]}
         edit_json: {corruption: [lowercase, sentence_start, names, mixed, none]}
         inline_corrections: {corruption: [lowercase, sentence_start, names, mixed, none]}
+        inline_edit_markup: {corruption: [lowercase, sentence_start, names, mixed, none]}
     input: [{field: text, kind: text}]
 
   corr.whitespace_hyphenation:
@@ -147,6 +151,9 @@ tasks:
       - param: keep_paragraphs
         when: {keep_paragraphs: [true], operations: [join_lines, all]}
         text: ["Hranice odstavců zachovej.", "Odstavce oddělené prázdným řádkem ponech.", "Členění na odstavce neměň."]
+    renderings:
+      require:          # a joined line would be marked as a replaced line break, an invisible edit
+        inline_edit_markup: {operations: [dehyphenate, word_boundaries]}
     input: [{field: text, kind: text}]
 
   # ------------------------------------------------------------------ generation

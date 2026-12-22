@@ -613,8 +613,7 @@ documents were tried.
   - moving a unit to where it already is;
   - a capitalized-word mode for word fragments.
 - **Not covered.** Case-insensitive matching, regular expressions, word, line or character
-  positions, nested selections ("the second word of the third sentence"), and inline edit
-  markup (#56).
+  positions, and nested selections ("the second word of the third sentence").
 
 ## Inline edit markup (#56)
 
@@ -670,14 +669,36 @@ Run config: `configs/generation/det_inline.yaml`.
    rendered as tags:
    - an insertion → `<insert>`;
    - a deletion → `<delete>`;
-   - an edit that only changes the case → `<uppercase>` / `<lowercase>`;
+   - an edit that only changes the case → `<uppercase>` / `<lowercase>` on the letters that
+     change (`praha` → `<uppercase>p</uppercase>raha`);
+   - an edit that only changes spaces, hyphens or punctuation → just that change
+     (`zdestál` → `zde<insert> </insert>stál`, `pro-⏎blém` → `pro<delete>-⏎</delete>blém`);
    - text added around unchanged text (wrapping) → two inserts around it;
    - text removed around it (quotes, parentheses) → two deletes around it;
-   - anything else → `<replace>`.
+   - anything else → `<replace>`, with punctuation and spaces shared at either end left
+     outside the tag (`pritelem,“` → `<replace new="přítelem">pritelem</replace>,“`).
 
    The format clause states the convention. The check parses the markup and requires that
-   reverting it gives the source exactly. Inline OCR corrections keep their own
-   `inline_corrections` representation.
+   reverting it gives the source exactly.
+3. **Marking corrections: the `inline_edit_markup` representation of the correction tasks**
+   (follow-up to #56). The same rendering, format clauses and check, offered by
+   `corr.ocr_correct`, `corr.spelling_correct`, `corr.capitalization_restore`,
+   `corr.diacritics_restore`, `corr.punctuation_restore`, `corr.whitespace_hyphenation`,
+   `corr.artifact_cleanup`, `corr.duplicate_remove` and `hist.orthography_normalize`, next to
+   their `inline_corrections` (`<opr puv>`) representation. It is not offered where nearly
+   every edit would be an invisible whitespace change or the whole text:
+   - `corr.ocr_correct` with `keep_line_breaks: false` and `corr.whitespace_hyphenation` with
+     `join_lines` / `all` (every joined line would be a replaced line break);
+   - `corr.capitalization_restore` with `corruption: uppercase` (every word is marked);
+   - `corr.artifact_cleanup` with `return: removed_lines` (the answer is the removed lines).
+
+   Not enabled: tasks without a generator yet (`corr.grammar_correct`, `tr.error_detect`,
+   `corr.abbreviation_expand`, `corr.numeric_normalize`, `corr.asr_cleanup`, `rw.anonymize`;
+   add it with their generators); `morph.text_restore` (the edits replace bracketed
+   `[lemma | features]` notes, so the markup would mostly repeat the notes);
+   `seg.structure_restore` (line-break and blank-line edits only); `ext.text_diff` (its own
+   change lists, with moves); `corr.ocr_flag` (flagging without correcting);
+   `rw.apply_inline_edits` (its input is the markup).
 
 ### Batch on v0.2 (2026-12-22)
 
@@ -696,6 +717,28 @@ All 150 `rw.selective_edit` records of the #55 batch render as `inline_edit_mark
 rendering round-trips: reverting it gives the input and applying it gives the target. Every
 operation has presentable examples.
 
+### Correction tasks on existing batches (2026-12-22)
+
+Accepted records of the earlier batches (`det-22`, `det-28`, `det-57`, and
+`teacher-ext-rewrite-7` for `hist.orthography_normalize`), rendered as `inline_edit_markup`.
+Every record round-trips: reverting gives the input and applying gives the target. Samples and
+counts are in `data/generation/det-56-markup-corrections`.
+
+| Task | Records | Presented with markup | Tags |
+|---|---|---|---|
+| corr.ocr_correct | 34 | 34 | replace 147, delete 51, insert 22 |
+| corr.spelling_correct | 39 | 39 | replace 56, uppercase 12, lowercase 11 |
+| corr.capitalization_restore | 120 | 115 | uppercase 1045, lowercase 664 |
+| corr.diacritics_restore | 60 | 60 | replace 1399 |
+| corr.punctuation_restore | 30 | 30 | insert 216, uppercase 161, replace 60 |
+| corr.whitespace_hyphenation | 40 | 7 | replace 309, delete 116, insert 17 |
+| corr.artifact_cleanup | 40 | 31 | delete 154 |
+| corr.duplicate_remove | 30 | 30 | delete 26 |
+| hist.orthography_normalize | 11 | 11 | replace 119, delete 1 |
+
+The replaced tags of `corr.whitespace_hyphenation` are almost all joined lines (`join_lines`,
+`all`), for which the markup is not offered.
+
 ### Limitations
 
 - **One flat convention.** No nesting, no overlapping tags, no other attributes or entities.
@@ -703,6 +746,7 @@ operation has presentable examples.
   Tags act within a line on 1–3 words; there are no sentence-level tags in the apply direction.
 - **Coarse marking.** The marking direction marks the canonical edits as they are, so a
   sequential compound command (edits from the character alignment, widened to whole words)
-  gives coarser `<replace>` tags than its steps. A capitalized-words change is a `<replace>`.
+  gives coarser `<replace>` tags than its steps. Word-level correction edits (diacritics,
+  spelling) are marked as whole words, not letters.
 - **Free text.** No evaluation-time parser beyond the format check: `czech_bench` scoring of
   marked outputs is not part of the frozen benchmark.
