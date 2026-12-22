@@ -56,6 +56,7 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `morph.feature_identify` | `ud_sentences` → `ud_annotation` | One word with 1–3 requested UD features, or "all". Forms that the treebank annotates with several feature sets are preferred. | features; n_words 1 |
 | `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
 | `rw.entity_replace` | `person_mentions` → `rename_target` | The instruction names one person (first name and surname) and a new name of the same gender. Template sentences (all seven cases, prepositions, agreeing verbs, titles, addresses) mention the person n_mentions times and 0–3 distractor people: another person, the same first name, a family member of the other gender (Nováková next to Novák), a similar surname (Nováček), the same surname with another first name. Names come from an explicit declension table (12 + 12 first names, 22 surname families; see [Renaming a person](#renaming-a-person-58)). **Synthetic:** the sentences with 0–3 neutral fillers form the passage (the sampled document is only the sampling unit). **Insertion:** the sentences go, in order, after sentence ends of a clean contemporary passage that holds no surname form of the table. The target replaces each mention of the person by the new name in the same case and form. Run config `configs/generation/det_entity_rename.yaml` (#58). | gender male / female; mention_style full_name / full_and_surname; n_mentions 0–6 |
+| `ext.lexical_match` | `lexical_passages` → `lexical_spans` | A clean passage (contemporary or historical transcription) and a search request derived in code from a JSON plan (see [Exact lexical search](#exact-lexical-search-and-delimited-spans-28)): occurrences of a term under a stated matching rule, the sentences or paragraphs containing it, the unit a verbatim excerpt comes from, units by a Boolean condition or word proximity, or the text between named delimiters. The target is verbatim spans with offsets, label `shoda`. Run config `configs/generation/det_lexical.yaml`. | operation occurrences / context / quote_source / boolean / proximity / delimited; matching exact_word / exact_string / ignore_case / ignore_case_diacritics; result nonempty / empty |
 
 Every record records how its target was made:
 - `generation.method` is `deterministic`, or `annotation` for UD.
@@ -353,6 +354,44 @@ other_documents 18 / same_document 11 / mixed 31; 7 without the continuation. Sa
 Limits: added units and other-document distractors are not chosen to be topically close (no
 retriever), so they are easier than same-document ones; noise is synthetic; real edition and
 OCR alignment stay with #14.
+
+## Exact lexical search and delimited spans (#28)
+
+`ext.lexical_match` (new task) covers the #28 items "explicit lexical retrieval and highlighting"
+and "quote/delimiter and context extraction". No existing task had this contract:
+`ret.relevant_span_highlight` is semantic relevance (teacher), `ext.quotations` attributes direct
+and indirect speech to speakers, and `rw.selective_edit` edits the text instead of returning what
+was found. The sampler draws a small JSON plan (input field `plan`, never shown); the Czech request
+(`command`, part of the instruction) and the answer spans both follow from it in code
+(`czech_gen/det/lexical.py`), and validation re-derives the request and the spans.
+
+- **Operations.** `occurrences` (every, first, second, third or last match);
+  `context` (the sentences or paragraphs containing every / the first / the last match, each
+  listed once); `quote_source` (the sentence or paragraph a verbatim excerpt of 5–12 words comes
+  from); `boolean` (units containing A and B, A or B, A but not B); `proximity` (sentences in which
+  A and B stand at most 1, 2, 3 or 5 other words apart, in any order; a word is a run of letters
+  or digits); `delimited` (the text between „ “, » «, ( ) or [ ], with or without them; the request
+  says that nothing is decided about direct speech).
+- **Matching rules**, stated in every request with a term: `exact_word` (the exact form as a whole
+  word, case and diacritics count), `exact_string` (also inside a longer word), `ignore_case`,
+  `ignore_case_diacritics` (the term is given without diacritics; other word forms never match).
+  Terms prefer distractors: exact_string fragments that also occur inside longer words,
+  ignore_case terms with another-case occurrences, a case variant as an empty-result term.
+- **Empty answers** (`result: empty`, about 15 %): a word of the same document absent from the
+  passage, a case variant only a looser rule would match, an excerpt from elsewhere in the
+  document, an unsatisfied condition or proximity, a delimiter that does not occur.
+- **Refused as ambiguous:** passages without clear sentence boundaries (unit operations), units
+  with identical text, unbalanced, nested, empty or multi-line delimited spans, Boolean answers
+  that select every unit, and the [[ ]] marker in the text.
+- **Presentation.** Occurrences are shown only as the text with `<shoda>…</shoda>` tags (a list
+  would just repeat the term); the other operations as a list of lines or JSON records.
+  `marked_source` is supported but held out globally.
+- **Batch on v0.2 train** (`data/generation/det-28-lexical`, 120 records): all accepted and all
+  presentable; occurrences 58, delimited 23, context 13, boolean 10, proximity 10, quote_source 6;
+  17 empty. Samples: `data/generation/det-28-lexical/sample.md`.
+- **Limits.** Literal matching only: no inflection-aware search, no regular expressions. Terms
+  are words or two-word phrases of the passage, so most answers have one or two spans. The
+  catalogue's metadata-constrained selection is `gen.record_operations` (#76), not this task.
 
 ## Real OCR and its transcriptions
 

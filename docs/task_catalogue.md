@@ -4,13 +4,13 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**119 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**120 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
 | [morphology](#morphology) | 11 | 5 | 4 |
 | [correction](#correction) | 18 | 8 | 9 |
-| [extraction](#extraction) | 13 | 6 | 5 |
+| [extraction](#extraction) | 14 | 6 | 5 |
 | [retrieval](#retrieval) | 14 | 6 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
 | [discourse](#discourse) | 12 | 5 | 3 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 3 | 2 | 0 |
 
-Generation method: annotation 6, deterministic 29, hybrid 70, teacher 13, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 38, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 6, deterministic 30, hybrid 70, teacher 13, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 39, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 11, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -1857,6 +1857,7 @@ Extracting information that is present in the source, in the source's exact word
 | [`ext.schema_records`](#extschema_records--extrakce-záznamů-podle-zadaného-schématu) | Extrakce záznamů podle zadaného schématu | 1 | `records` | teacher | ✓ |
 | [`ext.temporal_expressions`](#exttemporal_expressions--extrakce-a-normalizace-časových-údajů) | Extrakce a normalizace časových údajů | 2 | `spans` | hybrid |  |
 | [`ext.text_diff`](#exttext_diff--přesné-porovnání-dvou-znění-textu) | Přesné porovnání dvou znění textu | 2 | `text_edit` | deterministic |  |
+| [`ext.lexical_match`](#extlexical_match--vyhledání-přesných-shod-a-ohraničených-úseků) | Vyhledání přesných shod a ohraničených úseků | 2 | `spans` | deterministic |  |
 
 ### `ext.ner` – Rozpoznávání pojmenovaných entit
 
@@ -2535,6 +2536,72 @@ Output:
 **Limitations:** The changes are mechanical: inserted words and sentences come from elsewhere in the document, so a revised sentence may be ungrammatical or incoherent; the task is about exact differences, not about plausible revisions (factual changes between real versions are sem.version_diff). Only one unit size per record; character-level changes (typos), changes of whitespace and punctuation-only changes are not generated. The reference is the difflib script, which matches the construction; other equally short scripts can exist (a block moved past its neighbour can be described as the neighbour moving).
 
 Related: `sem.version_diff`, `corr.duplicate_remove`, `tr.align`
+
+### `ext.lexical_match` – Vyhledání přesných shod a ohraničených úseků
+
+Find exactly specified strings in a text and return the matching occurrences, the sentences or paragraphs that contain them (also by a Boolean condition or word proximity), the unit a verbatim excerpt comes from, or the spans between named delimiters, verbatim and in text order. Matching follows an explicitly stated rule (exact form, any string, ignoring case, ignoring case and diacritics); nothing is inferred about meaning, direct speech or speakers.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: passage of 40-350 words; `command`: the Czech request, derived in code from the plan; part of the instruction; `plan`: the machine-readable search plan (JSON) the request and the target follow from; never shown to the student |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–350 words. Clean passages (contemporary edited text, historical transcriptions). Terms are words (3+ letters) or two-word phrases of the passage; exact_string terms are 3-4 letters beginning a longer word (so whole-word matching would count fewer); ignore_case terms prefer words that also occur in another case, ignore_case_diacritics terms are words with diacritics given without them. Excerpts are 5-12 consecutive words of one line. Empty answers use a word of the same document absent from the passage, a case variant only a looser reading would match, an excerpt from elsewhere in the document, a condition no unit satisfies or a delimiter that does not occur. |
+| Canonical target | `spans` – Verbatim spans with offsets in text order, every one labelled shoda (the tag of inline_tags). Units are sentences or paragraphs of prose passages with unambiguous sentence boundaries (czech_gen.det.commands.sentences); a unit is listed once even with several matches. Delimited spans that nest, cross a line, are empty or unbalanced are not generated. |
+| Representations | **span_list** (default), inline_tags, json_records, marked_source |
+| Generation | **deterministic** – A plan is sampled in code; the Czech request and the answer spans are both derived from it (czech_gen.det.lexical, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `operation` (occurrences, context, quote_source, boolean, proximity, delimited) – occurrences = the matches themselves; context = the sentences or paragraphs containing the term (each once); quote_source = the unit a verbatim excerpt comes from; boolean = units containing A and B / A or B / A but not B; proximity = sentences in which A and B stand at most `distance` other words apart; delimited = the text between the named delimiters; `matching` (exact_word, exact_string, ignore_case, ignore_case_diacritics) – the matching rule the request states: exact_word = the exact form as a whole word (case and diacritics count); exact_string = the exact string anywhere, also inside a longer word; ignore_case = the exact form as a whole word in any letter case; ignore_case_diacritics = a whole word equal up to case and diacritics (other word forms never match). Not a parameter of quote_source (exact excerpt) or delimited; `occurrence` (all, first, second, third, last) – occurrences: which match; context: all, first or last (the unit of that occurrence); `unit` (sentence, paragraph) – context, quote_source and boolean only; `condition` (and, or, and_not) – boolean only; `distance` (1, 2, 3, 5) – proximity only: the most words standing between the two terms (words are runs of letters or digits); `delimiter` (quotes, guillemets, parentheses, brackets) – delimited only: „ “, » «, ( ) or [ ]; `include_delimiters` (True, False) – delimited only: whether a span includes its delimiters; `result` (nonempty, empty) – empty = nothing satisfies the request
+
+**Validation:** target – recomputed from the plan; the command is the one the plan gives; result fits the answer; spans are the input at their offsets. Format – representation checks; lines are substrings of the source. Metric – span-level exact match; exact match of the whole answer.
+
+**Empty / no-change cases:** Nothing matches (the term or delimiter does not occur, only a looser reading would match, an excerpt from elsewhere, an unsatisfied condition): Žádné / [] / the unchanged text. (share 0.15)
+
+**Instruction seeds:**
+
+- „{command}“ *(terse)*
+- „{command} Úseky opiš přesně tak, jak jsou v textu, nic neopravuj.“ *(explicit_output)*
+- „Potřebuju v textu něco dohledat. {command}“ *(user_request)*
+- „Prohledej text podle tohoto zadání: {command} Nic nevykládej, jde jen o přesnou shodu.“ *(descriptive)*
+- „Projdi text a udělej tohle: {command}“ *(user_request, held out)*
+
+**Example 1** (representation `inline_tags`; operation: occurrences; matching: ignore_case; occurrence: all; result: nonempty):
+
+```text
+{
+ "text": "Obec leží u Labe. V obci je škola. Obecní úřad sídlí na návsi.",
+ "command": "Najdi v textu všechny výskyty „obec“. Hledej tento tvar jako samostatné slovo bez ohledu na velká a malá písmena (diakritiku rozlišuj).",
+ "plan": "{\"matching\": \"ignore_case\", \"occurrence\": \"all\", \"op\": \"occurrences\", \"term\": \"obec\", \"v\": 1}"
+}
+```
+
+Output:
+
+```text
+<shoda>Obec</shoda> leží u Labe. V obci je škola. Obecní úřad sídlí na návsi.
+```
+
+**Example 2** (representation `span_list`; operation: delimited; delimiter: parentheses; include_delimiters: False; result: nonempty):
+
+```text
+{
+ "text": "Schůze se konala v pondělí (17. května). Předseda (Jan Novák) ji zahájil.",
+ "command": "Vypiš doslova všechny úseky textu v kulatých závorkách ( ), bez samotných závorek.",
+ "plan": "{\"delimiter\": \"parentheses\", \"include\": false, \"op\": \"delimited\", \"v\": 0}"
+}
+```
+
+Output:
+
+```text
+17. května
+Jan Novák
+```
+
+**Limitations:** Only literal matching: no inflection-aware search, regular expressions or semantic relevance (ret.relevant_span_highlight). Delimited spans are typographic units, not claims about direct speech or speakers (ext.quotations). Units need prose passages with unambiguous sentence boundaries; nested or multi-line delimited spans are not generated.
+
+Related: `ret.relevant_span_highlight`, `ext.quotations`, `rw.selective_edit`
 
 ## retrieval
 
