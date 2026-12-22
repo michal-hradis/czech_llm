@@ -699,10 +699,10 @@ def inspection_sample(runs: list[dict], per_cell: int = 1, seed: int = 8, export
     """A manageable, seeded sample for manual inspection. For every task x route x teacher model,
     up to per_cell x k records of each stratum (STRATA): accepted; historical; real OCR,
     transcription and born-digital sources; accepted after a retry; rejected; skipped. A record is
-    taken once. Accepted records come with the exported student-facing example when `export_dir`
+    taken once. Each cell has its own seeded order, so adding runs of another teacher or route does
+    not change the picks of existing cells. Accepted records come with the exported student-facing example when `export_dir`
     is given; teacher records with every attempt from the ledger (the raw answer of a rejected
     attempt, which a canonical record may lack when it could not be parsed)."""
-    rng = random.Random(seed)
     cells = defaultdict(list)
     run_of = {}
     for run in runs:
@@ -716,7 +716,7 @@ def inspection_sample(runs: list[dict], per_cell: int = 1, seed: int = 8, export
     picked, out = set(), []
     for key in sorted(cells, key=lambda k: (k[0], k[1], k[2], order.get(k[3], 99))):
         rs = sorted(cells[key], key=lambda r: r["record_id"])
-        rng.shuffle(rs)
+        random.Random(f"{seed}|{'|'.join(map(str, key))}").shuffle(rs)   # per cell: other cells do not shift it
         n = 0
         for r in rs:
             if n >= per_cell * k_of.get(key[3], 1):
