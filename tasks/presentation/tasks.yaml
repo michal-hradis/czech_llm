@@ -387,6 +387,11 @@ tasks:
     core_placeholders: [[pattern, command]]        # a core quotes the pattern or the command
     input: [{field: text, kind: text}]
 
+  rw.apply_inline_edits:
+    empty: {n_edits: [0]}
+    unstated: {n_edits: "the text shows the tags; there may be none"}
+    input: [{field: text, kind: text}]
+
   sum.abstractive:
     partition: {}
     stated:

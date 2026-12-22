@@ -113,6 +113,17 @@ target_types:
         requires: [edits]
         empty_output: "<the source text unchanged>"
         checks: [tags_balanced, stripping_tags_gives_target, puv_attributes_match_source]
+      inline_edit_markup:
+        description: >-
+          The source with every edit marked inline (#56, czech_tasks/inline_edits.py):
+          <delete>…</delete>, <insert>…</insert>, <replace new="…">…</replace>,
+          <uppercase>…</uppercase>, <lowercase>…</lowercase>; not nested, exact content, the rest
+          of the text unchanged. An addition or removal around unchanged text is two inserts or
+          deletes around it.
+        format_clause: 'Nevypisuj upravený text: vrať původní text a každou úpravu v něm vyznač značkou <delete>…</delete> (smazat), <insert>…</insert> (vložit), <replace new="nové">původní</replace> (nahradit), <uppercase>…</uppercase> nebo <lowercase>…</lowercase> (velká / malá písmena). V hodnotě new zapiš & jako &amp;, " jako &quot;, < jako &lt; a > jako &gt;. Jinak text neměň.'
+        requires: [edits]
+        empty_output: "<the source text unchanged>"
+        checks: [edit_markup_parses, reverting_gives_source]
       removed_list:
         description: >-
           Deletion-only edits (artifact or duplicate removal): one line per removed part, its
