@@ -19,6 +19,7 @@ Task-specific samplers and local generators, by family:
 * selective.py       selective edits of an exactly named string (#28) and edit commands (#55,
                      commands.py)
 * inline.py          inline edit instructions (#56)
+* anonymize.py       anonymization of requested identifier types inserted at known positions (#28)
 
 `REGISTRY` lists the samplers and generators under their registry names (czech_gen/registry.py
 merges them with the fixtures); `TASKS` says which sampler and generator make each task.
@@ -27,12 +28,12 @@ See docs/generation.md (#22) for what each one does and its limits.
 
 from __future__ import annotations
 
-from . import (classification, correction, documents, hypotheses, infill, inline, lemma_restore, morphology,
-               segmentation, selective, structure, versions)
+from . import (anonymize, classification, correction, documents, hypotheses, infill, inline, lemma_restore,
+               morphology, segmentation, selective, structure, versions)
 from .common import rechecked
 
 MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses, structure,
-           versions, selective, inline)
+           versions, selective, inline, anonymize)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it

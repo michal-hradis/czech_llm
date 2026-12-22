@@ -361,6 +361,30 @@ tasks:
     input: [{field: text, kind: text}]
 
   # ------------------------------------------------------------------ summarization / rewriting / translation
+  rw.anonymize:
+    empty: {n_targets: [0]}
+    partition: {}
+    stated:
+      - param: mode
+        when: {mode: [placeholder]}
+        text: ["Každý takový údaj nahraď značkou jeho druhu s pořadovým číslem ({labels} atd.); stejný údaj dostane vždy stejné číslo.",
+               "Místo každého údaje napiš značku s druhem údaje a pořadovým číslem, např. {labels}; opakovaný stejný údaj má stejné číslo.",
+               "Použij značky {labels}, …: čísluj je zvlášť pro každý druh údaje v pořadí prvního výskytu a stejnému údaji dej stejné číslo."]
+      - param: mode
+        when: {mode: [marker]}
+        text: ["Každý takový údaj nahraď značkou [ANONYMIZOVÁNO].", "Místo každého z nich napiš [ANONYMIZOVÁNO].",
+               "Na jejich místo dej značku [ANONYMIZOVÁNO]."]
+      - param: mode
+        when: {mode: [mask]}
+        text: ["V každém takovém údaji nahraď každé písmeno a číslici znakem X; mezery, tečky, čárky, lomítka, pomlčky a zavináče ponech.",
+               "Údaje zamaskuj: každé písmeno a každou číslici přepiš na X, ostatní znaky nech na místě.",
+               "Každý znak těchto údajů, který je písmenem nebo číslicí, nahraď velkým X; interpunkci a mezery zachovej."]
+    unstated: {n_targets: "the text shows it; there may be none", types: "the core's {what} placeholder names them"}
+    supported: {mode: [placeholder, marker, mask]}
+    input_placeholders: [what, labels]
+    core_placeholders: [what]               # a core names the requested types
+    input: [{field: text, kind: text}]
+
   rw.selective_edit:
     empty: {n_matches: [0]}
     partition: {operation: [replace, remove, redact, remove_sentence, case, wrap, remove_chars, replace_chars,

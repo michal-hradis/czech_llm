@@ -431,6 +431,8 @@ tasks:
     feasibility: high
     inputs:
       - {name: text, description: "passage with personal information (administrative records, news, letters, discussions), 10-300 words"}
+      - {name: what, description: "the requested types in Czech (accusative), part of the instruction"}
+      - {name: labels, description: "mode=placeholder: the first placeholder of each requested type ([TELEFON 1], …), part of the instruction"}
     sources:
       resources: [dataset_contemporary, dataset_historical, cnec, nametag, morfflex, teacher_llm, judge_llm]
       select: {genre: [administrative, news, periodical, spoken, web], text_origin: [born_digital, transcription, ocr_corrected, ocr]}
@@ -444,9 +446,15 @@ tasks:
         requested (places, institutions, public figures when only private persons are requested)
         must stay. Historical records (psp.cz, periodicals) are included; names of long-dead
         persons are anonymized only because the instruction says so.
+        Deterministic route (#28, czech_gen/det/anonymize.py): synthetic phone numbers, e-mails,
+        birth dates, rodná čísla and ID card numbers, bank accounts and postal addresses are
+        inserted into clean contemporary passages (which hold no identifier-like string of their
+        own) in short carrier sentences or contact blocks, together with identifiers of the
+        non-requested types and never-requested distractors (other dates, case reference numbers).
     parameters:
-      - {name: types, values: [persons, addresses, birth_dates, phone_numbers, emails, id_numbers, institutions, all_personal], description: "requested types (subset); everything else is kept"}
-      - {name: mode, values: [placeholder, pseudonym], default: placeholder, description: "placeholder = [OSOBA 1], [ADRESA 1] ... (same entity -> same number); pseudonym = consistent fictitious values, inflected to the original case"}
+      - {name: types, values: [persons, addresses, birth_dates, phone_numbers, emails, id_numbers, bank_accounts, institutions, all_personal], description: "requested types (subset); everything else is kept. id_numbers = rodná čísla and personal document numbers"}
+      - {name: mode, values: [placeholder, marker, mask, pseudonym], default: placeholder, description: "placeholder = [OSOBA 1], [ADRESA 1] ... (same entity -> same number); marker = the fixed marker [ANONYMIZOVÁNO]; mask = every letter and digit of the value replaced by X, other characters kept; pseudonym = consistent fictitious values, inflected to the original case"}
+      - {name: n_targets, values: 0-8, description: "mentions of the requested types in the text (0: nothing to anonymize, the text stays as it is)"}
     canonical_target:
       type: text_edit
       notes: >-
@@ -463,6 +471,8 @@ tasks:
         rejects spans that are not of the requested type. Placeholders are assigned deterministically
         in order of first mention; pseudonyms are drawn from name lists and inflected with morfflex
         to the case/number of the original mention.
+        Deterministic route (#28): synthetic identifiers inserted at recorded positions; the target
+        replaces exactly the identifiers of the requested types (modes placeholder, marker, mask).
       resources: [cnec, nametag, morfflex, teacher_llm]
     validation:
       evaluation: {approach: [silver]}
@@ -480,6 +490,10 @@ tasks:
       - {text: "Anonymizuj text: jména osob nahraď značkami [OSOBA 1], [OSOBA 2] atd. Místa ani instituce neměň.", style: explicit_output}
       - {text: "Odstraň z textu telefonní čísla a e-mailové adresy, nic jiného neměň.", style: terse}
       - {text: "Potřebuji tento zápis zveřejnit. Nahraď v něm jména soukromých osob smyšlenými jmény ve správném tvaru.", style: user_request}
+      - {text: "Anonymizuj v textu {what}. Nic jiného neměň.", style: explicit_output}
+      - {text: "Skryj v následujícím textu {what}; ostatní údaje i text ponech beze změny.", style: descriptive}
+      - {text: "Potřebuju tenhle text zveřejnit bez osobních údajů. Jde mi o {what}, zbytek nech, jak je.", style: user_request}
+      - {text: "Anonymizace: {what}.", style: terse}
     examples:
       - input: {text: "Pan Josef Novák z Kolína předal 12. května žádost starostce Marii Dvořákové."}
         parameters: {types: [persons], mode: placeholder}
