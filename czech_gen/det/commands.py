@@ -299,7 +299,7 @@ OCC_ACC = {"all": "každý výskyt", "first": "první výskyt", "second": "druh�
 MATCH_NOTE = {"exact_word": ["(přesně v tomto tvaru, jako celé slovo, s rozlišením velkých a malých písmen)",
                              "(jen přesně tento tvar jako samostatné slovo; na velikosti písmen záleží)"],
               "exact_string": ["(přesně tento řetězec kdekoli, i uvnitř delšího slova; na velikosti písmen záleží)",
-                               "(každý výskyt tohoto řetězce znaků, i jako části jiného slova, s rozlišením velkých a malých písmen)"]}
+                               "(tento řetězec znaků, i jako část jiného slova, s rozlišením velkých a malých písmen)"]}
 CASE_PHRASE = {"upper": ["velkými písmeny", "celé velkými písmeny"],
                "lower": ["malými písmeny", "celé malými písmeny"],
                "capitalize_words": ["tak, aby každé slovo začínalo velkým písmenem (ostatní písmena neměň)",
@@ -388,8 +388,7 @@ def describe(cmd: dict) -> str:
              f"Uzavři {what}{extra} {DELIM_PHRASE[cmd['delims']]}."][v // 2 % 2]
     elif op == "remove_chars":
         s = REMOVE_CHARS_PHRASE[cmd["chars"]][v % 2]
-        if cmd["chars"] in ("digits", "punctuation", "quotes", "parentheses"):
-            s += " " + EMPTY_WORD_NOTE[v // 2 % 2]
+        s += " " + EMPTY_WORD_NOTE[v // 2 % 2]        # any class can leave a word empty (e.g. " , ")
     elif op == "replace_chars":
         s = REPLACE_CHARS_PHRASE[cmd["chars"]][v % 2]
     elif op in UNIT_OPS:

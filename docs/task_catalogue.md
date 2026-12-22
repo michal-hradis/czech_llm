@@ -4,12 +4,12 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**114 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**115 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
 | [morphology](#morphology) | 10 | 5 | 4 |
-| [correction](#correction) | 17 | 8 | 9 |
+| [correction](#correction) | 18 | 8 | 9 |
 | [extraction](#extraction) | 13 | 6 | 5 |
 | [retrieval](#retrieval) | 14 | 6 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 3 | 2 | 0 |
 
-Generation method: annotation 5, deterministic 25, hybrid 70, teacher 13, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 33, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 19, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 5, deterministic 26, hybrid 70, teacher 13, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 34, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 20, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -847,6 +847,7 @@ agreed marker), and instructions always name the kind of correction requested.
 | [`corr.ocr_select`](#corrocr_select--výběr-nejlepší-varianty-ocr) | Výběr nejlepší varianty OCR | 2 | `item_selection` | deterministic |  |
 | [`corr.ocr_consolidate`](#corrocr_consolidate--sloučení-variant-ocr-do-správného-textu) | Sloučení variant OCR do správného textu | 2 | `text` | deterministic |  |
 | [`corr.spelling_correct`](#corrspelling_correct--oprava-překlepů-a-pravopisu) | Oprava překlepů a pravopisu | 1 | `text_edit` | deterministic | ✓ |
+| [`corr.capitalization_restore`](#corrcapitalization_restore--obnovení-velkých-a-malých-písmen) | Obnovení velkých a malých písmen | 2 | `text_edit` | deterministic |  |
 | [`corr.diacritics_restore`](#corrdiacritics_restore--doplnění-diakritiky) | Doplnění diakritiky | 1 | `text_edit` | deterministic | ✓ |
 | [`corr.punctuation_restore`](#corrpunctuation_restore--doplnění-interpunkce) | Doplnění interpunkce | 2 | `text_edit` | deterministic |  |
 | [`corr.whitespace_hyphenation`](#corrwhitespace_hyphenation--oprava-mezer-dělení-slov-a-zalomení-řádků) | Oprava mezer, dělení slov a zalomení řádků | 1 | `text_edit` | deterministic | ✓ |
@@ -1118,6 +1119,81 @@ BEZ ZMĚN
 **Limitations:** Agreement errors such as "malé lvíčata" are on the border between spelling and grammar (Czech school tradition counts them as pravopis); the edit type records which rule applied.
 
 Related: `corr.grammar_correct`, `corr.diacritics_restore`
+
+### `corr.capitalization_restore` – Obnovení velkých a malých písmen
+
+Restore the original upper and lower case of a passage whose case is missing or wrong (all lower case, all upper case, sentence starts, names, random words), changing only the case of letters.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: passage of 10-250 words with corrupted letter case; punctuation, whitespace, diacritics and digits are those of the original |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 10–250 words. Clean passages (contemporary edited text, historical transcriptions with their own period capitalization, which is kept, not modernized). Corruption lowercase / uppercase recases the whole passage; sentence_start lower-cases the capital of every sentence or line start; names lower-cases every capitalized or upper-case word inside a sentence (proper and geographical names, acronyms: the letters the source shows, not a named-entity claim); mixed gives a random 15-40 % of the words missing or wrong case. Letters whose other case is not a single letter folding back to them (ß, ſ) are never recased. Unlike corr.spelling_correct (error_types capitalization: a few sparse case errors among other misspellings) the corruption is systematic at passage scale, and unlike corr.punctuation_restore (punctuation_and_case) the punctuation is given and stays. |
+| Canonical target | `text_edit` – Case changes only: one edit (type capitalization) per word whose case differs; input and target have the same length and the same case-folded text. |
+| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections |
+| Generation | **deterministic** – The case corruption is a recorded transform of a clean source span (whole-text recase, or word replacements with their seed); the target is the source span and the edits invert the corruption (czech_gen.det.correction, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `corruption` (lowercase, uppercase, sentence_start, names, mixed, none)
+
+**Validation:** target – the target is the source span; input and target are equal up to letter case (same length; punctuation; whitespace; diacritics; digits). Format – representation checks. Metric – exact match; word-level case accuracy; precision/recall of case edits.
+
+**Empty / no-change cases:** Correct input (corruption none): unchanged / BEZ ZMĚN. Capitalization that context does not decide (a lower-cased word that can be a name or a common noun, honorific capitals, period-specific capitals of a historical text) follows the source, which is a conventional reference, not the only valid answer. (share 0.1)
+
+**Instruction seeds:**
+
+- „Oprav velká a malá písmena. Nic jiného neměň.“ *(terse)*
+- „V textu jsou špatně použita velká a malá písmena. Oprav je a měň jen velikost písmen, ne slova, interpunkci ani mezery. Pokud je text v pořádku, napiš BEZ ZMĚN.“ *(explicit_output)*
+- „Obnov v textu správná velká písmena na začátcích vět, ve vlastních jménech, zeměpisných názvech a zkratkách a malá písmena všude jinde. Slova, interpunkci ani mezery neměň.“ *(descriptive)*
+- „Tenhle text mi přišel celý malými písmeny. Můžeš v něm doplnit velká písmena tam, kam patří? Jinak ho prosím neměň.“ *(user_request)*
+- „Text je napsaný celý velkými písmeny. Přepiš ho s obvyklými velkými a malými písmeny a nic dalšího neměň.“ *(user_request)*
+- „Uprav velikost písmen v textu tak, aby odpovídala jeho pravopisu; všechno ostatní ponech beze změny.“ *(descriptive, held out)*
+
+**Example 1** (representation `corrected_text`; corruption: lowercase):
+
+```text
+v roce 1918 vzniklo československo. tomáš garrigue masaryk se stal jeho prezidentem.
+```
+
+Output:
+
+```text
+V roce 1918 vzniklo Československo. Tomáš Garrigue Masaryk se stal jeho prezidentem.
+```
+
+**Example 2** (representation `edit_list`; corruption: mixed):
+
+```text
+Sídlo firmy je V brně, pobočky má v ostravě a od roku 2019 i V Praze. Firma je členem hk čr.
+```
+
+Output:
+
+```text
+V → v
+brně → Brně
+ostravě → Ostravě
+V → v
+hk → HK
+čr → ČR
+```
+
+**Example 3** (representation `unchanged_marker`; corruption: none):
+
+```text
+Schůze se uskuteční ve středu od 17 hodin v zasedací místnosti.
+```
+
+Output:
+
+```text
+BEZ ZMĚN
+```
+
+**Limitations:** Corruptions are synthetic; whole-text upper case removes every case cue, so names and acronyms are recovered from knowledge and context only. Partial modes use the source's own letters (capitalized words inside sentences), not named-entity annotation, so a capitalized word after an abbreviation can count as a sentence start. Historical sources keep their period capitalization, which may differ from current rules.
+
+Related: `corr.spelling_correct`, `corr.punctuation_restore`
 
 ### `corr.diacritics_restore` – Doplnění diakritiky
 

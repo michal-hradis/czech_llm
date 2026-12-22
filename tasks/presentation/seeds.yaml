@@ -21,6 +21,10 @@ seeds:
     3: {when: {return: [clean_text]}}
     4: {when: {return: [clean_text], artifact_types: [running_head, page_number]}}
     5: {when: {return: [removed_lines]}}
+  corr.capitalization_restore:
+    1: {renderings: [unchanged_marker], format: own}
+    3: {when: {corruption: [lowercase]}}
+    4: {when: {corruption: [uppercase]}}
   corr.duplicate_remove:
     1: {when: {unit: [line]}}
     2: {when: {unit: [sentence]}}

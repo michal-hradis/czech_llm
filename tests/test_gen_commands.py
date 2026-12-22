@@ -60,6 +60,21 @@ def test_literal_commands():
     assert out({"op": "remove_chars", "chars": "digits"}).startswith("Obec leží u Labe. Má obyvatel a")
     assert out({"op": "remove_chars", "chars": "punctuation"}).startswith("Obec leží u Labe Má 600 obyvatel a starý kostel\n\n")
     assert out({"op": "remove_chars", "chars": "parentheses"}).count("základní.") == 1
+
+
+def test_removing_commas_drops_a_standalone_comma_with_its_space_and_says_so():
+    text = "Jablka , hrušky, švestky a třešně."
+    cmd = {"op": "remove_chars", "chars": "comma"}
+    assert C.plan_edits(text, cmd)[0] == "Jablka hrušky švestky a třešně."
+    for v in range(4):
+        assert any(n in C.describe(dict(cmd, v=v)) for n in C.EMPTY_WORD_NOTE)
+
+
+def test_an_occurrence_selection_is_not_contradicted_by_the_matching_note():
+    for v in range(4):
+        cmd = {"op": "case", "mode": "upper", "v": v,
+               "select": {"pattern": "obec", "occurrence": "second", "matching": "exact_string"}}
+        assert "každý" not in C.describe(cmd)
     assert '"starý"' in out({"op": "replace_chars", "chars": "quotes"})
     assert "####" in out({"op": "replace_chars", "chars": "digits"})
 
