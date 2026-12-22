@@ -1,0 +1,38 @@
+# Monolingual unit alignment and original-continuation selection (#28,
+# docs/generation_deterministic.md): a representative batch on dataset v0.2 train with the
+# definitive bench-0.2 exclusions. No teacher is involved, so the run is a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_align.yaml --out data/generation/det-28-align
+#   uv run czech-gen generate --config configs/generation/det_align.yaml --out data/generation/det-28-align
+#   uv run czech-gen validate --config configs/generation/det_align.yaml --out data/generation/det-28-align
+name: det-align
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 28
+tasks:
+  seg.unit_align:
+    n: 60
+    sampler: align_versions
+    generator: aligned_units
+    length_words: [20, 400]
+    n_units: [3, 8]
+    parameters:
+      # a plain copy (same, none, not reordered, no unaligned units) is never generated
+      segmentation: {choice: {same: 1, resegmented: 2, lines: 2}}
+      noise: {choice: {none: 2, ocr: 2, diacritics: 1}}
+      reordered: {choice: {false: 2, true: 1}}
+      allow_unaligned: {choice: {true: 2, false: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
+  seg.continuation_select:
+    n: 60
+    sampler: continuation_candidates
+    generator: original_continuation
+    length_words: [30, 500]
+    n_candidates: [2, 5]
+    none_share: 0.15
+    parameters:
+      distractors: {choice: {other_documents: 1, same_document: 1, mixed: 2}}
+      may_be_none: {choice: {true: 3, false: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
