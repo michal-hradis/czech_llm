@@ -387,6 +387,21 @@ tasks:
         (separated by commas/semicolons/conjunctions) is covered. Structured -> prose uses the
         fixed prose templates (deterministic).
       resources: [teacher_llm, align_tool]
+      routes:
+        catalogue_metadata:
+          method: deterministic
+          description: >-
+            Real catalogue metadata of the dataset's documents as known records (#28): Wikisource
+            works (název, autor, rok, žánr, překladatel), Kramerius items of semANT (název, druh,
+            místo vydání, vydavatel, rok; historical catalogue spelling kept) and parliamentary
+            stenographic records of PSP (označení, schůze, den, datum). 2-8 records of one
+            catalogue with a subset of its fields; missing values (no author, no place) stay
+            null. The input is the records in from_format, the target the records themselves;
+            the generator recomputes both from the documents (czech_gen/det/records.py).
+          select: {source: [wikisource, semant, psp]}
+          length_words: [10, 250]
+          resources: [dataset_historical, dataset_ocr]
+          validation: ["the input re-rendered from the recomputed records equals the input", "verbatim values in the input", "from_format differs from to_format"]
     validation:
       evaluation: {approach: [reference], notes: "the input data is the reference"}
       target: [verbatim values in the input, item count equals the enumeration, "round-trip: rendering the target back to the input format reproduces the input (structured inputs)"]
@@ -400,6 +415,10 @@ tasks:
       - {text: "Převeď údaje do tabulky se sloupci {columns}.", style: terse}
       - {text: "Přepiš tabulku do formátu JSON. Nic nevynechávej ani nepřidávej; chybějící údaje uveď jako null.", style: explicit_output}
       - {text: "Mám tady výčet v textu, potřebuji z něj udělat přehlednou tabulku. Zachovej jména přesně tak, jak jsou napsaná.", style: user_request}
+      - {text: "Převeď následující záznamy do jiného formátu.", style: terse}
+      - {text: "Tady jsou záznamy z katalogu. Potřebuji je v jiné podobě, obsah ale musí zůstat stejný.", style: user_request}
+      - {text: "Přepiš uvedené údaje do požadovaného formátu; každý záznam převeď celý a ve stejném pořadí.", style: explicit_output}
+      - {text: "Převeď data z jednoho zápisu do jiného beze ztráty informací.", style: descriptive, heldout: true}
     examples:
       - input:
           data: "Na valné hromadě byli zvoleni: Jan Novák předsedou, Marie Dvořáková jednatelkou a Petr Svoboda pokladníkem."

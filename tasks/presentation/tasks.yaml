@@ -165,6 +165,27 @@ tasks:
     unstated: {n_gaps: the input shows the markers}
     input: [{field: text, kind: text}]
 
+  gen.format_convert:
+    partition: {}
+    stated:
+      - param: type_normalization
+        when: {type_normalization: [none]}
+        text: ["Hodnoty opiš přesně tak, jak jsou uvedeny, nic nevynechávej ani nepřidávej.", "Obsah neměň: každý údaj převezmi doslova a žádný nevynech ani nepřidej."]
+      - param: type_normalization
+        when: {type_normalization: [numbers]}
+        text: ["Číselné údaje (rok, číslo schůze) zapiš jako čísla JSON, ne jako řetězce; ostatní hodnoty opiš doslova.", "Roky a čísla uveď jako čísla bez uvozovek, ostatní údaje převezmi beze změny."]
+      - param: type_normalization
+        when: {type_normalization: [dates]}
+        text: ["Data převeď do tvaru RRRR-MM-DD (např. 1900-04-03); ostatní hodnoty opiš doslova.", "Datum zapiš ve formátu ISO RRRR-MM-DD, ostatní údaje převezmi beze změny."]
+    unstated: {from_format: the input shows it}
+    renderings:
+      require:
+        markdown_table: {to_format: [markdown_table]}
+        json: {to_format: [json]}
+      exclude: {json_object: "several records", prose: "the fixed sentence template cannot be stated to the student"}
+    supported: {to_format: [markdown_table, json]}
+    input: [{field: data, kind: text}]
+
   # ------------------------------------------------------------------ classification
   cls.period_estimate:
     partition: {}

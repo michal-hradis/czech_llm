@@ -379,7 +379,8 @@ class Presenter:
         if ttype == "records" and isinstance(tgt.get("fields"), dict):     # the record's own fields
             names = list(tgt["fields"])
             f["json_keys"] = " a ".join(", ".join(f'"{k}"' for k in names).rsplit(", ", 1))
-            f["columns"] = ", ".join(names)
+            f["columns"] = ", ".join((v.get("label") if isinstance(v, dict) else None) or k   # table headings
+                                     for k, v in tgt["fields"].items())
             f["line_template"] = "„" + "; ".join(f"{k}: …" for k in names) + "“ (údaj bez hodnoty vynech)"
         for k, v in p.items():             # integer parameters (max_items, n_items) as such
             if isinstance(v, int) and not isinstance(v, bool):
