@@ -1,0 +1,22 @@
+# Capitalization restoration with known targets (#57, docs/generation_deterministic.md): a
+# representative batch on dataset v0.2 train with the definitive bench-0.2 exclusions. No teacher
+# is involved, so the run is a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_capitalization.yaml --out data/generation/det-57
+#   uv run czech-gen generate --config configs/generation/det_capitalization.yaml --out data/generation/det-57
+#   uv run czech-gen validate --config configs/generation/det_capitalization.yaml --out data/generation/det-57
+name: det-capitalization
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 57
+tasks:
+  corr.capitalization_restore:
+    n: 120
+    sampler: case_corruption
+    generator: restore_case
+    length_words: [10, 250]
+    parameters:
+      corruption: {choice: {lowercase: 4, uppercase: 1, sentence_start: 2, names: 2, mixed: 3, none: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
