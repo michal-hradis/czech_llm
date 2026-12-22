@@ -251,15 +251,22 @@ every paragraph labelled exactly once, labels from the set, single vs multi labe
 
 ### Extractive summary (`sum.extractive`)
 
-**Input.** A run of 6–40 sentences of one document, under opaque sentence ids, as in the
-segmentation tasks. `k` is at most 30 % of the sentences.
+**Input.** A contiguous run of 5–40 of the document's sentence spans, under opaque sentence ids,
+as in the segmentation tasks. The run is chosen first, from all sentence spans, so no sentence in
+it is left out. A run with a sentence over 100 words or one across a paragraph break (a
+segmentation failure) is not used, and up to 4 other positions are tried. `k` is at most 30 % of
+the sentences, except the catalogue's select-all edge case (`select_all_share`, 2 %): a run of
+exactly `k` sentences, all selected, made without a teacher request.
 
 **Selection.**
 - **The teacher's part.** It writes only a reference summary, about `k` sentences long. The
   summary is gated: no new numbers, no other script, not longer than the text.
 - **The code's part.** It selects the `k` sentences greedily, maximizing ROUGE-2 + chrF/100
   against the reference. Ties go to the earlier sentence. A sentence with chrF > 60 to one
-  already selected is skipped as redundant. The teacher never names sentence ids.
+  already selected gets a soft penalty (a surface overlap, not proof of redundancy). The
+  teacher never names sentence ids.
+- **Kept for inspection.** The target keeps the reference summary and the oracle score
+  (`reference`, `oracle_score`), so a selection for another `k` can reuse the reference.
 
 **Not done:** the Wikipedia-lead oracle and the judge.
 
@@ -268,45 +275,65 @@ segmentation tasks. `k` is at most 30 % of the sentences.
 **Input.** A passage. A short heading-like first line is cut from the span, so the input does
 not contain its own title.
 
-**Gates:**
+**Gates (the explicit kind, length and shape):**
 - **Length:** title ≤ 12 words and subtitle ≤ 20, both on one line; annotation 1–2 sentences;
   abstract and lead 2–5.
-- **Form:**
-  - no final period in titles;
-  - sentence case: a capitalized word must be a name in the text, and a name of the text must
-    keep its capitals;
-  - no quotation marks or label, and not the copied first sentence.
-- **Content:** no new digit groups and no other script.
+- **Form:** no final period in titles and not all capitals; no quotation marks around the
+  answer; no letters of another script.
+- **No label before the answer** (`Nadpis:`, `Anotace:`, …), unless the text itself uses that
+  word: a title of a text about headings may start with `Nadpis`.
 
-**Diagnostic.** A note lists capitalized words, not at a sentence start, that do not occur in
-the text.
+**Diagnostics, not gates** (notes):
+- capitalization that differs from the text's surface forms (an inflected name or a
+  sentence-initial word can differ legitimately);
+- digit groups not in the text (numbers can be spelled out or reformatted);
+- the first sentence of the text as the answer (a concise source sentence can be a valid title);
+- capitalized words, not at a sentence start, that do not occur in the text.
+
+**Presentation.** Only `title` and `annotation` have catalogue seeds, so the presentation entry
+declares `supported: {kind: [title, annotation]}`. `subtitle`, `abstract` and `lead` can be
+generated but are not presented until cores exist.
 
 **Not done:** deterministic headings as references, and the judge.
 
 ### Structured summaries (`sum.structured`)
 
-**Which passages get which mode.**
-- **timeline:** passages with at least three distinct years.
-- **arguments and thesis:** argumentative passages only. They must be of an argumentative genre,
-  have at least 3 argument markers per 150 words, and contain little dialogue.
+**Which passages get which mode.** Cues enrich the sampling; they do not decide which passages
+are admissible.
+- **timeline:** passages with at least two distinct years, plus `sparse_share` (15 %) of
+  passages with fewer: the catalogue's no-date case (an empty timeline, `Žádné`) and one-date
+  timelines. Several events in one year are allowed.
+- **arguments and thesis:** passages of an argumentative genre. Argumentative passages (at
+  least 3 argument markers per 150 words, little dialogue) are preferred; `plain_share` (15 %)
+  are other passages, where the teacher may answer that there are no arguments or no thesis. The
+  presentation states the empty answer for these modes (`empty` in
+  `tasks/presentation/tasks.yaml`).
 
 **Timeline items.** The teacher gives (date as written, normalized date, event) triples. The code
 checks:
 - **Date as written:** it occurs in the text.
 - **Normalized date:**
   - its year is written in the date or in the date's sentence;
-  - its day and month are the ones written, as numbers or month names, abbreviations included;
-  - a month-and-year date is reduced to the year.
+  - a numeric (`3. 4. 1920`, `16. XI. 1939`) or named (`14. května`, `listop.`) date is parsed by
+    position: the normalized day and month must be the written ones (`3. 4.` is not `4. 3.`);
+  - it is a valid calendar date (`31. 2. 1920` is refused);
+  - the written precision is kept: a written day and month give `D. M. YYYY`; otherwise only the
+    year (no invented day or month);
+  - another form (a feast day, `období 1938–1945`) keeps the teacher's normalization, with a
+    diagnostic note.
 
-The code then sorts the items by date and prefixes them with `YYYY – ` or `D. M. YYYY – `.
+The code then sorts the items by date and prefixes them with `YYYY – ` or `D. M. YYYY – `. The
+target also keeps the events: the date as written, its anchor in the text, the normalized date
+and the event.
 
 **Other modes:**
-- at most `max_items` items (the thesis exactly one sentence);
+- at most `max_items` items (the thesis at most one sentence; arguments and thesis may be empty);
 - distinct items of at most 45 words;
 - no new digit groups and no other script.
 
 **Presentation.** Seeds cover timeline, arguments and thesis. `key_facts` is generated, but it
-has no core until pools exist.
+has no core until pools exist. The extractive seed that said "Odpověz jejich čísly" now says
+"označeními", since sentence ids can be letters or codes.
 
 ## Smoke run (2026-12-22)
 
@@ -425,32 +452,34 @@ agreement). All six runs together cost $0.06.
 |---|---|
 | Config | `configs/generation/teacher_ext_summaries.yaml`, mode `smoke` |
 | Teacher | Gemma 4 31B |
-| Stored in | `data/generation/teacher-ext-summaries-5` |
+| Stored in | `data/generation/teacher-ext-summaries-6`, after the review of #50 |
 | Validation | `czech-gen validate` finds no problems |
 | Presentation | every accepted record is presented over 6 epochs |
 
-| Task | Accepted | Rejected | Cost |
-|---|---|---|---|
-| sum.extractive | 12 | 0 | $0.001 |
-| sum.title | 16 | 0 | $0.002 |
-| sum.structured | 16 | 0 | $0.003 |
+| Task | Accepted | Rejected | Content | Cost |
+|---|---|---|---|---|
+| sum.extractive | 12 | 0 | 1 select-all (no request) | $0.002 |
+| sum.title | 16 | 0 | 6 titles, 10 annotations | $0.002 |
+| sum.structured | 16 | 0 | 12 timelines (3 sparse: empty), 2 thesis, 1 arguments, 1 plain thesis / arguments empty | $0.002 |
 
-Four development runs preceded this one. All five runs together cost $0.04.
+Five development runs preceded this one. All six runs together cost $0.05.
 
 ### What the sample shows
 
 Each of these problems was found while reading the development runs and is now fixed:
 - **Wrong months.** Timeline dates were normalized with invented days or months (`červnu 1948`
-  became `1. 6. 1948`). Month abbreviations (`listop.`, `kv.`) were not recognized.
-- **Theses of stories.** Narrative texts labelled `nonfiction` got a "thesis". The
-  argumentativeness filter now removes most of them, but not all: one dialogue scene still had a
-  thesis.
-- **Lower-cased names.** After a sentence-case rejection, the teacher lower-cased names. The
-  reverse check now catches it.
+  became `1. 6. 1948`). Month abbreviations (`listop.`, `kv.`) were not recognized. Roman months
+  (`16. XI. 1939`) are now parsed too.
+- **Theses of stories.** Narrative texts labelled `nonfiction` got a "thesis". Non-argumentative
+  passages are now a deliberate small share where an empty answer is allowed; in this sample both
+  plain passages got an empty answer.
 - **Script glitches.** A Devanagari glitch in an annotation (`přisूरतीvuje`) was rejected by the
   script gate.
 - **Formulaic annotations.** Most annotations began with "Text popisuje". The prompt now asks for
-  the content directly.
+  the content directly; a few still do.
+
+**Remaining.** Annotations still contain teacher typos (`vraždvdu`, `přímlskem`) and a stray
+Polish word (`udziałem`); no gate catches those.
 
 ## Limitations
 
@@ -480,7 +509,8 @@ Each of these problems was found while reading the development runs and is now f
 - **Summaries:**
   - faithfulness and coverage are the teacher's; no judge checks them;
   - the extractive reference is a teacher summary, not a Wikipedia lead;
-  - catalogue cores that say "čísly" can be shown with letter ids.
+  - teacher typos and stray foreign words in titles and annotations are not caught;
+  - the lower-casing of names and the other capitalization proxies are notes only.
 - **Not generated yet:**
   - `hist.orthography_normalize` with UDPipe or MorfFlex checks (the catalogue's "lemma
     unchanged");

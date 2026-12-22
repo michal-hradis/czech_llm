@@ -410,7 +410,7 @@ tasks:
   sum.structured:
     partition: {mode: [timeline, arguments, thesis]}
     param_placeholders: [max_items]
-    empty: {mode: [timeline]}
+    empty: {mode: [timeline, arguments, thesis]}   # no dates; no arguments / thesis in a non-argumentative text
     stated:
       - param: max_items
         when: {mode: [timeline, arguments]}

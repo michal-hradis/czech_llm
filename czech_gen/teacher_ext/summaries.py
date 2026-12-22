@@ -1,19 +1,25 @@
 """Extractive, title and structured summaries with a teacher (#34).
 
-* sum.extractive: a run of 5-40 sentences of one document (opaque sentence ids, as the
-  segmentation tasks use them). The teacher writes a short reference summary; the selection is
-  then computed by code: a greedy oracle choosing the k sentences that maximize ROUGE-2 + chrF
-  against the reference (ties: the earlier sentence), skipping a sentence with chrF > 60 to an
-  already selected one (redundancy). The teacher never names sentence ids.
+* sum.extractive: a contiguous run of 5-40 sentence spans of one document (opaque sentence ids,
+  as the segmentation tasks use them). The teacher writes a short reference summary; the
+  selection is then computed by code: a greedy oracle choosing the k sentences that maximize
+  ROUGE-2 + chrF against the reference (ties: the earlier sentence), with a soft penalty for a
+  sentence of chrF > 60 to an already selected one. The teacher never names sentence ids. The
+  reference and the oracle score stay in the target for inspection and reuse with other k. The
+  select-all edge case (k = the number of sentences) needs no teacher request.
 * sum.title: a title, subtitle, annotation, abstract or lead of a passage, in a style. Gates:
-  length by kind, one line for titles, no final period and sentence case for titles (a
-  capitalized word after the first must be capitalized in the text), no quotes or preamble, not
-  the first sentence copied, numbers and capitalized words of the title present in the text.
+  length by kind, one line and no final period for titles, no quotes, no label before the
+  answer (unless the text uses that word). Capitalization against the source, digit groups not in
+  the source and a copied first sentence are diagnostic notes.
 * sum.structured: key facts, arguments, the thesis, or a timeline. Timeline items are built in
   code from the teacher's (date as written, normalized date, event) triples: the written date
-  must occur in the text and its year in the normalized value; items are sorted by the
-  normalized date and prefixed "YYYY – " or "D. M. YYYY – ". Other modes: at most max_items
-  items (thesis exactly one), no new digit groups, no duplicates, no other script.
+  must occur in the text and its year in the normalized value; a numeric or named date is
+  parsed by position (same day and month, a valid calendar date, the written precision kept);
+  other forms keep the teacher's normalization with a diagnostic. Items are sorted by the
+  normalized date and prefixed "YYYY – " or "D. M. YYYY – "; the events (quote, anchor, event)
+  stay in the target. Other modes: at most max_items items (thesis at most one; arguments and
+  thesis may be empty for a non-argumentative text), no new digit groups, no duplicates, no
+  other script.
 """
 
 from __future__ import annotations
@@ -84,60 +90,71 @@ def rouge2(hyp: str, ref: str) -> float:
     return 2 * p * rr / (p + rr)
 
 
-def oracle(sentences: dict[str, str], reference: str, k: int, redundancy: float = 60.0) -> tuple[list[str], float]:
+def oracle(sentences: dict[str, str], reference: str, k: int, redundancy: float = 60.0,
+           penalty: float = 0.01) -> tuple[list[str], float]:
     """Greedy: add the sentence that most increases ROUGE-2 + chrF/100 of the selection (in
-    document order) against the reference; skip sentences with chrF > `redundancy` to a selected
-    one. Returns the ids in document order and the final score."""
+    document order) against the reference, minus a soft redundancy penalty (`penalty` per chrF
+    point above `redundancy` to the most similar selected sentence: a surface overlap, not proof
+    of semantic redundancy). Always returns min(k, n) ids, in document order, and the final score."""
     ids = list(sentences)
     chosen: list[str] = []
     best_score = 0.0
-    while len(chosen) < k:
+    while len(chosen) < min(k, len(ids)):
         best = None
         for i in ids:
-            if i in chosen or any(chrf(sentences[i], sentences[j]) > redundancy for j in chosen):
+            if i in chosen:
                 continue
             sel = [x for x in ids if x in chosen or x == i]
             text = " ".join(sentences[x] for x in sel)
-            score = rouge2(text, reference) + chrf(text, reference) / 100
+            overlap = max((chrf(sentences[i], sentences[j]) for j in chosen), default=0.0)
+            score = rouge2(text, reference) + chrf(text, reference) / 100 - penalty * max(0.0, overlap - redundancy)
             if best is None or score > best[0] + 1e-9:
                 best = (score, i)
-        if best is None:
-            break
         chosen.append(best[1])
         best_score = best[0]
     return [x for x in ids if x in chosen], best_score
 
 
 class SentenceRun(Sampler):
-    """5-40 consecutive sentences of one document (in its paragraphs), each 4-80 words, as
-    {sentence id: text}; k at most 30 % of the sentences (else no instance)."""
+    """A contiguous run of the document's sentence spans, 5-40 sentences (`n_sentences`), as
+    {sentence id: text}. The run is chosen first, from all sentence spans, so no sentence in it
+    is left out; a run with a sentence of more than `max_sentence_words` (100) words or across a
+    paragraph break (a segmentation failure) is not used, and up to `tries` (4) other positions are
+    tried. k is at most 30 % of the sentences, except the catalogue's select-all edge case
+    (`select_all_share`, default 0.02): a run of exactly k sentences (k >= 2), all selected."""
     name = "sentence_run"
-    version = "1"
+    version = "2"
 
     def make(self, ctx, task, spec, doc, stratum):
         text = doc["text"]
-        spans = [(a, b) for a, b in units.sentence_spans(text) if 4 <= len(words(text[a:b])) <= 80
-                 and "\n" not in text[a:b]]
-        lo, hi = spec.get("n_sentences", [6, 25])
-        if len(spans) < lo:
-            return None
-        rng = ctx.rng(task["id"], "run", doc["id"])
-        n = min(len(spans), rng.randint(lo, hi))
-        start = int(ctx.u(task["id"], "pos", doc["id"]) * (len(spans) - n + 1))
-        run = spans[start:start + n]
-        texts = [text[a:b] for a, b in run]
-        n_words = sum(len(words(t)) for t in texts)
-        if not spec["length_words"][0] <= n_words <= spec["length_words"][1] or len(set(texts)) != n:
-            return None
-        if not ctx.text_ok(" ".join(texts), spec):
-            return None
+        spans = units.sentence_spans(text)
         p = ctx.parameters(task, spec, doc)
-        if int(p["k"]) > 0.3 * n:
+        k = int(p["k"])
+        rng = ctx.rng(task["id"], "run", doc["id"])
+        lo, hi = spec.get("n_sentences", [6, 25])
+        select_all = k >= 2 and rng.random() < spec.get("select_all_share", 0.02)
+        n = k if select_all else min(len(spans), rng.randint(lo, hi))
+        if len(spans) < max(n, 1) or (not select_all and (n < lo or k > 0.3 * n)):
             return None
-        ids = [item_id(doc["id"], a, b) for a, b in run]
-        return make_instance(task_id=task["id"], parameters=p, input={"sentences": dict(zip(ids, texts))},
-                             sources=[source_ref(doc, s, "main", f"sentences.{i}") for i, s in zip(ids, run)],
-                             sampler=self.info(), seed=ctx.seed, strata=stratum)
+        longest = spec.get("max_sentence_words", 100)
+        u = ctx.u(task["id"], "pos", doc["id"])
+        for t in range(spec.get("tries", 4)):
+            start = int(((u + t * 0.618) % 1.0) * (len(spans) - n + 1))
+            run = spans[start:start + n]
+            texts = [text[a:b] for a, b in run]
+            if any(len(words(x)) > longest or not words(x) or re.search(r"\n\s*\n", x) for x in texts):
+                continue
+            n_words = sum(len(words(x)) for x in texts)
+            if not select_all and not spec["length_words"][0] <= n_words <= spec["length_words"][1]:
+                continue
+            if len(set(texts)) != n or not ctx.text_ok(" ".join(texts), spec):
+                continue
+            ids = [item_id(doc["id"], a, b) for a, b in run]
+            return make_instance(task_id=task["id"], parameters=p, input={"sentences": dict(zip(ids, texts))},
+                                 sources=[source_ref(doc, sp, "main", f"sentences.{i}") for i, sp in zip(ids, run)],
+                                 sampler=self.info(), seed=ctx.seed,
+                                 strata={**stratum, "select_all": True} if select_all else stratum)
+        return None
 
 
 EXTRACTIVE_PROMPT = """Summarize the Czech text below in {k_sentences} in Czech: the most important
@@ -154,15 +171,17 @@ JSON: {"summary": "..."}"""
 
 class ExtractiveTeacher(TeacherGenerator):
     name = "extractive_teacher"
-    version = "1"
+    version = "2"
     prompt_version = "ext-1"
     max_output_tokens = 400
     SUPPORTED = {"order": ("document_order",)}
     REQUIRED_PARAMS = ("k",)
     checks = ("the teacher's reference summary: no new digit groups, no other script, not longer than the text",
-              "the selection is computed by code (greedy ROUGE-2 + chrF oracle against the reference), exactly k "
-              "sentence ids in document order, no two selected sentences with chrF > 60 to each other")
-    diagnostics = ("the oracle score (ROUGE-2 + chrF/100) of the selection (a note)",)
+              "the selection is computed by code (greedy ROUGE-2 + chrF oracle against the reference, a soft "
+              "penalty for chrF > 60 to a selected sentence), exactly k sentence ids in document order",
+              "select-all edge case (k = the number of sentences): every id, without a teacher request")
+    diagnostics = ("the oracle score (ROUGE-2 + chrF/100); the reference summary and the score are kept in the "
+                   "target (`reference`, `oracle_score`) for inspection and reuse with other k",)
     limitations = ("the reference is a teacher summary, not a Wikipedia lead, and no judge checks it",
                    "a greedy oracle: not the optimal k-subset")
 
@@ -197,10 +216,19 @@ class ExtractiveTeacher(TeacherGenerator):
             raise Reject("; ".join(problems))
         k = int(inst["parameters"]["k"])
         selected, score = oracle(inst["input"]["sentences"], ref, k)
-        if len(selected) != k:
-            raise Reject(f"only {len(selected)} non-redundant sentences")
         self.note(f"diagnostic: oracle score {score:.3f}")
-        return {"selected": selected}
+        return {"selected": selected, "reference": " ".join(ref.split()), "oracle_score": round(score, 4)}
+
+    def requests(self, inst):
+        if int(inst["parameters"]["k"]) >= len(inst["input"]["sentences"]):
+            return {}                         # select-all: no teacher request
+        return {"main": self.request(inst)}
+
+    def combine(self, inst, values):
+        if not values:
+            self.note("no teacher request: k equals the number of sentences, every sentence is selected")
+            return {"selected": list(inst["input"]["sentences"]), "reference": None, "oracle_score": None}
+        return values["main"]
 
     def validate(self, rec, target):
         ids = list(rec["input"]["sentences"])
@@ -269,9 +297,22 @@ class TitlePassage(GenericSampler):
                              sources=inst["sources"], sampler=self.info(), seed=ctx.seed, strata=stratum)
 
 
+def _label_prefix(out: str, text: str) -> str | None:
+    """A label before the answer ("Nadpis: ...", "Anotace: ..."), unless the text itself uses
+    that word (a legitimate title about headings or annotations)."""
+    m = _PREAMBLE.match(out)
+    if not m:
+        return None
+    word = m.group(1).lower()
+    return None if word[:5] in text.lower() else m.group(0)
+
+
 def title_problems(out: str, text: str, kind: str) -> list[str]:
+    """Gates: the explicit kind, length and shape of the answer."""
     p = []
     n = len(words(out))
+    if not words(out):
+        return ["an empty answer"]
     if kind in WORD_LIMIT:
         if "\n" in out:
             p.append("a title is one line")
@@ -279,16 +320,6 @@ def title_problems(out: str, text: str, kind: str) -> list[str]:
             p.append(f"{n} words; at most {WORD_LIMIT[kind]}")
         if out.rstrip().endswith("."):
             p.append("no final period in a title")
-        ws = words(out)
-        text_words = set(words(text))
-        lower_text = {w.lower() for w in text_words}
-        for w in ws[1:]:
-            if w[:1].isupper() and not w.isupper() and w not in text_words and w.lower() in lower_text:
-                p.append(f"{w!r} is capitalized but not a name in the text (sentence case)")
-                break
-            if w[:1].islower() and w not in text_words and w.capitalize() in text_words:
-                p.append(f"{w!r}: keep the capitals of names as in the text")
-                break
         if out.isupper() and n > 1:
             p.append("not in capitals; sentence case")
     else:
@@ -300,17 +331,40 @@ def title_problems(out: str, text: str, kind: str) -> list[str]:
             p.append(f"{n} words is too long")
     if out[:1] in "\"„“'‚" and out[-1:] in "\"“”'‘":
         p.append("no quotation marks around the answer")
-    if _PREAMBLE.match(out):
-        p.append("no label before the answer")
-    first = re.split(r"(?<=[.!?])\s", text.strip(), maxsplit=1)[0]
-    if out.strip().rstrip(".") == first.strip().rstrip("."):
-        p.append("the first sentence copied")
-    nd = new_digits(out, text)
-    if nd:
-        p.append(f"numbers not in the text: {', '.join(nd)}")
+    label = _label_prefix(out, text)
+    if label:
+        p.append(f"no label ({label!r}) before the answer")
     if foreign_letters(out, text):
         p.append(f"letters of another script ({''.join(foreign_letters(out, text))}): write Czech words only")
     return p
+
+
+def title_diagnostics(out: str, text: str, kind: str) -> list[str]:
+    """Style proxies, recorded as notes: capitalization against the source's surface forms (an
+    inflected name or a sentence-initial word can differ legitimately), digit groups not in the
+    text (numbers can be spelled out or reformatted), a copied first sentence (a concise source
+    sentence can be a valid title or summary), and capitalized words not in the text."""
+    d = []
+    if kind in WORD_LIMIT:
+        text_words = set(words(text))
+        lower_text = {w.lower() for w in text_words}
+        for w in words(out)[1:]:
+            if w[:1].isupper() and not w.isupper() and w not in text_words and w.lower() in lower_text:
+                d.append(f"{w!r} capitalized, lower case in the text")
+                break
+            if w[:1].islower() and w not in text_words and w.capitalize() in text_words:
+                d.append(f"{w!r} lower case, capitalized in the text")
+                break
+    first = re.split(r"(?<=[.!?])\s", text.strip(), maxsplit=1)[0]
+    if out.strip().rstrip(".") == first.strip().rstrip("."):
+        d.append("the first sentence of the text")
+    nd = new_digits(out, text)
+    if nd:
+        d.append(f"digit groups not in the text: {', '.join(nd)}")
+    caps = _unknown_caps(out, text)
+    if caps:
+        d.append(f"capitalized words not in the text: {', '.join(caps)}")
+    return d
 
 
 def _unknown_caps(out: str, text: str) -> list[str]:
@@ -330,16 +384,16 @@ def _unknown_caps(out: str, text: str) -> list[str]:
 
 class TitleTeacher(TeacherGenerator):
     name = "title_teacher"
-    version = "3"
+    version = "4"
     prompt_version = "title-2"
     max_output_tokens = 300
     SUPPORTED = {"kind": tuple(KIND_EN), "style": tuple(STYLE_EN)}
-    checks = ("length by kind (title <= 12 words, subtitle <= 20 words, one line, no final period; annotation 1-2 "
-              "and abstract / lead 2-5 sentences)",
-              "sentence case for titles (a capitalized word after the first is capitalized in the text), no "
-              "quotation marks, no label, not the first sentence copied",
-              "no digit groups that the text does not contain, no letters of another script")
-    diagnostics = ("capitalized words of the answer that do not occur in the text (a note)",)
+    checks = ("length by kind (title <= 12 words, subtitle <= 20 words, one line, no final period, not all "
+              "capitals; annotation 1-2 and abstract / lead 2-5 sentences)",
+              "no quotation marks around the answer, no label before it (unless the text uses that word), no "
+              "letters of another script")
+    diagnostics = ("notes: capitalization differing from the text, digit groups not in the text, the first "
+                   "sentence copied, capitalized words not in the text",)
     limitations = ("accuracy and informativeness are the teacher's (the catalogue's judge is not run)",
                    "no deterministic headings (Wikipedia sections, periodical headlines) as references")
 
@@ -362,9 +416,8 @@ class TitleTeacher(TeacherGenerator):
         problems = title_problems(out, inst["input"]["text"], kind)
         if problems:
             raise Reject("; ".join(problems))
-        caps = _unknown_caps(out, inst["input"]["text"])
-        if caps:
-            self.note(f"diagnostic: capitalized words not in the text: {', '.join(caps)}")
+        for d in title_diagnostics(out, inst["input"]["text"], kind):
+            self.note("diagnostic: " + d)
         return {"text": out}
 
     def validate(self, rec, target):
@@ -378,9 +431,14 @@ MODE_EN = {"key_facts": "the key facts of the text: one fact per item, a short s
            "arguments": "the author's main arguments, in the order of the text: one argument per item, a short "
                         "sentence each, as the author argues it (not your opinion of it)",
            "thesis": "the author's main claim (thesis) in exactly one sentence"}
+NONE_EN = {"arguments": "If the text does not argue for anything (e.g. it only narrates or describes), answer "
+                        "{\"items\": []}.",
+           "thesis": "If the text has no thesis (it only narrates or describes), answer {\"items\": []}.",
+           "key_facts": ""}
 STRUCTURED_PROMPT = """From the Czech text below, write {mode}. At most {max_items} items.
 Write in Czech, in contemporary language, also when the text is historical. Use only what the
 text says: no facts, names or numbers that it does not contain. Items must not repeat each other.
+{none}
 
 TEXT:
 <<<
@@ -409,11 +467,14 @@ _NORM = re.compile(r"^(?:(\d{1,2})\.\s*(\d{1,2})\.\s*)?(\d{3,4})$")
 
 
 class StructuredPassage(GenericSampler):
-    """generic_text; mode timeline only for a passage with at least three distinct years, and
-    arguments / thesis only for argumentative passages (`argumentative`). A configured mode the
-    passage does not suit gives no instance."""
+    """generic_text. Cues enrich the sampling, they do not decide admissibility: mode timeline
+    prefers passages with at least two distinct years, but `sparse_share` (0.15) of its instances
+    take passages with fewer (no-date and one-date cases: an empty or short timeline); arguments /
+    thesis prefer argumentative passages (`argumentative`), but `plain_share` (0.15) take other
+    passages of an argumentative genre, where an empty answer (no thesis / no arguments) is
+    allowed."""
     name = "structured_passage"
-    version = "2"
+    version = "3"
     ARGUMENT_GENRES = ("administrative", "periodical", "nonfiction", "scientific")
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -421,16 +482,25 @@ class StructuredPassage(GenericSampler):
         if inst is None:
             return None
         mode = inst["parameters"].get("mode")
-        years = set(_YEAR.findall(inst["input"]["text"]))
-        if mode == "timeline" and len(years) < 3:
-            return None
-        if mode in ("arguments", "thesis") and not argumentative(inst["input"]["text"], doc.get("genre")):
-            return None
+        text = inst["input"]["text"]
+        u = ctx.u(task["id"], "cue", doc["id"])
+        cue = None
+        if mode == "timeline":
+            cue = "dated" if len(set(_YEAR.findall(text))) >= 2 else "sparse"
+            if cue == "sparse" and u >= spec.get("sparse_share", 0.15):
+                return None
+        if mode in ("arguments", "thesis"):
+            if doc.get("genre") not in self.ARGUMENT_GENRES:
+                return None
+            cue = "argumentative" if argumentative(text, doc.get("genre")) else "plain"
+            if cue == "plain" and u >= spec.get("plain_share", 0.15):
+                return None
         p = dict(inst["parameters"])
         if mode == "thesis":
             p["max_items"] = 1
         return make_instance(task_id=task["id"], parameters=p, input=inst["input"], sources=inst["sources"],
-                             sampler=self.info(), seed=ctx.seed, strata=stratum)
+                             sampler=self.info(), seed=ctx.seed,
+                             strata={**stratum, "cue": cue} if cue else stratum)
 
 
 _ARG_MARKERS = re.compile(r"\b(proto|tedy|totiž|však|neboť|musíme|musí|nutno|třeba|myslím|domnívám|soudím|"
@@ -451,19 +521,65 @@ def argumentative(text: str, genre: str | None) -> bool:
     return len(_ARG_MARKERS.findall(text)) * 150 >= 3 * n and len(_DIALOGUE.findall(text)) <= 2
 
 
-def _day_month_problem(date_text: str, month: int, day: int) -> str | None:
-    """The day and month of a normalized date must be those written: a month name, or the
-    numbers of a numeric date."""
-    low = date_text.lower()
-    named = next((m for stem, m in MONTHS if re.search(r"\b" + stem, low)), None)
-    nums = [int(x) for x in re.findall(r"\d+", date_text) if len(x) <= 2]
-    if named is not None and month and month != named:
-        return f"month {month} for a date in month {named}"
-    if month and named is None and month not in nums:
-        return f"month {month} not written"
-    if day and day not in nums:
-        return f"day {day} not written"
-    return None
+_NUMERIC_DATE = re.compile(r"(?<!\d)(\d{1,2})\.\s*(\d{1,2})\.")
+_ROMAN_DATE = re.compile(r"(?<!\d)(\d{1,2})\.\s*(XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)\.")
+_ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8, "IX": 9, "X": 10, "XI": 11, "XII": 12}
+_DAY_NAMED = re.compile(r"(?<!\d)(\d{1,2})\.\s*([^\W\d_]+)")
+
+
+def _month_of(word: str) -> int | None:
+    low = word.lower()
+    return next((m for stem, m in MONTHS if low.startswith(stem)), None)
+
+
+def written_date(date_text: str) -> tuple[int | None, int | None, bool]:
+    """(day, month, parsed) of a date as written: a numeric "D. M." (also a Roman month,
+    "16. XI.") by position, a day before a
+    month name, or a month name alone; (None, None, True) for a year alone; parsed is False for
+    another form (a feast day, a relative date, "počátkem ..."), whose normalization stays the
+    teacher's (silver, with a diagnostic)."""
+    m = _NUMERIC_DATE.search(date_text)
+    if m:
+        return int(m.group(1)), int(m.group(2)), True
+    m = _ROMAN_DATE.search(date_text)
+    if m:
+        return int(m.group(1)), _ROMAN[m.group(2)], True
+    for m in _DAY_NAMED.finditer(date_text):
+        mo = _month_of(m.group(2))
+        if mo:
+            return int(m.group(1)), mo, True
+    named = [mo for w in re.findall(r"[^\W\d_]+", date_text) if (mo := _month_of(w)) and len(w) >= 3]
+    if named:
+        return None, named[0], True
+    rest = re.sub(r"(?<!\d)\d{3,4}(?!\d)", "", date_text)
+    plain = not re.search(r"\d", rest) and not re.search(r"[^\W\d_]{3,}", re.sub(
+        r"\b(roku|rok|roce|r|léta|létě|v|ve|od|do|a|až|z|ze|kolem|asi|okolo|po|před)\b", "", rest, flags=re.I))
+    return None, None, plain
+
+
+def _date_problem(date_text: str, y: int, mo: int, day: int) -> tuple[str | None, str | None]:
+    """(problem, diagnostic) of a normalized date against the date as written: the day and month
+    in position, a valid calendar date, the written precision kept (a written day and month give
+    D. M. YYYY, else the year only: no invented day or month)."""
+    import datetime
+    if day or mo:
+        try:
+            datetime.date(y, mo, day)
+        except ValueError:
+            return f"{day}. {mo}. {y} is not a calendar date", None
+    wd, wm, parsed = written_date(date_text)
+    if not parsed:
+        return None, f"date {date_text!r} normalized by the teacher as {day or ''}{'. ' if day else ''}" \
+                     f"{mo or ''}{'. ' if mo else ''}{y}"
+    if wd is not None and wm is not None:
+        if (day, mo) == (0, 0):
+            return f"the text gives the day and month ({wd}. {wm}.): use D. M. YYYY", None
+        if (day, mo) != (wd, wm):
+            return f"day {day} and month {mo}, but the text writes {wd}. {wm}.", None
+        return None, None
+    if day or mo:
+        return "the text gives no day" + (" and month" if wm is None else "") + ": use the year only", None
+    return None, None
 
 
 def _date_key(norm: str) -> tuple[int, int, int]:
@@ -481,22 +597,26 @@ def _fmt_date(norm: str) -> str:
 
 class StructuredTeacher(TeacherGenerator):
     name = "structured_teacher"
-    version = "3"
-    prompt_version = "struct-2"
+    version = "4"
+    prompt_version = "struct-3"
     max_output_tokens = 900
     REQUIRED_PARAMS = ("max_items",)
     SUPPORTED = {"mode": ("key_facts", "arguments", "thesis", "timeline")}
     checks = ("at most max_items items (thesis exactly one), distinct after case folding, one line each, no "
               "digit groups that the text does not contain, no letters of another script",
               "timeline: each date as written occurs in the text, its year is the year of the normalized date "
-              "(YYYY or D. M. YYYY), its day and month are the ones written (a month name or numbers); items sorted by the normalized date in code and "
-              "prefixed 'date – '")
-    diagnostics = ("capitalized words of the items that do not occur in the text (a note)",)
+              "(YYYY or D. M. YYYY); a numeric or named date is parsed by position: the same day and month, a "
+              "valid calendar date, the written precision kept (no invented day or month); items sorted by the "
+              "normalized date in code and prefixed 'date – '; the events (date quote, anchor, event) kept in "
+              "the target",
+              "arguments / thesis: an empty answer is allowed (no arguments / no thesis)")
+    diagnostics = ("capitalized words of the items that do not occur in the text (a note)",
+                   "timeline dates in another form (a feast day, 'počátkem roku') normalized by the teacher (a note)")
     limitations = ("faithfulness, coverage and the choice of facts or arguments are the teacher's (no judge)",
                    "timeline dates are matched as written; relative dates ('o rok později') are not resolved")
 
     def prompt_template(self):
-        return STRUCTURED_PROMPT + TIMELINE_PROMPT + repr(MODE_EN)
+        return STRUCTURED_PROMPT + TIMELINE_PROMPT + repr(MODE_EN) + repr(NONE_EN)
 
     def request(self, inst):
         p = inst["parameters"]
@@ -504,7 +624,8 @@ class StructuredTeacher(TeacherGenerator):
         if mode == "timeline":
             prompt = fill(TIMELINE_PROMPT, max_items=p["max_items"], text=inst["input"]["text"])
         else:
-            prompt = fill(STRUCTURED_PROMPT, mode=MODE_EN[mode], max_items=p["max_items"], text=inst["input"]["text"])
+            prompt = fill(STRUCTURED_PROMPT, mode=MODE_EN[mode], max_items=p["max_items"], none=NONE_EN[mode],
+                          text=inst["input"]["text"])
         return _request(prompt, self.max_output_tokens, self.temperature)
 
     def parse(self, inst, output):
@@ -520,12 +641,12 @@ class StructuredTeacher(TeacherGenerator):
             if not isinstance(items, list) or not all(isinstance(x, str) for x in items):
                 raise Reject('"items" must be a list of strings')
             items = [" ".join(x.split()).lstrip("-•* ").strip() for x in items if x.strip()]
-            if not items:
+            if not items and mode == "key_facts":
                 raise Reject("no items")
         problems = []
         k = int(p["max_items"])
-        if mode == "thesis" and len(items) != 1:
-            problems.append("the thesis is exactly one item")
+        if mode == "thesis" and len(items) > 1:
+            problems.append("the thesis is exactly one item (or none when the text argues nothing)")
         elif len(items) > k:
             problems.append(f"{len(items)} items; at most {k}")
         if len({x.casefold() for x in items}) != len(items):
@@ -545,7 +666,10 @@ class StructuredTeacher(TeacherGenerator):
         caps = sorted({w for x in items for w in _unknown_caps(x.split(" – ", 1)[-1], text)})
         if caps:
             self.note(f"diagnostic: capitalized words not in the text: {', '.join(caps)}")
-        return {"items": items, "ordered": mode in ("timeline", "arguments")}
+        out = {"items": items, "ordered": mode in ("timeline", "arguments")}
+        if mode == "timeline":
+            out["events"] = self._events         # date quote, its anchor and the event, for inspection
+        return out
 
     def _timeline(self, d: dict, text: str) -> list[str]:
         evs = d.get("events")
@@ -568,23 +692,29 @@ class StructuredTeacher(TeacherGenerator):
             except ValueError:
                 problems.append(f"date {norm!r} is not YYYY or D. M. YYYY")
                 continue
-            if not (0 <= mo <= 12 and 0 <= day <= 31) or (day and not mo):
-                problems.append(f"date {norm!r} is not a valid date")
+            if day and not mo:
+                problems.append(f"date {norm!r} has a day without a month")
                 continue
             if str(y) not in dt and str(y) not in self._sentence_of(text, dt):
                 problems.append(f"the year {y} is neither in {dt!r} nor in its sentence")
                 continue
-            bad = _day_month_problem(dt, mo, day)
+            bad, diag = _date_problem(dt, y, mo, day)
             if bad:
                 problems.append(f"date {norm!r} does not match {dt!r}: {bad}")
                 continue
+            if diag:
+                self.note("diagnostic: " + diag)
             if not ev or _YEAR.search(ev) and str(y) in ev:
                 problems.append(f"event {ev!r} is empty or repeats the date")
                 continue
-            rows.append(((y, mo, day), f"{_fmt_date(norm)} – {ev}"))
+            a = text.find(dt)
+            anchor = {"start": a, "end": a + len(dt)} if a >= 0 else {}
+            rows.append(((y, mo, day), f"{_fmt_date(norm)} – {ev}",
+                         {"date_text": dt, **anchor, "date": _fmt_date(norm), "event": ev}))
         if problems:
             raise Reject("; ".join(problems))
         rows.sort(key=lambda r: r[0])        # stable: same date keeps the teacher's (text) order
+        self._events = [r[2] for r in rows]
         return [r[1] for r in rows]
 
     @staticmethod
@@ -602,7 +732,7 @@ class StructuredTeacher(TeacherGenerator):
         mode = rec["parameters"].get("mode")
         if len(items) > int(rec["parameters"]["max_items"]):
             p.append("more than max_items items")
-        if mode == "thesis" and len(items) != 1:
+        if mode == "thesis" and len(items) > 1:
             p.append("thesis is one item")
         if mode == "timeline":
             try:
