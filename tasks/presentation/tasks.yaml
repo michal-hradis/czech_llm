@@ -631,6 +631,68 @@ tasks:
         text: ["Vybírej celé věty.", "Úseky jsou celé věty.", ""]
     input: [{field: query, kind: query}, {field: text, kind: text}]
 
+  # ------------------------------------------------------------------ claims (#36)
+  ext.atomic_claims:
+    empty: true
+    partition: {}
+    stated:
+      - param: _fields
+        note: the fields of a record are part of the output specification
+        text:
+          - "U každého tvrzení uveď jeho druh (fakt, názor, nebo předpoklad) a jako „doklad“ doslova větu textu, ze které pochází."
+          - "Ke každému tvrzení napiš, zda jde o fakt, názor, nebo předpoklad, a jako doklad přesně opiš větu textu, která ho uvádí."
+      - param: claim_types
+        when: {claim_types: [facts_only]}
+        text: ["Uváděj jen fakta, ne názory ani předpoklady.", "Zajímají mě jen tvrzení podaná jako fakta; názory a předpoklady vynech."]
+      - param: include_inferred
+        when: {include_inferred: [true]}
+        text: ["Uveď i tvrzení, která z textu nutně vyplývají, a u každého napiš, zda je řečeno výslovně, nebo odvozeně.", "Přidej i to, co z textu jednoznačně plyne, a označ, co je výslovně a co odvozeně."]
+      - param: include_inferred
+        when: {include_inferred: [false]}
+        text: ["Uváděj jen to, co text výslovně říká.", "Nic nedomýšlej.", ""]
+      - param: structure
+        when: {structure: [with_triples]}
+        text: ["Kde to jde, uveď i subjekt, vztah a objekt tvrzení; jinak napiš null.", "Pokud tvrzení vyjadřuje vztah dvou věcí, rozepiš ho i na subjekt, vztah a objekt (jinak null)."]
+    input: [{field: text, kind: text}]
+
+  ext.statements:
+    empty: true
+    fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: "", typ_value: kategorie}
+    partition: {statement_type: [fact, opinion]}
+    stated:
+      - param: statement_type
+        when: {statement_type: [fact]}
+        text: ["Hledej věty, které uvádějí jen fakta; věty, kde je vedle faktu i názor nebo hodnocení, vynech.", "Vybírej věty, které obsahují pouze fakta, ne názory ani předpoklady (smíšené věty nevypisuj)."]
+      - param: statement_type
+        when: {statement_type: [opinion]}
+        text: ["Hledej věty, které vyjadřují názor.", "Vybírej věty s názory a hodnoceními."]
+      - param: granularity
+        when: {granularity: [sentence]}
+        text: ["Vypisuj celé věty.", "Úseky jsou celé věty.", ""]
+    supported: {statement_type: [fact, opinion], granularity: [sentence], max_items: [none]}
+    input: [{field: text, kind: text}]
+
+  sem.claim_verify:
+    partition: {}
+    stated:
+      - param: _verdicts
+        note: the verdict names are part of the output specification
+        text: ["Výrok: {label_set}.", "Možné výroky jsou {label_set}."]
+    unstated: {n_passages: the input shows it, claim_kind: the construction (the answer or a diagnostic)}
+    input: [{field: claim, kind: claim}, {field: passages, kind: candidates}]
+    shuffle: true
+
+  sem.nli:
+    partition: {}
+    stated:
+      - param: _labels
+        note: the label names are part of the output specification
+        text: ["Odpověz jedním z výrazů: {label_set}.", "Možnosti: {label_set}."]
+    unstated: {perturbation: metadata of the construction}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: premise, kind: premise}, {field: hypothesis, kind: hypothesis}]
+
   # ------------------------------------------------------------------ evaluation (#36)
   eval.response_errors:
     empty: true

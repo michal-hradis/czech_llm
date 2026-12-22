@@ -157,3 +157,12 @@ seeds:
     3: {states: [_error_types]}
   eval.refine:
     2: {when: {feedback: [given]}, states: [feedback]}
+  ext.statements:
+    0: {when: {statement_type: [opinion]}, states: [statement_type]}
+    1: {exclude: "main_claim, not generated"}
+    2: {exclude: "names two types and fixes inline tags"}
+    3: {when: {statement_type: [fact]}, states: [statement_type]}
+  sem.claim_verify:
+    0: {states: [_verdicts], renderings: [verdict_with_evidence], format: own}
+  sem.nli:
+    2: {states: [_labels], renderings: [label_only], format: own}

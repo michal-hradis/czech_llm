@@ -243,6 +243,23 @@ renderings:
       - "Vypiš všechny úseky pod sebe (bez označení) a před vybraný dej hvězdičku."
 
   # records: {json_keys}, {columns} and {line_template} are filled per task (tasks.yaml fill)
+  verdict.verdict_only:
+    clauses:
+      - "Odpověz pouze jedním z výroků: {label_set}."
+      - "Napiš jen výrok ({label_set}), bez zdůvodnění."
+  verdict.verdict_with_evidence:
+    clauses:
+      - "Na první řádek napiš výrok ({label_set}). Na další řádky uveď doslovné citace, které výrok dokládají, v uvozovkách „ “ a s identifikátorem úryvku v hranatých závorkách."
+      - "Nejdřív na samostatný řádek výrok ({label_set}), pak každou dokládající citaci na vlastní řádek ve tvaru [identifikátor] „přesná citace“. U výroku nedostatek informací citace neuváděj."
+  verdict.evidence_sources:
+    clauses:
+      - "Odpověz pouze identifikátory úryvků, které tvrzení potvrzují nebo vyvracejí, oddělenými čárkou. Pokud žádný, napiš „Žádný“."
+      - "Vypiš jen označení úryvků, podle kterých lze tvrzení potvrdit nebo vyvrátit, oddělená čárkou; když takový není, napiš „Žádný“."
+  verdict.json:
+    clauses:
+      - 'Odpověz pouze objektem JSON {"vyrok": ..., "dukazy": [{"zdroj": ..., "text": ...}]}, kde vyrok je jeden z výroků {label_set} a text je doslovná citace.'
+      - 'Vrať JSON objekt s klíči "vyrok" ({label_set}) a "dukazy" (pole objektů {"zdroj": identifikátor úryvku, "text": přesná citace}; u výroku nedostatek informací prázdné).'
+
   records.json:
     clauses:
       - 'Odpověz pouze polem JSON objektů s klíči {json_keys}. Chybějící údaj uveď jako null.'
