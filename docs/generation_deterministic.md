@@ -15,6 +15,9 @@ The records use the shared foundation of #21 ([generation.md](generation.md)):
 
 The records render through the #3 renderers without any further generation.
 
+Further deterministic tasks of the #33 roadmap (#28: document and OCR layout, exact text
+processing, structured operations) are described in [generation_documents.md](generation_documents.md).
+
 The code is in `czech_gen/det/`, one module per family. `czech_gen/registry.py` merges these
 samplers and generators with the #21 fixtures, and the run config `configs/generation/deterministic.yaml`
 lists all the tasks below.

@@ -1,0 +1,37 @@
+# Exact text-version comparison and selective edits (#28, docs/generation_documents.md): a
+# representative batch on dataset v0.2 train with the definitive bench-0.2 exclusions. No teacher:
+# a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_versions.yaml --out data/generation/det-28-versions
+#   uv run czech-gen generate --config configs/generation/det_versions.yaml --out data/generation/det-28-versions
+#   uv run czech-gen validate --config configs/generation/det_versions.yaml --out data/generation/det-28-versions
+name: det-versions
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 28
+tasks:
+  ext.text_diff:
+    n: 60
+    sampler: text_versions
+    generator: version_changes
+    length_words: [40, 250]
+    lexicon_share: 0.5               # word material: lexicon-filtered (easy) vs any word of the document
+    parameters:
+      unit: {choice: {word: 1, sentence: 1}}
+      n_changes: {choice: {0: 1, 1: 3, 2: 4, 3: 3, 4: 2, 5: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  rw.selective_edit:
+    n: 60
+    sampler: selective_edits
+    generator: selective_target
+    length_words: [40, 300]
+    pattern_kinds: {word: 2, phrase: 1, name: 1}
+    distractor_share: 0.5            # prefer patterns with case / substring / inflection distractors
+    max_removed_share: 0.5           # sampling preference: a removal keeps at least half the passage
+    parameters:
+      operation: {choice: {replace: 1, remove: 1, redact: 1, remove_sentence: 1}}
+      occurrence: {choice: {all: 2, first: 1, last: 1}}
+      n_matches: {choice: {0: 1, 1: 3, 2: 3, 3: 2, 4: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}

@@ -19,9 +19,21 @@ text_wrappers:
 labels:
   text: {labels: [Text, Úryvek, Pasáž, Vstup], tag: text}
   sentence: {labels: [Věta, Vynechaná věta, Úsek], tag: veta}
+  original: {labels: [Původní znění, Původní verze, Verze 1, První verze], tag: puvodni}
+  revised: {labels: [Nové znění, Upravená verze, Verze 2, Druhá verze], tag: nova}
   query: {labels: [Dotaz, Hledaný dotaz, Otázka uživatele], tag: dotaz}
   items: {labels: [Úseky, Části textu, Položky], tag: useky}
   candidates: {labels: [Pasáže, Kandidáti, Výsledky vyhledávání, Úryvky], tag: pasaze}
+  request: {labels: [Zadání, Úloha, Požadavek], tag: zadani}
+  response: {labels: [Odpověď, Odpověď ke kontrole, Návrh odpovědi], tag: odpoved}
+  feedback: {labels: [Připomínky, Zpětná vazba, Výtky], tag: pripominky}
+  claim: {labels: [Tvrzení, Ověřované tvrzení, Výrok ke kontrole], tag: tvrzeni}
+  premise: {labels: [Text, Výchozí text, Premisa], tag: premisa}
+  hypothesis: {labels: [Hypotéza, Tvrzení, Věta ke kontrole], tag: hypoteza}
+  requirements: {labels: [Požadavky, Požadavky zadání, Body ke kontrole], tag: pozadavky}
+  history: {labels: [Předchozí konverzace, Kontext rozhovoru, Předchozí zpráva uživatele], tag: kontext}
+  schema: {labels: [Schéma vyhledávání, Popis vyhledávacího rozhraní, Rozhraní vyhledávače], tag: schema}
+  passages: {labels: [Pasáže, Nalezené pasáže, Výsledky vyhledávání, Zdroje], tag: pasaze}
 
 # displayed identifiers of items and candidates: the scheme is drawn per example, the canonical
 # ids of the record never change (czech_gen/present/ids.py)

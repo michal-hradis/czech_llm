@@ -103,6 +103,14 @@ via the #3 renderers.
   morphology on text without annotation), retries, teacher identity, resumable ledger
 * [docs/pilot.md](docs/pilot.md): the pilot dataset (#8): mixture, teachers, `czech-gen report`
   (coverage, rejections, teacher cost, independent exclusion check, inspection sample), results
+* [docs/teacher_generation_ext.md](docs/teacher_generation_ext.md): more teacher-generated catalogue
+  tasks (#34): real-OCR correction, orthography normalization, shortening
+* [docs/generation_evaluation.md](docs/generation_evaluation.md): evaluation and refinement tasks (#36):
+  flawed responses with known, localized errors (`eval.*`), instruction compliance, shared perturbation
+  primitives; atomic claims, claim verification and NLI from one claim annotation
+* [docs/generation_rag.md](docs/generation_rag.md): query understanding, structured search and retrieval
+  evidence (#35): query bundles and the rewrite, decomposition, clarification, expansion and
+  classification tasks; structured search requests in supplied schemas
 * `configs/generation/`: run configs; `tests/fixtures/gen/`: fixture records for #22–#24
 
 ```bash
@@ -111,4 +119,21 @@ uv run czech-gen generate --config configs/generation/smoke.yaml --out data/gene
 uv run czech-gen teacher-requests --config configs/generation/smoke.yaml --out data/generation/smoke
 uv run czech-gen status data/generation/smoke
 uv run czech-gen teacher-run --config configs/generation/teacher_smoke.yaml --out DIR   # #23, retries included
+```
+
+## Student training (#60)
+
+Full-parameter SFT of small causal LMs (starting with Qwen3-0.6B-Base) on a training export, on one
+GPU or with single-node DDP; ClearML reporting without model uploads; resumable checkpoints and HF
+inference exports (#63).
+
+* [docs/training.md](docs/training.md): setup, data adapter, batching, precision and loss, outputs,
+  ClearML, verified runs
+* `configs/training/`: run configs
+
+```bash
+uv sync --extra train
+czech-train prepare configs/training/qwen3-0.6b-pilot.yaml        # tokenise + batch plan
+CUDA_VISIBLE_DEVICES=1 czech-train train configs/training/qwen3-0.6b-pilot.yaml
+CUDA_VISIBLE_DEVICES=1,5,6,7 torchrun --nproc_per_node 4 -m czech_train.cli train CONFIG
 ```

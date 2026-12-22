@@ -579,6 +579,7 @@ tasks:
       - {text: "Vypiš z textu věty, které vyjadřují názor autora nebo jiné osoby. Věty uváděj v přesném znění.", style: descriptive}
       - {text: "Najdi hlavní tvrzení textu a ocituj ho.", style: terse}
       - {text: "Odděl v textu fakta od názorů: věty s fakty označ <fakt>…</fakt> a věty s názory <názor>…</názor>.", style: explicit_output, representation: inline_tags}
+      - {text: "Vypiš z textu věty, které uvádějí jen fakta, tedy ověřitelné údaje; věty, ve kterých je i názor nebo hodnocení, vynech. Věty uváděj v přesném znění.", style: descriptive}
     examples:
       - input: {text: "Nová lávka přes Vltavu byla otevřena v pondělí. Podle mého názoru je to nejhezčí stavba posledních let. Lávka stála 180 milionů korun."}
         parameters: {statement_type: opinion, granularity: sentence}
@@ -597,6 +598,88 @@ tasks:
       removes the hardest cases, so the data under-represents subtle opinions; the benchmark should
       add manually labelled items before this task enters it.
     related: [sem.assertion_status, cls.text_type, ext.quotations, sum.extractive]
+
+  - id: ext.atomic_claims
+    name: Rozklad textu na jednoduchá tvrzení
+    purpose: Decompose a passage into standalone, minimal, checkable claims in natural Czech, each with the source sentence that states it, its kind (fact, opinion, assumption) and whether it is stated explicitly or inferred; optionally with subject, relation and object.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: text, description: "passage, 40-200 words (contemporary or historical)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, sentence_splitter, teacher_llm]
+      select:
+        genre: [news, periodical, web, administrative, scientific, encyclopedic, nonfiction, spoken]
+        text_origin: [born_digital, transcription, ocr_corrected]
+      unit: passage
+      length_words: [40, 200]
+      notes: >-
+        Informative genres (claims about the world, opinions and assumptions of named sources).
+        The same annotation is the intermediate record of claim verification (sem.claim_verify),
+        NLI (sem.nli) and statement extraction (ext.statements): the teacher also writes minimally
+        edited contradicting claims and plausible unstated claims, which those tasks reuse
+        without another teacher call for the claims.
+    parameters:
+      - {name: claim_types, values: [all, facts_only], default: all, description: "all kinds, or only claims presented as facts"}
+      - {name: include_inferred, values: [true, false], default: false, description: "also list claims that follow from the text without being stated (then marked odvozeně)"}
+      - {name: structure, values: [claims, with_triples], default: claims, description: "with_triples: also subject, relation and object where the claim has them (null otherwise; claims are never forced into triples)"}
+    canonical_target:
+      type: records
+      notes: >-
+        Fields: tvrzeni (the claim, a standalone Czech sentence: pronouns resolved, time, place,
+        quantity, negation, modality, conditions and attribution kept), druh (fakt | názor |
+        předpoklad), zpusob (výslovně | odvozeně; only with include_inferred), doklad (the
+        source sentence, verbatim, anchored by code), with structure=with_triples also subjekt,
+        vztah, objekt (null when the claim is not a simple relation). Records in text order. The
+        target is one valid decomposition, not an exhaustive or unique gold one.
+    representations:
+      default: json
+      supported: [json, lines, markdown_table]
+    generation:
+      method: teacher
+      description: >-
+        The passage is split into numbered sentences; the teacher writes the claims with the number
+        of the sentence that states each (offsets are the code's), their kind and explicitness, and
+        optionally triples. In the same answer it writes minimal contradicting edits of some claims
+        (one changed property: negation, quantity, name, date, temporal order, modality) and
+        plausible claims the text does not state, for the derived verification tasks.
+      resources: [sentence_splitter, teacher_llm]
+    validation:
+      evaluation: {approach: [silver], notes: "many valid decompositions exist; compare information coverage and correctness on samples, not exact strings"}
+      target: [every claim has a valid source sentence, claims are distinct, kinds from the enum, contradicting edits differ from their claim in a few words]
+      format: [schema valid, doklad verbatim in the text]
+      metric: [claim precision/recall after semantic matching, kind accuracy, evidence sentence accuracy]
+    edge_cases:
+      description: "facts_only on an opinion piece: only the few factual claims (possibly none: [] / Žádné)."
+      share: 0.05
+    benchmark:
+      initial: false
+    instructions:
+      - {text: "Rozlož text na jednoduchá samostatná tvrzení. Každé tvrzení musí být srozumitelné i bez textu a obsahovat jen jednu informaci.", style: descriptive}
+      - {text: "Vypiš jednotlivá tvrzení obsažená v textu.", style: terse}
+      - {text: "Rozepiš mi, co všechno se v tom textu tvrdí, bod po bodu.", style: user_request}
+      - {text: "Převeď text na seznam atomických tvrzení. U každého uveď druh (fakt, názor, předpoklad) a větu textu, ze které pochází.", style: explicit_output, heldout: true}
+    examples:
+      - input:
+          text: "Nová lávka přes Vltavu byla otevřena v pondělí. Podle starosty je to nejhezčí stavba posledních let. Lávka stála 180 milionů korun."
+        parameters: {claim_types: all, include_inferred: false, structure: claims}
+        target:
+          fields:
+            tvrzeni: {type: str, required: true}
+            druh: {type: enum, enum: [fakt, názor, předpoklad], required: true}
+            doklad: {type: str, verbatim: true, in: text}
+          records:
+            - {tvrzeni: "Nová lávka přes Vltavu byla otevřena v pondělí.", druh: fakt, doklad: "Nová lávka přes Vltavu byla otevřena v pondělí."}
+            - {tvrzeni: "Podle starosty je nová lávka přes Vltavu nejhezčí stavbou posledních let.", druh: názor, doklad: "Podle starosty je to nejhezčí stavba posledních let."}
+            - {tvrzeni: "Nová lávka přes Vltavu stála 180 milionů korun.", druh: fakt, doklad: "Lávka stála 180 milionů korun."}
+        representation: json
+        output: '[{"tvrzeni": "Nová lávka přes Vltavu byla otevřena v pondělí.", "druh": "fakt", "doklad": "Nová lávka přes Vltavu byla otevřena v pondělí."}, {"tvrzeni": "Podle starosty je nová lávka přes Vltavu nejhezčí stavbou posledních let.", "druh": "názor", "doklad": "Podle starosty je to nejhezčí stavba posledních let."}, {"tvrzeni": "Nová lávka přes Vltavu stála 180 milionů korun.", "druh": "fakt", "doklad": "Lávka stála 180 milionů korun."}]'
+    limitations: >-
+      Teacher silver: the decomposition is one of many valid ones and need not be exhaustive; the
+      fact/opinion/assumption boundary is graded. Inferred claims are the teacher's judgement. The
+      source sentence comes from the code's sentence splitter, so a claim stated across a splitter
+      error points to one part.
+    related: [ext.statements, sem.claim_verify, sem.nli, sem.assertion_status]
 
   - id: ext.quotations
     name: Extrakce citací a jejich mluvčích
@@ -882,3 +965,80 @@ tasks:
       date of a periodical is not always the reference for relative expressions in reprinted
       reports; such items are filtered out by the judge.
     related: [ext.events, corr.numeric_normalize, comp.filter_sort_extract, sem.temporal_causal]
+
+  - id: ext.text_diff
+    name: Přesné porovnání dvou znění textu
+    purpose: List the exact textual differences between two versions of a text (deleted, inserted, replaced and moved words or sentences), the way a diff does, without judging what the changes mean.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "the original version, 40-250 words, whitespace normalized"}
+      - {name: revised, description: "the revised version: the original with 0-5 changes of words or sentences"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical]
+      select: {text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [40, 250]
+      notes: >-
+        Clean passages (contemporary edited text, historical transcriptions). The revised version
+        is a recorded transform: deletions of 1-3 words or a sentence, insertions of 1-2 words or a
+        sentence, replacements of a word (its letters; punctuation stays) or a sentence, and moves
+        of 1-3 words or a sentence (unique in the passage). Inserted and replacing material comes
+        from the same document outside the passage (its spans are recorded); word material is
+        either lexicon-filtered (an easy subset) or any word of the document. Changes never touch
+        the same or adjacent units, and a plan is kept only if a word/sentence diff (difflib)
+        finds exactly the constructed changes.
+    parameters:
+      - {name: unit, values: [word, sentence], default: word}
+      - {name: n_changes, values: 0-5}
+    canonical_target:
+      type: text_edit
+      notes: "text = the revised version; edits on the original typed delete / insert / replace / move (a move = a deletion and an insertion, both typed move). Rendered as typed change lines."
+    representations:
+      default: change_list
+      supported: [change_list, change_json]
+    generation:
+      method: deterministic
+      description: The changes are the construction and also the difflib diff of the two versions - one conventional valid edit script, not necessarily the only minimal one (czech_gen.det.versions, #28).
+      resources: [dataset_contemporary, dataset_historical]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [the edits applied to the original give the revised version, the difflib diff of the versions equals the recorded changes]
+      format: [representation checks]
+      metric: [exact match, precision/recall of changes (type and text)]
+    edge_cases:
+      description: "Identical versions (n_changes=0): Žádné / []."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Porovnej obě znění textu a vypiš všechny rozdíly mezi nimi.", style: descriptive}
+      - {text: "Najdi rozdíly mezi původní a novou verzí.", style: terse}
+      - {text: "Porovnej původní a upravenou verzi textu slovo po slově a uveď každé odstraněné, vložené, nahrazené nebo přesunuté slovo či slova.", style: explicit_output}
+      - {text: "Porovnej obě verze po větách a uveď každou větu, která byla odstraněna, vložena, nahrazena jinou nebo přesunuta.", style: explicit_output}
+      - {text: "Kolega mi poslal upravenou verzi textu, ale neoznačil změny. Co přesně v něm změnil?", style: user_request}
+    examples:
+      - input:
+          text: "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů a žije v ní asi 600 obyvatel."
+          revised: "Obec leží na pravém břehu Labe. Její katastr měří 412 hektarů a žije v ní 600 obyvatel."
+        parameters: {unit: word, n_changes: 2}
+        target:
+          text: "Obec leží na pravém břehu Labe. Její katastr měří 412 hektarů a žije v ní 600 obyvatel."
+          edits: [{original: "levém", replacement: "pravém", type: replace}, {original: "asi ", replacement: "", type: delete}]
+        representation: change_list
+        output: "nahrazeno: levém → pravém\nodstraněno: asi"
+      - input:
+          text: "Obec leží na levém břehu Labe."
+          revised: "Obec leží na levém břehu Labe."
+        parameters: {unit: sentence, n_changes: 0}
+        target: {text: "Obec leží na levém břehu Labe.", edits: []}
+        representation: change_list
+        output: "Žádné"
+    limitations: >-
+      The changes are mechanical: inserted words and sentences come from elsewhere in the
+      document, so a revised sentence may be ungrammatical or incoherent; the task is about exact
+      differences, not about plausible revisions (factual changes between real versions are
+      sem.version_diff). Only one unit size per record; character-level changes (typos), changes
+      of whitespace and punctuation-only changes are not generated. The reference is the difflib
+      script, which matches the construction; other equally short scripts can exist (a block
+      moved past its neighbour can be described as the neighbour moving).
+    related: [sem.version_diff, corr.duplicate_remove, tr.align]

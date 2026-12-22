@@ -1,0 +1,34 @@
+# Full-parameter SFT of Qwen3-0.6B-Base on the pilot export (#8, #60).
+# Verified reference settings for one RTX PRO 6000 (96 GB): peak ~63 GiB at the longest micro-batch.
+#
+# 1 GPU:   CZECH_CORPUS_DATA=... CUDA_VISIBLE_DEVICES=7 czech-train train configs/training/qwen3-0.6b-pilot.yaml
+# 4 GPUs:  CZECH_CORPUS_DATA=... CUDA_VISIBLE_DEVICES=1,3,6,7 torchrun --nproc-per-node 4 -m czech_train.cli \
+#            train configs/training/qwen3-0.6b-pilot.yaml --set training.gradient_accumulation_steps=4
+# Both give 64 samples per optimizer step (4 per GPU x accumulation x GPUs).
+name: qwen3-0.6b-pilot
+seed: 0
+model:
+  name: Qwen/Qwen3-0.6B-Base
+  revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd   # pinned commit; also recorded in run.json
+data:
+  train: ["${CZECH_CORPUS_DATA}/generation/pilot-export/train.jsonl"]
+  val_fraction: 0.01      # of source components; examples straddling both partitions are dropped
+  max_length: 4096
+  # Direct answers: the generation prompt ends with an empty <think></think> block, as at inference.
+  chat_template_kwargs: {enable_thinking: false}
+  # Preflight guard on the planned padded micro-batch (longest is 4 x 3553 = 14212 tokens); not dynamic
+  # token-budget batching.
+  max_tokens_per_device: 16384
+training:
+  learning_rate: 2.0e-5
+  num_train_epochs: 2
+  # The FP32 logits over the 151k vocabulary dominate memory: 8 x 3553 tokens runs out of memory on
+  # 96 GB; 4 per GPU peaks at ~63 GiB.
+  per_device_train_batch_size: 4
+  per_device_eval_batch_size: 8
+  gradient_accumulation_steps: 16
+  eval_steps: 250
+  save_steps: 500
+clearml:
+  project: czech_llm/students
+  tags: [pilot, qwen3-0.6b]

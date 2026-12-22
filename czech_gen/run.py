@@ -193,7 +193,7 @@ class Run:
         return used
 
     def sample(self, store: RunStore) -> dict:
-        ctx = SampleCtx(self.pool, self.cat, self.seed)
+        ctx = SampleCtx(self.pool, self.cat, self.seed, self.mode)
         report = {}
         continued = self.continued_documents(store)
         for tid, spec in self.specs.items():
@@ -241,6 +241,8 @@ class Run:
         skipped: Counter = Counter()
         if hasattr(sampler, "prepare"):          # e.g. a retrieval index over the pool
             sampler.prepare(ctx, task, spec)
+        if getattr(sampler, "needs_records", False):  # e.g. variants of the record's own upstream
+            sampler.records = store.records()
         for rec in up:
             if all(filled[c] >= k for c, k in want.items()):
                 break
@@ -404,7 +406,9 @@ class Run:
             ledger = Ledger(store)
             by_profile: dict[str, list[dict]] = {}
             issued = {}
+            recs = store.records()
             for tid in self._teacher_tasks(tasks):
+                self.generators[tid].records = recs  # teachers whose checks read the upstream record
                 prof = self.teacher_settings[tid].get("profile")
                 if not prof and send is None:
                     raise ValueError(f"{tid}: no teacher profile configured (teacher: {{profile: ...}})")

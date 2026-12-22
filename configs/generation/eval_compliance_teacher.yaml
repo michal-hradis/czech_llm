@@ -1,0 +1,20 @@
+# Instruction compliance (#36) from the accepted records of the #23 OpenRouter teacher smoke runs
+# (Gemma 4 31B IT): teacher-smoke-or, teacher-morph-or. The upstream records are smoke records, so
+# this is a smoke run and its 'splněno' labels are silver. Deterministic: no teacher calls.
+#
+#   uv run czech-gen sample   --config configs/generation/eval_compliance_teacher.yaml --out data/generation/eval-36-compliance-teacher
+#   uv run czech-gen generate --config configs/generation/eval_compliance_teacher.yaml --out data/generation/eval-36-compliance-teacher
+name: eval-compliance-teacher
+mode: smoke                    # upstream teacher records are smoke records
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 36
+tasks:
+  eval.instruction_compliance:
+    n: 40
+    sampler: compliance_response
+    generator: compliance_labels
+    from_runs: [data/generation/teacher-smoke-or, data/generation/teacher-morph-or]
+    parameters: {n_violations: {choice: {0: 1, 1: 2, 2: 1}}}
+    max_words: 700

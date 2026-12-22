@@ -33,7 +33,7 @@ from czech_tasks.render import NotDetermined, _field_name, _json_key, render
 from .ids import IdView, remap_target
 
 PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
-ITEM_KINDS = ("items", "candidates")
+ITEM_KINDS = ("items", "candidates", "requirements", "passages")
 LANG_TO = {"cs": "do češtiny", "en": "do angličtiny", "de": "do němčiny", "sk": "do slovenštiny", "pl": "do polštiny"}
 LANG_FROM = {"cs": "z češtiny", "en": "z angličtiny", "de": "z němčiny", "sk": "ze slovenštiny", "pl": "z polštiny"}
 LENGTH_GEN = {"one_sentence": "jedné věty", "2-3_sentences": "dvou až tří vět", "max_50_words": "nejvýše 50 slov",
@@ -42,7 +42,7 @@ NUMERALS = {1: "jeden", 2: "dva", 3: "tři", 4: "čtyři", 5: "pět", 6: "šest"
 # placeholders whose value comes from the record's input: an instruction using one of them names
 # something specific to this input (a word, the label subset, the first item), so it cannot be
 # shared with a demonstration on another input
-INPUT_DEPENDENT = {"words", "word", "features", "label_set", "types", "first_id"}
+INPUT_DEPENDENT = {"words", "word", "features", "label_set", "types", "first_id", "max_words", "focus"}
 UNIT = {"sentence": ("věta", "větu"), "paragraph": ("odstavec", "odstavec"), "line": ("řádek", "řádek"),
         "clause": ("klauze", "klauzi")}
 
@@ -205,8 +205,10 @@ class Presenter:
 
     # -------------------------------------------------------------- the example
     def example(self, rec: dict, *, seed: int = 0, epoch: int = 0, rendering: str | None = None,
-                demos: list[dict] | None = None) -> dict | None:
-        """One training example of an accepted record (None if no compatible rendering or core)."""
+                demos: list[dict] | None = None, private: bool = False) -> dict | None:
+        """One training example of an accepted record (None if no compatible rendering or core).
+        `private`: keep the working fields (`_shown`: displayed input and target, `_instruction`),
+        for callers that derive further examples from this one (#36 response evaluation)."""
         if rec.get("target") is None or not self.supported(rec):
             return None
         u = lambda *part: stable_unit(seed, rec["record_id"], epoch, *part)          # noqa: E731
@@ -232,7 +234,7 @@ class Presenter:
                 self._add_demo(ex, rec, r, demos, layout, seed, epoch)
             ex["meta"].update(record_id=rec["record_id"], task_id=rec["task_id"], epoch=epoch, seed=seed,
                               presentation_version=self.spec.version, pool_version=self.pool_version(rec["task_id"]))
-            return strip_private(ex)
+            return ex if private else strip_private(ex)
         return None
 
     # -------------------------------------------------------------- layout and identifiers
@@ -317,6 +319,8 @@ class Presenter:
         if ls:
             f["label_set"] = ls
             f["types"] = ls
+        if isinstance(inp.get("focus"), str):       # sum.focused: the focus is part of the instruction
+            f["focus"] = inp["focus"]
         if inp.get("word"):
             f["word"] = inp["word"]
         if inp.get("words"):
@@ -366,6 +370,20 @@ class Presenter:
                 f["tag_examples"] = ", ".join(f"<{x}>…</{x}>" for x in tgt["label_set"])
         if ttype == "segmentation":
             f["json_keys"] = '"text"'
+        for k in self._tspec(rec).get("input_placeholders") or []:      # given texts named in cores
+            if isinstance(inp.get(k), str):
+                f[k] = inp[k]
+        for k in self._tspec(rec).get("param_placeholders") or []:      # scalar parameters named in cores
+            if k in p:
+                f[k] = p[k]
+        if ttype == "records" and isinstance(tgt.get("fields"), dict):     # the record's own fields
+            names = list(tgt["fields"])
+            f["json_keys"] = " a ".join(", ".join(f'"{k}"' for k in names).rsplit(", ", 1))
+            f["columns"] = ", ".join(names)
+            f["line_template"] = "„" + "; ".join(f"{k}: …" for k in names) + "“ (údaj bez hodnoty vynech)"
+        for k, v in p.items():             # integer parameters (max_items, n_items) as such
+            if isinstance(v, int) and not isinstance(v, bool):
+                f.setdefault(k, v)
         f.update(self._tspec(rec).get("fill") or {})
         f["grade_names"] = opts.get("grade_names", "2 = relevantní, 1 = částečně relevantní, 0 = nerelevantní")
         return f
@@ -469,7 +487,8 @@ class Presenter:
                          "shown": shown["view"].to_shown} if shown["view"] else None)}
         return {"messages": [{"role": "user", "content": content}, {"role": "assistant", "content": output}],
                 "meta": meta, "_shown": shown, "_instruction": instruction,
-                "_input_dependent": any("{" + x + "}" in t for t in used + [clause] for x in INPUT_DEPENDENT)}
+                "_input_dependent": any("{" + x + "}" in t for t in used + [clause]
+                                        for x in INPUT_DEPENDENT | set(self._tspec(rec).get("input_placeholders") or []))}
 
     # -------------------------------------------------------------- input display
     def _input_block(self, rec: dict, shown: dict, layout: dict) -> tuple[str, dict]:

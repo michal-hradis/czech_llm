@@ -1,0 +1,491 @@
+# Document, OCR-layout and exact text-processing tasks with known targets (#28)
+
+Deterministic training tasks added under the #33 roadmap. They extend the generators of #22
+([generation_deterministic.md](generation_deterministic.md)) with the same foundation:
+- the sampler, the exclusions and the source pool (#21);
+- the canonical record schema `gen-0.1`;
+- corruptions recorded as transforms that validation recomputes;
+- targets that validation recomputes from the sources (`rechecked`).
+
+They are training-only tasks: the benchmark (bench-0.2) is frozen and unchanged. The records are
+presented to students through the #24 presentation layer (`tasks/presentation/`), with the
+catalogue's instructions as seed cores; instruction pools for these tasks are a later step.
+
+This page grows with each #28 PR. Implemented so far:
+
+| PR part | Tasks |
+|---|---|
+| Page furniture, duplicates, discontinuities | `corr.artifact_cleanup`, `corr.duplicate_remove` (new), `seg.discontinuity` (new) |
+| OCR hypotheses | `corr.ocr_select` (new), `corr.ocr_consolidate` (new) |
+| Document structure | `seg.structure_restore` |
+| Text versions | `ext.text_diff` (new) |
+| Selective edits | `rw.selective_edit` (new) |
+
+## Page furniture, duplicated text and discontinuities
+
+Code: `czech_gen/layout.py` (pure layout functions, used as recorded transforms) and
+`czech_gen/det/documents.py` (samplers and generators). Run config:
+`configs/generation/det_documents.yaml`.
+
+```bash
+uv run czech-gen sample   --config configs/generation/det_documents.yaml --out data/generation/det-28
+uv run czech-gen generate --config configs/generation/det_documents.yaml --out data/generation/det-28
+uv run czech-gen validate --config configs/generation/det_documents.yaml --out data/generation/det-28
+```
+
+**Source passages.** Every input starts from a clean passage: contemporary edited text or a
+historical transcription (`clean_kind`, the #22 rule). Real OCR is never a source, because its
+own page furniture and discontinuities are not annotated, so a target derived from it would
+be wrong.
+
+**The printed column.** The passage is laid out as a printed column:
+- 40–72 characters a line;
+- Czech line-end hyphenation (`czech_bench.corrupt.reflow`);
+- a blank line between paragraphs.
+
+The defects below are added to this column. Each is a recorded transform:
+- `page_furniture {width, breaks, markers}`;
+- `line_defects {width, ops}`;
+- `replace_spans` for repeated sentences and paragraphs.
+
+Validation recomputes the input from the source span. The generator recomputes the target from the
+same recorded parameters and compares it with the stored one.
+
+| Task | Sampler → generator | Input | Canonical target | Configurations |
+|---|---|---|---|---|
+| `corr.artifact_cleanup` | `page_furniture` → `artifact_removal` | The column split into pages of 8–16 lines, starting mid-page, with page furniture at the breaks. | text_edit: the column without the furniture. Every edit is a deletion: a whole inserted line with its line break, or a marker glued to a word. Each edit is typed: running_head, page_number, page_header, catchword or footnote_marker. | artifact_types all / one type; return clean_text / removed_lines; a share without furniture |
+| `corr.duplicate_remove` (new) | `duplicate_units` → `duplicate_removal` | The passage with 0–2 units repeated right after themselves. | text_edit: the source text. Each repeated unit (a block of 1–2 lines, a sentence, a paragraph) is one deletion edit of type duplicate. | unit line (column lines) / sentence / paragraph; n_duplicates 0–2 |
+| `seg.discontinuity` (new) | `line_defects` → `defect_spans` | The column with 0–2 defects inside paragraphs, at least two lines apart. | spans, whole lines labelled `opakování` (the copy), `výpadek` (the line before which text is missing) or `přehození` (both swapped lines). The label set holds only the requested defect types, so a single type renders without labels. | defect_types all / duplicate / gap / swap; n_defects 0–2 |
+
+**Furniture of `corr.artifact_cleanup`.** Each document gets one consistent page template, as a
+book would have:
+- **Page numbers:** one style, chosen from `24`, `— 24 —`, `- 24 -`, `[24]` and `24.`. They sit at
+  the top of the page, at the bottom, or on one line with the running head ("24 KRONIKA OBCE",
+  "KRONIKA OBCE 25").
+- **Running heads:** they alternate between verso and recto pages. They come only from the author
+  and the work title of a Wikisource transcription, or from a Wikipedia article title. Crawl
+  collection names and file ids are never used.
+- **Catchwords:** the first word of the next page, printed at the foot of the page. They are
+  added for historical texts only, unless catchwords are requested.
+- **Footnote markers:** `*)`, `1)`, `¹` and similar, glued to a word.
+
+A word hyphenated across a page break stays hyphenated in the target, because the task removes the
+furniture and changes nothing else.
+
+**Defects of `seg.discontinuity`.** Every defect lies inside a paragraph, so the text visibly
+breaks off:
+- **Repeated lines:** 1–2 lines repeated right after themselves.
+- **A gap:** 1–2 lines left out.
+- **A swap:** two neighbouring, different lines exchanged.
+
+Gaps and swaps are a conservative synthetic subset. Each one breaks a word hyphenated across a line
+end: the line before a gap, or the last left-out line, ends with a hyphen, and a swap touches a
+hyphenated line end. The defect is then visible without the original text. A left-out line or a
+swap of whole sentences can leave coherent text, so such defects are not generated; repeated lines
+need no cue. The pure transform `line_defects` also refuses a plan in which another defect starts
+on the line that a gap marks.
+
+The task asks for the location only. It never asks the student to reconstruct the missing text.
+
+**New rendering `text_edit.removed_list`.** This rendering lists one removed part per line, in its
+exact wording, or "Žádné". It serves `return: removed_lines` and the instruction "Vypiš řádky, které
+jsou živým záhlavím…". It expresses deletions only. The format check requires every line to occur
+in the input.
+
+**Presentation (#24).**
+- **`corr.artifact_cleanup`:** the core pool is partitioned by `return`. The text outputs
+  (corrected_text, unchanged_marker) go with clean_text. The removal outputs (removed_list,
+  edit_json) go with removed_lines. flagged_spans is excluded, because its clauses speak of errors
+  and would mark an artifact line together with its line break.
+- **`corr.duplicate_remove`:** partitioned by `unit`.
+- **`seg.discontinuity`:** partitioned by `defect_types`.
+
+The `when` conditions in `tasks/presentation/seeds.yaml` tie each seed instruction to compatible
+records. For example, "Vypiš řádky, které jsou živým záhlavím nebo číslem stránky" is used only for
+removed_lines records of running heads or page numbers.
+
+### Checks
+
+On top of the common record checks:
+- **text_edit:**
+  - applying the edits gives the target;
+  - edits are sorted, do not overlap and are deletions only;
+  - edit types come from the task's inventory.
+- **artifact_cleanup:**
+  - the target is exactly the column of the source;
+  - only the requested artifact types occur.
+- **duplicate_remove:**
+  - one deletion edit for each repeated unit (a repeated block of lines is one unit);
+  - the removed text is kept once in the target;
+  - repeated text is at most 40 % of the passage, so the length ratio of the corrected text stays
+    within the format check.
+- **discontinuity:**
+  - every span is a whole, non-empty line of the input;
+  - labels come from the record's label set;
+  - n_defects equals the number of recorded defects;
+  - only the requested defect types occur.
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is `configs/generation/det_documents.yaml` (seed 28). It ran as production, with no
+teacher, on v0.2 train with the bench-0.2 exclusions, and is stored in `data/generation/det-28`
+(internal storage, not committed). Sampling, generation and validation took about 30 s. Every
+record is accepted, and `czech-gen validate` finds no problems.
+
+| Task | Records | Historical / contemporary | Sources | Content | No change / empty |
+|---|---|---|---|---|---|
+| corr.artifact_cleanup | 40 | 20 / 20 | 20 Wikisource, 9 UD, 7 Wikipedia, 4 BUT-LCC | 61 page numbers, 26 running heads, 10 page headers, 38 catchwords, 19 footnote markers; 9 removed_lines | 2 |
+| corr.duplicate_remove | 30 | 15 / 15 | 15 Wikisource, 9 UD, 6 Wikipedia | 26 removed units: 14 line, 8 sentence and 8 paragraph records | 7 |
+| seg.discontinuity | 40 | 20 / 20 | 20 Wikisource, 11 UD, 9 Wikipedia | 25 repeated, 11 gap, 20 swapped lines | 8 |
+
+### Limitations
+
+- **Clean source text only.** These inputs have no OCR noise, so the tasks teach the layout
+  defects in isolation. Combining them with the OCR noise model is a possible extension.
+- **Real OCR pages** with repeated running heads (the catalogue's teacher-confirmed route) are not
+  used. Real furniture is more varied than the injected patterns: column headers, signature
+  marks, ornaments and marginalia.
+- **Only visibly broken gaps and swaps.** Gaps and swaps always break a hyphenated word, so the
+  subtler real cases (a whole sentence left out, swapped lines that still read well) are not
+  taught. A column without injected defects is clean edited text, but it is not guaranteed to read
+  as flawless everywhere.
+- **Clean inputs of corr.duplicate_remove are not always unambiguous.** Repetitions already in the
+  source (refrains, a repeated phrase or line) stay in the target, though an adjacent genuine
+  repetition can look accidental.
+- **Exact repetitions only.** Duplicates are always exact and immediately follow the original.
+  Near-duplicates with OCR differences and distant repetitions are not generated.
+- **Lines only.** seg.discontinuity works on lines. Sentence- and paragraph-level discontinuity is
+  covered by seg.reorder, seg.intruder and seg.insertion_point.
+
+## OCR hypothesis selection and consolidation
+
+Code: `czech_gen/det/hypotheses.py` and the `ocr_variant` transform (`czech_gen/layout.py`). Run
+config: `configs/generation/det_ocr_hypotheses.yaml`.
+
+```bash
+uv run czech-gen sample   --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+uv run czech-gen generate --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+uv run czech-gen validate --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+```
+
+**The input.** A clean historical transcription is laid out as one printed column, which all
+hypotheses share. The record shows 2–5 synthetic OCR hypotheses of it as items, in a random
+order.
+
+**Each hypothesis** is a recorded `ocr_variant` transform: explicit replacements in column
+coordinates. The misreadings come from the #4 confusion model (`czech_bench.corrupt.ocr_noise`),
+applied word by word:
+- **Severity:** each hypothesis has its own, 2–20 % of the words.
+- **Shared errors:** about one word in twelve may get the same misreading in several hypotheses
+  (correlated engine errors).
+- **Concentrated errors:** in a quarter of the hypotheses, one line is damaged, with 70 % of its
+  words misread.
+- **Line errors:** one hypothesis may drop a whole line (25 %) or repeat one (12 %).
+
+| Task | Canonical target | Guarantee |
+|---|---|---|
+| `corr.ocr_select` (new) | item_selection: the hypothesis with the lowest character error rate against the correct column | The best has the lowest known CER. With `margin: clear` it beats every other hypothesis by at least 3 character edits and 1 % of the length; with `margin: small`, by any difference. Ties are not generated. The CER is hidden: the student estimates it from the apparent quality of the text. |
+| `corr.ocr_consolidate` (new) | text: the correct column, with its line breaks | Every character position and line boundary of the correct column is kept by at least one hypothesis. This is checked on the recorded edits in source coordinates, so whitespace, punctuation and dropped lines count. A dropped or repeated line always differs from its neighbours, so its position is known. Which hypothesis is right at a given place is left to majority and context. A share of inputs (`redundant_share`, 10 %) holds an already correct or a repeated hypothesis. |
+
+**Parameters and presentation.**
+- `n_hypotheses` is configured, or drawn from the spec's `n_hypotheses` range (default 2–4).
+- `misreadings`: `any` keeps the confusion model's output, real word forms included (realistic
+  real-word confusions that need context). `nonwords` is an easy subset: no misreading is a word
+  form of the pool lexicon. The batch draws `any` for 2/3 of selection and half of consolidation.
+- `margin` (selection): `clear` or `small`, drawn 2 : 1.
+- `input_kind` is `synthetic`. Real alternative OCR outputs of the same page are a later route,
+  kept apart by this parameter.
+- `length_words` counts all hypotheses together.
+- The tasks are presented with labelled items (#24 display ids). The consolidation seeds ask to
+  keep the line breaks.
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is `configs/generation/det_ocr_hypotheses.yaml` (seed 28), stored in
+`data/generation/det-28-ocr`. It took about 27 s. All 60 records are accepted, and validation
+finds no problems.
+
+| Task | Records | Hypotheses (2 / 3 / 4) | Notes |
+|---|---|---|---|
+| corr.ocr_select | 30 | 9 / 13 / 8 | margin clear 14 / small 16; misreadings any 20 / nonwords 10. Display position of the best: 10 / 9 / 10 / 1 (positions 1–4). The best is the longest hypothesis in 17 records and the shortest in 8. |
+| corr.ocr_consolidate | 30 | 7 / 10 / 13 | misreadings any 13 / nonwords 17; 2 inputs with an already correct hypothesis, 1 with a repeated one |
+
+### Limitations
+
+- **One synthetic model.** All hypotheses come from one confusion model and share the column
+  layout. Real engines differ more: segmentation, reading order, different confusions.
+- **Length is a cue for selection.** A dropped line shortens a hypothesis, so the best is the
+  longest hypothesis in 17 of 30 records (about 10 by chance). It is not removed.
+- **Consolidation is not proven decidable.** The coverage check guarantees that the information
+  is present, not that the student can tell which reading is right: with two hypotheses or a
+  real-word misreading, the choice relies on language knowledge, and rare historical forms or
+  names can be hard. The `nonwords` subset is easier, but a lexicon is no proof either.
+- **No ties in selection.** Equally good hypotheses would need an instruction and rendering that
+  accept any of them.
+- **No uncertainty.** Words misread by every hypothesis are never generated, so marking
+  uncertain positions is not taught.
+
+## Document structure restoration
+
+Code: `czech_gen/det/structure.py` and the `flatten_structure` transform
+(`czech_gen/layout.py`). Run config: `configs/generation/det_structure.yaml`.
+
+```bash
+uv run czech-gen sample   --config configs/generation/det_structure.yaml --out data/generation/det-28-structure
+uv run czech-gen generate --config configs/generation/det_structure.yaml --out data/generation/det-28-structure
+uv run czech-gen validate --config configs/generation/det_structure.yaml --out data/generation/det-28-structure
+```
+
+**The task.** A passage of consecutive blocks is joined into one line, the way text copied from
+a PDF or a web page loses its layout. The target restores the requested elements in Markdown:
+- `## ` before a heading, on its own line;
+- `- ` before a bullet item and `1. ` before a numbered item, each on its own line;
+- a blank line between paragraphs, and between a list and the prose before or after it, so that
+  no Markdown parser reads the prose as a continuation of the last item.
+
+Headings get one normalized level (`## `), not the original hierarchy. Elements that are not
+requested stay as they are in the flattened text. Both input and target are recomputed from the
+source span and the block labels recorded in the transform. Validation also checks that the
+content is unchanged: the target without its `## ` and `- ` markers and the input without its `•`
+bullets must be equal up to whitespace, numbers and punctuation included.
+
+The target is a plausible reconstruction of a known source layout, not the only possible
+Markdown: two paragraphs run together can often be split in more than one reasonable place.
+
+**Where the labels come from.** The v0.2 documents are cleaned text without markup, so the
+structure is taken from elsewhere:
+
+| `elements` | Source of the labels |
+|---|---|
+| `headings`, `lists`, `all` | Wikisource pages: the wikitext of the raw dump (`data/raw/wikisource`, 2026-12-20) marks headings (`== … ==`), bullet items (`*`) and numbered items (`#`). `structure_index` matches their visible text to whole lines of the v0.2 document. Only reliable mappings are used: a text maps only if as many lines as elements have it, in element order. Otherwise its lines are marked `unreliable`, as are lines that contain an unmatched element's text inside other text, and no passage includes an unreliable line. An element missing from the cleaned text is ignored. The map is cached under `data/generation/cache/` (about 25 s to build). It covers 1,097 train pages with headings and 496 with lists; 26 pages have unreliable lines. |
+| `paragraphs` | Clean contemporary prose (Wikipedia): 2+ single-line paragraphs separated by blank lines, all ending like a sentence. This rule keeps Wikipedia's unmarked section titles out. |
+
+**Parameter choice.** `elements` follows from the document; a configured choice only restricts
+it:
+- a Wikisource page offers the markup elements it has (one is drawn);
+- other clean documents give `paragraphs`;
+- the source `mixture` sets the share of each route.
+
+**Sampling preferences.** These keep the elements plausible to find in the flattened input. They
+are not a proof that the layout is unique.
+- `max_heading_words` (spec option, an easy subset; the batch uses 15, no limit by default).
+- A passage never ends on a heading.
+- With `bullets_kept: false`, a restored list item must end with punctuation, and a restored
+  item may not be numbered, because the number is not in the input. Items run together without
+  punctuation, as in a table of contents, are ambiguous.
+
+**No-change records.** About 6 % (`unchanged_share`) are one plain paragraph: nothing to restore.
+They are taken from passages of the structured route, so their share does not grow with the
+documents the route rejects.
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is `configs/generation/det_structure.yaml` (seed 28), stored in
+`data/generation/det-28-structure`. All 60 records are accepted, and validation finds no
+problems (after the review fixes: reliable mappings only, list/prose separation, content
+check with numbers and punctuation). 1,314 documents were tried; most are Wikisource pages without
+matched markup.
+
+| elements | bullets kept / dropped | Records |
+|---|---|---|
+| all | 18 / 2 | 20 |
+| headings | 12 / 8 | 20 |
+| lists | 5 / 0 | 5 |
+| paragraphs | 10 / 5 | 15 |
+
+- **Restored elements:** 38 headings, 41 bullet items, 5 numbered items and 201 paragraphs.
+- **No-change records:** 5.
+- **Input length:** median 78 words.
+- **Longest heading:** 7 words (the 15-word preference did not bind in this batch).
+
+### Limitations
+
+- **Sources.** The markup route is Wikisource only. Not yet used:
+  - psp.cz agenda lists and statutes (§, odst.);
+  - BUT-LCC web lists (its documents have no blank-line paragraphs, so they give no passages);
+  - Wikipedia section structure (its headings are plain lines in v0.2).
+- **Few list records.** Many Wikisource lists are tables of contents: link items without final
+  punctuation, or pages where the items run together. Most of these are filtered out, which
+  leaves 5 `lists` records in 60.
+- **Historical and encyclopedic material.** The headings are mostly Wikisource chapter titles,
+  e.g. "I.", "Rosice". Modern document headings (reports, web pages) are not represented.
+- **Partial mapping.** An element that the cleaning removed is ignored, so a page can have
+  structure that the map does not know. Unknown structure inside a passage is taken for a
+  paragraph or plain text.
+- **Shared knowledge across elements.** With `elements=headings`, list items in the passage
+  stay flattened (`• …`); the model must leave them alone.
+
+## Exact text-version comparison
+
+Code: `czech_gen/det/versions.py` and the `text_version` transform (`czech_gen/layout.py`). Run
+config: `configs/generation/det_versions.yaml`.
+
+```bash
+uv run czech-gen sample   --config configs/generation/det_versions.yaml --out data/generation/det-28-versions
+uv run czech-gen generate --config configs/generation/det_versions.yaml --out data/generation/det-28-versions
+uv run czech-gen validate --config configs/generation/det_versions.yaml --out data/generation/det-28-versions
+```
+
+**The task.** `ext.text_diff` (new) asks for the exact differences between two versions of a
+passage:
+- `text` is the original, with whitespace normalized;
+- `revised` is the original with `n_changes` (0–5) recorded changes of words or sentences
+  (`unit`).
+
+Both inputs are recorded transforms of the same source span. The changes are of four kinds:
+
+| Change | Words (`unit: word`) | Sentences (`unit: sentence`) |
+|---|---|---|
+| deletion | 1–3 words without punctuation | a sentence |
+| insertion | 1–2 words (lowercase on the filtered route) | a sentence |
+| replacement | the letters of one word (its punctuation stays) | a sentence |
+| move | 1–3 words without punctuation, unique in the passage, to a position at least 3 words away | a sentence, unique in the passage |
+
+**Rules for the material and the positions.**
+- Inserted and replacing material comes from the same document, outside the passage. Its
+  document spans are recorded in the transform's recipe (`material_spans`), next to the main
+  source span.
+- Word material has two routes, drawn per record (`lexicon_share`, 0.5 in the batch). The
+  filtered route is a clean, easy subset: a lowercase word form of the pool lexicon, at least 4
+  letters long, and not a common English, German or French function word. The other route takes
+  any word of letters from the document: names, short words, capitalized words. These are
+  difficulty options, not validity rules; the exact diff is the validation.
+- Changes never touch the same or adjacent units.
+- Passages must be running prose: 2+ sentences of at most 40 words, ending like a sentence. This
+  excludes Wikipedia link and category lists.
+
+**The reference diff.** The answer is the construction, and it must also be what `difflib` finds.
+- A plan is kept only if `difflib` finds exactly the constructed changes between the original
+  units and the re-split revised text. A deletion and an insertion of the same units count as a
+  move; each deletion pairs with at most one insertion, so a second equal insertion stays an
+  insertion.
+- Otherwise the plan is redrawn, up to 8 times; after that the document gives no instance.
+- This is one conventional, valid edit script, not necessarily the only minimal one. Moving one
+  block past its neighbour can also be described as moving the neighbour, and repeated text can
+  admit other equally short scripts. A moved block is unique in the passage, so the moved units
+  themselves are not ambiguous. Moves are listed by their text; the outputs do not ask where a
+  block moved.
+
+**Target and renderings.** The canonical target is a `text_edit` on the original: `text` is the
+revised version, and the edits are typed `delete`, `insert`, `replace` or `move`. A move is a
+deletion and an insertion, both typed `move`. Two new renderings list the changes in the order
+of the original:
+- `change_list`: one line per change, e.g. `nahrazeno: levém → pravém`, `odstraněno: asi`,
+  `vloženo: …`, `přesunuto: …`;
+- `change_json`: a list of `{"typ", "puvodni", "nove"}`.
+
+Checks of both renderings are mechanical, per change type: a deletion or move needs the original
+text (and no new text), an insertion the new text (and no original), a replacement both. The
+original text must occur in the original version, the new text in the revised version, and a
+moved text in both. The two
+inputs are shown with their own labels: `original` and `revised` input kinds in
+`layouts.yaml`, e.g. "Původní znění" and "Nové znění".
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is `configs/generation/det_versions.yaml` (seed 28), stored in
+`data/generation/det-28-versions`. All 60 records are accepted, and validation finds no
+problems (after the review fixes: one-to-one move pairing, unique moved blocks, two material
+routes, recorded material spans). 118 documents were tried.
+
+| | |
+|---|---|
+| Unit: word / sentence | 42 / 18 |
+| Changes: 0 / 1 / 2 / 3 / 4 / 5 | 2 / 18 / 16 / 10 / 5 / 9 |
+| Change kinds: insertion / replacement / deletion / move | 50 / 38 / 28 / 29 |
+| Word material: filtered / any word | 21 / 21 records |
+| Period: historical / contemporary | 30 / 30 |
+| Original length | median 78 words |
+
+### Limitations
+
+- **The sentence unit is under-represented** (18 of 60 records instead of 30). It needs passages
+  of 120+ words with enough sentences.
+- **Few no-change records.** There are 2 of 60, from a configured weight of 1 in 14. A
+  production run should raise that weight.
+- **Mechanical changes.** A revised sentence can be ungrammatical: an inserted word can break
+  agreement, and on the unfiltered route a capitalized word can appear mid-sentence. The task is
+  about exact differences, not plausible editing; factual changes between real versions belong to
+  `sem.version_diff`.
+- **Not generated:** character-level edits (typos), punctuation-only, numeric and case-only
+  changes, whitespace changes, and several unit sizes in one record. These are a possible later
+  extension.
+
+## Selective edits of a named string
+
+Code: `czech_gen/det/selective.py`. Run config: `configs/generation/det_versions.yaml` (the
+same batch as `ext.text_diff`).
+
+**The task.** In `rw.selective_edit` (new), the instruction quotes an exact string (`pattern`)
+and an operation:
+
+| `operation` | What happens to the selected occurrences |
+|---|---|
+| `replace` | replaced by the quoted `replacement` |
+| `remove` | deleted |
+| `redact` | replaced by `[…]` |
+| `remove_sentence` | every sentence containing one is deleted |
+
+- **Which occurrences:** `occurrence` selects `all`, the `first` or the `last`.
+- **Everything else stays as it is.**
+- **Matching** is exact and case-sensitive, on whole words, and every instruction states this
+  rule (stated parameter `matching: exact_word`).
+- **The target** is computed in code from the match positions.
+- **One whitespace policy for removals.** Removals separated only by spaces are merged, so
+  adjacent matches ("slovo slovo") or adjacent selected sentences give one edit. A removal takes
+  the space that joins it: the following space, or the preceding one before punctuation or a
+  line end. A removal that empties a paragraph takes the paragraph with its blank line.
+
+**Patterns and replacements.** All choices are configurable mixtures, not validity rules.
+- **Pattern kind** (`pattern_kinds`, word 2 : phrase 1 : name 1): a word of 2+ letters, a phrase
+  of 2–3 words, or a two-word name (both words capitalized).
+- It has exactly `n_matches` (1–4) exact whole-word occurrences in the passage.
+- **Distractors** (`distractor_share`, 0.5): half of the draws prefer a pattern that a looser
+  reading would match more often: the string in another letter case, inside a longer word, or
+  another form of its last word. These test the stated matching rule.
+- **`n_matches: 0`:** the pattern is a word of the same document absent from the passage, or, on
+  a distractor draw, a case variant of a passage word ("obec" when the passage has only "Obec").
+  The text stays unchanged (`BEZ ZMĚN`).
+- **Replacements** are arbitrary literal strings of the same document: a word, a phrase of the
+  same length, or another two-word name for a name. The edit is mechanical.
+- `remove_sentence` acts only in prose paragraphs: one line ending like a sentence. List and
+  verse lines are not sentences.
+- **Sampling preference** (`max_removed_share`, 0.5 in the batch; no limit by default): a
+  removal keeps at least half of the passage.
+
+**Presentation.**
+- Cores are partitioned by `operation` and quote `{pattern}` (and `{replacement}`). The
+  occurrence is a stated clause: "Uprav jen první výskyt." etc. For `remove_sentence` the clauses
+  speak of sentences ("Odstraň jen větu s jeho prvním výskytem."), and its core no longer says
+  "každou větu", which conflicted with first/last.
+- The matching rule is a stated clause in every example, e.g. "Hledej přesně tento tvar jako
+  celé slovo a rozlišuj velká a malá písmena."
+- New presentation field `input_placeholders`: input strings that fill a placeholder of the
+  same name. It is the same field and code as in #34 (PR #45).
+- Examples with such placeholders get no demonstrations, because the strings are the record's
+  own.
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is stored in `data/generation/det-28-versions`. All 60 `rw.selective_edit` records are
+accepted, and validation finds no problems (after the review fixes). 132 documents were tried.
+
+| | |
+|---|---|
+| Operation: remove / redact / replace / remove_sentence | 19 / 17 / 17 / 7 |
+| Occurrence: all / last / first | 35 / 14 / 11 |
+| Matches: 0 / 1 / 2 / 3 / 4 | 9 / 28 / 16 / 6 / 1 |
+| Pattern kind: word / phrase / name | 36 / 18 / 6 |
+| With a distractor (a looser reading matches more) | 21, of which 6 with no exact match |
+| Period: historical / contemporary | 30 / 30 |
+
+### Limitations
+
+- **One matching mode.** Only exact whole-word matching is generated; case-insensitive or
+  substring modes would be explicit variants.
+- **Mechanical replacements.** They are arbitrary strings of the document (e.g. "byla" →
+  "černými"). A removal can leave a sentence ungrammatical or starting in lower case.
+- **Under-represented cases.** `remove_sentence` is rarer than configured, because it needs
+  prose paragraphs. Occurrence 3–4 is rare.
+- **Not covered:** regular-expression or character-class patterns, numbers, extraction and
+  reordering. These belong to the lexical-match work of P2.

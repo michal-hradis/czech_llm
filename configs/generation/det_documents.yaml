@@ -1,0 +1,38 @@
+# Document and OCR-layout tasks with known targets (#28, docs/generation_documents.md): a
+# representative batch on dataset v0.2 train with the definitive bench-0.2 exclusions. No teacher
+# is involved, so the run is a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_documents.yaml --out data/generation/det-28
+#   uv run czech-gen generate --config configs/generation/det_documents.yaml --out data/generation/det-28
+#   uv run czech-gen validate --config configs/generation/det_documents.yaml --out data/generation/det-28
+name: det-documents
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 28
+tasks:
+  corr.artifact_cleanup:
+    n: 40
+    sampler: page_furniture
+    generator: artifact_removal
+    length_words: [150, 400]
+    unchanged_share: 0.15          # pages without furniture
+    parameters:
+      artifact_types: {choice: {all: 6, running_head: 1, page_number: 1, catchword: 1, footnote_marker: 1}}
+      return: {choice: {clean_text: 3, removed_lines: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  corr.duplicate_remove:
+    n: 30
+    sampler: duplicate_units
+    generator: duplicate_removal
+    length_words: [60, 300]
+    parameters: {unit: {choice: {line: 1, sentence: 1, paragraph: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  seg.discontinuity:
+    n: 40
+    sampler: line_defects
+    generator: defect_spans
+    length_words: [60, 300]
+    parameters: {defect_types: {choice: {all: 4, duplicate: 1, gap: 1, swap: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}

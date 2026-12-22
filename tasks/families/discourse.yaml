@@ -600,46 +600,55 @@ tasks:
       - {name: text, description: "flattened text: line breaks removed, heading text run into the following sentence, list items joined (bullet characters may remain), 30-500 words"}
     sources:
       resources: [dataset_contemporary, dataset_historical, wikipedia_markup]
-      select: {genre: [encyclopedic, administrative, nonfiction, web], requires: [headings]}
+      select: {text_origin: [born_digital, transcription]}
       unit: document_excerpt
       length_words: [30, 500]
       notes: >-
-        Wikipedia and Wikisource sections with headings and bullet or numbered lists (markup ->
-        Markdown target); psp.cz agenda lists and statutes with numbered paragraphs (§, odst.);
-        web pages from BUT-LCC whose list structure is preserved. Flattening is deterministic:
-        join lines with spaces, drop heading markers, keep or drop list bullets (parameter).
+        Implemented (#28, czech_gen/det/structure.py): headings and bullet / numbered items of
+        Wikisource pages, matched from the wikitext of the raw dump to the lines of the v0.2
+        document (markup -> Markdown target); paragraph breaks of clean prose (single-line
+        paragraphs that all end like a sentence). Flattening is the recorded flatten_structure
+        transform: blocks joined with spaces, heading markers dropped, list bullets kept as "•"
+        (numbered items: their number) or dropped (bullets_kept). Not yet: psp.cz agenda lists and
+        statutes, BUT-LCC web lists, Wikipedia sections (their headings are plain lines in v0.2).
     parameters:
       - {name: elements, values: [headings, paragraphs, lists, all], default: all}
-      - {name: bullets_kept, values: [true, false], default: true, description: "false = list items are separated only by commas/semicolons that remain from the source"}
+      - {name: bullets_kept, values: [true, false], default: true, description: "false = list items are separated only by the punctuation that remains from the source"}
       - {name: output_markup, values: [markdown], default: markdown, description: "## for headings, - for bullet items, 1. for numbered items, blank line between paragraphs"}
     canonical_target:
       type: text_edit
-      notes: "Edits are whitespace and markup insertions only (newlines, '## ', '- '); bullet characters of the input are replaced by the Markdown marker. edits = null (the alignment is recomputed from the letters-only projection)."
+      notes: "Edits are whitespace and markup insertions only (newlines, '## ', '- '); bullet characters of the input are replaced by the Markdown marker. Headings get one normalized level (##), not the original hierarchy; a blank line separates a list from adjacent prose. The target is a plausible reconstruction of the known source layout, not the only valid Markdown. edits = null."
     representations:
       default: corrected_text
       supported: [corrected_text, unchanged_marker]
     generation:
       method: deterministic
       description: The Markdown rendering of the source structure is the target; the flattened version is the input.
-      resources: [wikipedia_markup]
+      resources: [wikipedia_markup, dataset_historical]
     validation:
       evaluation: {approach: [reference]}
-      target: [letters-only projection of input and target identical (markup characters excluded), target parses as Markdown with the same element counts as the source markup]
+      target: [input and target have the same content up to whitespace (numbers and punctuation included) once the Markdown markers and input bullets are removed, source markup mapped reliably (repeated or partly matched element texts are not used)]
       format: [letters-only projection of the output equals the input]
       metric: [F1 of heading lines, F1 of list items, paragraph boundary F1, exact match of the structure tree]
     edge_cases:
-      description: "Input that is already correctly structured (or plain prose without any structure): unchanged / BEZ ZMĚN."
-      share: 0.08
+      description: "Plain prose without any structure (one paragraph): unchanged / BEZ ZMĚN."
+      share: 0.06
     benchmark: {initial: false}
     instructions:
       - {text: "Obnov v textu nadpisy, odstavce a seznamy. Nadpisy uvoď „## “, položky seznamu „- “. Slova textu neměň.", style: explicit_output}
       - {text: "Tenhle text jsem zkopíroval z PDF a slilo se mi to do jednoho řádku. Dokážeš z něj zase udělat nadpisy a odrážky?", style: user_request}
+      - {text: "V tomto textu splynuly nadpisy s následujícím textem. Dej každý nadpis na samostatný řádek a uvoď ho „## “. Jinak text nech, jak je, a slova neměň.", style: explicit_output}
+      - {text: "Najdi v textu nadpisy, které se slily s okolním textem, a vrať text s nadpisy v Markdownu (## Nadpis). Nic jiného neupravuj.", style: user_request}
+      - {text: "Položky seznamu se v textu slily do jednoho řádku. Dej každou položku na vlastní řádek, odrážky piš jako „- “, číslované položky jako „1. “. Zbytek textu nech beze změny.", style: explicit_output}
+      - {text: "Je tu seznam, který se při kopírování spojil do souvislého textu. Obnov ho jako seznam v Markdownu, ostatní ponech, jak je.", style: user_request}
+      - {text: "Rozděl text zpět do odstavců. Odstavce odděl prázdným řádkem a slova ani interpunkci neměň.", style: explicit_output}
+      - {text: "Z tohohle textu se ztratilo členění do odstavců. Můžeš ho tam vrátit (s prázdným řádkem mezi odstavci)?", style: user_request}
     examples:
       - input: {text: "Podmínky přijetí Uchazeč musí předložit: • přihlášku, • vysvědčení z posledního ročníku, • lékařské potvrzení. Termíny Přihlášky se podávají do 31. března."}
         parameters: {elements: all, bullets_kept: true, output_markup: markdown}
-        target: {text: "## Podmínky přijetí\nUchazeč musí předložit:\n- přihlášku,\n- vysvědčení z posledního ročníku,\n- lékařské potvrzení.\n\n## Termíny\nPřihlášky se podávají do 31. března.", edits: null}
+        target: {text: "## Podmínky přijetí\nUchazeč musí předložit:\n\n- přihlášku,\n- vysvědčení z posledního ročníku,\n- lékařské potvrzení.\n\n## Termíny\nPřihlášky se podávají do 31. března.", edits: null}
         representation: corrected_text
-        output: "## Podmínky přijetí\nUchazeč musí předložit:\n- přihlášku,\n- vysvědčení z posledního ročníku,\n- lékařské potvrzení.\n\n## Termíny\nPřihlášky se podávají do 31. března."
+        output: "## Podmínky přijetí\nUchazeč musí předložit:\n\n- přihlášku,\n- vysvědčení z posledního ročníku,\n- lékařské potvrzení.\n\n## Termíny\nPřihlášky se podávají do 31. března."
       - input: {text: "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů."}
         parameters: {elements: all, bullets_kept: true, output_markup: markdown}
         target: {text: "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů.", edits: null}
@@ -647,8 +656,80 @@ tasks:
         output: "BEZ ZMĚN"
     limitations: >-
       Headings run into the following sentence are recoverable only when they lack final
-      punctuation and are short; very ambiguous cases are filtered by requiring the source
-      heading to be <= 8 words. The task uses text_edit because the output is the restored text;
+      punctuation and are short; the boundaries are not always unique (two paragraphs run together
+      can be split in more than one place), so the target is one plausible reconstruction of the
+      known layout; a heading-length limit (max_heading_words) is an optional easy-subset
+      preference. The task uses text_edit because the output is the restored text;
       a dedicated segmentation rendering with element types (heading / paragraph / list item)
       would allow element-level scoring without Markdown parsing.
     related: [seg.split, seg.section_type, corr.whitespace_hyphenation, gen.format_convert]
+
+  - id: seg.discontinuity
+    name: Nalezení porušené návaznosti textu
+    purpose: Locate defects of the text flow of a printed page as OCR serializes it - repeated lines, missing lines and swapped neighbouring lines - without inventing the lost content; distinguishes broken continuity from ordinary OCR errors.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "a printed column of 60-400 words (lines of 40-72 characters, Czech hyphenation), possibly with defects"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical]
+      select: {text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [60, 400]
+      notes: >-
+        Clean passages (contemporary edited text, historical transcriptions) laid out as a printed
+        column; 0-2 defects are applied inside paragraphs, at least two lines apart: 1-2 lines
+        repeated right after themselves, 1-2 lines left out (the text breaks off mid-paragraph), or
+        two neighbouring lines swapped. Gaps and swaps are a conservative synthetic subset: each
+        breaks a word hyphenated across a line end, so the defect is visible without the original
+        (a left-out line or a swap of whole sentences can leave coherent text and is not
+        generated). Real OCR line order (semANT) is not used as gold: its discontinuities are not
+        annotated.
+    parameters:
+      - {name: unit, values: [line], default: line}
+      - {name: defect_types, values: [duplicate, gap, swap, all], default: all, description: "the kinds of defects the input may contain (the instruction names them)"}
+      - {name: n_defects, values: 0-2}
+    canonical_target:
+      type: spans
+      label_set: [opakování, výpadek, přehození]
+      notes: "Whole lines of the input: opakování = the second copy of a repeated line; výpadek = the line before which text is missing (it does not continue the previous line); přehození = both swapped lines. label_set = the labels of the requested defect_types (one label: unlabelled renderings). No defect: []."
+    representations:
+      default: span_list
+      supported: [span_list, grouped, json_records, json_offsets, marked_source, inline_tags]
+    generation:
+      method: deterministic
+      description: The defects are a recorded transform (line_defects) of a clean source span; the spans are computed from the same recorded operations (czech_gen.det.documents, #28).
+      resources: [dataset_contemporary, dataset_historical]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [spans are whole lines of the input, labels from the label set, one span per repeated line, one per gap, two per swap]
+      format: [representation checks]
+      metric: [span F1 by label, false-alarm rate on columns without defects]
+    edge_cases:
+      description: "A column without injected defects (n_defects=0): Žádné / []. Hyphenated words at line ends and OCR-like line breaks are not defects. The source itself is clean edited text, but a column without injected defects is not guaranteed to read as flawless everywhere."
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Text vznikl přepisem tištěné stránky a některé řádky se při tom mohly zopakovat, vypadnout nebo prohodit. Najdi tato místa: zopakovaný řádek označ jako opakování, řádek, před kterým chybí text, jako výpadek, a oba prohozené řádky jako přehození.", style: descriptive}
+      - {text: "Najdi řádky, které v textu nenavazují: opakování, výpadek, přehození.", style: terse}
+      - {text: "Najdi v textu řádky, které se omylem zopakovaly, a vypiš je.", style: explicit_output}
+      - {text: "Po převodu skenu mi v textu něco nesedí, jako by řádky nešly po sobě. Kde je problém?", style: user_request}
+      - {text: "Z textu mohly při přepisu vypadnout řádky. Najdi řádky, před kterými text chybí, tedy které nenavazují na předchozí řádek.", style: descriptive}
+      - {text: "Najdi v textu sousední řádky, které jsou navzájem přehozené.", style: terse}
+    examples:
+      - input: {text: "Obecní zastupitelstvo se usneslo, že nová\nškola bude postavena na návsi vedle kostela.\nškola bude postavena na návsi vedle kostela.\nNáklad uhradí obec z obecní pokladny."}
+        parameters: {unit: line, defect_types: all, n_defects: 1}
+        target:
+          label_set: [opakování, výpadek, přehození]
+          spans: [{text: "škola bude postavena na návsi vedle kostela.", label: opakování, occurrence: 1}]
+        representation: span_list
+        output: "opakování: škola bude postavena na návsi vedle kostela."
+      - input: {text: "Starosta oznámil, že stavba začne na ja-\nokresního výboru. Stavbu provede mistr\nJosef Říha z Chrudimě."}
+        parameters: {unit: line, defect_types: gap, n_defects: 1}
+        target:
+          label_set: [výpadek]
+          spans: [{text: "okresního výboru. Stavbu provede mistr", label: výpadek}]
+        representation: span_list
+        output: "okresního výboru. Stavbu provede mistr"
+    limitations: Synthetic defects of a clean column; gaps and swaps are limited to those that break a hyphenated word, so the subtler gaps and swaps of real OCR (a whole sentence left out, coherent text) are not taught, and OCR noise is not combined with the defects yet. Only lines are units; sentence- and paragraph-level discontinuities (seg.reorder, seg.intruder, seg.insertion_point) are separate tasks.
+    related: [seg.reorder, seg.insertion_point, corr.duplicate_remove, corr.artifact_cleanup]

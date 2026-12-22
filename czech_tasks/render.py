@@ -162,6 +162,26 @@ def _text_list(rendering, t, source, opts):
         return ", ".join(items)
 
 
+CHANGE_LABELS = {"delete": "odstraněno", "insert": "vloženo", "replace": "nahrazeno", "move": "přesunuto"}
+
+
+def _version_changes(edits: list[dict]) -> list[tuple]:
+    """(label, original, new) of typed version changes (#28 ext.text_diff), in source order; a
+    move (a deletion and an insertion typed move) is listed once, at its original position."""
+    out = []
+    for e in edits:
+        typ = e.get("type")
+        if typ not in CHANGE_LABELS:
+            raise NotDetermined("change renderings need edits typed delete / insert / replace / move")
+        old, new = e["original"].strip(), e["replacement"].strip()
+        if typ == "move":
+            if old:
+                out.append((CHANGE_LABELS[typ], old, None))
+            continue
+        out.append((CHANGE_LABELS[typ], old or None, new or None))
+    return out
+
+
 def _text_edit(rendering, t, source, opts):
     edits = t.get("edits")
     if rendering == "corrected_text":
@@ -174,8 +194,22 @@ def _text_edit(rendering, t, source, opts):
     if rendering == "edit_list" and any("\n" in e["original"] or "\n" in e["replacement"] or not e["original"]
                                         for e in edits):
         raise NotDetermined("edit_list cannot express insertions or edits spanning line breaks")
+    if rendering == "removed_list":
+        if any(e["replacement"] or not e["original"].strip() for e in edits):
+            raise NotDetermined("removed_list expresses deletions only")
+        parts = [e["original"].strip() for e in edits]
+        _single_lines(parts, rendering)
+        return "\n".join(parts) or EMPTY
     if rendering == "edit_list":
         return "\n".join(f"{e['original']} → {e['replacement']}" for e in edits) or EMPTY
+    if rendering in ("change_list", "change_json"):
+        changes = _version_changes(edits)
+        if rendering == "change_json":
+            return _dumps([{"typ": typ, "puvodni": old, "nove": new} for typ, old, new in changes])
+        lines = [f"{typ}: {old} → {new}" if typ == CHANGE_LABELS["replace"] else f"{typ}: {old or new}"
+                 for typ, old, new in changes]
+        _single_lines(lines, rendering)
+        return "\n".join(lines) or EMPTY
     if rendering == "edit_json":
         return _dumps([{"puvodni": e["original"], "oprava": e["replacement"], "start": e["start"]} for e in edits])
     if rendering == "inline_corrections":

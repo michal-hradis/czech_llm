@@ -239,10 +239,15 @@ tasks:
         query with the entity restored). retrieval_keywords, clarity and to_czech are teacher
         rewrites, accepted only if the rewrite retrieves the source document at least as high as
         the clean seed does (retriever rank check) and a judge confirms the same information need.
+        Implemented route (#35, query_bundle): reverse generation - the teacher writes the noisy,
+        wordy, context-dependent and English forms from the clean query, so the clean query is
+        the known target (spelling noise is deterministic); retrieval_keywords targets are the
+        teacher's keyword form. No retriever rank gate or judge; semantic quality is assessed on
+        samples.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
       evaluation: {approach: [silver, judge], notes: "exact match for spelling/context variants; judge for free rewrites"}
-      target: [same information need (judge), source document rank not worse than with the seed query, no named entity or number dropped or added]
+      target: [same information need (by construction of the variants; judge or retriever rank on samples only), no named entity or number dropped or added]
       format: [single line, no preamble, length <= 2x the original query]
       metric: [exact match for spelling and resolve_context, "retrieval effectiveness of the output (recall@10 of the source document)", judge adequacy]
     edge_cases:
@@ -253,6 +258,9 @@ tasks:
       - {text: "Přeformuluj dotaz tak, aby se dal dobře použít pro vyhledávání. Vrať jen nový dotaz.", style: terse}
       - {text: "Oprav v dotazu překlepy a doplň diakritiku. Smysl dotazu neměň.", style: terse}
       - {text: "Uživatel položil dotaz, který navazuje na předchozí konverzaci. Přepiš ho tak, aby byl srozumitelný sám o sobě, bez znalosti konverzace.", style: descriptive}
+      - {text: "Přelož zahraniční dotaz do češtiny tak, aby se dal použít k vyhledávání v českých dokumentech. Vrať jen přeložený dotaz.", style: terse}
+      - {text: "Uživatel napsal svůj požadavek zbytečně rozvláčně. Přepiš ho jako stručný a jasný vyhledávací dotaz se stejným významem; nic nepřidávej ani nevynechávej. Pokud je dotaz už jasný, vrať ho beze změny.", style: descriptive}
+      - {text: "Převeď dotaz na pár klíčových slov, která stačí napsat do vyhledávače.", style: terse}
     examples:
       - input: {query: "kdy vyhorelo narodni divadlo"}
         parameters: {goal: spelling, query_language: cs}
@@ -307,7 +315,17 @@ tasks:
       supported: [bullets, comma_separated, json_array, numbered]
     generation:
       method: hybrid
-      description: Deterministic for inflected forms (MorfFlex paradigm); resource lookup plus teacher completion for synonyms, related entities and historical vocabulary, each item validated by a judge for the requested relation.
+      description: >-
+        Deterministic for inflected forms (MorfFlex paradigm); resource lookup plus teacher
+        completion for synonyms, related entities and historical vocabulary, each item validated
+        by a judge for the requested relation. Implemented routes (#35): expansion_teacher, a
+        teacher list for the keyword form of bundle queries (bad expressions left out, count
+        checked); expansion_corpus_teacher, expressions copied from the bundle's own passage and
+        BM25 pool passages retrieved for the query across period groups, kept only if attested
+        exactly (case, punctuation and word boundaries; only whitespace and OCR line-break
+        hyphenation may differ; the passages are reference sources, the student input is the
+        query); answers emptied by the checks are skipped and explicit empty answers kept for a
+        small share. inflected_forms needs MorfFlex and is not generated yet.
       resources: [morfflex, wiktionary_cs, czech_wordnet, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver, judge]}
@@ -322,6 +340,8 @@ tasks:
       - {text: "Navrhni výrazy, kterými se o tomtéž psalo ve starších textech, aby vyhledávání našlo i dobové dokumenty.", style: descriptive}
       - {text: "Vypiš všechny tvary slova „{query}“, které se mohou v textu vyskytnout.", style: terse}
       - {text: "Rozšiř dotaz o synonyma a příbuzné výrazy. Uveď nejvýše {max_items} položek.", style: explicit_output}
+      - {text: "Doplň k dotazu související osoby, místa, instituce nebo pojmy, které by se v hledaných dokumentech mohly objevit.", style: descriptive}
+      - {text: "Jakými jinými slovy se dá hledat totéž? Napiš synonyma k dotazu.", style: user_request}
     examples:
       - input: {query: "kino"}
         parameters: {expansion_type: historical_vocabulary, max_items: 5}
@@ -364,7 +384,12 @@ tasks:
       supported: [numbered, bullets, json_array]
     generation:
       method: hybrid
-      description: Reference decomposition known by construction (the combined simple queries); a teacher normalizes it so that each subquery is self-contained (no pronouns), judged for completeness and non-redundancy.
+      description: >-
+        Reference decomposition known by construction (the combined simple queries); a teacher
+        normalizes it so that each subquery is self-contained (no pronouns), judged for
+        completeness and non-redundancy. Implemented route (#35, query_bundle): the simple
+        queries are self-contained queries of one passage and the teacher combines them into
+        one question; mode need_facets is not generated.
       resources: [teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [judge], notes: "plus automatic retrieval check of subqueries"}
@@ -378,6 +403,7 @@ tasks:
     instructions:
       - {text: "Rozlož dotaz na jednodušší dílčí dotazy, které lze vyhledat samostatně.", style: terse}
       - {text: "Jaké dílčí informace je potřeba zjistit, abychom mohli na tuto otázku odpovědět? Vypiš je jako seznam.", style: descriptive}
+      - {text: "Pokud dotaz obsahuje více otázek, rozděl ho na samostatné dotazy, z nichž každý je srozumitelný sám o sobě. Jednoduchý dotaz ponech, jak je.", style: descriptive}
     examples:
       - input: {query: "Kdo byl prvním starostou Zlína po vzniku Československa a jak se do roku 1938 změnil počet obyvatel města?"}
         parameters: {mode: subqueries}
@@ -391,6 +417,303 @@ tasks:
         output: "1. Kdy zemřel Josef Jungmann?"
     limitations: Decompositions are not unique (e.g. a comparison can be one or two subqueries); the metric is judge-based coverage rather than exact match.
     related: [ret.query_rewrite, sem.multi_passage_qa]
+
+  - id: ret.query_classify
+    name: Klasifikace vyhledávacího dotazu
+    purpose: Classify a search query along one independent dimension (search intent, expected answer type, form, specificity, temporal scope, complexity, context dependence, suitable retrieval strategy), with the default labels or a user-defined grouping of them, single- or multi-label, with an explicit undetermined label where offered.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: query, description: "a search query or question (keywords, question, wordy request, follow-up, underspecified or combined query)"}
+      - {name: context, description: "optional: the preceding user turn of a conversation the query depends on"}
+      - {name: label_set, description: "the labels of the dimension, or a user-defined taxonomy grouping them (optionally with short definitions); shown in the instruction"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm]
+      unit: query
+      notes: >-
+        Queries and their variants come from query bundles (ret.query_generate, generator
+        query_bundle): the clean query, its keyword form, a wordy user message, a
+        context-dependent follow-up with its context, an underspecified version and a combined
+        question, so forms, specificity, complexity and context dependence vary. The passage the
+        query was written from is a generation context only and is never shown.
+    parameters:
+      - {name: dimension, values: [intent, answer_type, form, specificity, temporal_scope, complexity, context_dependence, strategy], default: intent, description: "the dimension to classify; dimensions are independent (an intent is not forced into an exclusive category of another dimension)"}
+      - {name: multi_label, values: [true, false], default: false, description: "several labels allowed (intent, answer_type and strategy only; other dimensions take one label)"}
+      - {name: taxonomy, values: [default, user_defined], default: default, description: "user_defined = a grouping of the default labels into categories named in the instruction (intent, answer_type, temporal_scope)"}
+    canonical_target:
+      type: labels
+      notes: >-
+        labels of the record's dimension (single input, per_item null); multi-label targets in the
+        order of importance. Default label sets - intent: faktografický, hledání dokumentu, entita
+        nebo událost, tematický přehled, srovnání, citace, objevování, nejasné; answer_type: osoba,
+        místo, datum, číslo, vysvětlení, definice, výčet, dokument, jiné, nejasné; form: klíčová
+        slova, otázka, fráze, pokyn, popis potřeby; specificity: konkrétní, obecný, nejednoznačný;
+        temporal_scope: bez časového určení, konkrétní datum nebo rozmezí, historické období,
+        současnost; complexity: jednoduchý, složený; context_dependence: samostatný, závislý na
+        kontextu; strategy: přesná fráze, klíčová slova, sémantické vyhledávání, filtr metadat.
+        The record keeps the teacher's annotation of every dimension (`annotation`).
+    representations:
+      default: label_only
+      default_by: {parameter: multi_label, values: {true: label_list}}
+      supported: [label_only, label_list, json]
+    generation:
+      method: hybrid
+      description: >-
+        A teacher annotates every dimension of the query in one call with the label definitions;
+        the target is the record's dimension. User-defined taxonomies are a fixed grouping of the
+        default labels, so their labels are a deterministic projection of the same annotation.
+      resources: [teacher_llm]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [labels from the dimension's label set, exactly one label unless multi_label, user-defined labels are the projection of the annotation]
+      format: [representation checks]
+      metric: [accuracy per dimension, micro-F1 for multi-label dimensions]
+    edge_cases:
+      description: "Queries whose intent or answer type cannot be determined (nejasné); underspecified queries (nejednoznačný); follow-ups that depend on the context."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Urči, o jaký typ vyhledávacího dotazu jde. Vyber z kategorií: {label_set}.", style: terse}
+      - {text: "Zařaď dotaz uživatele do jedné z těchto kategorií podle toho, co uživatel hledá: {label_set}. Pokud to nelze určit, použij „nejasné“.", style: descriptive}
+      - {text: "Potřebuju roztřídit dotazy z našeho vyhledávače. Do které skupiny patří tenhle? Skupiny: {label_set}.", style: user_request}
+    examples:
+      - input:
+          query: "kdy byla otevřena železniční trať z Prahy do Plzně"
+          label_set: "osoba, místo, datum, číslo, vysvětlení, definice, výčet, dokument, jiné, nejasné"
+        parameters: {dimension: answer_type, multi_label: false, taxonomy: default}
+        target: {labels: [datum], label_set: [osoba, místo, datum, číslo, vysvětlení, definice, výčet, dokument, jiné, nejasné], multi_label: false, per_item: null}
+        representation: label_only
+        output: "datum"
+      - input:
+          query: "A kolik tam tehdy žilo obyvatel?"
+          context: "Zajímá mě historie Kladna za první republiky."
+          label_set: "samostatný, závislý na kontextu"
+        parameters: {dimension: context_dependence, multi_label: false, taxonomy: default}
+        target: {labels: [závislý na kontextu], label_set: [samostatný, závislý na kontextu], multi_label: false, per_item: null}
+        representation: label_only
+        output: "závislý na kontextu"
+      - input:
+          query: "srovnání cen chleba v Praze a ve Vídni před první světovou válkou"
+          label_set: "vyhledání faktu, dohledání dokumentu, průzkum tématu, nelze určit"
+        parameters: {dimension: intent, multi_label: true, taxonomy: user_defined}
+        target: {labels: [průzkum tématu, vyhledání faktu], label_set: [vyhledání faktu, dohledání dokumentu, průzkum tématu, nelze určit], multi_label: true, per_item: null}
+        representation: label_list
+        output: "průzkum tématu, vyhledání faktu"
+    limitations: >-
+      Labels are teacher silver; several dimensions overlap at their boundaries (a named event is
+      both entita nebo událost and faktografický), which is why intent is multi-label. Topic of
+      the query is not a dimension here (see cls.topic). User-defined taxonomies are groupings
+      of the default labels, not arbitrary new categories.
+    related: [ret.query_rewrite, ret.query_clarify, ret.search_request, cls.custom_categories]
+
+  - id: ret.query_clarify
+    name: Rozpoznání nejasného dotazu a doplňující otázka
+    purpose: Decide whether a search query is too underspecified to search well (which person, place, time or thing is meant) and, if so, ask the user one short clarifying question; a specific query needs no clarification.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: query, description: "a search query, specific or with an essential detail missing"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm]
+      unit: query
+      notes: >-
+        From query bundles (ret.query_generate, generator query_bundle): the teacher writes, for a
+        specific query, an underspecified version that leaves out an essential detail and the
+        question that would ask for it. The specific query itself is the control that needs no
+        clarification.
+    parameters:
+      - {name: ambiguous, values: [true, false], description: "the query lacks an essential detail (set by construction; never stated in the instruction)"}
+    canonical_target:
+      type: text
+      notes: 'A single Czech clarifying question, or exactly "Dotaz je dostatečně jasný." when no clarification is needed.'
+    representations:
+      default: plain
+      supported: [plain, json_wrapper]
+    generation:
+      method: hybrid
+      description: >-
+        Reverse generation: the teacher derives the underspecified query and its clarifying
+        question from a specific query, so both outcomes are known by construction (the
+        clarifying question is silver).
+      resources: [teacher_llm]
+    validation:
+      evaluation: {approach: [silver]}
+      target: ["clarification is one question ending with '?'", 'a specific query gives exactly "Dotaz je dostatečně jasný."']
+      format: [single line]
+      metric: [accuracy of the decision (clarify or not), judge adequacy of the question on a sample]
+    edge_cases:
+      description: 'A specific query: "Dotaz je dostatečně jasný."'
+      share: 0.4
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Posuď, zda je dotaz dost konkrétní pro vyhledávání. Pokud ne, polož uživateli jednu krátkou doplňující otázku. Pokud ano, odpověz „Dotaz je dostatečně jasný.“", style: descriptive}
+      - {text: "Chybí v dotazu něco podstatného? Zeptej se na to jednou otázkou, jinak napiš „Dotaz je dostatečně jasný.“", style: terse}
+      - {text: "Jsi vyhledávací asistent. Když nevíš, co přesně uživatel hledá, zeptej se ho. Když je to jasné, napiš jen „Dotaz je dostatečně jasný.“", style: user_request}
+    examples:
+      - input: {query: "kdy byl zvolen starostou"}
+        parameters: {ambiguous: true}
+        target: {text: "O kterém starostovi a kterém městě mluvíte?"}
+        representation: plain
+        output: "O kterém starostovi a kterém městě mluvíte?"
+      - input: {query: "kdy byl Karel Baxa zvolen pražským starostou"}
+        parameters: {ambiguous: false}
+        target: {text: "Dotaz je dostatečně jasný."}
+        representation: plain
+        output: "Dotaz je dostatečně jasný."
+    limitations: >-
+      The underspecified queries are made by leaving a detail out, which is only one kind of
+      ambiguity (multiple word senses and vague topics are not constructed). Whether a teacher's
+      clean query is really specific is not checked beyond the query generation prompt.
+    related: [ret.query_rewrite, ret.query_classify]
+
+  - id: ret.search_request
+    name: Strukturovaný vyhledávací požadavek
+    purpose: From a user's query or a short conversation and a supplied search API schema, construct the standalone search request - topic search terms, filter predicates with normalized values and correct inclusive/exclusive bounds, sorting and a result limit - using only the schema's fields and only constraints the user states.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: query, description: "the user's request in natural Czech (or the last message of a conversation)"}
+      - {name: context, description: "optional: the preceding user message of the conversation (gives the topic)"}
+      - {name: schema, description: "the search API: request keys, filter syntax, operators, the filterable fields with their types and allowed values (Czech description)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm]
+      unit: query
+      notes: >-
+        Reverse generation from search bundles (ret.query_generate, generator search_bundle): a
+        constraint spec (year, year range or bound containing the document's year, its document
+        type, language, sort order, limit, or none) is drawn from the reliable metadata of a v0.2
+        document, and the teacher writes the topic's search terms and a natural request (and a
+        two-message conversation) that states exactly these constraints. The schema is drawn per
+        record: key and field names (Czech, English, short), a year or an ISO date field,
+        operator symbols or words, Czech or code enum values, distractor fields. The passage is
+        a generation context only, never shown.
+    parameters:
+      - {name: form, values: [query, history], default: query, description: "a single request, or a conversation whose last message completes the request"}
+      - {name: n_filters, values: "0-6", description: "number of filter predicates of the target (a year range is two); follows from the request"}
+    canonical_target:
+      type: records
+      notes: >-
+        One record with the schema's four keys: search terms (str), filters (list of {field, op,
+        value} in the schema's field order: date, document type, language), sort ({field, order}
+        or null) and limit (int or null). Year fields take integers, date fields ISO dates: a
+        range of years on a date field is >= YYYY-01-01 and <= YYYY-12-31; "after 1918" is >
+        1918-12-31 (> 1918 on a year field), "before 1938" is < 1938-01-01. Unstated constraints
+        are absent (empty filters, null sort and limit); distractor fields are never used.
+    representations:
+      default: json_object
+      supported: [json_object]
+    generation:
+      method: hybrid
+      description: >-
+        Filters, sort and limit are deterministic: the constraint spec mapped to the record's
+        schema. The search terms are the teacher's (silver). The teacher's request is checked
+        mechanically to state every year and the limit of the spec and no other year.
+      resources: [teacher_llm]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [only schema keys and fields, operators and enum values of the schema, dates normalized to the field type, filters recomputed from the constraint spec]
+      format: [json_parse, schema_valid]
+      metric: [exact match of filters, sort and limit; token F1 of the search terms; execution equivalence on synthetic records (later)]
+    edge_cases:
+      description: "Requests without any constraint: empty filters, null sort and limit."
+      share: 0.12
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Převeď požadavek uživatele na vyhledávací požadavek podle uvedeného schématu. Použij jen pole ze schématu a jen omezení, která uživatel uvedl.", style: descriptive}
+      - {text: "Sestav pro tento dotaz požadavek na vyhledávací rozhraní.", style: terse}
+      - {text: "Mám vyhledávač s tímhle API. Co mu mám poslat, abych našel, co chci?", style: user_request}
+    examples:
+      - input:
+          query: "Najdi české novinové články z let 1918–1938 o elektrifikaci železnic, zejména u Prahy."
+          schema: "Vyhledávací rozhraní digitální knihovny. Požadavek je objekt JSON s klíči: \"query\", \"filters\" (seznam {\"field\", \"op\", \"value\"}; operátory: eq, lt, lte, gt, gte), \"sort\", \"limit\". Pole: \"year\" (celé číslo), \"type\" (newspaper, magazine, book, ...), \"lang\" (cs, de, en, ...)."
+        parameters: {form: query, n_filters: 4}
+        target:
+          fields: {query: {type: str, required: true}, filters: {type: list}, sort: {}, limit: {type: int}}
+          records:
+            - {query: "elektrifikace železnic Praha", filters: [{field: year, op: gte, value: 1918}, {field: year, op: lte, value: 1938}, {field: type, op: eq, value: newspaper}, {field: lang, op: eq, value: cs}], sort: null, limit: null}
+          value_spans: null
+        representation: json_object
+        output: '{"query": "elektrifikace železnic Praha", "filters": [{"field": "year", "op": "gte", "value": 1918}, {"field": "year", "op": "lte", "value": 1938}, {"field": "type", "op": "eq", "value": "newspaper"}, {"field": "lang", "op": "eq", "value": "cs"}], "sort": null, "limit": null}'
+    limitations: >-
+      Constraints are limited to dates, document type, language, sort by date and a result
+      limit; author, title or place filters, Boolean OR/NOT and several requests (e.g. comparing
+      periods) are not generated, and read-only SQL over synthetic databases is left for later.
+      Schemas always contain the fields a request needs, so refusing a constraint the schema
+      cannot express is not trained. Search terms are teacher silver; document type, language
+      and sort wording in the request are checked by instruction only.
+    related: [ret.query_classify, ret.query_rewrite, ret.query_decompose]
+
+  - id: ret.evidence_sufficiency
+    name: Postačují nalezené zdroje?
+    purpose: Decide the next step of a search assistant from a user's question and the passages retrieved for it - answer, search again with a better query, or ask the user what they mean - and give the follow-up query or the clarifying question.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: query, description: "the user's question"}
+      - {name: passages, description: "1-5 labelled passages retrieved for it (possibly OCR)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, retriever]
+      unit: query
+      notes: >-
+        Projections of ret.grounded_answer records (query bundle questions with their own
+        passage and BM25 negatives, or negatives only): answer when the teacher answered from
+        the passages, search more when it did not. Ask-the-user cases come from a teacher route that
+        decides from the shown query (the question or its underspecified form) and passages.
+    parameters:
+      - {name: n_passages, values: "1-5", default: 3}
+    canonical_target:
+      type: records
+      notes: >-
+        One record {rozhodnuti, dotaz, otazka}: rozhodnuti is odpovědět, hledat dál or doptat
+        se; dotaz is the follow-up search query (hledat dál only, else null); otazka is the
+        question to the user (doptat se only, else null). The answer itself is not part of the
+        target (ret.grounded_answer gives it).
+    representations:
+      default: json_object
+      supported: [json_object]
+    generation:
+      method: hybrid
+      description: >-
+        Implemented route (#35, sufficiency_from_grounded): odpovědět / hledat dál follow the
+        grounded-answer teacher's answer or null on the same question and passages; the
+        follow-up query of hledat dál is the question's own content words. No new teacher call.
+        Teacher route (#35, sufficiency_teacher_input + sufficiency_teacher): the grounded
+        record's passages with its question or the bundle's underspecified form; the teacher
+        decides among the three actions from the shown query and passages (silver), with a
+        follow-up query or a concrete clarifying question; no label from the construction.
+      resources: [teacher_llm, retriever]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [decision consistent with the grounded answer of the same passages, follow-up query only for hledat dál, question only for doptat se, recomputed from the upstream records]
+      format: [json_parse, schema_valid]
+      metric: [decision accuracy and macro-F1, follow-up query retrieval of the source passage (later), judge for clarifying questions (later)]
+    edge_cases:
+      description: "Passages about the same subject that do not answer the question (hledat dál, not odpovědět)."
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Rozhodni, zda nalezené pasáže stačí k odpovědi na dotaz. Pokud ne, navrhni nový vyhledávací dotaz; pokud je dotaz nejasný, polož uživateli doplňující otázku.", style: descriptive}
+      - {text: "Odpovědět, hledat dál, nebo se doptat? Rozhodni podle nalezených pasáží.", style: terse}
+      - {text: "Tohle mi našel vyhledávač. Dá se z toho odpovědět, nebo mám hledat jinak?", style: user_request}
+    examples:
+      - input:
+          query: "Kdy byla zahájena Jubilejní zemská výstava?"
+          passages: {"1": "Průmyslový palác byl postaven podle návrhu Bedřicha Münzbergera.", "2": "Výstaviště hostí každoročně řadu veletrhů."}
+        parameters: {n_passages: 2}
+        target:
+          fields: {rozhodnuti: {type: str, required: true, enum: [odpovědět, hledat dál, doptat se]}, dotaz: {type: str}, otazka: {type: str}}
+          records:
+            - {rozhodnuti: hledat dál, dotaz: "Jubilejní zemská výstava 1891 zahájení", otazka: null}
+          value_spans: null
+        representation: json_object
+        output: '{"rozhodnuti": "hledat dál", "dotaz": "Jubilejní zemská výstava 1891 zahájení", "otazka": null}'
+    limitations: >-
+      Labels follow the grounded-answer teacher (silver, no judge). The follow-up query is the
+      bundle's keyword form of the question, not a query targeted at the missing information,
+      and is not checked by retrieval. Clarification cases use an underspecified query with
+      passages that include its source, where an assistant might also answer; partial answers
+      (answer and search more) and conversation history are not generated.
+    related: [ret.grounded_answer, ret.query_clarify, ret.query_rewrite, sem.multi_passage_qa]
 
   - id: ret.query_generate
     name: Tvorba vyhledávacích dotazů k dokumentu
@@ -562,7 +885,13 @@ tasks:
       supported: [plain, json_wrapper]
     generation:
       method: hybrid
-      description: Deterministic for extract_heading (the heading of the generating section). Teacher for generate_title, judged for focus (describes the relevant part, not the main topic of the text) and faithfulness.
+      description: >-
+        Deterministic for extract_heading (the heading of the generating section). Teacher for
+        generate_title, judged for focus (describes the relevant part, not the main topic of the
+        text) and faithfulness. Implemented route (#35, title_from_bundle + query_title_teacher,
+        generate_title only): a query bundle question over its passage; the title must fit
+        max_words and not be a question or a sentence (a final abbreviation or ordinal period is
+        allowed); a stem overlap with the evidence and the lexicon are diagnostics. No judge yet.
       resources: [wikipedia_markup, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [reference, judge], notes: "extract mode: exact match; generate mode: judge"}
@@ -630,6 +959,11 @@ tasks:
         supporting span and, for short_free, phrases the answer; a judge (without the source
         document id) checks that the answer follows from the evidence and that no other passage
         gives a conflicting answer. Unanswerable by construction, confirmed by the judge.
+        Implemented route (#35, grounded_from_bundle + grounded_answer_teacher): the question is a
+        query bundle's question, the passages its own passage and BM25 hard negatives from other
+        components (or negatives only, 15 %); the teacher answers with exact quotes located in
+        the named passages, or null; answerability is the teacher's judgment from the presented
+        passages (silver), the construction only a diagnostic. No judge yet.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
       evaluation: {approach: [silver]}
