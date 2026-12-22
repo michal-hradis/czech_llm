@@ -5032,24 +5032,24 @@ Related: `ext.ner`, `ext.custom_entities`, `ext.coreference`
 
 ### `rw.selective_edit` – Cílená úprava zadaného řetězce
 
-Apply an exactly specified edit (replace, remove, redact, or remove the sentences containing a given string) to all, the first or the last occurrence of a named string, leaving everything else unchanged.
+Apply exactly specified edits and leave everything else unchanged. Pattern operations replace, remove or redact a named string, or remove the sentences containing it, for all, the first, the second, the third or the last occurrence. Commands (#55) change the letter case of selected spans, wrap them in delimiters, remove or replace digits or punctuation, remove, swap, move or duplicate a sentence or paragraph by position, number paragraphs or regroup sentences into paragraphs, and combine 2-3 such commands (independently or step by step).
 
 | | |
 |---|---|
 | Priority / feasibility | P2 / high |
-| Inputs | `text`: passage of 40-300 words; `pattern`: the exact string to act on: a word, a phrase of 2-3 words or a two-word name, matched case-sensitively as whole words; `replacement`: operation=replace only: the string to put in its place |
+| Inputs | `text`: passage of 40-300 words; `pattern`: the exact string to act on: a word, a phrase of 2-3 words or a two-word name, matched case-sensitively as whole words; `replacement`: operation=replace only: the string to put in its place; `command`: commands (#55): the Czech command, derived in code from the plan; part of the instruction; `plan`: commands (#55): the machine-readable edit plan (JSON) the command and the target follow from; never shown to the student |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–300 words. Clean passages (contemporary edited text, historical transcriptions). The pattern is a word (2+ letters), a phrase of 2-3 words or a two-word name (both words capitalized) of the passage with exactly n_matches exact whole-word occurrences. Distractors are preferred in half of the draws: the pattern also occurs in another letter case, inside a longer word, or in another form. For n_matches=0 the pattern is a word of the same document absent from the passage, or a case variant of a passage word (only a looser reading would match). Replacement strings are arbitrary literal strings of the same document (a word, a phrase of the same length, another name for a name): the edit is mechanical, not a meaningful substitution. |
-| Canonical target | `text_edit` – Edits typed by the operation. Removals separated only by spaces are merged; a removal takes the space that joins it (the following one, or the preceding one before punctuation or a line end); a removal that empties a paragraph takes the paragraph with its blank line. |
+| Canonical target | `text_edit` – Edits typed by the operation (a sequential compound command: edits of the character alignment between the input and the result, type compound). Removals separated only by spaces are merged; a removal takes the space that joins it (the following one, or the preceding one before punctuation or a line end); a removal that empties a paragraph takes the paragraph with its blank line. Removing characters deletes only them, except that a whitespace-separated word left empty is removed with its space. Moved or duplicated sentences are joined by one space, paragraphs by a blank line; a numbered paragraph starts with "1. " or "1) ". |
 | Representations | **corrected_text** (default), unchanged_marker |
-| Generation | **deterministic** – The matches are found in code (exact, case-sensitive, whole words) and the operation applied to the selected ones (czech_gen.det.selective, |
+| Generation | **deterministic** – The matches are found in code (exact, case-sensitive, whole words or any string) and the operation applied to the selected ones (czech_gen.det.selective, |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `operation` (replace, remove, redact, remove_sentence) – redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete the sentence containing each selected occurrence (only in prose paragraphs: one line ending like a sentence); `occurrence` (all, first, last) – first / last: the first or last occurrence of the pattern (for remove_sentence, the sentence containing it); `matching` (exact_word) – the matching rule the instruction states: the exact form, case-sensitive, whole words only; `n_matches` (0-4) – occurrences of the pattern in the passage
+**Parameters:** `operation` (replace, remove, redact, remove_sentence, case, wrap, remove_chars, replace_chars, remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup, compound) – pattern operations: redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete the sentence containing each selected occurrence (only in prose paragraphs: one line ending like a sentence). Commands (#55), stated by the input command: case (upper / lower / capitalize each word of a pattern, a sentence, a paragraph or the whole text), wrap (a pattern or a unit in quotes, parentheses, brackets or asterisks), remove_chars (digits, punctuation, commas, quotation marks, parentheses), replace_chars (digits by #, typographic quotes by ", dashes by -), remove_unit / swap_units / move_unit (to the start or the end) / duplicate_unit (a sentence or paragraph by position), number_paragraphs, regroup (paragraphs of 2 or 3 sentences), compound (2-3 commands); `occurrence` (all, first, second, third, last) – which occurrence of the pattern (for remove_sentence, the sentence containing it); not a parameter of a command without a pattern; `matching` (exact_word, exact_string) – the matching rule the instruction states, both case-sensitive: exact_word = the exact form as a whole word; exact_string = the exact string anywhere, also inside a longer word; `n_matches` (0-4) – occurrences of the pattern in the passage; for a command without a pattern, 1 when it changes the text and 0 when there is nothing to do (an absent character class, a position past the end); not a parameter of compound; `n_commands` (2-3) – compound only: the number of commands; `sequencing` (independent, sequential) – compound only: independent = every command refers to the original text (positions and occurrences counted there; the edits do not overlap); sequential = each applies to the result of the previous one
 
-**Validation:** target – recomputed from the pattern and parameters; the pattern has exactly n_matches exact whole-word occurrences. Format – representation checks. Metric – exact match.
+**Validation:** target – recomputed from the pattern and parameters or from the plan; the pattern has exactly n_matches occurrences under the matching rule; the command is the one the plan gives. Format – representation checks. Metric – exact match.
 
-**Empty / no-change cases:** The pattern does not occur (n_matches=0): the text unchanged / BEZ ZMĚN. (share 0.1)
+**Empty / no-change cases:** Nothing to do (n_matches=0): the pattern or the character class does not occur, or the position is past the end of the text (the command then says to leave the text unchanged): the text unchanged / BEZ ZMĚN. (share 0.1)
 
 **Instruction seeds:**
 
@@ -5061,6 +5061,12 @@ Apply an exactly specified edit (replace, remove, redact, or remove the sentence
 - „Než text pošlu dál, potřebuju v něm skrýt „{pattern}“ – dej místo toho […] a jinak nic neměň.“ *(user_request)*
 - „Odstraň z textu větu, ve které je výraz „{pattern}“. Ostatní věty ponech přesně tak, jak jsou.“ *(explicit_output)*
 - „Vyhoď z textu věty s výrazem „{pattern}“, nic jiného neměň.“ *(user_request)*
+- „{command} Ostatní text ponech přesně tak, jak je.“ *(explicit_output)*
+- „Uprav text podle tohoto pokynu: {command} Nic jiného neměň.“ *(descriptive)*
+- „Potřebuju v textu jednu úpravu. {command} Zbytek nech beze změny.“ *(user_request)*
+- „{command}“ *(terse)*
+- „Proveď v textu tyto úpravy. {command} Všechno ostatní zůstane beze změny.“ *(explicit_output)*
+- „Potřebuju v textu udělat několik změn. {command} Jinak text neměň.“ *(user_request)*
 
 **Example 1** (representation `corrected_text`; operation: replace; occurrence: all; n_matches: 2):
 
@@ -5093,7 +5099,23 @@ Output:
 BEZ ZMĚN
 ```
 
-**Limitations:** Only the exact-word matching mode is generated (no case-insensitive or substring variants). Removing a word can leave a sentence ungrammatical or starting in lower case: the task is the exact operation, not a fluent rewrite. Patterns are words, phrases and names only (no regular expressions, character classes, or numbers).
+**Example 3** (representation `corrected_text`; operation: compound; n_commands: 2; sequencing: independent):
+
+```text
+{
+ "text": "Obec leží u Labe. Má školu. Je stará.",
+ "command": "Odstraň první větu. Napiš poslední větu velkými písmeny. Pořadí vět a odstavců i výskyty počítej vždy v původním textu.",
+ "plan": "{\"commands\": [{\"index\": 1, \"op\": \"remove_unit\", \"unit\": \"sentence\", \"v\": 0}, {\"mode\": \"upper\", \"op\": \"case\", \"select\": {\"index\": -1, \"unit\": \"sentence\"}, \"v\": 0}], \"op\": \"compound\", \"sequencing\": \"independent\", \"v\": 0}"
+}
+```
+
+Output:
+
+```text
+Má školu. JE STARÁ.
+```
+
+**Limitations:** Matching is case-sensitive (exact word or exact string); no case-insensitive mode, regular expressions or numbers as patterns. Removing a word can leave a sentence ungrammatical or starting in lower case: the task is the exact operation, not a fluent rewrite. Positional commands use sentences and paragraphs of prose passages with unambiguous sentence boundaries only (no words, lines or sections by position); positions go up to the tenth and the last / last but one. Compound commands combine different operations; independent ones never overlap, sequential ones are not required to depend on their order.
 
 Related: `rw.anonymize`, `corr.artifact_cleanup`, `ext.text_diff`
 
