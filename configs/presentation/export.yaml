@@ -1,0 +1,16 @@
+# Static training export (#24): czech-gen export --runs DIR ... --out D. docs/instructions.md
+seed: 0
+presentations: 1             # presentations per record (epochs of the rendering API); 1 = one example per record
+require:                     # provenance of exported records (smoke/fixture records only with --allow-smoke)
+  dataset_version: v0.2
+  benchmark_version: bench-0.2
+demonstrations: false        # with_demonstration style (a worked example from another record of the export: same
+                             # task, stated parameters and rendering, another source component; never for an
+                             # instruction naming input-specific words, types or items). Off for the first
+                             # experiments: longer contexts, benefit for small models not established
+presenter:
+  default_share: 0.4         # share of examples shown in the task's default rendering (when it applies)
+projections:                 # exact projections of existing annotations (no teacher call)
+  morph.lemmatize: {share: 0.5, max_words: 3}    # all_words -> selected (1..max_words words)
+  morph.pos_tag: {share: 0.5}                    # all_words -> selected (one word)
+  ext.ner: {share: 0.5, max_types: 3}            # all -> subset of the entity types

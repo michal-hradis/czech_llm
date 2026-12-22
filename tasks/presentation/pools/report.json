@@ -1,0 +1,706 @@
+{
+ "version": 1,
+ "generator": {
+  "model": "google/gemma-4-31b-it",
+  "config": "configs/teachers/gemma-4-31b.openrouter.yaml",
+  "config_fingerprint": "e0a36840b6430ab8"
+ },
+ "judge": {
+  "model": "anthropic/claude-sonnet-5.5",
+  "config": "configs/teachers/judge_sonnet.yaml",
+  "config_fingerprint": "e25b710979012a6c"
+ },
+ "tasks": {
+  "cls.period_estimate": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 162,
+   "generated": 160,
+   "seeds": 2,
+   "heldout": 21,
+   "by_cell": {
+    "-": 162
+   },
+   "by_style": {
+    "terse": 37,
+    "descriptive": 50,
+    "explicit_output": 42,
+    "user_request": 33
+   },
+   "candidates": 313,
+   "checks_rejected": {
+    "format_wording": 9,
+    "near_duplicate": 8,
+    "not_czech": 2
+   },
+   "judge_rejected": {
+    "unnatural": 68,
+    "specific": 4,
+    "over_quota": 28,
+    "meaning": 10,
+    "fixed": 4
+   }
+  },
+  "corr.diacritics_restore": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 152,
+   "generated": 150,
+   "seeds": 2,
+   "heldout": 19,
+   "by_cell": {
+    "-": 152
+   },
+   "by_style": {
+    "terse": 28,
+    "descriptive": 49,
+    "explicit_output": 40,
+    "user_request": 35
+   },
+   "candidates": 313,
+   "checks_rejected": {
+    "near_duplicate": 38,
+    "not_czech": 13
+   },
+   "judge_rejected": {
+    "meaning": 7,
+    "unnatural": 62,
+    "specific": 6,
+    "over_quota": 19
+   }
+  },
+  "corr.ocr_correct": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 134,
+   "generated": 132,
+   "seeds": 2,
+   "heldout": 12,
+   "by_cell": {
+    "-": 134
+   },
+   "by_style": {
+    "terse": 25,
+    "descriptive": 45,
+    "explicit_output": 35,
+    "user_request": 29
+   },
+   "candidates": 313,
+   "checks_rejected": {
+    "near_duplicate": 6,
+    "not_czech": 7,
+    "unterminated": 21
+   },
+   "judge_rejected": {
+    "unnatural": 70,
+    "specific": 4,
+    "meaning": 62
+   }
+  },
+  "corr.ocr_flag": {
+   "priority": 2,
+   "target": 60,
+   "training_cores": 74,
+   "generated": 72,
+   "seeds": 2,
+   "heldout": 19,
+   "by_cell": {
+    "-": 74
+   },
+   "by_style": {
+    "explicit_output": 21,
+    "user_request": 15,
+    "descriptive": 19,
+    "terse": 19
+   },
+   "candidates": 157,
+   "checks_rejected": {
+    "near_duplicate": 6
+   },
+   "judge_rejected": {
+    "meaning": 9,
+    "unnatural": 34,
+    "over_quota": 12,
+    "hint": 1,
+    "format": 1,
+    "specific": 3
+   }
+  },
+  "corr.punctuation_restore": {
+   "priority": 2,
+   "target": 60,
+   "training_cores": 89,
+   "generated": 87,
+   "seeds": 2,
+   "heldout": 4,
+   "by_cell": {
+    "scope=punctuation_and_case": 30,
+    "scope=commas_only": 30,
+    "scope=all_punctuation": 29
+   },
+   "by_style": {
+    "terse": 23,
+    "descriptive": 28,
+    "explicit_output": 21,
+    "user_request": 17
+   },
+   "candidates": 159,
+   "checks_rejected": {
+    "near_duplicate": 6,
+    "not_czech": 2
+   },
+   "judge_rejected": {
+    "format": 3,
+    "unnatural": 28,
+    "specific": 4,
+    "over_quota": 21,
+    "meaning": 4
+   }
+  },
+  "corr.spelling_correct": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 143,
+   "generated": 141,
+   "seeds": 2,
+   "heldout": 18,
+   "by_cell": {
+    "-": 143
+   },
+   "by_style": {
+    "terse": 28,
+    "explicit_output": 39,
+    "descriptive": 49,
+    "user_request": 27
+   },
+   "candidates": 313,
+   "checks_rejected": {
+    "near_duplicate": 46
+   },
+   "judge_rejected": {
+    "unnatural": 52,
+    "meaning": 32,
+    "specific": 9,
+    "over_quota": 16
+   }
+  },
+  "corr.whitespace_hyphenation": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 118,
+   "generated": 116,
+   "seeds": 2,
+   "heldout": 11,
+   "by_cell": {
+    "operations=join_lines": 25,
+    "operations=word_boundaries": 41,
+    "operations=all": 19,
+    "operations=dehyphenate": 33
+   },
+   "by_style": {
+    "descriptive": 25,
+    "terse": 32,
+    "explicit_output": 35,
+    "user_request": 26
+   },
+   "candidates": 408,
+   "checks_rejected": {
+    "format_wording": 19,
+    "near_duplicate": 13,
+    "not_czech": 2
+   },
+   "judge_rejected": {
+    "unnatural": 170,
+    "meaning": 20,
+    "specific": 8,
+    "over_quota": 40,
+    "fixed": 10
+   }
+  },
+  "ext.ner": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 134,
+   "generated": 133,
+   "seeds": 1,
+   "heldout": 12,
+   "by_cell": {
+    "-": 134
+   },
+   "by_style": {
+    "descriptive": 46,
+    "explicit_output": 31,
+    "terse": 36,
+    "user_request": 21
+   },
+   "candidates": 313,
+   "checks_rejected": {
+    "format_wording": 2,
+    "near_duplicate": 62
+   },
+   "judge_rejected": {
+    "unnatural": 54,
+    "fixed": 28,
+    "specific": 6,
+    "format": 9,
+    "meaning": 8
+   }
+  },
+  "gen.infill": {
+   "priority": 2,
+   "target": 60,
+   "training_cores": 90,
+   "generated": 88,
+   "seeds": 2,
+   "heldout": 6,
+   "by_cell": {
+    "gap_unit=word,_gaps=one": 15,
+    "gap_unit=word,_gaps=several": 12,
+    "gap_unit=phrase,_gaps=one": 9,
+    "gap_unit=phrase,_gaps=several": 12,
+    "gap_unit=sentence,_gaps=one": 12,
+    "gap_unit=sentence,_gaps=several": 13,
+    "gap_unit=paragraph,_gaps=one": 12,
+    "gap_unit=paragraph,_gaps=several": 9
+   },
+   "by_style": {
+    "explicit_output": 20,
+    "descriptive": 32,
+    "terse": 21,
+    "user_request": 17
+   },
+   "candidates": 202,
+   "checks_rejected": {
+    "digits": 6,
+    "near_duplicate": 3,
+    "request_failed": 1
+   },
+   "judge_rejected": {
+    "fixed": 2,
+    "specific": 7,
+    "unnatural": 41,
+    "over_quota": 29,
+    "meaning": 20
+   }
+  },
+  "hist.modernize": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 135,
+   "generated": 133,
+   "seeds": 2,
+   "heldout": 15,
+   "by_cell": {
+    "-": 135
+   },
+   "by_style": {
+    "descriptive": 33,
+    "explicit_output": 41,
+    "terse": 27,
+    "user_request": 34
+   },
+   "candidates": 313,
+   "checks_rejected": {
+    "near_duplicate": 18
+   },
+   "judge_rejected": {
+    "fixed": 35,
+    "unnatural": 82,
+    "specific": 16,
+    "meaning": 14,
+    "over_quota": 1
+   }
+  },
+  "morph.feature_identify": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 151,
+   "generated": 149,
+   "seeds": 2,
+   "heldout": 21,
+   "by_cell": {
+    "-": 151
+   },
+   "by_style": {
+    "terse": 33,
+    "user_request": 28,
+    "descriptive": 50,
+    "explicit_output": 40
+   },
+   "candidates": 313,
+   "checks_rejected": {
+    "format_wording": 16,
+    "near_duplicate": 40,
+    "not_czech": 1
+   },
+   "judge_rejected": {
+    "unnatural": 44,
+    "meaning": 12,
+    "fixed": 14,
+    "over_quota": 12,
+    "specific": 4
+   }
+  },
+  "morph.lemmatize": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 154,
+   "generated": 151,
+   "seeds": 3,
+   "heldout": 27,
+   "by_cell": {
+    "mode=all_words": 77,
+    "mode=selected": 77
+   },
+   "by_style": {
+    "terse": 41,
+    "descriptive": 47,
+    "explicit_output": 39,
+    "user_request": 27
+   },
+   "candidates": 314,
+   "checks_rejected": {
+    "format_wording": 9,
+    "near_duplicate": 30
+   },
+   "judge_rejected": {
+    "format": 12,
+    "unnatural": 44,
+    "over_quota": 30,
+    "meaning": 10,
+    "specific": 2
+   }
+  },
+  "morph.pos_tag": {
+   "priority": 2,
+   "target": 60,
+   "training_cores": 78,
+   "generated": 75,
+   "seeds": 3,
+   "heldout": 10,
+   "by_cell": {
+    "mode=all_words": 36,
+    "mode=selected": 42
+   },
+   "by_style": {
+    "terse": 19,
+    "explicit_output": 21,
+    "descriptive": 24,
+    "user_request": 14
+   },
+   "candidates": 164,
+   "checks_rejected": {
+    "format_wording": 24,
+    "near_duplicate": 7
+   },
+   "judge_rejected": {
+    "unnatural": 23,
+    "meaning": 7,
+    "specific": 7,
+    "format": 1,
+    "over_quota": 10
+   }
+  },
+  "ret.query_generate": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 144,
+   "generated": 143,
+   "seeds": 1,
+   "heldout": 18,
+   "by_cell": {
+    "-": 144
+   },
+   "by_style": {
+    "descriptive": 44,
+    "explicit_output": 35,
+    "terse": 40,
+    "user_request": 25
+   },
+   "candidates": 313,
+   "checks_rejected": {
+    "near_duplicate": 26,
+    "not_czech": 1
+   },
+   "judge_rejected": {
+    "unnatural": 63,
+    "format": 23,
+    "meaning": 17,
+    "fixed": 23
+   }
+  },
+  "ret.relevance_classify": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 160,
+   "generated": 158,
+   "seeds": 2,
+   "heldout": 18,
+   "by_cell": {
+    "_single=false": 76,
+    "_single=true": 84
+   },
+   "by_style": {
+    "descriptive": 47,
+    "terse": 43,
+    "explicit_output": 41,
+    "user_request": 29
+   },
+   "candidates": 314,
+   "checks_rejected": {
+    "format_wording": 6,
+    "near_duplicate": 20
+   },
+   "judge_rejected": {
+    "unnatural": 53,
+    "meaning": 18,
+    "fixed": 14,
+    "specific": 10,
+    "over_quota": 18
+   }
+  },
+  "ret.relevant_span_highlight": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 120,
+   "generated": 118,
+   "seeds": 2,
+   "heldout": 10,
+   "by_cell": {
+    "-": 120
+   },
+   "by_style": {
+    "explicit_output": 27,
+    "terse": 39,
+    "descriptive": 32,
+    "user_request": 22
+   },
+   "candidates": 313,
+   "checks_rejected": {
+    "format_wording": 2,
+    "near_duplicate": 32
+   },
+   "judge_rejected": {
+    "specific": 10,
+    "meaning": 16,
+    "fixed": 83,
+    "unnatural": 39,
+    "format": 4
+   }
+  },
+  "ret.rerank": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 148,
+   "generated": 146,
+   "seeds": 2,
+   "heldout": 18,
+   "by_cell": {
+    "mode=listwise": 63,
+    "mode=pairwise": 85
+   },
+   "by_style": {
+    "terse": 46,
+    "descriptive": 45,
+    "explicit_output": 29,
+    "user_request": 28
+   },
+   "candidates": 314,
+   "checks_rejected": {
+    "format_wording": 8,
+    "near_duplicate": 6,
+    "unterminated": 19
+   },
+   "judge_rejected": {
+    "unnatural": 70,
+    "meaning": 16,
+    "over_quota": 23,
+    "specific": 8,
+    "format": 1
+   }
+  },
+  "seg.insertion_point": {
+   "priority": 2,
+   "target": 60,
+   "training_cores": 83,
+   "generated": 81,
+   "seeds": 2,
+   "heldout": 10,
+   "by_cell": {
+    "unit=sentence": 42,
+    "unit=paragraph": 41
+   },
+   "by_style": {
+    "explicit_output": 20,
+    "terse": 24,
+    "descriptive": 24,
+    "user_request": 15
+   },
+   "candidates": 164,
+   "checks_rejected": {
+    "format_wording": 3,
+    "near_duplicate": 8,
+    "not_czech": 1
+   },
+   "judge_rejected": {
+    "meaning": 4,
+    "unnatural": 26,
+    "over_quota": 25,
+    "format": 4,
+    "fixed": 1,
+    "specific": 1
+   }
+  },
+  "seg.intruder": {
+   "priority": 2,
+   "target": 60,
+   "training_cores": 86,
+   "generated": 84,
+   "seeds": 2,
+   "heldout": 10,
+   "by_cell": {
+    "unit=sentence": 43,
+    "unit=paragraph": 44
+   },
+   "by_style": {
+    "explicit_output": 23,
+    "terse": 21,
+    "descriptive": 27,
+    "user_request": 15
+   },
+   "candidates": 164,
+   "checks_rejected": {
+    "format_wording": 2,
+    "near_duplicate": 2
+   },
+   "judge_rejected": {
+    "unnatural": 34,
+    "hint": 1,
+    "meaning": 4,
+    "over_quota": 17,
+    "fixed": 8,
+    "specific": 1,
+    "format": 1
+   }
+  },
+  "seg.reorder": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 143,
+   "generated": 141,
+   "seeds": 2,
+   "heldout": 18,
+   "by_cell": {
+    "unit=sentence": 54,
+    "unit=line": 39,
+    "unit=paragraph": 52
+   },
+   "by_style": {
+    "terse": 32,
+    "descriptive": 37,
+    "explicit_output": 43,
+    "user_request": 31
+   },
+   "candidates": 315,
+   "checks_rejected": {
+    "format_wording": 1,
+    "near_duplicate": 7
+   },
+   "judge_rejected": {
+    "unnatural": 103,
+    "meaning": 27,
+    "over_quota": 14,
+    "specific": 4,
+    "format": 1
+   }
+  },
+  "seg.split": {
+   "priority": 2,
+   "target": 60,
+   "training_cores": 83,
+   "generated": 80,
+   "seeds": 3,
+   "heldout": 14,
+   "by_cell": {
+    "unit=sentence": 39,
+    "unit=paragraph": 44
+   },
+   "by_style": {
+    "terse": 22,
+    "descriptive": 24,
+    "user_request": 15,
+    "explicit_output": 22
+   },
+   "candidates": 164,
+   "checks_rejected": {
+    "near_duplicate": 4
+   },
+   "judge_rejected": {
+    "specific": 5,
+    "unnatural": 36,
+    "over_quota": 18,
+    "format": 5,
+    "meaning": 2
+   }
+  },
+  "sum.abstractive": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 118,
+   "generated": 115,
+   "seeds": 3,
+   "heldout": 15,
+   "by_cell": {
+    "-": 118
+   },
+   "by_style": {
+    "terse": 30,
+    "descriptive": 31,
+    "user_request": 17,
+    "explicit_output": 40
+   },
+   "candidates": 313,
+   "checks_rejected": {
+    "format_wording": 2,
+    "length": 7,
+    "near_duplicate": 7
+   },
+   "judge_rejected": {
+    "fixed": 55,
+    "unnatural": 87,
+    "meaning": 16,
+    "format": 6,
+    "over_quota": 3,
+    "specific": 1
+   }
+  },
+  "tr.translate": {
+   "priority": 1,
+   "target": 120,
+   "training_cores": 109,
+   "generated": 106,
+   "seeds": 3,
+   "heldout": 17,
+   "by_cell": {
+    "-": 109
+   },
+   "by_style": {
+    "descriptive": 49,
+    "terse": 16,
+    "explicit_output": 14,
+    "user_request": 30
+   },
+   "candidates": 473,
+   "checks_rejected": {
+    "near_duplicate": 197,
+    "not_czech": 4
+   },
+   "judge_rejected": {
+    "meaning": 60,
+    "unnatural": 57,
+    "specific": 32,
+    "fixed": 1
+   }
+  }
+ }
+}

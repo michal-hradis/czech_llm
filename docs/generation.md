@@ -9,7 +9,7 @@
 Three sub-issues build on its interfaces:
 * deterministic and annotation targets (#22);
 * teacher targets with retries (#23);
-* instruction pools, identifier variants and the training export (#24).
+* instruction pools, identifier variants and the training export (#24, docs/instructions.md).
 
 Student-facing renderings are never stored: they are rendered from the records. A different
 format therefore never needs another teacher call.

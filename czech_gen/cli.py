@@ -11,6 +11,9 @@
     czech-gen coverage                                  supported generators, their checks and limitations
     czech-gen report DIR ... --out REPORT              pilot analysis of runs and an inspection sample (#8)
     czech-gen morph-agreement --config C --out DIR     teacher-route morphology on UD sentences vs. the gold
+    czech-gen pools generate|judge|build --config C --out DIR    instruction core pools (#24)
+    czech-gen export          --runs DIR ... --out D   training messages of accepted records (#24)
+    czech-gen render          --runs DIR ... --record ID [--epochs N]   one record's presentations
 
 DIR is a run directory (store.py); every step can be repeated and continues where it stopped.
 """
@@ -154,6 +157,36 @@ def cmd_morph_agreement(args) -> None:
     _print(rep)
 
 
+def cmd_pools(args) -> None:
+    from .present import pools
+    cfg = pools.load_config(args.config)
+    out = Path(args.out)
+    if args.stage == "generate":
+        _print(pools.stage_generate(cfg, out, args.tasks))
+    elif args.stage == "judge":
+        _print(pools.stage_judge(cfg, out))
+    else:
+        _print(pools.stage_build(cfg, out, Path(args.pools_dir) if args.pools_dir else None))
+
+
+def cmd_export(args) -> None:
+    from .present import export
+    _print(export.export(args.runs, Path(args.out), config=export.load_config(args.config),
+                         allow_smoke=args.allow_smoke))
+
+
+def cmd_render(args) -> None:
+    from .present import Presenter
+    recs = {}
+    for d in args.runs:
+        recs.update(read_records(d))
+    rec = recs[args.record]
+    p = Presenter()
+    for epoch in range(args.epochs):
+        ex = p.example(rec, seed=args.seed, epoch=epoch)
+        print(json.dumps(ex, ensure_ascii=False, indent=1) if ex else f"epoch {epoch}: no presentation")
+
+
 def cmd_status(args) -> None:
     _print(status(args.dir))
 
@@ -200,6 +233,26 @@ def main(argv=None) -> None:
     p.set_defaults(fn=cmd_morph_agreement)
     p = sub.add_parser("coverage")
     p.set_defaults(fn=cmd_coverage)
+    p = sub.add_parser("pools", help="instruction core pools (#24)")
+    p.add_argument("stage", choices=["generate", "judge", "build"])
+    p.add_argument("--config", default="configs/presentation/pools.yaml")
+    p.add_argument("--out", required=True, help="working directory of the generator and judge runs")
+    p.add_argument("--tasks", nargs="*", help="generate: only these tasks")
+    p.add_argument("--pools-dir", help="build: write the pools here instead of tasks/presentation/pools")
+    p.set_defaults(fn=cmd_pools)
+    p = sub.add_parser("export", help="training messages of accepted records (#24)")
+    p.add_argument("--runs", nargs="+", required=True, help="run directories")
+    p.add_argument("--out", required=True)
+    p.add_argument("--config", default="configs/presentation/export.yaml")
+    p.add_argument("--allow-smoke", action="store_true",
+                   help="also export smoke and fixture records (training-infrastructure tests only)")
+    p.set_defaults(fn=cmd_export)
+    p = sub.add_parser("render", help="presentations of one record (#24)")
+    p.add_argument("--runs", nargs="+", required=True)
+    p.add_argument("--record", required=True)
+    p.add_argument("--epochs", type=int, default=3)
+    p.add_argument("--seed", type=int, default=0)
+    p.set_defaults(fn=cmd_render)
     args = ap.parse_args(argv)
     args.fn(args)
 

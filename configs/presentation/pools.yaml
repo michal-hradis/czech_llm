@@ -1,0 +1,175 @@
+# Instruction core pools (#24): offline generation, checks and judging. docs/instructions.md
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen pools generate --config configs/presentation/pools.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen pools judge    --config ... --out DIR
+#   uv run czech-gen pools build --config ... --out DIR    # tasks/presentation/pools/*.yaml + report
+#
+# The generator is an Apache 2.0 open model, so its cores may be training data (docs/teachers.md).
+# The judge only filters (accept/reject per core); none of its text enters a pool.
+version: 1                       # pool version: raise it when the pools are regenerated
+seed: 0
+generator: configs/teachers/gemma-4-31b.openrouter.yaml
+judge: configs/teachers/judge_sonnet.yaml
+per_request: 20                  # cores asked for per generation request
+judge_batch: 40                  # cores judged per judge request
+oversample: 2.6                  # candidates generated per core needed (about 55% pass the checks, 70% of those the judge)
+heldout_share: 0.1               # generated cores held out from training (instruction generalization tests)
+extra_requests:                  # full-size requests added after a first build, spread over cells and styles
+  tr.translate: 8                #   (short, similar instructions: many near-duplicates)
+  corr.whitespace_hyphenation: 4
+targets: {1: 120, 2: 60, 3: 30}  # distinct training cores per task by catalogue priority (issue #24: 100–200 /
+                                 # 50–100 / 20–50 for frequently sampled / common / specialized tasks)
+styles:                          # share of a cell's cores by style, and what the style means
+  terse: {share: 0.25, brief: "terse: one short imperative sentence, the bare task"}
+  descriptive: {share: 0.3, brief: "descriptive: one to three sentences that explain the task, its purpose or what to pay attention to"}
+  explicit_output: {share: 0.25, brief: "precise: a controlled, unambiguous instruction stating exactly what to do and what must stay unchanged (but still no output format)"}
+  user_request: {share: 0.2, brief: "user request: how a real user would ask a chatbot, informal, may mention their situation or use a question"}
+checks:
+  min_words: 3
+  max_words: 60
+  near_duplicate: 0.7            # char-trigram Jaccard at or above which a core duplicates an earlier one
+  heldout_similarity: 0.55       # ... or paraphrases a held-out catalogue instruction
+  forbidden:                     # output-format and answer wording: the format clause is composed separately
+                                 # (case-sensitive when it starts with a capital letter or a quote/bracket)
+    - JSON
+    - identifikátor
+    - odrážk
+    - tabulk
+    - lomítk
+    - "<"
+    - "[["
+    - "BEZ ZMĚN"
+    - "„Žádn"
+    - "„žádn"
+    - "„nic"
+    - "odpověz pouze"
+    - "odpověz jen"
+    - "vypiš pouze"
+    - "napiš pouze"
+    - "bez komentář"
+    - "formát"
+    - "Určte"                    # a frequent misspelling of "Určete"
+    - "určte"
+
+# What the generator is told per task: what the instruction asks for (brief) and, per partition
+# value, what the cell means. `fixed`: what the generic core must not state, because a separate
+# clause states it per record (tasks/presentation/tasks.yaml `stated`) or a format clause follows.
+# `revision`: raise it after changing a brief, to regenerate only that task.
+tasks:
+  cls.period_estimate:
+    revision: 2                  # r1 called the labels decades; they may be periods or merged buckets
+    brief: "Estimate when a Czech text was written, from its language, spelling and content, choosing one of the time periods listed after the instruction (the periods may be decades or longer spans; do not presuppose either)."
+    fixed: [the list of allowed periods, whether years are masked]
+  corr.diacritics_restore:
+    brief: "Restore missing Czech diacritics (háčky a čárky) in a text written without them; change nothing else."
+  corr.ocr_correct:
+    brief: "Correct OCR (scanned text recognition) errors in a text; keep historical spelling and genuine errors of the original print."
+    fixed: [whether line breaks are kept]
+  corr.ocr_flag:
+    brief: "Mark the words of an OCR transcript that are probably misrecognized, without correcting anything."
+  corr.punctuation_restore:
+    brief: "Restore punctuation in a Czech text where it is missing."
+    cells:
+      scope:
+        commas_only: "only commas are missing; restore only commas"
+        all_punctuation: "all punctuation (commas, full stops, question marks, ...) is missing; restore it"
+        punctuation_and_case: "punctuation and capital letters at sentence starts are missing; restore both"
+  corr.spelling_correct:
+    brief: "Correct spelling mistakes and typos in a Czech text; change nothing else (no style or word order changes)."
+  corr.whitespace_hyphenation:
+    brief: "Repair layout damage in a text."
+    cells:
+      operations:
+        dehyphenate: "words are split by hyphenation at line ends; join them"
+        join_lines: "sentences are broken into lines by the page layout; join the lines into continuous text"
+        word_boundaries: "spaces between words are missing or superfluous; fix word boundaries"
+        all: "fix hyphenation at line ends, layout line breaks and missing or extra spaces between words"
+    fixed: [whether paragraph boundaries are kept]
+  gen.infill:
+    brief: "Fill in the missing parts of a text at the marked places so that they fit the context."
+    cells:
+      gap_unit:
+        word: "the missing part is a single word"
+        phrase: "the missing part is a short phrase of a few words"
+        sentence: "the missing part is a whole sentence"
+        paragraph: "the missing part is a whole paragraph"
+      _gaps:
+        one: "there is exactly one marked gap, [DOPLŇ]"
+        several: "there are two or three marked gaps, numbered [DOPLŇ 1], [DOPLŇ 2], ...; fill each of them"
+    fixed: [whether to write only the filled-in text or the whole text]
+  morph.feature_identify:
+    brief: "Determine grammatical categories (case, number, gender, tense, ...) of a given word as used in the text."
+    fixed: [which word, which categories, what to write when a category does not apply]
+  morph.lemmatize:
+    brief: "Give the basic (dictionary) form, i.e. the lemma, of words in a Czech text, according to their meaning in context."
+    cells:
+      mode:
+        all_words: "every word of the text"
+        selected: "only the few words listed after the instruction"
+    fixed: [which words, how historical forms are lemmatized]
+  morph.pos_tag:
+    brief: "Determine the part of speech (slovní druh) of words in a Czech text, according to their function in context."
+    cells:
+      mode:
+        all_words: "every word of the text"
+        selected: "only the one word given after the instruction"
+    fixed: [which word, whether Czech names or UD codes are used, whether punctuation is included]
+  seg.insertion_point:
+    brief: "A unit was removed from a text and the possible places are marked with numbers in square brackets; find where the given unit belongs. It may belong nowhere."
+    cells:
+      unit:
+        sentence: "the removed unit is a sentence"
+        paragraph: "the removed unit is a paragraph"
+    fixed: [whether the answer may be that it belongs nowhere]
+  seg.intruder:
+    brief: "The parts of a text are listed; one of them may come from another text and not belong. Find it."
+    cells:
+      unit:
+        sentence: "the parts are sentences"
+        paragraph: "the parts are paragraphs"
+    fixed: [whether it is possible that no part is foreign]
+  seg.reorder:
+    brief: "The parts of one text are given in a shuffled order; put them into the original order so that the text makes sense. Do not change their wording."
+    cells:
+      unit:
+        sentence: "the parts are sentences"
+        line: "the parts are lines of the original text (may be broken mid-sentence)"
+        paragraph: "the parts are paragraphs"
+  seg.split:
+    brief: "Split a text into units without changing its wording."
+    cells:
+      unit:
+        sentence: "split it into sentences"
+        paragraph: "split it into paragraphs"
+  ext.ner:
+    brief: "Find the named entities in a Czech text (persons, places, organizations, ...). The entity types to use are listed after the instruction."
+    fixed: [which entity types, whether nested entities are included, what to answer when there are none]
+  sum.abstractive:
+    brief: "Write a summary of a Czech text in Czech, using only information from the text."
+    fixed: [the length of the summary, its audience]
+  hist.modernize:
+    brief: "Rewrite an older Czech text (19th / early 20th century) into contemporary Czech, keeping its meaning."
+    fixed: [how deep the modernization is, what must be preserved]
+  tr.translate:
+    brief: "Translate a text. Use the placeholder {to_lang} for the target language (it is filled with e.g. 'do angličtiny', 'do češtiny', 'do němčiny'): every core must contain {to_lang} exactly once, in a position where such a phrase is grammatical (e.g. 'Přelož text {to_lang}.')."
+    placeholders: [to_lang]
+    fixed: [literal or idiomatic style, whether line structure is kept]
+  ret.query_generate:
+    brief: "Write search queries for which the given text would be a good result (as a user of a search engine would type them)."
+    fixed: [the number of queries, keyword or question style, whether words from the text may be used]
+  ret.relevance_classify:
+    brief: "Judge how relevant passages are to a search query."
+    cells:
+      _single:
+        true: "there is one passage; judge whether it is relevant to the query"
+        false: "there are several passages; judge each of them"
+    fixed: [the relevance scale]
+  ret.rerank:
+    brief: "Order search results (passages) by their relevance to a query, most relevant first."
+    cells:
+      mode:
+        pairwise: "there are exactly two passages; say which one answers the query better (order them)"
+        listwise: "there are several passages; order all of them"
+  ret.relevant_span_highlight:
+    brief: "Find the exact parts (sentences) of a text that are relevant to a query, quoted from the text. The text may contain nothing relevant."
+    fixed: [one or all relevant parts, sentence granularity]

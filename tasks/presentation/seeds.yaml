@@ -1,0 +1,86 @@
+# How the catalogue's instruction seeds (tasks/families/*.yaml `instructions`) enter the core
+# pools (#24). By task, by seed index (0-based, in catalogue order):
+#   when        parameter values the seed presupposes (it is used only for such records)
+#   states      parameters the seed itself states (their `stated` clauses are then not added)
+#   renderings  output renderings the seed's own wording fixes (it is used only with these)
+#   format      own: the seed's wording specifies the output itself (with the listed renderings),
+#               including what to answer when there is nothing: no format or empty clause is added
+#   exclude     the seed cannot be used as a composable core (reason given)
+# Seeds marked `heldout` in the catalogue are never used in training (nor are paraphrases of
+# them generated). Seeds not listed here are used as they are, for every record.
+
+version: 1
+
+seeds:
+  cls.period_estimate:
+    0: {states: [label_set]}
+    1: {when: {years_masked: [true]}, states: [years_masked], renderings: [label_only], format: own}
+  corr.ocr_correct:
+    0: {when: {keep_line_breaks: [true]}, states: [keep_line_breaks]}
+    1: {when: {keep_line_breaks: [true]}, states: [keep_line_breaks]}
+  corr.ocr_flag:
+    0: {renderings: [flagged_spans], format: own}
+  corr.punctuation_restore:
+    0: {when: {scope: [punctuation_and_case]}}
+    1: {when: {scope: [commas_only]}}
+  corr.spelling_correct:
+    1: {renderings: [unchanged_marker], format: own}
+  corr.whitespace_hyphenation:
+    0: {when: {operations: [join_lines], keep_paragraphs: [true]}, states: [keep_paragraphs]}
+    1: {when: {operations: [word_boundaries]}}
+  ext.ner:
+    0: {when: {label_set: [all]}, states: [label_set]}
+    1: {exclude: "names two fixed types (a subset the record may not have)"}
+    2: {exclude: "names one fixed type"}
+  gen.infill:
+    0: {when: {gap_unit: [word, phrase], n_gaps: [1], output_scope: [gap_only]}, states: [output_scope]}
+    1: {when: {gap_unit: [sentence], n_gaps: [1], output_scope: [gap_only]}, states: [output_scope]}
+    2: {exclude: "continuation, not generated"}
+  hist.modernize:
+    0: {states: [preserve]}
+    1: {states: [preserve]}
+  morph.feature_identify:
+    0: {when: {features: [[Case, Number, Gender]]}, states: [features]}
+    1: {exclude: "refers to a marked word; the input does not mark it"}
+    2: {when: {features: [[Case]]}, states: [features]}
+  morph.lemmatize:
+    0: {when: {mode: [all_words]}}
+    1: {when: {mode: [selected]}}
+    2: {when: {mode: [all_words]}}
+  morph.pos_tag:
+    0: {when: {mode: [all_words]}}
+    1: {when: {mode: [all_words], tag_names: [upos_codes], include_punctuation: [false]}, states: [tag_names, include_punctuation], renderings: [word_slash], format: own}
+    2: {when: {mode: [selected]}}
+  ret.query_generate:
+    0: {exclude: "\"{n_queries} vyhledávací dotazy\" is ungrammatical for 1 and 5; the count is a stated clause"}
+    1: {when: {lexical_overlap: [avoid]}, states: [lexical_overlap]}
+  ret.relevance_classify:
+    0: {when: {_single: [false], label_set: [graded]}, states: [label_set]}
+    1: {when: {_single: [true]}}
+    2: {exclude: "user-defined criteria (criteria=user_defined is not generated)"}
+  ret.rerank:
+    0: {when: {mode: [listwise]}, renderings: [id_list]}
+    1: {when: {mode: [pairwise]}}
+    2: {exclude: "cutoff=relevant_only is not generated"}
+  ret.relevant_span_highlight:
+    0: {when: {max_spans: [one]}, states: [max_spans], renderings: [span_list], format: own}
+    1: {when: {max_spans: [all], granularity: [sentence]}, states: [granularity], renderings: [span_list]}
+  seg.insertion_point:
+    0: {when: {unit: [sentence]}, renderings: [ids], format: own}
+    1: {when: {unit: [sentence]}}
+  seg.intruder:
+    0: {when: {unit: [sentence], may_be_none: [true]}, states: [may_be_none], renderings: [ids], format: own}
+  seg.reorder:
+    0: {when: {unit: [sentence]}}
+  seg.split:
+    0: {when: {unit: [sentence]}}
+    1: {when: {unit: [paragraph]}}
+    2: {when: {unit: [sentence]}}
+  sum.abstractive:
+    0: {when: {length: [one_sentence]}, states: [length]}
+    1: {states: [length]}
+    2: {when: {length: [2-3_sentences], audience: [children]}, states: [length, audience]}
+  tr.translate:
+    0: {when: {direction: [en-cs, de-cs, sk-cs, pl-cs], preserve: {contains: structure}}, states: [direction, preserve]}
+    1: {when: {direction: [cs-en]}, states: [direction]}
+    2: {when: {direction: [de-cs], style: [literal]}, states: [direction, style]}

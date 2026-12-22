@@ -1,0 +1,290 @@
+# Student-facing presentation: instruction pools, identifiers and training export (#24)
+
+Canonical records (#21) hold a task's parameters, input and target. They hold no instruction,
+no output format and no identifiers shown to a student. `czech_gen/present` turns a record into
+a training example, a user message and an assistant answer, and draws a new presentation for
+each record and epoch:
+
+* **Core.** The task instruction, drawn from the task's pool.
+* **Stated parameters.** Clauses for the parameters the target depends on.
+* **Format clause.** The specification of the drawn output rendering.
+* **Input layout.** Wrappers, labels, item order and displayed identifiers.
+
+The record's semantics never change. The parameters choose compatible cores and the wording
+that states them. Presentation choices are free only where the canonical target does not depend
+on them.
+
+```
+p = Presenter()                                     # catalogue + tasks/presentation
+ex = p.example(record, seed=0, epoch=3)             # {"messages": [user, assistant], "meta": {...}} or None
+for ex in epoch_examples(p, records, epoch=e): ...  # the rendering API for per-epoch variation
+uv run czech-gen export --runs RUN ... --out DIR    # static export: DIR/train.jsonl + manifest.json
+uv run czech-gen render --runs RUN --record ID      # one record's presentations, for inspection
+```
+
+## Semantic parameters and presentation
+
+| | determines the target | where |
+|---|---|---|
+| partition parameters (e.g. `unit`, `mode`, `scope`, `operations`) | yes | a core is written for each combination of their values (a cell) |
+| stated parameters (e.g. `length`, `tag_names`, `may_be_none`, the label set, the selected words) | yes | a clause appended to the core, unless the core states the parameter itself |
+| unstated parameters (e.g. `noise_level`, `n_items`, `difficulty`) | no, or the input shows it | never mentioned |
+| supported values (e.g. `tagset_scope: upos`, `cutoff: none`) | yes | a record with another value is never presented |
+| rendering, wrapper, labels, id scheme, item order, position | no | drawn per example |
+
+`tasks/presentation/tasks.yaml` declares, for every presented task, each catalogue parameter as
+partition, stated, unstated or restricted to supported values. `spec_problems()` (tested) checks
+that the declarations cover every catalogue parameter. A parameter added to the catalogue
+therefore cannot be silently dropped.
+
+## Specification files (`tasks/presentation/`)
+
+| file | content |
+|---|---|
+| `tasks.yaml` | per task: partition, stated clauses with conditions, input fields and kinds, renderings (exclude, require, render options), shuffle, empty-answer clause, unstated/supported parameters |
+| `formats.yaml` | per rendering: 2–3 equivalent format clauses (the first is the catalogue's), optional empty-answer clauses; `optional` marks plain-text renderings whose clause may be left out in terse and user-request styles |
+| `layouts.yaml` | instruction position, input wrappers (label, quotes, XML tag, code fence, bare), field labels, id schemes and decorations, with shares |
+| `seeds.yaml` | how the catalogue's instruction seeds enter the pools: the cells they presuppose, the parameters they state, the renderings their wording fixes, their own output format, exclusions |
+| `pools/<task>.yaml` | the core pool of a task (generated; see below) |
+| `pools/report.md`, `report.json` | coverage, counts and deduplication of the pools |
+
+The spec version (`presentation_version` in every example's meta) is a hash of these files and
+of the pool versions.
+
+## Composition
+
+For a record, seed and epoch, every choice is `stable_unit(seed, record_id, epoch, part)`:
+
+1. **Layout.** The draws are the instruction position, the wrapper, the labels, the id scheme
+   and the id decoration. An input with several fields always names each field.
+2. **Displayed input.** Items and candidates are shown with displayed identifiers, described in
+   the next section. Their order is shuffled only where it is not semantic: `seg.reorder`,
+   `ret.rerank` and `ret.relevance_classify`. The input order of `seg.intruder` is the text order.
+3. **Rendering.**
+   * The draw is among the task's supported renderings, minus the held-out representations of
+     `tasks/variation.yaml` and minus those excluded or not applicable for the parameters.
+   * The task's default rendering comes first with probability `default_share` (0.4).
+   * A rendering is used only if the catalogue renderer expresses the target losslessly, and
+     only if the output passes `check_output` in the displayed context: the displayed items,
+     the label set, the number of selected tokens and the ranking length. Otherwise the next
+     rendering is tried.
+4. **Core.**
+   * The style is drawn by the catalogue shares (`tasks/variation.yaml`).
+   * The core is drawn among the compatible cores of that style. A core is compatible when its
+     cell matches, its fixed renderings include the drawn one, its placeholders can be filled,
+     and it has no held-out mark.
+5. **Instruction.** The parts are joined in this order: core, stated clauses, format clause,
+   empty-answer clause.
+   * The empty-answer clause is added when the task allows an empty or unchanged answer.
+   * A seed whose wording specifies its own output (`format: own`) gets neither clause.
+   * In terse and user-request styles, half of the plain-text renderings leave the format
+     clause out.
+6. **Demonstration** (`with_demonstration`, 10% when enabled; **off by default in the export**:
+   longer contexts, and the benefit for small models is not established).
+   * Never added when the instruction names something specific to the input (selected words,
+     the word and its categories, a label subset or the period labels, the first item), since
+     the demonstration shares the instruction.
+   * Candidates come from an index by task and partition/stated parameter values built once
+     per demonstration list; at most 8 are tried per example.
+   * The demonstration is a worked example of the same task, the same stated and partition
+     parameters, and the same rendering.
+   * It comes from another record of the export with a different source component, and is shown
+     in the same layout.
+   * Only accepted training records are used, so a demonstration can never come from the
+     benchmark.
+
+Instruction–answer consistency (beyond the format check):
+* Ranking clauses ask for **all** passages (`cutoff: none`); `graded_lines` is not offered for
+  `ret.rerank`, whose cores ask for an order (grades in input order are
+  `ret.relevance_classify`).
+* `flagged_spans` is not offered for `corr.spelling_correct` and `corr.ocr_correct`, whose cores
+  ask to correct (flagging is `corr.ocr_flag`).
+* May-be-none clauses of `seg.intruder` and `seg.insertion_point` do not prescribe an answer;
+  the empty-answer clause does („Žádný“).
+* Unlabelled span JSON (highlights) says that `typ` is null.
+
+Parameter-consistent rendering:
+* **POS tagging.** `tag_names` chooses the values. With `upos_codes` the output has UD codes
+  and a clause says so; with `czech` it has Czech names. `include_punctuation` keeps or drops
+  punctuation tokens and is stated. `tagset_scope: school_10` is not presented.
+* **Selected-word lemmatization and tagging.** The output covers only the selected tokens; the
+  checker is given their number. The clause names the words in singular or plural agreement.
+  `lemmatized_text` (all words) is offered only for `all_words`.
+* **Feature identification.** The clause names the word and the requested categories, or
+  "all categories" for `all`, and says what to write for a category that does not apply.
+* **NER.** The label set (all or subset) and `allow_nested` are stated. Span renderings name the
+  types.
+
+## Displayed identifiers (`czech_gen/present/ids.py`)
+
+Records keep stable canonical item ids (hashes such as `k14fbd2`). Displayed ids are assigned
+in presentation order from a scheme drawn per example:
+
+* `A, B, …`
+* `a, b, …`
+* `1, 2, …`
+* `0, 1, …`
+* arbitrary codes `K4, P7, …`
+
+They are shown with a decoration such as `[A] …`, `A) …`, `(A) …`, `A: …` or `A. …`. The
+displayed ids therefore carry no information about the answer. `remap_target` expresses the
+target in displayed ids:
+
+* **Ordering.** The ids in the canonical order. `reordered_text` and `renumbered_items` carry
+  no ids, and renumbered lines are always numbered from 1, whatever the displayed scheme.
+* **Ranking.** Candidates with equal grades are ordered by their presentation position, as in
+  the canonical rule ("within a grade in presentation order"). The grades are keyed by
+  displayed ids.
+* **Selection.** The selected ids, in presentation order.
+* **Per-item labels.** Keyed by displayed id, in presentation order.
+
+Insertion points (`seg.insertion_point`) keep the numbered markers of the text: they are part of
+the input. `canonical_answer` reads an id-based answer back into canonical ids. The tests check
+this round trip for every scheme and for each ordering, ranking, selection and per-item rendering.
+
+The example ids in a format clause (e.g. "např. C, A, B") are a sample of the displayed ids. They
+are drawn from the record id alone, independently of the target, so they cannot hint at the
+answer. This is tested.
+
+## Instruction pools (`czech_gen/present/pools.py`)
+
+A pool holds the cores of one task: the catalogue seeds, annotated by `seeds.yaml`, plus
+generated cores. Generation, checks and judging are configured in
+`configs/presentation/pools.yaml`:
+
+```
+OPENROUTER_API_KEY=... uv run czech-gen pools generate --out DIR    # Gemma 4 31B (Apache 2.0)
+OPENROUTER_API_KEY=... uv run czech-gen pools judge    --out DIR    # Claude Sonnet 5.5, filter only
+uv run czech-gen pools build --out DIR                              # tasks/presentation/pools/
+```
+
+* **Generation.**
+  * There is one request per task, cell and style (terse, descriptive, precise, user request),
+    each asking for up to 20 cores.
+  * A request gets the task brief, the cell's meaning and the input fields. It also gets the
+    choices stated elsewhere, which the core must not state, and the task's non-held-out seeds
+    without stated parameters, for orientation.
+  * A rotating hint varies grammatical form: ty-/vy-forms, questions, infinitive and nominal
+    style.
+  * Temperature is 1.0 with a per-request seed.
+  * The generator, Gemma 4 31B, is an Apache 2.0 model, so its cores may be training data
+    (docs/teachers.md).
+* **Cheap checks.** In request order, a candidate is rejected for any of these:
+  * a placeholder other than the task's (`{to_lang}` in translation);
+  * 3–60 words not respected;
+  * output-format or answer wording (JSON, identifiers, "odpověz pouze", „Žádné“, BEZ ZMĚN …);
+  * digits;
+  * not Czech;
+  * no final punctuation;
+  * a paraphrase of a held-out catalogue instruction (char-trigram Jaccard ≥ 0.55);
+  * a near-duplicate of a seed or an earlier core of the task (≥ 0.7).
+* **Judge.**
+  * Batches of 40 cores of one cell go to the judge. A batch with a truncated or unparsable
+    answer is judged again in batches of 8.
+  * A core is rejected for any of these problems:
+    * `meaning`: the core asks for another task or variant;
+    * `unnatural`: the Czech is not natural;
+    * `hint`: an example or a hint about the answer;
+    * `format`: an output format;
+    * `fixed`: a choice that a stated clause makes;
+    * `specific`: an assumption about the input.
+  * The judge's text never enters a pool: only accept/reject decisions are used, as filtering.
+* **Top-ups.** `extra_requests` adds full-size requests for a task after a first build. A task's
+  `revision` regenerates only that task after its brief changes. Stored answers of the other
+  tasks stay valid, and answers to outdated requests are ignored. In version 1 these were used
+  for translation, whitespace repair, infill (split into one gap vs several gaps) and the period
+  task (whose first brief wrongly said decades).
+* **Build.**
+  * Up to 1.5× the quota is kept per cell and style.
+  * 10% of the generated cores are held out (`heldout: true`, by a stable hash) to test
+    instruction generalization. Held-out catalogue seeds are held out as well.
+  * The pool files record the pool version, the generator and judge models and their config
+    fingerprints, and each core's cell condition, style and origin.
+
+Targets of training cores per task, by catalogue priority (issue #24):
+
+| priority | target |
+|---|---|
+| 1 (frequently sampled) | 120 |
+| 2 (common) | 60 |
+| 3 (specialized) | 30 |
+
+The current counts, per cell and per style, are in `tasks/presentation/pools/report.md`.
+
+## Training export (`czech_gen/present/export.py`)
+
+`czech-gen export` reads the accepted records of the given runs. By default it takes only
+production records with the configured dataset version (v0.2) and the definitive benchmark
+exclusions (bench-0.2, not the fixture); smoke and fixture records need `--allow-smoke`
+(training-infrastructure tests). The manifest counts the records left out by reason. It writes one example per
+record and presentation in record-id order, plus a manifest. The manifest holds:
+
+* the configuration;
+* the presentation and pool versions;
+* the runs and their fingerprints;
+* counts by task, rendering, style, core origin, id scheme and wrapper;
+* the skipped records and the demonstrations;
+* the SHA-256 of the output.
+
+The same runs, configuration and code give a byte-identical file (tested). Each example's meta
+records:
+
+* the record, task, seed and epoch;
+* the core (id, style, origin) and the rendering;
+* the format clause variant, and whether it was omitted, own or empty;
+* the stated-clause variants;
+* the layout and the id mapping;
+* the demonstration;
+* the sources (document, component, redistribution), the label quality and any projection;
+* the versions.
+
+**Exact projections.** These reuse annotations without a teacher call (`configs/presentation/export.yaml`):
+
+| task | projection | target |
+|---|---|---|
+| `morph.lemmatize`, `morph.pos_tag` | `all_words` → `selected` | the same tokens, with 1–3 selected words (POS: one word). Only words whose form occurs once in the text are used, so naming the word identifies it. |
+| `ext.ner` | `all` → `subset` | only from annotations with nested entities (`allow_nested: true`): without them an entity inside a wider one of another type is not annotated, and a subset without the wider type would miss it. The spans of 1–3 of the types. Present types are preferred; 20% are drawn from all types, which can give an empty answer. |
+
+A projected record gets the id `<record_id>~selected` / `~subset` and `generation.projection =
+{from, rule}`.
+
+**No semantic filter at export.** Records come in validated (#22, #23). The export enforces
+only format, identifier and grounding constraints, through the renderer and the #3 validator in
+the displayed context, so an invalid presentation is never written.
+
+## Tests (`tests/test_present.py`)
+
+The fixture `tests/fixtures/present/records.jsonl` holds 68 actual accepted records:
+* #22 deterministic and annotation records;
+* #23 teacher records (Gemma 4 31B through OpenRouter; smoke configuration).
+
+They cover all 23 presented tasks and come only from redistributable sources
+(`scripts/make_present_fixtures.py`). The tests cover:
+* the spec's consistency with the catalogue;
+* id schemes, and ordering round trips in every scheme;
+* rerank ties in presentation order;
+* eight presentations of every record: valid, the same canonical answer, different prompts;
+* variety of schemes, renderings and item order for ordering;
+* rerank grades;
+* the format-clause example's independence of the answer;
+* held-out cores and representations never used;
+* POS `tag_names` and `include_punctuation`;
+* unsupported values;
+* selected-word lemmatization;
+* NER subset projections;
+* empty and unchanged answers ("Žádné", "BEZ ZMĚN");
+* insertion markers, demonstrations from other components;
+* a reproducible export;
+* pool checks, deduplication and judge parsing;
+* the committed pools' targets.
+
+## Limitations
+
+* Only Czech instructions are composed. The catalogue's 5% English instructions are not yet
+  supported.
+* `school_10` POS tagging, user-defined relevance criteria, and `relevant_only` / `top_k`
+  reranking are not generated. They are declared unsupported until they have clauses.
+* Generated cores come in one pass. Raising the targets needs another generation with a new pool
+  `version`: the pool is rebuilt, and the earlier version stays in git history.
+* Gemma 4 through OpenRouter has no pinned weights revision. The provider and model are recorded
+  in the runner output of the pool run.

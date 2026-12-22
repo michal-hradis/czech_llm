@@ -1,0 +1,43 @@
+# How the input of a training example is shown (#24, docs/instructions.md). Every choice is
+# drawn reproducibly per example (stable_unit of seed, record, epoch and the part's name).
+
+version: 1
+
+# where the instruction goes relative to the input
+position: {before: 0.8, after: 0.2}
+
+# how a text field is delimited; {label} is a field label, {text} the field content
+text_wrappers:
+  label_colon: {share: 0.35, template: "{label}:\n{text}"}
+  label_inline: {share: 0.1, template: "{label}: {text}", single_line_only: true}
+  bare: {share: 0.15, template: "{text}", single_field_only: true}
+  triple_quotes: {share: 0.15, template: "\"\"\"\n{text}\n\"\"\""}
+  xml_tag: {share: 0.15, template: "<{tag}>\n{text}\n</{tag}>"}
+  code_fence: {share: 0.1, template: "```\n{text}\n```", no_backticks_inside: true}
+
+# field labels (the first is the most common) and XML tag names
+labels:
+  text: {labels: [Text, Úryvek, Pasáž, Vstup], tag: text}
+  sentence: {labels: [Věta, Vynechaná věta, Úsek], tag: veta}
+  query: {labels: [Dotaz, Hledaný dotaz, Otázka uživatele], tag: dotaz}
+  items: {labels: [Úseky, Části textu, Položky], tag: useky}
+  candidates: {labels: [Pasáže, Kandidáti, Výsledky vyhledávání, Úryvky], tag: pasaze}
+
+# displayed identifiers of items and candidates: the scheme is drawn per example, the canonical
+# ids of the record never change (czech_gen/present/ids.py)
+id_schemes:
+  upper: {share: 0.35}          # A, B, C ...
+  num1: {share: 0.3}            # 1, 2, 3 ...
+  lower: {share: 0.1}           # a, b, c ...
+  num0: {share: 0.05}           # 0, 1, 2 ... (zero-based)
+  code: {share: 0.2}            # arbitrary unique codes: K4, P7, ... (seeded)
+
+# how an item line shows its identifier
+id_decorations:
+  bracket: {share: 0.4, template: "[{id}] {text}"}
+  paren_right: {share: 0.2, template: "{id}) {text}"}
+  colon: {share: 0.15, template: "{id}: {text}"}
+  paren_both: {share: 0.15, template: "({id}) {text}"}
+  dot: {share: 0.1, template: "{id}. {text}", not_with: [num0, num1]}
+
+# items separated by a newline, or by a blank line when an item has several lines / is a paragraph
