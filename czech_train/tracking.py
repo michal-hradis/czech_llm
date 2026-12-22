@@ -7,7 +7,7 @@ credentials the task runs in offline mode; ``clearml-task --import-offline-sessi
 session later.
 
 Only the main process reports. The ClearML task id is stored in the run directory so a resumed run
-continues the same task.
+continues the same task, without ClearML's automatic iteration offset: scalars use absolute steps.
 """
 
 from __future__ import annotations
@@ -45,21 +45,49 @@ class Tracker:
             Task.set_offline(True)
         id_path = Path(run_dir) / id_file
         previous = id_path.read_text().strip() if id_path.exists() else None
+        resume = bool(previous) and not offline
+        # Task.init once hung (online, not reproduced): leave the stacks in the log if it happens again.
+        import faulthandler
+
+        faulthandler.dump_traceback_later(120, exit=False)
         task = Task.init(
             project_name=cc.get("project", "czech_llm/students"),
             task_name=name or cfg["name"],
             task_type=getattr(Task.TaskTypes, task_type),
             tags=list(cc.get("tags") or []),
-            reuse_last_task_id=False,
-            continue_last_task=previous if previous and not offline else False,
+            # Resume: continue exactly the stored task, with iteration offset 0 (an int, not True), since
+            # the Trainer callback reports absolute global steps; ClearML's automatic offset would
+            # shift every resumed scalar by the last reported iteration.
+            reuse_last_task_id=previous if resume else False,
+            continue_last_task=0 if resume else False,
             output_uri=False,
             auto_connect_frameworks=False,
             auto_connect_arg_parser=False,
             auto_resource_monitoring=True,
         )
+        faulthandler.cancel_dump_traceback_later()
         id_path.write_text(task.id)
         log(f"ClearML task {task.id} ({'offline' if offline else 'online'}, no model uploads)")
-        return cls(task)
+        tracker = cls(task)
+        tracker._restore_sigterm(log)
+        return tracker
+
+    def _restore_sigterm(self, log=print) -> None:
+        """Make SIGTERM terminate the run again. ClearML's own handler (online) runs its exit callback and
+        the process then carries on training: `kill` and scheduler preemption were ignored. Ours closes
+        the task (bounded) and terminates the process with the default action."""
+        import signal
+
+        def handler(sig, frame):
+            signal.signal(sig, signal.SIG_DFL)
+            log("SIGTERM: closing the ClearML task and stopping")
+            self.close(timeout=30, log=log)
+            os.kill(os.getpid(), sig)
+
+        try:
+            signal.signal(signal.SIGTERM, handler)
+        except ValueError:  # not the main thread
+            pass
 
     @property
     def enabled(self) -> bool:

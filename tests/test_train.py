@@ -109,6 +109,9 @@ def test_config_overrides_env_and_reserved(tmp_path, monkeypatch):
         C.load_config(p, ["training.output_dir=/x"])
     with pytest.raises(ValueError, match="report_to"):
         C.load_config(p, ["training.report_to=clearml"])
+    for bad in ("training.push_to_hub=true", "training.push_to_hub=false", "training.hub_model_id=x/y"):
+        with pytest.raises(ValueError, match="never uploaded"):
+            C.load_config(p, [bad])
     with pytest.raises(ValueError, match="unknown keys in data"):
         C.load_config(p, ["data.trian=x"])
 
@@ -136,21 +139,72 @@ def test_encode_errors():
     end = D.detect_end_token(tok, {})
     with pytest.raises(D.EncodeError, match="no_assistant_target"):
         D.encode([{"role": "user", "content": "a"}], tok, {}, end)
-    with pytest.raises(D.EncodeError, match="empty_target"):
-        D.encode([{"role": "user", "content": "a"}, {"role": "assistant", "content": " "}], tok, {}, end)
+    with pytest.raises(D.EncodeError, match="invalid_target"):
+        D.encode([{"role": "user", "content": "a"}, {"role": "assistant"}], tok, {}, end)
+    with pytest.raises(D.EncodeError, match="invalid_target"):
+        D.encode([{"role": "user", "content": "a"}, {"role": "assistant", "content": None}], tok, {}, end)
     tok.chat_template = "{% for m in messages %}{{ m.content }}{% endfor %}{% if add_generation_prompt %}>>{% endif %}"
     with pytest.raises(D.EncodeError, match="template_prefix"):
         D.encode([{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}], tok, {}, end)
 
 
-def test_validation_split_holds_out_whole_documents():
-    rows = [row(f"u{i}", "a", f"doc:{i % 50}") for i in range(500)]
-    val = {r["meta"]["sources"][0]["component"] for r in rows if D.is_validation(r, 0.2, 0)}
-    train = {r["meta"]["sources"][0]["component"] for r in rows if not D.is_validation(r, 0.2, 0)}
-    assert val and train and not (val & train)
-    multi = row("u", "a", "doc:x")
-    multi["meta"]["sources"].append({"component": min(val)})
-    assert D.is_validation(multi, 0.2, 0)  # touching a held-out document is enough
+def test_empty_answer_is_trained_as_end_token_only(tmp_path, tiny_model):
+    tok = make_tokenizer()
+    end = D.detect_end_token(tok, {})
+    msgs = [{"role": "user", "content": "Vypiš jména."}, {"role": "assistant", "content": ""}]
+    ids, plen = D.encode(msgs, tok, {}, end)
+    assert ids[plen:] == [end]  # the model learns to answer nothing and stop
+    assert D.labels_for(ids, plen)[plen:] == [end]
+    export = write_export(tmp_path / "t.jsonl")
+    with export.open("a") as f:
+        f.write(json.dumps(row("Vypiš jména.", "", "doc:0")) + "\n")
+    cache = D.build_cache(make_cfg(tmp_path, tiny_model, export, ), num_proc=1, log=lambda *a: None)
+    stats = json.loads((cache / "stats.json").read_text())
+    assert not stats["dropped"] and stats["input_examples"] == 41
+    assert sum(s["empty_targets"] for s in stats["splits"].values()) == 1
+
+
+def _split_sources(cache: Path, rows: list[dict]) -> tuple[set, set]:
+    """Source keys per split, recomputed from the input rows the cache kept."""
+    kept = D.np.load(cache / "index.npy")
+    out = {D.TRAIN: set(), D.VALIDATION: set()}
+    for r in kept.tolist():
+        out[r[3]].update(D.source_keys(rows[r[5]]))
+    return out[D.TRAIN], out[D.VALIDATION]
+
+
+def test_validation_split_is_source_disjoint(tmp_path, tiny_model):
+    # Multi-source examples: each links two of 30 components, so held-out components touch training ones.
+    rows = [row(f"Přepiš {i}", "Ahoj", f"doc:{i % 30}") for i in range(300)]
+    for r, i in zip(rows, range(300)):
+        r["meta"]["sources"].append({"component": f"doc:{(i * 7 + 3) % 30}"})
+    export = tmp_path / "t.jsonl"
+    export.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    cfg = make_cfg(tmp_path, tiny_model, export)
+    cfg["data"]["val_fraction"] = 0.3
+    cache = D.build_cache(cfg, num_proc=1, log=lambda *a: None)
+    stats = json.loads((cache / "stats.json").read_text())
+    train, val = _split_sources(cache, rows)
+    assert train and val and not (train & val)
+    assert stats["sources"]["shared_sources"] == 0
+    assert stats["dropped"][D.STRADDLE] > 0  # examples linking both partitions are in neither
+    kept = stats["splits"]["train"]["examples"] + stats["splits"]["validation"]["examples"]
+    assert kept + stats["dropped"][D.STRADDLE] == 300
+
+
+def test_explicit_validation_export_drops_overlapping_training(tmp_path, tiny_model):
+    train_rows = [row(f"Přepiš {i}", "Ahoj", f"doc:{i % 10}") for i in range(40)]
+    val_rows = [row("Kontrola", "Ahoj", "doc:3"), row("Kontrola 2", "Ahoj", "doc:other")]
+    tp, vp = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
+    tp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in train_rows))
+    vp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in val_rows))
+    cfg = make_cfg(tmp_path, tiny_model, tp)
+    cfg["data"]["validation"] = [str(vp)]
+    cache = D.build_cache(cfg, num_proc=1, log=lambda *a: None)
+    stats = json.loads((cache / "stats.json").read_text())
+    assert stats["dropped"] == {"validation_overlap": 4}  # the four doc:3 training examples
+    train, val = _split_sources(cache, train_rows + val_rows)
+    assert not (train & val) and "doc:3" in val
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -257,6 +311,14 @@ def test_clearml_task_never_uploads(tmp_path, monkeypatch):
     assert kw["output_uri"] is False and kw["auto_connect_frameworks"] is False
     assert (tmp_path / "clearml_task_id").read_text() == "abc"
     assert not Tracker.start(cfg, tmp_path, main_process=False).enabled
+    # Resumed online: the stored task, continued with iteration offset 0 (absolute steps).
+    monkeypatch.setenv("CLEARML_API_ACCESS_KEY", "k")
+    monkeypatch.setenv("CLEARML_API_SECRET_KEY", "s")
+    Tracker.start(cfg, tmp_path, main_process=True, log=lambda *a: None)
+    kw = calls["init"]
+    assert kw["reuse_last_task_id"] == "abc"
+    assert kw["continue_last_task"] == 0 and kw["continue_last_task"] is not False
+    assert kw["output_uri"] is False
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -308,6 +370,28 @@ def test_train_resume_and_export(tmp_path, tiny_model):
     changed = make_cfg(tmp_path, tiny_model, export, learning_rate=5e-4)
     with pytest.raises(SystemExit, match="config differs"):
         train(changed, resume=True, log=lambda *a: None)
+
+    # Same config, changed export contents: the cache key differs, so resuming is refused.
+    with export.open("a") as f:
+        f.write(json.dumps(row("nový", "Nový", "doc:new")) + "\n")
+    with pytest.raises(SystemExit, match="identity changed.*training data"):
+        train(cfg, resume=True, allow_config_change=True, log=lambda *a: None)
+
+
+def test_resume_identity_checks():
+    from czech_train.train import check_resume_identity
+
+    prev = {"cache": {"key": "k"}, "model": {"name": "m", "revision": "abc"},
+            "plan": {"world_size": 1, "samples_per_step": 64}}
+    assert check_resume_identity({}, prev, False) == []
+    assert check_resume_identity(prev, json.loads(json.dumps(prev)), False) == []
+    moved = {**prev, "model": {"name": "m", "revision": "def"}}  # e.g. `main` moved to a new commit
+    with pytest.raises(SystemExit, match="model"):
+        check_resume_identity(prev, moved, True)
+    ddp = {**prev, "plan": {"world_size": 4, "samples_per_step": 64}}
+    with pytest.raises(SystemExit, match="world_size 1 -> 4"):
+        check_resume_identity(prev, ddp, False)
+    assert "world_size 1 -> 4" in check_resume_identity(prev, ddp, True)[0]
 
 
 def test_loss_is_normalised_per_token_across_accumulation(tmp_path, tiny_model):

@@ -183,6 +183,10 @@ def validate(cfg: dict) -> None:
     if cfg["training"].get("report_to") not in ("none", None, [], ["none"]):
         raise ValueError("training.report_to must stay 'none': ClearML reporting is done by czech_train "
                          "with model uploads disabled")
+    hub = sorted(k for k in cfg["training"] if k == "push_to_hub" or k.startswith("hub_"))
+    if hub:
+        raise ValueError(f"training.{hub}: checkpoints and models are never uploaded; push_to_hub is "
+                         "forced off")
 
 
 def config_hash(cfg: dict) -> str:

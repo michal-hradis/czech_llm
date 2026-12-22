@@ -61,7 +61,8 @@ def main(argv=None) -> None:
     p = sub.add_parser("train", help="train (launch with torchrun for DDP)")
     with_config(p)
     p.add_argument("--resume", action="store_true", help="continue the run from its last checkpoint")
-    p.add_argument("--allow-config-change", action="store_true")
+    p.add_argument("--allow-config-change", action="store_true",
+                   help="resume although the config or the batch layout (world size, samples per step) changed")
     p.set_defaults(func=cmd_train)
 
     p = sub.add_parser("export", help="export a Trainer checkpoint as a BF16 HF model for inference")

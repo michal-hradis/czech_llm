@@ -170,12 +170,42 @@ def _check_run_dir(cfg: dict, run_dir: Path, resume: bool, allow_change: bool) -
         raise SystemExit(f"config differs from the stored run in {diff}; pass --allow-config-change to resume anyway")
 
 
+def check_resume_identity(previous: dict, current: dict, allow_change: bool) -> list[str]:
+    """Compare a resumed run with the stored ``run.json``; raise on a hard mismatch, return warnings.
+
+    The data (tokenised cache key: export contents, tokenizer, split) and the resolved model commit
+    must match: the config alone does not show a changed export or a moved branch. A changed world
+    size or samples per step changes what the resumed steps mean (the remaining data order and the
+    effective batch) and needs ``--allow-config-change``."""
+    if not previous:
+        return []
+    hard = []
+    if previous.get("cache", {}).get("key") != current["cache"]["key"]:
+        hard.append(f"training data: cache {previous.get('cache', {}).get('key')} -> {current['cache']['key']} "
+                    "(export contents, tokenizer, template or split changed)")
+    if previous.get("model") != current["model"]:
+        hard.append(f"model: {previous.get('model')} -> {current['model']}")
+    if hard:
+        raise SystemExit("cannot resume, the run's identity changed: " + "; ".join(hard)
+                         + ". Start a new run instead.")
+    soft = []
+    p_plan, c_plan = previous.get("plan", {}), current["plan"]
+    for key in ("world_size", "samples_per_step"):
+        if p_plan.get(key) != c_plan.get(key):
+            soft.append(f"{key} {p_plan.get(key)} -> {c_plan.get(key)}")
+    if soft and not allow_change:
+        raise SystemExit(f"resuming with a different batch layout ({', '.join(soft)}): the remaining data order "
+                         "and the effective batch would differ; pass --allow-config-change to resume anyway")
+    return [f"warning: resuming with {s}; the data order after the checkpoint is not the uninterrupted one"
+            for s in soft]
+
+
 def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False, log=print) -> Path:
     import torch
     from accelerate import PartialState
     from transformers import AutoModelForCausalLM, TrainingArguments
 
-    from .data import detect_end_token, load_tokenizer, resolve_revision
+    from .data import detect_end_token, load_tokenizer, pinned, resolve_revision
     from .tracking import Tracker, memory_callback, trainer_callback
 
     state = PartialState()
@@ -183,6 +213,7 @@ def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False,
         log = lambda *a, **k: None
     run_dir = run_dir_for(cfg)
     _check_run_dir(cfg, run_dir, resume, allow_config_change)
+    previous = json.loads((run_dir / RUN_FILE).read_text()) if resume and (run_dir / RUN_FILE).exists() else {}
     state.wait_for_everyone()
 
     with state.main_process_first():
@@ -197,11 +228,12 @@ def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False,
         targs["eval_on_start"] = False
         eval_ds = None
     args = TrainingArguments(output_dir=str(run_dir / "checkpoints"), run_name=cfg["name"], seed=cfg["seed"],
-                             data_seed=cfg["seed"], **targs)
+                             data_seed=cfg["seed"], push_to_hub=False, **targs)
+    assert not args.push_to_hub
 
     model_cfg = cfg["model"]
     revision = resolve_revision(model_cfg["name"], model_cfg["revision"])
-    tok = load_tokenizer(model_cfg["name"], model_cfg["revision"])
+    tok = load_tokenizer(model_cfg["name"], pinned(revision))
     template_kwargs = dict(cfg["data"]["chat_template_kwargs"] or {})
     end_id = detect_end_token(tok, template_kwargs, cfg["data"]["end_token"])
     pad_id = tok.pad_token_id if tok.pad_token_id is not None else end_id
@@ -221,7 +253,7 @@ def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False,
         "end_token": tok.convert_ids_to_tokens(end_id),
         "end_token_id": end_id,
         "cache": {"key": stats["key"], "dir": str(cache_dir)},
-        "data": {k: stats[k] for k in ("input_examples", "dropped")} | {
+        "data": {k: stats[k] for k in ("input_examples", "dropped", "sources")} | {
             s: {k: v for k, v in stats["splits"][s].items() if k != "tasks"} for s in stats["splits"]},
         "plan": batch_plan,
         "git_commit": _git_commit(),
@@ -230,12 +262,13 @@ def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False,
         "world_size": world,
         "gpus": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())],
     }
+    for warning in check_resume_identity(previous, meta, allow_config_change):
+        log(warning)
 
     tracker = Tracker(None)
     if state.is_main_process:
         run_dir.mkdir(parents=True, exist_ok=True)
         (run_dir / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
-        previous = json.loads((run_dir / RUN_FILE).read_text()) if (run_dir / RUN_FILE).exists() else {}
         meta["started"] = previous.get("started") or dt.datetime.now().isoformat(timespec="seconds")
         meta["resumes"] = previous.get("resumes", -1) + 1
         (run_dir / RUN_FILE).write_text(json.dumps(meta, indent=1, ensure_ascii=False))
@@ -250,7 +283,7 @@ def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False,
         tracker.configuration("data_tasks", {s: stats["splits"][s]["tasks"] for s in stats["splits"]})
 
     model = AutoModelForCausalLM.from_pretrained(
-        model_cfg["name"], **({} if revision == "local" else {"revision": revision}),
+        model_cfg["name"], **({} if revision == "local" else {"revision": revision}),  # the resolved commit
         dtype=getattr(torch, model_cfg["dtype"]), attn_implementation=model_cfg["attn_implementation"],
         use_kernels=bool(model_cfg["use_kernels"]))
 

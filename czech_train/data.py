@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 TRAIN, VALIDATION = 0, 1
 IGNORE = -100
 
@@ -48,6 +48,11 @@ def resolve_revision(name: str, revision: str | None) -> str:
 
     path = Path(hf_hub_download(name, "config.json", revision=revision))
     return path.parent.name  # .../snapshots/<commit>/config.json
+
+
+def pinned(revision: str) -> str | None:
+    """The revision to load with: the resolved commit hash, so a moving branch cannot change mid-run."""
+    return None if revision == "local" else revision
 
 
 def load_tokenizer(name: str, revision: str | None):
@@ -99,8 +104,10 @@ def encode(messages: list[dict], tok, template_kwargs: dict, end_id: int) -> tup
     """Return (input_ids, prompt_length) for one conversation; raise EncodeError if unusable."""
     if not messages or messages[-1].get("role") != "assistant":
         raise EncodeError("no_assistant_target")
-    if not str(messages[-1].get("content") or "").strip():
-        raise EncodeError("empty_target")
+    # An empty string is a legitimate answer (nothing to extract, nothing to change: #24) and is
+    # trained as the end token alone; a missing or non-string content is a broken example.
+    if not isinstance(messages[-1].get("content"), str):
+        raise EncodeError("invalid_target", "the assistant content is missing or not a string")
     prompt = tok.apply_chat_template(messages[:-1], tokenize=False, add_generation_prompt=True, **template_kwargs)
     full = tok.apply_chat_template(messages, tokenize=False, **template_kwargs)
     if not full.startswith(prompt):
@@ -110,8 +117,6 @@ def encode(messages: list[dict], tok, template_kwargs: dict, end_id: int) -> tup
     if end_id not in response_ids:
         raise EncodeError("no_end_token")
     response_ids = response_ids[: response_ids.index(end_id) + 1]
-    if len(response_ids) < 2:
-        raise EncodeError("empty_target")
     return prompt_ids + response_ids, len(prompt_ids)
 
 
@@ -138,9 +143,20 @@ def source_keys(row: dict) -> list[str]:
     return ["messages:" + hashlib.sha256(json.dumps(row.get("messages"), sort_keys=True).encode()).hexdigest()]
 
 
-def is_validation(row: dict, fraction: float, seed: int) -> bool:
-    """Held out if any source document is held out, so held-out documents never reach training."""
-    return fraction > 0 and any(_unit_hash(k, seed) < fraction for k in source_keys(row))
+STRADDLE = "split_straddle"
+
+
+def assign_split(row: dict, fraction: float, seed: int) -> int | str:
+    """TRAIN or VALIDATION by source: each source key (a connected document component when the export
+    gives one) is assigned to a partition by a seeded hash; an example whose sources fall in both
+    partitions belongs to neither and is dropped (``split_straddle``). So no source key is ever in both
+    splits."""
+    if fraction <= 0:
+        return TRAIN
+    held = {_unit_hash(k, seed) < fraction for k in source_keys(row)}
+    if len(held) > 1:
+        return STRADDLE
+    return VALIDATION if held.pop() else TRAIN
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -193,21 +209,51 @@ def _encode_chunk(rows: list[dict]) -> list:
 
 
 def _read_rows(paths: list, split: int | None, fraction: float, seed: int):
+    """Yield (messages, split or drop reason, task id, source keys)."""
     for path in paths:
         with open(path) as f:
             for line in f:
                 if not line.strip():
                     continue
                 row = json.loads(line)
-                s = split if split is not None else (VALIDATION if is_validation(row, fraction, seed) else TRAIN)
-                yield row["messages"], s, (row.get("meta") or {}).get("task_id", "?")
+                s = split if split is not None else assign_split(row, fraction, seed)
+                yield row["messages"], s, (row.get("meta") or {}).get("task_id", "?"), source_keys(row)
+
+
+def split_rows(train_paths: list, validation_paths: list, fraction: float, seed: int) -> tuple[list, Counter]:
+    """Usable input rows as (messages, split, task, source keys, row number), and drop counts.
+
+    Splits are source-disjoint. With ``val_fraction`` see ``assign_split``; with explicit validation
+    exports, training examples sharing a source key with any validation example are dropped
+    (``validation_overlap``)."""
+    if validation_paths:
+        val = list(_read_rows(validation_paths, VALIDATION, 0.0, seed))
+        held = {k for r in val for k in r[3]}
+        train = [r if held.isdisjoint(r[3]) else (*r[:1], "validation_overlap", *r[2:])
+                 for r in _read_rows(train_paths, TRAIN, 0.0, seed)]
+        rows = train + val
+    else:
+        rows = list(_read_rows(train_paths, None, fraction, seed))
+    dropped = Counter(r[1] for r in rows if isinstance(r[1], str))
+    rows = [(*r, n) for n, r in enumerate(rows)]  # n: input row number (train exports, then validation)
+    return [r for r in rows if not isinstance(r[1], str)], dropped
+
+
+def source_overlap(rows: list) -> dict:
+    """Distinct source keys per split and their intersection (must be empty)."""
+    keys = {TRAIN: set(), VALIDATION: set()}
+    for r in rows:
+        keys[r[1]].update(r[3])
+    both = keys[TRAIN] & keys[VALIDATION]
+    return {"train_sources": len(keys[TRAIN]), "validation_sources": len(keys[VALIDATION]),
+            "shared_sources": len(both)}
 
 
 def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
     """Tokenise the configured exports into the cache (if not already there); return its directory."""
     name, rev_req = cfg["model"]["name"], cfg["model"]["revision"]
     revision = resolve_revision(name, rev_req)
-    tok = load_tokenizer(name, rev_req)
+    tok = load_tokenizer(name, pinned(revision))
     kw = dict(cfg["data"]["chat_template_kwargs"] or {})
     end_id = detect_end_token(tok, kw, cfg["data"]["end_token"])
     tok_fp = tokenizer_fingerprint(tok, kw, end_id)
@@ -220,8 +266,11 @@ def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
 
     data = cfg["data"]
     fraction, seed = spec["val_fraction"], cfg["seed"]
-    rows = list(_read_rows(data["train"], None if not data["validation"] else TRAIN, fraction, seed))
-    rows += list(_read_rows(data["validation"], VALIDATION, 0.0, seed))
+    rows, dropped = split_rows(data["train"], data["validation"], fraction, seed)
+    overlap = source_overlap(rows)
+    if overlap["shared_sources"]:  # cannot happen by construction; refuse rather than leak
+        raise ValueError(f"train and validation share {overlap['shared_sources']} source keys")
+    input_examples = len(rows) + sum(dropped.values())
     log(f"tokenising {len(rows)} examples with {name}@{revision[:12]} ...")
 
     num_proc = num_proc or min(16, os.cpu_count() or 1)
@@ -231,7 +280,7 @@ def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
         import multiprocessing as mp
 
         with ProcessPoolExecutor(num_proc, mp_context=mp.get_context("spawn"), initializer=_init_worker,
-                                 initargs=(name, rev_req, kw, end_id)) as pool:
+                                 initargs=(name, pinned(revision), kw, end_id)) as pool:
             encoded = [x for part in pool.map(_encode_chunk, chunks) for x in part]
     else:
         _WORKER.update(tok=tok, kw=kw, end=end_id)
@@ -242,9 +291,8 @@ def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
     task_index: dict[str, int] = {}
     tokens: list[np.ndarray] = []
     index = []
-    dropped: Counter = Counter()
     offset = 0
-    for (messages, split, task), result in zip(rows, encoded):
+    for (messages, split, task, _, row_number), result in zip(rows, encoded):
         if isinstance(result, str):
             dropped[result] += 1
             continue
@@ -256,13 +304,13 @@ def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
             task_index[task] = len(tasks)
             tasks.append(task)
         tokens.append(np.asarray(ids, dtype=np.int32))
-        index.append((offset, len(ids), prompt_len, split, task_index[task]))
+        index.append((offset, len(ids), prompt_len, split, task_index[task], row_number))
         offset += len(ids)
     if not index:
         raise ValueError(f"no usable examples (dropped: {dict(dropped)})")
     index_arr = np.asarray(index, dtype=np.int64)
     stats = summarise(index_arr, tasks)
-    stats.update(input_examples=len(rows), dropped=dict(dropped), key=key, spec=spec)
+    stats.update(input_examples=input_examples, dropped=dict(dropped), sources=overlap, key=key, spec=spec)
 
     tmp = root / f".{key}.tmp{os.getpid()}"
     shutil.rmtree(tmp, ignore_errors=True)
@@ -286,17 +334,20 @@ def summarise(index: np.ndarray, tasks: list[str]) -> dict:
         rows = index[index[:, 3] == split]
         lengths = rows[:, 1]
         response = rows[:, 1] - rows[:, 2]
-        per_task: dict = defaultdict(lambda: {"examples": 0, "tokens": 0, "response_tokens": 0})
-        for (_, n, p, _, t) in rows.tolist():
+        per_task: dict = defaultdict(lambda: {"examples": 0, "tokens": 0, "response_tokens": 0,
+                                              "empty_targets": 0})
+        for (_, n, p, _, t, _) in rows.tolist():
             d = per_task[tasks[t]]
             d["examples"] += 1
             d["tokens"] += n
             d["response_tokens"] += n - p
+            d["empty_targets"] += n - p == 1
         q = (lambda x, v=lengths: int(np.quantile(v, x))) if len(rows) else (lambda x: 0)
         out["splits"][label] = {
             "examples": len(rows),
             "tokens": int(lengths.sum()),
             "response_tokens": int(response.sum()),
+            "empty_targets": int((response == 1).sum()),
             "length": {"mean": float(lengths.mean()) if len(rows) else 0.0, "p50": q(0.5), "p90": q(0.9),
                        "p99": q(0.99), "max": int(lengths.max()) if len(rows) else 0},
             "tasks": dict(sorted(per_task.items())),
@@ -323,7 +374,7 @@ class TokenizedDataset:
         return len(self.index)
 
     def __getitem__(self, i: int) -> dict:
-        offset, length, prompt_len, _, _ = self.index[i]
+        offset, length, prompt_len = self.index[i][:3]
         ids = self.tokens[offset:offset + length].tolist()
         return {"input_ids": ids, "labels": labels_for(ids, int(prompt_len))}
 
