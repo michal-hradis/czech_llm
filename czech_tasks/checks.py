@@ -79,6 +79,12 @@ class Ctx:
 _BAD = object()     # JSON parse failure (distinct from a parsed null)
 
 
+def _in_any(c, s: str) -> bool:
+    """s occurs in one of the input texts (version comparison: original or revised)."""
+    texts = list((c.sources or {}).values()) + ([c.source] if c.source is not None else [])
+    return bool(s) and (not texts or any(s in t for t in texts))
+
+
 def _json(out: str, errs: list[str]):
     try:
         return json.loads(out)
@@ -227,6 +233,31 @@ def _c_text_edit(r, out, c, errs):
                 errs.append(f"line {line!r} is not 'původní → opravené'")
             elif not c.verbatim(line.split(" → ")[0]):
                 errs.append(f"{line.split(' → ')[0]!r} is not in the source")
+    elif r == "change_list":
+        if out.strip() in EMPTY_LIST:
+            return
+        for line in _lines(out):
+            m = re.match(r"^(odstraněno|vloženo|nahrazeno|přesunuto): (.+)$", line)
+            if not m:
+                errs.append(f"line {line!r} is not 'typ: text'")
+            elif m.group(1) == "nahrazeno" and " → " not in m.group(2):
+                errs.append(f"line {line!r}: a replacement needs 'původní → nové'")
+            elif not all(_in_any(c, x) for x in m.group(2).split(" → ")):
+                errs.append(f"{m.group(2)!r} is not in the texts")
+    elif r == "change_json":
+        d = _json(out, errs)
+        if d is _BAD:
+            return
+        if not isinstance(d, list) or not all(isinstance(x, dict) and set(x) == {"typ", "puvodni", "nove"}
+                                              for x in d):
+            errs.append('expected a JSON list of {"typ", "puvodni", "nove"} objects')
+            return
+        for x in d:
+            if x["typ"] not in ("odstraněno", "vloženo", "nahrazeno", "přesunuto"):
+                errs.append(f"unknown change type {x['typ']!r}")
+            for k in ("puvodni", "nove"):
+                if x[k] is not None and not _in_any(c, str(x[k])):
+                    errs.append(f"{x[k]!r} is not in the texts")
     elif r == "removed_list":
         if out.strip() in EMPTY_LIST:
             return

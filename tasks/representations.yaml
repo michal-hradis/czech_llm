@@ -121,6 +121,21 @@ target_types:
         requires: [edits]
         empty_output: "Žádné"
         checks: [lines_are_substrings_of_source]
+      change_list:
+        description: >-
+          Typed changes between two versions (#28 ext.text_diff): one line per change in the order
+          of the original, "odstraněno: X", "vloženo: Y", "nahrazeno: X → Y", "přesunuto: X" (a move
+          once, at its original position). Needs edits typed delete / insert / replace / move.
+        format_clause: "Vypiš změny, každou na samostatném řádku ve tvaru „odstraněno: …“, „vloženo: …“, „nahrazeno: původní → nové“ nebo „přesunuto: …“, v pořadí původního textu."
+        requires: [edits]
+        empty_output: "Žádné"
+        checks: [line_pattern, values_are_substrings_of_inputs]
+      change_json:
+        description: The typed changes as a JSON list of {"typ", "puvodni", "nove"} (null for the missing side).
+        format_clause: 'Odpověz pouze polem JSON objektů s klíči "typ" (odstraněno, vloženo, nahrazeno, přesunuto), "puvodni" a "nove"; chybějící stranu uveď jako null.'
+        requires: [edits]
+        empty_output: "[]"
+        checks: [json_parse, json_keys, values_are_substrings_of_inputs]
       flagged_spans:
         description: >-
           Source text with the edited source spans marked but NOT corrected (detection only).

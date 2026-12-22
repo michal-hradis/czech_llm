@@ -78,6 +78,9 @@ seeds:
   seg.insertion_point:
     0: {when: {unit: [sentence]}, renderings: [ids], format: own}
     1: {when: {unit: [sentence]}}
+  ext.text_diff:
+    2: {when: {unit: [word]}}
+    3: {when: {unit: [sentence]}}
   seg.structure_restore:
     0: {when: {elements: [all]}}
     1: {when: {elements: [all]}}

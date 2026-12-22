@@ -19,6 +19,8 @@ text_wrappers:
 labels:
   text: {labels: [Text, Úryvek, Pasáž, Vstup], tag: text}
   sentence: {labels: [Věta, Vynechaná věta, Úsek], tag: veta}
+  original: {labels: [Původní znění, Původní verze, Verze 1, První verze], tag: puvodni}
+  revised: {labels: [Nové znění, Upravená verze, Verze 2, Druhá verze], tag: nova}
   query: {labels: [Dotaz, Hledaný dotaz, Otázka uživatele], tag: dotaz}
   items: {labels: [Úseky, Části textu, Položky], tag: useky}
   candidates: {labels: [Pasáže, Kandidáti, Výsledky vyhledávání, Úryvky], tag: pasaze}
