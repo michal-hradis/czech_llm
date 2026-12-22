@@ -145,3 +145,62 @@ def ocr_variant(text: str, width: int, edits: list) -> str:
         cur = e
     out.append(base[cur:])
     return "".join(out)
+
+
+# ----------------------------------------------------------------------------- structure (#28)
+
+STRUCTURE_KINDS = {"all": {"heading", "item_bullet", "item_number", "paragraph"}, "headings": {"heading"},
+                   "lists": {"item_bullet", "item_number"}, "paragraphs": {"paragraph"}}
+
+
+def _structure_parts(text: str, blocks: list, bullets: bool):
+    """(kind, normalized text, flattened form, item number) of each block."""
+    out, prev, num = [], None, 0
+    for a, b, k in blocks:
+        t = re.sub(r"\s+", " ", text[a:b].replace("\xa0", " ")).strip()
+        if not t:
+            raise ValueError("an empty structure block")
+        num = num + 1 if (k == "item_number" and prev == k) else 1
+        flat = t
+        if bullets and k == "item_bullet":
+            flat = "• " + t
+        elif bullets and k == "item_number":
+            flat = f"{num}. {t}"
+        out.append((k, t, flat, num))
+        prev = k
+    return out
+
+
+def flatten_structure_t(text: str, blocks: list, bullets: bool, recipe: dict | None = None) -> str:
+    """The blocks [[start, end, kind], ...] of `text` joined into one line: headings run into the
+    following text, list items keep their bullet "•" (numbered items their number) only with
+    `bullets`. `recipe` records where the labels come from and is not used."""
+    return " ".join(flat for _k, _t, flat, _n in _structure_parts(text, blocks, bullets))
+
+
+def restore_structure(text: str, blocks: list, elements: str, bullets: bool) -> str:
+    """The flattened text with the requested elements restored in Markdown: "## " headings
+    (preceded by a blank line), "- " and "1. " items on their own lines, a blank line between
+    paragraphs; elements that are not requested stay as flattened (joined by spaces)."""
+    want = STRUCTURE_KINDS[elements]
+    out, prev = "", None                   # prev: (kind, restored)
+    for k, t, flat, num in _structure_parts(text, blocks, bullets):
+        on = k in want
+        shown = ("## " + t if k == "heading" else "- " + t if k == "item_bullet"
+                 else f"{num}. {t}" if k == "item_number" else t) if on else flat
+        if out:
+            pk, pon = prev
+            if on and k == "heading":
+                sep = "\n\n"
+            elif on and k.startswith("item"):
+                sep = "\n"
+            elif on and k == "paragraph":
+                sep = "\n" if pon and pk == "heading" else "\n\n" if pon else " "
+            elif pon and pk in ("heading", "item_bullet", "item_number"):
+                sep = "\n"
+            else:
+                sep = " "
+            out += sep
+        out += shown
+        prev = (k, on)
+    return out

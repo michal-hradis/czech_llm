@@ -1,0 +1,25 @@
+# Document structure restoration (#28, docs/generation_documents.md): a representative batch on
+# dataset v0.2 train with the definitive bench-0.2 exclusions. Headings and list items from the
+# wikitext of the Wikisource dump (data/raw/wikisource; the line map is cached under
+# data/generation/cache), paragraph breaks of clean prose. No teacher: a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_structure.yaml --out data/generation/det-28-structure
+#   uv run czech-gen generate --config configs/generation/det_structure.yaml --out data/generation/det-28-structure
+#   uv run czech-gen validate --config configs/generation/det_structure.yaml --out data/generation/det-28-structure
+name: det-structure
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 28
+tasks:
+  seg.structure_restore:
+    n: 60
+    sampler: structure_passages
+    generator: markdown_structure
+    length_words: [30, 400]
+    # elements follows from the document: Wikisource pages with matched markup give headings /
+    # lists / all, other clean documents paragraphs; the mixture sets the share of each route
+    parameters:
+      bullets_kept: {choice: {true: 3, false: 2}}
+    mixture: {by: source, weights: {wikisource: 3, wikipedia: 1}}
