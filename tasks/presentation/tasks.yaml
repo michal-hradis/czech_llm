@@ -88,6 +88,18 @@ tasks:
       exclude: {flagged_spans: the cores ask to correct; flagging without correcting is corr.ocr_flag}
     input: [{field: text, kind: text}]
 
+  corr.ocr_select:
+    partition: {}
+    stated: []
+    unstated: {n_hypotheses: the input shows it, input_kind: provenance of the hypotheses}
+    input: [{field: items, kind: items}]
+
+  corr.ocr_consolidate:
+    partition: {}
+    stated: []
+    unstated: {n_hypotheses: the input shows it, input_kind: provenance of the hypotheses}
+    input: [{field: items, kind: items}]
+
   corr.ocr_flag:
     empty: true
     partition: {}

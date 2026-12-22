@@ -131,3 +131,17 @@ def line_defects_t(text: str, width: int, ops: list) -> str:
     return line_defects(text, width, ops)[0]
 
 
+
+
+def ocr_variant(text: str, width: int, edits: list) -> str:
+    """One OCR hypothesis of `text`: its column with explicit replacements [[start, end,
+    replacement], ...] in column coordinates (recognition errors, a dropped or repeated line)."""
+    base = "\n".join(column(text, width))
+    out, cur = [], 0
+    for s, e, rep in sorted(edits, key=lambda x: (x[0], x[1])):
+        if s < cur or e > len(base) or s > e:
+            raise ValueError(f"edit {s}-{e} overlaps or lies outside the column")
+        out += [base[cur:s], rep]
+        cur = e
+    out.append(base[cur:])
+    return "".join(out)

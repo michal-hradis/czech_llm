@@ -16,6 +16,7 @@ This page grows with each #28 PR. Implemented so far:
 | PR part | Tasks |
 |---|---|
 | Page furniture, duplicates, discontinuities | `corr.artifact_cleanup`, `corr.duplicate_remove` (new), `seg.discontinuity` (new) |
+| OCR hypotheses | `corr.ocr_select` (new), `corr.ocr_consolidate` (new) |
 
 ## Page furniture, duplicated text and discontinuities
 
@@ -152,3 +153,64 @@ record is accepted, and `czech-gen validate` finds no problems.
   Near-duplicates with OCR differences and distant repetitions are not generated.
 - **Lines only.** seg.discontinuity works on lines. Sentence- and paragraph-level discontinuity is
   covered by seg.reorder, seg.intruder and seg.insertion_point.
+
+## OCR hypothesis selection and consolidation
+
+Code: `czech_gen/det/hypotheses.py` and the `ocr_variant` transform (`czech_gen/layout.py`). Run
+config: `configs/generation/det_ocr_hypotheses.yaml`.
+
+```bash
+uv run czech-gen sample   --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+uv run czech-gen generate --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+uv run czech-gen validate --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+```
+
+**The input.** A clean historical transcription is laid out as one printed column, which all
+hypotheses share. The record shows 2–5 synthetic OCR hypotheses of it as items, in a random
+order.
+
+**Each hypothesis** is a recorded `ocr_variant` transform: explicit replacements in column
+coordinates. The misreadings come from the #4 confusion model (`czech_bench.corrupt.ocr_noise`),
+applied word by word:
+- **Severity:** each hypothesis has its own, 2–20 % of the words.
+- **Shared errors:** about one word in twelve may get the same misreading in several hypotheses
+  (correlated engine errors).
+- **Concentrated errors:** in a quarter of the hypotheses, one line is damaged, with 70 % of its
+  words misread.
+- **Line errors:** one hypothesis may drop a whole line (25 %) or repeat one (12 %).
+
+| Task | Canonical target | Guarantee |
+|---|---|---|
+| `corr.ocr_select` (new) | item_selection: the hypothesis with the lowest character error rate against the correct column | The best beats every other hypothesis by at least 3 character edits and 1 % of the length; records without such a margin are not generated (no ties). |
+| `corr.ocr_consolidate` (new) | text: the correct column, with its line breaks | Every word is read correctly by at least one hypothesis (checked by a token alignment of each hypothesis to the target). No misreading is a word form of the pool lexicon, so the correct reading is decidable. No hypothesis is already error-free. A line dropped by one hypothesis is present in the others. |
+
+**Parameters and presentation.**
+- `n_hypotheses` is configured, or drawn from the spec's `n_hypotheses` range (default 2–4).
+- `input_kind` is `synthetic`. Real alternative OCR outputs of the same page are a later route,
+  kept apart by this parameter.
+- `length_words` counts all hypotheses together.
+- The tasks are presented with labelled items (#24 display ids). The consolidation seeds ask to
+  keep the line breaks.
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is `configs/generation/det_ocr_hypotheses.yaml` (seed 28), stored in
+`data/generation/det-28-ocr`. It took about 27 s. All 60 records are accepted, and validation
+finds no problems.
+
+| Task | Records | Hypotheses (2 / 3 / 4) | Notes |
+|---|---|---|---|
+| corr.ocr_select | 30 | 10 / 14 / 6 | Display position of the best: 14 / 12 / 3 / 1 (positions 1–4). The best is the longest hypothesis in 13 records and the shortest in 6. |
+| corr.ocr_consolidate | 30 | 7 / 11 / 12 | 53 documents tried for 30 records (recoverability and the lexicon rule reject the rest) |
+
+### Limitations
+
+- **One synthetic model.** All hypotheses come from one confusion model and share the column
+  layout. Real engines differ more: segmentation, reading order, different confusions.
+- **Length is a weak cue for selection.** A dropped line shortens a hypothesis. It is not
+  removed, but the best hypothesis is the longest no more often than chance.
+- **Consolidation with two hypotheses** relies on language knowledge to choose between two
+  readings. The lexicon rule keeps the choice decidable, but not always easy for rare historical
+  forms.
+- **No uncertainty.** Words misread by every hypothesis are never generated, so marking
+  uncertain positions is not taught.

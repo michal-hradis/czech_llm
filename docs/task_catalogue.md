@@ -4,12 +4,12 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**101 tasks** in 12 families. Benchmark candidates: **38 tasks**.
+**103 tasks** in 12 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
 | [morphology](#morphology) | 10 | 5 | 4 |
-| [correction](#correction) | 15 | 8 | 9 |
+| [correction](#correction) | 17 | 8 | 9 |
 | [extraction](#extraction) | 11 | 5 | 5 |
 | [retrieval](#retrieval) | 10 | 5 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
@@ -21,9 +21,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [generation](#generation) | 6 | 0 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
 
-Generation method: annotation 5, deterministic 17, hybrid 66, teacher 12, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 25, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 3, `labels` 15, `ordering` 1, `ranking` 1, `records` 17, `segmentation` 3, `spans` 10, `text` 18, `text_edit` 16, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 5, deterministic 19, hybrid 66, teacher 12, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 27, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 15, `ordering` 1, `ranking` 1, `records` 17, `segmentation` 3, `spans` 10, `text` 19, `text_edit` 16, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -843,6 +843,8 @@ agreed marker), and instructions always name the kind of correction requested.
 |---|---|---|---|---|---|
 | [`corr.ocr_correct`](#corrocr_correct--oprava-chyb-ocr) | Oprava chyb OCR | 1 | `text_edit` | hybrid | ✓ |
 | [`corr.ocr_flag`](#corrocr_flag--označení-podezřelých-míst-ocr) | Označení podezřelých míst OCR | 2 | `text_edit` | deterministic |  |
+| [`corr.ocr_select`](#corrocr_select--výběr-nejlepší-varianty-ocr) | Výběr nejlepší varianty OCR | 2 | `item_selection` | deterministic |  |
+| [`corr.ocr_consolidate`](#corrocr_consolidate--sloučení-variant-ocr-do-správného-textu) | Sloučení variant OCR do správného textu | 2 | `text` | deterministic |  |
 | [`corr.spelling_correct`](#corrspelling_correct--oprava-překlepů-a-pravopisu) | Oprava překlepů a pravopisu | 1 | `text_edit` | deterministic | ✓ |
 | [`corr.diacritics_restore`](#corrdiacritics_restore--doplnění-diakritiky) | Doplnění diakritiky | 1 | `text_edit` | deterministic | ✓ |
 | [`corr.punctuation_restore`](#corrpunctuation_restore--doplnění-interpunkce) | Doplnění interpunkce | 2 | `text_edit` | deterministic |  |
@@ -958,6 +960,104 @@ Obecní rada se usnesla, že nová škola <chyba>bnde</chyba> otevřena v zář�
 **Limitations:** Without the correction, rare historical words and real OCR errors are hard to tell apart; the reference only flags edits confirmed by alignment.
 
 Related: `corr.ocr_correct`
+
+### `corr.ocr_select` – Výběr nejlepší varianty OCR
+
+Choose the most accurate of several OCR readings of the same printed text (e.g. outputs of different engines or settings), judging recognition errors rather than length or layout.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `items`: 2-5 OCR hypotheses of the same passage (a printed column), with ids, in random order |
+| Sources | resources: `dataset_historical`, `ocr_noise_model`; select: text_origin: transcription; period: pre1800, 1800-1849, 1850-1899, 1900-1944; unit: passage; length: 30–400 words. Synthetic route (#28): a clean historical transcription laid out as a printed column; each hypothesis applies the OCR confusion model word by word at its own severity (2-20 % of the words), with shared errors (the same misreading in several hypotheses), a damaged line, and occasionally a dropped or repeated line. length_words counts all hypotheses together. Real alternative OCR outputs of the same page (input_kind real) can be added when available and are kept apart by input_kind. |
+| Canonical target | `item_selection` – selected = [id of the hypothesis with the lowest character error rate against the correct text]; generated only when it beats every other hypothesis by at least 3 character edits and 1 % of the length (no ties). |
+| Representations | **ids** (default), json_ids, quoted_items |
+| Generation | **deterministic** – Hypotheses are recorded ocr_variant transforms of the source span; the CER of each against the correct column is computed in code (czech_gen.det.hypotheses, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `n_hypotheses` (2-5); `input_kind` (synthetic, real) – provenance of the hypotheses
+
+**Validation:** target – the selected hypothesis has the unique lowest CER by the margin; ids from the input. Format – ids_from_candidates. Metric – accuracy; CER regret (CER of the chosen minus the best).
+
+**Empty / no-change cases:** Hypotheses of very similar quality are not generated (no ties); a hypothesis may be error-free. (share 0.0)
+
+**Instruction seeds:**
+
+- „Následující varianty jsou různé výsledky automatického rozpoznání (OCR) téhož textu. Vyber variantu s nejméně chybami a odpověz jejím identifikátorem.“ *(explicit_output)*
+- „Která z variant přepisu obsahuje nejméně chyb rozpoznávání?“ *(terse)*
+- „Několik programů přečetlo stejnou stránku a každý udělal jiné chyby. Která verze je nejpřesnější?“ *(user_request)*
+
+**Example 1** (representation `ids`; n_hypotheses: 3; input_kind: synthetic):
+
+```text
+{
+ "items": {
+  "A": "Obecní rada se usnesla, že nová škola bnde\notevřena v září.",
+  "B": "Obecní rada se usnesla, že nová škola bude\notevřena v září.",
+  "C": "Obecní rada se usnesła, že nová skola bnde\notevřena v zařl."
+ }
+}
+```
+
+Output:
+
+```text
+B
+```
+
+**Limitations:** Synthetic hypotheses share the line layout and come from one confusion model; real engines differ more (segmentation, reading order). Length is a weak cue (dropped lines shorten a hypothesis) that is not removed.
+
+Related: `corr.ocr_consolidate`, `corr.ocr_correct`, `corr.ocr_flag`
+
+### `corr.ocr_consolidate` – Sloučení variant OCR do správného textu
+
+Reconstruct the correct text from several OCR readings of the same printed text, taking each word from a hypothesis that reads it correctly, without inventing text that no hypothesis supports.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `items`: 2-5 OCR hypotheses of the same passage (a printed column), with ids, in random order |
+| Sources | resources: `dataset_historical`, `ocr_noise_model`; select: text_origin: transcription; period: pre1800, 1800-1849, 1850-1899, 1900-1944; unit: passage; length: 30–400 words. As corr.ocr_select, but the errors are placed so that the correct text is recoverable: every word is read correctly by at least one hypothesis, no misreading is a word form of the pool lexicon (so the correct reading is decidable), and no hypothesis is already error-free. A dropped line in one hypothesis is present in the others. |
+| Canonical target | `text` – The correct text with the line breaks of the column (as the hypotheses show them). |
+| Representations | **plain** (default), json_wrapper |
+| Generation | **deterministic** – The correct column of the source span; recoverability is checked by aligning every hypothesis to it token by token (czech_gen.det.hypotheses, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `n_hypotheses` (2-5); `input_kind` (synthetic, real) – provenance of the hypotheses
+
+**Validation:** target – every word of the target is read correctly by some hypothesis; no hypothesis equals the target. Format – representation checks. Metric – CER and WER against the reference; exact match.
+
+**Empty / no-change cases:** Words misread in every hypothesis are never generated (the target never requires guessing). (share 0.0)
+
+**Instruction seeds:**
+
+- „Následující varianty jsou různé výsledky automatického rozpoznání (OCR) téhož textu a každá obsahuje jiné chyby. Sestav z nich správné znění textu. Nic nepřidávej, dobový pravopis zachovej a konce řádků ponech.“ *(descriptive)*
+- „Slouč varianty přepisu do jednoho bezchybného textu se stejným zalomením řádků.“ *(terse)*
+- „Mám několik přepisů stejné stránky, každý s jinými chybami. Dej mi z nich jednu správnou verzi a řádky nech, jak jsou.“ *(user_request)*
+
+**Example 1** (representation `plain`; n_hypotheses: 2; input_kind: synthetic):
+
+```text
+{
+ "items": {
+  "A": "Obecní rada se usnesla, že nová škola bnde\notevřena v září.",
+  "B": "Obecní rada se usnesła, že nová škola bude\notevřena v zařl."
+ }
+}
+```
+
+Output:
+
+```text
+Obecní rada se usnesla, že nová škola bude
+otevřena v září.
+```
+
+**Limitations:** Synthetic hypotheses only; with two hypotheses the correct reading of a word is decided by language knowledge, which the lexicon rule keeps decidable but not always easy (rare historical forms). Uncertain positions (no correct reading) are not generated, so the task does not teach marking uncertainty.
+
+Related: `corr.ocr_select`, `corr.ocr_correct`
 
 ### `corr.spelling_correct` – Oprava překlepů a pravopisu
 

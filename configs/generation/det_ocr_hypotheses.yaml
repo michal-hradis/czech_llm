@@ -1,0 +1,26 @@
+# OCR hypothesis selection and consolidation (#28, docs/generation_documents.md): a representative
+# batch on dataset v0.2 train with the definitive bench-0.2 exclusions; synthetic hypotheses of
+# clean historical transcriptions. No teacher: a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+#   uv run czech-gen generate --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+#   uv run czech-gen validate --config configs/generation/det_ocr_hypotheses.yaml --out data/generation/det-28-ocr
+name: det-ocr-hypotheses
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 28
+tasks:
+  corr.ocr_select:
+    n: 30
+    sampler: ocr_hypotheses
+    generator: best_hypothesis
+    length_words: [60, 320]          # all hypotheses together
+    n_hypotheses: [2, 4]
+  corr.ocr_consolidate:
+    n: 30
+    sampler: ocr_hypotheses
+    generator: consolidated_text
+    length_words: [60, 320]
+    n_hypotheses: [2, 4]
