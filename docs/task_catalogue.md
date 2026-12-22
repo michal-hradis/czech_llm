@@ -6772,13 +6772,13 @@ Given a task request, a response and a list of requirements quoted from the requ
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. As eval.response_errors. The requirements are the clauses the #24 presenter composed from the record's parameters and rendering: stated parameter clauses, the format clause and the empty-answer clause; the core task instruction is not a requirement (content correctness is eval.response_errors). |
 | Canonical target | `labels` – One label per requirement (per_item). A requirement is judged on its own: a limit ("nejvýše 50 slov") is met by a shorter answer, and the content of the answer is not judged. |
 | Representations | **per_item_lines** (default), json |
-| Generation | **deterministic** – The correct answer of the presented upstream record meets every requirement; violations are deterministic and each breaks exactly one requirement, checked mechanically: another offered rendering of the same target (the requested rendering's format check fails), an unclosed JSON answer, commentary when the format clause asks for the answer only, a prose sentence instead of the prescribed empty answer, a query fewer than asked, source sentences appended to a summary beyond its length limit, joined line breaks. |
+| Generation | **deterministic** – Only mechanically checkable, applicable clauses are labelled (format, the empty answer for an empty target, the number of queries, summary length, kept line breaks). Every requirement is checked on the correct answer (which must meet all) and on the response; the labels are the check results. Violations are deterministic: another offered rendering of the same target, an unclosed JSON answer, commentary when the format clause asks for the answer alone, a prose sentence instead of the prescribed empty answer, a query fewer than asked, source sentences appended to the canonical summary and re-rendered, joined line breaks. A response whose broken requirements are not exactly the intended ones is not used. |
 | Evaluation | reference – violations are known by construction; a teacher-derived upstream answer makes the 'splněno' labels silver |
 | Benchmark candidate | no |
 
 **Parameters:** `n_violations` (0-2) – number of requirements the response breaks; not stated; `source_task` (task id of the upstream record) – metadata: the task of the request
 
-**Validation:** target – exactly n_violations requirements are nesplněno; every requirement is verbatim in the request; a response without violations equals the correct answer. Format – every requirement id labelled once. Metric – per-requirement accuracy; accuracy on nesplněno.
+**Validation:** target – exactly n_violations requirements are nesplněno and they are the intended ones; the correct answer meets every requirement; every requirement is verbatim in the request; a response without violations equals the correct answer. Format – every requirement id labelled once. Metric – per-requirement accuracy; accuracy on nesplněno.
 
 **Empty / no-change cases:** A response that meets every requirement: all splněno. (share 0.25)
 

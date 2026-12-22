@@ -1,22 +1,23 @@
 """Instruction compliance (#36): requirement clauses of presented requests, deterministic
 violations (each breaking exactly one requirement), eval.instruction_compliance end to end."""
 
+import copy
 import json
 import random
 
 from czech_gen.evaluation import compliance, responses
-from czech_gen.evaluation.compliance import _combine, _too_long, requirements, violations
+from czech_gen.evaluation.compliance import _combine, _too_long, comply, requirements, violations
 from czech_gen.evaluation.responses import present
 from czech_gen.present import Presenter
+from czech_gen.present.compose import load_spec
 from czech_gen.validate import check_record
-from czech_tasks.checks import check_output
 
 from test_eval_responses import CAT, UPSTREAM, _fixture_records, _run, pool  # noqa: F401
 
 
-def test_requirements_and_violations_of_every_presented_task():
+def test_requirements_and_checked_violations_of_every_presented_task():
     p = Presenter()
-    kinds = set()
+    kinds, n_ok = set(), 0
     for rec in _fixture_records():
         for epoch in range(4):
             ex = present(p, rec, 0, epoch)
@@ -24,15 +25,86 @@ def test_requirements_and_violations_of_every_presented_task():
                 continue
             reqs = requirements(p, rec, ex)
             assert all(r["text"] in ex["_instruction"] for r in reqs)
-            assert not any(r["key"].split(":", 1)[-1] in compliance.INFORMATIVE for r in reqs)
+            assert len({r["key"] for r in reqs}) == len(reqs)
             correct = ex["messages"][1]["content"]
-            ttype = CAT.task(rec["task_id"])["canonical_target"]["type"]
-            for v in violations(p, rec, ex, reqs, random.Random(epoch)):
-                kinds.add(v["key"].split(":")[0] + "/" + v["kind"].split(":")[0])
-                assert v["output"] != correct
-                if v["kind"].startswith("rendering:") or v["kind"] == "unclosed":   # the format check fails
-                    assert check_output(ttype, ex["meta"]["rendering"], v["output"], **p._context(rec, ex["_shown"]))
-    assert {"format/rendering", "format/preamble", "format/unclosed"} <= kinds
+            for n in (1, 2):
+                made = comply(p, rec, ex, n, random.Random(epoch))
+                if made is None:
+                    continue
+                reqs2, response, chosen, checks = made
+                n_ok += 1
+                # exactly the intended requirements fail on the final response, the rest hold
+                assert {k for k, ok in checks.items() if not ok} == {v["key"] for v in chosen}
+                assert response != correct and len(chosen) == n
+                kinds.update(r["param"] + "/" + v["kind"].split(":")[0] for v in chosen for r in reqs2
+                             if r["key"] == v["key"])
+    assert n_ok and {"format/rendering", "format/preamble", "format/unclosed"} <= kinds
+
+
+def _summary_example(rendering):
+    p = Presenter()
+    rec = next(r for r in _fixture_records() if r["task_id"] == "sum.abstractive")
+    for epoch in range(200):
+        ex = p.example(rec, seed=0, epoch=epoch, rendering=rendering, private=True)
+        if ex and any(r["param"] == "length" for r in requirements(p, rec, ex)):
+            return p, rec, ex
+    raise AssertionError("no example states the length")
+
+
+def test_a_too_long_summary_stays_valid_json_and_breaks_only_the_length():
+    p, rec, ex = _summary_example("json_wrapper")
+    reqs = requirements(p, rec, ex)
+    [v] = [v for v in violations(p, rec, ex, reqs, random.Random(0)) if v["kind"] == "too_long"]
+    d = json.loads(v["output"])                                # re-rendered: still the JSON wrapper
+    assert d["text"].startswith(ex["_shown"]["target"]["text"].strip()) and len(d["text"]) > len(ex["_shown"]["target"]["text"])
+    made = comply(p, rec, ex, 1, random.Random(0))
+    assert made is not None
+    reqs, response, chosen, checks = made
+    fmt = next((r["key"] for r in reqs if r["param"] == "format"), None)
+    if chosen[0]["kind"] == "too_long":
+        assert fmt is None or checks[fmt]                       # the format is still met
+    # the check itself: broken JSON makes the length untellable, plain text is measured as it is
+    check = {"kind": "length", "limit": "one_sentence"}
+    assert compliance.met(check, '{"text": "Jedna věta.', "", "json_wrapper") is None
+    assert compliance.met(check, "Jedna věta. Druhá věta.", "", "json_wrapper") is False
+
+
+def test_two_clauses_on_one_parameter_are_two_requirements():
+    spec = copy.deepcopy(load_spec())
+    t = spec.tasks["sum.abstractive"]
+    t["stated"] = [s for s in t["stated"] if s["param"] != "length"] + [
+        {"param": "length", "when": {"length": ["max_50_words"]}, "text": ["Shrnutí má mít nejvýše 50 slov."]},
+        {"param": "length", "when": {"length": ["max_50_words"]}, "text": ["Nepřekroč padesát slov."]}]
+    p = Presenter(spec=spec)
+    rec = json.loads(json.dumps(next(r for r in _fixture_records() if r["task_id"] == "sum.abstractive")))
+    rec["parameters"]["length"] = "max_50_words"
+    for epoch in range(50):
+        ex = p.example(rec, seed=0, epoch=epoch, private=True)
+        reqs = [r for r in requirements(p, rec, ex or {}) if r["param"] == "length"] if ex else []
+        if len(reqs) == 2:
+            break
+    assert len(reqs) == 2 and reqs[0]["key"] != reqs[1]["key"]
+
+
+def test_unaffected_requirements_are_never_mislabelled_and_bad_upstream_answers_are_skipped():
+    p, rec, ex = _summary_example("plain")
+    reqs = requirements(p, rec, ex)
+    n_made = 0
+    for seed in range(10):
+        made = comply(p, rec, ex, 1, random.Random(seed))
+        if made:
+            n_made += 1
+            _, response, chosen, checks = made
+            for r in reqs:
+                again = compliance.met(r["check"], response, ex["messages"][1]["content"], "plain",
+                                       {"ttype": "text", "ctx": p._context(rec, ex["_shown"])})
+                assert again == checks[r["key"]] and again == (r["key"] != chosen[0]["key"])
+    assert n_made
+    # an upstream summary that is itself too long is not used
+    bad = json.loads(json.dumps(rec))
+    bad["target"]["text"] = " ".join(["Toto je věta."] * 5)          # 2-3 sentences asked
+    ex2 = p.example(bad, seed=0, epoch=ex["meta"]["epoch"], rendering="plain", private=True)
+    assert comply(p, bad, ex2, 0, random.Random(0)) is None
 
 
 def test_length_violation_and_combination():
@@ -40,7 +112,7 @@ def test_length_violation_and_combination():
     out = _too_long("Obec opravila most.", src, "one_sentence")
     assert out.startswith("Obec opravila most. ") and "Krátký nadpis" not in out
     assert _too_long("Obec opravila most.", src, "max_50_words") is None       # the source is too short
-    whole = {"key": "stated:length", "kind": "too_long", "output": out}
+    whole = {"key": "stated.3", "kind": "too_long", "output": out}
     edge = {"key": "format", "kind": "epilogue", "text": "Doufám, že to pomůže.", "output": "x"}
     assert _combine("Obec opravila most.", [whole, edge]) == out + "\n\nDoufám, že to pomůže."
     assert _combine("a", []) == "a"

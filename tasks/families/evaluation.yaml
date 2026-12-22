@@ -197,16 +197,18 @@ tasks:
     generation:
       method: deterministic
       description: >-
-        The correct answer of the presented upstream record meets every requirement; violations are
-        deterministic and each breaks exactly one requirement, checked mechanically: another offered
-        rendering of the same target (the requested rendering's format check fails), an unclosed
-        JSON answer, commentary when the format clause asks for the answer only, a prose sentence
-        instead of the prescribed empty answer, a query fewer than asked, source sentences appended
-        to a summary beyond its length limit, joined line breaks.
+        Only mechanically checkable, applicable clauses are labelled (format, the empty answer for an
+        empty target, the number of queries, summary length, kept line breaks). Every requirement is
+        checked on the correct answer (which must meet all) and on the response; the labels are the
+        check results. Violations are deterministic: another offered rendering of the same target,
+        an unclosed JSON answer, commentary when the format clause asks for the answer alone, a prose
+        sentence instead of the prescribed empty answer, a query fewer than asked, source sentences
+        appended to the canonical summary and re-rendered, joined line breaks. A response whose
+        broken requirements are not exactly the intended ones is not used.
       resources: [align_tool]
     validation:
       evaluation: {approach: [reference], notes: "violations are known by construction; a teacher-derived upstream answer makes the 'splněno' labels silver"}
-      target: [exactly n_violations requirements are nesplněno, every requirement is verbatim in the request, a response without violations equals the correct answer]
+      target: [exactly n_violations requirements are nesplněno and they are the intended ones, the correct answer meets every requirement, every requirement is verbatim in the request, a response without violations equals the correct answer]
       format: [every requirement id labelled once]
       metric: [per-requirement accuracy, accuracy on nesplněno]
     edge_cases:

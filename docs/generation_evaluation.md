@@ -117,41 +117,52 @@ is returned unchanged.
 
 ## Instruction compliance
 
-`czech_gen/evaluation/compliance.py`. An upstream record is presented as in eval.response_errors.
-The **requirements** are the clauses the presenter composed from the record's parameters and
-rendering. They are recovered from the example's meta, and each must occur verbatim in the
-request:
+`czech_gen/evaluation/compliance.py`. An upstream record is presented as in eval.response_errors
+(the shared `UpstreamSampler` of responses.py: presenter, `from_runs`, production filter, the
+upstream record and its example). The **requirements** are the composed clauses that a program can
+check on a response and that apply to this request; each must occur verbatim in the request:
 
-- the stated clauses, such as the number of queries, the summary length, kept line breaks,
-  allowed labels or tag names. Clauses that only describe the input or the procedure are not
-  requirements ("Letopočty jsou v textu skryté", "Slovo: …", "Je možné, že tam žádný takový
-  úsek není", "Řiď se připomínkami");
-- the format clause;
-- the clause on what to answer when there is nothing.
+| Requirement | Labelled when | Met when |
+|---|---|---|
+| format | a format clause is in the instruction | the #3 format check of the requested rendering passes, and, if the clause asks for the answer alone (`perturb.bare_clause`, as in #38), no preamble/epilogue from the known lists surrounds it |
+| empty | the target is empty and the clause on what to answer then is in the instruction | the response is the prescribed answer |
+| stated n_queries | always (text_list) | the list has exactly that many items |
+| stated length | one_sentence, 2-3_sentences, max_N_words | the answer text (the JSON wrapper's value) has that many sentences / at most N words |
+| stated keep_line_breaks | true | the response has as many line breaks as the correct answer |
+
+Every other clause (audience, query style, lemma convention, label sets, ...) is not labelled:
+this deterministic route cannot check it, and a later semantic route can. A requirement's
+identity is its clause (`format`, `empty`, `stated.<index>`), with its parameter beside it, so
+two clauses on one parameter (e.g. #39's `rw.shorten.keep`) are two requirements.
 
 The core instruction is not a requirement: content correctness is eval.response_errors. The
 requirements are listed in the input as labelled items (input kind `requirements`). The target is
 a per-item label, splněno or nesplněno; the default rendering is `per_item_lines`.
 
-**Violations** (`n_violations` 0–2). Each one breaks exactly one requirement and is checked when
-it is made:
+**Violations** (`n_violations` 0–2):
 
 | Requirement | Violation |
 |---|---|
-| format | **Another rendering.** The answer in another offered rendering of the same target; the #3 format check of the requested rendering must fail on it. It is not used with a layout requirement (kept line breaks or paragraphs, output scope, preserved structure), which the other rendering would break too, nor for an empty answer. |
-| format | **Unclosed JSON.** A JSON answer left unclosed; the format check fails. |
-| format | **Commentary.** A preamble or closing commentary, only when the format clause itself asks for the answer only ("pouze", "jen", "bez komentáře"). |
-| empty | **Prose for nothing.** For an empty target, a prose sentence ("V textu jsem nic takového nenašel.") instead of the prescribed empty answer. Not used with JSON renderings, where the prose would break the format clause too. |
-| stated: n_queries | **One query fewer** than asked. |
-| stated: length | **Too long.** Whole source sentences (at least 5 words, headings left out) are appended to the summary until it has more sentences or words than allowed. |
-| stated: keep_line_breaks | **Joined lines.** At least two line breaks of the answer are joined; paragraph breaks are kept. |
+| format | **Another rendering.** The answer in another offered rendering of the same target, on which the format check of the requested rendering fails. |
+| format | **Unclosed JSON.** A JSON answer left unclosed. |
+| format | **Commentary.** A preamble or closing commentary, only when the format clause asks for the answer alone. |
+| empty | **Prose for nothing.** A prose sentence instead of the prescribed empty answer (not with JSON renderings). |
+| n_queries | **One query fewer**: the canonical list without its last item, re-rendered. |
+| length | **Too long.** Whole source sentences (at least 5 words, headings left out) appended to the canonical summary until it breaks the limit, then re-rendered in the requested rendering (a JSON wrapper stays valid JSON). |
+| keep_line_breaks | **Joined lines.** At least two line breaks of the answer joined; paragraph breaks kept. |
 
-A response breaks distinct requirements: whole-answer changes come first, and commentary or an
-unclosed JSON goes on top. With no violation, the response is the correct answer.
+**Every requirement is checked on the final response and on the correct answer.** The correct
+answer must meet all of them: an upstream answer that does not (a teacher summary over its length,
+a short query list) is not used, so the baseline is never assumed compliant. The response must
+break exactly the intended requirements; a combination with a side effect (commentary that
+changes a word count, a format change that hides the length, a check that cannot be evaluated)
+is not used, and another combination or record is drawn. The labels are these check results.
 
 **Checks:**
-- exactly `n_violations` requirements are nesplněno, and their violations are recorded with the
-  response;
+- the broken requirements are exactly the `n_violations` recorded violations;
+- the length, item count, line break and empty-answer checks are recomputed from the record (the
+  format check needs the presenter context and is recorded);
+- the correct answer meets every requirement;
 - every requirement is verbatim in the request;
 - the response equals the correct answer exactly when nothing is violated;
 - the target is recomputed from the instance (`rechecked`);
@@ -225,15 +236,15 @@ records get format errors only.
 
 | Run | Upstream | Mode | Records | n_violations 0 / 1 / 2 | Violations |
 |---|---|---|---|---|---|
-| eval-36-compliance | det-22 (14 tasks) | production | 60, all accepted | 22 / 38 / 0 | rendering 23, preamble 8, epilogue 4, unclosed 2, joined lines 1 |
-| eval-36-compliance-teacher | teacher-smoke-or, teacher-morph-or (10 tasks) | smoke | 40, all accepted | 11 / 28 / 1 | rendering 17, too long 4, epilogue 4, unclosed 3, empty prose 1, preamble 1 |
+| eval-36-compliance | det-22 (14 tasks) | production | 60, all accepted | 20 / 40 / 0 | rendering 25, preamble 6, epilogue 6, unclosed 3 |
+| eval-36-compliance-teacher | teacher-smoke-or, teacher-morph-or (10 tasks) | smoke | 40, all accepted | 13 / 26 / 1 | rendering 17, too long 4, unclosed 3, epilogue 2, preamble 1, one query fewer 1 |
 
-Requests have 1–4 requirements. The format clause is in nearly every request. The most common
-stated requirements are not_applicable, label sets, kept line breaks or paragraphs, the lemma
-convention, tag names, granularity, length and the number of queries.
+Rerun after the review: only checkable clauses are labelled now. The det-22 requests label the
+format (60) and kept line breaks (2); the teacher-based ones the format (37), length (4) and the
+number of queries (3). Requests have 1–2 labelled requirements.
 
-Two violations are rarely possible: most requests have only one violable requirement, the
-format. Draws of n_violations 2 then fail and are replaced by other records, so the realized
+Two violations are rarely possible: most requests have one checkable requirement, the format.
+Draws of n_violations 2 then fail and are replaced by other records, so the realized
 distribution has almost no 2s.
 
 ## Limitations
@@ -254,11 +265,13 @@ distribution has almost no 2s.
 - **A perturbed answer is wrong, but not always visibly so.** For the gold tasks the error is a
   fact (the decade, the original word, the intruder); a student may still be unable to see it
   from the input alone in hard cases.
-- **Compliance covers few requirement kinds.** Only some requirements can be broken
-  deterministically: format, empty answer, count, summary length and line breaks. Topical and
-  stylistic requirements (audience, query style, lemma convention) are always met in the data,
-  so the task does not teach detecting their violation. A teacher judge of real responses would
-  cover them.
+- **Compliance covers few requirement kinds.** Only requirements a program can check are
+  labelled: format, empty answer, count, summary length and line breaks. Other clauses (audience,
+  query style, lemma convention, label sets) stay in the request unlabelled, so the task does not
+  teach detecting their violation. A teacher judge of real responses would cover them.
+- **Commentary detection is the known lists.** The format check finds commentary from the
+  preamble/epilogue lists the violations use; it is a check of these records, not a general
+  detector of chatter.
 - **Silver stays silver.** An upstream teacher record makes the record silver: its "correct"
   answer can itself be wrong.
 - **Few semantic errors in free text.** The only content error in free text (summaries,
