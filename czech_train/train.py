@@ -8,10 +8,11 @@ supervised tokens in the whole optimizer step: the Trainer counts them over all 
 (``num_items_in_batch``) and, with ``average_tokens_across_devices`` (default), over all DDP ranks. Every
 response token has the same weight whatever the batching.
 
-Batching: ``train_sampling_strategy`` ``group_by_length`` (padded length-grouped batches of a fixed size)
+Batching: ``data.packing`` concatenates whole examples without padding (``PACKED``); otherwise
+``train_sampling_strategy`` ``group_by_length`` (padded length-grouped batches of a fixed size)
 or ``batch_rebalance`` (fixed samples per optimizer step, micro-batch sizes balanced by padded cost
-across accumulation steps and ranks). Both are the Trainer's own samplers; ours only feeds them the
-cached lengths and the run seed, re-seeded per epoch so a resumed run sees the same order.
+across accumulation steps and ranks), the Trainer's own samplers. All get the cached lengths and the
+run seed, re-seeded per epoch so a resumed run sees the same order.
 """
 
 from __future__ import annotations
@@ -29,14 +30,18 @@ from .config import config_hash
 from .data import (
     TRAIN,
     VALIDATION,
-    Collator,
     TokenizedDataset,
     build_cache,
+    load_tokenizer,
+    make_collator,
+    pinned,
     plan_statistics,
+    save_tokenizer,
 )
 
 RUN_FILE = "run.json"
 EXPORT_META = "czech_train.json"
+PACKED = "packed"
 
 
 def run_dir_for(cfg: dict) -> Path:
@@ -59,6 +64,24 @@ def _git_commit() -> str | None:
 # Samplers
 
 
+def sampling_strategy(cfg: dict) -> str:
+    return PACKED if cfg["data"]["packing"] else cfg["training"].get("train_sampling_strategy", "group_by_length")
+
+
+def balance_tokens(indices: list[int], lengths: list[int], groups: int) -> list[list[int]]:
+    """Split examples into ``groups`` non-empty groups of similar token counts, largest group first:
+    longest example first, each into the group with the fewest tokens so far."""
+    import heapq
+
+    heap = [(0, g) for g in range(groups)]
+    out: list[list[int]] = [[] for _ in range(groups)]
+    for i in sorted(indices, key=lambda i: -lengths[i]):
+        total, g = heap[0]
+        out[g].append(i)
+        heapq.heapreplace(heap, (total + lengths[i], g))
+    return sorted(out, key=lambda g: -sum(lengths[i] for i in g))
+
+
 def make_train_sampler(strategy: str, lengths: list[int], *, batch_size: int, grad_accum: int, world: int,
                        rank: int, seed: int, drop_last: bool = False):
     """A sampler with ``set_epoch``; for batch_rebalance it yields this rank's micro-batches."""
@@ -68,10 +91,19 @@ def make_train_sampler(strategy: str, lengths: list[int], *, batch_size: int, gr
         get_length_grouped_indices,
     )
 
-    if strategy == "batch_rebalance":
-        return BatchRebalanceSampler(lengths=lengths, effective_batch_size=batch_size * grad_accum * world,
-                                     dp_size=world, grad_accum=grad_accum, seed=seed, rank=rank,
-                                     drop_last=drop_last)
+    class PackedSampler(BatchRebalanceSampler):
+        """The parent's steps (random examples, the same on all ranks), split by actual token counts.
+        A subclass, because the Trainer recognises the parent as an already rank-aware batch sampler."""
+
+        def _assign(self, indices, _lengths):
+            groups = balance_tokens(indices, self.lengths, self.dp_size * self.grad_accum)
+            # Ranks run micro-batches of neighbouring size at the same time.
+            return [groups[r::self.dp_size] for r in range(self.dp_size)]
+
+    if strategy in ("batch_rebalance", PACKED):
+        cls = PackedSampler if strategy == PACKED else BatchRebalanceSampler
+        return cls(lengths=lengths, effective_batch_size=batch_size * grad_accum * world, dp_size=world,
+                   grad_accum=grad_accum, seed=seed, rank=rank, drop_last=drop_last)
     if strategy != "group_by_length":
         raise ValueError(f"train_sampling_strategy {strategy!r}: use group_by_length or batch_rebalance")
 
@@ -93,7 +125,7 @@ def make_train_sampler(strategy: str, lengths: list[int], *, batch_size: int, gr
 
 
 def planned_micro_batches(sampler, strategy: str, batch_size: int):
-    if strategy == "batch_rebalance":
+    if strategy in ("batch_rebalance", PACKED):
         yield from sampler
         return
     order = list(sampler)
@@ -102,16 +134,19 @@ def planned_micro_batches(sampler, strategy: str, batch_size: int):
 
 
 def plan(cfg: dict, lengths: list[int], world: int = 1) -> dict:
-    """Padding statistics and the largest micro-batch of epoch 0 over all ranks."""
+    """Padding statistics and the largest micro-batch of epoch 0 over all ranks. Padded length-grouped
+    batches have their largest one in every epoch; packed ones vary a little, so all epochs count."""
     t = cfg["training"]
-    strategy = t.get("train_sampling_strategy", "group_by_length")
+    strategy = sampling_strategy(cfg)
     bs, ga = int(t["per_device_train_batch_size"]), int(t.get("gradient_accumulation_steps", 1))
     stats = []
-    for rank in range(world if strategy == "batch_rebalance" else 1):
+    epochs = max(1, math.ceil(float(t.get("num_train_epochs", 1)))) if strategy == PACKED else 1
+    for rank in range(world if strategy != "group_by_length" else 1):
         s = make_train_sampler(strategy, lengths, batch_size=bs, grad_accum=ga, world=world, rank=rank,
                                seed=cfg["seed"])
-        s.set_epoch(0)
-        stats.append(plan_statistics(planned_micro_batches(s, strategy, bs), lengths))
+        for epoch in range(epochs):
+            s.set_epoch(epoch)
+            stats.append(plan_statistics(planned_micro_batches(s, strategy, bs), lengths, strategy == PACKED))
     real = sum(s["real_tokens"] for s in stats)
     padded = sum(s["padded_tokens"] for s in stats)
     samples_per_step = bs * ga * world
@@ -127,16 +162,17 @@ def plan(cfg: dict, lengths: list[int], world: int = 1) -> dict:
     }
 
 
-def make_trainer_class():
+def make_trainer_class(strategy: str):
     from transformers import Trainer
     from transformers.trainer_pt_utils import LengthGroupedSampler
+    from transformers.trainer_utils import EvalLoopOutput
 
     class StudentTrainer(Trainer):
         def _get_train_sampler(self, train_dataset=None):
             ds = train_dataset if train_dataset is not None else self.train_dataset
             a = self.args
             return make_train_sampler(
-                a.train_sampling_strategy, ds.lengths, batch_size=a.per_device_train_batch_size,
+                strategy, ds.lengths, batch_size=a.per_device_train_batch_size,
                 grad_accum=a.gradient_accumulation_steps, world=max(1, a.world_size),
                 rank=a.process_index if a.world_size > 1 else 0,
                 seed=a.data_seed if a.data_seed is not None else a.seed, drop_last=a.dataloader_drop_last)
@@ -147,7 +183,89 @@ def make_trainer_class():
             return LengthGroupedSampler(self.args.eval_batch_size, lengths=eval_dataset.lengths,
                                         generator=torch.Generator().manual_seed(self.args.seed))
 
+        def evaluation_loop(self, dataloader, description, prediction_loss_only=None, ignore_keys=None,
+                            metric_key_prefix="eval"):
+            """Mean loss per supervised token. The Trainer's own loop averages batch means, which makes
+            the value depend on the evaluation batch size and layout."""
+            import torch
+
+            model = self._wrap_model(self.model, training=False, dataloader=dataloader)
+            model.eval()
+            total = torch.zeros(2, dtype=torch.float64, device=self.args.device)  # loss sum, targets
+            for inputs in dataloader:
+                inputs = self._prepare_inputs(inputs)
+                with torch.no_grad(), self.compute_loss_context_manager():
+                    loss = model(**inputs, num_items_in_batch=torch.ones((), device=self.args.device)).loss
+                own = (inputs["shift_labels"] if "shift_labels" in inputs else inputs["labels"][:, 1:]).ne(-100).sum()
+                total += torch.stack([loss.double(), own.double()])
+                self.callback_handler.on_prediction_step(self.args, self.state, self.control)
+            total = self.accelerator.reduce(total, reduction="sum")
+            return EvalLoopOutput(predictions=None, label_ids=None, num_samples=len(dataloader.dataset),
+                                  metrics={f"{metric_key_prefix}_loss": (total[0] / total[1]).item()})
+
     return StudentTrainer
+
+
+def load_model(cfg: dict, revision: str):
+    import inspect
+
+    import torch
+    from transformers import AutoModelForCausalLM
+
+    m = cfg["model"]
+    model = AutoModelForCausalLM.from_pretrained(
+        m["name"], **({} if revision == "local" else {"revision": revision}),  # the resolved commit
+        dtype=getattr(torch, m["dtype"]), attn_implementation=m["attn_implementation"],
+        use_kernels=bool(m["use_kernels"]))
+    if m["supervised_logits_only"]:
+        if "logits_to_keep" not in inspect.signature(model.forward).parameters:
+            raise SystemExit(f"{type(model).__name__} has no logits_to_keep: set model.supervised_logits_only=false")
+        _return_loss_only(model)
+    if m["compile_layers"]:
+        # In place, so parameter names and checkpoints do not change. Layers share one compiled graph.
+        for layer in model.get_decoder().layers:
+            layer.compile(dynamic=True)
+    return model
+
+
+def check_packing_isolation(model, collator, dataset, bf16: bool) -> None:
+    """Refuse to train if packed examples influence each other: replacing the first of two packed
+    examples by other tokens must leave the loss of the second one bit-identical. Fails for attention
+    without the block mask and for recurrent layers that ignore the example boundaries."""
+    import torch
+
+    order = sorted(range(len(dataset)), key=lambda i: dataset.lengths[i])
+    first, second = dataset[order[len(order) // 2]], dataset[order[len(order) // 4]]
+    device = next(model.parameters()).device
+    ids = first["input_ids"]
+    losses = []
+    training = model.training
+    model.eval()
+    for prompt in (ids, ids[::-1]):
+        features = [{"input_ids": prompt, "labels": [-100] * len(ids)}, second]
+        batch = {k: v.to(device) if torch.is_tensor(v) else v for k, v in collator(features).items()}
+        with torch.no_grad(), torch.autocast(device.type, torch.bfloat16, enabled=bf16), \
+                torch.compiler.set_stance("force_eager"):
+            losses.append(model(**batch).loss.item())
+    model.train(training)
+    if losses[0] != losses[1]:
+        raise SystemExit(f"data.packing is not safe for {type(model).__name__} with this configuration: a packed "
+                         f"example changes the loss of the next one ({losses[0]:.6f} vs {losses[1]:.6f})")
+
+
+def _return_loss_only(model) -> None:
+    """Drop the logits from the output when there is a loss: nothing reads them, and Accelerate would
+    copy them to FP32."""
+    import functools
+
+    forward = model.forward
+
+    @functools.wraps(forward)
+    def loss_only(*args, **kwargs):
+        out = forward(*args, **kwargs)
+        return type(out)(loss=out.loss) if out.loss is not None else out
+
+    model.forward = loss_only
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -203,9 +321,9 @@ def check_resume_identity(previous: dict, current: dict, allow_change: bool) -> 
 def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False, log=print) -> Path:
     import torch
     from accelerate import PartialState
-    from transformers import AutoModelForCausalLM, TrainingArguments
+    from transformers import TrainingArguments
 
-    from .data import detect_end_token, load_tokenizer, pinned, resolve_revision
+    from .data import detect_end_token, resolve_revision
     from .tracking import Tracker, memory_callback, trainer_callback
 
     state = PartialState()
@@ -233,7 +351,7 @@ def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False,
 
     model_cfg = cfg["model"]
     revision = resolve_revision(model_cfg["name"], model_cfg["revision"])
-    tok = load_tokenizer(model_cfg["name"], pinned(revision))
+    tok = load_tokenizer(model_cfg["name"], pinned(revision), cfg["data"]["chat_template"])
     template_kwargs = dict(cfg["data"]["chat_template_kwargs"] or {})
     end_id = detect_end_token(tok, template_kwargs, cfg["data"]["end_token"])
     pad_id = tok.pad_token_id if tok.pad_token_id is not None else end_id
@@ -282,15 +400,14 @@ def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False,
         tracker.configuration("run", meta)
         tracker.configuration("data_tasks", {s: stats["splits"][s]["tasks"] for s in stats["splits"]})
 
-    model = AutoModelForCausalLM.from_pretrained(
-        model_cfg["name"], **({} if revision == "local" else {"revision": revision}),  # the resolved commit
-        dtype=getattr(torch, model_cfg["dtype"]), attn_implementation=model_cfg["attn_implementation"],
-        use_kernels=bool(model_cfg["use_kernels"]))
-
-    trainer = make_trainer_class()(
+    model = load_model(cfg, revision)
+    trainer = make_trainer_class(sampling_strategy(cfg))(
         model=model, args=args, train_dataset=train_ds, eval_dataset=eval_ds,
-        data_collator=Collator(pad_id), processing_class=tok,
+        data_collator=make_collator(cfg, pad_id), processing_class=tok,
         callbacks=[memory_callback()] + ([trainer_callback(tracker)] if tracker.enabled else []))
+
+    if cfg["data"]["packing"]:
+        check_packing_isolation(trainer.model, trainer.data_collator, train_ds, args.bf16)
 
     checkpoint = None
     if resume:
@@ -331,7 +448,7 @@ def export_model(model, tok, out: str | Path, *, run_meta: dict, step: int | Non
     if gen.pad_token_id is None:
         gen.pad_token_id = tok.pad_token_id
     model.save_pretrained(out)
-    tok.save_pretrained(out)
+    save_tokenizer(tok, run_meta["model"], out)
     info = {
         "run": run_meta["name"],
         "step": step,
@@ -349,11 +466,14 @@ def export_model(model, tok, out: str | Path, *, run_meta: dict, step: int | Non
 def export_checkpoint(checkpoint: str | Path, out: str | Path) -> Path:
     """Export a Trainer checkpoint (``<run>/checkpoints/checkpoint-N``) for inference."""
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoModelForCausalLM
 
     checkpoint = Path(checkpoint)
     run_meta = json.loads((checkpoint.parent.parent / RUN_FILE).read_text())
     model = AutoModelForCausalLM.from_pretrained(checkpoint, dtype=torch.float32)
-    tok = AutoTokenizer.from_pretrained(checkpoint)
+    # The checkpoint's own tokenizer went through save_pretrained; only its chat template is needed.
+    base = run_meta["model"]
+    template = checkpoint / "chat_template.jinja"
+    tok = load_tokenizer(base["name"], pinned(base["revision"]), str(template.resolve()) if template.exists() else None)
     step = int(checkpoint.name.rsplit("-", 1)[-1]) if checkpoint.name.startswith("checkpoint-") else None
     return export_model(model, tok, out, run_meta=run_meta, step=step)
