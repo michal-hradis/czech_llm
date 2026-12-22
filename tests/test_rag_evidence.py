@@ -10,10 +10,10 @@ from czech_gen.exclusions import Exclusions
 from czech_gen.interfaces import Reject
 from czech_gen.pool import SourcePool
 from czech_gen.present import Presenter
-from czech_gen.rag.evidence import (FEEDBACK_ANSWERABLE, FEEDBACK_MISSING, GroundedAnswerTeacher,
-                                    split_by_evidence)
+from czech_gen.rag.evidence import GroundedAnswerTeacher, follow_up_query, split_by_evidence
 from czech_gen.render import applicable_renderings, check_rendered, render_target
 from czech_gen.run import Run
+from czech_gen.sample import SpecError
 from czech_gen.validate import check_record
 from czech_tasks import catalogue as catmod
 
@@ -35,7 +35,7 @@ TASKS = {
                              "generator": "grounded_answer_teacher", "length_words": [40, 200],
                              "parameters": {"n_passages": 3, "reasoning": "aggregation"}, "insufficient_share": 0.4, "min_part_words": 3},
     "ret.evidence_sufficiency": {"n": 8, "from_task": "ret.grounded_answer", "sampler": "sufficiency_from_grounded",
-                                 "generator": "sufficiency_from_grounded", "clarify_share": 0.5},
+                                 "generator": "sufficiency_from_grounded"},
 }
 
 
@@ -53,8 +53,8 @@ def _passages(prompt):
 class EvidenceMock(QueryTeacherMock):
     """Bundles as test_rag_query's; a grounded answer finds the evidence sentence of a bundle
     question ("Co se stalo, když <its first six words>?") in the passages; the combined question
-    quotes the first sentence of every passage, and answers null after the missing-part
-    feedback."""
+    quotes the first sentence of every passage (also when a part is missing: the construction
+    is not ground truth)."""
 
     def __call__(self, req, attempt):
         c = req["messages"][1]["content"]
@@ -63,8 +63,6 @@ class EvidenceMock(QueryTeacherMock):
         q = c.split("QUESTION: ", 1)[1].split("\n", 1)[0]
         ps = _passages(c)
         if "Co všechno" in q:
-            if FEEDBACK_MISSING in req["messages"][-1]["content"]:
-                return json.dumps({"answer": None, "evidence": []})
             ev = [{"passage": i, "quote": re.split(r"(?<=\.)\s", t.strip())[0]} for i, t in ps]
             return json.dumps({"answer": "zasedání a jeho důvody", "evidence": ev}, ensure_ascii=False)
         m = re.match(r"Co se stalo, když (.*)\?", q)
@@ -123,22 +121,23 @@ def test_evidence_chain_records_are_valid_and_presentable(pool, tmp_path):
     assert {r["strata"]["construction"] for r in mp} == {"complete", "missing_part"}
     for r in mp:
         assert r["parameters"]["reasoning"] == "aggregation"
+        assert r["generation"]["attempts"] == 1                # never retried towards the construction
         if r["strata"]["construction"] == "complete":
             assert set(r["strata"]["part_ids"]) <= {e["source_id"] for e in r["target"]["evidence"]}
             assert len(r["strata"]["part_ids"]) == r["strata"]["n_parts"] == 2
         else:
-            assert r["target"]["answer"] is None and r["generation"]["attempts"] == 2
-            assert len(r["strata"]["part_ids"]) == 1
+            # the teacher answered from what it was shown: silver, kept, with a diagnostic note
+            assert r["target"]["answerable"] and len(r["strata"]["part_ids"]) == 1
+            assert any("missing_part answered" in n for n in r["generation"].get("notes") or [])
     es = by["ret.evidence_sufficiency"]
     cases = {r["strata"]["case"] for r in es}
-    assert cases == {"answer", "search", "clarify"}
+    assert cases == {"answer", "search"}
     assert not [c for c in mock.calls if "ret.evidence_sufficiency/" in c["id"]]
     for r in es:
         d = r["target"]["records"][0]
-        assert (d["dotaz"] is not None) == (r["strata"]["case"] == "search")
-        assert (d["otazka"] is not None) == (r["strata"]["case"] == "clarify")
-        if r["strata"]["case"] == "clarify":
-            assert r["input"]["query"] == "Co se stalo?"
+        assert (d["dotaz"] is not None) == (r["strata"]["case"] == "search") and d["otazka"] is None
+        if d["dotaz"]:
+            assert d["dotaz"] == follow_up_query(r["input"]["query"])
         gen = run.generators["ret.evidence_sufficiency"]
         bad = dict(r, target={**r["target"], "records": [{**d, "rozhodnuti": "odpovědět" if d["rozhodnuti"] != "odpovědět" else "hledat dál"}]})
         assert gen.validate(bad, bad["target"])
@@ -169,30 +168,45 @@ def test_grounded_answer_checks():
                                     "evidence": [{"passage": 1, "quote": "zasedala 12. května 1891 v radnici"}]}))
     assert t == {"answer": "12. května 1891", "answer_is_span": True, "answerable": True,
                  "evidence": [{"source_id": "kA", "text": "zasedala 12. května 1891\nv radnici"}]}
-    for out, why in (({"answer": None, "evidence": []}, FEEDBACK_ANSWERABLE),
-                     ({"answer": "v květnu", "evidence": [{"passage": 1, "quote": "zasedala 12. května 1891"}]},
+    for out, why in (({"answer": "v květnu", "evidence": [{"passage": 1, "quote": "zasedala 12. května 1891"}]},
                       "copied exactly"),
                      ({"answer": "1891", "evidence": [{"passage": 2, "quote": "zasedala 12. května 1891"}]}, "not in passage 2"),
                      ({"answer": "1891", "evidence": [{"passage": 7, "quote": "x"}]}, "not one of"),
                      ({"answer": None, "evidence": [{"passage": 1, "quote": "Obecní rada"}]}, "no evidence")):
         with pytest.raises(Reject, match=why):
             gen.parse(inst, json.dumps(out, ensure_ascii=False))
+    gen.take_notes()
+    # the construction is a sampling control: the teacher's answerability is kept, with a note
+    assert gen.parse(inst, json.dumps({"answer": None, "evidence": []}))["answerable"] is False
+    assert any("answerable not answered" in n for n in gen.take_notes())
     free = _inst("ret.grounded_answer", ps, "removed_source", answer_type="short_free", n_passages=2)
     assert gen.parse(free, json.dumps({"answer": None, "evidence": []}))["answerable"] is False
+    # source removed, but the answer is still present in another passage: answered, kept
     t = gen.parse(free, json.dumps({"answer": "v květnu 1891", "evidence": [{"passage": 1, "quote": "12. května 1891"}]}))
-    assert t["answer_is_span"] is False
+    assert t["answer_is_span"] is False and t["answerable"] is True
+    assert any("removed_source answered" in n for n in gen.take_notes())
     multi = _inst("sem.multi_passage_qa", ps, "complete", n_passages=2, reasoning="aggregation")
-    with pytest.raises(Reject, match="quote the evidence for each"):
-        gen.parse(multi, json.dumps({"answer": "v květnu", "evidence": [{"passage": 1, "quote": "12. května 1891"}]}))
-    assert gen.parse(multi, json.dumps({"answer": "12. května 1891 schválila rozpočet", "evidence": [
-        {"passage": 1, "quote": "12. května 1891"}, {"passage": 2, "quote": "schválila rozpočet"}]}, ensure_ascii=False))
+    t = gen.parse(multi, json.dumps({"answer": "v květnu", "evidence": [{"passage": 1, "quote": "12. května 1891"}]}))
+    assert t["answerable"] and any("not every part cited" in n for n in gen.take_notes())
     missing = _inst("sem.multi_passage_qa", ps, "missing_part", n_passages=2, reasoning="aggregation")
-    with pytest.raises(Reject, match="only part of"):
-        gen.parse(missing, json.dumps({"answer": "1891", "evidence": [{"passage": 1, "quote": "1891"}]}))
+    assert gen.parse(missing, json.dumps({"answer": "1891", "evidence": [{"passage": 1, "quote": "1891"}]}))["answerable"]
+    assert gen.parse(missing, json.dumps({"answer": None, "evidence": []}))["answerable"] is False
 
 
-def test_follow_up_query_keeps_only_the_question_words():
-    from czech_gen.rag.evidence import follow_up_query
+def test_follow_up_query_uses_only_the_question():
     q = "Který poslanec předložil petici sboru dobrovolných hasičů ve Dvoře Králové?"
-    assert follow_up_query(q, "poslanec Dr. Moravec hasiči Dvůr Králové") == "poslanec hasiči Králové"
-    assert follow_up_query(q, "Moravec petice") is None
+    assert follow_up_query(q) == "poslanec předložil petici sboru dobrovolných hasičů Dvoře Králové"
+    assert follow_up_query("Kdo je to?") == "Kdo je to?"
+    assert follow_up_query("Kdy a kde?") == "Kdy a kde?"
+
+
+def test_impossible_passage_counts_are_refused(pool):
+    bad = {"ret.query_generate": TASKS["ret.query_generate"],
+           "sem.multi_passage_qa": {**TASKS["sem.multi_passage_qa"], "parameters": {"n_passages": {"choice": {2: 1, 3: 1}},
+                                                                                     "reasoning": "aggregation"}}}
+    with pytest.raises(SpecError, match="below the minimum 3"):
+        Run(config(bad), pool, CAT)
+    bad = {"ret.query_generate": TASKS["ret.query_generate"], "ret.grounded_answer": TASKS["ret.grounded_answer"],
+           "ret.evidence_sufficiency": {**TASKS["ret.evidence_sufficiency"], "clarify_share": 0.3}}
+    with pytest.raises(SpecError, match="clarify"):
+        Run(config(bad), pool, CAT)

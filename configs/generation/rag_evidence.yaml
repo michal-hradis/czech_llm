@@ -53,4 +53,3 @@ tasks:
     from_task: ret.grounded_answer
     sampler: sufficiency_from_grounded
     generator: sufficiency_from_grounded
-    clarify_share: 0.25

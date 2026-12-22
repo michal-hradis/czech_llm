@@ -652,8 +652,8 @@ tasks:
       notes: >-
         Projections of ret.grounded_answer records (query bundle questions with their own
         passage and BM25 negatives, or negatives only): answer when the teacher answered from
-        the passages, search more when it did not, ask the user for the bundle's
-        underspecified form of an answered question.
+        the passages, search more when it did not. Ask-the-user cases need a decision made from
+        the underspecified input itself (later route).
     parameters:
       - {name: n_passages, values: "1-5", default: 3}
     canonical_target:
@@ -670,10 +670,11 @@ tasks:
       method: hybrid
       description: >-
         Implemented route (#35, sufficiency_from_grounded): odpovědět / hledat dál follow the
-        grounded-answer teacher's answer or null on the same question and passages; doptat se
-        uses the query bundle's underspecified form of an answered question with the bundle's
-        clarifying question; the follow-up query of hledat dál is the bundle's keyword form of
-        the question. No new teacher call.
+        grounded-answer teacher's answer or null on the same question and passages; the
+        follow-up query of hledat dál is the question's own content words. No new teacher call.
+        doptat se is not generated yet: passages retrieved for the specific question may
+        resolve its underspecified form, so the label needs a teacher decision from the new
+        input (later route).
       resources: [teacher_llm, retriever]
     validation:
       evaluation: {approach: [silver]}
@@ -949,8 +950,8 @@ tasks:
         Implemented route (#35, grounded_from_bundle + grounded_answer_teacher): the question is a
         query bundle's question, the passages its own passage and BM25 hard negatives from other
         components (or negatives only, 15 %); the teacher answers with exact quotes located in
-        the named passages, must answer when the own passage is present and decides otherwise.
-        No judge yet.
+        the named passages, or null; answerability is the teacher's judgment from the presented
+        passages (silver), the construction only a diagnostic. No judge yet.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
       evaluation: {approach: [silver]}
