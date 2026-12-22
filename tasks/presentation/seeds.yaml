@@ -64,6 +64,10 @@ seeds:
     0: {when: {label_set: [all]}, states: [label_set]}
     1: {exclude: "names two fixed types (a subset the record may not have)"}
     2: {exclude: "names one fixed type"}
+  gen.format_convert:
+    0: {renderings: [markdown_table]}
+    1: {when: {from_format: [markdown_table], type_normalization: [none]}, states: [type_normalization], renderings: [json]}
+    2: {when: {from_format: [text], type_normalization: [none]}, states: [type_normalization], renderings: [markdown_table]}
   gen.infill:
     0: {when: {gap_unit: [word, phrase], n_gaps: [1], output_scope: [gap_only]}, states: [output_scope]}
     1: {when: {gap_unit: [sentence], n_gaps: [1], output_scope: [gap_only]}, states: [output_scope]}
