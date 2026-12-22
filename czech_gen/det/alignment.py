@@ -35,6 +35,10 @@ _CLAUSE_BREAK = re.compile(r"[,;:]\s+|\s+[–—-]\s+")
 _WORD = re.compile(r"\S+")
 
 
+def _norm(t: str) -> str:
+    return " ".join(t.split())
+
+
 def _overlap(a: tuple[int, int], b: tuple[int, int]) -> bool:
     return max(a[0], b[0]) < min(a[1], b[1])
 
@@ -213,6 +217,12 @@ class AlignVersions(DetSampler):
             sources.append(source_ref(d, s, "main" if d is doc else "distractor", f"right.{rid}"))
         if len(set(inp["right"].values())) < len(inp["right"]):
             return None
+        # a unit of another document must not read exactly like a unit of version 1 (it is labelled
+        # unmatched): neither its source text nor its shown text
+        left_texts = {_norm(t) for t in inp["left"].values()}
+        for k, (d, s) in enumerate(right):
+            if d is not doc and ({_norm(d["text"][s[0]:s[1]]), _norm(inp["right"][LETTERS[k]])} & left_texts):
+                return None
         return make_instance(task_id=tid, parameters=params, input=inp, sources=sources, sampler=self.info(),
                              seed=ctx.seed, strata=stratum, derived=derived)
 
@@ -261,6 +271,9 @@ class AlignedUnits(LocalGenerator):
             p.append("an unaligned unit although allow_unaligned is false")
         if any(a is None and b not in foreign for a, b in pairs):
             p.append("a unit of the document without a counterpart")
+        left_texts = {_norm(t) for t in rec["input"]["left"].values()}
+        if any(_norm(rec["input"]["right"][b]) in left_texts for b in foreign if b in rec["input"]["right"]):
+            p.append("a unit of another document reads exactly like a unit of version 1")
         return p
 
 
@@ -299,6 +312,8 @@ class ContinuationCandidates(DetSampler):
         cspan, tspan = (run[0][0], run[k - 1][1]), (run[k][0], run[-1][1])
         context, cont = text[cspan[0]:cspan[1]], text[tspan[0]:tspan[1]]
         if not ctx.text_ok(context + " " + cont, spec) or not looks_clean(context + " " + cont):
+            return None
+        if not cont[:1].isupper():                    # the same rule as for every distractor
             return None
         none = bool(params.get("may_be_none")) and ctx.u(tid, "none", did) < spec.get("none_share", 0.15)
         need = n_cand if none else n_cand - 1
@@ -344,6 +359,8 @@ class ContinuationCandidates(DetSampler):
         texts = [d["text"][s[0]:s[1]] for d, s, _ in entries]
         if len(set(texts)) < len(texts) or not all(looks_clean(t) for t in texts):
             return None
+        if none and shows_continuation(cont, texts):
+            return None
         if not words_ok([context] + texts, spec):
             return None
         params["n_candidates"] = n_cand
@@ -352,6 +369,12 @@ class ContinuationCandidates(DetSampler):
                   [source_ref(d, s, role, f"candidates.{item_id(d['id'], *s)}") for d, s, role in entries]
         return make_instance(task_id=tid, parameters=params, input={"text": context, "candidates": cand},
                              sources=sources, sampler=self.info(), seed=ctx.seed, strata=stratum)
+
+
+def shows_continuation(cont: str, texts: list[str]) -> bool:
+    """With the original continuation left out (none), a distractor elsewhere may still be its
+    exact text (a repeated passage); such an item would label the right answer as wrong."""
+    return _norm(cont) in {_norm(t) for t in texts}
 
 
 def continuation_of(sources: list[dict]) -> list[str]:

@@ -95,6 +95,11 @@ def test_unit_align_records(prose_pool, tmp_path):
     r = next(r for r in acc if len(r["target"]["pairs"]) > 1)
     bad = dict(r["target"], pairs=r["target"]["pairs"][1:])
     assert run.generators[tid].validate(r, bad)
+    # a unit of another document that reads exactly like a unit of version 1 is rejected
+    r = next(r for r in acc if any(s["role"] == "distractor" for s in r["sources"]))
+    fid = next(s["field"].split(".", 1)[1] for s in r["sources"] if s["role"] == "distractor")
+    clash = dict(r, input=dict(r["input"], right=dict(r["input"]["right"], **{fid: " " + r["input"]["left"]["1"]})))
+    assert any("reads exactly like" in x for x in run.generators[tid].validate(clash, r["target"]))
 
 
 def test_continuation_records(prose_pool, tmp_path):
@@ -110,6 +115,26 @@ def test_continuation_records(prose_pool, tmp_path):
         assert len(r["target"]["selected"]) <= 1
         if not r["parameters"]["may_be_none"]:
             assert r["target"]["selected"]
+        # the same capitalization rule for the original continuation and the distractors
+        assert all(t[:1].isupper() for t in r["input"]["candidates"].values())
     r = next(r for r in acc if r["target"]["selected"])
     other = next(k for k in r["input"]["candidates"] if k not in r["target"]["selected"])
     assert run.generators[tid].validate(r, {"selected": [other]})
+    # the presented instruction never presupposes that the continuation is among the candidates
+    pres = Presenter(CAT, load_spec(), {"default_share": 0.4})
+    nones = [r for r in acc if r["parameters"]["may_be_none"]]
+    assert any(not r["target"]["selected"] for r in nones)
+    for r in nones:
+        for epoch in range(6):
+            prompt = pres.example(r, seed=0, epoch=epoch)["messages"][0]["content"]
+            assert "pokračuje jednou z" not in prompt
+            assert "nemusí" in prompt or "není" in prompt, prompt
+    # the stated clause is decided by the parameter, never by the actual answer
+    with_sel = [r for r in nones if r["target"]["selected"]]
+    assert with_sel and all("nemusí" in p or "není" in p for r in with_sel
+                            for p in [pres.example(r, seed=0, epoch=0)["messages"][0]["content"]])
+
+
+def test_shows_continuation():
+    assert A.shows_continuation("Šli domů.", ["Pršelo.", "Šli  domů."])
+    assert not A.shows_continuation("Šli domů.", ["Pršelo.", "Šli domů pozdě."])

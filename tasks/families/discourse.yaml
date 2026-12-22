@@ -848,7 +848,7 @@ tasks:
     benchmark: {initial: false}
     instructions:
       - {text: "Která z možností je původním pokračováním textu? Odpověz jejím identifikátorem.", style: explicit_output}
-      - {text: "Text pokračuje jednou z nabídnutých pasáží. Urči, která z nich v původním textu bezprostředně následuje.", style: descriptive}
+      - {text: "Za textem jsou nabídnuté pasáže. Urči, která z nich v původním textu bezprostředně následuje.", style: descriptive}
       - {text: "Vyber pokračování, které v původním textu následuje.", style: terse}
     examples:
       - input:

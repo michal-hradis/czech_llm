@@ -300,15 +300,18 @@ values drawn in code, so the value of every expression is known.
   transform; validation re-derives every unit from its span. Two units correspond when their
   spans in the document overlap, so a merged sentence or a printed line aligns with every
   sentence it touches (a line holding one word of a sentence included); a sentence that
-  version 2 leaves out is `[id, null]` and an added unit `[null, id]`. The ids are fixed
+  version 2 leaves out is `[id, null]` and an added unit `[null, id]`; an added unit whose
+  source or shown text is exactly that of a version-1 unit is never used. The ids are fixed
   (numbers for version 1, letters for version 2) and are part of the input. A plain copy (same
   segmentation, no noise, no reordering, no unaligned units) is not generated. Monolingual:
   `tr.align` remains the cross-lingual task (no generator).
 - **seg.continuation_select.** The original continuation is the next 1–2 sentences of the
-  context's paragraph. Distractors start with a capital letter, have the same number of
+  context's paragraph. The continuation and the distractors all start with a capital letter
+  (no case cue), distractors have the same number of
   sentences and 0.6–1.6 times the continuation's word count; same-document distractors never
   overlap the sentence before the context or the sentence after the continuation, and
-  other-document distractors come from different components. A same-document distractor can
+  other-document distractors come from different components. Without the continuation, no
+  distractor may be its exact text (a repeated passage). A same-document distractor can
   read as a plausible continuation; the label says which candidate continues the source, and
   the instructions ask for the original continuation, not the only possible one.
 

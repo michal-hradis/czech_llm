@@ -4823,7 +4823,7 @@ Given the beginning of a passage and several candidate continuations, identify t
 **Instruction seeds:**
 
 - „Která z možností je původním pokračováním textu? Odpověz jejím identifikátorem.“ *(explicit_output)*
-- „Text pokračuje jednou z nabídnutých pasáží. Urči, která z nich v původním textu bezprostředně následuje.“ *(descriptive)*
+- „Za textem jsou nabídnuté pasáže. Urči, která z nich v původním textu bezprostředně následuje.“ *(descriptive)*
 - „Vyber pokračování, které v původním textu následuje.“ *(terse)*
 
 **Example 1** (representation `ids`; n_candidates: 3; distractors: other_documents; may_be_none: True):
