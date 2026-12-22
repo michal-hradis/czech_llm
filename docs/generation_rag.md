@@ -9,7 +9,8 @@ student-facing presentation of #24 ([instructions.md](instructions.md)).
 The code is in `czech_gen/rag/`:
 
 - query understanding: `queries.py`, run config `configs/generation/rag_query.yaml`;
-- structured search requests: `search.py`, `configs/generation/rag_search.yaml`.
+- structured search requests: `search.py`, `configs/generation/rag_search.yaml`;
+- tasks over retrieved passages: `evidence.py`, `configs/generation/rag_evidence.yaml`.
 
 SQL generation is out of scope (#33). Read-only SQL over synthetic databases may follow the
 search-request route later: a canonical query first, then the teacher writes the question.
@@ -353,3 +354,150 @@ nejstaršího". A degenerate bound "do roku 2026" (the current year) still occur
   OpenAPI-style definitions are not generated.
 - **Document type.** It comes from the document's genre (news → noviny, encyclopedic →
   encyklopedie…), which is coarse for periodicals and books.
+
+## Tasks over retrieved passages
+
+These tasks start from query bundles: queries with verbatim evidence quotes. The bundle target
+stores each quote's offsets in the passage (`evidence`, bundle version 3). Search results are the
+question's own passage and BM25 hard negatives from other split components of the pool, as for
+ret.relevance_classify (#23). None of the negatives contains the question's evidence quote.
+Random fallback negatives are drawn (seeded, bounded) only when BM25 finds too few.
+
+**The construction is a sampling control, not ground truth.** Removing the question's own
+passage or a part of a combined question does not prove that the remaining passages lack
+paraphrased or duplicate evidence, and a combined question may not need every part. Whether the
+passages answer the question is the grounded teacher's judgment from the passages it was shown
+(silver). A mismatch with the construction (a removed source or a missing part answered, an
+answerable or complete instance not answered, a part not cited) is a diagnostic note; the teacher
+is never retried towards an expected answerability.
+
+### `ret.grounded_answer`
+
+**Instance (`grounded_from_bundle`).**
+- One bundle question (question-style queries only).
+- 2–4 passages: the own passage and negatives, or, in `unanswerable_share` of the instances
+  (0.2 in the smoke config), negatives only (construction `removed_source`).
+
+**Target (`grounded_answer_teacher`).** The teacher answers only from the numbered passages,
+with an exact quote per piece of evidence, or answers null. The record stores each quote as the
+passage's own text, located exactly or up to whitespace and line-break hyphenation, with the
+passage's canonical id.
+
+**Mechanical checks (rejection with feedback):**
+- Every quote is in the passage it names and is at most one sentence (60 words).
+- `answer_type: span`: the answer occurs in a quote and is stored as the passage text.
+- `short_free`: at most 15 words.
+- A null answer has no evidence, and an answer has evidence.
+- Diagnostics: the answer may refer to "the passages" (a lexical cue); a construction mismatch.
+
+### `sem.multi_passage_qa` (aggregation)
+
+**Instance (`multi_passage_from_bundle`).**
+- The question is the bundle's combined question, which asks for every query's information.
+- The bundle passage is cut at the sentence boundary nearest the middle between consecutive
+  queries' evidence, so each part holds one query's evidence. Bundles whose evidence overlaps,
+  or whose parts would be shorter than 12 words, are skipped.
+- Negatives bring the passages to `n_passages` (3–4 in the smoke config). Configured values
+  below 3 are refused, and a bundle with more parts than the drawn `n_passages` allows is
+  skipped; `n_passages` is never raised silently.
+- In `insufficient_share` of the instances (0.25), one part is left out (construction
+  `missing_part`). No other passage contains its exact evidence quote.
+
+**Target.** The same teacher writes a short answer of at most 25 words with all the requested
+information, or null when the passages give only part of it. The answerability is the
+teacher's, whatever the construction.
+
+Only `reasoning: aggregation` is generated. Bridge, comparison and temporal questions would
+need linked documents and a judge (catalogue route).
+
+### `ret.evidence_sufficiency` (new)
+
+**Task.** The next step of a search assistant, given the question and the retrieved passages.
+The target is one JSON record:
+- `rozhodnuti`: `odpovědět`, `hledat dál` or `doptat se`;
+- `dotaz`: the follow-up search query, for `hledat dál`;
+- `otazka`: the question to the user, for `doptat se`.
+
+**Route.** These are projections of ret.grounded_answer records (`sufficiency_from_grounded`,
+no teacher call):
+- **odpovědět:** the grounded teacher answered.
+- **hledat dál:** the teacher found no answer. The follow-up query is the user's question
+  reduced to its own content words (`follow_up_query`: interrogatives, auxiliaries,
+  conjunctions and prepositions left out; the whole question if nothing is left). It carries no
+  answer-derived term. A query aimed at the missing information is a later extension.
+- **doptat se** is not generated by this projection (`clarify_share` is refused). Replacing the
+  question by its underspecified form while keeping the passages retrieved for the specific
+  question does not keep the label: the passages can resolve the reference (all of them about
+  the same person). It needs a decision made from the new input, a later teacher route.
+
+Validation recomputes the input and target from the grounded and bundle records. Sampling a
+derived task may now read the run's records: a sampler with `needs_records = True` gets
+`records` before `make_derived`. This is a two-line change to `run.py`.
+
+### Presentation
+
+- Passages are a new input kind `passages` (Pasáže / Nalezené pasáže / Výsledky vyhledávání /
+  Zdroje), with displayed identifiers like candidates.
+- `grounded_answer` format clauses cover answer_only, answer_with_quote, evidence_only and json,
+  with their empty forms ("V textu není uvedeno.", "Žádný", `{"odpoved": null, "dukaz": []}`).
+- `answer_type` is stated.
+- `ret.evidence_sufficiency` uses `records.json_object`.
+
+### Smoke run (2026-12-22, after the review of #44)
+
+- **Configuration:** `configs/generation/rag_evidence.yaml`: v0.2 train with the bench-0.2
+  exclusions, `mode: smoke`. The bundles were made on passages of 80–250 words, with 2–3
+  questions each.
+- **Teacher:** Gemma 4 31B IT through OpenRouter (temperature 0, seed 0, thinking off).
+- **Storage:** `data/generation/rag-evidence-35b` (the first run, with the construction gates,
+  is `rag-evidence-35`).
+- **Cost:** under $0.1 for the whole chain.
+
+| task | accepted | rejected | composition (construction, teacher's answerability) |
+|---|---|---|---|
+| ret.query_generate (bundles) | 38 | 2 | |
+| ret.grounded_answer | 30 | 2 | answerable: 23 answered, 2 null; removed_source: 5 null |
+| sem.multi_passage_qa | 24 | 0 | complete: 14 answered, 1 null; missing_part: 7 null, 2 answered |
+| ret.evidence_sufficiency | 30 | 0 | odpovědět 23, hledat dál 7 |
+
+The two rejected grounded answers had an inexact quote three times. 51 of 54 answers needed one
+attempt. `czech-gen validate` finds no problems.
+
+Cases from the sample:
+- **Complete:** "Kdo navrhoval zrušení daňového zvýhodnění malých pivovarů a jaký je u nich
+  limit ročního výstavu?" → "Zrušení navrhli Jiří Payne a Jiří Koháček z ODS a limit … je do 200
+  tisíc hektolitrů piva", with evidence from both parts.
+- **Part removed, answer still present:** for "Co znamená výraz abbás v kanonickém právu a jaké
+  jiné názvy se pro tuto hodnost používají?" both quotes are in the kept part: the removed part
+  only repeated the information. The earlier gate would have forced a null answer here.
+- **Partially answerable:** "Jaké argumenty STAPRO uvedlo … a jakou finanční úsporu by … měla
+  VFN získat?" with the savings part removed: the teacher answered only the arguments instead of
+  null. This is the silver risk of trusting the teacher; it is flagged by the construction
+  diagnostic.
+- **Unanswerable:** all five removed-source questions were answered null; two answerable ones
+  were too (a word problem needing arithmetic, "Kolik hektolitrů žita zbývá…", and "Kdy skončí
+  povinnost nosit roušku venku?").
+- **Ambiguous:** not generated (the clarify case is removed from the projection).
+- **Follow-up queries:** "Kdy skončí povinnost nosit roušku venku?" → "skončí povinnost nosit
+  roušku venku".
+
+As in the first run: span answers are exact and short; short_free answers are mostly full
+sentences; evidence is the supporting clause; questions from poor OCR give poor answers; and
+combined questions join the bundle's queries, which can be unrelated (aggregation over two
+facts, not reasoning that links them).
+
+### Limitations
+
+- **No judge.** Answers, their support and answerability are the teacher's (silver); the
+  construction is only a diagnostic.
+- **Negatives.** Hard negatives come from BM25. A negative "about the same entity with another
+  date" (the catalogue's design) is not constructed deliberately.
+- **Multi-passage reasoning.** Only aggregation, and the parts come from one document. Bridge
+  and comparison questions over linked documents are not generated.
+- **Evidence sufficiency:**
+  - There are no partial cases (answer part, search for the rest) and no conversation history.
+  - The follow-up query is the question's own words, not a query aimed at the missing
+    information, and it is not checked by retrieval.
+  - `doptat se` has no examples yet (needs a teacher decision from the new input).
+- **Not yet implemented:** sum.focused and ret.query_title (generate mode) are left for a
+  follow-up PR.

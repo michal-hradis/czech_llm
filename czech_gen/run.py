@@ -212,6 +212,8 @@ class Run:
         skipped: Counter = Counter()
         if hasattr(sampler, "prepare"):          # e.g. a retrieval index over the pool
             sampler.prepare(ctx, task, spec)
+        if getattr(sampler, "needs_records", False):  # e.g. variants of the record's own upstream
+            sampler.records = store.records()
         for rec in up:
             if all(filled[c] >= k for c, k in want.items()):
                 break

@@ -81,6 +81,9 @@ seeds:
   sum.keywords_generate:
     0: {when: {kind: [keywords]}, states: [n]}
     1: {when: {kind: [topic_labels]}, states: [kind, form]}
+  ret.grounded_answer:
+    0: {renderings: [answer_only], format: own}       # says what to answer when the passages do not answer
+    1: {renderings: [answer_with_quote]}
   ret.query_generate:
     0: {exclude: "\"{n_queries} vyhledávací dotazy\" is ungrammatical for 1 and 5; the count is a stated clause"}
     1: {when: {lexical_overlap: [avoid]}, states: [lexical_overlap]}
@@ -186,3 +189,5 @@ seeds:
     2: {states: [_labels], renderings: [label_only], format: own}
   eval.instruction_compliance:
     3: {states: [_labels]}
+  sem.multi_passage_qa:
+    1: {renderings: [answer_with_quote]}

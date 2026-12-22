@@ -176,6 +176,31 @@ renderings:
       - "Výsledek vrať jako jeden objekt JSON s klíči {json_keys}; co chybí, uveď jako null."
       - "Výstupem je jen objekt JSON (klíče {json_keys}), bez komentáře."
 
+  grounded_answer.answer_only:
+    clauses:
+      - "Odpověz jen samotnou odpovědí, bez vysvětlení."
+      - "Napiš pouze odpověď."
+      - "Uveď jen stručnou odpověď, nic dalšího."
+    empty: ["Pokud pasáže odpověď neobsahují, napiš „V textu není uvedeno.“", "Když odpověď v pasážích není, odpověz „V textu není uvedeno.“"]
+  grounded_answer.answer_with_quote:
+    clauses:
+      - "Na první řádek napiš odpověď, na další řádky doslovné citace z pasáží, které ji dokládají, každou v uvozovkách „…“."
+      - "Nejdřív odpověď, pod ni přesné citace podpůrných míst („…“), každou na zvláštní řádek."
+      - "Uveď odpověď a pod ní doslovně ocitovaná místa z pasáží v uvozovkách „…“, jedno na řádek."
+    empty: ["Pokud pasáže odpověď neobsahují, napiš jen „V textu není uvedeno.“"]
+  grounded_answer.evidence_only:
+    clauses:
+      - "Vypiš jen doslovné citace z pasáží, které odpověď obsahují, každou na samostatný řádek."
+      - "Odpověď nepiš; uveď pouze přesně ocitovaná místa, ze kterých vyplývá, každé na nový řádek."
+      - "Napiš jen ta místa z pasáží (doslovně), která na otázku odpovídají, jedno na řádek."
+    empty: ["Pokud žádná pasáž odpověď neobsahuje, napiš „Žádný“."]
+  grounded_answer.json:
+    clauses:
+      - 'Odpověz objektem JSON {"odpoved": "...", "dukaz": ["doslovná citace", ...]}.'
+      - 'Výsledek vrať jako JSON s klíči "odpoved" (text odpovědi) a "dukaz" (seznam doslovných citací z pasáží).'
+      - 'Vrať jen JSON: "odpoved" je odpověď, "dukaz" seznam přesných citací, které ji dokládají.'
+    empty: ['Pokud pasáže odpověď neobsahují, vrať {"odpoved": null, "dukaz": []}.']
+
   ordering.id_sequence:
     clauses:
       - "Odpověz pouze pořadím identifikátorů oddělených čárkou, např. {example}."

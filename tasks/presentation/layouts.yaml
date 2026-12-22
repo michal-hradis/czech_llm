@@ -33,6 +33,7 @@ labels:
   requirements: {labels: [Požadavky, Požadavky zadání, Body ke kontrole], tag: pozadavky}
   history: {labels: [Předchozí konverzace, Kontext rozhovoru, Předchozí zpráva uživatele], tag: kontext}
   schema: {labels: [Schéma vyhledávání, Popis vyhledávacího rozhraní, Rozhraní vyhledávače], tag: schema}
+  passages: {labels: [Pasáže, Nalezené pasáže, Výsledky vyhledávání, Zdroje], tag: pasaze}
 
 # displayed identifiers of items and candidates: the scheme is drawn per example, the canonical
 # ids of the record never change (czech_gen/present/ids.py)

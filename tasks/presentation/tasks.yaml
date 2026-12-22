@@ -659,6 +659,33 @@ tasks:
     unstated: {ambiguous: the model must decide it}
     input: [{field: query, kind: query}]
 
+  ret.grounded_answer:
+    partition: {}
+    stated:
+      - param: answer_type
+        when: {answer_type: [span]}
+        text: ["Odpověď zkopíruj přesně z pasáže (jméno, číslo, datum nebo krátké spojení).", "Jako odpověď uveď přesné znění z textu pasáže."]
+      - param: answer_type
+        when: {answer_type: [short_free]}
+        text: ["Odpověz stručně (nejvýše 15 slov), slova můžeš přizpůsobit větě.", "Odpověz krátce vlastní formulací, jen podle pasáží."]
+    unstated: {n_passages: the input shows it}
+    input: [{field: query, kind: query}, {field: passages, kind: passages}]
+    empty: true
+
+  sem.multi_passage_qa:
+    partition: {}
+    stated: []
+    unstated: {n_passages: the input shows it}
+    supported: {reasoning: [aggregation]}     # bridge / comparison / temporal questions are not generated
+    input: [{field: question, kind: query}, {field: passages, kind: passages}]
+    empty: true
+
+  ret.evidence_sufficiency:
+    partition: {}
+    stated: []
+    unstated: {n_passages: the input shows it}
+    input: [{field: query, kind: query}, {field: passages, kind: passages}]
+
   ret.search_request:
     partition: {}
     stated: []
