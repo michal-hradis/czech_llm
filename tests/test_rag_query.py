@@ -237,10 +237,15 @@ def test_expansion_and_classification_checks():
     assert gen.parse(inst, '{"expressions": []}') == {"items": [], "ordered": False}
     # whole words only: "rad" or "radnice" are not in "obecní rada"
     assert gen.parse(inst, '{"expressions": ["radnice", "rad"]}')["items"] == ["radnice", "rad"]
-    for bad, why in ((["a", "b", "c"], "at most 2"), (["obecní rada"], "already in the query"), (["Rada"], "already in the query"), (["a", "A"], "not all different"),
-                     (["jedna dva tři čtyři pět"], "more than 4")):
-        with pytest.raises(Reject, match=why):
-            gen.parse(inst, json.dumps({"expressions": bad}, ensure_ascii=False))
+    with pytest.raises(Reject, match="at most 2"):
+        gen.parse(inst, json.dumps({"expressions": ["a", "b", "c"]}))
+    gen.take_notes()
+    # a bad expression is left out with a note; the rest of the answer is kept, no retry
+    for bad, why in ((["obecní rada", "zastupitelstvo"], "already in the query"), (["Rada", "zastupitelstvo"], "already in the query"),
+                     (["zastupitelstvo", "Zastupitelstvo"], "a repeat"), (["jedna dva tři čtyři pět", "zastupitelstvo"], "more than 4"),
+                     (["радa", "zastupitelstvo"], "Latin script")):
+        assert gen.parse(inst, json.dumps({"expressions": bad}, ensure_ascii=False))["items"] == ["zastupitelstvo"], bad
+        assert any(why in n for n in gen.take_notes()), why
     cls = ClassifyTeacher(None)
     inst = {"parameters": {"dimension": "intent", "multi_label": False, "taxonomy": "user_defined"},
             "strata": {"taxonomy": 0, "labels": list(TAXONOMIES["intent"][0]), "input_variant": "combined"},

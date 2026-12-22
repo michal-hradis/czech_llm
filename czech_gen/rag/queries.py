@@ -585,13 +585,14 @@ def in_query(x: str, query: str) -> bool:
 
 class ExpansionTeacher(TeacherGenerator):
     name = "expansion_teacher"
-    version = "5"
+    version = "6"
     prompt_version = "expansion-3"
     max_output_tokens = 400
     SUPPORTED = {"expansion_type": ("synonyms", "related_entities", "historical_vocabulary", "mixed")}
-    checks = ("a list of at most max_items distinct, non-empty single-line expressions of at most 4 words",
-              "no expression that is already in the query as whole words", "Latin script only",
-              "an empty list is a valid answer")
+    checks = ("a list of at most max_items expressions",
+              "an expression of more than 4 words, not in Latin script, already in the query (whole words) or "
+              "repeated is left out with a note; the rest is kept (no retry)",
+              "an empty list is a valid answer; no fixed number")
     diagnostics = ("lower-case words not in the pool lexicon (seen 3+ times in non-OCR text): rare inflections, "
                    "historical spellings and technical terms are valid, so this is a note for inspection only",)
     limitations = ("inflected_forms not generated (needs MorfFlex)",
@@ -616,32 +617,35 @@ class ExpansionTeacher(TeacherGenerator):
         xs = d.get("expressions")
         if not isinstance(xs, list):
             raise Reject('"expressions" must be a list')
-        items, problems = [], []
-        q = inst["input"]["query"]
+        mx = int(inst["parameters"].get("max_items", 8))
+        if len(xs) > mx:
+            raise Reject(f"{len(xs)} expressions, at most {mx} allowed")
+        raw = []
         for x in xs:
             try:
-                x = one_line(x, "expression")
+                raw.append(one_line(x, "expression"))
             except Reject as e:
-                problems.append(str(e))
-                continue
-            if n_words(x) > 4:
-                problems.append(f"{x!r} has more than 4 words; give single terms, not rewordings of the query")
-            if NON_LATIN.search(x):
-                problems.append(f"{x!r} is not in Latin script")
-            if in_query(x, q):
-                problems.append(f"{x!r} is already in the query; give other expressions")
-            unknown = unknown_words(self.pool, x)
-            if unknown:
-                self.note(f"diagnostic: {x!r}: {', '.join(unknown)} not in the pool lexicon")
-            items.append(x)
-        if len({x.casefold() for x in items}) != len(items):
-            problems.append("the expressions are not all different")
-        mx = int(inst["parameters"].get("max_items", 8))
-        if len(items) > mx:
-            problems.append(f"{len(items)} expressions, at most {mx} allowed")
-        if problems:
-            raise Reject("; ".join(problems))
-        return {"items": items, "ordered": False}
+                self.note(f"diagnostic: left out: {e}")
+        return {"items": clean_expressions(raw, inst["input"]["query"], self.note, self.pool), "ordered": False}
+
+
+def clean_expressions(xs: list[str], query: str, note, pool=None) -> list[str]:
+    """The usable expansion expressions: an expression of more than 4 words, not in Latin script,
+    already in the query (whole words) or a repeat is left out with a note (the rest of the
+    answer is kept, never a retry); words not in the pool lexicon are a note only."""
+    out, seen = [], set()
+    for x in xs:
+        why = ("more than 4 words" if n_words(x) > 4 else "not in Latin script" if NON_LATIN.search(x)
+               else "already in the query" if in_query(x, query) else "a repeat" if x.casefold() in seen else None)
+        if why:
+            note(f"diagnostic: left out: {x!r} is {why}")
+            continue
+        seen.add(x.casefold())
+        unknown = unknown_words(pool, x)
+        if unknown:
+            note(f"diagnostic: {x!r}: {', '.join(unknown)} not in the pool lexicon")
+        out.append(x)
+    return out
 
 
 # ============================================================================ ret.query_classify

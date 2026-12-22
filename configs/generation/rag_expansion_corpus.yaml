@@ -1,0 +1,42 @@
+# Corpus-informed query expansion (#35, the review of #41): ret.query_expansion whose expressions
+# are attested in pool passages retrieved for the query (BM25, interleaved by period group), a
+# separate run config from the query-only route (expansion_teacher in rag_query.yaml). The passages
+# are reference sources of each record (provenance); the student input is the query only. Small
+# smoke batch on v0.2 train with the bench-0.2 exclusions.
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   OPENROUTER_API_KEY="$key" uv run czech-gen sample      --config configs/generation/rag_expansion_corpus.yaml --out DIR
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run --config configs/generation/rag_expansion_corpus.yaml --out DIR
+#   (sample and teacher-run once more for the expansions), then czech-gen validate
+name: rag-expansion-corpus
+mode: smoke                    # inexpensive smoke teacher: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 37
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  ret.query_generate:            # query bundles; half on historical passages
+    n: 24
+    sampler: generic_text
+    generator: query_bundle
+    length_words: [60, 200]
+    parameters: {n_queries: 2, style: question}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  ret.query_expansion:
+    n: 24
+    from_task: ret.query_generate
+    sampler: expansion_corpus_from_bundle
+    generator: expansion_corpus_teacher
+    parameters:
+      expansion_type: {choice: {historical_vocabulary: 2, synonyms: 1, mixed: 1}}
+      max_items: 8
+    n_passages: 5
+    length_words: [60, 200]        # the retrieved passages
+    retrieval_docs: 8000
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}

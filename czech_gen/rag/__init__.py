@@ -8,6 +8,8 @@
 * evidence.py  tasks over retrieved passages: ret.grounded_answer, sem.multi_passage_qa (a
                bundle's combined question over its passage cut by evidence) and
                ret.evidence_sufficiency (answer / search more / ask the user)
+* expansion.py corpus-informed ret.query_expansion: expressions attested in corpus passages
+               retrieved for the query (reference sources; the student input is the query)
 * focused.py   sum.focused and ret.query_title (generate_title): query-focused points and
                titles over the bundle passage, checked against the query's evidence
 
@@ -16,9 +18,9 @@ See docs/generation_rag.md.
 
 from __future__ import annotations
 
-from . import evidence, focused, queries, search
+from . import evidence, expansion, focused, queries, search
 
-MODULES = (queries, search, evidence, focused)
+MODULES = (queries, search, evidence, focused, expansion)
 
 SAMPLERS = {k: v for m in MODULES for k, v in m.SAMPLERS.items()}
 GENERATORS = {k: v for m in MODULES for k, v in m.GENERATORS.items()}

@@ -1,0 +1,27 @@
+# Qwen3.5-397B-A17B (open weights, Apache 2.0) through OpenRouter, thinking off: a stronger open
+# teacher than Gemma 4 31B for the #35 query-expansion comparison (docs/generation_rag.md). Its
+# outputs may be training data (an open-licence model; docs/teachers.md, licences). The provider
+# and its quantization are recorded in the responses' metadata; the weights revision is not pinned.
+name: qwen3.5-397b-a17b.openrouter
+provider: openrouter
+base_url: https://openrouter.ai/api/v1
+api_key_env: OPENROUTER_API_KEY
+model: qwen/qwen3.5-397b-a17b
+generation:
+  temperature: 0.0
+  seed: 0
+  max_tokens: request
+  extra_max_tokens: 0
+reasoning: {enabled: false}
+extra_body:
+  provider:
+    require_parameters: false
+    allow_fallbacks: true
+  usage:
+    include: true
+request_params: allow
+require_model_match: false
+client:
+  concurrency: 16
+  timeout_s: 900
+  max_retries: 8
