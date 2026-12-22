@@ -49,6 +49,9 @@ seeds:
   hist.modernize:
     0: {states: [preserve]}
     1: {states: [preserve]}
+  hist.orthography_normalize:
+    0: {states: [keep_archaic_forms]}
+    1: {when: {orthography: [bratrsky]}, states: [keep_archaic_forms]}
   morph.feature_identify:
     0: {when: {features: [[Case, Number, Gender]]}, states: [features]}
     1: {exclude: "refers to a marked word; the input does not mark it"}
@@ -61,6 +64,9 @@ seeds:
     0: {when: {mode: [all_words]}}
     1: {when: {mode: [all_words], tag_names: [upos_codes], include_punctuation: [false]}, states: [tag_names, include_punctuation], renderings: [word_slash], format: own}
     2: {when: {mode: [selected]}}
+  rw.shorten:
+    0: {when: {keep: [[main_message, dates, persons]]}, states: [max_words, keep, no_new_information]}
+    1: {states: [max_words]}
   ret.query_generate:
     0: {exclude: "\"{n_queries} vyhledávací dotazy\" is ungrammatical for 1 and 5; the count is a stated clause"}
     1: {when: {lexical_overlap: [avoid]}, states: [lexical_overlap]}
