@@ -409,6 +409,30 @@ tasks:
     input: [{field: sentence, kind: sentence}, {field: text, kind: text}]
     fixed_ids: true
 
+  seg.unit_align:
+    partition: {}
+    stated:
+      - param: segmentation
+        when: {segmentation: [resegmented, lines]}
+        text: ["Jeden úsek může odpovídat i několika úsekům druhé verze.", "Verze jsou rozdělené jinak, takže jeden úsek může odpovídat více úsekům."]
+      - param: allow_unaligned
+        when: {allow_unaligned: [true]}
+        text: ["Některý úsek nemusí mít v druhé verzi protějšek.", "Úsek, který v druhé verzi chybí nebo do textu nepatří, uveď bez protějšku."]
+    unstated: {noise: the input shows it, reordered: the input shows it, n_units: the input shows it}
+    input: [{field: left, kind: version_a}, {field: right, kind: version_b}]
+    fixed_ids: true
+
+  seg.continuation_select:
+    empty: {may_be_none: [true]}
+    partition: {}
+    stated:
+      - param: may_be_none
+        when: {may_be_none: [true]}
+        text: ["Je možné, že původní pokračování mezi možnostmi není.", "Původní pokračování mezi nabídnutými pasážemi být nemusí."]
+    unstated: {n_candidates: the input shows it, distractors: provenance of the candidates}
+    input: [{field: text, kind: text}, {field: candidates, kind: options}]
+    shuffle: true
+
   seg.split:
     partition: {unit: [sentence, paragraph]}
     stated: []

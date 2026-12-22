@@ -282,6 +282,15 @@ renderings:
       - "Vrať všechny úseky a vybrané označ hvězdičkou na začátku."
       - "Vypiš všechny úseky pod sebe (bez označení) a před vybraný dej hvězdičku."
 
+  alignment.pair_lines:
+    clauses:
+      - "Každou dvojici odpovídajících úseků uveď na samostatném řádku ve tvaru „1 = A“ (číslo úseku první verze, rovnítko, písmeno úseku druhé verze). Úsek bez protějšku uveď s pomlčkou na druhé straně, např. „3 = -“ nebo „- = C“."
+      - "Odpověz řádky ve tvaru „číslo = písmeno“, jeden pár na řádek, seřazené podle čísla; když úsek protějšek nemá, napiš místo něj pomlčku („2 = -“, „- = D“)."
+  alignment.json_pairs:
+    clauses:
+      - 'Odpověz pouze polem JSON dvojic identifikátorů, např. [["1", "A"], ["2", null]]; identifikátory piš jako řetězce a chybějící protějšek jako null.'
+      - 'Vrať JSON pole párů ["číslo", "písmeno"] seřazených podle čísla; úsek bez protějšku má na druhé straně null.'
+
   # records: {json_keys}, {columns} and {line_template} are filled per task (tasks.yaml fill)
   verdict.verdict_only:
     clauses:

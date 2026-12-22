@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**117 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**119 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [extraction](#extraction) | 13 | 6 | 5 |
 | [retrieval](#retrieval) | 14 | 6 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
-| [discourse](#discourse) | 10 | 3 | 3 |
+| [discourse](#discourse) | 12 | 5 | 3 |
 | [rewriting](#rewriting) | 10 | 2 | 1 |
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 7 | 3 | 2 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 3 | 2 | 0 |
 
-Generation method: annotation 6, deterministic 27, hybrid 70, teacher 13, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 36, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 6, deterministic 29, hybrid 70, teacher 13, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 38, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -4035,6 +4035,8 @@ Recovering the structure of a text: where sentences, paragraphs, topical section
 | [`seg.discourse_relation`](#segdiscourse_relation--určení-vztahu-mezi-dvěma-úseky-textu) | Určení vztahu mezi dvěma úseky textu | 2 | `labels` | hybrid |  |
 | [`seg.structure_restore`](#segstructure_restore--obnovení-struktury-dokumentu-z-plochého-textu) | Obnovení struktury dokumentu z plochého textu | 2 | `text_edit` | deterministic |  |
 | [`seg.discontinuity`](#segdiscontinuity--nalezení-porušené-návaznosti-textu) | Nalezení porušené návaznosti textu | 2 | `spans` | deterministic |  |
+| [`seg.unit_align`](#segunit_align--spárování-úseků-dvou-verzí-téhož-textu) | Spárování úseků dvou verzí téhož textu | 1 | `alignment` | deterministic |  |
+| [`seg.continuation_select`](#segcontinuation_select--výběr-původního-pokračování-textu) | Výběr původního pokračování textu | 1 | `item_selection` | deterministic |  |
 
 ### `seg.split` – Rozdělení textu na věty a odstavce
 
@@ -4713,6 +4715,157 @@ okresního výboru. Stavbu provede mistr
 **Limitations:** Synthetic defects of a clean column; gaps and swaps are limited to those that break a hyphenated word, so the subtler gaps and swaps of real OCR (a whole sentence left out, coherent text) are not taught, and OCR noise is not combined with the defects yet. Only lines are units; sentence- and paragraph-level discontinuities (seg.reorder, seg.intruder, seg.insertion_point) are separate tasks.
 
 Related: `seg.reorder`, `seg.insertion_point`, `corr.duplicate_remove`, `corr.artifact_cleanup`
+
+### `seg.unit_align` – Spárování úseků dvou verzí téhož textu
+
+Align the units of two versions of the same text that are divided differently (sentences merged or split, printed lines), corrupted (OCR noise, missing diacritics) or partly reordered, including 1:n and n:m correspondences, units without a counterpart and units added from another text.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `left`: version 1: 3-8 consecutive sentences of one paragraph, labelled 1, 2, 3 ...; `right`: version 2: the same text as units labelled A, B, C ... (at most 20), divided, corrupted and ordered as the parameters say, possibly with units left out or added from another document |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `sentence_splitter`, `ocr_noise_model`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 20–400 words. Version 1 is the sentences of one paragraph of clean text. Every unit of version 2 is a source span of the same document (or, for an added unit, a sentence of another document of the same split, period, genre and text origin, from another component), with the noise as a recorded transform. Two units correspond when their source spans overlap; this is an origin label, not a judgement of meaning. A plain copy (same segmentation, no noise, order or unaligned units) is not generated. Monolingual: tr.align is the cross-lingual task. |
+| Canonical target | `alignment` – pairs [left id, right id] of overlapping units, in left id order then right id order; [left id, null] for a sentence of version 1 that version 2 leaves out; [null, right id] (at the end) for a unit added from another text. A unit spanning several units of the other version occurs in several pairs. |
+| Representations | **pair_lines** (default), json_pairs |
+| Generation | **deterministic** – Choose a run of sentences, derive version 2 as recorded source spans (resegmentation, line layout, deletions, insertions from a distractor document, moves) with a recorded noise transform per unit; the alignment is recomputed from the spans (czech_gen.det.alignment). |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `segmentation` (same, resegmented, lines) – same = the sentences of version 1; resegmented = some sentences merged with the next one (2:1) or split after a comma, semicolon, colon or dash (1:2); lines = printed lines of 35-70 characters that ignore sentence ends (n:m); `noise` (none, ocr, diacritics) – a corruption of every unit of version 2: OCR confusions (character error rate 2-7 %) or diacritics removed from all or 60 % of the words; `reordered` (False, True) – one or two units of version 2 are moved; `allow_unaligned` (True, False) – 0-2 units of version 2 left out and 0-2 units of another text added (both may be 0); the instruction says that a unit may have no counterpart; `n_units` (3-8) – the number of sentences of version 1
+
+**Validation:** target – every unit of both versions occurs in the pairs; units of another document are never aligned; the pairs recomputed from the source spans are the stored ones. Format – ids_from_candidates. Metric – pair F1; exact match of the alignment; unaligned-unit precision and recall.
+
+**Empty / no-change cases:** allow_unaligned=true with nothing left out or added: every unit has a counterpart. With line units a line that holds only the last word of a sentence still aligns with that sentence. (share 0.3)
+
+**Instruction seeds:**
+
+- „Spáruj úseky první verze s úseky druhé verze, které obsahují stejný text.“ *(terse)*
+- „Obě verze obsahují tentýž text, jen jinak rozdělený na úseky a místy poškozený přepisem. Urči, které úseky si odpovídají; jeden úsek může odpovídat i několika úsekům druhé verze.“ *(descriptive)*
+- „Mám dvě verze stejného textu, každou rozdělenou jinak. Pomůžeš mi zjistit, který kus odpovídá kterému?“ *(user_request)*
+
+**Example 1** (representation `pair_lines`; segmentation: resegmented; noise: none; reordered: False; allow_unaligned: False; n_units: 3):
+
+```text
+{
+ "left": {
+  "1": "Obecní rada se sešla v pondělí večer.",
+  "2": "Projednala opravu mostu přes potok, který poškodila jarní povodeň.",
+  "3": "Starosta navrhl, aby práce začaly ještě v létě."
+ },
+ "right": {
+  "A": "Obecní rada se sešla v pondělí večer. Projednala opravu mostu přes potok,",
+  "B": "který poškodila jarní povodeň.",
+  "C": "Starosta navrhl, aby práce začaly ještě v létě."
+ }
+}
+```
+
+Output:
+
+```text
+1 = A
+2 = A
+2 = B
+3 = C
+```
+
+**Example 2** (representation `pair_lines`; segmentation: same; noise: diacritics; reordered: True; allow_unaligned: True; n_units: 3):
+
+```text
+{
+ "left": {
+  "1": "Vlak přijel do stanice se zpožděním.",
+  "2": "Cestující se rozběhli k autobusům.",
+  "3": "Poslední spoj odjel krátce po desáté."
+ },
+ "right": {
+  "A": "Poslední spoj odjel krátce po desáté.",
+  "B": "Vlak prijel do stanice se zpozdenim.",
+  "C": "Na náměstí se konal trh s ovocem."
+ }
+}
+```
+
+Output:
+
+```text
+1 = B
+2 = -
+3 = A
+- = C
+```
+
+**Limitations:** Correspondence is defined by shared source text, so a merged or line unit aligns with every sentence it touches, even by one word; semantic paraphrase alignment and real OCR or edition alignment (#14) are not covered. Noise is synthetic. Added units come from documents of the same kind but are not chosen to be topically close.
+
+Related: `tr.align`, `seg.reorder`, `seg.split`, `ext.text_diff`, `corr.ocr_correct`
+
+### `seg.continuation_select` – Výběr původního pokračování textu
+
+Given the beginning of a passage and several candidate continuations, identify the one that follows it in the original text (or report that none does).
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `text`: 2-5 consecutive sentences of one paragraph (the context); `candidates`: 2-5 candidate continuations with ids, each 1-2 sentences, of similar length |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `sentence_splitter`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 30–500 words. The original continuation is the next 1-2 sentences of the same paragraph. Distractors have the same number of sentences and 0.6-1.6 times its word count and start with a capital letter; they come from other documents of the same split, period, genre and text origin (another component each) and/or from other places of the same document (never the sentence right before the context or right after the continuation). The label says which candidate continues the source; it does not claim that no other candidate could plausibly continue the context. |
+| Canonical target | `item_selection` – selected = [id of the original continuation] or [] when it is not among the candidates. |
+| Representations | **ids** (default), json_ids, quoted_items |
+| Generation | **deterministic** – Choose a run of sentences, split it into context and continuation, add length-matched distractor runs and shuffle; the target is the candidate whose span starts right after the context in the same document (czech_gen.det.alignment). |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `n_candidates` (2-5); `distractors` (other_documents, same_document, mixed) – where the other candidates come from; same-document distractors share the topic and style and are harder; `may_be_none` (True, False) – the instruction says that the original continuation may be missing
+
+**Validation:** target – at most one candidate continues the context in the source; the selection agrees with the candidates' source roles and is recomputed from the spans. Format – ids_from_candidates. Metric – accuracy; false-alarm rate when the continuation is missing.
+
+**Empty / no-change cases:** Continuation missing (may_be_none=true): empty selection, output Žádný / []. A same-document distractor may read as a plausible continuation; the answer is still the source's own. (share 0.15)
+
+**Instruction seeds:**
+
+- „Která z možností je původním pokračováním textu? Odpověz jejím identifikátorem.“ *(explicit_output)*
+- „Za textem jsou nabídnuté pasáže. Urči, která z nich v původním textu bezprostředně následuje.“ *(descriptive)*
+- „Vyber pokračování, které v původním textu následuje.“ *(terse)*
+
+**Example 1** (representation `ids`; n_candidates: 3; distractors: other_documents; may_be_none: True):
+
+```text
+{
+ "text": "V sobotu ráno vyrazila výprava z Turnova. Cesta vedla přes Hrubou Skálu k Valdštejnu.",
+ "candidates": {
+  "A": "Akcie automobilky během týdne posílily o tři procenta.",
+  "B": "Na hradě se výletníci zastavili na oběd a prohlédli si kapli.",
+  "C": "Recept doporučuje těsto nechat přes noc odpočinout."
+ }
+}
+```
+
+Output:
+
+```text
+B
+```
+
+**Example 2** (representation `ids`; n_candidates: 2; distractors: other_documents; may_be_none: True):
+
+```text
+{
+ "text": "Zastupitelstvo schválilo rozpočet na příští rok. Největší položkou je oprava školy.",
+ "candidates": {
+  "1": "Jarní tání zvedlo hladinu řeky o metr.",
+  "2": "Kapela vydala nové album po pěti letech."
+ }
+}
+```
+
+Output:
+
+```text
+Žádný
+```
+
+**Limitations:** The label is the source's continuation; with same-document distractors another candidate can also be coherent, which teaches attention to precise links (connectives, references, tense) but leaves some items hard to decide. Distractors are not chosen to be topically close across documents (no retriever).
+
+Related: `seg.insertion_point`, `seg.intruder`, `seg.reorder`, `gen.infill`
 
 ## rewriting
 
