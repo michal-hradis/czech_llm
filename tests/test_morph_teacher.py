@@ -244,3 +244,72 @@ def test_feature_values_outside_the_inventory_are_rejected(pool, tmp_path):
     _, _, recs = run_teacher(pool, tmp_path, tasks, mock)
     assert recs and all(r["validation"]["status"] == "rejected" for r in recs.values())
     assert all("not a UD value" in " ".join(r["validation"]["problems"]) for r in recs.values())
+
+
+def test_silver_route_is_measured_against_gold_on_ud_sentences(pool, tmp_path):
+    """#8: the teacher route on UD sentences (sampled as by the gold route), compared with the
+    treebank annotation. An oracle teacher answering with the gold, except a wrong UPOS for
+    the first token of every sentence and a wrong case, gives exactly those errors."""
+    from czech_gen.det.morphology import UdAnnotation
+    from czech_gen.pilot import morph_agreement
+    from czech_gen.store import read_instances, read_records
+    spec = {"route": "teacher", "sampler": "ud_sentences", "generator": "morph_teacher"}
+    tasks = {"morph.lemmatize": {"n": 2, **spec, "length_words": [5, 60],
+                                 "parameters": {"mode": "all_words", "lemma_convention": "ud"}},
+             "morph.pos_tag": {"n": 2, **spec, "length_words": [5, 60], "parameters": {"mode": "all_words"}},
+             "morph.feature_identify": {"n": 2, **spec, "length_words": [4, 40], "sentences": [1, 1],
+                                        "parameters": {"features": ["Case"]}}}
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+    gold = {i["instance_id"]: UdAnnotation(pool).target(i) for i in read_instances(out)}
+    assert gold
+    fp = load_endpoint(MOCK_EP).fingerprint()
+
+    def oracle(profile, reqs):
+        res = {}
+        for r in reqs:
+            g = gold[r["id"].split("~")[0]]
+            rows = [{"id": k + 1, "upos": ("X" if k == 0 else t["upos"]),
+                     **({"lemma": t["lemma"]} if "lemma" in t else {})} for k, t in enumerate(g["tokens"])]
+            ans = {"tokens": rows}
+            if g.get("selected"):
+                case = g["tokens"][g["selected"][0]]["feats"]["Case"]
+                ans["features"] = {"Case": "Voc" if case != "Voc" else "Nom"}
+            res[r["id"]] = {"id": r["id"], "status": "ok", "output": json.dumps(ans), "finish_reason": "stop",
+                            "usage": {}, "model": "mock-teacher", "provider": "mock", "config_fingerprint": fp,
+                            "response_model": "mock-teacher", "request_sha256": request_sha256(r)}
+        return res
+    with run.open(out, "t") as st:
+        run.teacher_run(st, out / "teacher", send=oracle)
+    recs = list(read_records(out).values())
+    rep = morph_agreement(recs, pool)
+    for tid in tasks:
+        n_acc = rep[tid]["records"].get("accepted", 0)
+        assert n_acc, rep[tid]
+        assert rep[tid]["token_coverage"] == 1.0
+        n_tok = sum(len(gold[r["instance_id"]]["tokens"]) for r in recs
+                    if r["task_id"] == tid and r["validation"]["status"] == "accepted")
+        assert rep[tid]["upos_accuracy"] == round(1 - n_acc / n_tok, 4)
+    assert rep["morph.lemmatize"]["lemma_accuracy"] == 1.0
+    fi = rep["morph.feature_identify"]
+    assert fi["feature_accuracy"] == 0.0 and fi["words_with_all_features_right"] == 0.0
+
+
+def test_untokenizable_ud_sentence_is_skipped_before_any_request(pool, tmp_path):
+    """#8: ud_sentences may draw a sentence with two words in one whitespace token (Praha-Brno);
+    the job is skipped instead of aborting the teacher run."""
+    from czech_gen.morph_teacher import MorphTeacher
+    from czech_gen.store import read_instances
+    from czech_gen.teacher import job_state
+    spec = {"route": "teacher", "sampler": "ud_sentences", "generator": "morph_teacher"}
+    tasks = {"morph.pos_tag": {"n": 1, **spec, "length_words": [5, 60], "parameters": {"mode": "all_words"}}}
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+    inst = next(iter(read_instances(out)))
+    inst["input"]["text"] = "Vlak Praha-Brno " + inst["input"]["text"]
+    state = job_state(MorphTeacher(), inst, ledger=None, settings={})
+    assert state["parts"] == {} and "cannot be tokenized" in state["skip"]

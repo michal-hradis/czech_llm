@@ -101,6 +101,8 @@ via the #3 renderers.
 * [docs/teacher_generation.md](docs/teacher_generation.md): teacher targets (#23): controlled prompts,
   task adapters (NER, summary, modernization, translation, retrieval chain, the teacher route for
   morphology on text without annotation), retries, teacher identity, resumable ledger
+* [docs/pilot.md](docs/pilot.md): the pilot dataset (#8): mixture, teachers, `czech-gen report`
+  (coverage, rejections, teacher cost, independent exclusion check, inspection sample), results
 * [docs/teacher_generation_ext.md](docs/teacher_generation_ext.md): more teacher-generated catalogue
   tasks (#34): real-OCR correction, orthography normalization, shortening
 * [docs/generation_evaluation.md](docs/generation_evaluation.md): evaluation and refinement tasks (#36):

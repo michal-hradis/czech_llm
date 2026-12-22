@@ -1,0 +1,48 @@
+# Pilot dataset (#8): the #6 alternative teachers for two families, on the same instances as the
+# main pilot teacher run (pilot_teacher.yaml). The task specs and seed are identical and sampling
+# is prefix-stable, so these are the first 300 instances of each task there; the records can be
+# paired with Gemma 4 31B's for the inspection.
+#
+# * hist.modernize: Qwen3.8-27B without thinking, best meaning preservation in #6 but leaves
+#   most archaisms.
+# * tr.translate: Gemma 4 26B-A4B without thinking, equal chrF at 4.5x lower cost in #6.
+#
+# One server at a time on port 8016 (or two GPUs, and --base-url per task with --tasks):
+#   GPUS=<g> PORT=8016 MODEL=Qwen/Qwen3.8-27B REVISION=37561816e66b5b9153b1b64c10968c18c1e6f4a0 ... scripts/serve_vllm.sh
+#   uv run czech-gen sample      --config configs/generation/pilot_teacher_alt.yaml --out $D
+#   uv run czech-gen teacher-run --config configs/generation/pilot_teacher_alt.yaml --out $D --tasks hist.modernize
+#   (then Gemma 4 26B-A4B) ... --tasks tr.translate
+name: pilot-teacher-alt
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 8
+
+teachers:
+  qwen38-27b:
+    endpoint: configs/teachers/qwen3.8-27b.nothink.yaml
+    concurrency: 96
+  gemma-26b:
+    endpoint: configs/teachers/gemma-4-26b-a4b.nothink.yaml
+    concurrency: 96
+teacher: {max_attempts: 3}
+
+tasks:
+  hist.modernize:
+    n: 300
+    sampler: generic_text
+    generator: modernize
+    teacher: qwen38-27b
+    length_words: [40, 200]
+    parameters: {degree: {choice: {light: 1, full: 1}}}
+    # only 26 eligible 1800-1849 transcriptions in train: a small cell, the rest split evenly
+    mixture: {by: period, weights: {"1800-1849": 1, "1850-1899": 28, "1900-1944": 28}}
+  tr.translate:
+    n: 300
+    sampler: generic_text
+    generator: translate
+    teacher: gemma-26b
+    length_words: [30, 200]
+    parameters: {direction: {choice: {cs-en: 3, cs-de: 1, cs-sk: 1}}}
+    # the catalogue selects contemporary sources (1990+) for translation

@@ -255,10 +255,12 @@ class MorphTeacher(TeacherGenerator):
     def prompt_template(self):
         return MORPH_PROMPT + UPOS_GUIDE + LEMMA_GUIDE + repr(CONVENTION) + repr(TASK_TEXT) + repr(FEATURE_VALUES)
 
+    # Properties of the input, not of an answer: the job is skipped (no request is sent). The
+    # general-corpus sampler never draws such passages; ud_sentences (the gold check) can.
     def _tokens(self, inst):
         toks = tokens(inst["input"]["text"])
         if toks is None:
-            raise Reject("the passage cannot be tokenized one word per whitespace token")
+            raise Skip("the passage cannot be tokenized one word per whitespace token")
         return toks
 
     def _selected(self, inst, toks) -> list[int]:
@@ -266,7 +268,7 @@ class MorphTeacher(TeacherGenerator):
         by_span = {(t["start"], t["end"]): k for k, t in enumerate(toks)}
         out = [by_span.get((s["start"] - main["start"], s["end"] - main["start"])) for s in inst["sources"][1:]]
         if None in out:
-            raise Reject("a selected word is not a token")
+            raise Skip("a selected word is not a token")
         return out
 
     def request(self, inst):
@@ -286,7 +288,10 @@ class MorphTeacher(TeacherGenerator):
         numbered = "\n".join(f"{i}\t{t['form']}" for i, t in enumerate(toks, 1))
         prompt = MORPH_PROMPT.replace("{guide}", guide).replace("{text}", inst["input"]["text"]) \
             .replace("{numbered}", numbered).replace("{task}", task)
-        per = 16 if tid == "morph.lemmatize" else 11
+        # Output tokens per input token, measured on the pilot (#8, Gemma 4 31B): about 21-22 with a
+        # lemma, 15 without (p99; a selected feature adds a few). Lower budgets truncated 30 % of the
+        # lemmatization attempts, each a wasted full-length generation.
+        per = 26 if tid == "morph.lemmatize" else 18
         return {"messages": [{"role": "system", "content": "You are a meticulous linguistic annotator of Czech. "
                               "Answer with a single JSON object and nothing else."},
                              {"role": "user", "content": prompt}],

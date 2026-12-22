@@ -1,0 +1,133 @@
+# Pilot dataset (#8), round 2 of the local part: deterministic and UD annotation targets,
+# continuing pilot-local (pilot_local.yaml; same specs and seed, so each task takes the next
+# documents of the same order). Mixture cells that round 1 exhausted are dropped instead of being
+# reported short again; n is the number of new instances.
+#
+#   D=$CZECH_CORPUS_DATA/generation/pilot-local-2
+#   uv run czech-gen sample   --config configs/generation/pilot2_local.yaml --out $D
+#   uv run czech-gen generate --config configs/generation/pilot2_local.yaml --out $D
+#   uv run czech-gen validate --config configs/generation/pilot2_local.yaml --out $D
+name: pilot-local-2
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 8
+continues: [pilot-local]     # round 1: no document is used twice for a task
+tasks:
+  # ---- correction
+  corr.diacritics_restore:
+    n: 2000
+    sampler: strip_diacritics
+    generator: restore_diacritics
+    length_words: [20, 150]
+    parameters: {removal: {choice: {full: 6, partial: 3, none: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  corr.whitespace_hyphenation:
+    n: 1500
+    sampler: layout_reflow
+    generator: restore_layout
+    length_words: [30, 200]
+    parameters: {operations: {choice: {all: 3, word_boundaries: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  corr.spelling_correct:
+    n: 2000
+    sampler: spelling_noise
+    generator: spelling_inverse
+    length_words: [20, 150]
+    parameters:
+      error_types: {choice: {all: 4, typos: 1, orthography: 2, capitalization: 1}}
+      n_errors: {choice: {0: 1, 1: 2, 2: 2, 3: 2, 4: 1, 6: 1}}
+    mixture: {by: source, weights: {wikipedia: 1, butlcc: 1, ud: 1}}
+  corr.punctuation_restore:
+    n: 2000
+    sampler: punctuation_strip
+    generator: restore_punctuation
+    length_words: [20, 150]
+    parameters: {scope: {choice: {commas_only: 1, all_punctuation: 1, punctuation_and_case: 2}}}
+  corr.ocr_correct:
+    n: 2000
+    sampler: ocr_passages
+    generator: ocr_reference
+    length_words: [30, 200]
+    parameters: {noise_level: {choice: {clean: 1, light: 3, medium: 3, heavy: 1}}}
+    # round 1 found 2 aligned real-OCR passages in v0.2 train (both used): synthetic noise only
+    mixture: {by: text_origin, weights: {transcription: 1}}
+  corr.ocr_flag:
+    n: 1000
+    sampler: ocr_passages
+    generator: ocr_reference
+    length_words: [30, 200]
+    noise_levels: {clean: 1, light: 3, medium: 3}
+    mixture: {by: text_origin, weights: {transcription: 1}}       # as corr.ocr_correct
+  # ---- segmentation
+  seg.reorder:
+    n: 2000
+    sampler: reorder_units
+    generator: document_order_v2
+    parameters:
+      unit: {choice: {sentence: 3, paragraph: 1, line: 1}}
+      n_items: {choice: {3: 1, 4: 1, 5: 1, 6: 1, 7: 1}}
+      id_style: {choice: {letters: 2, numbers: 1}}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 2, born_digital: 2}}
+  seg.split:
+    n: 1500
+    sampler: split_units
+    generator: gold_segments
+    length_words: [20, 200]
+    parameters: {unit: {choice: {sentence: 3, paragraph: 1}}}
+  seg.intruder:
+    n: 1500
+    sampler: intruder_items
+    generator: inserted_item
+    parameters: {may_be_none: {choice: {true: 1, false: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  seg.insertion_point:
+    n: 1500
+    sampler: insertion_gaps
+    generator: removed_gap
+    parameters: {may_be_none: {choice: {true: 1, false: 2}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  # ---- generation
+  gen.infill:
+    n: 2000
+    sampler: infill_gaps
+    generator: masked_original
+    length_words: [30, 250]
+    parameters:
+      gap_unit: {choice: {word: 3, sentence: 2, paragraph: 1}}
+      n_gaps: {choice: {1: 3, 2: 1, 3: 1}}
+      output_scope: {choice: {gap_only: 3, full_text: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  # ---- classification
+  cls.period_estimate:
+    n: 1600
+    sampler: period_passage
+    generator: metadata_period
+    length_words: [30, 200]
+    parameters:
+      granularity: {choice: {period: 3, coarse: 1, decade: 1}}
+      years_masked: {choice: {true: 4, false: 1}}
+    # 1800-1849 and 1990-2009 were exhausted in round 1 (291 and 272 of 334): the other four periods
+    mixture: {by: period, weights: {"1850-1899": 1, "1900-1944": 1, "1945-1989": 1, "2010+": 1}}
+  # ---- morphology (UD gold)
+  morph.lemmatize:
+    n: 2000
+    sampler: ud_sentences
+    generator: ud_annotation
+    length_words: [5, 60]
+    parameters:
+      mode: {choice: {all_words: 2, selected: 1}}
+      lemma_convention: {choice: {ud: 1, dictionary: 1}}
+  morph.pos_tag:
+    n: 1500
+    sampler: ud_sentences
+    generator: ud_annotation
+    length_words: [5, 50]
+    parameters: {mode: {choice: {all_words: 2, selected: 1}}}
+  morph.feature_identify:
+    n: 1500
+    sampler: ud_sentences
+    generator: ud_annotation
+    length_words: [4, 40]
+    sentences: [1, 2]

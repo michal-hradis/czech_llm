@@ -233,6 +233,7 @@ uv run czech-infer export data/generation/smoke/teacher/runs/r1 --requests ... -
 uv run czech-gen teacher-collect  --config ... --out data/generation/smoke answers.jsonl
 uv run czech-gen validate         --config ... --out data/generation/smoke
 uv run czech-gen status data/generation/smoke
+uv run czech-gen report data/generation/smoke --out data/generation/smoke-report   # docs/pilot.md
 ```
 
 * **One configuration per directory.** A run directory (`run.json`, `instances.jsonl`,
@@ -245,6 +246,18 @@ uv run czech-gen status data/generation/smoke
   * the sampler and generator versions.
 
   Any other configuration is refused, with the parts that changed named. Use a new directory.
+* **Continuation runs.** A config can name earlier runs: `continues: [pilot-local]`, as sibling
+  directories or paths. For each task, its sampler then skips the documents those runs sampled.
+  The skipped documents still count towards the component cap. The listed runs must have the
+  same dataset build, exclusions, mode and splits, and the list is part of the fingerprint. With
+  the same specs and seed, a continuation adds exactly what a larger `n` would have added. Use
+  it when the configuration must change, e.g. another teacher, without reusing a document.
+  Derived tasks (`from_task`) draw on their parent's records, so a passage can still recur across
+  runs.
+* **Report.** `czech-gen report RUN… [--comparison RUN…] [--export DIR] --out DIR [--gpus
+  profile=N…] [--per-cell N]` writes report.md/json and the inspection and comparison samples.
+  It exits 1 if a run violates the exclusions, or if a production run cannot be checked
+  completely (docs/pilot.md).
 * **Resuming.** Every step can be repeated. It continues where it stopped and adds only what is
   missing. Lines are flushed as they are written, and an interrupted last line is cut off when
   the next session opens the directory. A lock prevents two writing sessions.
