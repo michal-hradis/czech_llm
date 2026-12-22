@@ -293,23 +293,23 @@ checkpoints or export, and is not a guarantee for a whole run:
 
 | configuration (examples × accumulation) | tokens/s | response tokens/s | examples/s | step | peak memory | GPU util. | pilot epoch |
 |---|---|---|---|---|---|---|---|
-| reference, all logits (4 × 16) | 17.6k | 4.4k | 33.8 | 1.90 s | 66.6 GiB | 87% | 46 min |
-| + supervised logits only | 18.7k | 4.6k | 35.8 | 1.79 s | 51.1 GiB | 80% | 44 min |
-| packing + FlashAttention (16 × 4) | 30.1k | 7.3k | 57.6 | 1.11 s | 38.5 GiB | 99% | 27 min |
-| **+ compiled layers (32 × 2)**: `-fast` preset | **45.6k** | 11.1k | 87.3 | 0.73 s | 47.9 GiB | 99% | **18 min** |
-| same, 64 × 1 | 44.7k | 10.9k | 85.6 | 0.75 s | 83.4 GiB | 99% | 18 min |
-| same, 8 × 8, capped at 22.5 GiB: `-24gb` preset | 40.4k | 9.8k | 77.3 | 0.83 s | 19.8 GiB | 88% | 20 min |
-| reference, 2 GPUs (4 × 8 × 2) | 31.7k | 7.8k | 60.7 | 1.05 s | 68.8 GiB | 88% | 26 min |
-| **optimized, 2 GPUs (32 × 1 × 2)** | **81.0k** | 19.7k | 155.0 | 0.41 s | 52.4 GiB | 99% | **10 min** |
+| reference, all logits (4 × 16) | 17.5k | 4.3k | 33.6 | 1.91 s | 66.6 GiB | 87% | 46 min |
+| + supervised logits only | 19.0k | 4.7k | 36.4 | 1.76 s | 51.1 GiB | 81% | 43 min |
+| packing + FlashAttention (16 × 4) | 30.1k | 7.3k | 57.7 | 1.11 s | 38.5 GiB | 98% | 27 min |
+| **+ compiled layers (32 × 2)**: `-fast` preset | **46.5k** | 11.3k | 89.0 | 0.72 s | 47.9 GiB | 99% | **17 min** |
+| same, 64 × 1 | 45.0k | 11.0k | 86.1 | 0.74 s | 83.4 GiB | 99% | 18 min |
+| same, 8 × 8, capped at 22.5 GiB: `-24gb` preset | 40.8k | 9.9k | 78.1 | 0.82 s | 19.8 GiB | 86% | 20 min |
+| reference, 2 GPUs (4 × 8 × 2) | 31.5k | 7.7k | 60.5 | 1.06 s | 68.8 GiB | 86% | 26 min |
+| **optimized, 2 GPUs (32 × 1 × 2)** | **81.8k** | 19.9k | 156.6 | 0.41 s | 52.4 GiB | 99% | **10 min** |
 
 Two GPUs give 1.8× one GPU at the same 64 examples per step.
 Padding efficiency is 0.997 for the length-grouped reference and 1.0 packed: the gain is not from padding
 but from faster attention, fused operations and larger micro-batches. What remains is mostly
 matrix multiplication at the card's power limit. Compilation takes about 15 s at the start.
 
-**Time estimates** at 45.6k tokens/s: a pilot epoch (48.7M tokens) 18 min. The production data (#9), as
+**Time estimates** at 46.5k tokens/s: a pilot epoch (48.7M tokens) 17 min. The production data (#9), as
 sampled on 2026-12-22, has 707k instances; at the pilot's mean lengths that is about 350M tokens, or
-**2.2 h per epoch** on one GPU. This is rough: 202k of them are of tasks the pilot did not have. Run
+**2.1 h per epoch** on one GPU. This is rough: 202k of them are of tasks the pilot did not have. Run
 `czech-train prepare` on the final export for the real token count.
 
 **Correctness.** Gradients of a full step (64 real examples), compared with the same step in FP32:
@@ -338,16 +338,16 @@ therefore passes `use_cache=False`; keep it when changing the collator.
 ## Models
 
 Any causal LM that transformers loads can be trained by setting `model.name` and `model.revision`. Presets with
-the optimized path, all 64 examples per step on one RTX PRO 6000. Short runs (8–25 measured steps), so treat
-the speeds as ±10%; the 0.6B row is the 100-step measurement:
+the optimized path, all 64 examples per step on one RTX PRO 6000. Measured over 25–50
+steps, the 0.6B over 100:
 
 | preset | pilot tokens | micro-batch | tokens/s | peak memory | pilot epoch | production epoch (rough) |
 |---|---|---|---|---|---|---|
-| `qwen3-0.6b-pilot-fast` | 48.7M | 32 × 2 | 45.6k | 47.9 GiB | 18 min | 2.2 h |
-| `qwen3-1.7b-pilot` | 48.7M | 16 × 4 | 20.1k | 55.8 GiB | 40 min | 5 h |
-| `qwen3-4b-pilot` | 48.7M | 4 × 16 | 7.3k | 79.8 GiB | 1.9 h | 13 h |
-| `eurollm-1.7b-pilot` | 37.5M | 16 × 4 | 24.3k | 43.6 GiB | 26 min | 3 h |
-| `qwen3.5-2b-pilot` | 39.7M | 8 × 8 | 8.3k | 50.3 GiB | 1.3 h | 10 h |
+| `qwen3-0.6b-pilot-fast` | 48.7M | 32 × 2 | 46.5k | 47.9 GiB | 17 min | 2.1 h |
+| `qwen3-1.7b-pilot` | 48.7M | 16 × 4 | 19.8k | 55.8 GiB | 41 min | 5 h |
+| `qwen3-4b-pilot` | 48.7M | 4 × 16 | 7.1k | 79.8 GiB | 1.9 h | 14 h |
+| `eurollm-1.7b-pilot` | 37.5M | 16 × 4 | 24.1k | 42.3 GiB | 26 min | 3 h |
+| `qwen3.5-2b-pilot` | 39.7M | 8 × 8 | 14.0k | 50.3 GiB | 47 min | 6 h |
 
 Compare models by epoch time, not tokens/s: for the same Czech examples EuroLLM needs 23% fewer tokens than Qwen3,
 and Qwen3.5 18% fewer. The same factor applies at inference.
@@ -370,8 +370,9 @@ training steps, and 10 of 12 of Qwen3-1.7B after 30 (limit 120 new tokens). With
 
 ## Known limits
 
-* The 24 GB preset was benchmarked (training steps only) on a capped RTX PRO 6000, not on an RTX 4090 or A5500, so it
-  is not verified for a 24 GB card. Full training there, evaluation and resume included, remains in #62. Expect the memory to
+* The 24 GB preset has run only on an RTX PRO 6000 capped at 22.5 GiB, not on an RTX 4090 or A5500, so it is not
+  verified for a 24 GB card (follow-up in #62). Under the cap, 40 steps with evaluation, checkpoints and a resume
+  passed, but the allocator reserved up to 22.1 GiB: there is little headroom. Expect the memory to
   carry over and the speed to be lower.
 * In #62 DDP was measured on 2 GPUs; 4 were not free.
 * In one of the smoke runs, ClearML's offline `close()` stalled after the run had finished. It is now
