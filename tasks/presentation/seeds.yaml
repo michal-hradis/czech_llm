@@ -176,6 +176,11 @@ seeds:
     3: {when: {defect_types: [all]}}
     4: {when: {defect_types: [gap]}}
     5: {when: {defect_types: [swap]}}
+  seg.continuation_select:
+    0: {renderings: [ids]}
+  seg.unit_align:
+    1: {when: {segmentation: [resegmented, lines], noise: [ocr, diacritics]}, states: [segmentation]}
+    2: {when: {segmentation: [resegmented, lines]}}
   seg.intruder:
     0: {when: {unit: [sentence], may_be_none: [true]}, states: [may_be_none], renderings: [ids], format: own}
   seg.reorder:

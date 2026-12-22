@@ -33,7 +33,7 @@ from czech_tasks.render import NotDetermined, _field_name, _json_key, render
 from .ids import IdView, remap_target
 
 PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
-ITEM_KINDS = ("items", "candidates", "requirements", "passages")
+ITEM_KINDS = ("items", "candidates", "requirements", "passages", "options", "version_a", "version_b")
 LANG_TO = {"cs": "do češtiny", "en": "do angličtiny", "de": "do němčiny", "sk": "do slovenštiny", "pl": "do polštiny"}
 LANG_FROM = {"cs": "z češtiny", "en": "z angličtiny", "de": "z němčiny", "sk": "ze slovenštiny", "pl": "z polštiny"}
 LENGTH_GEN = {"one_sentence": "jedné věty", "2-3_sentences": "dvou až tří vět", "max_50_words": "nejvýše 50 slov",
@@ -288,7 +288,8 @@ class Presenter:
         n_sel = len(sel) if isinstance(sel, list) and task["canonical_target"]["type"] == "token_annotation" else None
         if task["canonical_target"]["type"] == "ranking":
             n_sel = len(tgt["ranked"])
-        return dict(source=inp.get("text"), sources=sources or None, items=items,
+        two = {k: inp[k] for k in ("left", "right") if isinstance(inp.get(k), dict)}
+        return dict(source=inp.get("text"), sources=sources or None, items=items, **two,
                     label_set=ls if isinstance(ls, list) else None, allow_nested=bool(tgt.get("allow_nested")),
                     n_selected=n_sel, annotated_source=rec["task_id"] in ANNOTATED_SOURCE_TASKS)
 
