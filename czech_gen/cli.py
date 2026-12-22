@@ -122,7 +122,10 @@ def cmd_validate(args) -> None:
     run = _run(args)
     bad: Counter = Counter()
     n = 0
-    for rec in read_records(args.out).values():
+    records = read_records(args.out)
+    for gen in run.generators.values():
+        gen.records = records                   # projections recompute from their upstream record
+    for rec in records.values():
         n += 1
         problems = check_record(rec, run.pool, run.cat, run.generators.get(rec["task_id"]),
                                 run.expected_provenance())

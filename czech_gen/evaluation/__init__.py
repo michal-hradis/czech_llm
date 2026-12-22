@@ -3,6 +3,9 @@
 * responses.py   flawed responses with known errors from presented upstream records:
                  eval.response_errors (typed, localized errors) and eval.refine (the corrected
                  response, optionally with feedback)
+* claims.py      atomic claims (ext.atomic_claims, one teacher annotation per passage) and the
+                 tasks derived from it: sem.claim_verify, sem.nli (blind teacher verification of
+                 the construction label) and ext.statements (a projection)
 * compliance.py  eval.instruction_compliance: the requirement clauses of a presented request
                  (stated, format, empty) and a response that breaks 0-2 of them
 
@@ -11,9 +14,9 @@ The shared perturbation primitives are in czech_gen/perturb.py. See docs/generat
 
 from __future__ import annotations
 
-from . import compliance, responses
+from . import claims, compliance, responses
 
-MODULES = (responses, compliance)
+MODULES = (responses, claims, compliance)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

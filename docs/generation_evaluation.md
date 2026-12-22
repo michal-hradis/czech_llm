@@ -1,13 +1,19 @@
 # Evaluation, verification and refinement tasks (#36)
 
-Training tasks that teach a small Czech model to judge a response, find its errors and correct
-them. They are training-only tasks: there is no benchmark for them, and the frozen bench-0.2 is
-unchanged. The roadmap is #33; this document covers what is implemented so far.
+Training data for tasks that teach a small Czech model to judge a response, find its errors and
+correct them, and to decompose and verify claims. The `eval.*` and ext.atomic_claims tasks have
+no benchmark. sem.claim_verify and sem.nli are benchmark tasks, but these records are training
+data only: their sources pass the bench-0.2 exclusions like any other record, and the frozen
+benchmark is unchanged. The roadmap is #33; this document covers what is implemented so far.
 
 | Task | Input | Target | Route |
 |---|---|---|---|
 | `eval.response_errors` | a task request (instruction and input) and a response | the response's errors: type, the erroneous text of the response, what the correct answer has; none for a correct response | deterministic, from presented records |
 | `eval.refine` | the request, a response and optionally feedback that names its errors | the corrected response | deterministic, from presented records |
+| `ext.atomic_claims` | a passage | standalone minimal claims with kind (fakt / názor / předpoklad), explicitness, source sentence, optional triple | teacher (one annotation per passage) |
+| `sem.claim_verify` | a claim and 1–3 passages | podporováno / vyvráceno / nedostatek informací with quoted evidence | from the annotation; blind teacher verification |
+| `sem.nli` | a premise (1–3 sentences) and a hypothesis | vyplývá / je v rozporu / nelze určit | from the annotation; blind teacher verification |
+| `ext.statements` (fact, opinion) | a passage | the sentences that state facts / opinions | projection of the annotation |
 | `eval.instruction_compliance` | the request, a response, requirement clauses quoted from the request | splněno / nesplněno per requirement | deterministic, from presented records |
 
 The code is in `czech_gen/evaluation/` (one module per area) and the shared perturbation
@@ -115,6 +121,86 @@ line per error, in fixed Czech templates. Some templates give the fix ("„X“ 
 only the place. With `feedback: none` the model finds the errors itself, and a correct response
 is returned unchanged.
 
+## Atomic claims and their verification
+
+`czech_gen/evaluation/claims.py`. **One teacher call per passage** produces the reusable
+intermediate record, the annotation (`ext.atomic_claims`, stored in the target as `annotation`).
+The passage is shown as numbered sentences (the code's splitter), and the teacher returns three
+lists.
+
+- **Claims.** Each claim is a standalone Czech sentence: pronouns are resolved; negation,
+  modality, conditions and attribution are kept. It carries its kind (fact / opinion /
+  assumption), whether it is explicit or inferred, the number of the sentence that states it, and
+  optionally subject / relation / object, and `also`: other sentences it needs as evidence (the
+  sentence naming the referent of a pronoun, the other premises of an inferred claim). Offsets are
+  the code's: the `doklad` of a record is the source text from the first to the last evidence
+  sentence, verbatim (one sentence for most claims).
+- **Contradictions.** Up to 3 minimal edits of explicit claims that the passage contradicts. Each
+  has its change type: negation, quantity, name, date, temporal or modality. A modality edit must
+  state the opposite as certain; a mere strengthening ("bude" for "může") is not asked for, and
+  modality edits are not used as contradictions when only agreeing items are kept (below).
+- **Unstated claims.** Plausible claims about entities of the passage that it neither states nor
+  contradicts.
+
+Mechanical checks of the annotation:
+- at most 12 distinct claims, each with a valid sentence number (invalid `also` numbers are
+  dropped);
+- no claim introduces letters of a script the passage does not have. Gemma once wrote a
+  Ukrainian word inside a Czech claim; such answers are rejected and retried with feedback. A
+  name or quotation in another script that the passage has is fine (the same rule as
+  `teacher_ext.common.foreign_letters` of #39, which this task now reuses);
+- a claim over 45 words gets a diagnostic note, not a rejection: length is no test of
+  atomicity, and qualifiers or attribution must not be dropped to pass a gate.
+
+Mechanical filters on the contradictions and unstated claims, which drop the item with a note
+instead of rejecting the answer:
+- a contradiction changes at most 6 words of an explicit claim (this selects small edits; it is
+  no proof that an edit contradicts the passage: the blind verification decides);
+- a quantity or date edit must not use a number that the claim's sentence contains;
+- an unstated claim must not repeat a claim.
+
+**Derived tasks.** They reuse the claims and ask the teacher for no claims again:
+
+- **sem.claim_verify** (`claims_to_verify`):
+  - `claim_kind` selects a claim (supported), a contradicting edit (refuted) or an unstated
+    claim (not enough info);
+  - the passages are the annotated passage plus `n_passages − 1` BM25 neighbours of the claim
+    from other split components (`retrieval_docs` passages of the selection), in a seeded order.
+- **sem.nli** (`claims_to_nli`): the hypothesis is an explicit claim, a contradicting edit or an
+  unstated claim. The premise is 1–3 sentences of the passage containing all evidence sentences
+  of the hypothesis. `perturbation` records the change type. The hypothesis was written from the
+  whole annotated passage (its references resolved there), so that passage is recorded as a
+  `context` source (`hypothesis_context`, a generation context of the hypothesis), never shown to
+  the student; the verifier sees only the premise.
+- **ext.statements**, `statement_type` fact or opinion (`statements_from_claims`):
+  - only passages that have both fact and opinion sentences are used, as the catalogue asks;
+  - opinion = a sentence stating an explicit opinion claim;
+  - fact = a sentence stating explicit fact claims only;
+  - a deterministic projection of a non-exhaustive teacher annotation: silver, a `teacher` record
+    whose `upstream` names the annotation;
+  - the instruction says that only sentences with facts alone count (sentences that also carry
+    an opinion or an evaluation are left out), in the stated clause and in the catalogue seed.
+
+**Blind verification.** The construction is a sampling intention, not the truth. Cutting the
+premise to 1–3 sentences can turn a supported claim into a neutral one, a BM25 distractor can
+bear on the claim, a contradiction may be compatible after all, and an "unstated" claim may follow
+from the passage. So the same teacher labels each item without seeing the construction, for the
+context actually shown:
+- `claim_verifier` gives the verdict with evidence quotes. The quotes are anchored in their
+  passages by code, and must be found verbatim;
+- `nli_verifier` gives the label. Both prompts say that a claim more certain than the text
+  ("will" where the text says "may") is not enough information / neutral, not a contradiction.
+
+The spec's `label_from` chooses the target:
+- `verifier` (the default, the production choice): the blind verdict for the shown context is the
+  silver label, whatever the construction;
+- `agreement`: an optional high-confidence subset: only items whose blind verdict equals the
+  construction are kept; the others are *skipped*, never retried towards the construction;
+  modality edits are not used as contradictions.
+
+Both the construction and the verdict are recorded in the target (`construction`, `verifier`);
+disagreement is a diagnostic. No hypothesis-only baseline gate and no second judge: the blind
+verification produces these targets and their evidence, it is not an extra filter.
 ## Instruction compliance
 
 `czech_gen/evaluation/compliance.py`. An upstream record is presented as in eval.response_errors
@@ -198,6 +284,19 @@ representation and the #3 format validator):
 The cores are the catalogue seeds; no instruction pool has been generated yet. The fixture
 `tests/fixtures/present/records.jsonl` has 3 records of each task.
 
+The claim tasks add:
+- input kinds `claim`, `premise` and `hypothesis`;
+- the `verdict` format clauses (verdict_only, verdict_with_evidence, evidence_sources, json);
+- stated clauses for the verdict and NLI label names, and for the fields of ext.atomic_claims.
+
+The keys, columns and line template of a `records` rendering come from the record's own fields:
+`compose.fill_values`, overridden by a task's `fill`. ext.statements gains a catalogue seed for
+`statement_type: fact`, since its other seeds name opinions or two types.
+
+`czech-gen validate` now gives projections their upstream records, as `generate` already did. Before,
+re-validating a ret.rerank or ext.statements record that recomputes its target failed.
+
+
 ## Runs
 
 ```bash
@@ -231,6 +330,73 @@ modernizations and translations, wrong NER types), chybný formát 13, nadbyteč
 queries), chybné pořadí 2 (cross-grade rerank swaps). Its morphology, highlight and relevance
 records get format errors only.
 
+**eval-36-claims** (`configs/generation/eval_claims_teacher.yaml`): mode smoke, v0.2 train,
+bench-0.2 exclusions, seed 36.
+- **Teacher:** Gemma 4 31B IT (`google/gemma-4-31b-it`) through OpenRouter
+  (`configs/teachers/gemma-4-31b.openrouter.yaml`), non-thinking, temperature 0, 3 attempts.
+- **Selection:** news, periodical and encyclopedic passages of 60–180 words, two thirds
+  contemporary.
+
+Rerun after the review (annotation prompt claims-2 with evidence sentences, verify-2 / nli-2,
+`label_from: verifier`, so every verified item is kept with both labels), enlarged for the
+inspection sample the re-review asked for:
+
+| Task | Instances | Accepted | Rejected | Teacher attempts | Cost |
+|---|---|---|---|---|---|
+| ext.atomic_claims | 55 | 53 (564 claims, 101 with extra evidence sentences) | 2 (a Ukrainian word, 3 attempts) | 65 | $0.042 |
+| sem.claim_verify | 40 | 39 | 1 (a quote not verbatim, 3 attempts) | 44 | $0.006 |
+| sem.nli | 40 | 40 | – | 40 | $0.002 |
+| ext.statements | 12 | 12 | – | 0 (projection) | $0 |
+
+Construction → blind verdict: 71 of 79 agree, **8 disagree (10 %)**.
+
+| | agrees | disagrees |
+|---|---|---|
+| sem.claim_verify | supported 12, refuted 11, not enough info 12 | not enough info → supported 3, supported → not enough info 1 |
+| sem.nli | entailment 13, contradiction 10, neutral 13 | entailment → neutral 3, neutral → entailment 1 |
+
+The 8 disagreements, read one by one:
+- **verifier right for the shown context (3):** two NLI hypotheses whose subject ("srpice",
+  the book's title) is named only outside the premise, and an "unstated" claim that a BM25
+  distractor passage supports (Smetana's salon polkas);
+- **construction right (2):** an entailment the verifier missed (a paraphrase of the premise),
+  and "Arolsen is in today's Germany", which the verifier took from outside knowledge;
+- **borderline (3):** two "unstated" claims the passage arguably implies ("naše ekonomika" as the
+  Czech economy; a ministry's goals for future generations), and a claim drawn from a Wikipedia
+  category list that the verifier would not accept as stated.
+
+So among the 8 disagreements the verifier's label is right or defensible in 6 and clearly wrong
+in 2. These 2 are 2 of 79 items found by adjudicating the *disagreements* only; the agreeing items
+were mostly not adjudicated one by one (only spot-checked), so this is not an estimate of the
+overall label error rate: an agreeing item can still be wrong when construction and verifier
+share a mistake. Both construction and verifier errors occur, which supports keeping the
+verifier's verdict as a silver label. Wikipedia category tails still slip
+into the passages (one disagreement); a later selection filter can drop them. The contradicting
+edits are negation 69, name 20, quantity 20, date 20. The run cost $0.049 (the earlier 30-passage
+rerun $0.028).
+
+What the annotations contain:
+- **Claims:** 10.6 per passage; 273 facts, 37 opinions, 7 assumptions; only 2 inferred.
+- **Contradictions:** negation 39, date 13, name 13, quantity 9, temporal 1.
+- **Unstated claims:** 60.
+- **Dropped edits:** 14, either too long (7) or with a number the sentence supports (7).
+
+What reading the records showed:
+
+- **Claims.** Most are faithful and standalone, with attribution kept ("Podle představitelů
+  Střediska … byla … prakticky ukončena"). Some kind labels are debatable: a fable's "Lev si
+  připadá zcela nezranitelný" is labelled a fact. A few claims are clumsy ("Autor navrhuje, zda
+  by …").
+- **Unstated claims.** They are often world knowledge that the passage does not state
+  ("Bělehrad se nachází v Srbsku"). By the task definition (judge only from the passages) this
+  is correctly "nedostatek informací".
+- **Distractors.** With 4000 retrieval passages the distractors were mostly off-topic. With
+  15000 they are more often on the same subject, for example another passage on Moroccan
+  fundamentalism or on the same company. They are still easier than same-entity hard negatives.
+- **Skipped items.** The blind filter removes some invalid constructions, for example an
+  "unstated" area comparison that the passage's numbers do state. It also removes valid items
+  the teacher got wrong: an NLI contradiction 1 074 000 → 500 000 investors judged as entailment.
+  NLI contradictions survive least often.
 **Instruction compliance** (`configs/generation/eval_compliance.yaml` and
 `eval_compliance_teacher.yaml`). Both runs are deterministic: no teacher calls, $0.
 
@@ -274,6 +440,15 @@ distribution has almost no 2s.
   detector of chatter.
 - **Silver stays silver.** An upstream teacher record makes the record silver: its "correct"
   answer can itself be wrong.
+- **Claim tasks are silver from one teacher.** The decomposition, the kinds and the sentence
+  labels are one teacher's, and the blind verifier is the same model. Agreement removes some
+  construction errors, but not errors the two calls share. A second, different judge is the
+  planned step before production.
+- **Thin claim-task data.** Inferred claims are rare (2 of 317). The smoke run has too few NLI
+  contradictions and opinion sentences for balance: a production config needs larger n and
+  rebalancing.
+- **Splitter errors.** The sentence splitter breaks at some abbreviations of historical
+  encyclopedic text ("něm.", "Sev."), so an ext.statements answer can be half a sentence.
 - **Few semantic errors in free text.** The only content error in free text (summaries,
   translations, modernizations) is a changed number. Changed names, negation and omitted claims
   are left to the claim-level tasks.
