@@ -18,9 +18,15 @@ tasks:
     generator: best_hypothesis
     length_words: [60, 320]          # all hypotheses together
     n_hypotheses: [2, 4]
+    parameters:
+      misreadings: {choice: {any: 2, nonwords: 1}}
+      margin: {choice: {clear: 2, small: 1}}
   corr.ocr_consolidate:
     n: 30
     sampler: ocr_hypotheses
     generator: consolidated_text
     length_words: [60, 320]
     n_hypotheses: [2, 4]
+    redundant_share: 0.1             # an already correct or a repeated hypothesis
+    parameters:
+      misreadings: {choice: {any: 1, nonwords: 1}}

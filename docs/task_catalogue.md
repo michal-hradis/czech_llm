@@ -970,13 +970,13 @@ Choose the most accurate of several OCR readings of the same printed text (e.g. 
 | Priority / feasibility | P2 / high |
 | Inputs | `items`: 2-5 OCR hypotheses of the same passage (a printed column), with ids, in random order |
 | Sources | resources: `dataset_historical`, `ocr_noise_model`; select: text_origin: transcription; period: pre1800, 1800-1849, 1850-1899, 1900-1944; unit: passage; length: 30–400 words. Synthetic route (#28): a clean historical transcription laid out as a printed column; each hypothesis applies the OCR confusion model word by word at its own severity (2-20 % of the words), with shared errors (the same misreading in several hypotheses), a damaged line, and occasionally a dropped or repeated line. length_words counts all hypotheses together. Real alternative OCR outputs of the same page (input_kind real) can be added when available and are kept apart by input_kind. |
-| Canonical target | `item_selection` – selected = [id of the hypothesis with the lowest character error rate against the correct text]; generated only when it beats every other hypothesis by at least 3 character edits and 1 % of the length (no ties). |
+| Canonical target | `item_selection` – selected = [id of the hypothesis with the lowest character error rate against the correct (known) text]; never a tie. The winner is defined by the known CER; the student estimates it from the apparent quality of the text. |
 | Representations | **ids** (default), json_ids, quoted_items |
 | Generation | **deterministic** – Hypotheses are recorded ocr_variant transforms of the source span; the CER of each against the correct column is computed in code (czech_gen.det.hypotheses, |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `n_hypotheses` (2-5); `input_kind` (synthetic, real) – provenance of the hypotheses
+**Parameters:** `n_hypotheses` (2-5); `input_kind` (synthetic, real) – provenance of the hypotheses; `misreadings` (any, nonwords) – any: misreadings of the OCR confusion model, real word forms included; nonwords: an easy subset in which no misreading is a word form; `margin` (clear, small) – clear: the best hypothesis beats every other by at least 3 character edits and 1 % of the length; small: by any difference (harder)
 
 **Validation:** target – the selected hypothesis has the unique lowest CER by the margin; ids from the input. Format – ids_from_candidates. Metric – accuracy; CER regret (CER of the chosen minus the best).
 
@@ -1019,13 +1019,13 @@ Reconstruct the correct text from several OCR readings of the same printed text,
 | Priority / feasibility | P2 / high |
 | Inputs | `items`: 2-5 OCR hypotheses of the same passage (a printed column), with ids, in random order |
 | Sources | resources: `dataset_historical`, `ocr_noise_model`; select: text_origin: transcription; period: pre1800, 1800-1849, 1850-1899, 1900-1944; unit: passage; length: 30–400 words. As corr.ocr_select, but the errors are placed so that the correct text is recoverable: every word is read correctly by at least one hypothesis, no misreading is a word form of the pool lexicon (so the correct reading is decidable), and no hypothesis is already error-free. A dropped line in one hypothesis is present in the others. |
-| Canonical target | `text` – The correct text with the line breaks of the column (as the hypotheses show them). |
+| Canonical target | `text` – The correct text with the line breaks of the column (as the hypotheses show them). Every character position and line boundary of it is kept by at least one hypothesis (checked on the recorded edits); which hypothesis is right at a given place is decided by majority and context. A share of inputs holds an already correct or a repeated hypothesis. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **deterministic** – The correct column of the source span; recoverability is checked by aligning every hypothesis to it token by token (czech_gen.det.hypotheses, |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `n_hypotheses` (2-5); `input_kind` (synthetic, real) – provenance of the hypotheses
+**Parameters:** `n_hypotheses` (2-5); `input_kind` (synthetic, real) – provenance of the hypotheses; `misreadings` (any, nonwords) – any: misreadings of the OCR confusion model, real word forms included; nonwords: an easy subset in which no misreading is a word form
 
 **Validation:** target – every word of the target is read correctly by some hypothesis; no hypothesis equals the target. Format – representation checks. Metric – CER and WER against the reference; exact match.
 

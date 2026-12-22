@@ -91,13 +91,15 @@ tasks:
   corr.ocr_select:
     partition: {}
     stated: []
-    unstated: {n_hypotheses: the input shows it, input_kind: provenance of the hypotheses}
+    unstated: {n_hypotheses: the input shows it, input_kind: provenance of the hypotheses,
+               misreadings: a difficulty setting of the generator, margin: a difficulty setting of the generator}
     input: [{field: items, kind: items}]
 
   corr.ocr_consolidate:
     partition: {}
     stated: []
-    unstated: {n_hypotheses: the input shows it, input_kind: provenance of the hypotheses}
+    unstated: {n_hypotheses: the input shows it, input_kind: provenance of the hypotheses,
+               misreadings: a difficulty setting of the generator}
     input: [{field: items, kind: items}]
 
   corr.ocr_flag:

@@ -13,10 +13,20 @@ engine confusion), some are concentrated in one damaged line, and a hypothesis m
 whole line. The display order is random. Synthetic hypotheses are told apart from real alternative
 OCR outputs by input_kind (only `synthetic` is generated here).
 
-Selection needs a unique best hypothesis: its error rate is lower than every other by a margin
-(at least MARGIN_CHARS character edits and MARGIN_RATE of the length), so the answer is not a coin
-toss. Consolidation never rewards guessing: every word is correct in at least one hypothesis, and
-no corrupted form is a word form of the pool lexicon, so the correct reading is decidable.
+Selection needs a unique best hypothesis by its error rate against the known source. The margin
+is a difficulty parameter: `clear` (at least MARGIN_CHARS character edits and MARGIN_RATE of the
+length) or `small` (any difference). The winner is defined by the known CER, which the student can
+only estimate from the apparent quality of the text; ties are not generated.
+
+Consolidation keeps a known coverage requirement: every character position of the correct column
+(and every line boundary) is untouched in at least one hypothesis, checked on the recorded edits;
+a dropped or repeated line always differs from its neighbours, so its position is known. Which
+hypothesis is right at a given place is left to the student (majority, context).
+
+`misreadings` sets the error forms: `any` (the confusion model's output, real words included,
+as real OCR gives) or `nonwords` (an easy subset: no misreading is a word form of the pool
+lexicon). A share of consolidation records (spec redundant_share) holds an already correct or a
+repeated hypothesis, as real engines can agree.
 """
 
 from __future__ import annotations
@@ -62,6 +72,14 @@ def corrupt_token(tok: str, rng, lex: set[str] | None) -> str | None:
 
 
 def plan_hypotheses(base: str, k: int, rng, lex: set[str] | None, consolidate: bool) -> list[list] | None:
+    """Replacement lists of k hypotheses (see below); lex: only non-word misreadings."""
+    plans = _plan(base, k, rng, lex, consolidate)
+    if plans is None or (consolidate and uncovered(base, plans)):
+        return None
+    return plans
+
+
+def _plan(base: str, k: int, rng, lex: set[str] | None, consolidate: bool) -> list[list] | None:
     """Replacement lists [[start, end, replacement], ...] (column coordinates) of k hypotheses."""
     toks = [(m.start(), m.end(), m.group()) for m in TOKEN.finditer(base)]
     cand = [i for i, (_s, _e, t) in enumerate(toks) if WORDISH.search(t)]
@@ -93,7 +111,8 @@ def plan_hypotheses(base: str, k: int, rng, lex: set[str] | None, consolidate: b
         wrong.append(chosen)
     dropped: dict[int, int] = {}                        # hypothesis -> dropped line
     repeated: dict[int, int] = {}
-    inner = [n for n in range(1, len(lines) - 1) if lines[n].strip()]
+    # a dropped or repeated line differs from its neighbours, so where it was is known
+    inner = [n for n in range(1, len(lines) - 1) if lines[n].strip() and lines[n] not in (lines[n - 1], lines[n + 1])]
     if inner and rng.random() < 0.25:
         dropped[rng.randrange(k)] = rng.choice(inner)
     if inner and rng.random() < 0.12:
@@ -132,26 +151,49 @@ def plan_hypotheses(base: str, k: int, rng, lex: set[str] | None, consolidate: b
     return plans
 
 
-def correct_everywhere(base: str, hyps: list[str]) -> list[str]:
-    """Tokens of the correct text that no hypothesis reads correctly (empty when recoverable),
-    by a token alignment of each hypothesis to the correct text."""
-    toks = TOKEN.findall(base)
-    covered = [False] * len(toks)
-    for h in hyps:
-        for op in Levenshtein.opcodes(toks, TOKEN.findall(h)):
-            if op.tag == "equal":
-                for k in range(op.src_start, op.src_end):
-                    covered[k] = True
-    return [t for t, c in zip(toks, covered) if not c]
+def uncovered(base: str, plans: list[list]) -> list[str]:
+    """Parts of the correct column that no hypothesis keeps (empty when every part is kept by
+    some hypothesis), from the recorded edits in column coordinates: a character position is kept
+    by a hypothesis that does not replace or delete it, a line boundary by one that inserts nothing
+    there. Whitespace, punctuation and dropped lines count like letters."""
+    kept = [False] * len(base)
+    clean_at = [False] * (len(base) + 1)
+    for plan in plans:
+        touched = [False] * len(base)
+        inserted = set()
+        for s, e, rep in plan:
+            for i in range(s, e):
+                touched[i] = True
+            if s == e and rep:
+                inserted.add(s)
+        for i, t in enumerate(touched):
+            kept[i] = kept[i] or not t
+        for i in range(len(base) + 1):
+            clean_at[i] = clean_at[i] or i not in inserted
+    out, i = [], 0
+    while i < len(base):
+        if kept[i]:
+            i += 1
+            continue
+        j = i
+        while j < len(base) and not kept[j]:
+            j += 1
+        out.append(base[i:j])
+        i = j
+    out += [f"<insertion at {i}>" for i, c in enumerate(clean_at) if not c]
+    return out
 
 
 class OcrHypotheses(DetSampler):
     """corr.ocr_select and corr.ocr_consolidate: 2-5 synthetic OCR hypotheses (n_hypotheses, or
     drawn from spec n_hypotheses, default [2, 4]) of a clean historical passage of single-line
     paragraphs, laid out as one column of 40-72 characters shared by all hypotheses. The whole
-    input (all hypotheses) is within length_words."""
+    input (all hypotheses) is within length_words. misreadings (any / nonwords) and, for
+    selection, margin (clear / small) are configured or drawn by the catalogue defaults; for
+    consolidation, spec redundant_share (default 0.1) of the records has one hypothesis without
+    errors or one repeated hypothesis."""
     name = "ocr_hypotheses"
-    version = "1"
+    version = "2"
     SUPPORTED = {"input_kind": ("synthetic",)}
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -174,17 +216,20 @@ class OcrHypotheses(DetSampler):
         width = rng.randint(40, 72)
         base = "\n".join(column(raw, width))
         consolidate = task["id"] == "corr.ocr_consolidate"
-        from .correction import lexicon
-        lex = lexicon(ctx.pool)[0]
-        plans = plan_hypotheses(base, k, rng, lex, consolidate)
+        lex = None
+        if params.get("misreadings", "any") == "nonwords":
+            from .correction import lexicon
+            lex = lexicon(ctx.pool)[0]
+        redundant = consolidate and k >= 3 and rng.random() < spec.get("redundant_share", 0.1)
+        plans = plan_hypotheses(base, k - 1 if redundant else k, rng, lex, consolidate)
         if plans is None:
             return None
+        if redundant:          # real engines can agree: an already correct or a repeated hypothesis
+            plans.append([] if rng.random() < 0.5 else list(plans[rng.randrange(len(plans))]))
         hyps = [apply_transform("ocr_variant", raw, {"width": width, "edits": p}) for p in plans]
-        if len(set(hyps)) < k or base in hyps and consolidate:
+        if not redundant and (len(set(hyps)) < k or (consolidate and base in hyps)):
             return None
-        if not consolidate and best_of(hyps, base) is None:
-            return None
-        if consolidate and correct_everywhere(base, hyps):
+        if not consolidate and best_of(hyps, base, params.get("margin", "clear")) is None:
             return None
         params["n_hypotheses"] = k
         params["input_kind"] = "synthetic"
@@ -200,13 +245,15 @@ class OcrHypotheses(DetSampler):
                       "params": {"width": width, "edits": plans[h]}} for h in order])
 
 
-def best_of(hyps: list[str], base: str) -> int | None:
+def best_of(hyps: list[str], base: str, margin: str = "clear") -> int | None:
     """Index of the hypothesis with the lowest error rate, if it is better than every other by
-    the margin; else None."""
+    the margin (clear: MARGIN_CHARS edits and MARGIN_RATE of the length; small: any difference);
+    else None."""
     scores = [Levenshtein.distance(h, base) for h in hyps]
     order = sorted(range(len(hyps)), key=lambda i: scores[i])
     best, second = order[0], order[1]
-    if scores[second] - scores[best] < max(MARGIN_CHARS, MARGIN_RATE * len(base)):
+    need = max(MARGIN_CHARS, MARGIN_RATE * len(base)) if margin == "clear" else 1
+    if scores[second] - scores[best] < need:
         return None
     return best
 
@@ -224,9 +271,9 @@ def _column_of(gen, instance: dict) -> str:
 
 class BestHypothesis(LocalGenerator):
     """The id of the hypothesis with the lowest character error rate against the correct column
-    (unique by the margin)."""
+    (unique by the record's margin)."""
     name = "best_hypothesis"
-    version = "1"
+    version = "2"
     method = "deterministic"
     tools = {"cer": "rapidfuzz Levenshtein distance to the correct column",
              "ocr_noise_model": "czech_bench.corrupt.ocr_noise (OCR_CONFUSIONS), word by word"}
@@ -234,7 +281,7 @@ class BestHypothesis(LocalGenerator):
     def target(self, instance):
         base = _column_of(self, instance)
         ids = list(instance["input"]["items"])
-        b = best_of([instance["input"]["items"][i] for i in ids], base)
+        b = best_of([instance["input"]["items"][i] for i in ids], base, instance["parameters"].get("margin", "clear"))
         if b is None:
             raise Reject("no hypothesis is better than the others by the margin")
         return {"selected": [ids[b]]}
@@ -249,26 +296,24 @@ class BestHypothesis(LocalGenerator):
 
 
 class ConsolidatedText(LocalGenerator):
-    """The correct column, which every word of is read correctly by some hypothesis."""
+    """The correct column; every part of it is kept by some hypothesis."""
     name = "consolidated_text"
-    version = "1"
+    version = "2"
     method = "deterministic"
     tools = {"ocr_noise_model": "czech_bench.corrupt.ocr_noise (OCR_CONFUSIONS), word by word",
-             "coverage": "token alignment of each hypothesis to the correct column"}
+             "coverage": "source positions kept by some hypothesis, from the recorded edits"}
 
     def target(self, instance):
         base = _column_of(self, instance)
-        missing = correct_everywhere(base, list(instance["input"]["items"].values()))
+        missing = uncovered(base, [d["params"]["edits"] for d in instance["derived"]])
         if missing:
-            raise Reject(f"words read wrongly by every hypothesis: {missing[:5]}")
+            raise Reject(f"parts changed by every hypothesis: {missing[:5]}")
         return {"text": base}
 
     def validate(self, rec, target):
         p = []
         if len(rec["input"]["items"]) != rec["parameters"].get("n_hypotheses"):
             p.append("n_hypotheses differs from the number of hypotheses")
-        if target["text"] in rec["input"]["items"].values():
-            p.append("a hypothesis is already the correct text")
         return p
 
 

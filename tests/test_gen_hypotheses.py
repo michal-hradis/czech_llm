@@ -48,14 +48,49 @@ def test_plans_keep_every_word_recoverable():
         plans = H.plan_hypotheses(base, 2, random.Random(seed), set(), consolidate=True)
         if plans is None:
             continue
-        hyps = [ocr_variant(text, 50, p) for p in plans]
-        assert H.correct_everywhere(base, hyps) == []
+        assert H.uncovered(base, plans) == []
 
 
 def test_best_needs_a_margin():
     base = "x" * 400
     assert H.best_of([base, "y" + base[1:]], base) is None             # 1 edit apart: no unique best
     assert H.best_of(["y" * 10 + base[10:], base], base) == 1
+    assert H.best_of([base, "y" + base[1:]], base, "small") == 0      # a small margin is a harder subset
+    assert H.best_of([base, base], base, "small") is None               # never a tie
+
+
+def test_coverage_is_checked_on_source_positions():
+    base = "první řádek\ndruhý řádek\ndruhý řádek\nčtvrtý řádek"
+    a = base.index("druhý")
+    b = base.index("druhý", a + 1)
+    # each hypothesis drops one copy of the repeated line: the doubling is lost by token alignment
+    # too, but positions say each copy is kept by one hypothesis; the sampler never drops a line
+    # equal to its neighbour, and a part changed everywhere is reported
+    assert H.uncovered(base, [[[a, b, ""]], [[b, b + 12, ""]]]) == []
+    assert H.uncovered(base, [[[a, a + 5, "drnhý"]], [[a, a + 5, "dmhý"]]]) == ["druhý"]
+    assert H.uncovered(base, [[[0, 0, "x\n"]], [[0, 0, "y\n"]]]) == ["<insertion at 0>"]
+    assert H.uncovered(base, [[[5, 6, ""]], [[5, 6, "_"]]]) == [" "]          # whitespace counts
+    # the only inner lines equal a neighbour, so no hypothesis drops or repeats a line
+    for seed in range(30):
+        for p in H.plan_hypotheses(base, 2, random.Random(seed), None, consolidate=False) or []:
+            assert not any("\n" in base[s:e] or "\n" in rep for s, e, rep in p), (seed, p)
+
+
+def test_difficulty_options(hist_pool, tmp_path):
+    tasks = {**task("corr.ocr_select", 8, length_words=[60, 300],
+                    parameters={"misreadings": "nonwords", "margin": "small"}),
+             **task("corr.ocr_consolidate", 10, length_words=[60, 300], redundant_share=1.0,
+                    n_hypotheses=[3, 4], parameters={"misreadings": "any"})}
+    run, sample, gen, recs = run_tasks(hist_pool, tmp_path, tasks)
+    sel = accepted(recs, "corr.ocr_select")
+    assert sel and all(r["parameters"]["margin"] == "small" for r in sel)
+    con = accepted(recs, "corr.ocr_consolidate")
+    assert con
+    redundant = [r for r in con if r["target"]["text"] in r["input"]["items"].values()
+                 or len(set(r["input"]["items"].values())) < len(r["input"]["items"])]
+    assert len(redundant) == len(con)
+    for r in con:
+        assert check_record(r, hist_pool, CAT, run.generators["corr.ocr_consolidate"], run.expected_provenance()) == []
 
 
 def test_hypothesis_tasks_give_valid_records(hist_pool, tmp_path):
