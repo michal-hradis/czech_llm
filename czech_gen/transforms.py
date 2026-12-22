@@ -26,6 +26,8 @@ the input is reproducible from the source span. Randomized transforms take their
                      paragraphs) joined into one line (czech_gen.layout, #28)
 * text_version       {unit, ops, recipe}: whitespace-normalized text with recorded word or
                      sentence changes (czech_gen.layout.text_version_t, #28)
+* recase             {mode}: lower | upper, letter by letter; a letter whose other case is not
+                     one letter that folds back to it (ß, ſ, İ) stays (#57)
 """
 
 from __future__ import annotations
@@ -129,6 +131,22 @@ TRANSFORMS = {"strip_diacritics": strip_diacritics_t, "ocr_noise": ocr_noise_t, 
               "gap_markers": gap_markers_t, "page_furniture": page_furniture_t, "line_defects": line_defects_t,
               "ocr_variant": ocr_variant, "flatten_structure": flatten_structure_t,
               "text_version": text_version_t}
+
+
+def recase_char(c: str, upper: bool) -> str:
+    """c in upper (or lower) case, if that is one character with the same lower case as c:
+    the length and the case-folded text never change (ß, ſ and İ stay as they are)."""
+    n = c.upper() if upper else c.lower()
+    return n if len(n) == 1 and n.lower() == c.lower() else c
+
+
+def recase_t(text: str, mode: str) -> str:
+    if mode not in ("lower", "upper"):
+        raise ValueError(f"unknown recase mode {mode!r}")
+    return "".join(recase_char(c, mode == "upper") for c in text)
+
+
+TRANSFORMS["recase"] = recase_t
 
 
 def apply(name: str, text: str, params: dict | None = None) -> str:

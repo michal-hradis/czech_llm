@@ -2,7 +2,8 @@
 
 Task-specific samplers and local generators, by family:
 
-* correction.py      diacritics, layout (whitespace/hyphenation), spelling, punctuation, OCR
+* correction.py      diacritics, layout (whitespace/hyphenation), spelling, capitalization (#57),
+                     punctuation, OCR
                      (synthetic noise and real OCR aligned to a manual transcription), OCR flags
 * segmentation.py    sentence/paragraph/line reordering, sentence and paragraph splitting,
                      intruder detection, insertion point
