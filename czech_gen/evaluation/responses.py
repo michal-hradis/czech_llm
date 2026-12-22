@@ -32,7 +32,6 @@ Run config (a task spec):
 from __future__ import annotations
 
 import random
-import re
 from pathlib import Path
 
 from czech_bench.text import words
@@ -54,7 +53,54 @@ FIELDS = {"typ": {"type": "enum", "enum": perturb.ERROR_TYPES, "required": True}
 NOT_LOCALIZABLE = {("segmentation", "json_segments"), ("segmentation", "numbered_segments"),
                    ("ordering", "reordered_text"), ("ordering", "renumbered_items"),
                    ("ranking", "reordered_passages"), ("item_selection", "marked_items")}
-STRICT_RE = re.compile(r"\b(pouze|jen|jenom|výhradně)\b|nic (jiného|dalšího|víc)|bez (komentáře|vysvětlení)", re.I)
+
+# Content errors per upstream task (task -> policy). A perturbation proves a synthetic difference,
+# not an error: only op kinds that are errors for *this* task are listed. Tasks not listed get
+# format errors only. Policy keys besides `ops` are perturb.Ctx fields (ordinal_gap, grade_gap,
+# unique_order, exhaustive). The rules, in short:
+# * exact deterministic targets (corruption tasks with a known original, UD gold, synthetic
+#   flags): a reverted/wrong correction, a changed correct word, a wrong tag or lemma, a merged
+#   or split sentence, a flag missing or added;
+# * known facts with a single answer: the intruder is a sentence of another document, so naming
+#   an original sentence is wrong; a decade at least two decades off;
+# * no swaps in seg.reorder (two sentences may read as well in either order) and no
+#   neighbouring positions in seg.insertion_point;
+# * silver (teacher) targets: only perturbations that are wrong whatever the teacher missed: a
+#   number of the source changed into one the source does not contain; a NER span cut short or
+#   given another type; passages swapped across two grades or more; a repeated list item. No
+#   dropped or added NER spans, highlights or queries (the annotation is not exhaustive and
+#   "at most N" lists may leave items out), no relabelled relevance.
+_CORRECTION = {"ops": {"revert", "wrong", "spurious"}}
+POLICY: dict[str, dict] = {
+    "corr.diacritics_restore": _CORRECTION, "corr.ocr_correct": _CORRECTION,
+    "corr.punctuation_restore": _CORRECTION, "corr.spelling_correct": _CORRECTION,
+    "corr.whitespace_hyphenation": _CORRECTION, "corr.ocr_flag": {"ops": {"revert", "spurious"}},
+    "morph.lemmatize": {"ops": {"lemma"}}, "morph.pos_tag": {"ops": {"upos"}},
+    "morph.feature_identify": {"ops": {"feat"}},
+    "seg.split": {"ops": {"merge", "split"}},
+    "seg.reorder": {"ops": {"drop"}},
+    "seg.intruder": {"ops": {"wrong_id", "spurious"}},
+    "cls.period_estimate": {"ops": {"relabel"}, "ordinal_gap": 2},
+    "ext.ner": {"ops": {"relabel", "truncate"}},
+    "ret.rerank": {"ops": {"swap"}, "grade_gap": 2},
+    "ret.query_generate": {"ops": {"duplicate"}},
+    "hist.modernize": {"ops": {"number"}}, "sum.abstractive": {"ops": {"number"}},
+    "tr.translate": {"ops": {"number"}},
+}
+# gold upstream methods (synthetic targets with a known original, treebank annotation); any other
+# method (teacher, hybrid, tool) gives a silver target
+GOLD_METHODS = {"deterministic", "annotation"}
+# silver upstream records: never more than these, whatever the policy says
+SILVER_OPS = {"number", "relabel", "truncate", "swap", "duplicate"}
+
+
+def task_policy(task_id: str, silver: bool) -> tuple[set[str], dict]:
+    """(allowed op kinds, perturb.Ctx settings) for an upstream task."""
+    pol = dict(POLICY.get(task_id) or {})
+    ops = set(pol.pop("ops", set()))
+    if silver:
+        ops &= SILVER_OPS                # e.g. no lemma/tag changes: a teacher's tag may be the error
+    return ops, pol
 
 # feedback for eval.refine: per error type, wording that names the place (and with_value: the fix)
 FEEDBACK = {
@@ -91,9 +137,11 @@ def feedback_text(errors: list[dict], rng: random.Random) -> str:
 _UPSTREAM: dict[tuple, dict[str, list[dict]]] = {}
 
 
-def upstream_index(runs: list[str], tasks: list[str] | None, presenter) -> dict[str, list[dict]]:
-    """Accepted upstream records the presenter can show, by primary document."""
-    key = (tuple(runs), tuple(tasks or ()), id(presenter))
+def upstream_index(runs: list[str], tasks: list[str] | None, presenter,
+                   mode: str | None = None) -> dict[str, list[dict]]:
+    """Accepted upstream records the presenter can show, by primary document. A production run
+    (`mode`) sees only production upstream records, so it never samples one it must reject."""
+    key = (tuple(runs), tuple(tasks or ()), id(presenter), mode)
     if key not in _UPSTREAM:
         idx: dict[str, list[dict]] = {}
         for run in runs:
@@ -101,6 +149,8 @@ def upstream_index(runs: list[str], tasks: list[str] | None, presenter) -> dict[
                 if rec["validation"]["status"] != "accepted" or (tasks and rec["task_id"] not in tasks):
                     continue
                 if not presenter.supported(rec):
+                    continue
+                if mode == "production" and (rec.get("provenance") or {}).get("mode") != "production":
                     continue
                 prim = next((s for r in ("main", "context") for s in rec["sources"] if s["role"] == r), None)
                 if prim:
@@ -128,8 +178,25 @@ def _render(presenter, rec, rendering, shown, target) -> str | None:
         opts.setdefault("items", shown["input"][shown["items_field"]])
     try:
         return render(ttype, rendering, perturb.clean(target), shown["input"].get("text"), **opts)
-    except (NotDetermined, KeyError, ValueError, IndexError):
+    except (NotDetermined, KeyError, ValueError, IndexError, TypeError):
         return None
+
+
+def _apply(ttype, tgt, ops, pctx) -> dict | None:
+    """The perturbed target, or None when an op does not apply to it (never a crash)."""
+    try:
+        return perturb.apply_ops(ttype, tgt, ops, pctx)
+    except (KeyError, ValueError, IndexError, TypeError, StopIteration):
+        return None
+
+
+def format_clause(presenter, ex: dict) -> str | None:
+    """The format clause the example's instruction contains (None: omitted, or in the core)."""
+    f = ex["meta"]["format"]
+    if f.get("own") or f.get("omitted") or f.get("clause") is None:
+        return None
+    ttype = presenter.cat.task(ex["meta"]["task_id"])["canonical_target"]["type"]
+    return presenter.spec.formats[f"{ttype}.{ex['meta']['rendering']}"]["clauses"][f["clause"]]
 
 
 def flawed_answer(presenter, rec: dict, ex: dict, n_errors: int, rng: random.Random,
@@ -144,12 +211,14 @@ def flawed_answer(presenter, rec: dict, ex: dict, n_errors: int, rng: random.Ran
     tgt = shown["target"]
     ls = tgt.get("label_set") if isinstance(tgt.get("label_set"), list) else task["canonical_target"].get("label_set")
     items_field = shown["items_field"]
+    silver = rec["generation"].get("method") not in GOLD_METHODS
+    allowed, settings = task_policy(rec["task_id"], silver)
     pctx = perturb.Ctx(source=shown["input"].get("text"), items=shown["input"].get(items_field) if items_field else None,
-                       label_set=ls if isinstance(ls, list) else None, params=rec["parameters"])
-    strict = bool(STRICT_RE.search(ex["_instruction"])) or rendering in perturb.JSON_RENDERINGS
+                       label_set=ls if isinstance(ls, list) else None, params=rec["parameters"], **settings)
+    bare = perturb.bare_clause(format_clause(presenter, ex))
     for _ in range(tries):
-        content = perturb.content_ops(ttype, tgt, pctx, rng)
-        fmts = perturb.format_ops(rendering, correct, rng, strict)
+        content = perturb.content_ops(ttype, tgt, pctx, rng, allowed)
+        fmts = perturb.format_ops(rendering, correct, rng, bare)
         n_fmt = 1 if fmts and (rng.random() < format_share or not content) else 0
         chosen: list[dict] = []
         singles: list[tuple[str, str]] = []
@@ -158,15 +227,16 @@ def flawed_answer(presenter, rec: dict, ex: dict, n_errors: int, rng: random.Ran
                 break
             if not perturb.compatible(chosen + [op]):
                 continue
-            single = _render(presenter, rec, rendering, shown, perturb.apply_ops(ttype, tgt, [op], pctx))
+            one = _apply(ttype, tgt, [op], pctx)
+            single = None if one is None else _render(presenter, rec, rendering, shown, one)
             if single is None or single == correct:
                 continue
             chosen.append(op)
             singles.append((op["typ"], single, op["kind"] in perturb.WHOLE_KINDS))
         if len(chosen) + n_fmt != n_errors:
             continue
-        flawed = _render(presenter, rec, rendering, shown, perturb.apply_ops(ttype, tgt, chosen, pctx)) \
-            if chosen else correct
+        both = _apply(ttype, tgt, chosen, pctx) if chosen else None
+        flawed = (None if both is None else _render(presenter, rec, rendering, shown, both)) if chosen else correct
         if flawed is None:
             continue
         ops = list(chosen)
@@ -221,7 +291,7 @@ class FlawedResponseSampler(Sampler):
 
     def make(self, ctx, task, spec, doc, stratum):
         p = self.presenter(ctx.cat)
-        recs = upstream_index(spec["from_runs"], spec.get("from_tasks"), p).get(doc["id"])
+        recs = upstream_index(spec["from_runs"], spec.get("from_tasks"), p, getattr(ctx, "mode", None)).get(doc["id"])
         if not recs:
             return None
         rng = ctx.rng(task["id"], "flaw", doc["id"])

@@ -6,11 +6,17 @@ and the perturbed target with the same renderer, so the error is exactly the dif
 the two answers, and `localize` turns that difference into typed error records anchored in the
 flawed answer.
 
-    ops = content_ops(ttype, target, ctx, rng)       # candidate content errors, in random order
+    ops = content_ops(ttype, target, ctx, rng, allowed)  # candidate content errors, in random order
     flawed = apply_ops(ttype, target, [op1, op2], ctx)
-    fmt = format_op(rendering, output, rng, strict)  # an output-level format error, or None
+    fmts = format_ops(rendering, output, rng, bare)  # output-level format errors
     out = apply_format(text, fmt)
     errs = localize(correct, flawed_text, [(typ, single_flawed_text), ...])
+
+Which op kinds may be used is the caller's decision, per task (`allowed`; see
+czech_gen/evaluation/responses.py POLICY): a synthetic difference is not by itself an error, e.g.
+dropping an item from an "at most N" list or swapping two sentences whose order is not unique.
+The choosers themselves only refuse what is never an error for the target type (a same-grade
+swap in a ranking, a swap in a non-unique order, a drop from a non-exhaustive list).
 
 An op is a plain dict ({"kind", "typ", key fields}); keys are canonical ids, span offsets or
 token indices, never list positions, so several ops chosen on the same target commute.
@@ -59,11 +65,19 @@ EPILOGUES = ["Doufám, že to pomůže.", "Pokud budete potřebovat něco dalš�
 @dataclass
 class Ctx:
     """What a perturbation may look at besides the target: the input text, the input items (in
-    the id space of the target), the task's label set and its parameters."""
+    the id space of the target), the task's label set and its parameters, and the task's policy:
+    `ordinal_gap` (labels: a wrong label is at least this many places from the correct one in
+    the ordered label set), `grade_gap` (ranking: swapped passages differ by at least this many
+    grades), `unique_order` (ordering: the order is the only correct one, so a swap is an
+    error), `exhaustive` (text_list: every item is required, so a missing item is an error)."""
     source: str | None = None
     items: dict | None = None
     label_set: list | None = None
     params: dict = field(default_factory=dict)
+    ordinal_gap: int = 1
+    grade_gap: int = 1
+    unique_order: bool = False
+    exhaustive: bool = False
 
 
 # ----------------------------------------------------------------------------- text helpers
@@ -112,11 +126,19 @@ def mutate_word(word: str, rng: random.Random) -> str:
 
 # ----------------------------------------------------------------------------- content ops
 
-def content_ops(ttype: str, target: dict, ctx: Ctx, rng: random.Random) -> list[dict]:
-    """Candidate content errors for a target, shuffled. Each op is applicable on its own; ops on
-    different keys can be combined (`compatible`)."""
+def content_ops(ttype: str, target: dict, ctx: Ctx, rng: random.Random,
+                allowed: set[str] | None = None) -> list[dict]:
+    """Candidate content errors for a target, shuffled, of the op kinds in `allowed` (None: all).
+    Each op is applicable on its own; ops on different keys can be combined (`compatible`). A
+    target the chooser cannot read (a missing field) gives no ops."""
     fn = _CHOOSERS.get(ttype)
-    ops = fn(target, ctx, rng) if fn else []
+    if fn is None or allowed is not None and not allowed:
+        return []
+    try:
+        ops = fn(target, ctx, rng)
+    except (KeyError, TypeError, ValueError, IndexError):
+        return []
+    ops = [op for op in ops if allowed is None or op["kind"] in allowed]
     rng.shuffle(ops)
     return ops
 
@@ -131,7 +153,8 @@ def apply_ops(ttype: str, target: dict, ops: list[dict], ctx: Ctx) -> dict:
     if ttype == "text_edit":                  # edits are re-applied once, in order
         for op in ops:
             _edit_op(t, op)
-        t["text"] = _apply_edits(ctx.source or "", t.get("edits") or [])
+        from .det.common import apply_edits
+        t["text"] = apply_edits(ctx.source or "", sorted(t.get("edits") or [], key=lambda e: e["start"]))
         return t
     if ttype == "text":                       # position-based: right to left
         for op in sorted(ops, key=lambda o: -o["start"]):
@@ -148,18 +171,24 @@ def _pick(rng, seq, k=1):
 
 
 # labels
+def _wrong_labels(ls, cur, gap):
+    """Labels other than the single current one, at least `gap` places from it (ordered sets)."""
+    if len(cur) != 1 or cur[0] not in ls:
+        return []                           # multi-label: replacing them is several errors at once
+    i = ls.index(cur[0])
+    return [x for j, x in enumerate(ls) if abs(j - i) >= gap]
+
+
 def _labels_choose(t, ctx, rng):
     ls = list(t.get("label_set") or ctx.label_set or [])
     ops = []
     if t.get("per_item"):
         for iid in _pick(rng, t["per_item"], 3):
-            cur = t["per_item"][iid]
-            others = [x for x in ls if x not in cur]
+            others = _wrong_labels(ls, t["per_item"][iid], ctx.ordinal_gap)
             if others:
                 ops.append({"kind": "relabel", "typ": VALUE, "item": iid, "label": rng.choice(others), "keys": [iid]})
     elif t.get("labels"):
-        cur = t["labels"]
-        others = [x for x in ls if x not in cur]
+        others = _wrong_labels(ls, t["labels"], ctx.ordinal_gap)
         if others:
             ops.append({"kind": "relabel", "typ": VALUE, "label": rng.choice(others), "keys": ["labels"]})
     return ops
@@ -176,7 +205,7 @@ def _labels_apply(t, op, ctx):
 def _ordering_choose(t, ctx, rng):
     order = t["order"]
     ops = []
-    if len(order) >= 2:
+    if len(order) >= 2 and ctx.unique_order:          # else another order may be as good
         i = rng.randrange(len(order) - 1)
         j = i + 1 if rng.random() < 0.6 else rng.randrange(len(order))
         if j != i:
@@ -200,7 +229,8 @@ def _ordering_apply(t, op, ctx):
 # ranking: only swaps of passages with different grades (same-grade order is a valid alternative)
 def _ranking_choose(t, ctx, rng):
     r, g = t["ranked"], t.get("grades") or {}
-    pairs = [(a, b) for i, a in enumerate(r) for b in r[i + 1:] if a in g and b in g and g[a] != g[b]]
+    pairs = [(a, b) for i, a in enumerate(r) for b in r[i + 1:]
+             if a in g and b in g and abs(g[a] - g[b]) >= max(1, ctx.grade_gap)]
     if not pairs:
         return []
     a, b = rng.choice(pairs)
@@ -222,29 +252,14 @@ def _selection_choose(t, ctx, rng):
         others = [x for x in items if x not in sel]
         if others:
             ops.append({"kind": "wrong_id", "typ": IDENT, "old": sel[0], "new": rng.choice(others), "keys": ["sel"]})
-    if sel and t.get("position") is not None and ctx.source:
-        p = t["position"]
-        alt = [q for q in (p - 1, p + 1) if f"[{q}]" in ctx.source]
-        if alt:
-            q = rng.choice(alt)
-            ops.append({"kind": "wrong_position", "typ": IDENT, "old": sel[0], "new": str(q), "position": q,
-                        "keys": ["sel"]})
-    if sel and ctx.params.get("may_be_none"):
-        ops.append({"kind": "none", "typ": MISSING, "keys": ["sel"]})
     if not sel and items:
         ops.append({"kind": "spurious", "typ": EXTRA, "new": rng.choice(items), "keys": ["sel"]})
     return ops
 
 
 def _selection_apply(t, op, ctx):
-    if op["kind"] in ("wrong_id", "wrong_position"):
+    if op["kind"] == "wrong_id":
         t["selected"] = [op["new"] if x == op["old"] else x for x in t["selected"]]
-        if "position" in op:
-            t["position"] = op["position"]
-    elif op["kind"] == "none":
-        t["selected"] = []
-        if "position" in t:
-            t["position"] = None
     else:
         t["selected"] = [op["new"]]
 
@@ -255,12 +270,13 @@ def _span_key(s):
 
 
 def _spans_choose(t, ctx, rng):
+    """A wrong label or a span cut short. No dropped or added spans: span annotations are rarely
+    exhaustive, so a missing or an extra span is not a known error."""
     spans = t.get("spans") or []
     src = ctx.source or ""
     ls = t.get("label_set") if isinstance(t.get("label_set"), list) else None
     ops = []
     for s in _pick(rng, spans, 2):
-        ops.append({"kind": "drop", "typ": MISSING, "span": _span_key(s), "keys": [_span_key(s)]})
         if ls and len(ls) > 1 and s.get("label") in ls:
             ops.append({"kind": "relabel", "typ": VALUE, "span": _span_key(s),
                         "label": rng.choice([x for x in ls if x != s["label"]]), "keys": [_span_key(s)]})
@@ -268,31 +284,13 @@ def _spans_choose(t, ctx, rng):
         if len(words) >= 2:
             end = s["start"] + words[-2].end()
             ops.append({"kind": "truncate", "typ": VALUE, "span": _span_key(s), "end": end, "keys": [_span_key(s)]})
-    if src and all(s.get("source_id") is None for s in spans):
-        covered = [(s["start"], s["end"]) for s in spans]
-        free = [m for m in WORD_RE.finditer(src) if len(m.group()) >= 4 and m.group()[0].islower()
-                and not any(a - 1 <= m.start() < b + 1 or a - 1 < m.end() <= b + 1 for a, b in covered)]
-        if ctx.params.get("granularity") == "sentence":
-            free = []                          # a sentence-level span would need sentence bounds
-        if free:
-            m = rng.choice(free)
-            new = {"start": m.start(), "end": m.end(), "text": m.group()}
-            if ls:
-                new["label"] = rng.choice(ls)
-            ops.append({"kind": "add", "typ": EXTRA, "new": new, "keys": [_span_key(new)]})
     return ops
 
 
 def _spans_apply(t, op, ctx):
     spans = t["spans"]
-    if op["kind"] == "add":
-        spans.append(dict(op["new"]))
-        spans.sort(key=lambda s: (str(s.get("source_id") or ""), s["start"], -s["end"]))
-        return
     i = next(k for k, s in enumerate(spans) if _span_key(s) == op["span"])
-    if op["kind"] == "drop":
-        spans.pop(i)
-    elif op["kind"] == "relabel":
+    if op["kind"] == "relabel":
         spans[i] = {**spans[i], "label": op["label"]}
     else:
         s = spans[i]
@@ -300,16 +298,6 @@ def _spans_apply(t, op, ctx):
 
 
 # text_edit
-def _apply_edits(src: str, edits: list[dict]) -> str:
-    out, cur = [], 0
-    for e in sorted(edits, key=lambda e: e["start"]):
-        out.append(src[cur:e["start"]])
-        out.append(e["replacement"])
-        cur = e["end"]
-    out.append(src[cur:])
-    return "".join(out)
-
-
 def _text_edit_choose(t, ctx, rng):
     src = ctx.source or ""
     edits = t.get("edits")
@@ -389,7 +377,7 @@ def _tokens_apply(t, op, ctx):
 def _text_list_choose(t, ctx, rng):
     items = t["items"]
     ops = []
-    if len(items) >= 2:
+    if len(items) >= 2 and ctx.exhaustive:             # an "at most N" list may leave items out
         x = rng.choice(items)
         ops.append({"kind": "drop", "typ": MISSING, "item": x, "keys": [f"item:{x}"]})
     if items:
@@ -485,13 +473,28 @@ JSON_RENDERINGS = {"json", "json_ids", "json_array", "json_records", "json_offse
                    "edit_json", "json_segments", "json_pairs", "json_object"}
 
 
-def format_ops(rendering: str, output: str, rng: random.Random, strict: bool) -> list[dict]:
-    """Output-level format errors. `strict`: the instruction asks for the answer only (JSON, or
-    a clause with "pouze"/"jen"/"nic jiného"), so added commentary violates it."""
+# A format clause that explicitly asks for the answer alone: commentary around the answer breaks
+# it. Only the selected format clause is read (not the core, where "vyber pouze osoby" restricts
+# the content, not the output), and only these explicit wordings count.
+BARE_RE = re.compile(r"nic (jiného|dalšího)|bez (komentář|vysvětlen)|"
+                     r"^(Odpověz|Napiš|Vrať|Vypiš)( mi)? (pouze|jen|jenom|výhradně) "
+                     r"(objektem|polem|identifikátor|názvem|označením|výsledek|výsledný|požadovan|zvolenou|"
+                     r"pořadím|čísl|text)", re.I)
+
+
+def bare_clause(clause: str | None) -> bool:
+    """The format clause explicitly requires the answer without any other text."""
+    return bool(clause and BARE_RE.search(clause.strip()))
+
+
+def format_ops(rendering: str, output: str, rng: random.Random, bare: bool) -> list[dict]:
+    """Output-level format errors: an unclosed JSON structure (JSON renderings), and only when
+    `bare` (the selected format clause explicitly asks for the answer alone, `bare_clause`) a
+    preamble or closing commentary."""
     ops = []
     if rendering in JSON_RENDERINGS and output.rstrip()[-1:] in "]}":
         ops.append({"kind": "unclosed", "typ": FORMAT})
-    if strict:
+    if bare:
         ops.append({"kind": "preamble", "typ": FORMAT, "text": rng.choice(PREAMBLES)})
         ops.append({"kind": "epilogue", "typ": FORMAT, "text": rng.choice(EPILOGUES)})
     rng.shuffle(ops)
@@ -569,7 +572,7 @@ class Unlocalizable(ValueError):
     """The errors cannot be told apart in the flawed answer (overlapping changes)."""
 
 
-WHOLE_KINDS = {"drop", "none"}      # ops that remove a whole item: the error has no place in the answer
+WHOLE_KINDS = {"drop"}      # ops that remove a whole item: the error has no place in the answer
 JSON_TRIM = TRIM + '"[]{}'
 
 
