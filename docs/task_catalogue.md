@@ -5067,7 +5067,7 @@ Apply edits marked inline in the text (delete, insert, replace, upper or lower c
 
 **Instruction seeds:**
 
-- „Text obsahuje vyznačené úpravy: <delete>…</delete> smaž, <insert>…</insert> vlož, <replace new="X">…</replace> nahraď textem X, <uppercase>…</uppercase> převeď na velká písmena a <lowercase>…</lowercase> na malá. Proveď je a značky odstraň; mezery uvnitř značek patří k úpravě a mimo značky nic neměň.“ *(descriptive)*
+- „Text obsahuje vyznačené úpravy: <delete>…</delete> smaž, <insert>…</insert> vlož, <replace new="X">…</replace> nahraď textem X, <uppercase>…</uppercase> převeď na velká písmena a <lowercase>…</lowercase> na malá. V hodnotě new znamená &amp; znak &, &quot; uvozovky ", &lt; znak < a &gt; znak >. Proveď úpravy a značky odstraň; mezery uvnitř značek patří k úpravě a mimo značky nic neměň.“ *(descriptive)*
 - „Proveď v textu všechny úpravy zapsané značkami (<delete> smazat, <insert> vložit, <replace new="…"> nahradit hodnotou new, <uppercase> a <lowercase> změnit velikost písmen). Zbytek textu ponech přesně tak, jak je.“ *(explicit_output)*
 - „V textu jsou značky úprav. Uplatni je: obsah <delete> zmizí, obsah <insert> se vloží, <replace new="…"> se nahradí hodnotou new, <uppercase> a <lowercase> změní velikost písmen. Text mimo značky se nemění.“ *(explicit_output)*
 - „Do textu jsem zapsal úpravy jako značky <delete>, <insert>, <replace new="…">, <uppercase> a <lowercase>. Můžeš je provést a poslat mi čistý text bez značek?“ *(user_request)*

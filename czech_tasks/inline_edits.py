@@ -7,8 +7,9 @@
     <lowercase>text</lowercase>        the text in lower case
 
 Tags are neither nested nor overlapping. The content is exact: spaces inside a tag belong to the
-edit, and nothing outside the tags changes. In the attribute `new`, "&" is written "&amp;" and
-'"' "&quot;"; the content is literal text. Any other "<" is ordinary text: only these exact tags
+edit, and nothing outside the tags changes. In the attribute `new`, "&" is written "&amp;",
+'"' "&quot;", "<" "&lt;" and ">" "&gt;" (and only these four entities are read there); the
+content is literal text. Any other "<" is ordinary text: only these exact tags
 are markup. A text that contains one of the tag strings literally cannot be marked (the markup
 would be ambiguous). This is not an XML editing language: there is no nesting, no other
 attribute and no other entity.
@@ -35,16 +36,23 @@ def has_markup(text: str) -> bool:
     return any(t in text for t in TAG_STRINGS)
 
 
+_ESCAPES = (("&", "&amp;"), ('"', "&quot;"), ("<", "&lt;"), (">", "&gt;"))
+_ENTITY = re.compile("|".join(re.escape(e) for _, e in _ESCAPES))
+_UNESCAPE = {e: c for c, e in _ESCAPES}
+
+
 def escape_attr(s: str) -> str:
-    return s.replace("&", "&amp;").replace('"', "&quot;")
+    for c, e in _ESCAPES:
+        s = s.replace(c, e)
+    return s
 
 
 def unescape_attr(s: str) -> str:
-    return s.replace("&quot;", '"').replace("&amp;", "&")
+    return _ENTITY.sub(lambda m: _UNESCAPE[m.group(0)], s)
 
 
 def tag(op: str, content: str, new: str | None = None) -> str:
-    if has_markup(content) or (new is not None and has_markup(new)):
+    if has_markup(content):
         raise MarkupError("the content contains a tag string of the convention")
     if op == "replace":
         return f'<replace new="{escape_attr(new or "")}">{content}</replace>'

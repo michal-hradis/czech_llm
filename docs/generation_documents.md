@@ -637,8 +637,9 @@ Run config: `configs/generation/det_inline.yaml`.
 
 - **Exact content.** Spaces inside a tag belong to the edit, and nothing outside the tags
   changes.
-- **Escaping.** In `new`, `&` is written `&amp;` and `"` is written `&quot;`. Everything else is
-  literal.
+- **Escaping.** In `new`, `&` is written `&amp;`, `"` `&quot;`, `<` `&lt;` and `>` `&gt;`; a raw
+  `<` or `>` there is an error. Only these four entities are read; everything else, and all tag
+  content, is literal.
 - **Only these exact tags are markup.** A `<` or a foreign tag such as `<b>` is ordinary text. A
   text that contains one of the convention's tag strings literally is not used, because its
   markup would be ambiguous.

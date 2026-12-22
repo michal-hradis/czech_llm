@@ -641,7 +641,7 @@ tasks:
       share: 0.1
     benchmark: {initial: false}
     instructions:
-      - {text: "Text obsahuje vyznačené úpravy: <delete>…</delete> smaž, <insert>…</insert> vlož, <replace new=\"X\">…</replace> nahraď textem X, <uppercase>…</uppercase> převeď na velká písmena a <lowercase>…</lowercase> na malá. Proveď je a značky odstraň; mezery uvnitř značek patří k úpravě a mimo značky nic neměň.", style: descriptive}
+      - {text: "Text obsahuje vyznačené úpravy: <delete>…</delete> smaž, <insert>…</insert> vlož, <replace new=\"X\">…</replace> nahraď textem X, <uppercase>…</uppercase> převeď na velká písmena a <lowercase>…</lowercase> na malá. V hodnotě new znamená &amp; znak &, &quot; uvozovky \", &lt; znak < a &gt; znak >. Proveď úpravy a značky odstraň; mezery uvnitř značek patří k úpravě a mimo značky nic neměň.", style: descriptive}
       - {text: "Proveď v textu všechny úpravy zapsané značkami (<delete> smazat, <insert> vložit, <replace new=\"…\"> nahradit hodnotou new, <uppercase> a <lowercase> změnit velikost písmen). Zbytek textu ponech přesně tak, jak je.", style: explicit_output}
       - {text: "V textu jsou značky úprav. Uplatni je: obsah <delete> zmizí, obsah <insert> se vloží, <replace new=\"…\"> se nahradí hodnotou new, <uppercase> a <lowercase> změní velikost písmen. Text mimo značky se nemění.", style: explicit_output}
       - {text: "Do textu jsem zapsal úpravy jako značky <delete>, <insert>, <replace new=\"…\">, <uppercase> a <lowercase>. Můžeš je provést a poslat mi čistý text bez značek?", style: user_request}

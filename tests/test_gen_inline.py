@@ -43,6 +43,23 @@ def test_escaping_literal_delimiters_and_empty_tags():
         M.tag("insert", "<delete>")
 
 
+@pytest.mark.parametrize("new", ["a < b", "x > y", 'řekl "ano" & dost', "<delete>", "&amp; doslova",
+                                 "&lt;", '<replace new="x">', "", "  mezery  "])
+def test_replace_attribute_round_trip(new):
+    t = M.tag("replace", "slovo", new)
+    assert "<" not in t[len("<replace new=\""):t.index("\">")]
+    [p] = M.parse("před " + t + " po")
+    assert p["op"] == "replace" and p["new"] == new and p["content"] == "slovo"
+    assert M.apply("před " + t + " po") == "před " + new + " po"
+    assert M.revert("před " + t + " po") == "před slovo po"
+
+
+def test_raw_angle_bracket_in_attribute_is_rejected():
+    with pytest.raises(M.MarkupError):
+        M.apply('<replace new="a < b">x</replace>')
+    assert M.apply('<replace new="a &lt; b &gt; c">x</replace>') == "a < b > c"
+
+
 def test_marking_canonical_edits():
     assert M.edit_tags("", "nové ") == "<insert>nové </insert>"
     assert M.edit_tags("staré ", "") == "<delete>staré </delete>"

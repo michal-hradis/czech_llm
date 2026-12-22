@@ -120,7 +120,7 @@ target_types:
           <uppercase>…</uppercase>, <lowercase>…</lowercase>; not nested, exact content, the rest
           of the text unchanged. An addition or removal around unchanged text is two inserts or
           deletes around it.
-        format_clause: 'Nevypisuj upravený text: vrať původní text a každou úpravu v něm vyznač značkou <delete>…</delete> (smazat), <insert>…</insert> (vložit), <replace new="nové">původní</replace> (nahradit), <uppercase>…</uppercase> nebo <lowercase>…</lowercase> (velká / malá písmena). Jinak text neměň.'
+        format_clause: 'Nevypisuj upravený text: vrať původní text a každou úpravu v něm vyznač značkou <delete>…</delete> (smazat), <insert>…</insert> (vložit), <replace new="nové">původní</replace> (nahradit), <uppercase>…</uppercase> nebo <lowercase>…</lowercase> (velká / malá písmena). V hodnotě new zapiš & jako &amp;, " jako &quot;, < jako &lt; a > jako &gt;. Jinak text neměň.'
         requires: [edits]
         empty_output: "<the source text unchanged>"
         checks: [edit_markup_parses, reverting_gives_source]
