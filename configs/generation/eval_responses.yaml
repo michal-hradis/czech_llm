@@ -1,0 +1,30 @@
+# Flawed responses with known errors (#36): eval.response_errors and eval.refine from the
+# accepted records of the #22 deterministic batch (det-22, production). No teacher is involved,
+# so the run is a production run; the upstream records must be production records too.
+#
+#   uv run czech-gen sample   --config configs/generation/eval_responses.yaml --out data/generation/eval-36-responses
+#   uv run czech-gen generate --config configs/generation/eval_responses.yaml --out data/generation/eval-36-responses
+#   uv run czech-gen validate --config configs/generation/eval_responses.yaml --out data/generation/eval-36-responses
+name: eval-responses
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 36
+tasks:
+  eval.response_errors:
+    n: 60
+    sampler: flawed_response
+    generator: response_errors
+    from_runs: [data/generation/det-22]
+    parameters: {n_errors: {choice: {0: 1, 1: 2, 2: 1}}}
+    format_share: 0.2
+    max_words: 700
+  eval.refine:
+    n: 40
+    sampler: flawed_response
+    generator: refined_response
+    from_runs: [data/generation/det-22]
+    parameters: {n_errors: {choice: {0: 1, 1: 3, 2: 1}}, feedback: {choice: {given: 1, none: 1}}}
+    format_share: 0.2
+    max_words: 700

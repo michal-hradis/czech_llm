@@ -166,7 +166,7 @@ class Run:
 
     # ------------------------------------------------------------------ steps
     def sample(self, store: RunStore) -> dict:
-        ctx = SampleCtx(self.pool, self.cat, self.seed)
+        ctx = SampleCtx(self.pool, self.cat, self.seed, self.mode)
         report = {}
         for tid, spec in self.specs.items():
             if spec.get("from_task"):

@@ -124,7 +124,7 @@ def cmd_validate(args) -> None:
     n = 0
     records = read_records(args.out)
     for gen in run.generators.values():
-        gen.records = records              # projections recompute their target from the upstream record
+        gen.records = records                   # projections recompute from their upstream record
     for rec in records.values():
         n += 1
         problems = check_record(rec, run.pool, run.cat, run.generators.get(rec["task_id"]),
