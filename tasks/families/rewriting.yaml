@@ -678,3 +678,74 @@ tasks:
       edits of a command in the original text) is the inline_edit_markup representation of
       rw.selective_edit.
     related: [rw.selective_edit, corr.ocr_correct, ext.text_diff]
+
+  - id: rw.entity_replace
+    name: Přejmenování osoby se skloňováním
+    purpose: Replace every mention of one specified person by a specified new name of the same gender, in the grammatical case of each mention, and leave everything else (other people included) unchanged (#58). Unlike rw.selective_edit, the old name occurs in several inflected forms and the new one must be inflected to match; unlike rw.anonymize, the user names one entity and its replacement.
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: "passage of 10-300 words mentioning the person (or, for n_mentions=0, only other people)"}
+      - {name: old, description: "the person to rename: first name and surname in the nominative (part of the instruction)"}
+      - {name: new, description: "the new name in the nominative, same gender (part of the instruction)"}
+      - {name: old_acc, description: "the person to rename in the accusative (part of the instruction)"}
+      - {name: new_acc, description: "the new name in the accusative (part of the instruction)"}
+    sources:
+      resources: [dataset_contemporary, morfflex, teacher_llm]
+      select: {genre: [news, administrative, periodical, web], text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [10, 300]
+      notes: >-
+        Deterministic route (czech_gen/det/rename.py): sentences built from case-diverse templates
+        (all seven cases, prepositions, agreeing verbs, titles and addresses) about the target
+        person and 0-3 distractor people (another person, the same first name, a family member of
+        the other gender with the same surname, a similar surname, the same surname with another
+        first name), with names from an explicit declension table of regular Czech first names and
+        surnames. The sentences form a short synthetic passage with neutral fillers, or are
+        inserted at sentence ends of a clean contemporary passage that holds no surname of the
+        table. Real natural text (a teacher or UD gold proper nouns locating the mentions) is a
+        later route.
+    parameters:
+      - {name: n_mentions, values: 0-6, description: "mentions of the person (0: only other people occur, the text stays as it is)"}
+      - {name: mention_style, values: [full_name, full_and_surname], description: "full_name = every mention is the full name; full_and_surname = after a first full mention, a mention can be a title and the surname (pan Novák, s paní Novákovou) or an address („Pane Nováku, …“), only when no other person of the text has that surname"}
+      - {name: gender, values: [male, female], description: "gender of the person and of the new name (the same: only the name forms change)"}
+    canonical_target:
+      type: text_edit
+      notes: "One edit per mention of the person: a full-name mention becomes the new full name, a surname mention the new surname, in the same case. Titles (pan, paní) and the rest of the text are not edited. Edit type entity_replace, with the case. In the dative and locative of a male full name the first name takes -u (Janu Novákovi)."
+    representations:
+      default: corrected_text
+      supported: [corrected_text, unchanged_marker, inline_edit_markup]
+    generation:
+      method: deterministic
+      description: Mentions are generated at recorded positions with their case and form; the target replaces those of the person by the new name's form of the same case (czech_gen.det.rename, #58).
+      resources: [dataset_contemporary]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [recomputed from the recorded mentions and the declension table, every mention is the declared form of its person, no surname of the table outside the recorded mentions, the old full name does not survive, distractor mentions unchanged]
+      format: [representation checks]
+      metric: [exact match]
+    edge_cases:
+      description: "The person is not mentioned (n_mentions=0), while people with the same first name, surname or a similar surname may be: the text unchanged / BEZ ZMĚN."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Přejmenuj v textu {old_acc} na {new_acc}. Zachovej správné pády a zbytek textu nech beze změny.", style: explicit_output}
+      - {text: "V textu nahraď osobu jménem „{old}“ jménem „{new}“. Nové jméno skloňuj stejně jako původní a nic jiného neměň.", style: descriptive}
+      - {text: "Potřebuju v tom textu místo {old_acc} mít {new_acc}. Dej nové jméno vždy do správného tvaru, jinak nic neupravuj.", style: user_request}
+      - {text: "{old} → {new}: přejmenuj ve všech tvarech, zbytek ponech.", style: terse}
+      - {text: "Nahraď ve všech tvarech osobu „{old}“ osobou „{new}“; ostatní osoby i text ponech.", style: explicit_output, heldout: true}
+    examples:
+      - input: {text: "Jan Novák přišel na schůzi. S Janem Novákem se pak setkal starosta. Jan Novák předal starostovi dopis.", old: "Jan Novák", new: "Petr Svoboda", old_acc: "Jana Nováka", new_acc: "Petra Svobodu"}
+        parameters: {n_mentions: 3, mention_style: full_name, gender: male}
+        target:
+          text: "Petr Svoboda přišel na schůzi. S Petrem Svobodou se pak setkal starosta. Petr Svoboda předal starostovi dopis."
+          edits: [{original: "Jan Novák", replacement: "Petr Svoboda", type: entity_replace}, {original: "Janem Novákem", replacement: "Petrem Svobodou", type: entity_replace}, {original: "Jan Novák", replacement: "Petr Svoboda", type: entity_replace, occurrence: 1}]
+        representation: corrected_text
+        output: "Petr Svoboda přišel na schůzi. S Petrem Svobodou se pak setkal starosta. Petr Svoboda předal starostovi dopis."
+    limitations: >-
+      Person names only, same gender and number (no agreement changes outside the name), regular
+      paradigms of a small explicit name table; no aliases, pronoun coreference or first-name-only
+      mentions. The deterministic passages are template sentences (inserted into real text or with
+      fillers), so the inserted sentences are not about the passage's topic. Dative and locative of
+      male first names follow the -u convention before a surname.
+    related: [rw.selective_edit, rw.anonymize, ext.coreference]

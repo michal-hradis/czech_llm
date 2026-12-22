@@ -54,6 +54,7 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `morph.pos_tag` | `ud_sentences` → `ud_annotation` | UD UPOS, as above. In selected mode, categorially ambiguous words. | mode; tag_names; tagset_scope (rendering) |
 | `morph.feature_identify` | `ud_sentences` → `ud_annotation` | One word with 1–3 requested UD features, or "all". Forms that the treebank annotates with several feature sets are preferred. | features; n_words 1 |
 | `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
+| `rw.entity_replace` | `person_mentions` → `rename_target` | The instruction names one person (first name and surname) and a new name of the same gender. Template sentences (all seven cases, prepositions, agreeing verbs, titles, addresses) mention the person n_mentions times and 0–3 distractor people: another person, the same first name, a family member of the other gender (Nováková next to Novák), a similar surname (Nováček), the same surname with another first name. Names come from an explicit declension table (12 + 12 first names, 22 surname families; see [Renaming a person](#renaming-a-person-58)). **Synthetic:** the sentences with 0–3 neutral fillers form the passage (the sampled document is only the sampling unit). **Insertion:** the sentences go, in order, after sentence ends of a clean contemporary passage that holds no surname form of the table. The target replaces each mention of the person by the new name in the same case and form. Run config `configs/generation/det_entity_rename.yaml` (#58). | gender male / female; mention_style full_name / full_and_surname; n_mentions 0–6 |
 
 Every record records how its target was made:
 - `generation.method` is `deterministic`, or `annotation` for UD.
@@ -307,7 +308,36 @@ Smoke batch on v0.2 train (`configs/generation/det_record_ops.yaml`, 120 records
 `czech-gen validate` without problems, every record presented): filter 23, filter + sort 25,
 count 14, sort 13, project + deduplicate 11, project 11, filter + sort + project 9, join 8,
 filter + count 5; 6 empty results; output sizes 0-10 records (median 3). The sample is in
-`/mnt/maia/czech_llm_data/generation/det-28-recops/` (`sample.md`).
+`/mnt/maia/czech_llm_data/generation/det-28-recops/` (`sample.md`); after the review of #76 the batch was
+regenerated in `v2/` (120 accepted, every record presented; the empty-result clause is chosen by
+operation, not by the result).
+
+## Renaming a person (#58)
+
+`rw.entity_replace` (`czech_gen/det/rename.py`) renames one specified person in the
+grammatical case of each mention; the deterministic route generates the mentions, so the
+annotation is complete by construction (validation checks that no surname form of the table
+occurs outside the recorded mentions, also in the real background of the insertion route).
+
+- **Declension table.** Explicit forms (nominative to instrumental) of regular first names
+  (Jan, Petr, Pavel, Tomáš, Jiří, Martin, Karel, Josef, Lukáš, Ondřej, Michal, David; Eva, Jana,
+  Marie, Lucie, Petra, Hana, Kateřina, Lenka, Tereza, Alena, Zuzana, Martina) and surnames
+  (Novák, Svoboda, Černý, Němec, Marek, …, and the similar Nováček, Horáček, Dvořáček, Králík,
+  Mareš); female surnames (-ová, -á) follow the adjectival declension. The dative and locative
+  of a male first name take -u before a surname (Janu Novákovi), as the codified norm prefers;
+  the input uses the same convention, so the student can mirror it. A readable copy of the
+  table is in the smoke sample (`data/generation/det-58-rename/sample.md`).
+- **Mentions.** The first mention of a person is the full name. Under `full_and_surname`,
+  later ones may be a title and the surname (pan Novák, s panem Novákem, paní Novákovou) or an
+  address („Pane Nováku, …“); only the surname is edited, the title stays (the gender does not
+  change). A surname alone is used only when no other person of the text has that surname and
+  gender. Distractors are never edited: the same first name, a family member of the other gender
+  (whose surname contains the target's: Novák / Nováková), a similar surname, the same surname
+  with another first name (then the target is always named in full).
+- **Limits.** Person names of one gender and number only (no agreement changes), a small name
+  table, no aliases, pronoun coreference or first-name-only mentions; template sentences are not
+  about the passage's topic. Real natural text, where a teacher (or UD gold proper nouns)
+  locates the mentions and the replacement is inflected (#52), is a later route.
 
 ## Real OCR and its transcriptions
 
