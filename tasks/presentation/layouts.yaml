@@ -24,6 +24,13 @@ labels:
   query: {labels: [Dotaz, Hledaný dotaz, Otázka uživatele], tag: dotaz}
   items: {labels: [Úseky, Části textu, Položky], tag: useky}
   candidates: {labels: [Pasáže, Kandidáti, Výsledky vyhledávání, Úryvky], tag: pasaze}
+  request: {labels: [Zadání, Úloha, Požadavek], tag: zadani}
+  response: {labels: [Odpověď, Odpověď ke kontrole, Návrh odpovědi], tag: odpoved}
+  feedback: {labels: [Připomínky, Zpětná vazba, Výtky], tag: pripominky}
+  claim: {labels: [Tvrzení, Ověřované tvrzení, Výrok ke kontrole], tag: tvrzeni}
+  premise: {labels: [Text, Výchozí text, Premisa], tag: premisa}
+  hypothesis: {labels: [Hypotéza, Tvrzení, Věta ke kontrole], tag: hypoteza}
+  requirements: {labels: [Požadavky, Požadavky zadání, Body ke kontrole], tag: pozadavky}
   history: {labels: [Předchozí konverzace, Kontext rozhovoru, Předchozí zpráva uživatele], tag: kontext}
   schema: {labels: [Schéma vyhledávání, Popis vyhledávacího rozhraní, Rozhraní vyhledávače], tag: schema}
 

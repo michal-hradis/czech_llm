@@ -4,13 +4,13 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**108 tasks** in 12 families. Benchmark candidates: **38 tasks**.
+**112 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
 | [morphology](#morphology) | 10 | 5 | 4 |
 | [correction](#correction) | 17 | 8 | 9 |
-| [extraction](#extraction) | 12 | 5 | 5 |
+| [extraction](#extraction) | 13 | 6 | 5 |
 | [retrieval](#retrieval) | 13 | 6 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
 | [discourse](#discourse) | 10 | 3 | 3 |
@@ -20,10 +20,11 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [translation](#translation) | 5 | 1 | 1 |
 | [generation](#generation) | 6 | 0 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
+| [evaluation](#evaluation) | 3 | 2 | 0 |
 
-Generation method: annotation 5, deterministic 21, hybrid 69, teacher 12, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 29, reference+judge 10, reference+silver 8, silver 36, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 16, `ordering` 1, `ranking` 1, `records` 18, `segmentation` 3, `spans` 10, `text` 20, `text_edit` 18, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 5, deterministic 24, hybrid 69, teacher 13, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 32, reference+judge 10, reference+silver 8, silver 37, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 17, `ordering` 1, `ranking` 1, `records` 20, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 18, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -871,6 +872,7 @@ Correct OCR recognition errors in historical print without touching the period o
 | Canonical target | `text_edit` – Edits are character-level, aligned to the OCR input; edit types: substitution, insertion, deletion, split, merge. |
 | Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans |
 | Generation | **hybrid** – Deterministic for (a) and (b): the target is the clean text and edits come from the character alignment (align_tool). For (c) a teacher corrects; its output is aligned back to the input and rejected if any edit is not explainable as an OCR confusion (edit distance per word > 2, word reordering, inserted words, changed orthography such as "jest"->"je"). |
+| Route `teacher` | **teacher** – (c) Real uncorrected OCR (semANT pages without a transcription) with a teacher target, #34. The teacher lists the misread words of numbered lines with their corrections; code anchors them and builds the edits on the OCR input, layout kept and nothing added. Recognition-error heuristics (more than 2 character edits, edition spelling, a lexicon word form) are diagnostic flags; an explicit conservative subset (ocr_teacher_conservative) rejects them. Silver: the record has input_kind teacher and names the route and the model; unchanged passages are not verified negatives. Optional: not in the initial production mix (synthetic noise and aligned real OCR are the main sources); at most a small inspected conservative subset. |
 | Evaluation | reference |
 | Benchmark candidate | yes (ocr, historical, applications) – Aligned real OCR/transcription pairs where available, plus synthetic OCR noise (ocr_noise_model) applied to clean historical texts of the test split; both have known references. Scores are reported per input kind. |
 
@@ -931,6 +933,7 @@ Detect likely OCR errors without correcting them (useful for human-in-the-loop c
 | Canonical target | `text_edit` – Same target as corr.ocr_correct; only the flagged_spans / span renderings are used, i.e. the edits' source spans. |
 | Representations | **flagged_spans** (default) |
 | Generation | **deterministic** – Reuses corr.ocr_correct targets from aligned_real and synthetic inputs; the flagged spans are the source sides of the edits, expanded to whole words when granularity=word. |
+| Route `teacher` | **teacher** – The teacher route of corr.ocr_correct on real uncorrected OCR (#34): the flagged spans are the source sides of the teacher's checked corrections. Silver; the record names the route and the model. |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
@@ -1709,6 +1712,7 @@ Extracting information that is present in the source, in the source's exact word
 | [`ext.coreference`](#extcoreference--zmínky-o-entitě-a-koreference) | Zmínky o entitě a koreference | 2 | `spans` | hybrid |  |
 | [`ext.metadata`](#extmetadata--extrakce-metadat-dokumentu) | Extrakce metadat dokumentu | 1 | `records` | hybrid | ✓ |
 | [`ext.statements`](#extstatements--extrakce-tvrzení-faktů-názorů-a-argumentů) | Extrakce tvrzení, faktů, názorů a argumentů | 2 | `spans` | teacher |  |
+| [`ext.atomic_claims`](#extatomic_claims--rozklad-textu-na-jednoduchá-tvrzení) | Rozklad textu na jednoduchá tvrzení | 1 | `records` | teacher |  |
 | [`ext.quotations`](#extquotations--extrakce-citací-a-jejich-mluvčích) | Extrakce citací a jejich mluvčích | 2 | `records` | hybrid |  |
 | [`ext.keyphrases`](#extkeyphrases--extrakce-klíčových-slov-a-frází) | Extrakce klíčových slov a frází | 2 | `spans` | hybrid |  |
 | [`ext.schema_records`](#extschema_records--extrakce-záznamů-podle-zadaného-schématu) | Extrakce záznamů podle zadaného schématu | 1 | `records` | teacher | ✓ |
@@ -2057,6 +2061,7 @@ Extract the sentences or clauses that are main claims, statements of fact, opini
 - „Vypiš z textu věty, které vyjadřují názor autora nebo jiné osoby. Věty uváděj v přesném znění.“ *(descriptive)*
 - „Najdi hlavní tvrzení textu a ocituj ho.“ *(terse)*
 - „Odděl v textu fakta od názorů: věty s fakty označ <fakt>…</fakt> a věty s názory <názor>…</názor>.“ *(explicit_output)*
+- „Vypiš z textu věty, které uvádějí jen fakta, tedy ověřitelné údaje; věty, ve kterých je i názor nebo hodnocení, vynech. Věty uváděj v přesném znění.“ *(descriptive)*
 
 **Example 1** (representation `span_list`; statement_type: opinion; granularity: sentence):
 
@@ -2085,6 +2090,50 @@ Output:
 **Limitations:** The fact/opinion boundary is graded (evaluative adjectives in news). Two-pass agreement removes the hardest cases, so the data under-represents subtle opinions; the benchmark should add manually labelled items before this task enters it.
 
 Related: `sem.assertion_status`, `cls.text_type`, `ext.quotations`, `sum.extractive`
+
+### `ext.atomic_claims` – Rozklad textu na jednoduchá tvrzení
+
+Decompose a passage into standalone, minimal, checkable claims in natural Czech, each with the source sentence that states it, its kind (fact, opinion, assumption) and whether it is stated explicitly or inferred; optionally with subject, relation and object.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / medium |
+| Inputs | `text`: passage, 40-200 words (contemporary or historical) |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `sentence_splitter`, `teacher_llm`; select: genre: news, periodical, web, administrative, scientific, encyclopedic, nonfiction, spoken; text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 40–200 words. Informative genres (claims about the world, opinions and assumptions of named sources). The same annotation is the intermediate record of claim verification (sem.claim_verify), NLI (sem.nli) and statement extraction (ext.statements): the teacher also writes minimally edited contradicting claims and plausible unstated claims, which those tasks reuse without another teacher call for the claims. |
+| Canonical target | `records` – Fields: tvrzeni (the claim, a standalone Czech sentence: pronouns resolved, time, place, quantity, negation, modality, conditions and attribution kept), druh (fakt \| názor \| předpoklad), zpusob (výslovně \| odvozeně; only with include_inferred), doklad (the source sentence, verbatim, anchored by code), with structure=with_triples also subjekt, vztah, objekt (null when the claim is not a simple relation). Records in text order. The target is one valid decomposition, not an exhaustive or unique gold one. |
+| Representations | **json** (default), lines, markdown_table |
+| Generation | **teacher** – The passage is split into numbered sentences; the teacher writes the claims with the number of the sentence that states each (offsets are the code's), their kind and explicitness, and optionally triples. In the same answer it writes minimal contradicting edits of some claims (one changed property: negation, quantity, name, date, temporal order, modality) and plausible claims the text does not state, for the derived verification tasks. |
+| Evaluation | silver – many valid decompositions exist; compare information coverage and correctness on samples, not exact strings |
+| Benchmark candidate | no |
+
+**Parameters:** `claim_types` (all, facts_only) – all kinds, or only claims presented as facts; `include_inferred` (True, False) – also list claims that follow from the text without being stated (then marked odvozeně); `structure` (claims, with_triples) – with_triples: also subject, relation and object where the claim has them (null otherwise; claims are never forced into triples)
+
+**Validation:** target – every claim has a valid source sentence; claims are distinct; kinds from the enum; contradicting edits differ from their claim in a few words. Format – schema valid; doklad verbatim in the text. Metric – claim precision/recall after semantic matching; kind accuracy; evidence sentence accuracy.
+
+**Empty / no-change cases:** facts_only on an opinion piece: only the few factual claims (possibly none: [] / Žádné). (share 0.05)
+
+**Instruction seeds:**
+
+- „Rozlož text na jednoduchá samostatná tvrzení. Každé tvrzení musí být srozumitelné i bez textu a obsahovat jen jednu informaci.“ *(descriptive)*
+- „Vypiš jednotlivá tvrzení obsažená v textu.“ *(terse)*
+- „Rozepiš mi, co všechno se v tom textu tvrdí, bod po bodu.“ *(user_request)*
+- „Převeď text na seznam atomických tvrzení. U každého uveď druh (fakt, názor, předpoklad) a větu textu, ze které pochází.“ *(explicit_output, held out)*
+
+**Example 1** (representation `json`; claim_types: all; include_inferred: False; structure: claims):
+
+```text
+Nová lávka přes Vltavu byla otevřena v pondělí. Podle starosty je to nejhezčí stavba posledních let. Lávka stála 180 milionů korun.
+```
+
+Output:
+
+```text
+[{"tvrzeni": "Nová lávka přes Vltavu byla otevřena v pondělí.", "druh": "fakt", "doklad": "Nová lávka přes Vltavu byla otevřena v pondělí."}, {"tvrzeni": "Podle starosty je nová lávka přes Vltavu nejhezčí stavbou posledních let.", "druh": "názor", "doklad": "Podle starosty je to nejhezčí stavba posledních let."}, {"tvrzeni": "Nová lávka přes Vltavu stála 180 milionů korun.", "druh": "fakt", "doklad": "Lávka stála 180 milionů korun."}]
+```
+
+**Limitations:** Teacher silver: the decomposition is one of many valid ones and need not be exhaustive; the fact/opinion/assumption boundary is graded. Inferred claims are the teacher's judgement. The source sentence comes from the code's sentence splitter, so a claim stated across a splitter error points to one part.
+
+Related: `ext.statements`, `sem.claim_verify`, `sem.nli`, `sem.assertion_status`
 
 ### `ext.quotations` – Extrakce citací a jejich mluvčích
 
@@ -5026,7 +5075,7 @@ Select the K sentences that best summarize a text, returned as ids or verbatim.
 
 **Instruction seeds:**
 
-- „Vyber věty, které text nejlépe shrnují (počet vět: {k}). Odpověz jejich čísly.“ *(explicit_output)*
+- „Vyber věty, které text nejlépe shrnují (počet vět: {k}). Odpověz jejich označeními.“ *(explicit_output)*
 - „Které věty jsou pro obsah textu nejdůležitější? Vypiš {k} z nich v přesném znění.“ *(user_request)*
 
 **Example 1** (representation `ids`; k: 2; order: document_order):
@@ -6813,3 +6862,192 @@ Tomáše Hrubého
 **Limitations:** Errors compound: a misclassified passage removes or adds all its entities, so both component targets are validated before composition. Passage 3 (a culture minister in a labour dispute) is a deliberate hard negative whose label depends on the category definition; definitions are stated in the instruction.
 
 Related: `cls.custom_categories`, `ext.ner`, `ext.custom_entities`, `ret.relevance_classify`
+
+## evaluation
+
+**Evaluating and refining responses.**
+
+Judging a response to a task request and improving it (#36). The request is a complete task
+prompt (instruction and input) as a student model sees it; the response is an answer to it.
+Shared rules:
+
+* **Localized, typed errors instead of scores.** A judgment lists the concrete errors of the
+  response (what is wrong, the erroneous text, what the correct answer has), never a global
+  1-5 rating. A correct response has no errors; this is a regular answer.
+* **Errors are known by construction where possible.** Flawed responses are made from canonical
+  records by controlled perturbations (czech_gen/perturb.py): missing or extra items, wrong
+  values, labels, identifiers or order, malformed format. The error records are the
+  difference between the correct and the flawed answer.
+* **Valid alternatives are not errors.** Perturbations never produce another valid answer
+  (e.g. a reordering of equally relevant passages), and a limit ("nejvýše tři") is not a
+  requirement to reach it.
+* **Silver stays silver.** When the correct answer comes from a teacher record, the judgment
+  is only as good as that record; records keep their upstream provenance.
+
+| id | name | P | target | method | benchmark |
+|---|---|---|---|---|---|
+| [`eval.response_errors`](#evalresponse_errors--nalezení-chyb-v-odpovědi) | Nalezení chyb v odpovědi | 1 | `records` | deterministic |  |
+| [`eval.refine`](#evalrefine--oprava-odpovědi-podle-zadání) | Oprava odpovědi podle zadání | 1 | `text` | deterministic |  |
+| [`eval.instruction_compliance`](#evalinstruction_compliance--kontrola-dodržení-pokynů-zadání) | Kontrola dodržení pokynů zadání | 2 | `labels` | deterministic |  |
+
+### `eval.response_errors` – Nalezení chyb v odpovědi
+
+Given a task request and a response to it, list the errors of the response - each with its type, the erroneous text of the response and what the correct answer has - or report that the response is correct.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `request`: the complete task prompt: instruction and input, as presented to a student model; `response`: a response to the request, correct or with 1-3 errors |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. Requests and correct answers are #24 presentations of accepted canonical records of earlier runs (deterministic #22 and teacher #23 records); the sources are those of the upstream record, so the exclusions apply unchanged. Flawed responses are controlled perturbations of the canonical target re-rendered in the same format, or format errors of the rendered answer. |
+| Canonical target | `records` – Fields: typ (chybějící údaj \| nadbytečný údaj \| chybná hodnota \| chybné pořadí \| chybný identifikátor \| chybný formát \| neopravená chyba \| nežádoucí změna), uryvek (verbatim, span of the response, widened to its JSON object or line when the text alone is not unique; null when a whole item is missing), spravne (what the correct answer has there; null when the text should be removed). Records in response order, missing content last. A correct response has no records. |
+| Representations | **json** (default), lines, markdown_table |
+| Generation | **deterministic** – The upstream record is presented (#24); perturbations chosen on its canonical target (by canonical ids, span offsets or token indices) are re-rendered in the same rendering, format errors are applied to the rendered answer. The difference between the correct and the flawed answer, split by perturbation, gives the error records; an instance whose errors touch or cannot be told apart is not used. |
+| Evaluation | reference – errors are known by construction; a teacher-derived upstream answer makes the record silver |
+| Benchmark candidate | no |
+
+**Parameters:** `n_errors` (0-3) – number of errors made in the response (0 = correct response); not stated in the instruction; `source_task` (task id of the upstream record) – metadata: the task of the request
+
+**Validation:** target – undoing the recorded errors gives the correct answer; uryvek is a span of its error region of the response; the number of errors is n_errors; typ from the enum. Format – schema valid; verbatim fields are substrings of the response. Metric – error detection precision/recall per type (matched by uryvek overlap and typ); binary accuracy correct vs. flawed.
+
+**Empty / no-change cases:** A correct response: no records - [] (json) or Žádné (lines, markdown_table). (share 0.25)
+
+**Instruction seeds:**
+
+- „Zkontroluj, zda odpověď správně plní zadání. Vypiš všechny chyby, které obsahuje: u každé uveď typ chyby, chybný úsek odpovědi a správné znění.“ *(descriptive)*
+- „Najdi chyby v odpovědi na zadání.“ *(terse)*
+- „Mohl bys projít tuhle odpověď a říct mi, co je v ní špatně?“ *(user_request)*
+- „Posuď odpověď na zadanou úlohu. Pro každou chybu urči její typ (chybějící údaj, nadbytečný údaj, chybná hodnota, chybné pořadí, chybný identifikátor, chybný formát, neopravená chyba, nežádoucí změna), ocituj chybné místo odpovědi a uveď, co tam má být.“ *(explicit_output, held out)*
+
+**Example 1** (representation `json`; n_errors: 1; source_task: seg.reorder):
+
+```text
+{
+ "request": "Seřaď věty tak, aby dávaly smysl. Odpověz pouze pořadím identifikátorů oddělených čárkou.\n\n[A] Pak jsme šli domů.\n[B] Ráno jsme vstali.\n[C] Odpoledne jsme byli v lese.",
+ "response": "B, A, C"
+}
+```
+
+Output:
+
+```text
+[{"typ": "chybné pořadí", "uryvek": "A, C", "spravne": "C, A"}]
+```
+
+**Example 2** (representation `lines`; n_errors: 0; source_task: ext.ner):
+
+```text
+{
+ "request": "Vypiš z textu všechna jména osob, každé na samostatný řádek.\n\nText:\nKarel Čapek psal s bratrem Josefem.",
+ "response": "Karel Čapek\nJosefem"
+}
+```
+
+Output:
+
+```text
+Žádné
+```
+
+**Limitations:** Perturbations are simpler and more regular than natural model errors; responses of real models judged by a teacher are the planned complement. Errors are only those of the canonical answer's format and content: other valid answers (paraphrased summaries, other tie orders) are never shown as responses, so the task does not teach accepting them. A teacher-derived correct answer can itself be wrong.
+
+Related: `eval.refine`, `sum.faithfulness_check`, `tr.error_detect`
+
+### `eval.refine` – Oprava odpovědi podle zadání
+
+Given a task request, a response and optionally feedback naming its errors, return the corrected response - correct errors only and keep everything that is already correct, including the format.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `request`: the complete task prompt: instruction and input; `response`: a response, correct or with 1-3 errors; `feedback`: optional: the errors of the response, one per line (feedback=given) |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. As eval.response_errors; the feedback is written from the known error records. |
+| Canonical target | `text` – The correct answer in the response's output format (the upstream record's rendering). |
+| Representations | **plain** (default) |
+| Generation | **deterministic** – The correct answer of the presented upstream record (see eval.response_errors); the feedback lists the recorded errors in fixed Czech templates. |
+| Evaluation | reference – the correct answer is known; silver when the upstream record is a teacher record |
+| Benchmark candidate | no |
+
+**Parameters:** `n_errors` (0-3) – number of errors in the response; not stated; `feedback` (given, none) – whether the errors are listed in the input; with none the model finds them itself (a correct response is returned unchanged); `source_task` (task id of the upstream record) – metadata: the task of the request
+
+**Validation:** target – undoing the recorded errors of the response gives the target; a response without errors is returned unchanged. Format – non-empty. Metric – exact match after format normalization; error-fix rate; rate of changes to correct parts.
+
+**Empty / no-change cases:** feedback=none and a correct response: the response unchanged. (share 0.2)
+
+**Instruction seeds:**
+
+- „Oprav odpověď tak, aby správně plnila zadání. Neměň nic, co je už správně, a zachovej formát odpovědi. Vrať jen opravenou odpověď.“ *(descriptive)*
+- „Oprav chyby v odpovědi.“ *(terse)*
+- „Uprav odpověď podle připomínek. Oprav jen to, co připomínky uvádějí, a vrať celou opravenou odpověď.“ *(descriptive)*
+- „Tahle odpověď asi není úplně dobře. Oprav ji, ať odpovídá zadání.“ *(user_request, held out)*
+
+**Example 1** (representation `plain`; n_errors: 1; feedback: given; source_task: seg.reorder):
+
+```text
+{
+ "request": "Seřaď věty tak, aby dávaly smysl. Odpověz pouze pořadím identifikátorů oddělených čárkou.\n\n[A] Pak jsme šli domů.\n[B] Ráno jsme vstali.\n[C] Odpoledne jsme byli v lese.",
+ "response": "B, A, C",
+ "feedback": "- Pořadí „A, C“ je špatné, správně je „C, A“."
+}
+```
+
+Output:
+
+```text
+B, C, A
+```
+
+**Limitations:** Only errors made by the perturbations are corrected; the target is the canonical answer, so a response that is correct in another valid way never occurs as input.
+
+Related: `eval.response_errors`
+
+### `eval.instruction_compliance` – Kontrola dodržení pokynů zadání
+
+Given a task request, a response and a list of requirements quoted from the request (format, length, count, what to answer when there is nothing), decide for each requirement whether the response meets it.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `request`: the complete task prompt: instruction and input; `response`: a response, meeting all requirements or breaking 1-2 of them; `requirements`: 1-5 labelled requirement clauses quoted verbatim from the request |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. As eval.response_errors. The requirements are the clauses the #24 presenter composed from the record's parameters and rendering: stated parameter clauses, the format clause and the empty-answer clause; the core task instruction is not a requirement (content correctness is eval.response_errors). |
+| Canonical target | `labels` – One label per requirement (per_item). A requirement is judged on its own: a limit ("nejvýše 50 slov") is met by a shorter answer, and the content of the answer is not judged. |
+| Representations | **per_item_lines** (default), json |
+| Generation | **deterministic** – Only mechanically checkable, applicable clauses are labelled (format, the empty answer for an empty target, the number of queries, summary length, kept line breaks). Every requirement is checked on the correct answer (which must meet all) and on the response; the labels are the check results. Violations are deterministic: another offered rendering of the same target, an unclosed JSON answer, commentary when the format clause asks for the answer alone, a prose sentence instead of the prescribed empty answer, a query fewer than asked, source sentences appended to the canonical summary and re-rendered, joined line breaks. A response whose broken requirements are not exactly the intended ones is not used. |
+| Evaluation | reference – violations are known by construction; a teacher-derived upstream answer makes the 'splněno' labels silver |
+| Benchmark candidate | no |
+
+**Parameters:** `n_violations` (0-2) – number of requirements the response breaks; not stated; `source_task` (task id of the upstream record) – metadata: the task of the request
+
+**Validation:** target – exactly n_violations requirements are nesplněno and they are the intended ones; the correct answer meets every requirement; every requirement is verbatim in the request; a response without violations equals the correct answer. Format – every requirement id labelled once. Metric – per-requirement accuracy; accuracy on nesplněno.
+
+**Empty / no-change cases:** A response that meets every requirement: all splněno. (share 0.25)
+
+**Instruction seeds:**
+
+- „Zkontroluj, zda odpověď dodržuje uvedené požadavky zadání. U každého požadavku napiš, zda je splněn. Věcnou správnost odpovědi neposuzuj.“ *(descriptive)*
+- „Splňuje odpověď jednotlivé požadavky?“ *(terse)*
+- „Koukni, jestli ta odpověď dodržela, co se po ní chtělo – projdi ty body jeden po druhém.“ *(user_request)*
+- „Pro každý vypsaný požadavek urči „splněno“, nebo „nesplněno“ podle toho, zda ho odpověď dodržuje. Obsah odpovědi nehodnoť, jen dodržení požadavků.“ *(explicit_output, held out)*
+
+**Example 1** (representation `per_item_lines`; n_violations: 1; source_task: ret.query_generate):
+
+```text
+{
+ "request": "Napiš k textu dotazy, na které odpovídá. Napiš dva dotazy. Každý dotaz napiš na samostatný řádek.\n\nText:\nKarel Čapek napsal hru R.U.R. v roce 1920.",
+ "response": "Kdo napsal R.U.R.?",
+ "requirements": {
+  "q1": "Napiš dva dotazy.",
+  "q2": "Každý dotaz napiš na samostatný řádek."
+ }
+}
+```
+
+Output:
+
+```text
+q1: nesplněno
+q2: splněno
+```
+
+**Limitations:** Only requirements the presenter composes are covered, and only some can be broken deterministically (format, empty answer, count, summary length, line breaks); topical or stylistic requirements (audience, style of queries) are always met in the data. The correct answer's compliance is assumed, which is silver for teacher records.
+
+Related: `eval.response_errors`, `eval.refine`
