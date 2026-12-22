@@ -27,6 +27,7 @@ same records by construction.
 from __future__ import annotations
 
 import json
+import random
 import re
 
 from czech_bench.text import words
@@ -62,13 +63,15 @@ SAME = {("text", "prose"), ("markdown_table", "markdown_table"), ("json", "json"
 MAX_LEN = {"název": 90, "autor": 60, "překladatel": 60, "místo vydání": 60, "vydavatel": 70}
 _PSP_TITLE = re.compile(r"^Stenoprotokol (\S+) – (\S+) (\d{1,2})\. (\S+) (\d{4})$")
 _BAD = re.compile(r"[\n|\"\\\t]|\s–\s|^\s|\s$|\s{2}")
+# a value that is only dashes reads as the table's missing-value marker "–": it is a missing value
+_DASHES = re.compile(r"^[-–—‒―]+$")
 
 
 def _clean(v) -> str | None:
     if v is None:
         return None
     v = re.sub(r"[\s:;,/]+$", "", str(v).strip())
-    return v or None
+    return None if not v or _DASHES.match(v) else v
 
 
 def catalogue_row(doc: dict) -> dict | None:
@@ -167,10 +170,17 @@ def render_data(fmt: str, catalogue: str, keys: list[str], rows: list[dict]) -> 
 def unambiguous(params: dict, keys: list[str], rows: list[dict]) -> bool:
     """Values that cannot be told apart from the separators of a rendering are not used with it:
     commas in the prose input (the phrases are comma-separated; the quoted first value may have
-    them), semicolons in `lines` output ("field: value; field: value")."""
+    them), Czech quotation marks in the quoted first value of the prose input, a value equal to the
+    table's missing-value marker "–" (catalogue_row already maps dash-only values to missing),
+    semicolons in `lines` output ("field: value; field: value")."""
     vals = [r.get(k) for r in rows for k in keys if r.get(k) is not None]
-    if params["from_format"] == "text" and any("," in (r.get(k) or "") for r in rows for k in keys[1:]):
+    if any(_DASHES.match(str(v)) for v in vals):
         return False
+    if params["from_format"] == "text":
+        if any("," in (r.get(k) or "") for r in rows for k in keys[1:]):
+            return False
+        if any(c in (r.get(keys[0]) or "") for r in rows for c in "„“”"):
+            return False
     return not (params["to_format"] == "lines" and any(";" in v for v in vals))
 
 
@@ -218,9 +228,14 @@ class CatalogueSampler(DetSampler):
         kinds = {k: kind for k, _, _, kind in fields}
         if norm != "none" and not any(kinds[k] == {"numbers": "int", "dates": "date"}[norm] for k in keys):
             return None
-        pool = [(d, r) for d, r in self._rows(ctx, cat) if d["id"] != doc["id"] and d["group_id"] != doc["group_id"]]
+        indexed = self._rows(ctx, cat)
         n = 2 + int(u("n") * 7)
-        others = sorted(pool, key=lambda dr: u("other", dr[0]["id"]))[:n - 1]
+        # a seeded sample of indices: the index holds one row per work or sitting, so at most one
+        # row (the sampled document's own) is excluded from n drawn
+        rng = random.Random(int(u("others") * 2 ** 52))
+        picks = rng.sample(range(len(indexed)), min(n, len(indexed)))
+        others = [indexed[i] for i in picks
+                  if indexed[i][0]["id"] != doc["id"] and indexed[i][0]["group_id"] != doc["group_id"]][:n - 1]
         if len(others) < n - 1:
             return None
         docs = [doc] + [d for d, _ in others]

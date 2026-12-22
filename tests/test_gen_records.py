@@ -148,3 +148,35 @@ def test_presented_in_the_requested_format(cat_pool, tmp_path):
             assert json.loads(answer) == r["target"]["records"]
         else:
             assert answer.startswith("| " + " | ".join(r["target"]["fields"]) + " |")
+
+
+@pytest.mark.parametrize("value", ["–", "-", "—", "--"])
+def test_dash_only_values_are_missing(value):
+    doc = _ws(1)
+    doc["meta"]["author"] = value                        # would read as the table's missing marker
+    row = records.catalogue_row(doc)
+    assert row["autor"] is None
+    table = records.render_data("markdown_table", "wikisource", ["název", "autor"], [row, records.catalogue_row(_ws(2))])
+    assert table.splitlines()[2].endswith("| – |")
+
+
+def test_values_colliding_with_a_rendering_are_not_used():
+    rows = [records.catalogue_row(_ws(i)) for i in (1, 2)]
+    keys = ["název", "autor"]
+    p = {"from_format": "markdown_table", "to_format": "json"}
+    assert records.unambiguous(p, keys, rows)
+    assert not records.unambiguous(p, keys, [{**rows[0], "autor": "–"}, rows[1]])   # the missing marker
+    quoted = [{**rows[0], "název": "Píseň „o zvonu“"}, rows[1]]
+    assert not records.unambiguous({"from_format": "text", "to_format": "json"}, keys, quoted)
+    assert records.unambiguous({"from_format": "bullets", "to_format": "json"}, keys, quoted)  # no quotes there
+
+
+def test_other_records_are_a_reproducible_sample(cat_pool, tmp_path):
+    tasks = task(TID, 6, route="catalogue_metadata", parameters={"from_format": "bullets", "to_format": "json",
+                                                                 "type_normalization": "none"})
+    runs = [accepted(run_tasks(cat_pool, tmp_path / str(k), tasks)[3], TID) for k in range(2)]
+    assert runs[0] and [r["input"] for r in runs[0]] == [r["input"] for r in runs[1]]
+    assert [[s["doc_id"] for s in r["sources"]] for r in runs[0]] == [[s["doc_id"] for s in r["sources"]] for r in runs[1]]
+    for r in runs[0]:
+        groups = [cat_pool.get(s["doc_id"])["group_id"] for s in r["sources"]]
+        assert len(groups) == len(set(groups))                   # distinct works, the sampled one first
