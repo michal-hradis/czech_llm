@@ -595,7 +595,22 @@ def _records(rendering, t, source, opts):
             return "\n".join("; ".join(f"{k}: {_cellv(r[k])}" for k in keys if r.get(k) is not None) for r in recs)
         return "\n".join(tmpl.format(**{k: _cellv(v) for k, v in r.items()}) for r in recs)
     if rendering == "prose":
-        raise NotDetermined("records.prose needs a task-specific sentence template")
+        if not recs or not all(isinstance(fields.get(k), dict) and fields[k].get("phrase") for k in keys):
+            raise NotDetermined("records.prose needs a sentence phrase for every field")
+        return records_prose(fields, keys, recs)
+
+
+def records_prose(fields: dict, keys: list[str], recs: list[dict]) -> str:
+    """Records as fixed Czech sentences, one per record: the first field's phrase, a dash and the
+    phrases of the other fields with a value ("„Máj“ – autor Karel Hynek Mácha, rok 1836.").
+    Each field spec gives its `phrase` with {} for the value; missing values are omitted."""
+    out = []
+    for r in recs:
+        if r.get(keys[0]) is None:
+            raise NotDetermined("records.prose needs a value of the first field in every record")
+        rest = [fields[k]["phrase"].format(_cellv(r[k])) for k in keys[1:] if r.get(k) is not None]
+        out.append(fields[keys[0]]["phrase"].format(_cellv(r[keys[0]])) + (" – " + ", ".join(rest) if rest else "") + ".")
+    return " ".join(out)
 
 
 def _cellv(v) -> str:
