@@ -20,6 +20,7 @@ This page grows with each #28 PR. Implemented so far:
 | Document structure | `seg.structure_restore` |
 | Text versions | `ext.text_diff` (new) |
 | Selective edits | `rw.selective_edit` (new) |
+| Edit commands (#55) | `rw.selective_edit`: literal, positional and compound commands |
 
 ## Page furniture, duplicated text and discontinuities
 
@@ -481,11 +482,135 @@ accepted, and validation finds no problems (after the review fixes). 132 documen
 
 ### Limitations
 
-- **One matching mode.** Only exact whole-word matching is generated; case-insensitive or
-  substring modes would be explicit variants.
+- **Case-sensitive matching only.** Exact whole words, and since #55 exact strings anywhere
+  (`matching: exact_string`); no case-insensitive mode.
 - **Mechanical replacements.** They are arbitrary strings of the document (e.g. "byla" →
   "černými"). A removal can leave a sentence ungrammatical or starting in lower case.
 - **Under-represented cases.** `remove_sentence` is rarer than configured, because it needs
   prose paragraphs. Occurrence 3–4 is rare.
 - **Not covered:** regular-expression or character-class patterns, numbers, extraction and
   reordering. These belong to the lexical-match work of P2.
+
+## Literal, positional and compound edit commands (#55)
+
+Code: `czech_gen/det/commands.py` (plans, edits and Czech wording) and the sampler and generator
+of `czech_gen/det/selective.py`. Run config: `configs/generation/det_commands.yaml`.
+
+**The task.** These commands extend `rw.selective_edit`; they are not new task IDs. For each
+record, a small plan (one JSON dict) is sampled in code. Both the Czech command and the edited
+text are derived from it, so no natural-language command is ever parsed. The record stores:
+- the plan, as input field `plan` (never shown to the student);
+- the command, as input field `command`, which fills the `{command}` placeholder of the core.
+
+Validation recomputes the target and checks that the stored command is the plan's.
+
+| `operation` | Example command | Selection |
+|---|---|---|
+| `case` | „Napiš druhou větu velkými písmeny.“ | a pattern, a sentence or paragraph, or the whole text; `upper`, `lower`, `capitalize_words` |
+| `wrap` | „Dej každý výskyt „X“ (…) do hranatých závorek.“ | a pattern, a sentence or a paragraph; quotes, parentheses, brackets, asterisks |
+| `remove_chars` | „Odstraň z textu všechny číslice. Slovo, ze kterého nic nezbude, vynech i s mezerou.“ | digits, punctuation (Unicode P*), commas, quotation marks, parentheses |
+| `replace_chars` | „Nahraď každou číslici znakem #.“ | digits → `#`, typographic quotes → `"`, dashes – — → `-` |
+| `remove_unit` | „Odstraň druhou větu.“ | a sentence or paragraph by position |
+| `swap_units` | „Prohoď první a poslední odstavec.“ | two positions |
+| `move_unit` | „Přesuň předposlední větu na začátek textu.“ | to the start or the end of the text |
+| `duplicate_unit` | „Zopakuj třetí větu: napiš ji ještě jednou hned za ni.“ | |
+| `number_paragraphs` | „Očísluj odstavce: … („1. “, „2. “ …).“ | `1. ` or `1) ` |
+| `regroup` | „Přeskup text do odstavců po třech větách (…).“ | 2 or 3 sentences per paragraph |
+| `compound` | 2–3 commands of different operations | `sequencing`: `independent` or `sequential` |
+
+**Pattern operations.** The four pattern operations (`replace`, `remove`, `redact`,
+`remove_sentence`) also gained two options:
+- `matching: exact_string`: the exact string anywhere, also inside a longer word. Patterns are
+  3–4 letters that begin a longer word and occur inside one, so whole-word matching would count
+  fewer. A part of a word is removed without the spaces around it.
+- `occurrence: second | third`: the occurrence must exist; there are at least that many.
+
+In compound commands the pattern operations are worded in code, with the matching rule in
+parentheses.
+
+**Definitions the commands state or the code fixes.**
+- **Positions.** Positions count from 1 up to the tenth, plus "the last" and "the last but one".
+  - Units are sentences and paragraphs of prose passages only: every paragraph is a single line
+    that ends like a sentence.
+  - Sentence boundaries must be unambiguous. The splitter's sentences cover each paragraph, each
+    starts with a capital letter, and no sentence contains another likely boundary such as
+    "J. Novák".
+  - Words, lines and sections by position are not generated.
+- **Nothing to do (`n_matches: 0`).** The pattern or character class is absent, or the position
+  is past the end of the text. A positional command then adds a clause: „Pokud text tolik vět
+  nemá, nech ho beze změny.“
+  - To avoid giving the answer away, that clause also appears on a share of commands that do
+    apply (`guard_share`, 0.25), but never inside a compound command.
+  - For a command without a pattern, `n_matches` is 1 (it changes the text) or 0. `occurrence`
+    and `matching` are then not parameters of the record.
+- **Whitespace.**
+  - Removals follow the policy of the pattern operations above.
+  - Removing characters deletes only those characters, except that a whitespace-separated word
+    left empty is removed together with its space. The command says so.
+  - Moved and duplicated sentences are joined by one space, paragraphs by a blank line.
+  - Regrouping replaces the whitespace between sentences: a space inside a paragraph, a blank
+    line between paragraphs.
+- **`capitalize_words`.** The first letter of each whitespace-separated word, after any leading
+  punctuation, is uppercased; the other letters stay as they are. It is used for sentences,
+  paragraphs and the whole text only, never for a pattern, which may be part of a word.
+- **Compound, `independent`.**
+  - Every command refers to the original text, including positions and occurrences, and the
+    command says so.
+  - The commands' edits may neither overlap nor touch. A sentence that is both changed and
+    copied would be ambiguous.
+  - The target's edits are the commands' edits.
+- **Compound, `sequential`.**
+  - The commands are numbered steps. Each step applies to the result of the previous ones, and
+    positions are counted there.
+  - Each step is sampled on the intermediate text and must change it.
+  - The target's edits come from the character alignment of the input and the result (type
+    `compound`).
+  - The order is not required to matter.
+- **Wording.** Each command has 2–3 phrasings, chosen by the plan's `v`. They are wrapped in
+  seed cores such as "{command} Ostatní text ponech přesně tak, jak je." (a terse core is the
+  command alone). Compound commands have their own cores ("Proveď v textu tyto úpravy.").
+
+**Sampling.** The spec options `units`, `selectors`, `case_modes`, `delims`, `chars`,
+`regroup_sizes`, `guard_share`, `string_share` and `compound_ops` weight the choices. They are
+mixtures, not validity rules. A command operation may try up to three passages of a document to
+find a prose one.
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is stored in `data/generation/det-55-commands`, with readable examples in
+`sample_commands.md`. All 150 records are accepted and validation finds no problems; 298
+documents were tried.
+
+| | |
+|---|---|
+| Operation | case 29, compound 25, wrap 15, remove_chars 12, replace_chars 11, remove 11, swap_units 10, move_unit 9, replace 6, remove_unit 6, regroup 5, duplicate_unit 5, number_paragraphs 3, remove_sentence 2, redact 1 |
+| Compound | sequential 17 (2 commands: 14, 3 commands: 3), independent 8 (7 / 1) |
+| Commands, counting the parts of compound ones | 179: a pattern 77, a sentence by position 46, characters 30, the whole text 12, a paragraph by position 6, regroup 5, number_paragraphs 3 |
+| Nothing to do | 16 (5 of them a position past the end) |
+| Pattern matching: exact_word / exact_string | 24 / 20; occurrence second 4 |
+| Period: historical / contemporary | 75 / 75 |
+
+### Limitations
+
+- **Uneven realized mixture.** An operation that cannot act on a document's passages gives no
+  record for that document, so the realized mixture leans towards operations that apply to any
+  text.
+  - Positional commands need prose with clear sentence boundaries; about half of the passages
+    qualify.
+  - Paragraph commands and `number_paragraphs` need several prose paragraphs, about 12% of the
+    passages.
+  - `independent` compound commands are rejected more often than `sequential` ones, because
+    their edits must not touch.
+  - The batch weights (`compound` 1.5, the rest 0.5–2) were set with this in mind; a production
+    run should check the realized counts.
+- **Mechanical results.** Commands are exact operations, not fluent edits: "obc" → "malý" turns
+  "Zobchodovalo" into "Zmalýhodovalo", and removing digits can leave ". května". Changing the
+  letter case of the whole text, or capitalizing every word, gives long unnatural outputs.
+- **Ambiguity is avoided, not resolved.** Plans whose meaning would be unclear are not sampled:
+  - positions in non-prose text;
+  - touching edits of independent commands;
+  - moving a unit to where it already is;
+  - a capitalized-word mode for word fragments.
+- **Not covered.** Case-insensitive matching, regular expressions, word, line or character
+  positions, nested selections ("the second word of the third sentence"), and inline edit
+  markup (#56).

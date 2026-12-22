@@ -422,7 +422,9 @@ class Presenter:
             if c.get("renderings") and rendering not in c["renderings"]:
                 continue
             states = set(c.get("states") or [])
-            if any("{" + ph + "}" not in c["text"] for ph in required) and "direction" not in states:
+            # a required placeholder, or one of a list of alternatives ([pattern, command])
+            if any(not any("{" + x + "}" in c["text"] for x in ([ph] if isinstance(ph, str) else ph))
+                   for ph in required) and "direction" not in states:
                 continue
             if values is not None and self.fill(c["text"], fills) is None:
                 continue
