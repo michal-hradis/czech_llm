@@ -336,25 +336,34 @@ Both inputs are recorded transforms of the same source span. The changes are of 
 | Change | Words (`unit: word`) | Sentences (`unit: sentence`) |
 |---|---|---|
 | deletion | 1–3 words without punctuation | a sentence |
-| insertion | 1–2 lowercase words | a sentence |
+| insertion | 1–2 words (lowercase on the filtered route) | a sentence |
 | replacement | the letters of one word (its punctuation stays) | a sentence |
-| move | 1–3 words without punctuation, to a position at least 3 words away | a sentence |
+| move | 1–3 words without punctuation, unique in the passage, to a position at least 3 words away | a sentence, unique in the passage |
 
 **Rules for the material and the positions.**
-- Inserted and replacing material comes from the same document, outside the passage.
-- An inserted or replacing word must be a word form of the pool lexicon, at least 4 letters
-  long, and not a common English, German or French function word.
+- Inserted and replacing material comes from the same document, outside the passage. Its
+  document spans are recorded in the transform's recipe (`material_spans`), next to the main
+  source span.
+- Word material has two routes, drawn per record (`lexicon_share`, 0.5 in the batch). The
+  filtered route is a clean, easy subset: a lowercase word form of the pool lexicon, at least 4
+  letters long, and not a common English, German or French function word. The other route takes
+  any word of letters from the document: names, short words, capitalized words. These are
+  difficulty options, not validity rules; the exact diff is the validation.
 - Changes never touch the same or adjacent units.
 - Passages must be running prose: 2+ sentences of at most 40 words, ending like a sentence. This
   excludes Wikipedia link and category lists.
 
-**Uniqueness.** The answer is the construction, and it must also be the minimal diff.
+**The reference diff.** The answer is the construction, and it must also be what `difflib` finds.
 - A plan is kept only if `difflib` finds exactly the constructed changes between the original
   units and the re-split revised text. A deletion and an insertion of the same units count as a
-  move.
+  move; each deletion pairs with at most one insertion, so a second equal insertion stays an
+  insertion.
 - Otherwise the plan is redrawn, up to 8 times; after that the document gives no instance.
-- Ambiguous changes are therefore never labelled by convention. A deleted repeated word is an
-  example, since its position is ambiguous.
+- This is one conventional, valid edit script, not necessarily the only minimal one. Moving one
+  block past its neighbour can also be described as moving the neighbour, and repeated text can
+  admit other equally short scripts. A moved block is unique in the passage, so the moved units
+  themselves are not ambiguous. Moves are listed by their text; the outputs do not ask where a
+  block moved.
 
 **Target and renderings.** The canonical target is a `text_edit` on the original: `text` is the
 revised version, and the edits are typed `delete`, `insert`, `replace` or `move`. A move is a
@@ -364,7 +373,10 @@ of the original:
   `vloženo: …`, `přesunuto: …`;
 - `change_json`: a list of `{"typ", "puvodni", "nove"}`.
 
-Checks of both renderings require every quoted text to occur in one of the versions. The two
+Checks of both renderings are mechanical, per change type: a deletion or move needs the original
+text (and no new text), an insertion the new text (and no original), a replacement both. The
+original text must occur in the original version, the new text in the revised version, and a
+moved text in both. The two
 inputs are shown with their own labels: `original` and `revised` input kinds in
 `layouts.yaml`, e.g. "Původní znění" and "Nové znění".
 
@@ -372,13 +384,15 @@ inputs are shown with their own labels: `original` and `revised` input kinds in
 
 The batch is `configs/generation/det_versions.yaml` (seed 28), stored in
 `data/generation/det-28-versions`. All 60 records are accepted, and validation finds no
-problems. 118 documents were tried.
+problems (after the review fixes: one-to-one move pairing, unique moved blocks, two material
+routes, recorded material spans). 118 documents were tried.
 
 | | |
 |---|---|
 | Unit: word / sentence | 42 / 18 |
 | Changes: 0 / 1 / 2 / 3 / 4 / 5 | 2 / 18 / 16 / 10 / 5 / 9 |
-| Change kinds: insertion / replacement / deletion / move | 48 / 36 / 35 / 26 |
+| Change kinds: insertion / replacement / deletion / move | 50 / 38 / 28 / 29 |
+| Word material: filtered / any word | 21 / 21 records |
 | Period: historical / contemporary | 30 / 30 |
 | Original length | median 78 words |
 
@@ -389,7 +403,9 @@ problems. 118 documents were tried.
 - **Few no-change records.** There are 2 of 60, from a configured weight of 1 in 14. A
   production run should raise that weight.
 - **Mechanical changes.** A revised sentence can be ungrammatical: an inserted word can break
-  agreement. The task is about exact differences, not plausible editing; factual changes between
-  real versions belong to `sem.version_diff`.
-- **Not generated:** character-level edits (typos), punctuation-only and whitespace changes, and
-  several unit sizes in one record.
+  agreement, and on the unfiltered route a capitalized word can appear mid-sentence. The task is
+  about exact differences, not plausible editing; factual changes between real versions belong to
+  `sem.version_diff`.
+- **Not generated:** character-level edits (typos), punctuation-only, numeric and case-only
+  changes, whitespace changes, and several unit sizes in one record. These are a possible later
+  extension.

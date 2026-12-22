@@ -251,6 +251,8 @@ def apply_version_ops(us: list[str], ops: list) -> list[str]:
                 repl[i] = (n, [])
             if kind == "move":
                 p = op[3]
+                if not 0 <= p <= len(us):
+                    raise ValueError(f"bad change {op}: destination outside the text")
                 if i - 1 <= p <= i + n + 1:
                     raise ValueError("a move must leave its neighbourhood")
                 claim(p - 1, p + 1)
@@ -287,7 +289,8 @@ def text_version_t(text: str, unit: str, ops: list, recipe: dict | None = None) 
 def diff_changes(a: list[str], b: list[str]) -> list[tuple]:
     """Changes between two unit sequences by difflib (autojunk off), in the order of `a`: (delete,
     old), (insert, new), (replace, old, new); a deletion and an insertion of the same units are a
-    (move, units)."""
+    (move, units), each deletion paired with at most one insertion. This is one conventional edit
+    script, not necessarily the only minimal one."""
     import difflib
     out = []
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
@@ -297,15 +300,17 @@ def diff_changes(a: list[str], b: list[str]) -> list[tuple]:
             out.append(("insert", " ".join(b[j1:j2])))
         elif tag == "replace":
             out.append(("replace", " ".join(a[i1:i2]), " ".join(b[j1:j2])))
-    moved = []
-    for c in out:
-        if c[0] == "delete" and ("insert", c[1]) in out and c[1] not in moved:
-            moved.append(c[1])
-    res = []
-    for c in out:
-        if c[0] in ("delete", "insert") and c[1] in moved:
-            if c[0] == "delete":
-                res.append(("move", c[1]))
+    paired: set[int] = set()            # indices into out of a delete or insert paired as a move
+    for i, c in enumerate(out):
+        if c[0] != "delete":
             continue
-        res.append(c)
+        j = next((j for j, d in enumerate(out) if d == ("insert", c[1]) and j not in paired), None)
+        if j is not None:
+            paired.update((i, j))
+    res = []
+    for i, c in enumerate(out):
+        if i not in paired:
+            res.append(c)
+        elif c[0] == "delete":
+            res.append(("move", c[1]))
     return res

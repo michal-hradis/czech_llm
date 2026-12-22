@@ -900,9 +900,11 @@ tasks:
         Clean passages (contemporary edited text, historical transcriptions). The revised version
         is a recorded transform: deletions of 1-3 words or a sentence, insertions of 1-2 words or a
         sentence, replacements of a word (its letters; punctuation stays) or a sentence, and moves
-        of 1-3 words or a sentence. Inserted and replacing material comes from the same document
-        outside the passage. Changes never touch the same or adjacent units, and a plan is kept
-        only if a word/sentence diff (difflib) finds exactly the constructed changes.
+        of 1-3 words or a sentence (unique in the passage). Inserted and replacing material comes
+        from the same document outside the passage (its spans are recorded); word material is
+        either lexicon-filtered (an easy subset) or any word of the document. Changes never touch
+        the same or adjacent units, and a plan is kept only if a word/sentence diff (difflib)
+        finds exactly the constructed changes.
     parameters:
       - {name: unit, values: [word, sentence], default: word}
       - {name: n_changes, values: 0-5}
@@ -914,7 +916,7 @@ tasks:
       supported: [change_list, change_json]
     generation:
       method: deterministic
-      description: The changes are the construction and the minimal diff of the two versions (czech_gen.det.versions, #28).
+      description: The changes are the construction and also the difflib diff of the two versions - one conventional valid edit script, not necessarily the only minimal one (czech_gen.det.versions, #28).
       resources: [dataset_contemporary, dataset_historical]
     validation:
       evaluation: {approach: [reference]}
@@ -953,6 +955,7 @@ tasks:
       document, so a revised sentence may be ungrammatical or incoherent; the task is about exact
       differences, not about plausible revisions (factual changes between real versions are
       sem.version_diff). Only one unit size per record; character-level changes (typos), changes
-      of whitespace and punctuation-only changes are not generated. Where several diffs are
-      equally short, the plan is rejected rather than labelled by convention.
+      of whitespace and punctuation-only changes are not generated. The reference is the difflib
+      script, which matches the construction; other equally short scripts can exist (a block
+      moved past its neighbour can be described as the neighbour moving).
     related: [sem.version_diff, corr.duplicate_remove, tr.align]

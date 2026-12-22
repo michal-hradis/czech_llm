@@ -2289,10 +2289,10 @@ List the exact textual differences between two versions of a text (deleted, inse
 |---|---|
 | Priority / feasibility | P2 / high |
 | Inputs | `text`: the original version, 40-250 words, whitespace normalized; `revised`: the revised version: the original with 0-5 changes of words or sentences |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–250 words. Clean passages (contemporary edited text, historical transcriptions). The revised version is a recorded transform: deletions of 1-3 words or a sentence, insertions of 1-2 words or a sentence, replacements of a word (its letters; punctuation stays) or a sentence, and moves of 1-3 words or a sentence. Inserted and replacing material comes from the same document outside the passage. Changes never touch the same or adjacent units, and a plan is kept only if a word/sentence diff (difflib) finds exactly the constructed changes. |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–250 words. Clean passages (contemporary edited text, historical transcriptions). The revised version is a recorded transform: deletions of 1-3 words or a sentence, insertions of 1-2 words or a sentence, replacements of a word (its letters; punctuation stays) or a sentence, and moves of 1-3 words or a sentence (unique in the passage). Inserted and replacing material comes from the same document outside the passage (its spans are recorded); word material is either lexicon-filtered (an easy subset) or any word of the document. Changes never touch the same or adjacent units, and a plan is kept only if a word/sentence diff (difflib) finds exactly the constructed changes. |
 | Canonical target | `text_edit` – text = the revised version; edits on the original typed delete / insert / replace / move (a move = a deletion and an insertion, both typed move). Rendered as typed change lines. |
 | Representations | **change_list** (default), change_json |
-| Generation | **deterministic** – The changes are the construction and the minimal diff of the two versions (czech_gen.det.versions, |
+| Generation | **deterministic** – The changes are the construction and also the difflib diff of the two versions - one conventional valid edit script, not necessarily the only minimal one (czech_gen.det.versions, |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
@@ -2341,7 +2341,7 @@ Output:
 Žádné
 ```
 
-**Limitations:** The changes are mechanical: inserted words and sentences come from elsewhere in the document, so a revised sentence may be ungrammatical or incoherent; the task is about exact differences, not about plausible revisions (factual changes between real versions are sem.version_diff). Only one unit size per record; character-level changes (typos), changes of whitespace and punctuation-only changes are not generated. Where several diffs are equally short, the plan is rejected rather than labelled by convention.
+**Limitations:** The changes are mechanical: inserted words and sentences come from elsewhere in the document, so a revised sentence may be ungrammatical or incoherent; the task is about exact differences, not about plausible revisions (factual changes between real versions are sem.version_diff). Only one unit size per record; character-level changes (typos), changes of whitespace and punctuation-only changes are not generated. The reference is the difflib script, which matches the construction; other equally short scripts can exist (a block moved past its neighbour can be described as the neighbour moving).
 
 Related: `sem.version_diff`, `corr.duplicate_remove`, `tr.align`
 

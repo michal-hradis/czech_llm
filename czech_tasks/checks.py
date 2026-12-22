@@ -85,6 +85,34 @@ def _in_any(c, s: str) -> bool:
     return bool(s) and (not texts or any(s in t for t in texts))
 
 
+def _in_version(c, which: str, s: str) -> bool:
+    """s occurs in the original ("text") or the revised ("revised") version of a version
+    comparison; without both versions among the inputs, in any input text."""
+    src = c.sources or {}
+    if "text" in src and "revised" in src:
+        return bool(s) and s in src["text" if which == "original" else "revised"]
+    return _in_any(c, s)
+
+
+# (original, new) of each change type: required (True) / absent (False), and where they occur
+CHANGE_FIELDS = {"odstraněno": (True, False), "vloženo": (False, True), "nahrazeno": (True, True),
+                 "přesunuto": (True, False)}
+
+
+def _check_change(c, typ: str, old, new, errs: list[str]) -> None:
+    need_old, need_new = CHANGE_FIELDS[typ]
+    if (old is not None) != need_old or (new is not None) != need_new:
+        errs.append(f"{typ}: the original text must be {'given' if need_old else 'null'} and the new "
+                    f"text {'given' if need_new else 'null'}")
+        return
+    if old is not None and not _in_version(c, "original", str(old)):
+        errs.append(f"{old!r} is not in the original")
+    if new is not None and not _in_version(c, "revised", str(new)):
+        errs.append(f"{new!r} is not in the revised version")
+    if typ == "přesunuto" and not _in_version(c, "revised", str(old)):
+        errs.append(f"moved {old!r} is not in the revised version")
+
+
 def _json(out: str, errs: list[str]):
     try:
         return json.loads(out)
@@ -242,8 +270,13 @@ def _c_text_edit(r, out, c, errs):
                 errs.append(f"line {line!r} is not 'typ: text'")
             elif m.group(1) == "nahrazeno" and " → " not in m.group(2):
                 errs.append(f"line {line!r}: a replacement needs 'původní → nové'")
-            elif not all(_in_any(c, x) for x in m.group(2).split(" → ")):
-                errs.append(f"{m.group(2)!r} is not in the texts")
+            elif m.group(1) == "nahrazeno":
+                old, new = m.group(2).split(" → ", 1)
+                _check_change(c, "nahrazeno", old, new, errs)
+            elif m.group(1) == "vloženo":
+                _check_change(c, "vloženo", None, m.group(2), errs)
+            else:
+                _check_change(c, m.group(1), m.group(2), None, errs)
     elif r == "change_json":
         d = _json(out, errs)
         if d is _BAD:
@@ -253,11 +286,10 @@ def _c_text_edit(r, out, c, errs):
             errs.append('expected a JSON list of {"typ", "puvodni", "nove"} objects')
             return
         for x in d:
-            if x["typ"] not in ("odstraněno", "vloženo", "nahrazeno", "přesunuto"):
+            if x["typ"] not in CHANGE_FIELDS:
                 errs.append(f"unknown change type {x['typ']!r}")
-            for k in ("puvodni", "nove"):
-                if x[k] is not None and not _in_any(c, str(x[k])):
-                    errs.append(f"{x[k]!r} is not in the texts")
+            else:
+                _check_change(c, x["typ"], x["puvodni"], x["nove"], errs)
     elif r == "removed_list":
         if out.strip() in EMPTY_LIST:
             return

@@ -78,3 +78,54 @@ def test_text_diff_records(prose_pool, tmp_path):
     # a target missing a change is rejected
     r = next(r for r in acc if r["target"]["edits"])
     assert run.generators[tid].validate(r, dict(r["target"], edits=r["target"]["edits"][1:]))
+
+
+def test_a_move_destination_is_bounded():
+    us = version_units(TEXT, "word")
+    for p in (-1, len(us) + 1, 99):
+        with pytest.raises(ValueError, match="destination"):
+            apply_version_ops(us, [["move", 3, 1, p]])
+
+
+def test_moves_pair_one_deletion_with_one_insertion():
+    # one x deleted, two x inserted elsewhere: one move and one real insertion (the second
+    # insertion used to be swallowed by the move)
+    assert diff_changes("x a b c d e f".split(), "a b x c d e x f".split()) == [("move", "x"), ("insert", "x")]
+    # two equal deletions and one insertion: one move, one deletion stays a deletion
+    ch = diff_changes("x a b c x d e f".split(), "a b c d e f x".split())
+    assert ch.count(("move", "x")) == 1 and ch.count(("delete", "x")) == 1
+
+
+def test_moved_blocks_are_unique_and_material_is_recorded(prose_pool, tmp_path):
+    tid = "ext.text_diff"
+    tasks = task(tid, 12, length_words=[40, 250], lexicon_share=0.0,
+                 parameters={"unit": "word", "n_changes": 3})
+    *_, recs = run_tasks(prose_pool, tmp_path, tasks)
+    acc = accepted(recs, tid)
+    assert acc
+    for r in acc:
+        d = next(x for x in r["derived"] if x["field"] == "revised")
+        assert d["params"]["recipe"]["filter"] == "none"
+        us = version_units(r["input"]["text"], "word")
+        doc = prose_pool.get(r["sources"][0]["doc_id"])["text"]
+        for op, spans in zip(d["params"]["ops"], d["params"]["recipe"]["material_spans"]):
+            if op[0] == "move":
+                assert V._occurrences(us, us[op[1]:op[1] + op[2]]) == 1
+            if op[0] == "insert":
+                assert [doc[a:b] for a, b in spans] == op[2]
+            if op[0] == "replace":
+                (a, b), = spans
+                assert doc[a:b].lower() in op[3][0].lower()
+            s0, s1 = r["sources"][0]["start"], r["sources"][0]["end"]
+            assert all(b <= s0 or a >= s1 for a, b in spans)
+
+
+def test_change_json_fields_are_checked():
+    src = {"text": "a b c", "revised": "a c d"}
+    ok = '[{"typ": "odstraněno", "puvodni": "b", "nove": null}, {"typ": "vloženo", "puvodni": null, "nove": "d"}]'
+    assert check_output("text_edit", "change_json", ok, source=src["text"], sources=src) == []
+    for bad in ('[{"typ": "odstraněno", "puvodni": null, "nove": null}]',
+                '[{"typ": "nahrazeno", "puvodni": "b", "nove": null}]',
+                '[{"typ": "vloženo", "puvodni": null, "nove": "b"}]',        # b is not in the revised text
+                '[{"typ": "odstraněno", "puvodni": "d", "nove": null}]'):     # d is not in the original
+        assert check_output("text_edit", "change_json", bad, source=src["text"], sources=src), bad

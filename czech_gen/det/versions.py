@@ -8,8 +8,15 @@ textual differences, not claims about meaning (factual differences are sem.versi
 
 The target is the list of changes. It is the construction, and it is also what a plain diff of
 the two unit sequences finds (difflib, a deletion and an insertion of the same units = a move):
-a plan whose diff differs (an ambiguous change) gives no instance, so the answer is the minimal
-diff and not a guess about which edit was made.
+a plan whose diff differs gives no instance. The diff is one conventional, valid edit script; it
+is not claimed to be the only minimal one (moving one of two blocks past the other can be
+described as moving either). A moved block occurs only once in the passage, so the moved units
+are identified uniquely.
+
+Word material is either filtered (a lexicon word form of 4+ letters, not a common foreign function
+word: a clean easy subset) or any word of letters from the document (names, short words); spec
+lexicon_share sets the share of the filtered route. The document spans of all inserted and
+replacing material are recorded in the transform's recipe.
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ from .common import DetSampler, apply_edits, clean_kind, rechecked
 
 CHANGE_TYPES = ("delete", "insert", "replace", "move")
 _WORD = re.compile(r"^[^\W\d_]{3,}$")
+_ANY_WORD = re.compile(r"^[^\W\d_]+$")
 _FOREIGN = {"the", "and", "with", "from", "that", "this", "have", "were", "which", "when", "der", "die", "das",
             "und", "mit", "von", "für", "nicht", "eine", "einer", "des", "les", "une", "pour", "dans"}
 MAX_SENTENCE_WORDS = 40
@@ -92,9 +100,33 @@ def version_edits(us: list[str], ops: list) -> list[dict]:
 
 
 def _material_ok(w: str, lex: set[str] | None) -> bool:
-    """A word that may be inserted or put in place of another: letters only, 4+ characters, a
-    word form of the pool lexicon (when given), not a common foreign function word."""
-    return bool(_WORD.match(w)) and len(w) >= 4 and w.lower() not in _FOREIGN and (lex is None or w.lower() in lex)
+    """A word that may be inserted or put in place of another. With a lexicon (the filtered,
+    easy route): letters only, 4+ characters, a word form of the lexicon, not a common foreign
+    function word. Without: any word of letters."""
+    if lex is None:
+        return bool(_ANY_WORD.match(w))
+    return bool(_WORD.match(w)) and len(w) >= 4 and w.lower() not in _FOREIGN and w.lower() in lex
+
+
+def _occurrences(us: list[str], block: list[str]) -> int:
+    n = len(block)
+    return sum(us[i:i + n] == block for i in range(len(us) - n + 1))
+
+
+def _material(text: str, span: tuple[int, int], unit: str, us: list[str]) -> list[tuple[str, int, int]]:
+    """(unit, start, end) of the document's units outside the passage that may be inserted."""
+    out = []
+    if unit == "word":
+        for m in re.finditer(r"\S+", text):
+            if m.end() <= span[0] or m.start() >= span[1]:
+                out.append((m.group(), m.start(), m.end()))
+    else:
+        for lo, hi in ((0, span[0]), (span[1], len(text))):
+            for a, b in units.sentence_spans(text, lo, hi):
+                x = " ".join(text[a:b].split())
+                if 4 <= len(x.split()) <= MAX_SENTENCE_WORDS:
+                    out.append((x, a, b))
+    return [m for m in out if m[0] not in us]
 
 
 def prose_like(text: str) -> bool:
@@ -105,12 +137,16 @@ def prose_like(text: str) -> bool:
         all(len(text[a:b].split()) <= MAX_SENTENCE_WORDS for a, b in sents)
 
 
-def _plan(us: list[str], n: int, unit: str, pool_units: list[str], rng, lex: set[str] | None = None) -> list | None:
-    """n changes at random, non-adjacent positions; material from pool_units (units of the
-    document outside the passage)."""
-    if not pool_units:
+def _plan(us: list[str], n: int, unit: str, material: list[tuple], rng, lex: set[str] | None = None,
+          strict: bool = True) -> tuple[list, list] | None:
+    """n changes at random, non-adjacent positions, and the document spans [[start, end], ...] of
+    each change's new material ([] for deletions and moves); material: (unit, start, end) of the
+    document outside the passage; strict: lowercase word insertions (with lex: the filtered
+    route)."""
+    if not material:
         return None
-    ops, used = [], set()
+    pool_units = [m[0] for m in material]
+    ops, used, spans = [], set(), []
 
     def free(lo, hi):
         return all(k not in used for k in range(lo, hi))
@@ -126,20 +162,24 @@ def _plan(us: list[str], n: int, unit: str, pool_units: list[str], rng, lex: set
                 k = 1 if unit == "sentence" else 1 + int(rng.random() * 2)
                 start = int(rng.random() * len(pool_units))
                 new = pool_units[start:start + k]
-                if unit == "word" and not all(_material_ok(w, lex) and w.islower() for w in new):
+                if unit == "word" and not all(_material_ok(w, lex) and (w.islower() or not strict) for w in new):
                     continue
                 op, claim = ["insert", i, new], [(i - 1, i + 1)]
+                src = [list(m[1:]) for m in material[start:start + k]]
             elif kind == "replace":
+                j = int(rng.random() * len(pool_units))
+                src = [list(material[j][1:])]
                 if unit == "word":
                     m = _CORE.match(us[i])
-                    w = pool_units[int(rng.random() * len(pool_units))]
+                    w = pool_units[j]
                     if not m or not _material_ok(w, lex) or w.lower() == m.group(2).lower() or not _WORD.match(m.group(2)):
                         continue
-                    w = w.capitalize() if m.group(2)[0].isupper() else w.lower()
+                    if strict or w.islower():
+                        w = w.capitalize() if m.group(2)[0].isupper() else w.lower()
                     op = ["replace", i, 1, [m.group(1) + w + m.group(3)]]
                     span = 1
                 else:
-                    op = ["replace", i, 1, [pool_units[int(rng.random() * len(pool_units))]]]
+                    op = ["replace", i, 1, [pool_units[j]]]
                 claim = [(i - 1, i + span + 1)]
             else:
                 if i + span > len(us):
@@ -148,28 +188,31 @@ def _plan(us: list[str], n: int, unit: str, pool_units: list[str], rng, lex: set
                     continue           # whole words only: no sentence punctuation moved or deleted
                 claim = [(i - 1, i + span + 1)]
                 op = ["delete", i, span]
+                src = []
                 if kind == "move":
                     p = int(rng.random() * (len(us) + 1))
-                    if i - 2 <= p <= i + span + 2:
-                        continue
+                    if i - 2 <= p <= i + span + 2 or _occurrences(us, us[i:i + span]) != 1:
+                        continue          # a moved block is unique in the passage
                     claim.append((p - 1, p + 1))
                     op = ["move", i, span, p]
             if all(free(lo, hi) for lo, hi in claim):
                 for lo, hi in claim:
                     used.update(range(lo, hi))
                 ops.append(op)
+                spans.append(src)
                 break
         else:
             return None
-    return ops
+    return ops, spans
 
 
 class TextVersions(DetSampler):
     """ext.text_diff: a passage of clean text (normalized whitespace) and a revised version with
     n_changes recorded changes of words or sentences (unit). Plans whose difflib diff is not the
-    construction are redrawn (up to 8 times), then the document gives no instance."""
+    construction are redrawn (up to 8 times), then the document gives no instance. Word material
+    is lexicon-filtered in spec lexicon_share of the records (default 0.5), else any word."""
     name = "text_versions"
-    version = "1"
+    version = "2"
     SUPPORTED = {"unit": ("word", "sentence")}
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -192,17 +235,18 @@ class TextVersions(DetSampler):
             return None
         if len(us) < (2 * n + 3 if unit == "sentence" else 4 * n + 4):
             return None
-        rest = doc["text"][:span[0]] + "\n\n" + doc["text"][span[1]:]
-        pool_units = [x for x in (version_units(rest, unit) if unit == "word" else
-                                  [" ".join(rest[a:b].split()) for a, b in units.sentence_spans(rest)])
-                      if x not in us and (unit == "word" or 4 <= len(x.split()) <= MAX_SENTENCE_WORDS)]
+        material = _material(doc["text"], span, unit, us)
         rng = ctx.rng(task["id"], "plan", doc["id"])
-        from .correction import lexicon
-        lex = lexicon(ctx.pool)[0] if unit == "word" else None
+        filtered = unit == "word" and rng.random() < spec.get("lexicon_share", 0.5)
+        lex = None
+        if filtered:
+            from .correction import lexicon
+            lex = lexicon(ctx.pool)[0]
         for _ in range(8):
-            ops = _plan(us, n, unit, pool_units, rng, lex) if n else []
-            if ops is None:
+            planned = _plan(us, n, unit, material, rng, lex, strict=filtered) if n else ([], [])
+            if planned is None:
                 continue
+            ops, spans = planned
             try:                           # the revised text split again, as validation does
                 new = version_units(" ".join(apply_version_ops(us, ops)), unit)
             except ValueError:
@@ -212,7 +256,9 @@ class TextVersions(DetSampler):
         else:
             return None
         tp_a = {"unit": unit, "ops": []}
-        tp_b = {"unit": unit, "ops": ops, "recipe": {"material": "units of the same document outside the passage"}}
+        tp_b = {"unit": unit, "ops": ops,
+                "recipe": {"material": "units of the same document outside the passage",
+                           "filter": "lexicon" if filtered else "none", "material_spans": spans}}
         return make_instance(task_id=task["id"], parameters=params,
                              input={"text": apply_transform("text_version", raw, tp_a),
                                     "revised": apply_transform("text_version", raw, tp_b)},
