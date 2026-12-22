@@ -161,7 +161,8 @@ class TeacherGenerator:             # prompt_template(); request(instance) or re
 * **Registry.** A run config names samplers and generators from `czech_gen/registry.py`: the
   fixtures of this foundation plus the task implementations (#22: `czech_gen/det/`, see
   [generation_deterministic.md](generation_deterministic.md); #23: `teacher_tasks.py`,
-  `morph_teacher.py`, see [teacher_generation.md](teacher_generation.md)).
+  `morph_teacher.py`, see [teacher_generation.md](teacher_generation.md); #36: `evaluation/` and
+  `perturb.py`, see [generation_evaluation.md](generation_evaluation.md)).
 * **Samplers** get documents only from `ctx.pool`. They get positions and parameters from
   `ctx.u(...)`, `ctx.rng(...)` and `ctx.parameters(task, spec, doc, **fixed)`. They build
   instances with `schema.make_instance` and `schema.source_ref`, and spans with `units` (passage,

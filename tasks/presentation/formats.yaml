@@ -231,3 +231,20 @@ renderings:
     clauses:
       - "Vrať všechny úseky a vybrané označ hvězdičkou na začátku."
       - "Vypiš všechny úseky pod sebe (bez označení) a před vybraný dej hvězdičku."
+
+  # records: {json_keys}, {columns} and {line_template} are filled per task (tasks.yaml fill)
+  records.json:
+    clauses:
+      - 'Odpověz pouze polem JSON objektů s klíči {json_keys}. Chybějící údaj uveď jako null.'
+      - 'Vrať JSON pole objektů s klíči {json_keys}; údaj, který nemá hodnotu, zapiš jako null.'
+    empty: ["Pokud nic nenajdeš, vrať prázdné pole [].", "Když není co uvést, odpověz []."]
+  records.lines:
+    clauses:
+      - "Každý záznam uveď na samostatném řádku ve tvaru {line_template}."
+      - "Pro každý záznam napiš jeden řádek: {line_template}."
+    empty: ["Pokud nic nenajdeš, napiš „Žádné“.", "Když není co uvést, odpověz „Žádné“."]
+  records.markdown_table:
+    clauses:
+      - "Odpověz tabulkou se sloupci {columns}. Chybějící údaj označ pomlčkou."
+      - "Výsledek zapiš do tabulky v Markdownu se sloupci {columns}; prázdnou buňku vyplň pomlčkou."
+    empty: ["Pokud nic nenajdeš, napiš „Žádné“."]
