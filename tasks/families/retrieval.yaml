@@ -657,8 +657,8 @@ tasks:
       notes: >-
         Projections of ret.grounded_answer records (query bundle questions with their own
         passage and BM25 negatives, or negatives only): answer when the teacher answered from
-        the passages, search more when it did not. Ask-the-user cases need a decision made from
-        the underspecified input itself (later route).
+        the passages, search more when it did not. Ask-the-user cases come from a teacher route that
+        decides from the shown query (the question or its underspecified form) and passages.
     parameters:
       - {name: n_passages, values: "1-5", default: 3}
     canonical_target:
@@ -677,9 +677,10 @@ tasks:
         Implemented route (#35, sufficiency_from_grounded): odpovědět / hledat dál follow the
         grounded-answer teacher's answer or null on the same question and passages; the
         follow-up query of hledat dál is the question's own content words. No new teacher call.
-        doptat se is not generated yet: passages retrieved for the specific question may
-        resolve its underspecified form, so the label needs a teacher decision from the new
-        input (later route).
+        Teacher route (#35, sufficiency_teacher_input + sufficiency_teacher): the grounded
+        record's passages with its question or the bundle's underspecified form; the teacher
+        decides among the three actions from the shown query and passages (silver), with a
+        follow-up query or a concrete clarifying question; no label from the construction.
       resources: [teacher_llm, retriever]
     validation:
       evaluation: {approach: [silver]}

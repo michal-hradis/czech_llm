@@ -210,3 +210,71 @@ def test_impossible_passage_counts_are_refused(pool):
            "ret.evidence_sufficiency": {**TASKS["ret.evidence_sufficiency"], "clarify_share": 0.3}}
     with pytest.raises(SpecError, match="clarify"):
         Run(config(bad), pool, CAT)
+
+
+class SufficiencyMock(EvidenceMock):
+    """Grounded answers as EvidenceMock; a sufficiency decision: ask for the underspecified "Co se
+    stalo?", answer when the question's sentence is in a passage, else search further."""
+
+    def __call__(self, req, attempt):
+        c = req["messages"][1]["content"]
+        if "You are a search assistant" not in c:
+            return super().__call__(req, attempt)
+        q = c.split("QUERY: ", 1)[1].split("\n", 1)[0]
+        if q == "Co se stalo?":
+            return json.dumps({"rozhodnuti": "doptat se", "dotaz": None, "otazka": "Kterou událost máte na mysli?",
+                               "duvod": "Není jasné, o jakou událost jde."}, ensure_ascii=False)
+        m = re.match(r"Co se stalo, když (.*)\?", q)
+        found = m and any(s.lower().startswith(m.group(1)) for _, t in _passages(c)
+                          for s in re.split(r"(?<=\.)\s+", t.strip()))
+        if found:
+            return json.dumps({"rozhodnuti": "odpovědět", "dotaz": None, "otazka": None, "duvod": "Odpověď je v pasáži."},
+                              ensure_ascii=False)
+        return json.dumps({"rozhodnuti": "hledat dál", "dotaz": "zasedání rady obce", "otazka": None,
+                           "duvod": "Pasáže odpověď neobsahují."}, ensure_ascii=False)
+
+
+def test_sufficiency_teacher_route(pool, tmp_path):
+    tasks = {k: TASKS[k] for k in ("ret.query_generate", "ret.grounded_answer")}
+    tasks["ret.evidence_sufficiency"] = {"n": 8, "from_task": "ret.grounded_answer",
+                                         "sampler": "sufficiency_teacher_input", "generator": "sufficiency_teacher",
+                                         "underspecified_share": 0.5}
+    run, recs, mock = run_chain(pool, tmp_path, SufficiencyMock(), tasks)
+    with run.open(tmp_path / "run", "s") as st:        # the third level needs one more teacher round
+        run.sample(st)
+        run.teacher_run(st, tmp_path / "run" / "teacher", send=Mock(SufficiencyMock()))
+        recs = list(st.records().values())
+    es = [r for r in recs if r["task_id"] == "ret.evidence_sufficiency"]
+    assert es and {r["validation"]["status"] for r in es} == {"accepted"}
+    decisions = {r["target"]["records"][0]["rozhodnuti"] for r in es}
+    assert decisions == {"odpovědět", "hledat dál", "doptat se"}, decisions
+    presenter = Presenter(CAT)
+    for r in es:
+        assert check_record(r, pool, CAT, run.generators[r["task_id"]], run.expected_provenance()) == []
+        d = r["target"]["records"][0]
+        assert (d["dotaz"] is not None) == (d["rozhodnuti"] == "hledat dál")
+        assert (d["otazka"] is not None) == (d["rozhodnuti"] == "doptat se")
+        assert (r["strata"]["input_variant"] == "underspecified") == (r["input"]["query"] == "Co se stalo?")
+        assert r["target"]["reason"]
+        assert presenter.example(r, epoch=0) is not None
+        for k, why in applicable_renderings(r, CAT).items():
+            if why is None:
+                assert check_rendered(r, render_target(r, k, CAT), k, CAT) == [], k
+
+
+def test_sufficiency_teacher_checks():
+    from czech_gen.rag.evidence import SufficiencyTeacher
+    gen = SufficiencyTeacher(None)
+    inst = {"input": {"query": "Kdy se narodil?", "passages": {"kA": "Text."}},
+            "strata": {"input_variant": "underspecified", "grounded_answerable": True}}
+    for out, why in (({"rozhodnuti": "nevím"}, "must be one of"),
+                     ({"rozhodnuti": "hledat dál", "dotaz": None}, "needs \"dotaz\""),
+                     ({"rozhodnuti": "doptat se", "otazka": "Koho myslíte"}, "ending with"),
+                     ({"rozhodnuti": "odpovědět", "otazka": "Koho myslíte?"}, "only for")):
+        with pytest.raises(Reject, match=why):
+            gen.parse(inst, json.dumps(out, ensure_ascii=False))
+    gen.take_notes()
+    t = gen.parse(inst, json.dumps({"rozhodnuti": "odpovědět", "dotaz": None, "otazka": None, "duvod": "Jasné."},
+                                   ensure_ascii=False))
+    assert t["records"][0]["rozhodnuti"] == "odpovědět"           # the passages may resolve it: kept
+    assert any("may resolve" in n for n in gen.take_notes())
