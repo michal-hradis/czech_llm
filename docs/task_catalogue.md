@@ -930,7 +930,7 @@ Correct OCR recognition errors in historical print without touching the period o
 | Inputs | `text`: OCR passage (or synthetically corrupted clean passage), 30-400 words, original line breaks kept |
 | Sources | resources: `dataset_ocr`, `dataset_historical`, `ocr_noise_model`, `align_tool`; select: period: pre1800, 1800-1849, 1850-1899, 1900-1944, 1945-1989; text_origin: ocr, ocr_corrected, transcription; unit: passage; length: 30–400 words. Three input kinds, tracked in the example metadata: (a) real OCR aligned to a manual transcription of the same page (#2 ocr_pair; the reference is the transcription after removing differences that are not OCR errors); (b) clean transcriptions corrupted by the ocr_noise_model (realistic confusions: ſ/f, rn/m, li/h, c/e, diacritics loss, broken hyphenation); (c) real uncorrected OCR with a teacher target, accepted only after validation. (a) and (b) are preferred; (c) is capped at 30 % of the task. |
 | Canonical target | `text_edit` – Edits are character-level, aligned to the OCR input; edit types: substitution, insertion, deletion, split, merge. |
-| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans |
+| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans, inline_edit_markup |
 | Generation | **hybrid** – Deterministic for (a) and (b): the target is the clean text and edits come from the character alignment (align_tool). For (c) a teacher corrects; its output is aligned back to the input and rejected if any edit is not explainable as an OCR confusion (edit distance per word > 2, word reordering, inserted words, changed orthography such as "jest"->"je"). |
 | Route `teacher` | **teacher** – (c) Real uncorrected OCR (semANT pages without a transcription) with a teacher target, #34. The teacher lists the misread words of numbered lines with their corrections; code anchors them and builds the edits on the OCR input, layout kept and nothing added. Recognition-error heuristics (more than 2 character edits, edition spelling, a lexicon word form) are diagnostic flags; an explicit conservative subset (ocr_teacher_conservative) rejects them. Silver: the record has input_kind teacher and names the route and the model; unchanged passages are not verified negatives. Optional: not in the initial production mix (synthetic noise and aligned real OCR are the main sources); at most a small inspected conservative subset. |
 | Evaluation | reference |
@@ -1132,7 +1132,7 @@ Correct misspellings and typos in contemporary Czech (i/y, s/z prefixes, mě/mn�
 | Inputs | `text`: contemporary passage |
 | Sources | resources: `dataset_contemporary`, `akces_gec`, `align_tool`; select: period: 1990-2009, 2010+; text_origin: born_digital, transcription; unit: passage; length: 5–200 words. Synthetic: clean edited text (Wikipedia, news) corrupted with a rule-based model of typical Czech spelling errors (i/y after obojetné souhlásky, vyjmenovaná slova, mě/mně, s-/z-, bje/bě, ú/ů, capitalization, keyboard typos, doubled/missing letters). Real: the spelling subset of AKCES-GEC/GECCC edits. Discussion texts (BUT-LCC idnes_comments) are good real inputs but need a teacher target. |
 | Canonical target | `text_edit` – Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography. |
-| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans |
+| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans, inline_edit_markup |
 | Generation | **deterministic** – Corrupt clean text with typed error rules; the target is the clean text and the edits are the inverse of the corruption. AKCES-GEC edits of spelling type are used as is. |
 | Evaluation | reference |
 | Benchmark candidate | yes (contemporary) |
@@ -1189,7 +1189,7 @@ Restore the original upper and lower case of a passage whose case is missing or 
 | Inputs | `text`: passage of 10-250 words with corrupted letter case; punctuation, whitespace, diacritics and digits are those of the original |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 10–250 words. Clean passages (contemporary edited text, historical transcriptions with their own period capitalization, which is kept, not modernized). Corruption lowercase / uppercase recases the whole passage; sentence_start lower-cases the capital of every sentence or line start; names lower-cases every capitalized or upper-case word inside a sentence (proper and geographical names, acronyms: the letters the source shows, not a named-entity claim); mixed gives a random 15-40 % of the words missing or wrong case. Letters whose other case is not a single letter folding back to them (ß, ſ) are never recased. Unlike corr.spelling_correct (error_types capitalization: a few sparse case errors among other misspellings) the corruption is systematic at passage scale, and unlike corr.punctuation_restore (punctuation_and_case) the punctuation is given and stays. |
 | Canonical target | `text_edit` – Case changes only: one edit (type capitalization) per word whose case differs; input and target have the same length and the same case-folded text. |
-| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections |
+| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, inline_edit_markup |
 | Generation | **deterministic** – The case corruption is a recorded transform of a clean source span (whole-text recase, or word replacements with their seed); the target is the source span and the edits invert the corruption (czech_gen.det.correction, |
 | Evaluation | reference |
 | Benchmark candidate | no |
@@ -1264,7 +1264,7 @@ Restore missing Czech diacritics (text typed without háčky and čárky).
 | Inputs | `text`: passage stripped of diacritics fully or partially |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 5–300 words |
 | Canonical target | `text_edit` – Word-level edits; the target is the original text. |
-| Representations | **corrected_text** (default), unchanged_marker, edit_list, inline_corrections |
+| Representations | **corrected_text** (default), unchanged_marker, edit_list, inline_corrections, inline_edit_markup |
 | Generation | **deterministic** – Strip diacritics (NFD, drop combining marks) from clean text; the original is the target. |
 | Evaluation | reference |
 | Benchmark candidate | yes (contemporary, historical) |
@@ -1307,7 +1307,7 @@ Restore commas, sentence-final punctuation and capitalization in text without pu
 | Inputs | `text`: passage with punctuation removed and lowercased (fully or only commas) |
 | Sources | resources: `dataset_contemporary`; select: period: 1990-2009, 2010+; text_origin: born_digital, transcription; unit: passage; length: 10–250 words |
 | Canonical target | `text_edit` – Insertions of punctuation and case changes only. |
-| Representations | **corrected_text** (default), edit_list |
+| Representations | **corrected_text** (default), edit_list, inline_edit_markup |
 | Generation | **deterministic** – Remove punctuation in scope (and lowercase) from edited text; the original is the target. Source texts are filtered for punctuation quality (e.g. Wikipedia, news, UD). |
 | Evaluation | reference |
 | Benchmark candidate | no |
@@ -1349,7 +1349,7 @@ Restore word boundaries (merged/split words), remove line-break hyphenation and 
 | Inputs | `text`: passage with layout line breaks |
 | Sources | resources: `dataset_ocr`, `dataset_historical`, `dataset_contemporary`; select: text_origin: ocr, transcription, born_digital; unit: passage; length: 20–300 words. Synthetic: re-flow clean text into narrow columns with hyphenation (Czech hyphenation patterns), drop/insert spaces at OCR-typical places. Real: OCR text whose transcription is known. Real hyphens ("česko-slovenský") must survive. |
 | Canonical target | `text_edit` |
-| Representations | **corrected_text** (default), edit_list, inline_corrections |
+| Representations | **corrected_text** (default), edit_list, inline_corrections, inline_edit_markup |
 | Generation | **deterministic** – Apply layout corruption to clean text; the clean text (with paragraphs) is the target. |
 | Evaluation | reference |
 | Benchmark candidate | yes (ocr) |
@@ -1438,7 +1438,7 @@ Remove running heads, page numbers, footers, catchwords, column headers and othe
 | Inputs | `text`: text spanning 2-4 consecutive printed pages as OCR serializes them (a reflowed clean passage with injected page furniture |
 | Sources | resources: `dataset_ocr`, `dataset_historical`, `dataset_contemporary`; select: text_origin: ocr, transcription, born_digital; unit: multi_page; length: 150–900 words. Synthetic route (#28): a clean passage (contemporary edited text or a historical transcription, never real OCR, whose own furniture is not annotated) is laid out as a printed column of 40-72 characters with Czech line-end hyphenation, broken into pages of 8-16 lines, and realistic page furniture is inserted at the breaks: running heads (author or title of the work, alternating verso/recto), page numbers in one consistent style (— 24 —, [24], 24.), page headers combining both, catchwords (historical prints) and footnote markers glued to words. Real OCR pages from semANT where running heads repeat across consecutive pages are a later teacher-confirmed route. |
 | Canonical target | `text_edit` – Deletions only: a whole inserted line together with its line break, or a footnote marker glued to a word. Edit types: running_head, page_number, page_header (number and head on one line), catchword, footnote_marker. The line structure of the text (including words hyphenated across a page break) is kept. |
-| Representations | **corrected_text** (default), unchanged_marker, removed_list, edit_json, flagged_spans |
+| Representations | **corrected_text** (default), unchanged_marker, removed_list, edit_json, flagged_spans, inline_edit_markup |
 | Generation | **hybrid** – Deterministic for injected artifacts (czech_gen.det.documents, |
 | Evaluation | reference, silver – reference for injected artifacts, silver for real pages |
 | Benchmark candidate | yes (ocr, applications) |
@@ -1504,7 +1504,7 @@ Remove text that was accidentally repeated (a line, sentence or paragraph copied
 | Inputs | `text`: passage of 60-500 words; lines of a printed column, running text or paragraphs, with 0-2 repeated units |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 60–500 words. Clean passages (contemporary edited text, historical transcriptions). unit=line lays the passage out as a printed column (40-72 characters, Czech hyphenation) and repeats 1-2 consecutive lines inside a paragraph right after themselves, as OCR serialization does; unit=sentence repeats a sentence right after itself; unit=paragraph repeats a whole paragraph. A share of passages has no repetition (n_duplicates=0). |
 | Canonical target | `text_edit` – Deletions only: each repeated unit - a block of 1-2 column lines, a sentence or a paragraph - is one edit of type duplicate that deletes its second copy (with the line break or space that joins it). The first copy is kept. |
-| Representations | **corrected_text** (default), unchanged_marker, removed_list, edit_json, flagged_spans |
+| Representations | **corrected_text** (default), unchanged_marker, removed_list, edit_json, flagged_spans, inline_edit_markup |
 | Generation | **deterministic** – The repetition is a recorded transform of a clean source span (czech_gen.det.documents, |
 | Evaluation | reference |
 | Benchmark candidate | no |
@@ -1692,7 +1692,7 @@ Map historical spelling to current Czech orthography word by word, keeping perio
 | Inputs | `text`: passage in pre-1849 (bratrský / early) or 19th-century orthography |
 | Sources | resources: `dataset_historical`, `teacher_llm`, `align_tool`; select: period: pre1800, 1800-1849, 1850-1899; text_origin: transcription, ocr_corrected, ocr; unit: passage; length: 20–300 words. Rule-based transliteration (bratrský pravopis -> modern: w->v, au->ou, g->j, j->í, y->j in onsets, ſ->s, ß->ss, ie->í where regular) produces candidate targets; a teacher fixes rule failures; disagreements between rules and teacher go to manual review in the pilot. Wikisource sometimes provides modernized editions (variants.normalized when available). |
 | Canonical target | `text_edit` – Word-internal letter edits only (orthographic), no lexical substitutions; edit type graph/digraph/quantity/capitalization/word_separation. |
-| Representations | **corrected_text** (default), edit_list, inline_corrections |
+| Representations | **corrected_text** (default), edit_list, inline_corrections, inline_edit_markup |
 | Generation | **hybrid** – Deterministic transliteration rules + teacher repair; target accepted only if every edit is orthographic (same word, letter-level change consistent with a rule class). |
 | Evaluation | silver |
 | Benchmark candidate | yes (historical) |
@@ -5227,7 +5227,7 @@ Output:
 Večer přijel vlakem do města u řeky. Ráno navštívil Brno a odpoledne se vrátil domů. POZOR, vlak jede.
 ```
 
-**Limitations:** One flat tag convention: no nesting, no overlapping tags, no other attributes or entities than &amp; and &quot; in new. Tags act on words and phrases of 1-3 words within a line; the edits are mechanical (an inserted or replacing word is any word of the document). A text that contains a tag string literally is not used. The opposite direction (marking the edits of a command in the original text) is the inline_edit_markup representation of rw.selective_edit.
+**Limitations:** One flat tag convention: no nesting, no overlapping tags, no other attributes or entities than &amp;, &quot;, &lt; and &gt; in new. Tags act on words and phrases of 1-3 words within a line; the edits are mechanical (an inserted or replacing word is any word of the document). A text that contains a tag string literally is not used. The opposite direction (marking the edits of a command in the original text) is the inline_edit_markup representation of rw.selective_edit.
 
 Related: `rw.selective_edit`, `corr.ocr_correct`, `ext.text_diff`
 
