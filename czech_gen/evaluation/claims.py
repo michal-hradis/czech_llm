@@ -24,9 +24,9 @@ The construction (a claim, a contradicting edit, an unstated claim) is a samplin
 the truth: a premise cut to 1-3 sentences, a BM25 distractor or a modality edit can change what
 the context supports. So a blind teacher verification (`claim_verifier` / `nli_verifier`, the same
 teacher, which never sees the construction) labels the item for the context actually shown. The
-spec's `label_from` chooses the target: `agreement` (default) keeps only items whose blind verdict
-equals the construction, a high-confidence subset; `verifier` takes the blind verdict as the
-silver label, whatever the construction. Both are recorded in the target (`construction`,
+spec's `label_from` chooses the target: `verifier` (default) takes the blind verdict as the
+silver label, whatever the construction; `agreement` keeps only items whose blind verdict equals
+the construction, an optional high-confidence subset. Both are recorded in the target (`construction`,
 `verifier`); disagreement is a diagnostic. Never retried towards the construction. Evidence
 quotes are the verifier's, anchored by code.
 """
@@ -54,6 +54,7 @@ MAX_CLAIMS = 12
 LONG_CLAIM_WORDS = 45          # a diagnostic note only: length is no test of atomicity
 MAX_EDIT_WORDS = 6             # selects small edits; it is no proof that an edit contradicts
 LABEL_FROM = ("agreement", "verifier")
+DEFAULT_LABEL_FROM = "verifier"     # the blind verdict for the shown context (#42 review decision)
 
 
 def _script(ch: str) -> str | None:
@@ -391,7 +392,7 @@ class ClaimsToVerify(Sampler):
                    for i in order]
         main = f"passages.{ids[0]}"
         derived = [_generated(rec, "claim", [main], construction=params["claim_kind"], change=hyp["change"],
-                              label_from=spec.get("label_from", "agreement"),
+                              label_from=spec.get("label_from", DEFAULT_LABEL_FROM),
                               evidence={"source_id": ids[0], "start": hyp["ev_start"] - span[0],
                                         "end": hyp["ev_end"] - span[0]},
                               **({"original": hyp["original"]} if "original" in hyp else {}))]
@@ -401,7 +402,7 @@ class ClaimsToVerify(Sampler):
 
 def _excluded(spec: dict) -> tuple:
     """Edit types not used as contradictions: modality edits when only agreeing items are kept."""
-    return ("modality",) if spec.get("label_from", "agreement") == "agreement" else ()
+    return ("modality",) if spec.get("label_from", DEFAULT_LABEL_FROM) == "agreement" else ()
 
 
 NLI_OF = {"supported": "vyplývá", "refuted": "je v rozporu", "not_enough_info": "nelze určit"}
@@ -453,7 +454,7 @@ class ClaimsToNli(Sampler):
         # the hypothesis was written from the whole annotated passage (references resolved
         # there): that passage is its generation context, recorded but not shown
         derived = [_generated(rec, "hypothesis", ["premise", "hypothesis_context"], construction=label,
-                              label_from=spec.get("label_from", "agreement"),
+                              label_from=spec.get("label_from", DEFAULT_LABEL_FROM),
                               change=hyp["change"], **({"original": hyp["original"]} if "original" in hyp else {}))]
         sources = [source_ref(doc, span, "main", "premise"),
                    source_ref(doc, (src["start"], src["end"]), "context", "hypothesis_context")]
@@ -582,12 +583,12 @@ def _construction(inst: dict, field: str) -> str:
 def _label_from(inst: dict) -> str:
     """The instance's label rule, recorded in its derivation (so validation needs no spec)."""
     d = next(d for d in inst["derived"] if d["field"] in ("claim", "hypothesis"))
-    return d.get("label_from", "agreement")
+    return d.get("label_from", "agreement")      # instances from before label_from were agreement-only
 
 
 def _check_label_from(task: dict, spec: dict) -> None:
     from ..sample import SpecError
-    if spec.get("label_from", "agreement") not in LABEL_FROM:
+    if spec.get("label_from", DEFAULT_LABEL_FROM) not in LABEL_FROM:
         raise SpecError(f"{task['id']}: label_from must be one of {', '.join(LABEL_FROM)}")
 
 

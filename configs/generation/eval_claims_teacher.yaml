@@ -2,9 +2,9 @@
 # One claim annotation per passage (ext.atomic_claims). The derived tasks reuse its claims, its
 # contradicting edits and its unstated claims without asking for claims again:
 #   - sem.claim_verify (with BM25 distractor passages) and sem.nli: one blind verification call
-#     each. label_from: verifier takes the blind verdict for the shown context as the silver label
-#     and records the construction beside it (a diagnostic); label_from: agreement (the default)
-#     keeps only items whose verdict equals the construction;
+#     each. label_from: verifier (the default) takes the blind verdict for the shown context as the
+#     silver label and records the construction beside it (a diagnostic); label_from: agreement
+#     keeps only items whose verdict equals the construction (an optional high-confidence subset);
 #   - ext.statements: a projection, with no call.
 #
 #   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_claims_teacher.yaml --out data/generation/eval-36-claims
@@ -28,7 +28,7 @@ teacher: {profile: gemma-31b-or, max_attempts: 3}
 
 tasks:
   ext.atomic_claims:
-    n: 30
+    n: 55
     sampler: generic_text
     generator: claims_teacher
     length_words: [60, 180]
@@ -39,7 +39,7 @@ tasks:
       claim_types: {choice: {all: 3, facts_only: 1}}
     mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
   sem.claim_verify:
-    n: 15
+    n: 40
     from_task: ext.atomic_claims
     sampler: claims_to_verify
     generator: claim_verifier
@@ -50,7 +50,7 @@ tasks:
       claim_kind: {choice: {supported: 1, refuted: 1, not_enough_info: 1}}
       n_passages: {choice: {1: 1, 2: 2, 3: 2}}
   sem.nli:
-    n: 15
+    n: 40
     from_task: ext.atomic_claims
     sampler: claims_to_nli
     generator: nli_verifier

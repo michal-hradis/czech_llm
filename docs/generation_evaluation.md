@@ -191,10 +191,11 @@ context actually shown:
   ("will" where the text says "may") is not enough information / neutral, not a contradiction.
 
 The spec's `label_from` chooses the target:
-- `agreement` (the default): only items whose blind verdict equals the construction are kept, a
-  high-confidence subset; the others are *skipped*, never retried towards the construction;
-  modality edits are not used as contradictions;
-- `verifier`: the blind verdict is the silver label, whatever the construction.
+- `verifier` (the default, the production choice): the blind verdict for the shown context is the
+  silver label, whatever the construction;
+- `agreement`: an optional high-confidence subset: only items whose blind verdict equals the
+  construction are kept; the others are *skipped*, never retried towards the construction;
+  modality edits are not used as contradictions.
 
 Both the construction and the verdict are recorded in the target (`construction`, `verifier`);
 disagreement is a diagnostic. No hypothesis-only baseline gate and no second judge: the blind
@@ -281,29 +282,38 @@ bench-0.2 exclusions, seed 36.
   contemporary.
 
 Rerun after the review (annotation prompt claims-2 with evidence sentences, verify-2 / nli-2,
-`label_from: verifier`, so every verified item is kept with both labels):
+`label_from: verifier`, so every verified item is kept with both labels), enlarged for the
+inspection sample the re-review asked for:
 
 | Task | Instances | Accepted | Rejected | Teacher attempts | Cost |
 |---|---|---|---|---|---|
-| ext.atomic_claims | 30 | 28 (302 claims, 51 with extra evidence sentences) | 2 (a Ukrainian word, 3 attempts) | 40 | $0.025 |
-| sem.claim_verify | 15 | 14 | 1 (a quote not verbatim, 3 attempts) | 18 | $0.003 |
-| sem.nli | 15 | 15 | – | 15 | $0.001 |
-| ext.statements | 11 | 11 | – | 0 (projection) | $0 |
+| ext.atomic_claims | 55 | 53 (564 claims, 101 with extra evidence sentences) | 2 (a Ukrainian word, 3 attempts) | 65 | $0.042 |
+| sem.claim_verify | 40 | 39 | 1 (a quote not verbatim, 3 attempts) | 44 | $0.006 |
+| sem.nli | 40 | 40 | – | 40 | $0.002 |
+| ext.statements | 12 | 12 | – | 0 (projection) | $0 |
 
-Construction → blind verdict (agreement 24 of 29):
+Construction → blind verdict: 71 of 79 agree, **8 disagree (10 %)**.
 
 | | agrees | disagrees |
 |---|---|---|
-| sem.claim_verify | supported 5, refuted 3, not enough info 4 | not enough info → supported 2 |
-| sem.nli | entailment 3, contradiction 6, neutral 3 | entailment → neutral 1, contradiction → neutral 1, neutral → entailment 1 |
+| sem.claim_verify | supported 12, refuted 11, not enough info 12 | not enough info → supported 3, supported → not enough info 1 |
+| sem.nli | entailment 13, contradiction 10, neutral 13 | entailment → neutral 3, neutral → entailment 1 |
 
-The disagreements are mostly the verifier being right for the shown context: two "unstated"
-claims that the passage does imply (a deficit that the text treats as current; a former
-prosecutor general named in a report of his dismissal), a contradiction whose decisive referent
-("z tohoto pískovce") lies outside the 1–3 sentence premise, and an entailment that drops a
-restriction of the premise. With `label_from: agreement` the 24 agreeing items would be kept.
-The contradicting edits are negation 38, name 12, quantity 11, date 9 (no modality edits in this
-run). The run cost $0.028.
+The 8 disagreements, read one by one:
+- **verifier right for the shown context (3):** two NLI hypotheses whose subject ("srpice",
+  the book's title) is named only outside the premise, and an "unstated" claim that a BM25
+  distractor passage supports (Smetana's salon polkas);
+- **construction right (2):** an entailment the verifier missed (a paraphrase of the premise),
+  and "Arolsen is in today's Germany", which the verifier took from outside knowledge;
+- **borderline (3):** two "unstated" claims the passage arguably implies ("naše ekonomika" as the
+  Czech economy; a ministry's goals for future generations), and a claim drawn from a Wikipedia
+  category list that the verifier would not accept as stated.
+
+So the verifier's label is right or defensible in about 6 of the 8 and wrong in 2, i.e. roughly
+2-3 % of the items have a wrong silver label in either mode. Wikipedia category tails still slip
+into the passages (one disagreement); a later selection filter can drop them. The contradicting
+edits are negation 69, name 20, quantity 20, date 20. The run cost $0.049 (the earlier 30-passage
+rerun $0.028).
 
 What the annotations contain:
 - **Claims:** 10.6 per passage; 273 facts, 37 opinions, 7 assumptions; only 2 inferred.

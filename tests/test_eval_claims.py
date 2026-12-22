@@ -81,8 +81,8 @@ class ClaimsMock:
         raise AssertionError(c[:60])
 
 
-def _run(pool, tmp_path, teacher):  # noqa: F811
-    run = Run(config(CLAIMS), pool, CAT)
+def _run(pool, tmp_path, teacher, spec=None):  # noqa: F811
+    run = Run(config(spec or CLAIMS), pool, CAT)
     out = tmp_path / "run"
     mock = Mock(teacher)
     with run.open(out, "s") as st:
@@ -131,15 +131,17 @@ def test_claims_chain(pool, tmp_path):  # noqa: F811
         ctx = [x for x in r["sources"] if x["field"] == "hypothesis_context"]
         assert len(ctx) == 1 and ctx[0]["role"] == "context" and "hypothesis_context" not in r["input"]
         d = next(x for x in r["derived"] if x["field"] == "hypothesis")
-        assert d["from"] == ["premise", "hypothesis_context"] and d["label_from"] == "agreement"
+        assert d["from"] == ["premise", "hypothesis_context"] and d["label_from"] == "verifier"          # the default
         assert r["target"]["construction"] == r["target"]["verifier"]
     for r in by["ext.statements"]:
         lab = {"fact": "fakt", "opinion": "názor"}[r["parameters"]["statement_type"]]
         assert all(s["label"] == lab for s in r["target"]["spans"])
 
 
-def test_blind_disagreement_is_skipped(pool, tmp_path):  # noqa: F811
-    _, recs, _ = _run(pool, tmp_path, ClaimsMock(wrong="refuted"))
+def test_blind_disagreement_is_skipped_in_the_agreement_subset(pool, tmp_path):  # noqa: F811
+    spec = copy.deepcopy(CLAIMS)
+    spec["sem.claim_verify"]["label_from"] = "agreement"
+    _, recs, _ = _run(pool, tmp_path, ClaimsMock(wrong="refuted"), spec)
     ver = [r for r in recs if r["task_id"] == "sem.claim_verify"]
     refuted = [r for r in ver if r["parameters"]["claim_kind"] == "refuted"]
     assert refuted and all(r["validation"]["status"] == "skipped" for r in refuted)
@@ -148,10 +150,9 @@ def test_blind_disagreement_is_skipped(pool, tmp_path):  # noqa: F811
 
 
 def test_verifier_labels_keep_disagreements(pool, tmp_path):  # noqa: F811
-    """label_from: verifier takes the blind verdict for the context shown, the construction is
-    kept as a diagnostic; nothing is skipped."""
+    """label_from: verifier (the default) takes the blind verdict for the context shown, the
+    construction is kept as a diagnostic; nothing is skipped."""
     spec = copy.deepcopy(CLAIMS)
-    spec["sem.claim_verify"]["label_from"] = "verifier"
     spec["sem.claim_verify"]["parameters"]["claim_kind"] = {"choice": {"refuted": 1}}
     run = Run(config(spec), pool, CAT)
     out = tmp_path / "run"
