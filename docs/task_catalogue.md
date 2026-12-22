@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**118 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**119 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -14,7 +14,7 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [retrieval](#retrieval) | 14 | 6 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
 | [discourse](#discourse) | 12 | 5 | 3 |
-| [rewriting](#rewriting) | 9 | 2 | 1 |
+| [rewriting](#rewriting) | 10 | 2 | 1 |
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 7 | 3 | 2 |
 | [translation](#translation) | 5 | 1 | 1 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 3 | 2 | 0 |
 
-Generation method: annotation 6, deterministic 28, hybrid 70, teacher 13, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 37, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 21, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 6, deterministic 29, hybrid 70, teacher 13, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 38, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -4894,6 +4894,7 @@ Rewriting a passage while changing exactly one requested property (wording, leng
 | [`rw.anonymize`](#rwanonymize--anonymizace-vybraných-údajů) | Anonymizace vybraných údajů | 1 | `text_edit` | hybrid |  |
 | [`rw.selective_edit`](#rwselective_edit--cílená-úprava-zadaného-řetězce) | Cílená úprava zadaného řetězce | 2 | `text_edit` | deterministic |  |
 | [`rw.apply_inline_edits`](#rwapply_inline_edits--provedení-úprav-vyznačených-přímo-v-textu) | Provedení úprav vyznačených přímo v textu | 2 | `text_edit` | deterministic |  |
+| [`rw.entity_replace`](#rwentity_replace--přejmenování-osoby-se-skloňováním) | Přejmenování osoby se skloňováním | 2 | `text_edit` | deterministic |  |
 
 ### `rw.paraphrase` – Parafráze se zachováním smyslu
 
@@ -5387,6 +5388,57 @@ Večer přijel vlakem do města u řeky. Ráno navštívil Brno a odpoledne se v
 **Limitations:** One flat tag convention: no nesting, no overlapping tags, no other attributes or entities than &amp;, &quot;, &lt; and &gt; in new. Tags act on words and phrases of 1-3 words within a line; the edits are mechanical (an inserted or replacing word is any word of the document). A text that contains a tag string literally is not used. The opposite direction (marking the edits of a command in the original text) is the inline_edit_markup representation of rw.selective_edit.
 
 Related: `rw.selective_edit`, `corr.ocr_correct`, `ext.text_diff`
+
+### `rw.entity_replace` – Přejmenování osoby se skloňováním
+
+Replace every mention of one specified person by a specified new name of the same gender, in the grammatical case of each mention, and leave everything else (other people included) unchanged (#58). Unlike rw.selective_edit, the old name occurs in several inflected forms and the new one must be inflected to match; unlike rw.anonymize, the user names one entity and its replacement.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / medium |
+| Inputs | `text`: passage of 10-300 words mentioning the person (or, for n_mentions=0, only other people); `old`: the person to rename: first name and surname in the nominative (part of the instruction); `new`: the new name in the nominative, same gender (part of the instruction); `old_acc`: the person to rename in the accusative (part of the instruction); `new_acc`: the new name in the accusative (part of the instruction) |
+| Sources | resources: `dataset_contemporary`, `morfflex`, `teacher_llm`; select: genre: news, administrative, periodical, web; text_origin: born_digital, transcription; unit: passage; length: 10–300 words. Deterministic route (czech_gen/det/rename.py): sentences built from case-diverse templates (all seven cases, prepositions, agreeing verbs, titles and addresses) about the target person and 0-3 distractor people (another person, the same first name, a family member of the other gender with the same surname, a similar surname, the same surname with another first name), with names from an explicit declension table of regular Czech first names and surnames. The sentences form a short synthetic passage with neutral fillers, or are inserted at sentence ends of a clean contemporary passage that holds no surname of the table. Real natural text (a teacher or UD gold proper nouns locating the mentions) is a later route. |
+| Canonical target | `text_edit` – One edit per mention of the person: a full-name mention becomes the new full name, a surname mention the new surname, in the same case. Titles (pan, paní) and the rest of the text are not edited. Edit type entity_replace, with the case. In the dative and locative of a male full name the first name takes -u (Janu Novákovi). |
+| Representations | **corrected_text** (default), unchanged_marker, inline_edit_markup |
+| Generation | **deterministic** – Mentions are generated at recorded positions with their case and form; the target replaces those of the person by the new name's form of the same case (czech_gen.det.rename, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `n_mentions` (0-6) – mentions of the person (0: only other people occur, the text stays as it is); `mention_style` (full_name, full_and_surname) – full_name = every mention is the full name; full_and_surname = after a first full mention, a mention can be a title and the surname (pan Novák, s paní Novákovou) or an address („Pane Nováku, …“), only when no other person of the text has that surname; `gender` (male, female) – gender of the person and of the new name (the same: only the name forms change)
+
+**Validation:** target – recomputed from the recorded mentions and the declension table; every mention is the declared form of its person; no surname of the table outside the recorded mentions; the old full name does not survive; distractor mentions unchanged. Format – representation checks. Metric – exact match.
+
+**Empty / no-change cases:** The person is not mentioned (n_mentions=0), while people with the same first name, surname or a similar surname may be: the text unchanged / BEZ ZMĚN. (share 0.1)
+
+**Instruction seeds:**
+
+- „Přejmenuj v textu {old_acc} na {new_acc}. Zachovej správné pády a zbytek textu nech beze změny.“ *(explicit_output)*
+- „V textu nahraď osobu jménem „{old}“ jménem „{new}“. Nové jméno skloňuj stejně jako původní a nic jiného neměň.“ *(descriptive)*
+- „Potřebuju v tom textu místo {old_acc} mít {new_acc}. Dej nové jméno vždy do správného tvaru, jinak nic neupravuj.“ *(user_request)*
+- „{old} → {new}: přejmenuj ve všech tvarech, zbytek ponech.“ *(terse)*
+- „Nahraď ve všech tvarech osobu „{old}“ osobou „{new}“; ostatní osoby i text ponech.“ *(explicit_output, held out)*
+
+**Example 1** (representation `corrected_text`; n_mentions: 3; mention_style: full_name; gender: male):
+
+```text
+{
+ "text": "Jan Novák přišel na schůzi. S Janem Novákem se pak setkal starosta. Jan Novák předal starostovi dopis.",
+ "old": "Jan Novák",
+ "new": "Petr Svoboda",
+ "old_acc": "Jana Nováka",
+ "new_acc": "Petra Svobodu"
+}
+```
+
+Output:
+
+```text
+Petr Svoboda přišel na schůzi. S Petrem Svobodou se pak setkal starosta. Petr Svoboda předal starostovi dopis.
+```
+
+**Limitations:** Person names only, same gender and number (no agreement changes outside the name), regular paradigms of a small explicit name table; no aliases, pronoun coreference or first-name-only mentions. The deterministic passages are template sentences (inserted into real text or with fillers), so the inserted sentences are not about the passage's topic. Dative and locative of male first names follow the -u convention before a surname.
+
+Related: `rw.selective_edit`, `rw.anonymize`, `ext.coreference`
 
 ## summarization
 
