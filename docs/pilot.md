@@ -1,311 +1,440 @@
 # Pilot dataset (#8)
 
-The pilot generates a mid-sized dataset with the #7 pipeline: the deterministic and annotation
-generators of #22 and the teacher adapters of #23. It then measures:
-- coverage, quality, cost and rejections by task × method × source;
-- whether the methodology holds before production generation (#9).
+The pilot generates a dataset of about 100,000 training examples with the #7 pipeline:
+- the deterministic and annotation generators of #22;
+- the teacher adapters of #23;
+- the #24 presentation layer.
 
-This document is the plan, the analysis tooling and the results so far. It is updated as the
-parts run.
+It measures coverage, cost, rejections and, by manual inspection, semantic quality by task ×
+method × source, before production generation (#9).
 
-**Status (2026-12-22):**
+**Status (2026-12-22):** two rounds generated and analysed. Round 2 uses the FP8 teacher and
+continues round 1 without reusing a document for a task. Totals:
+- **95,368 exported training examples** from 90,680 canonical records and 4,688 exact projections;
+- 599 alternative teacher targets kept apart for the comparison;
+- the independent exclusion check is complete in all five runs, with no violation.
 
-| part | state |
-|---|---|
-| local part: deterministic and UD annotation targets | generated and analysed (below) |
-| teacher part, Gemma 4 31B | generated and analysed (below) |
-| silver morphology against UD gold | measured (below) |
-| teacher comparison: Qwen3.8 for modernization, Gemma 26B for translation | generated; the quality comparison is pending (judge or inspection) |
-| student-facing rendering, instruction pools, identifier variants | waits for #24 (in progress); their pilot checks follow its merge |
-| manual inspection | sample tool ready; the inspection runs on the complete pilot |
+## Decisions (review of #30)
+
+- **Size:** about 100,000 accepted training examples, mostly distinct canonical records rather
+  than repeated renderings. The report counts these separately:
+  - canonical records;
+  - deterministic projections;
+  - alternative teacher targets;
+  - rendered examples.
+
+  Scarce mixture cells are dropped or left short, not oversampled.
+- **Teacher:** round 2 uses the FP8 Gemma 4 31B (#32) with the #6 serving settings and the
+  corrected morphology budgets. Round 1 keeps its bf16 provenance and is not regenerated.
+- **Alternative teachers:** their outputs are kept for the paired comparison only. They are not
+  training data by default.
+- **Morphology:** both gold (UD) and silver (teacher) annotations are kept, with no accuracy
+  threshold. Prompt conventions, a dedicated Czech tool and the corrected agreement metric are
+  #52.
+- **OCR:** synthetic corruption of clean text with exact targets stays the main correction
+  route. Teacher correction of real OCR is #34.
+- **Diagnostics** stay descriptive: no new automatic semantic filters or per-record judges.
 
 ## Configuration
 
-Both parts use dataset v0.2 train with the definitive bench-0.2 exclusions (`mode: production`)
-and seed 8. Each part is its own run directory, for two reasons:
-- a task appears once per config;
-- the two parts run on different resources.
+All runs use dataset v0.2 train with the definitive bench-0.2 exclusions (`mode: production`)
+and seed 8.
 
-| config | what | run directory |
-|---|---|---|
-| `configs/generation/pilot_local.yaml` | 15 tasks: deterministic and UD annotation (gold) | `$CZECH_CORPUS_DATA/generation/pilot-local` |
-| `configs/generation/pilot_teacher.yaml` | 8 teacher tasks, the rerank projection, the morphology teacher route (silver) | `…/pilot-teacher` |
-| `configs/generation/pilot_teacher_alt.yaml` | the #6 alternative teachers for two families, on the first 300 instances of each | `…/pilot-teacher-alt` |
-| `configs/generation/pilot_morph_check.yaml` | evaluation only: the morphology teacher route on 900 UD sentences, against the gold | `…/pilot-morph-check` |
+| config | what | run directory | role |
+|---|---|---|---|
+| `pilot_local.yaml` | round 1, 15 tasks: deterministic and UD annotation (gold) | `$CZECH_CORPUS_DATA/generation/pilot-local` | primary |
+| `pilot_teacher.yaml` | round 1, 8 teacher tasks, the rerank projection, the morphology teacher route (silver); Gemma 4 31B bf16 | `…/pilot-teacher` | primary |
+| `pilot2_local.yaml` | round 2 of the local part | `…/pilot-local-2` | primary |
+| `pilot2_teacher.yaml` | round 2 of the teacher part; Gemma 4 31B FP8 | `…/pilot-teacher-2` | primary |
+| `pilot_teacher_alt.yaml` | Qwen3.8-27B (modernization) and Gemma 4 26B-A4B (translation) on 300 round-1 instances each | `…/pilot-teacher-alt` | comparison |
+| `pilot_morph_check.yaml` | the morphology teacher route on 900 UD sentences, against the gold | `…/pilot-morph-check` | evaluation only |
 
-The run directories hold source text, some of it restricted, so they stay in the data area and
-are not committed.
+The configs are in `configs/generation/`. The run directories hold source text, some of it
+restricted, so they stay in the data area and are not committed.
+
+**Continuation runs.** A round-2 config names the run it continues (`continues: [pilot-local]`).
+For each task, the sampler skips the documents the continued run sampled. They still count
+towards the per-component cap.
+- With the same specs and seed, a continuation gives exactly the instances a larger `n` would
+  have added (tested).
+- With changed specs, it still never uses a document twice for a task.
+
+A continuation is needed for the teacher part because a run directory cannot change its teacher:
+jobs are keyed by the teacher, so the FP8 teacher would redo every round-1 job. Round 2 drops the
+mixture cells that round 1 exhausted:
+- real-OCR correction;
+- the 1800–1849 and 1990–2009 period cells;
+- 1800–1849 modernization.
 
 ### Mixture
 
-The local task specs are those of the #22 batch (`deterministic.yaml`), scaled up. The teacher
-specs are those of the #23 smoke runs, scaled up.
-
-| task | route · method | n | source mixture |
-|---|---|---:|---|
-| corr.diacritics_restore | deterministic | 2,000 | historical 1 : contemporary 1 |
-| corr.whitespace_hyphenation | deterministic | 1,500 | historical 1 : contemporary 1 |
-| corr.spelling_correct | deterministic | 2,000 | Wikipedia, BUT-LCC, UD equally |
-| corr.punctuation_restore | deterministic | 1,500 | contemporary (catalogue) |
-| corr.ocr_correct | deterministic | 2,500 | real OCR 1 : synthetic OCR noise 1 (real is short, below) |
-| corr.ocr_flag | deterministic | 1,000 | real OCR 1 : synthetic 2 |
-| seg.reorder | deterministic | 2,000 | OCR lines 1 : transcription 2 : born-digital 2 |
-| seg.split | annotation / deterministic | 1,500 | catalogue selection |
-| seg.intruder, seg.insertion_point | deterministic | 1,000 each | historical 1 : contemporary 1 |
-| gen.infill | deterministic | 1,500 | historical 1 : contemporary 1 |
-| cls.period_estimate | deterministic (metadata) | 2,000 | six periods equally |
-| morph.lemmatize / pos_tag / feature_identify | default · UD gold | 2,000 / 1,500 / 1,500 | UD Czech treebanks |
-| morph.lemmatize / pos_tag / feature_identify | teacher · silver | 2,000 / 1,500 / 1,500 | non-UD text: born-digital, transcription, OCR; historical 1 : contemporary 1 |
-| ext.ner | teacher | 2,500 | OCR 1 : transcription 1 : born-digital 2; one third label subsets |
-| sum.abstractive | teacher | 1,500 | historical 1 : contemporary 2 |
-| hist.modernize | teacher | 1,500 | 1800–1849 : 1850–1899 : 1900–1944 = 1 : 28 : 28 (only 26 eligible 1800–1849 texts) |
-| tr.translate | teacher | 1,500 | contemporary (catalogue); cs→en 3 : de 1 : sk 1 |
-| ret.query_generate | teacher | 2,000 | OCR 1 : transcription 1 : born-digital 2 |
-| ret.relevance_classify | teacher (derived) | 2,000 | from the queries |
-| ret.relevant_span_highlight | teacher (derived) | 1,500 | from the queries, 20 % hard negatives |
-| ret.rerank | deterministic projection of the grades | 1,500 | from the graded candidates |
-
-That is about 26,000 local and 22,000 teacher instances: roughly 45,000 canonical records
-after shortfalls and rejections. #24 renders each canonical record in one or more instruction
-and output variants without new teacher calls. The pilot therefore reports canonical and
-rendered counts separately, and the 50,000–100,000 examples of the issue are rendered examples
-over about 45,000 canonical targets.
-
-### Teachers
-
-- **Main teacher:** Gemma 4 31B IT without thinking for every teacher family. It is the main
-  teacher of #6 and runs on one GPU.
-- **Relevance:** gpt-oss-120b, the #6 choice, is not used. #6 recommended it because Gemma
-  stopped ranked lists early. The #23 relevance adapter instead asks for one grade per candidate
-  and derives the ranking in code, which is the test #6 proposed for Gemma.
-- **Teacher comparison** (`pilot_teacher_alt.yaml`), on the same instances:
-  - modernization with Qwen3.8-27B, best on meaning preservation in #6;
-  - translation with Gemma 4 26B-A4B, equal chrF at 4.5× lower cost.
-- **FP8 weights:** RedHatAI/gemma-4-31B-it-FP8-block was checked on bench-0.2 in a separate PR
-  (#32; docs/teachers.md, "FP8 weights"). Quality is equal within the intervals at 1.8× the throughput (131 vs 238 GPU-s per
-  1,000 requests), so it can replace bf16 for the full-scale run (#9). The pilot itself uses bf16.
-
-**Cost estimate:** about 22,000 jobs, plus retries (#23 smoke: 1.1–1.4 attempts per job;
-relevance sends one request per candidate). At the #6 measurement of 238 GPU-s per 1,000
-requests for Gemma 31B, that is roughly 2–3 GPU-hours. The comparison adds well under an hour.
-The run reports the measured cost (`czech-gen report --gpus`).
+| task | route · method | round 1 n | round 2 n | source mixture |
+|---|---|---:|---:|---|
+| corr.diacritics_restore | deterministic | 2,000 | 2,000 | historical 1 : contemporary 1 |
+| corr.whitespace_hyphenation | deterministic | 1,500 | 1,500 | historical 1 : contemporary 1 |
+| corr.spelling_correct | deterministic | 2,000 | 2,000 | Wikipedia, BUT-LCC, UD equally |
+| corr.punctuation_restore | deterministic | 1,500 | 2,000 | contemporary (catalogue) |
+| corr.ocr_correct | deterministic | 2,500 | 2,000 | round 1: real OCR 1 : synthetic noise 1; round 2: synthetic only |
+| corr.ocr_flag | deterministic | 1,000 | 1,000 | as corr.ocr_correct |
+| seg.reorder | deterministic | 2,000 | 2,000 | OCR lines 1 : transcription 2 : born-digital 2 |
+| seg.split | annotation / deterministic | 1,500 | 1,500 | catalogue selection |
+| seg.intruder, seg.insertion_point | deterministic | 1,000 each | 1,500 each | historical 1 : contemporary 1 |
+| gen.infill | deterministic | 1,500 | 2,000 | historical 1 : contemporary 1 |
+| cls.period_estimate | deterministic (metadata) | 2,000 | 1,600 | round 1: six periods equally; round 2: the four not exhausted |
+| morph.lemmatize / pos_tag / feature_identify | default · UD gold | 2,000 / 1,500 / 1,500 | same | UD Czech treebanks |
+| morph.lemmatize / pos_tag / feature_identify | teacher · silver | 2,000 / 1,500 / 1,500 | 1,500 each | non-UD text by text origin or period group |
+| ext.ner | teacher | 2,500 | 4,000 | OCR 1 : transcription 1 : born-digital 2 |
+| sum.abstractive | teacher | 1,500 | 2,500 | historical 1 : contemporary 2 |
+| hist.modernize | teacher | 1,500 | 1,500 | round 1: 1800–1849 : 1850–1899 : 1900–1944 = 1 : 28 : 28; round 2: 1850–1944 only |
+| tr.translate | teacher | 1,500 | 2,500 | contemporary (catalogue); cs→en 3 : de 1 : sk 1 |
+| ret.query_generate | teacher | 2,000 | 3,500 | OCR 1 : transcription 1 : born-digital 2 |
+| ret.relevance_classify | teacher (derived) | 2,000 | 3,500 | from the queries |
+| ret.relevant_span_highlight | teacher (derived) | 1,500 | 2,500 | from the queries, 20 % hard negatives |
+| ret.rerank | deterministic projection of the grades | 1,500 | 2,500 | from the graded candidates |
 
 ## Analysis tool
 
 ```
-uv run czech-gen report $G/pilot-local $G/pilot-teacher $G/pilot-teacher-alt \
-    --out $G/pilot-report --gpus gemma-31b=1 qwen38-27b=1 gemma-26b=1 [--per-cell 3]
+G=$CZECH_CORPUS_DATA/generation
+uv run czech-gen export --runs $G/pilot-local $G/pilot-teacher $G/pilot-local-2 $G/pilot-teacher-2 --out $G/pilot-export
+uv run czech-gen report $G/pilot-local $G/pilot-teacher $G/pilot-local-2 $G/pilot-teacher-2 \
+    --comparison $G/pilot-teacher-alt --export $G/pilot-export --out $G/pilot-report \
+    --gpus gemma-31b=1 gemma-31b-fp8=1 qwen38-27b=1 gemma-26b=1
 ```
 
-It reads the run directories read-only and writes the following files:
+The command reads the run directories read-only and writes the files below. The command line
+is the module docstring of `czech_gen/pilot.py`.
 
 | file | contents |
 |---|---|
-| `report.md` | aggregates only, no source text (the version below) |
+| `report.md` | aggregates only, no source text |
 | `report.json` | the same, machine-readable |
-| `inspect.md`, `inspect.jsonl` | the stratified inspection sample |
+| `inspect.md`, `inspect.jsonl` | the inspection sample |
+| `compare.md`, `compare.jsonl` | the paired teacher comparison sample |
 
-**What it reports** (`czech_gen/pilot.py`):
-- **Records:** by task × method × route × status. Accepted records are broken down by text
-  origin, period group, period, source and genre. Instances without a record are listed too.
-- **Rejections:** the reasons, normalized so that the same check groups together.
-- **Sizes:** input and target words, and target items (edits, spans, tokens, IDs), as p10,
-  median and p90. Accepted empty or no-change targets are counted.
-- **Parameters:** the sampled value shares, so a configured choice that never appears stands
-  out.
-- **Teacher, from the ledger:**
-  - jobs, attempts and attempts per job;
-  - outcomes per attempt and why attempts were retried;
-  - tokens and diagnostic notes.
-- **Teacher, from the runner:** busy time (the union of request intervals), requests per hour
-  and GPU-seconds per 1,000 requests.
-- **Exclusions, checked independently.** Every source document of every instance and record
-  is looked up in the dataset's own split files. Each must be in an allowed split and pass the
-  run's exclusion manifest, re-read and hash-checked. Any violation makes the command exit 1.
-- **Reuse:** distinct main documents and spans, documents used by several tasks, and spans
-  repeated within a task or across the routes of a task. The same input is not counted as
-  independent data twice.
+**What it reports:**
+- **Runs:** each run's role (primary or comparison) and its unfinished instances. These are
+  instances without a record in that run, counted per run so that an incomplete comparison run
+  shows.
+- **Dataset size:** primary runs only.
+  - canonical accepted records, by kind: deterministic, annotation, teacher, or projection of
+    another record (rerank);
+  - teacher models;
+  - alternative teacher targets;
+  - from the export: rendered examples and exact projections.
+- **Records:** by task × method × route × status.
+  - Accepted / rejected / skipped by text origin, period group and source, for the combinations
+    that lost records.
+  - Accepted records by text origin, period group and source.
+- **Rejections, sizes, parameters:** the reasons; sizes as p10 / median / p90; the shares of the
+  sampled parameter values.
+- **Presentation of the export (#24):** per task:
+  - instruction cores used out of the pool, and the share of the top core and the top 5;
+  - distinct instructions;
+  - renderings, wrappers, format clause variants and identifier schemes;
+  - prompt length;
+  - prompts mixing formal and informal imperatives (a heuristic, below).
+- **Teacher usage:** per run and task.
+  - jobs, attempts per job, outcomes and retry reasons, tokens, diagnostic notes;
+  - busy time, requests per hour and GPU-seconds per 1,000 requests.
+- **Comparison runs:** reported apart and paired with the primary record by instance id.
+- **Exclusions, checked independently on generated data.** Every source document of every
+  instance and record is looked up in the dataset's split files and judged by the exclusion
+  manifest and the allowed splits.
+  - The check is complete only if all of the following hold:
+    - the manifest and the dataset are present;
+    - the manifest hash matches the run's;
+    - the dataset build agrees across the run, its records, the benchmark manifest and the
+      current `build.json`;
+    - every document is known.
+  - The command exits 1 if any run violates the exclusions, or if a production run's check is
+    not complete.
+  - Regression tests cover each case (`tests/test_pilot.py`).
+- **Reuse:** distinct main documents and spans, and spans repeated within a task or across
+  routes.
 - **Licences:** records by the most restrictive redistribution class of their sources.
-- **Inspection sample:** up to `--per-cell` records per (task, route, status, period group),
-  seeded, rejected records included with their candidate and problems. Each entry has a
-  verdict line (correct / minor issue / wrong / false rejection) to fill in.
 
-## Results: local part
+## Results
 
-The run took 1 min 47 s to sample and 1 min 1 s to generate, on CPU only. It produced 22,815
-instances and 22,779 accepted records (99.8 %); 36 were rejected and none skipped.
+### Size
 
-| task | method | accepted | rejected | no-change / empty |
-|---|---|---:|---:|---:|
-| cls.period_estimate | deterministic | 1,893 | 0 | – |
-| corr.diacritics_restore | deterministic | 1,999 | 1 | 212 |
-| corr.ocr_correct | deterministic | 1,243 | 9 | 214 |
-| corr.ocr_flag | deterministic | 661 | 8 | 122 |
-| corr.punctuation_restore | deterministic | 1,482 | 18 | 80 |
-| corr.spelling_correct | deterministic | 2,001 | 0 | 203 |
-| corr.whitespace_hyphenation | deterministic | 1,500 | 0 | 132 |
-| gen.infill | deterministic | 1,500 | 0 | – |
-| morph.feature_identify | annotation (UD) | 1,500 | 0 | – |
-| morph.lemmatize | annotation (UD) | 2,000 | 0 | – |
-| morph.pos_tag | annotation (UD) | 1,500 | 0 | – |
-| seg.insertion_point | deterministic | 1,000 | 0 | – |
-| seg.intruder | deterministic | 1,000 | 0 | – |
-| seg.reorder | deterministic | 2,000 | 0 | – |
-| seg.split | annotation | 1,500 | 0 | – |
+`czech-gen report`, primary runs only:
 
-- **Exclusions:** all 16,892 source documents were checked: 16,341 main, 938 distractors and
-  3 references. None is in the test split, a benchmark document or component, or WMT, and
-  every one is in train.
-- **Reuse:**
-  - the records rest on 16,318 distinct main documents and 21,836 distinct main spans;
-  - no span repeats within a task;
-  - 943 records share their span with a record of another task, for example diacritics and
-    layout restoration of the same passage;
-  - 4,630 documents are used by two or more tasks.
-- **Licences (most restrictive source):**
+| | count |
+|---|---:|
+| records | 91,618: 90,680 accepted, 844 rejected, 94 skipped |
+| canonical accepted records (all distinct instances) | 90,680 |
+| · teacher | 40,359: 17,044 Gemma 4 31B bf16 (round 1), 23,315 FP8 (round 2) |
+| · deterministic | 36,321 |
+| · annotation (UD gold) | 10,000 |
+| · projection of another record (rerank from relevance grades) | 4,000 |
+| exact projections added at export (morph all words → selected, NER all → subset) | 4,688 |
+| **rendered training examples** (one presentation per record) | **95,368** |
+| alternative teacher targets (comparison only) | 599 |
+| distinct main documents / main spans | 36,521 / 70,087 |
 
-  | class | records |
-  |---|---:|
-  | allowed | 9,998 |
-  | non-commercial | 8,168 |
-  | restricted | 3,884 |
-  | unknown | 729 |
+**Reuse:**
+- No main span repeats across the routes of a task.
+- 60 spans repeat within a task, all in relevant-span highlighting across the two rounds. A
+  derived task takes its passages from the query records, hard negatives included, and the
+  continuation skips only primary documents. This is 1.5 % of that task.
+- Most documents serve one to three tasks; 3 serve 15.
 
-  Nearly all UD morphology records are non-commercial (PDT, CC BY-NC-SA).
-- **Periods:**
-  - Historical text is half of correction, infill and the segmentation probes, and 956 of the
-    period records.
-  - Morphology gold is contemporary only (1,959 of 2,000 lemmatization records).
-  - The silver teacher route adds the historical and OCR morphology.
+**Shortfalls in round 2** (pool limits, left short as decided):
 
-### Findings from the local part
+| task · cell | short |
+|---|---:|
+| corr.ocr_correct, synthetic | 1,487 (only 513 of 2,000) |
+| seg.reorder, OCR lines | 183 |
+| gen.infill, historical | 189 |
+| cls.period_estimate, 1945–1989 | 163 |
+| hist.modernize | 540 (960 of 1,500) |
+| ret.relevance_classify | 149: queries rejected in the parent task |
 
-1. **Real OCR has no gold target in v0.2.** Only 2 of 1,250 requested real-OCR correction
-   passages were found (2 of 333 for OCR flagging).
-   - Few OCR pages have a linked transcription, and the transcriptions are of other editions
-     (#22 finding, docs/generation_deterministic.md).
-   - Real OCR is therefore almost absent from the local correction data: 1,241 of 1,243
-     records are synthetic noise on Wikisource transcriptions, a single source.
-   - **Recommendation:** OCR correction of real semANT text needs a teacher route (Gemma 31B
-     was the best local corrector in #6), or a same-edition ground-truth set. Until then, set
-     the real-OCR mixture cell to what exists, so the run does not report a shortfall of 1,248.
-2. **Scarce historical cells.**
-   - Only 26 transcriptions from 1800–1849 are eligible for modernization; the mixture is set
-     accordingly.
-   - Period estimation is 43 records short for 1800–1849 and 62 short for 1990–2009, after
-     its suitability filters.
-   - Translation is contemporary only by catalogue design.
-3. **Mechanical rejections are generator edge cases, not data errors.** 33 of the 36 rejections
-   are "applying the edits to the input does not give the target text" (punctuation, OCR).
-   - Their inputs have runs of whitespace or a line break that the sampler normalized
-     differently from the target ("Reference \n  Tento" against "reference \n tento").
-   - The validator catches them, so nothing wrong is stored, but the generators should
-     normalize the same way. The rate is 0.15 %.
-4. **No-change cases are present:** 80–214 per correction task (5–17 %), the controls
-   against over-correction that #22 builds in.
+The size per task, acceptance by origin, period and source, sizes, rejection reasons and
+licences are in `report.md` in the data area.
 
-## Results: teacher part
+### Acceptance
 
-Gemma 4 31B IT (bf16, non-thinking) on one GPU. The run took 3.1 busy GPU-hours for 26,166
-requests: three rounds, because the derived retrieval tasks wait for the query answers. With
-the local part and the comparison run, the pilot has **42,327 records: 41,922 accepted, 356
-rejected, 49 skipped**. The independent exclusion check found no violation in any run (14,399
-source documents of the teacher part, including 1,912 context and 4,446 candidate documents).
+| task | method | accepted | rejected | skipped | acceptance |
+|---|---|---:|---:|---:|---:|
+| deterministic tasks (12, with seg.split) | deterministic | 36,321 | 73 | 0 | 99.8 % |
+| morph.* gold | annotation | 10,000 | 0 | 0 | 100 % |
+| ext.ner | teacher | 6,308 | 192 | 0 | 97.0 % (OCR 96.1 %) |
+| sum.abstractive | teacher | 3,853 | 147 | 0 | 96.3 % (OCR 95.0 %) |
+| hist.modernize | teacher | 2,460 | 0 | 0 | 100 % |
+| tr.translate | teacher | 4,000 | 0 | 0 | 100 % |
+| ret.query_generate | teacher | 5,284 | 216 | 0 | 96.1 % (OCR 89.5 %, historical 92.7 %) |
+| ret.relevance_classify | teacher | 5,263 | 0 | 0 | 100 % |
+| ret.relevant_span_highlight | teacher | 3,997 | 3 | 0 | 99.9 % |
+| morph.lemmatize (silver) | teacher | 3,479 | 22 | 0 | 99.4 % |
+| morph.pos_tag (silver) | teacher | 3,000 | 0 | 0 | 100 % |
+| morph.feature_identify (silver) | teacher | 2,715 | 191 | 94 | 90.5 % |
 
-| task | accepted | rejected | skipped | attempts / job | main retry reason |
-|---|---:|---:|---:|---:|---|
-| ext.ner | 2,433 | 67 | | 1.10 | mention not found verbatim, or occurrence number wrong |
-| hist.modernize | 1,500 | 0 | | 1.00 | |
-| morph.feature_identify (silver) | 1,342 | 109 | 49 | 1.20 | a requested feature left out of the answer |
-| morph.lemmatize (silver) | 1,987 | 14 | | 1.48 | output limit (903 attempts) |
-| morph.pos_tag (silver) | 1,500 | 0 | | 1.15 | output limit (230 attempts) |
-| ret.query_generate | 1,919 | 81 | | 1.10 | evidence quote not exact |
-| ret.relevance_classify | 1,912 | 0 | | 1.00 (4.5 requests: one per candidate) | |
-| ret.relevant_span_highlight | 1,499 | 1 | | 1.01 | unknown item id |
-| ret.rerank (projection) | 1,500 | 0 | | – | |
-| sum.abstractive | 1,452 | 48 | | 1.08 | summary over the word limit, wrong sentence count |
-| tr.translate | 1,500 | 0 | | 1.00 | |
+This is mechanical acceptance: the answer has the required structure and passes the checks. For
+the semantic quality, see Manual inspection.
 
-Comparison run, same instances: Qwen3.8-27B modernized 299 of 299 and Gemma 4 26B-A4B
-translated 300 of 300, all on the first attempt.
+### Teacher cost
 
-**Throughput and cost:**
-- 426 GPU-s per 1,000 requests, against 238 on bench-0.2. Three causes:
-  - the pilot server ran with vLLM's default memory settings (GPU_UTIL 0.85, 1,024
-    sequences), not the #6 ones (0.92, 256). Its KV cache held about 21k tokens, so vLLM ran
-    about 30 requests at once with preemptions;
-  - longer requests than the benchmark mix: relevance prompts with the candidate passage,
-    morphology answers of 15–22 tokens per word;
-  - 1,133 truncated lemmatization and POS attempts: each generated its full budget and was
-    resent.
-- About 0.65 GPU-s per accepted teacher record (17,044 records). At that rate a million
-  teacher records need about 180 GPU-hours. The #6 settings, the corrected morphology budgets
-  and the FP8 weights (#32, 1.8×) should cut that to roughly a third; #9 should measure it.
-- Comparison profiles: Gemma 26B 83 GPU-s and Qwen3.8 271 GPU-s per 1,000 requests.
+| | round 1: bf16, default vLLM memory settings | round 2: FP8, #6 settings, corrected budgets |
+|---|---:|---:|
+| requests | 26,166 | 37,013 |
+| busy GPU-hours | 3.10 | 1.57 |
+| GPU-s per 1,000 requests | 426 | 153 |
+| requests per hour (1 GPU) | 8,444 | 23,542 |
+| accepted teacher records | 17,044 | 23,315 |
+| GPU-s per accepted teacher record | 0.65 | 0.24 |
+| truncated attempts | 1,150 | 12 |
+
+- Round 2 is 2.7× cheaper per record. That is FP8 (1.8× on bench-0.2, #32), the larger KV cache
+  of the #6 settings (62,683 tokens against about 21,000), and almost no truncation retries.
+- At the round-2 rate, a million teacher records take about 67 GPU-hours.
+- Relevance is the largest request consumer: 15,205 requests, one per candidate, but short
+  ones (14.5 requests/s).
+- Comparison profiles, round 1: Gemma 4 26B-A4B 83 GPU-s and Qwen3.8-27B 271 GPU-s per 1,000
+  requests.
 
 ### Silver morphology against UD gold
 
 The morphology teacher route on UD sentences, against the treebank annotation of the same
-tokens (`pilot_morph_check.yaml`, `czech-gen morph-agreement`).
+tokens (`pilot_morph_check.yaml`, `czech-gen morph-agreement`, bf16).
 
-| task | accepted / 300 | skipped | UPOS | UPOS without punctuation | lemma | features |
-|---|---:|---:|---:|---:|---:|---:|
-| morph.lemmatize | 257 | 41 | 92.4 % | 91.2 % | 92.8 % (93.4 % ignoring case) | |
-| morph.pos_tag | 278 | 22 | 91.6 % | 90.2 % | | |
-| morph.feature_identify | 246 | 41 | 91.4 % | 90.1 % | | 78.8 % of values; 61.8 % of words all right |
+| task | accepted / 300 | UPOS | lemma | features |
+|---|---:|---:|---:|---:|
+| morph.lemmatize | 257 | 92.4 % | 92.8 % | |
+| morph.pos_tag | 278 | 91.6 % | | |
+| morph.feature_identify | 246 | 91.4 % | | 78.8 % of values |
 
-Token coverage is 100 %: every accepted answer covers every gold token.
-- **UPOS:** about 60 % of the errors are UD Czech conventions the prompt does not state, not
-  mistakes:
+- About 60 % of the UPOS errors are UD Czech conventions the prompt does not state: common nouns
+  and foreign words inside names, DET for determiner pronouns, PART/ADV.
+- Feature errors are mostly null answers where UD has a value, such as Polarity=Pos.
 
-  | gold → teacher | POS-tagging errors |
-  |---|---:|
-  | NOUN → PROPN (common nouns inside names) | 133 |
-  | DET → PRON (ten, který, každý) | 101 |
-  | X → PROPN (foreign words inside names) | 92 |
-  | PART → ADV | 74 |
-  | CCONJ → PART | 40 |
+Both routes are kept (decision above). #52 covers the prompt conventions, a dedicated tool and
+a corrected metric.
 
-  ADJ → VERB (participles, 53) is partly convention too.
-- **Lemmas:** the same mix. Conventions: reflexive si → se, vocalized ze → z, myslit for
-  myslet. Real errors: říc for říci, toml for ten, jít for být.
-- **Features:** most errors are a null answer where UD has a value: the defaults Polarity=Pos
-  and Degree=Pos, but also cases (Loc, Acc, Gen). Real value errors are few (Acc → Nom 7).
-- **Skipped:** 7–14 % of UD sentences cannot be tokenized one word per whitespace token. The
-  route now skips them before any request; the pilot first exposed this as a crash (fixed).
+### Presentation of the export (#24)
 
-### Findings from the teacher part
+The export renders each record once (`presentations_per_record` 1). Instruction diversity is
+high for most tasks:
+- the top core is 1–3 % of a task's examples;
+- the top 5 cores are 5–13 %;
+- distinct instructions are about half the examples, or more.
 
-5. **Morphology output budgets were too low.** The answers need about 21–22 output tokens per
-   word with lemmas and 15 without (p99). The budgets were 16 and 11, so 30 % of the
-   lemmatization attempts were truncated and resent. Raised to 26 and 18.
-6. **The silver morphology route is about 92 % UPOS and 93 % lemma accuracy against UD**, and
-   most of the gap is convention. **Recommendation:** add the UD Czech conventions above to the
-   prompt (DET for determiner pronouns, NOUN/X inside names, the reflexive and vocalized lemmas,
-   always give default Polarity and Degree), and rerun this check. Until then, weight the silver
-   route below the gold route and use it for what gold cannot cover: historical and OCR text.
-7. **Feature answers leave requested features out** (335 retries; 100 records rejected after
-   three attempts). The feedback names the missing feature, but the model repeats the omission.
-   A prompt that lists the requested features in the JSON template would likely fix it.
-8. **Retrieval and generation tasks are reliable**: 96–100 % acceptance, mostly at the first
-   attempt. NER loses 2.7 %, mostly to mention offsets (verbatim copy, occurrence numbers).
-9. **Serve with the #6 settings.** The pilot's own server script left out GPU_UTIL 0.92 and
-   MAX_SEQS 256; Qwen3.8 does not even start without the latter (its Mamba cache holds 546
-   sequences). Production runs should use `scripts/serve_vllm.sh` with those settings.
+Exceptions:
+- **corr.whitespace_hyphenation** uses 60 of 118 cores: top core 10.7 %, top 5 41.5 %.
+- **seg.insertion_point, seg.intruder, gen.infill, ret.rerank and ret.relevance_classify** use
+  about half their pools (42/83, 43/86, 61/90, 63/148, 76/160). Their top 5 cores are 10–20 %.
 
-## Pending checks (#8 scope)
+Probably a parameter-conditional part of the pool is never selected. The rest of the pool is
+fine.
 
-- **Teacher part:**
-  - teacher errors in the inspection sample, especially historical and OCR inputs;
-  - the paired teacher comparison (Qwen3.8 modernization, Gemma 26B translation, against
-    Gemma 31B on the same 300 instances): needs the judge or manual inspection;
-  - whether the diagnostic notes (language ID, numbers, length ratio) predict real errors
-    found by inspection, before any of them becomes a filter.
-- **Rendering, after #24:**
-  - distinct cores per task, sampled and unused;
-  - concentration and near-duplicates;
-  - output format and identifier coverage;
-  - canonical against rendered counts and the target reuse ratio;
-  - inspection of final prompts with their answers.
-- **Recommendation for #9:** route and source weights per task, prompt and validation changes,
-  and production pool sizes.
+**26 % of the prompts mix formal and informal address.** The heuristic in `export_stats` checks
+sentence-initial imperatives. In these prompts a formal core ("Upravte…", "Seřaďte…") is
+combined with an informal format or stated clause ("Vrať…", "neměň…", "Napiš…"). It reaches
+49 % in feature identification and 45 % in period estimation. The examples in the inspection
+sample confirm it, e.g. #98: "Seřaďte všechny pasáže… Zopakuj všechny pasáže…". This is a #24
+composition issue.
+
+## Manual inspection
+
+**Where:** `$CZECH_CORPUS_DATA/generation/pilot-report/`. It stays in the data area: the samples
+contain restricted source text.
+
+**The sample (`inspect.md`, `inspect.jsonl`).** It has cells per task × route × teacher model,
+with one record per stratum:
+- accepted;
+- historical;
+- real OCR, transcription and born-digital;
+- accepted after a retry;
+- two rejected;
+- skipped.
+
+Each cell is seeded on its own, so adding runs does not change existing picks.
+- Accepted records show the exported student-facing prompt and answer.
+- Teacher records show every attempt from the ledger, including the raw answer of a rejected
+  attempt that could not be parsed.
+- The JSONL has `verdict` and `note` fields for an external annotation tool.
+
+**The comparison sample (`compare.md`, `compare.jsonl`):** 15 pairs per task, the primary and
+the alternative teacher on the same instance.
+
+To review, open the Markdown files, or load the JSONL into an annotation tool. The verdicts are
+correct / minor issue / wrong / false rejection, and for pairs: primary better / alternative
+better / equal / both wrong.
+
+**Verdicts so far:** Claude's reading of the round-1 bf16 teacher cells, the FP8 cells of four
+tasks and the comparison sample, to be confirmed by a human reviewer. The local cells were
+read for format and target correctness; no wrong target was found.
+
+| task | accepted: correct / minor / wrong | rejected: right / false rejection | main issues |
+|---|---|---|---|
+| ext.ner | 4 / 2 / 0 | 0 / 2 | both rejections were right answers that failed exact matching: an OCR hyphenation copied with an extra space, and text glued in the source ("šestáSlovenská") |
+| sum.abstractive | 3 / 2 / 1 | 2 / 0 | one inverted fact (samizdat named where the source says only official and exile literature); a non-word ("přejšli"); word-limit retries return the same answer |
+| ret.query_generate | 3 / 1 / 2 | 2 / 0 | a table of contents read as a book; an inverted, ungrammatical question; a non-word ("úlej") |
+| ret.relevance_classify | 4 / 1 / 1 | – | grades right; the two flawed items come from bad queries (not self-contained, a typo). Negatives are mostly unrelated, so easy |
+| ret.relevant_span_highlight | 4 / 1 / 1 | 1 / 0 | one empty answer where the passage plainly answers |
+| morph (silver) | 11 / 4 / 2 | 2 / 0 | the wrong ones are garbled 1840s OCR and machine-translated spam; rejections are multi-word lemmas ("Jindřichův Hradec" for both tokens) |
+| hist.modernize | see the comparison | | |
+| tr.translate | see the comparison | | |
+| FP8 cells, round 2: modernize, translate, summary, query | 15 / 3 / 1 | 3 / 0 | same error types as bf16: "31 km jjz." modernized to "jižněji západně", a Czech heading left in a Slovak translation, an awkward keyword query; the rejections again put the query or summary over the limit |
+
+**Mechanical acceptance is not semantic correctness.** The retrieval and generation tasks
+accept 96–100 % structurally. Of the accepted answers inspected:
+- about two thirds were fully correct;
+- about one in six had a minor issue;
+- about one in six was wrong.
+
+The sample is small: 6 per task. It shows what the error types are, not their rates.
+
+**Paired teacher comparison** (15 pairs each, round 1):
+
+| task | primary better | alternative better | equal | both wrong |
+|---|---:|---:|---:|---:|
+| hist.modernize: Gemma 31B vs Qwen3.8-27B | 3 | 5 | 5 | 2 |
+| tr.translate: Gemma 31B vs Gemma 26B-A4B | 4 | 0 | 10 | 1 |
+
+- **Modernization:** Gemma 31B often writes Czech words that do not exist when it rewrites
+  ("kosky", "vznecenou", "prokínal", "žebrak", "na rovnou", "psbanství"). It expands
+  encyclopedia abbreviations wrongly ("260 n." = německých → "260 národností"), modernizes a
+  quoted hymn title ("pomiluj ny"), and changes meaning in verse ("nesouží" → "nesoudí").
+  Qwen3.8 changes less. Twice it altered the meaning: it reversed who looks at whom, and turned
+  "vznešeně" into "přezíravě".
+- **Translation:** Gemma 26B equals the 31B for cs-en and cs-de. It is worse for cs-sk: Czech
+  forms are left in the Slovak ("dovézt", "za dob Incké ríše"), and it wrote a non-word
+  ("vysúchanie"). The 31B also makes Slovak errors ("Výmena mieny", "previezenej").
+
+**Diagnostics** (descriptive notes of the teacher adapters):
+- On translation, the language-ID note ("language id cs, expected sk"; 46 + 20 + 9 + 9) is
+  mostly a false alarm: Czech names in correct translations. But it concentrates on low-value
+  inputs: Wikipedia footers (category lists, "Externí odkazy") and name indexes.
+- On summaries, the "digit groups of the source not in the output" note fires on most records,
+  because summaries leave numbers out by design. It does not separate errors.
+- Neither note flagged the semantic errors found above.
+
+## Findings and recommendations
+
+### Main findings
+
+1. **About 95,000 examples of distinct content.** Every rendered example comes from a distinct
+   canonical record or an exact projection; nothing is a repeated rendering.
+   - The deterministic, annotation and teacher shares are 40 / 11 / 45 %, plus 4 % rerank
+     projections.
+   - Reaching more would need more teacher tasks, not more renderings. The local pools that
+     ran short are below.
+2. **Pools that are nearly exhausted at this scale:**
+   - synthetic OCR correction, which draws on Wikisource transcriptions only: 1,753 records in
+     two rounds;
+   - real OCR with a gold target: 2;
+   - modernization 1850–1944: 2,460, and 1800–1849: 26;
+   - period estimation outside 1850–1989;
+   - historical infill;
+   - OCR-line reordering.
+
+   **Recommendation:** for #9, widen the clean-text pool that synthetic OCR noise is applied
+   to, e.g. historical born-digital editions and other transcription sources. Real OCR
+   correction stays with #34.
+3. **The FP8 teacher is accepted for production.**
+   - Quality on bench-0.2 is equal within the intervals (#32), and the FP8 cells of the
+     inspection sample show the same error types as bf16.
+   - It is 2.7× cheaper per record than round 1 in practice.
+   - Serve it with GPU_UTIL 0.92 and MAX_SEQS 256 (`scripts/serve_vllm.sh`).
+4. **Mechanical acceptance is high, semantic quality lower.** In the small inspection sample,
+   about one in six accepted teacher answers in retrieval and summarization was wrong. Typical
+   cases:
+   - an inverted fact;
+   - a question with the relation reversed;
+   - a table of contents taken as a title;
+   - an empty highlight for a passage that answers.
+
+   The diagnostics did not flag these. Nothing shows a cheap automatic filter for them, and
+   none is added, as decided.
+5. **OCR inputs cost acceptance and quality.**
+   - Query generation on OCR accepts 89.5 % against 98.6 % on born-digital text; the inspected
+     errors include interleaved columns.
+   - NER and summaries lose about 2 points on OCR.
+6. **Retries do not fix repeated mistakes.** Most rejections after three attempts repeat the
+   first error:
+   - a 54-word summary resent unchanged;
+   - an evidence field holding the query itself;
+   - a missing morphological feature.
+7. **Modernization:** Gemma 31B writes non-words and over-modernizes. Qwen3.8-27B was better in
+   5 of 15 pairs and worse in 3; both changed meaning at times.
+8. **Translation:** Gemma 26B-A4B equals the 31B for cs-en and cs-de at 5× lower cost, but is
+   worse for cs-sk.
+9. **Wikipedia footers** (category lists, "Externí odkazy", name indexes) are about 11 % of the
+   accepted records on Wikipedia text: 644 of 5,881 with a text input. They make low-value
+   spelling, translation and query inputs.
+10. **Generator edge cases:** 73 of 36,394 deterministic records were rejected (0.2 %), mostly
+    when the sampler and the generator normalize whitespace differently. The validator catches
+    them.
+
+### Recommendations for #9
+
+**Weights by task, route and source:**
+
+| task family | recommendation |
+|---|---|
+| correction (diacritics, whitespace, spelling, punctuation) | keep. Cheap, 99–100 % valid, no-change controls present (5–17 %). Raise the historical share where pools allow |
+| corr.ocr_correct / ocr_flag | keep synthetic as the main route; widen its source pool (finding 2). Real OCR via #34 |
+| segmentation probes, infill, period | keep. Cap historical infill and periods at what exists rather than oversampling |
+| morph gold and silver | keep both. Weight silver no higher than gold until #52's conventions are in the prompt; use silver for historical and OCR text that gold cannot cover |
+| ext.ner | keep. Fix mention anchoring (below) before increasing |
+| sum.abstractive | keep, prefer born-digital and transcription inputs over OCR |
+| ret.query_generate and derived tasks | keep, but lower the OCR share from a quarter to about 15 %, or exclude passages with column interleaving; queries drive relevance, highlighting and rerank, so errors propagate |
+| hist.modernize | the pool limits it (about 2,500 in 1850–1944). Either Qwen3.8-27B as teacher, or Gemma 31B with a lexicon check of output words |
+| tr.translate | Gemma 31B for cs-sk; Gemma 26B-A4B is an option for cs-en / cs-de |
+| sources | down-weight or strip Wikipedia footer sections (finding 9) |
+
+**Prompt and validation changes:**
+- **Summaries:** ask for about 45 words and validate at 50, so a slightly long answer is not
+  rejected.
+- **NER:** anchor mentions whitespace-tolerantly, so that OCR hyphenation and glued text do
+  not cause false rejections.
+- **Query generation:** an example of an exact evidence quote in the prompt; most rejections
+  put the query into the evidence field.
+- **Feature identification:** list the requested features in the JSON template (#52).
+- **#24:** make the register of the format and stated clauses follow the core, or use one
+  register throughout; check why the five tasks above use only half their pools.
+
+**Production pool sizes:** at this rate, a run like the pilot's adds about 45,000 records per
+round. The local pools left room in most cells, except those in finding 2.
