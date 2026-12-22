@@ -511,21 +511,30 @@ The query's evidence offsets make the focus check mechanical.
 **Instance (`focus_from_bundle`).**
 - The text is the bundle passage.
 - The focus is a bundle question (`focus_kind: query`) or its keyword form (`aspect`).
+- An exact `n_points` of 2 or more takes a broader focus: the bundle's `broad` form of a query
+  (focus_kind aspect); a query focus is skipped, so that a narrow single-fact question never
+  asks for several points. `up_to_5` is the main route.
 - In `foreign_share` of the instances (0.15), the focus comes from another bundle of another
   document (construction `foreign`). That bundle's passage is the focus's generation context
-  (`focus@context`). The sampler reads the run's records for it.
+  (`focus@context`). It is drawn by seeded random sampling from an index of the accepted
+  bundles, built once per record set (no scan of the run per instance).
 - The focus is part of the instruction: the catalogue seeds contain `{focus}`, and it is a core
   placeholder.
 
-**Target (`focused_teacher`).** Points, each one Czech sentence, with an exact supporting quote.
-The checks are:
+**Target (`focused_teacher`).** Points, each one Czech sentence, with one or more exact
+supporting quotes. The target keeps the quotes' offsets in the text (`support`, per point a list
+of [start, end]) for inspection and reuse; the student output is the points. The checks are:
 - the number of points (exact, or at most 5);
 - one sentence each, at most 40 words (abbreviations such as "Jul." do not end a sentence);
 - all points different;
-- every quote located in the text, in text order;
-- **own focus:** at least one point, and one quote overlapping the query's evidence;
-- **foreign focus:** whether the text says anything is the teacher's call. An empty list is
-  presented as „Žádné“.
+- every quote located in the text.
+
+Whether the text says anything about the focus is the teacher's call for every focus: the
+query's recorded evidence is one span, not an exhaustive record of the relevant information (a
+paraphrased point may rest on another valid quote), and a bundle query may not be supported as
+intended. Diagnostics: no points for the passage's own query, no quote overlapping its recorded
+evidence, points for a foreign focus, points not in text order (the target is unordered). An
+empty list is presented as „Žádné“.
 
 ### `ret.query_title` (generate_title)
 
@@ -534,44 +543,52 @@ The checks are:
 **Target (`query_title_teacher`).** A title of the part of the text that answers the query. The
 checks are:
 - at most `max_words` words, one line;
-- no question and no final period;
-- not the query itself, and no reference to "the text";
-- at least one word sharing its stem with the query's evidence quotes (about the relevant part);
-- its lower-case words are in the pool lexicon or share a stem with the text.
+- not a question; no final period, except after an abbreviation or ordinal ("Karel IV.",
+  "č. 5.");
+- not the query itself.
+
+Diagnostics only: no word sharing a stem with the query's evidence (a synonym or higher-level
+description is valid), words not in the pool lexicon (rare names, historical terms, acronyms),
+a lexical cue of a reference to the text ("Text státní hymny" is a legitimate title).
+Relevance and faithfulness are checked by sample review.
 
 `extract_heading` needs documents with section headings and is not generated.
 
-### Smoke run (2026-12-22)
+### Smoke run (2026-12-22, after the review of #48)
 
 - **Configuration:** `configs/generation/rag_focused.yaml`: bundles of 3 questions on passages
   of 120–300 words with paragraphs, half historical.
 - **Teacher:** Gemma 4 31B IT through OpenRouter (temperature 0, seed 0, thinking off).
-- **Storage:** `data/generation/rag-focused-35`.
-- **Cost:** $0.038, plus $0.038 for an earlier run whose sentence check rejected abbreviations
-  ("Jul. Hancy…").
+- **Storage:** `data/generation/rag-focused-35b` (the first run, with the stricter gates, is
+  `rag-focused-35`).
+- **Cost:** under $0.1.
 
 | task | accepted | rejected | composition |
 |---|---|---|---|
-| ret.query_generate (bundles) | 31 | 5 | |
-| sum.focused | 23 | 1 | 21 own focus, 2 foreign (both empty); 12 query, 11 aspect; points: 16 × 1, 2 × 2, 2 × 3, 1 × 5 |
-| ret.query_title | 11 | 1 | max_words 6/8/10 |
+| ret.query_generate (bundles) | 32 | 4 | |
+| sum.focused | 24 | 0 | 22 own focus, 2 foreign (both empty); points: 17 × 1, 2 × 2, 1 × 3, 1 × 4, 1 × 5 |
+| ret.query_title | 12 | 1 | max_words 6/8/10 |
 
-- **Rejections:** the points missed the evidence of the focus (1), and a misspelled title word
-  ("postojevu").
-- 20 of 23 focused summaries and 9 of 11 titles needed one attempt.
+- **Rejections:** bundles whose evidence quotes were not exact (OCR passages); one title over
+  its word limit three times.
+- All focused summaries needed one attempt; there were no focus diagnostics (every own focus
+  had points overlapping the recorded evidence). One title shared no stem with the evidence
+  ("Druhá fáze běžeckého závodu" for "Kdy přestane běžec vnímat všechno kolem sebe…"), a
+  legitimate higher-level title that the earlier gate rejected.
 - `czech-gen validate` finds no problems.
 - **Samples.**
-  - Points paraphrase the relevant sentence faithfully ("Malé nezávislé pivovary mají roční
-    výstav do 200 tisíc hektolitrů piva.").
-  - Titles name the relevant part, not the passage's topic ("Termín demolice celého bloku v
-    místě Trafačky", "Získání titulu juniorské mistryně Evropy v sedmiboji").
+  - Points paraphrase the relevant sentence faithfully ("Návrh rozpočtu předpokládá po
+    devalvaci pesety inflaci 5,2 procenta.").
+  - Titles name the relevant part, not the passage's topic ("Rok dopadu meteoritu Allende",
+    "Autoři textů knihy Trafology").
 
 ### Limitations
 
 - **Narrow focuses.** A bundle query is narrow, so most focused summaries have one point. Broader
   aspects (a topic spanning several paragraphs) need another focus source.
-- **Only `up_to_5`.** Exact point counts (1, 2, 3, 5) are checked but not generated in the smoke
-  run. The run config cannot mix integer and string values in one weighted choice.
-- **No judge.** Whether each point follows from its quote is the teacher's call, and so is
-  whether a title is faithful beyond the stem overlap.
+- **Only `up_to_5`.** Exact point counts (1, 2, 3, 5) are checked, and exact counts of 2+ take the
+  broad focus, but they are not generated in the smoke run: the run config cannot mix integer and
+  string values in one weighted choice.
+- **No judge.** Whether each point follows from its quotes, and whether a title is relevant and
+  faithful, is the teacher's call (sample review).
 - **Single passages.** `multi_document` summaries are not generated.

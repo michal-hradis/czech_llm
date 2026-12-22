@@ -96,6 +96,9 @@ def test_focused_chain_records_are_valid_and_presentable(pool, tmp_path):
     for r in fo:
         if r["strata"]["construction"] == "own":         # foreign: the teacher's call
             assert r["target"]["items"]
+        text = r["input"]["text"]                        # the anchored quotes are kept
+        assert len(r["target"]["support"]) == len(r["target"]["items"])
+        assert all(text[a:b] for sp in r["target"]["support"] for a, b in sp)
         assert ("focus@context" in {s["field"] for s in r["sources"]}) == (r["strata"]["construction"] == "foreign")
 
 
@@ -115,21 +118,48 @@ def test_focused_checks():
     inst = _inst("sum.focused", TEXT, {"n_points": "up_to_5", "focus_kind": "query"},
                  {"from_record": "r1", "query": 0, "construction": "own"}, focus="Co rada schválila?")
     ok = {"points": [{"text": "Rada schválila opravu silnice do Lhoty.", "support": "Schválila opravu silnice do Lhoty."}]}
-    assert gen.parse(inst, json.dumps(ok, ensure_ascii=False)) == {"items": [ok["points"][0]["text"]], "ordered": False}
-    for out, why in (({"points": []}, "does say something"),
-                     ({"points": [{"text": "Hasiči dostali podporu.", "support": "Hasiči dostali podporu 2 000 Kč."}]}, "miss the part"),
-                     ({"points": [{"text": "Rada něco schválila.", "support": "schválila stavbu mostu"}]}, "not in the text"),
-                     ({"points": [ok["points"][0], {"text": "Rada zasedala.", "support": "Obecní rada zasedala v pondělí."}]},
-                      "order of the text")):
+    assert gen.parse(inst, json.dumps(ok, ensure_ascii=False)) == {"items": [ok["points"][0]["text"]], "ordered": False,
+                                                                   "support": [[[32, 66]]]}
+    for out, why in (({"points": [{"text": "Rada něco schválila.", "support": "schválila stavbu mostu"}]}, "not in the text"),
+                     ({"points": [{"text": "Rada něco schválila.", "support": []}]}, "list of quotes")):
         with pytest.raises(Reject, match=why):
             gen.parse(inst, json.dumps(out, ensure_ascii=False))
-    exact = _inst("sum.focused", TEXT, {"n_points": 2, "focus_kind": "query"},
-                  {"from_record": "r1", "query": 0, "construction": "own"}, focus="Co rada schválila?")
+    gen.take_notes()
+    # diagnostics, not gates: no points for the own query, another valid quote, the order of the points
+    for out, note in (({"points": []}, "no points"),
+                      ({"points": [{"text": "Hasiči dostali podporu.", "support": "Hasiči dostali podporu 2 000 Kč."}]},
+                       "no quote overlaps"),
+                      ({"points": [ok["points"][0], {"text": "Rada zasedala.", "support": "Obecní rada zasedala v pondělí."}]},
+                       "not in text order")):
+        gen.parse(inst, json.dumps(out, ensure_ascii=False))
+        assert any(note in n for n in gen.take_notes()), note
+    # a point supported by two quotes of different sentences
+    two = {"points": [{"text": "Rada zasedala v pondělí a schválila opravu silnice.",
+                       "support": ["Obecní rada zasedala v pondělí.", "Schválila opravu silnice do Lhoty."]}]}
+    assert gen.parse(inst, json.dumps(two, ensure_ascii=False))["support"] == [[[0, 31], [32, 66]]]
+    exact = _inst("sum.focused", TEXT, {"n_points": 2, "focus_kind": "aspect"},
+                  {"from_record": "r1", "query": 0, "construction": "own"}, focus="Činnost obecní rady")
     with pytest.raises(Reject, match="exactly 2"):
         gen.parse(exact, json.dumps(ok, ensure_ascii=False))
     foreign = _inst("sum.focused", TEXT, {"n_points": "up_to_5", "focus_kind": "aspect"},
                     {"from_record": "r1", "query": 0, "construction": "foreign"}, focus="vinařství")
     assert gen.parse(foreign, '{"points": []}')["items"] == []
+
+
+def test_exact_counts_take_a_broad_focus(pool, tmp_path):
+    tasks = {**TASKS, "sum.focused": {**TASKS["sum.focused"], "foreign_share": 0.0,
+                                      "parameters": {"n_points": 2, "focus_kind": {"choice": {"query": 1, "aspect": 1}},
+                                                     "multi_document": False}}}
+    tasks.pop("ret.query_title")
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=Mock(FocusMock()))
+        run.sample(st)
+        insts = [i for i in st.instances() if i["task_id"] == "sum.focused"]
+    assert insts and all(i["parameters"]["focus_kind"] == "aspect" for i in insts)
+    assert all(i["derived"][0]["variant"] == "broad" and i["input"]["focus"] == "Dějiny obce" for i in insts)
 
 
 def test_title_checks():
@@ -138,7 +168,12 @@ def test_title_checks():
     inst = _inst("ret.query_title", TEXT, {"mode": "generate_title", "max_words": 5},
                  {"from_record": "r1", "query": 0}, query="Co rada schválila?")
     assert gen.parse(inst, '{"title": "Oprava silnice do Lhoty"}') == {"text": "Oprava silnice do Lhoty"}
-    for title, why in (("Podpora hasičům", "answers the query"), ("Rada schválila opravu silnice do Lhoty", "at most 5"),
-                       ("Co rada schválila?", "not a question"), ("Oprava silnice v tomto textu", "refers to the text")):
+    for title, why in (("Rada schválila opravu silnice do Lhoty", "at most 5"), ("Co rada schválila?", "not a question"),
+                       ("Oprava silnice byla schválena.", "no final period")):
         with pytest.raises(Reject, match=why):
             gen.parse(inst, json.dumps({"title": title}, ensure_ascii=False))
+    gen.take_notes()
+    # a higher-level title, a passage cue, an ordinal or abbreviation at the end: kept, with notes
+    for title in ("Podpora hasičům", "Text usnesení rady", "Rada za Karla IV.", "Usnesení rady č. 5."):
+        assert gen.parse(inst, json.dumps({"title": title}, ensure_ascii=False)) == {"text": title}
+    assert any("shares a stem" in n for n in gen.take_notes())

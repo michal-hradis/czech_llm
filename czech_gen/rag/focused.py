@@ -5,25 +5,24 @@ with the offsets of their evidence in the passage. The passage is the student's 
 the bundle query (or its keyword form) is the focus. The query's evidence makes the focus check
 mechanical:
 
-* sum.focused: the teacher lists the points of the text about the focus, each with an exact
-  supporting quote. Checks:
-  - the number of points;
-  - one sentence per point;
-  - every quote is in the text, and the quotes are in text order;
-  - at least one quote overlaps the query's evidence.
-
+* sum.focused: the teacher lists the points of the text about the focus, each with one or more
+  exact supporting quotes (kept in the target as `support` offsets, for inspection and reuse).
+  Checks: the number of points; one sentence per point; every quote is in the text.
   For a share of the instances (`foreign_share`, default 0.12) the focus is a query of another
-  bundle, from another document. Whether the text says anything about it (an empty list) is the
-  teacher's call.
+  bundle, from another document. Whether the text says anything about the focus (an empty list)
+  is the teacher's call for every focus: the query's recorded evidence is one span, not an
+  exhaustive record of the relevant information, so own/foreign, the overlap with that evidence
+  and the quote order are diagnostics.
 * ret.query_title (generate_title): the teacher writes a short title of the part of the text that
-  answers the query. Checks:
-  - the title fits max_words, is one line and is not a question or a sentence;
-  - it differs from the query and does not refer to "the text";
-  - it shares a word stem with the query's evidence;
-  - its words are in the pool lexicon (or in the text).
+  answers the query. Checks: max_words, one line, not a question, no final period (except after
+  an abbreviation or ordinal), not the query. A stem overlap with the evidence, the pool lexicon
+  and passage-reference cues are diagnostics: a good title may use a synonym, a higher-level
+  description, a rare name or an acronym.
 """
 
 from __future__ import annotations
+
+import re
 
 from czech_bench.text import split_sentences, words
 
@@ -54,12 +53,35 @@ def _questions(t: dict) -> list[int]:
 
 class FocusFromBundle(Sampler):
     """sum.focused from a bundle: its passage as the text and one query as the focus (focus_kind
-    query), or the query's keyword form (focus_kind aspect). In `foreign_share` of the instances
-    the focus comes from another accepted bundle of another document (construction `foreign`)."""
+    query), or the query's keyword form (focus_kind aspect). An exact n_points of 2 or more takes
+    a broader focus: the bundle's broad form of the query (aspect), and a query focus is skipped,
+    so that a narrow single-fact question never asks for several points. In `foreign_share` of
+    the instances the focus comes from another accepted bundle of another document (construction
+    `foreign`), drawn by seeded random sampling from an index of the eligible bundles built once
+    per record set."""
     name = "focus_from_bundle"
-    version = "1"
+    version = "2"
     needs_records = True
     records: dict = {}
+    _index: tuple = (None, [])
+
+    def eligible(self, task_id: str) -> list[dict]:
+        """The accepted bundles of the run (sorted by record id), indexed once per record set."""
+        if self._index[0] is not self.records:
+            rs = sorted((r for r in self.records.values() if r["task_id"] == task_id
+                         and r["validation"]["status"] == "accepted" and bundle_ok(r)), key=lambda r: r["record_id"])
+            self._index = (self.records, rs)
+        return self._index[1]
+
+    def foreign_bundle(self, ctx, tid: str, rec: dict) -> dict | None:
+        rs = self.eligible(rec["task_id"])
+        comp = rec["sources"][0]["component"]
+        rng = ctx.rng(tid, "other", rec["record_id"])
+        for _ in range(min(len(rs), 20)):
+            r = rs[rng.randrange(len(rs))]
+            if r["sources"][0]["component"] != comp:
+                return r
+        return None
 
     def make_derived(self, ctx, task, spec, rec, stratum):
         t, tid = rec.get("target") or {}, task["id"]
@@ -73,24 +95,29 @@ class FocusFromBundle(Sampler):
         sources, cons = [src], "own"
         frec = rec
         if foreign:
-            others = sorted(r["record_id"] for r in self.records.values()
-                            if r["task_id"] == rec["task_id"] and r["validation"]["status"] == "accepted"
-                            and bundle_ok(r) and r["sources"][0]["component"] != rec["sources"][0]["component"])
-            if not others:
+            frec = self.foreign_bundle(ctx, tid, rec)
+            if frec is None:
                 return None
-            frec = self.records[others[int(ctx.u(tid, "other", rec["record_id"]) * len(others))]]
             cs = context_source(ctx, frec, "focus@context")
             if cs is None:
                 return None
             sources.append(cs[1])
             cons = "foreign"
         ft = frec["target"]
-        qs = _questions(ft) if kind == "query" else list(range(len(ft["items"])))
+        n = params.get("n_points", "up_to_5")
+        broad = n != "up_to_5" and int(n) >= 2
+        if broad and kind == "query":
+            return None
+        if kind == "query":
+            qs = _questions(ft)
+        else:
+            need = "broad" if broad else "keywords"
+            qs = [k for k in range(len(ft["items"])) if need in ft["variants"][k]]
         if not qs:
             return None
         k = qs[int(ctx.u(tid, "query", rec["record_id"]) * len(qs))]
-        focus = ft["items"][k] if kind == "query" else ft["variants"][k]["keywords"]
-        variant = "query" if kind == "query" else "keywords"
+        variant = "query" if kind == "query" else ("broad" if broad else "keywords")
+        focus = ft["items"][k] if kind == "query" else ft["variants"][k][variant]
         derived = [generated_input(frec, "focus", "focus@context" if foreign else "text", query=k, variant=variant)]
         return make_instance(task_id=tid, parameters=params, input={"text": rec["input"]["text"], "focus": focus},
                              sources=sources, sampler=self.info(), seed=ctx.seed, derived=derived,
@@ -100,9 +127,9 @@ class FocusFromBundle(Sampler):
 
 FOCUSED_PROMPT = """List what the Czech text says about the focus below: {n_rule} Each point is one
 Czech sentence of your own, in the order of the text, with only information from the text that is
-relevant to the focus (nothing about other topics, no outside knowledge). For every point give the
-exact quote of the text that supports it (copied character for character, at most one sentence).
-If the text says nothing about the focus, return an empty list.
+relevant to the focus (nothing about other topics, no outside knowledge, no repetition). For every
+point give the exact quotes of the text that support it (copied character for character, each at
+most one sentence; usually one). If the text says nothing about the focus, return an empty list.
 
 FOCUS ({kind}): {focus}
 
@@ -111,27 +138,28 @@ TEXT:
 {text}
 >>>
 
-JSON: {"points": [{"text": "...", "support": "..."}]}"""
+JSON: {"points": [{"text": "...", "support": ["..."]}]}"""
 N_RULE = {"up_to_5": "at most 5 points (as many as the text gives, fewer if it says little).",
           1: "exactly 1 point.", 2: "exactly 2 points.", 3: "exactly 3 points.", 5: "exactly 5 points."}
 KIND_EN = {"query": "a user's question", "aspect": "a topic"}
 
 
 class FocusedTeacher(TeacherGenerator):
-    """sum.focused: points with located supporting quotes. An own focus (the passage's query)
-    must give points, one of whose quotes overlaps the query's evidence; a foreign focus may
-    give none."""
+    """sum.focused: points with located supporting quotes (target `support`: per point the
+    [start, end] offsets of its quotes in the text). Whether the text says anything about the
+    focus is the teacher's call; own/foreign, the overlap with the query's evidence and the quote
+    order are diagnostics."""
     name = "focused_teacher"
-    version = "2"
-    prompt_version = "focused-1"
+    version = "3"
+    prompt_version = "focused-2"
     max_output_tokens = 900
     SUPPORTED = {"multi_document": (False,)}
     checks = ("the number of points matches n_points (exact, or at most 5 for up_to_5)",
               "each point a single sentence of at most 40 words (abbreviations such as 'Jul.' do not end it), "
               "all different",
-              "every supporting quote is located in the text; the quotes are in text order",
-              "own focus: at least one point, one quote overlapping the query's evidence; foreign focus: the "
-              "teacher's call (an empty list allowed)")
+              "every point has one or more supporting quotes, each located in the text")
+    diagnostics = ("own focus with no points; no quote overlapping the query's evidence (a paraphrased point "
+                   "may use another valid quote); a foreign focus with points; points not in text order",)
     limitations = ("no judge: that each point follows from its quote is the teacher's",
                    "single passages only (multi_document not generated)")
 
@@ -163,45 +191,53 @@ class FocusedTeacher(TeacherGenerator):
         text = inst["input"]["text"]
         own = inst["strata"]["construction"] == "own"
         n = inst["parameters"].get("n_points", "up_to_5")
-        problems, items, spans = [], [], []
+        problems, items, support = [], [], []
         for p in pts:
             if not isinstance(p, dict):
-                problems.append('every point is {"text": "...", "support": "..."}')
+                problems.append('every point is {"text": "...", "support": ["..."]}')
                 continue
+            sup = p.get("support")
+            sup = [sup] if isinstance(sup, str) else sup
             try:
                 s = one_line(p.get("text"), "text")
-                q = one_line(p.get("support"), "support").strip('„“"')
+                if not isinstance(sup, list) or not sup:
+                    raise Reject('"support" must be a list of quotes')
+                qs = [one_line(q, "support").strip('„“"') for q in sup]
             except Reject as e:
                 problems.append(str(e))
                 continue
             if n_words(s) > 40 or sum(n_words(x) >= 3 for x in split_sentences(s)) > 1:
                 problems.append(f"{s[:40]!r}: a point is one sentence")
-            hits = find(text, q)
-            if not hits:
-                problems.append(f"the support {q[:50]!r} is not in the text: copy it exactly")
-                continue
-            items.append(s)
-            spans.append(hits[0])
+            spans = []
+            for q in qs:
+                hits = find(text, q)
+                if not hits:
+                    problems.append(f"the support {q[:50]!r} is not in the text: copy it exactly")
+                    break
+                spans.append(list(hits[0]))
+            else:
+                items.append(s)
+                support.append(spans)
         if n == "up_to_5" and len(items) > 5:
             problems.append(f"{len(items)} points, at most 5")
         if n != "up_to_5" and items and len(items) != int(n):
             problems.append(f"{len(items)} points, exactly {n} required")
         if len({s.casefold() for s in items}) != len(items):
             problems.append("the points are not all different")
-        if any(b[0] < a[0] for a, b in zip(spans, spans[1:])):
-            problems.append("give the points in the order of the text")
-        if own:
-            if not pts:
-                problems.append("the text does say something about the focus: list it")
-            elif spans:
-                ev = self.evidence(inst)
-                if ev and not any(a < e and s < b for a, b in spans for s, e in ev):
-                    problems.append("the points miss the part of the text that answers the focus")
         if problems:
             raise Reject("; ".join(problems))
+        firsts = [min(a for a, _ in sp) for sp in support]
+        if any(b < a for a, b in zip(firsts, firsts[1:])):
+            self.note("diagnostic: points not in text order")
+        if own and not items:
+            self.note("diagnostic: no points for the passage's own query")
+        elif own:
+            ev = self.evidence(inst)
+            if ev and not any(a < e and s < b for sp in support for a, b in sp for s, e in ev):
+                self.note("diagnostic: no quote overlaps the query's recorded evidence")
         if not own and items:
             self.note("diagnostic: points for a focus from another document")
-        return {"items": items, "ordered": False}
+        return {"items": items, "ordered": False, "support": support}
 
 
 # ============================================================================ ret.query_title
@@ -243,16 +279,22 @@ TEXT:
 JSON: {"title": "..."}"""
 
 
+# a final period that belongs to an abbreviation or an ordinal ("20. stol.", "Karel IV.", "č. 5.")
+ABBREV_END = re.compile(r"(?:\b[IVXLCDM]+|\d+|\b\w{1,4})\.$")
+
+
 class TitleTeacher(TeacherGenerator):
     name = "query_title_teacher"
-    version = "1"
+    version = "2"
     prompt_version = "title-1"
     max_output_tokens = 200
     SUPPORTED = {"mode": ("generate_title",)}
-    checks = ("a single line of at most max_words words, not a question, no final period, not the query",
-              "shares a word stem with the query's evidence in the text (about the relevant part)",
-              "no reference to the text; every lower-case word in the pool lexicon or sharing a stem with the text")
-    limitations = ("no judge: faithfulness beyond the stem overlap is the teacher's",
+    checks = ("a single line of at most max_words words, not a question, not the query",
+              "no final period, except after an abbreviation or an ordinal")
+    diagnostics = ("no word sharing a stem with the query's evidence (a synonym or higher-level description is "
+                   "valid); words not in the pool lexicon (rare names, historical terms, acronyms are valid); a "
+                   "lexical cue of a reference to the text",)
+    limitations = ("no judge: relevance and faithfulness are the teacher's (sample review)",
                    "extract_heading mode is not generated (needs documents with section headings)")
 
     def prompt_template(self):
@@ -276,23 +318,25 @@ class TitleTeacher(TeacherGenerator):
         problems = []
         if n_words(title) > mx:
             problems.append(f"the title has {n_words(title)} words, at most {mx}")
-        if title.endswith("?") or title.endswith("."):
-            problems.append("a title is not a question and has no final period")
+        if title.endswith("?"):
+            problems.append("a title is not a question")
+        if title.endswith(".") and not ABBREV_END.search(title):
+            problems.append("a title has no final period")
         if title.casefold() == query.casefold():
             problems.append("the title must not repeat the query")
+        if problems:
+            raise Reject("; ".join(problems))
         if refers_to_passage(title):
-            problems.append("the title refers to the text")
+            self.note("diagnostic: the title may refer to the text")
         up = self.records.get(inst["strata"]["from_record"]) or {}
         ev = ((up.get("target") or {}).get("evidence") or [])
         k = inst["strata"]["query"]
         quotes = " ".join(text[a:b] for a, b in ev[k]) if k < len(ev) else ""
         if quotes and not any(len(w) > 3 and stem_in(w, quotes) for w in words(title)):
-            problems.append("the title must describe the part of the text that answers the query")
+            self.note("diagnostic: no title word shares a stem with the query's evidence")
         unknown = [w for w in unknown_words(self.pool, title) if not stem_in(w, text)]
         if unknown:
-            problems.append(f"{', '.join(unknown)} is not a Czech word form (misspelled?)")
-        if problems:
-            raise Reject("; ".join(problems))
+            self.note(f"diagnostic: {', '.join(unknown)} not in the pool lexicon")
         return {"text": title}
 
 

@@ -203,9 +203,11 @@ tasks:
         then writes the points from those sentences only. Negative focus terms are verified by the
         teacher and judge (both must agree that nothing relevant is present).
         Implemented route (#35, focus_from_bundle + focused_teacher): the focus is a query bundle
-        question (query) or its keyword form (aspect) over the bundle passage; points come with
-        exact supporting quotes in text order, one overlapping the query's evidence; 12 % foreign
-        focus from another document (empty list allowed, the teacher's call). No judge yet.
+        question (query), its keyword form or, for exact counts of 2+, its broad form (aspect)
+        over the bundle passage; points come with one or more exact supporting quotes, kept as
+        offsets; 12 % foreign focus from another document. Whether there are points is the
+        teacher's call for every focus; the overlap with the query's evidence and the order are
+        diagnostics. No judge yet.
       resources: [teacher_llm, judge_llm, nametag]
     validation:
       evaluation: {approach: [judge]}
