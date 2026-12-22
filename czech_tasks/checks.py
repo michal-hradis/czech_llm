@@ -48,8 +48,10 @@ _PREAMBLE_RE = re.compile(r"^\s*(zde je|tady je|jistě[,!]|samozřejmě[,!]|rád
 
 class Ctx:
     def __init__(self, source=None, sources=None, items=None, label_set=None, grades=None,
-                 allow_nested=False, left=None, right=None, n_selected=None, evidence_required=None):
+                 allow_nested=False, left=None, right=None, n_selected=None, evidence_required=None,
+                 annotated_source=False):
         self.source = source
+        self.annotated_source = annotated_source
         self.sources = {str(k): v for k, v in (sources or {}).items()}
         self.items = {str(k): v for k, v in (items or {}).items()} if items is not None else None
         self.label_set = list(label_set) if label_set else None
@@ -246,12 +248,19 @@ def _c_text_list(r, out, c, errs):
         errs.append("duplicate items")
 
 
+# tasks whose input words carry annotations, "[lemma | 4. pád, množné číslo]" (morph.text_restore,
+# #59): only the word counts towards the length the corrected text is compared with
+ANNOTATED_SOURCE_TASKS = {"morph.text_restore"}
+_ANNOTATED = re.compile(r"\[([^\[\]|]+) \| [^\[\]]+\]")
+
+
 def _c_text_edit(r, out, c, errs):
     src = c.source
     if r in ("corrected_text", "unchanged_marker"):
         if not out.strip():
             errs.append("empty output")
-        elif r == "corrected_text" and src and not 0.5 <= len(out) / max(1, len(src)) <= 2.0:
+        elif r == "corrected_text" and src and not 0.5 <= len(out) / max(1, len(
+                _ANNOTATED.sub(r"\1", src) if c.annotated_source else src)) <= 2.0:
             errs.append("length differs too much from the source")
     elif r == "edit_list":
         if out.strip() in EMPTY_LIST:
@@ -1048,13 +1057,14 @@ def check_output(target_type: str, rendering: str, output, *, source: str | None
                  label_set: list[str] | None = None, fields: dict | None = None,
                  grades=None, allow_nested: bool = False, left: dict | None = None,
                  right: dict | None = None, target_text: str | None = None,
-                 n_selected: int | None = None, evidence_required: list[str] | None = None) -> list[str]:
+                 n_selected: int | None = None, evidence_required: list[str] | None = None,
+                 annotated_source: bool = False) -> list[str]:
     if not isinstance(output, str):
         return [f"output must be a string, got {type(output).__name__}"]
     if target_type not in CHECKERS:
         return [f"no format check implemented for target type {target_type!r}"]
     ctx = Ctx(source, sources, items, label_set, grades, allow_nested, left, right, n_selected,
-              evidence_required)
+              evidence_required, annotated_source)
     errs: list[str] = []
     try:
         if target_type == "records":
@@ -1099,7 +1109,8 @@ def example_context(task: dict, example: dict) -> dict:
     return dict(source=source, sources=sources or None, items=items, label_set=label_set,
                 fields=tgt.get("fields"), allow_nested=bool(tgt.get("allow_nested")), left=left, right=right,
                 n_selected=len(sel) if isinstance(sel, list) else None,
-                evidence_required=ev_req if isinstance(ev_req, list) else None)
+                evidence_required=ev_req if isinstance(ev_req, list) else None,
+                annotated_source=task.get("id") in ANNOTATED_SOURCE_TASKS)
 
 
 def check_example_output(task: dict, example: dict, output: str | None = None,

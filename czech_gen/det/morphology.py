@@ -73,7 +73,8 @@ def form_ambiguity(doc: dict) -> dict[str, int]:
 
 class UdSentences(DetSampler):
     """1-3 consecutive usable UD sentences (spec `sentences`, default [1, 3]) within the length
-    range, and for selected modes the words to ask about (each form unique in the input)."""
+    range, or with spec `length_bins` longer contiguous passages of one document (_passages),
+    and for selected modes the words to ask about (each form unique in the input)."""
     name = "ud_sentences"
     version = "1"
     SUPPORTED = {"n_words": (1,), "period": ("contemporary",)}
@@ -91,15 +92,18 @@ class UdSentences(DetSampler):
         if not sents or doc.get("genre") == "spoken":
             return None
         rng = ctx.rng(task["id"], "n", doc["id"])
-        n = rng.randint(*spec.get("sentences", [1, 3]))
-        lo, hi = spec["length_words"]
-        cands = []
-        for k in range(len(sents) - n + 1):
-            run = sents[k:k + n]
-            if all(_usable(s) for _, s in run):
-                nw = sum(1 for _, s in run for t in s["tokens"] if t["upos"] != "PUNCT")
-                if lo <= nw <= hi and "\n" not in doc["text"][run[0][0][0]:run[-1][0][1]]:
-                    cands.append((run[0][0][0], run[-1][0][1]))
+        if spec.get("length_bins"):
+            cands = self._passages(sents, spec, rng)
+        else:
+            n = rng.randint(*spec.get("sentences", [1, 3]))
+            lo, hi = spec["length_words"]
+            cands = []
+            for k in range(len(sents) - n + 1):
+                run = sents[k:k + n]
+                if all(_usable(s) for _, s in run):
+                    nw = sum(1 for _, s in run for t in s["tokens"] if t["upos"] != "PUNCT")
+                    if lo <= nw <= hi and "\n" not in doc["text"][run[0][0][0]:run[-1][0][1]]:
+                        cands.append((run[0][0][0], run[-1][0][1]))
         rng.shuffle(cands)
         for span in cands[:5]:
             toks = _tokens_in(doc, span)
@@ -108,6 +112,32 @@ class UdSentences(DetSampler):
                 if inst:
                     return inst
         return None
+
+    @staticmethod
+    def _passages(sents, spec, rng) -> list[tuple[int, int]]:
+        """Contiguous passages (spec `length_bins`, e.g. {"5-30": 2, "30-120": 2, "120-500": 1}):
+        a length bin is drawn per document, then every run of consecutive usable sentences of
+        the document whose word count (punctuation aside) is in the bin and in length_words; a
+        run may cross paragraph breaks (kept as they are in the text). Sentences are never taken
+        from different documents or out of order."""
+        bins = spec["length_bins"]
+        names = sorted(bins, key=lambda b: int(str(b).split("-")[0]))
+        b = rng.choices(names, weights=[float(bins[x]) for x in names])[0]
+        blo, bhi = (int(x) for x in str(b).split("-"))
+        lo, hi = max(blo, spec["length_words"][0]), min(bhi, spec["length_words"][1])
+        counts = [sum(1 for t in s["tokens"] if t["upos"] != "PUNCT") if _usable(s) else None for _, s in sents]
+        cands = []
+        for k in range(len(sents)):
+            nw = 0
+            for j in range(k, len(sents)):
+                if counts[j] is None:
+                    break
+                nw += counts[j]
+                if nw > hi:
+                    break
+                if nw >= lo:
+                    cands.append((sents[k][0][0], sents[j][0][1]))
+        return cands
 
     def _make(self, ctx, task, spec, doc, stratum, span, toks, rng):
         text = doc["text"][span[0]:span[1]]

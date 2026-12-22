@@ -4,11 +4,11 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**115 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**116 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
-| [morphology](#morphology) | 10 | 5 | 4 |
+| [morphology](#morphology) | 11 | 5 | 4 |
 | [correction](#correction) | 18 | 8 | 9 |
 | [extraction](#extraction) | 13 | 6 | 5 |
 | [retrieval](#retrieval) | 14 | 6 | 5 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 3 | 2 | 0 |
 
-Generation method: annotation 5, deterministic 26, hybrid 70, teacher 13, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 34, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 20, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 6, deterministic 26, hybrid 70, teacher 13, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 35, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 21, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -92,6 +92,7 @@ A teacher is used only where the task needs contextual rewriting or a gloss (agr
 | id | name | P | target | method | benchmark |
 |---|---|---|---|---|---|
 | [`morph.lemmatize`](#morphlemmatize--lematizace) | Lematizace | 1 | `token_annotation` | annotation | ✓ |
+| [`morph.text_restore`](#morphtext_restore--obnovení-textu-ze-základních-tvarů) | Obnovení textu ze základních tvarů | 2 | `text_edit` | annotation |  |
 | [`morph.pos_tag`](#morphpos_tag--určení-slovních-druhů) | Určení slovních druhů | 2 | `token_annotation` | annotation |  |
 | [`morph.feature_identify`](#morphfeature_identify--určení-mluvnických-kategorií) | Určení mluvnických kategorií | 1 | `token_annotation` | annotation |  |
 | [`morph.inflect`](#morphinflect--skloňování-a-časování) | Skloňování a časování | 1 | `records` | tool | ✓ |
@@ -109,8 +110,8 @@ Give the base form (lemma) of every word of a passage or of selected words in co
 | | |
 |---|---|
 | Priority / feasibility | P1 / high |
-| Inputs | `text`: sentence or short passage, 5-120 words; `words`: optional: the words to lemmatize (selected mode), each identified by its form and, if repeated, its occurrence |
-| Sources | resources: `ud_czech`, `dataset_contemporary`, `dataset_historical`, `udpipe`, `morfflex`; select: requires: ud_annotation; unit: sentence; length: 5–120 words. Contemporary and CAC (1970s-80s) inputs are whole UD sentences or 2-4 consecutive sentences of one UD document, so the target is manual annotation. Historical inputs (1850-1944 transcriptions and corrected OCR from dataset_historical) are tagged with UDPipe; only sentences in which every selected word gets a lemma that MorfFlex confirms for that form (form-lemma pair exists, the tag agrees) are kept. In selected mode, sample hard words: suppletive and irregular forms (lidé -> člověk, šel -> jít, lepší -> dobrý), homographic forms with several possible lemmas (ženu -> žena / hnát, stát, mít/míti), reflexive verbs, negated forms (nepřišel -> přijít), and period forms (býti, jest, kteréž). |
+| Inputs | `text`: sentence or passage, 5-500 words (longer passages are contiguous sentences of one document); `words`: optional: the words to lemmatize (selected mode), each identified by its form and, if repeated, its occurrence |
+| Sources | resources: `ud_czech`, `dataset_contemporary`, `dataset_historical`, `udpipe`, `morfflex`; select: requires: ud_annotation; unit: sentence; length: 5–500 words. Contemporary and CAC (1970s-80s) inputs are whole UD sentences or 2-4 consecutive sentences of one UD document, so the target is manual annotation; longer passages (configurable length bins, e.g. 5-30, 30-120, 120-500 words) are contiguous sentences of one UD document in source order, paragraph breaks kept (#59). Historical inputs (1850-1944 transcriptions and corrected OCR from dataset_historical) are tagged with UDPipe; only sentences in which every selected word gets a lemma that MorfFlex confirms for that form (form-lemma pair exists, the tag agrees) are kept. In selected mode, sample hard words: suppletive and irregular forms (lidé -> člověk, šel -> jít, lepší -> dobrý), homographic forms with several possible lemmas (ženu -> žena / hnát, stát, mít/míti), reflexive verbs, negated forms (nepřišel -> přijít), and period forms (býti, jest, kteréž). |
 | Canonical target | `token_annotation` – Tokens with lemma (and UPOS). Lemmas are written in lexicon case: lowercase except proper nouns; the lemmatized_text rendering does NOT restore sentence- initial capitals. Negation and degree are removed (nejlepší -> dobrý, nepřišel -> přijít) as in UD. Multiword tokens split in UD (abych = aby + bych, naň = na + něj) are kept as one surface word whose lemma is the lemma of its first part plus the rest ("aby být"); sentences with such tokens are excluded from the all_words lemmatized_text rendering. |
 | Representations | **lemmatized_text** (default), word_slash, table, tsv, json_tokens, selected_answer |
 | Generation | **annotation** – UD lemmas converted to the lemma convention (UD and MorfFlex lemma suffixes such as "_^(...)" stripped). Historical text: UDPipe lemma accepted only when MorfFlex lists the form under that lemma and the UDPipe tag is compatible; the dictionary convention maps period lemmas to modern ones with a small list (býti -> být, jest -> být, kterýž -> který). |
@@ -171,6 +172,64 @@ Output:
 **Limitations:** UD lemmatizes passive participles to the verb (vystavěna -> vystavět) and removes negation, which differs from some dictionaries; the instruction seeds describe the convention only in general terms, so the dictionary convention is the default. UDPipe accuracy on pre-1900 orthography (w, au, g/j) is low; such text is lemmatized after hist.orthography_normalize or excluded. PDT and FicTree annotations are CC BY-NC-SA (tracked per example).
 
 Related: `morph.pos_tag`, `morph.feature_identify`, `morph.inflect`
+
+### `morph.text_restore` – Obnovení textu ze základních tvarů
+
+Turn words given in their base form (lemma) back into the grammatical forms that make a fluent Czech text, keeping word order and punctuation; the inverse of lemmatization.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: a passage (5-500 words) with all words replaced by their lemmas, or with 1-6 bracketed lemmas [lemma] in otherwise original text; with features given, a lemma carries the features of the form, [lemma \| 4. pád, množné číslo] |
+| Sources | resources: `ud_czech`, `dataset_contemporary`; select: requires: ud_annotation; unit: sentence; length: 5–500 words. Derived from accepted morph.lemmatize records of the same run (from_task): the same passage and the same token annotation, no second annotation. The input is the passage with lemmas written over the token spans (punctuation, whitespace, paragraph breaks and order kept); the original passage is the target. Part 1 (#59) uses the UD gold route; teacher (#23) and tool (#52) silver lemmas are later routes of their own. |
+| Canonical target | `text_edit` – The target text is the original passage; one edit per written lemma (its input span, with brackets and features, -> the original form). Sentence-initial capitals are restored as part of the forms. Lemmatization loses information (number, tense, negation, degree), so in all_words mode the original is one plausible reconstruction, not the only one. |
+| Representations | **corrected_text** (default), edit_list |
+| Generation | **annotation** – A deterministic projection of the forward record's annotation: lemmas (and, from the UD treebank of the same sentences, features) written over the token spans with the replace_spans transform; the target is the source span. The record names the forward record and its annotation route and quality (gold for UD). |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `mode` (all_words, selected) – all_words = every word is a lemma; selected = 1-6 words are bracketed lemmas [lemma], the rest of the text is original and stays unchanged; `n_selected` (1-6) – number of bracketed words in selected mode; `features` (none, given) – given = each bracketed lemma carries the inflectional features of its form (case, number, gender, person, tense, mood, verb form, passive, degree, negation; no case for prepositions) from the same annotation; in all_words mode the words that have such features are bracketed; `lemma_convention` (ud, dictionary) – the lemma convention of the forward record (UD lemmas: no negation, no comparison, reflexive 'se' separate); `period` (contemporary, historical)
+
+**Validation:** target – the input is the original with exactly the recorded lemma replacements; text outside the bracketed words is unchanged; every edit restores one word. Format – the output keeps the words; their order and the punctuation of the input. Metric – word accuracy against the original; exact match of selected words; separate scores per mode and features.
+
+**Empty / no-change cases:** In selected mode some bracketed words are their own lemma (prepositions, adverbs, nominative singular nouns): the answer is the word itself without the brackets. (share 0.1)
+
+**Instruction seeds:**
+
+- „Převeď slova v základním tvaru do správných mluvnických tvarů tak, aby vznikl přirozený český text. Zachovej pořadí slov.“ *(terse)*
+- „Text je zapsán pouze v základních (slovníkových) tvarech slov. Doplň u každého slova správný tvar – pád, číslo, rod, osobu, čas – tak, aby věty dávaly smysl. Slova nepřidávej, nevynechávej ani nepřehazuj, interpunkci ponech a začátky vět napiš s velkým písmenem.“ *(descriptive)*
+- „Slova v hranatých závorkách jsou v základním tvaru. Nahraď každé z nich tvarem, který do věty patří, a závorky odstraň. Zbytek textu opiš beze změny.“ *(explicit_output)*
+- „Mám text, kde jsou všechna slova jen v základním tvaru. Můžeš z něj udělat normální českou větu?“ *(user_request, held out)*
+- „Doplň správné tvary slov v hranatých závorkách, aby text dával smysl.“ *(user_request)*
+
+**Example 1** (representation `corrected_text`; mode: all_words; features: none; lemma_convention: ud; period: contemporary):
+
+```text
+malý dítě si hrát s nový hračka.
+```
+
+Output:
+
+```text
+Malé děti si hrály s novými hračkami.
+```
+
+**Example 2** (representation `edit_list`; mode: selected; n_selected: 2; features: given; lemma_convention: ud; period: contemporary):
+
+```text
+Malé děti si [hrát | množné číslo, rod ženský, čas minulý, příčestí] s [nový] hračkami.
+```
+
+Output:
+
+```text
+[hrát | množné číslo, rod ženský, čas minulý, příčestí] → hrály
+[nový] → novými
+```
+
+**Limitations:** Lemmas are lossy: in all_words mode another grammatical reconstruction can be as good as the original (number, tense, negation and degree are not recoverable from lemmas alone); exact match with the original is a diagnostic. UD lemmatizes passive participles to the verb and removes negation and degree, which the features variant restores. Part 1 uses contemporary UD gold only (multiword tokens such as abych are excluded, as in morph.lemmatize); silver routes follow #52.
+
+Related: `morph.lemmatize`, `morph.inflect`, `morph.agreement_transform`
 
 ### `morph.pos_tag` – Určení slovních druhů
 

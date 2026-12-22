@@ -25,16 +25,18 @@ tasks:
     priority: 1
     feasibility: high
     inputs:
-      - {name: text, description: "sentence or short passage, 5-120 words"}
+      - {name: text, description: "sentence or passage, 5-500 words (longer passages are contiguous sentences of one document)"}
       - {name: words, description: "optional: the words to lemmatize (selected mode), each identified by its form and, if repeated, its occurrence"}
     sources:
       resources: [ud_czech, dataset_contemporary, dataset_historical, udpipe, morfflex]
       select: {requires: [ud_annotation]}
       unit: sentence
-      length_words: [5, 120]
+      length_words: [5, 500]
       notes: >-
         Contemporary and CAC (1970s-80s) inputs are whole UD sentences or 2-4 consecutive
-        sentences of one UD document, so the target is manual annotation. Historical inputs
+        sentences of one UD document, so the target is manual annotation; longer passages
+        (configurable length bins, e.g. 5-30, 30-120, 120-500 words) are contiguous sentences of
+        one UD document in source order, paragraph breaks kept (#59). Historical inputs
         (1850-1944 transcriptions and corrected OCR from dataset_historical) are tagged with
         UDPipe; only sentences in which every selected word gets a lemma that MorfFlex
         confirms for that form (form-lemma pair exists, the tag agrees) are kept. In selected
@@ -144,6 +146,95 @@ tasks:
       orthography (w, au, g/j) is low; such text is lemmatized after hist.orthography_normalize or
       excluded. PDT and FicTree annotations are CC BY-NC-SA (tracked per example).
     related: [morph.pos_tag, morph.feature_identify, morph.inflect]
+
+  - id: morph.text_restore
+    name: Obnovení textu ze základních tvarů
+    purpose: Turn words given in their base form (lemma) back into the grammatical forms that make a fluent Czech text, keeping word order and punctuation; the inverse of lemmatization.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "a passage (5-500 words) with all words replaced by their lemmas, or with 1-6 bracketed lemmas [lemma] in otherwise original text; with features given, a lemma carries the features of the form, [lemma | 4. pád, množné číslo]"}
+    sources:
+      resources: [ud_czech, dataset_contemporary]
+      select: {requires: [ud_annotation]}
+      unit: sentence
+      length_words: [5, 500]
+      notes: >-
+        Derived from accepted morph.lemmatize records of the same run (from_task): the same
+        passage and the same token annotation, no second annotation. The input is the passage
+        with lemmas written over the token spans (punctuation, whitespace, paragraph breaks and
+        order kept); the original passage is the target. Part 1 (#59) uses the UD gold route;
+        teacher (#23) and tool (#52) silver lemmas are later routes of their own.
+    parameters:
+      - {name: mode, values: [all_words, selected], default: all_words, description: "all_words = every word is a lemma; selected = 1-6 words are bracketed lemmas [lemma], the rest of the text is original and stays unchanged"}
+      - {name: n_selected, values: "1-6", description: number of bracketed words in selected mode}
+      - {name: features, values: [none, given], default: none, description: "given = each bracketed lemma carries the inflectional features of its form (case, number, gender, person, tense, mood, verb form, passive, degree, negation; no case for prepositions) from the same annotation; in all_words mode the words that have such features are bracketed"}
+      - {name: lemma_convention, values: [ud, dictionary], default: ud, description: "the lemma convention of the forward record (UD lemmas: no negation, no comparison, reflexive 'se' separate)"}
+      - {name: period, values: [contemporary, historical]}
+    canonical_target:
+      type: text_edit
+      notes: >-
+        The target text is the original passage; one edit per written lemma (its input span, with
+        brackets and features, -> the original form). Sentence-initial capitals are restored as
+        part of the forms. Lemmatization loses information (number, tense, negation, degree),
+        so in all_words mode the original is one plausible reconstruction, not the only one.
+    representations:
+      default: corrected_text
+      supported: [corrected_text, edit_list]
+      notes: "edit_list is offered in selected mode only; in all_words mode the full corrected text is the answer"
+    generation:
+      method: annotation
+      description: >-
+        A deterministic projection of the forward record's annotation: lemmas (and, from the
+        UD treebank of the same sentences, features) written over the token spans with the
+        replace_spans transform; the target is the source span. The record names the forward
+        record and its annotation route and quality (gold for UD).
+      resources: [ud_czech]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [the input is the original with exactly the recorded lemma replacements, text outside the bracketed words is unchanged, every edit restores one word]
+      format: [the output keeps the words, their order and the punctuation of the input]
+      metric: [word accuracy against the original, exact match of selected words, separate scores per mode and features]
+    edge_cases:
+      description: "In selected mode some bracketed words are their own lemma (prepositions, adverbs, nominative singular nouns): the answer is the word itself without the brackets."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Převeď slova v základním tvaru do správných mluvnických tvarů tak, aby vznikl přirozený český text. Zachovej pořadí slov.", style: terse}
+      - {text: "Text je zapsán pouze v základních (slovníkových) tvarech slov. Doplň u každého slova správný tvar – pád, číslo, rod, osobu, čas – tak, aby věty dávaly smysl. Slova nepřidávej, nevynechávej ani nepřehazuj, interpunkci ponech a začátky vět napiš s velkým písmenem.", style: descriptive}
+      - {text: "Slova v hranatých závorkách jsou v základním tvaru. Nahraď každé z nich tvarem, který do věty patří, a závorky odstraň. Zbytek textu opiš beze změny.", style: explicit_output}
+      - {text: "Mám text, kde jsou všechna slova jen v základním tvaru. Můžeš z něj udělat normální českou větu?", style: user_request, heldout: true}
+      - {text: "Doplň správné tvary slov v hranatých závorkách, aby text dával smysl.", style: user_request}
+    examples:
+      - input: {text: "malý dítě si hrát s nový hračka."}
+        parameters: {mode: all_words, features: none, lemma_convention: ud, period: contemporary}
+        target:
+          text: "Malé děti si hrály s novými hračkami."
+          edits:
+            - {start: 0, end: 4, original: "malý", replacement: "Malé"}
+            - {start: 5, end: 9, original: "dítě", replacement: "děti"}
+            - {start: 13, end: 17, original: "hrát", replacement: "hrály"}
+            - {start: 20, end: 24, original: "nový", replacement: "novými"}
+            - {start: 25, end: 31, original: "hračka", replacement: "hračkami"}
+        representation: corrected_text
+        output: "Malé děti si hrály s novými hračkami."
+      - input: {text: "Malé děti si [hrát | množné číslo, rod ženský, čas minulý, příčestí] s [nový] hračkami."}
+        parameters: {mode: selected, n_selected: 2, features: given, lemma_convention: ud, period: contemporary}
+        target:
+          text: "Malé děti si hrály s novými hračkami."
+          edits:
+            - {start: 13, end: 68, original: "[hrát | množné číslo, rod ženský, čas minulý, příčestí]", replacement: "hrály"}
+            - {start: 71, end: 77, original: "[nový]", replacement: "novými"}
+        representation: edit_list
+        output: "[hrát | množné číslo, rod ženský, čas minulý, příčestí] → hrály\n[nový] → novými"
+    limitations: >-
+      Lemmas are lossy: in all_words mode another grammatical reconstruction can be as good as
+      the original (number, tense, negation and degree are not recoverable from lemmas alone);
+      exact match with the original is a diagnostic. UD lemmatizes passive participles to the
+      verb and removes negation and degree, which the features variant restores. Part 1 uses
+      contemporary UD gold only (multiword tokens such as abych are excluded, as in
+      morph.lemmatize); silver routes follow #52.
+    related: [morph.lemmatize, morph.inflect, morph.agreement_transform]
 
   - id: morph.pos_tag
     name: Určení slovních druhů
