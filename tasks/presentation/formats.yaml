@@ -26,16 +26,25 @@ renderings:
       - "Každou položku uveď na samostatném řádku uvozeném pomlčkou."
       - "Napiš je pod sebe, každou na nový řádek začínající „- “."
       - "Odpověz odrážkovým seznamem (každý řádek začíná pomlčkou)."
+    empty: ["Pokud není co uvést, napiš „Žádné“."]
   text_list.numbered:
     clauses:
       - "Položky očísluj (1., 2., ...), každou na samostatném řádku."
       - "Napiš je jako číslovaný seznam: „1. …“, „2. …“ a tak dále."
       - "Každou uveď na nový řádek s pořadovým číslem a tečkou."
+    empty: ["Pokud není co uvést, napiš „Žádné“."]
+  text_list.comma_separated:
+    clauses:
+      - "Položky uveď na jednom řádku oddělené čárkou."
+      - "Napiš je za sebou, oddělené čárkami."
+      - "Odpověz jedním řádkem, položky odděl čárkou."
+    empty: ["Pokud není co uvést, napiš „Žádné“."]
   text_list.json_array:
     clauses:
       - "Odpověz pouze polem JSON řetězců."
       - "Vrať je jako JSON seznam řetězců a nic jiného."
       - 'Výstup: pole JSON, např. ["…", "…"].'
+    empty: ["Pokud není co uvést, vrať prázdné pole []."]
 
   text_edit.corrected_text:
     optional: true
@@ -147,6 +156,11 @@ renderings:
       - "Odpověz pouze názvem kategorie."
       - "Napiš jen zvolenou možnost."
       - "Odpověz jedním označením, bez zdůvodnění."
+  labels.label_list:
+    clauses:
+      - "Uveď všechny platné kategorie oddělené čárkou."
+      - "Napiš všechny odpovídající kategorie, oddělené čárkami."
+      - "Odpověz výčtem platných kategorií (oddělených čárkou), bez dalšího komentáře."
   labels.per_item_lines:
     clauses:
       - "Pro každou položku uveď na samostatný řádek její identifikátor, dvojtečku a kategorii."

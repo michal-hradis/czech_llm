@@ -101,6 +101,9 @@ via the #3 renderers.
 * [docs/teacher_generation.md](docs/teacher_generation.md): teacher targets (#23): controlled prompts,
   task adapters (NER, summary, modernization, translation, retrieval chain, the teacher route for
   morphology on text without annotation), retries, teacher identity, resumable ledger
+* [docs/generation_rag.md](docs/generation_rag.md): query understanding, structured search and retrieval
+  evidence (#35): query bundles and the rewrite, decomposition, clarification, expansion and
+  classification tasks
 * `configs/generation/`: run configs; `tests/fixtures/gen/`: fixture records for #22–#24
 
 ```bash

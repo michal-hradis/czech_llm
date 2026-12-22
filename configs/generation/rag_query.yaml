@@ -1,0 +1,67 @@
+# Query understanding (#35): query bundles and the tasks derived from them, a small smoke batch
+# on dataset v0.2 train with the definitive bench-0.2 exclusions. Teacher: Gemma 4 31B IT through
+# OpenRouter (an inexpensive smoke teacher, Apache 2.0); production uses the #8/#9 teacher.
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   OPENROUTER_API_KEY="$key" uv run czech-gen sample      --config configs/generation/rag_query.yaml --out DIR
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run --config configs/generation/rag_query.yaml --out DIR
+#   uv run czech-gen sample   ...      # rewrite, decompose, clarify, expansion, classify from the bundles
+#   uv run czech-gen generate ...      # the projections of the bundles (no teacher)
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run ...     # expansion and classification
+#   uv run czech-gen validate ...
+name: rag-query
+mode: smoke                    # inexpensive smoke teacher: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 35
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  ret.query_generate:            # the bundles: queries plus their variants
+    n: 40
+    sampler: generic_text
+    generator: query_bundle
+    length_words: [50, 200]
+    parameters: {n_queries: {choice: {2: 2, 3: 1}}, style: {choice: {question: 3, mixed: 1}}}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 2}}
+  ret.query_rewrite:
+    n: 30
+    from_task: ret.query_generate
+    sampler: rewrite_from_bundle
+    generator: rewrite_from_bundle
+    parameters: {goal: {choice: {spelling: 2, retrieval_keywords: 1, clarity: 1, resolve_context: 2, to_czech: 1}}}
+    unchanged_share: 0.12
+  ret.query_decompose:
+    n: 16
+    from_task: ret.query_generate
+    sampler: decompose_from_bundle
+    generator: decompose_from_bundle
+    simple_share: 0.25
+  ret.query_clarify:
+    n: 16
+    from_task: ret.query_generate
+    sampler: clarify_from_bundle
+    generator: clarify_from_bundle
+    clear_share: 0.4
+  ret.query_expansion:
+    n: 20
+    from_task: ret.query_generate
+    sampler: expansion_from_bundle
+    generator: expansion_teacher
+    parameters:
+      expansion_type: {choice: {synonyms: 1, related_entities: 1, historical_vocabulary: 1, mixed: 1}}
+      max_items: {choice: {5: 1, 8: 1}}
+  ret.query_classify:
+    n: 20
+    from_task: ret.query_generate
+    sampler: classify_from_bundle
+    generator: classify_teacher
+    parameters:
+      dimension: {choice: {intent: 2, answer_type: 2, form: 1, specificity: 1, temporal_scope: 1, complexity: 1, context_dependence: 1, strategy: 1}}
+      multi_label: {choice: {false: 3, true: 1}}
+      taxonomy: {choice: {default: 3, user_defined: 1}}

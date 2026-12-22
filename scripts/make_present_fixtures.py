@@ -2,6 +2,10 @@
 the presentation tests (#24).
 
     uv run python scripts/make_present_fixtures.py RUN_DIR ... [--out FILE] [--per-task N]
+        [--tasks T ...] [--merge]
+
+--tasks takes only the listed tasks; --merge replaces the records of those tasks in the existing
+fixture and keeps the others (to add the records of new tasks without rewriting the rest).
 
 Only records whose every source may be redistributed (`redistribution: allowed`) are taken: per
 task the N shortest by input length, preferring different parameter combinations (so that, e.g.,
@@ -26,11 +30,15 @@ def main() -> None:
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--out", default=str(ROOT / "tests" / "fixtures" / "present" / "records.jsonl"))
     ap.add_argument("--per-task", type=int, default=3)
+    ap.add_argument("--tasks", nargs="*")
+    ap.add_argument("--merge", action="store_true")
     args = ap.parse_args()
     by_task = defaultdict(list)
     for d in args.runs:
         for rec in read_records(d).values():
             if rec["validation"]["status"] != "accepted" or rec.get("target") is None:
+                continue
+            if args.tasks and rec["task_id"] not in args.tasks:
                 continue
             if not all(s.get("redistribution") == "allowed" for s in rec["sources"]):
                 continue
@@ -50,6 +58,11 @@ def main() -> None:
             if r not in chosen:
                 chosen.append(r)
         out += sorted(chosen, key=lambda r: r["record_id"])
+    if args.merge and Path(args.out).exists():
+        with open(args.out, encoding="utf-8") as f:
+            kept = [json.loads(line) for line in f]
+        out = [r for r in kept if r["task_id"] not in by_task] + out
+        out.sort(key=lambda r: (r["task_id"], r["record_id"]))
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
         for r in out:

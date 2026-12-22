@@ -369,6 +369,9 @@ class Presenter:
         for k in self._tspec(rec).get("input_placeholders") or []:      # given texts named in cores
             if isinstance(inp.get(k), str):
                 f[k] = inp[k]
+        for k, v in p.items():             # integer parameters (max_items, n_items) as such
+            if isinstance(v, int) and not isinstance(v, bool):
+                f.setdefault(k, v)
         f.update(self._tspec(rec).get("fill") or {})
         f["grade_names"] = opts.get("grade_names", "2 = relevantní, 1 = částečně relevantní, 0 = nerelevantní")
         return f

@@ -432,6 +432,74 @@ tasks:
         text: ["Nepoužívej slova z textu, jen vlastní jména jsou povolena.", "Formuluj je vlastními slovy, bez výrazů z textu (kromě jmen)."]
     input: [{field: text, kind: text}]
 
+  # ---- query understanding (#35): query-only inputs, the source passage is never shown
+  ret.query_rewrite:
+    partition: {goal: [spelling, retrieval_keywords, clarity, resolve_context, to_czech]}
+    stated: []
+    unstated: {query_language: the input shows it}
+    input: [{field: context, kind: history}, {field: query, kind: query}]
+
+  ret.query_expansion:
+    empty: true
+    partition: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed]}
+    stated:
+      - param: max_items
+        text: ["Uveď nejvýše {max_items} výrazů.", "Napiš maximálně {max_items} položek.", "Stačí nejvýš {max_items} výrazů."]
+    supported: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed]}
+    input: [{field: query, kind: query}]
+
+  ret.query_decompose:
+    partition: {}
+    stated: []
+    supported: {mode: [subqueries]}
+    input: [{field: query, kind: query}]
+
+  ret.query_classify:
+    partition: {}
+    core_placeholders: [label_set]
+    stated:
+      - param: dimension
+        when: {dimension: [intent]}
+        text: ["Posuzuj, co uživatel hledá (záměr dotazu).", "Jde o záměr dotazu: jaký druh informace uživatel hledá."]
+      - param: dimension
+        when: {dimension: [answer_type]}
+        text: ["Posuzuj, jaký typ odpovědi uživatel očekává.", "Jde o to, jakou odpověď dotaz očekává (osobu, datum, číslo…)."]
+      - param: dimension
+        when: {dimension: [form]}
+        text: ["Posuzuj formu dotazu, ne jeho obsah.", "Jde o to, jak je dotaz napsaný (forma)."]
+      - param: dimension
+        when: {dimension: [specificity]}
+        text: ["Posuzuj, jak konkrétní je dotaz.", "Jde o to, zda je dotaz konkrétní, obecný, nebo nejednoznačný."]
+      - param: dimension
+        when: {dimension: [temporal_scope]}
+        text: ["Posuzuj časové určení dotazu.", "Jde o to, k jakému času se dotaz vztahuje."]
+      - param: dimension
+        when: {dimension: [complexity]}
+        text: ["Posuzuj, zda dotaz obsahuje jednu, nebo více informačních potřeb.", "Jde o složitost dotazu."]
+      - param: dimension
+        when: {dimension: [context_dependence]}
+        text: ["Posuzuj, zda je dotaz srozumitelný sám o sobě, bez předchozí konverzace.", "Jde o to, jestli dotaz závisí na kontextu rozhovoru."]
+      - param: dimension
+        when: {dimension: [strategy]}
+        text: ["Posuzuj, jakým způsobem by se mělo hledat.", "Jde o vhodný způsob vyhledávání pro tento dotaz."]
+      - param: multi_label
+        when: {multi_label: [true]}
+        text: ["Uveď všechny kategorie, které platí, nejdůležitější první.", "Může platit i více kategorií najednou; uveď je od nejdůležitější."]
+      - param: multi_label
+        when: {multi_label: [false]}
+        text: ["Vyber právě jednu kategorii.", "Zvol jedinou, nejvýstižnější kategorii.", ""]
+    unstated: {taxonomy: the stated label set shows it}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+      require: {label_list: {multi_label: [true]}, label_only: {multi_label: [false]}}
+    input: [{field: context, kind: history}, {field: query, kind: query}]
+
+  ret.query_clarify:
+    partition: {}
+    stated: []
+    unstated: {ambiguous: the model must decide it}
+    input: [{field: query, kind: query}]
+
   ret.relevance_classify:
     partition: {_single: [true, false]}
     stated:
