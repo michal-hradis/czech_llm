@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**105 tasks** in 12 families. Benchmark candidates: **38 tasks**.
+**107 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -20,10 +20,11 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [translation](#translation) | 5 | 1 | 1 |
 | [generation](#generation) | 6 | 0 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
+| [evaluation](#evaluation) | 2 | 2 | 0 |
 
-Generation method: annotation 5, deterministic 21, hybrid 66, teacher 12, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 29, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 15, `ordering` 1, `ranking` 1, `records` 17, `segmentation` 3, `spans` 10, `text` 19, `text_edit` 18, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 5, deterministic 23, hybrid 66, teacher 12, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 31, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 15, `ordering` 1, `ranking` 1, `records` 18, `segmentation` 3, `spans` 10, `text` 20, `text_edit` 18, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -6624,3 +6625,139 @@ Tomáše Hrubého
 **Limitations:** Errors compound: a misclassified passage removes or adds all its entities, so both component targets are validated before composition. Passage 3 (a culture minister in a labour dispute) is a deliberate hard negative whose label depends on the category definition; definitions are stated in the instruction.
 
 Related: `cls.custom_categories`, `ext.ner`, `ext.custom_entities`, `ret.relevance_classify`
+
+## evaluation
+
+**Evaluating and refining responses.**
+
+Judging a response to a task request and improving it (#36). The request is a complete task
+prompt (instruction and input) as a student model sees it; the response is an answer to it.
+Shared rules:
+
+* **Localized, typed errors instead of scores.** A judgment lists the concrete errors of the
+  response (what is wrong, the erroneous text, what the correct answer has), never a global
+  1-5 rating. A correct response has no errors; this is a regular answer.
+* **Errors are known by construction where possible.** Flawed responses are made from canonical
+  records by controlled perturbations (czech_gen/perturb.py): missing or extra items, wrong
+  values, labels, identifiers or order, malformed format. The error records are the
+  difference between the correct and the flawed answer.
+* **Valid alternatives are not errors.** Perturbations never produce another valid answer
+  (e.g. a reordering of equally relevant passages), and a limit ("nejvýše tři") is not a
+  requirement to reach it.
+* **Silver stays silver.** When the correct answer comes from a teacher record, the judgment
+  is only as good as that record; records keep their upstream provenance.
+
+| id | name | P | target | method | benchmark |
+|---|---|---|---|---|---|
+| [`eval.response_errors`](#evalresponse_errors--nalezení-chyb-v-odpovědi) | Nalezení chyb v odpovědi | 1 | `records` | deterministic |  |
+| [`eval.refine`](#evalrefine--oprava-odpovědi-podle-zadání) | Oprava odpovědi podle zadání | 1 | `text` | deterministic |  |
+
+### `eval.response_errors` – Nalezení chyb v odpovědi
+
+Given a task request and a response to it, list the errors of the response - each with its type, the erroneous text of the response and what the correct answer has - or report that the response is correct.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `request`: the complete task prompt: instruction and input, as presented to a student model; `response`: a response to the request, correct or with 1-3 errors |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. Requests and correct answers are #24 presentations of accepted canonical records of earlier runs (deterministic #22 and teacher #23 records); the sources are those of the upstream record, so the exclusions apply unchanged. Flawed responses are controlled perturbations of the canonical target re-rendered in the same format, or format errors of the rendered answer. |
+| Canonical target | `records` – Fields: typ (chybějící údaj \| nadbytečný údaj \| chybná hodnota \| chybné pořadí \| chybný identifikátor \| chybný formát \| neopravená chyba \| nežádoucí změna), uryvek (verbatim, span of the response, widened to its JSON object or line when the text alone is not unique; null when a whole item is missing), spravne (what the correct answer has there; null when the text should be removed). Records in response order, missing content last. A correct response has no records. |
+| Representations | **json** (default), lines, markdown_table |
+| Generation | **deterministic** – The upstream record is presented (#24); perturbations chosen on its canonical target (by canonical ids, span offsets or token indices) are re-rendered in the same rendering, format errors are applied to the rendered answer. The difference between the correct and the flawed answer, split by perturbation, gives the error records; an instance whose errors touch or cannot be told apart is not used. |
+| Evaluation | reference – errors are known by construction; a teacher-derived upstream answer makes the record silver |
+| Benchmark candidate | no |
+
+**Parameters:** `n_errors` (0-3) – number of errors made in the response (0 = correct response); not stated in the instruction; `source_task` (task id of the upstream record) – metadata: the task of the request
+
+**Validation:** target – undoing the recorded errors gives the correct answer; uryvek is a span of its error region of the response; the number of errors is n_errors; typ from the enum. Format – schema valid; verbatim fields are substrings of the response. Metric – error detection precision/recall per type (matched by uryvek overlap and typ); binary accuracy correct vs. flawed.
+
+**Empty / no-change cases:** A correct response: no records - [] (json) or Žádné (lines, markdown_table). (share 0.25)
+
+**Instruction seeds:**
+
+- „Zkontroluj, zda odpověď správně plní zadání. Vypiš všechny chyby, které obsahuje: u každé uveď typ chyby, chybný úsek odpovědi a správné znění.“ *(descriptive)*
+- „Najdi chyby v odpovědi na zadání.“ *(terse)*
+- „Mohl bys projít tuhle odpověď a říct mi, co je v ní špatně?“ *(user_request)*
+- „Posuď odpověď na zadanou úlohu. Pro každou chybu urči její typ (chybějící údaj, nadbytečný údaj, chybná hodnota, chybné pořadí, chybný identifikátor, chybný formát, neopravená chyba, nežádoucí změna), ocituj chybné místo odpovědi a uveď, co tam má být.“ *(explicit_output, held out)*
+
+**Example 1** (representation `json`; n_errors: 1; source_task: seg.reorder):
+
+```text
+{
+ "request": "Seřaď věty tak, aby dávaly smysl. Odpověz pouze pořadím identifikátorů oddělených čárkou.\n\n[A] Pak jsme šli domů.\n[B] Ráno jsme vstali.\n[C] Odpoledne jsme byli v lese.",
+ "response": "B, A, C"
+}
+```
+
+Output:
+
+```text
+[{"typ": "chybné pořadí", "uryvek": "A, C", "spravne": "C, A"}]
+```
+
+**Example 2** (representation `lines`; n_errors: 0; source_task: ext.ner):
+
+```text
+{
+ "request": "Vypiš z textu všechna jména osob, každé na samostatný řádek.\n\nText:\nKarel Čapek psal s bratrem Josefem.",
+ "response": "Karel Čapek\nJosefem"
+}
+```
+
+Output:
+
+```text
+Žádné
+```
+
+**Limitations:** Perturbations are simpler and more regular than natural model errors; responses of real models judged by a teacher are the planned complement. Errors are only those of the canonical answer's format and content: other valid answers (paraphrased summaries, other tie orders) are never shown as responses, so the task does not teach accepting them. A teacher-derived correct answer can itself be wrong.
+
+Related: `eval.refine`, `sum.faithfulness_check`, `tr.error_detect`
+
+### `eval.refine` – Oprava odpovědi podle zadání
+
+Given a task request, a response and optionally feedback naming its errors, return the corrected response - correct errors only and keep everything that is already correct, including the format.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `request`: the complete task prompt: instruction and input; `response`: a response, correct or with 1-3 errors; `feedback`: optional: the errors of the response, one per line (feedback=given) |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. As eval.response_errors; the feedback is written from the known error records. |
+| Canonical target | `text` – The correct answer in the response's output format (the upstream record's rendering). |
+| Representations | **plain** (default) |
+| Generation | **deterministic** – The correct answer of the presented upstream record (see eval.response_errors); the feedback lists the recorded errors in fixed Czech templates. |
+| Evaluation | reference – the correct answer is known; silver when the upstream record is a teacher record |
+| Benchmark candidate | no |
+
+**Parameters:** `n_errors` (0-3) – number of errors in the response; not stated; `feedback` (given, none) – whether the errors are listed in the input; with none the model finds them itself (a correct response is returned unchanged); `source_task` (task id of the upstream record) – metadata: the task of the request
+
+**Validation:** target – undoing the recorded errors of the response gives the target; a response without errors is returned unchanged. Format – non-empty. Metric – exact match after format normalization; error-fix rate; rate of changes to correct parts.
+
+**Empty / no-change cases:** feedback=none and a correct response: the response unchanged. (share 0.2)
+
+**Instruction seeds:**
+
+- „Oprav odpověď tak, aby správně plnila zadání. Neměň nic, co je už správně, a zachovej formát odpovědi. Vrať jen opravenou odpověď.“ *(descriptive)*
+- „Oprav chyby v odpovědi.“ *(terse)*
+- „Uprav odpověď podle připomínek. Oprav jen to, co připomínky uvádějí, a vrať celou opravenou odpověď.“ *(descriptive)*
+- „Tahle odpověď asi není úplně dobře. Oprav ji, ať odpovídá zadání.“ *(user_request, held out)*
+
+**Example 1** (representation `plain`; n_errors: 1; feedback: given; source_task: seg.reorder):
+
+```text
+{
+ "request": "Seřaď věty tak, aby dávaly smysl. Odpověz pouze pořadím identifikátorů oddělených čárkou.\n\n[A] Pak jsme šli domů.\n[B] Ráno jsme vstali.\n[C] Odpoledne jsme byli v lese.",
+ "response": "B, A, C",
+ "feedback": "- Pořadí „A, C“ je špatné, správně je „C, A“."
+}
+```
+
+Output:
+
+```text
+B, C, A
+```
+
+**Limitations:** Only errors made by the perturbations are corrected; the target is the canonical answer, so a response that is correct in another valid way never occurs as input.
+
+Related: `eval.response_errors`

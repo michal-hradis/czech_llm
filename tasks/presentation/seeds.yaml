@@ -153,3 +153,7 @@ seeds:
     0: {when: {direction: [en-cs, de-cs, sk-cs, pl-cs], preserve: {contains: structure}}, states: [direction, preserve]}
     1: {when: {direction: [cs-en]}, states: [direction]}
     2: {when: {direction: [de-cs], style: [literal]}, states: [direction, style]}
+  eval.response_errors:
+    3: {states: [_error_types]}
+  eval.refine:
+    2: {when: {feedback: [given]}, states: [feedback]}

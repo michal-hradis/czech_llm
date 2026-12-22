@@ -630,3 +630,27 @@ tasks:
         when: {granularity: [sentence]}
         text: ["Vybírej celé věty.", "Úseky jsou celé věty.", ""]
     input: [{field: query, kind: query}, {field: text, kind: text}]
+
+  # ------------------------------------------------------------------ evaluation (#36)
+  eval.response_errors:
+    empty: true
+    partition: {}
+    stated:
+      - param: _error_types
+        note: the error types and fields are part of the output specification
+        text:
+          - "Typy chyb: chybějící údaj, nadbytečný údaj, chybná hodnota, chybné pořadí, chybný identifikátor, chybný formát, neopravená chyba, nežádoucí změna. Jako „uryvek“ uveď chybné místo odpovědi doslova, jako „spravne“ to, co tam má být."
+          - "Každou chybu zařaď jako chybějící údaj, nadbytečný údaj, chybná hodnota, chybné pořadí, chybný identifikátor, chybný formát, neopravená chyba nebo nežádoucí změna; „uryvek“ je přesné znění chybného místa v odpovědi a „spravne“ jeho správné znění."
+    unstated: {n_errors: the number of errors is what the model finds, source_task: metadata}
+    fill: {json_keys: '"typ", "uryvek" a "spravne"', columns: "typ, uryvek, spravne",
+           line_template: "„typ: …; uryvek: …; spravne: …“ (údaj bez hodnoty vynech)"}
+    input: [{field: request, kind: request}, {field: response, kind: response}]
+
+  eval.refine:
+    partition: {feedback: [given, none]}
+    stated:
+      - param: feedback
+        when: {feedback: [given]}
+        text: ["Řiď se připomínkami.", "Připomínky uvádějí, co je v odpovědi špatně.", ""]
+    unstated: {n_errors: the number of errors is what the model finds, source_task: metadata}
+    input: [{field: request, kind: request}, {field: response, kind: response}, {field: feedback, kind: feedback}]

@@ -50,8 +50,8 @@ class SpecError(ValueError):
 
 
 class SampleCtx:
-    def __init__(self, pool: SourcePool, cat: catmod.Catalogue, seed: int = 0):
-        self.pool, self.cat, self.seed = pool, cat, seed
+    def __init__(self, pool: SourcePool, cat: catmod.Catalogue, seed: int = 0, mode: str | None = None):
+        self.pool, self.cat, self.seed, self.mode = pool, cat, seed, mode     # mode: the run's
 
     def u(self, *parts) -> float:
         return stable_unit(self.seed, *parts)

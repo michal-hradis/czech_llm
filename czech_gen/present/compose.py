@@ -205,8 +205,10 @@ class Presenter:
 
     # -------------------------------------------------------------- the example
     def example(self, rec: dict, *, seed: int = 0, epoch: int = 0, rendering: str | None = None,
-                demos: list[dict] | None = None) -> dict | None:
-        """One training example of an accepted record (None if no compatible rendering or core)."""
+                demos: list[dict] | None = None, private: bool = False) -> dict | None:
+        """One training example of an accepted record (None if no compatible rendering or core).
+        `private`: keep the working fields (`_shown`: displayed input and target, `_instruction`),
+        for callers that derive further examples from this one (#36 response evaluation)."""
         if rec.get("target") is None or not self.supported(rec):
             return None
         u = lambda *part: stable_unit(seed, rec["record_id"], epoch, *part)          # noqa: E731
@@ -232,7 +234,7 @@ class Presenter:
                 self._add_demo(ex, rec, r, demos, layout, seed, epoch)
             ex["meta"].update(record_id=rec["record_id"], task_id=rec["task_id"], epoch=epoch, seed=seed,
                               presentation_version=self.spec.version, pool_version=self.pool_version(rec["task_id"]))
-            return strip_private(ex)
+            return ex if private else strip_private(ex)
         return None
 
     # -------------------------------------------------------------- layout and identifiers
