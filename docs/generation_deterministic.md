@@ -204,6 +204,22 @@ the 75 bracketed words are their own lemma (no change). Readable paired examples
 | inverse | selected, no features | 11 | 9 | 3 |
 | inverse | selected, features | 3 | 4 | 1 |
 
+Long passages with features (2026-12-22, `data/generation/det-59-inverse/long-features`, 120–500
+words, features given): 40 forward and 38 inverse records, all accepted; presented as student
+examples (4 epochs, Qwen3.5 tokenizer; min / median / max). Prepositions carry no case.
+
+| Variant | Rendering | Input tokens | Output tokens |
+|---|---|---|---|
+| all_words, features | corrected_text | 1558 / 2023 / 4908 | 268 / 324 / 737 |
+| selected, features | corrected_text | 395 / 493 / 727 | 270 / 348 / 599 |
+| selected, features | edit_list | 426 / 489 / 724 | 17 / 54 / 88 |
+
+The feature notes make the all_words input about six times its output: 4 of the 24 all_words
+passages exceed the pilot trainer's `max_length: 4096` (input + output)
+and would be dropped there. Selected mode stays under 800 input tokens. The configs' length bins
+set the share of such passages; no extra filter.
+Presented samples: `data/generation/det-59-inverse/long_features_presented.md`.
+
 ## Real OCR and its transcriptions
 
 `aligned_real` uses OCR documents that the #2 deduplication links to a manual transcription in
