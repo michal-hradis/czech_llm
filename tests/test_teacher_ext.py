@@ -551,3 +551,55 @@ def test_categories_instructions_get_no_cross_record_demo():
             named += 1
             assert len(ex["messages"]) == 2, "a demonstration with another record's categories"
     assert named
+# ----------------------------------------------------------------------------- summaries
+
+SUMMARIES = {"sum.extractive": {"n": 2, "sampler": "sentence_run", "generator": "extractive_teacher",
+                                "length_words": [100, 800], "n_sentences": [6, 12], "parameters": {"k": 1}},
+             "sum.title": {"n": 2, "sampler": "title_passage", "generator": "title_teacher",
+                           "length_words": [40, 300], "parameters": {"kind": "title", "style": "neutral"}}}
+
+
+def summary_teacher(req, attempt):
+    c = req["messages"][-1]["content"]
+    text = c.split("<<<\n", 1)[1].split("\n>>>", 1)[0]
+    if c.startswith("Summarize"):
+        return json.dumps({"summary": " ".join(text.split()[:12])}, ensure_ascii=False)
+    return "Zpráva z obce"
+
+
+def test_extractive_and_title(pool, tmp_path):
+    run, rep, recs = run_tasks(pool, tmp_path, SUMMARIES, summary_teacher)
+    acc = {t: v.get("accepted", 0) for t, v in rep["progress"].items()}
+    assert acc.get("sum.extractive", 0) >= 1 and acc.get("sum.title", 0) >= 1, rep
+    for r in recs:
+        if r["task_id"] == "sum.extractive" and r.get("target"):
+            assert r["target"]["selected"] == [next(iter(r["input"]["sentences"]))]   # the first sentence
+    _check_and_present(run, pool, recs)
+
+
+def test_summary_checks():
+    from czech_gen.teacher_ext.summaries import StructuredTeacher, oracle, title_problems
+    sents = {"a": "Vltava je nejdelší řeka v Česku.", "b": "Její jméno je germánského původu.",
+             "c": "Pramení na Šumavě a u Mělníka se vlévá do Labe.", "d": "Vltava je nejdelší česká řeka."}
+    sel, _ = oracle(sents, "Vltava je nejdelší řeka v Česku a vlévá se do Labe u Mělníka.", 2)
+    assert sel == ["a", "c"]                                    # d is redundant with a
+    text = "Spolek obnovil činnost v roce 1919. Založen byl roku 1868. Dne 14. května 1885 otevřel knihovnu."
+    assert title_problems("Dějiny spolku.", text, "title") == ["no final period in a title"]
+    assert "sentence case" in title_problems("Spolek otevřel Knihovnu", text, "title")[0]
+    assert "numbers not in the text" in title_problems("Spolek v roce 1920", text, "title")[0]
+    st = StructuredTeacher(None)
+    inst = {"input": {"text": text}, "parameters": {"mode": "timeline", "max_items": 5}}
+    ev = [{"date_text": "v roce 1919", "date": "1919", "event": "obnovení činnosti"},
+          {"date_text": "roku 1868", "date": "1868", "event": "založení spolku"},
+          {"date_text": "14. května 1885", "date": "14. 5. 1885", "event": "otevření knihovny"}]
+    t = st.parse(inst, json.dumps({"events": ev}, ensure_ascii=False))
+    assert t["items"] == ["1868 – založení spolku", "14. 5. 1885 – otevření knihovny", "1919 – obnovení činnosti"]
+    assert st.validate({"parameters": inst["parameters"]}, t) == []
+    with pytest.raises(Reject, match="month 6"):
+        st.parse(inst, json.dumps({"events": [{**ev[2], "date": "14. 6. 1885"}]}, ensure_ascii=False))
+    with pytest.raises(Reject, match="not written like this"):
+        st.parse(inst, json.dumps({"events": [{**ev[0], "date_text": "1920"}]}, ensure_ascii=False))
+    assert st.parse(inst, '{"events": []}')["items"] == []
+    thesis = {"input": {"text": text}, "parameters": {"mode": "thesis", "max_items": 1}}
+    with pytest.raises(Reject, match="exactly one"):
+        st.parse(thesis, '{"items": ["a", "b"]}')

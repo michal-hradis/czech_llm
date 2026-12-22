@@ -33,6 +33,9 @@ diagnostics and limitations.
 | `sum.keywords_generate` | `generic_text` → `keywords_teacher` | text_list of `n` generated keywords or topic labels, in importance order. |
 | `cls.topic` | `topic_passage` → `topic_teacher` | labels from a drawn label set ending with `jiné`. The two label orders must agree. |
 | `cls.custom_categories` | `category_items` → `categories_teacher` | per-paragraph labels. Each paragraph is labelled on its own in three category orders, and a majority decides. |
+| `sum.extractive` | `sentence_run` → `extractive_teacher` | item_selection of `k` sentence ids. The teacher writes a reference summary; code selects the sentences (a greedy ROUGE-2 + chrF oracle). |
+| `sum.title` | `title_passage` → `title_teacher` | text: a title or annotation (all five kinds are generated). Gates on length, form, digits and script. |
+| `sum.structured` | `structured_passage` → `structured_teacher` | text_list. Timelines are built and sorted in code from the teacher's (date as written, normalized date, event) triples. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
 
@@ -246,6 +249,65 @@ every paragraph labelled exactly once, labels from the set, single vs multi labe
 **Presentation.** The categories are given text and fill the cores' `{categories}`
 (`input_placeholders` in `tasks/presentation/tasks.yaml`).
 
+### Extractive summary (`sum.extractive`)
+
+**Input.** A run of 6–40 sentences of one document, under opaque sentence ids, as in the
+segmentation tasks. `k` is at most 30 % of the sentences.
+
+**Selection.**
+- **The teacher's part.** It writes only a reference summary, about `k` sentences long. The
+  summary is gated: no new numbers, no other script, not longer than the text.
+- **The code's part.** It selects the `k` sentences greedily, maximizing ROUGE-2 + chrF/100
+  against the reference. Ties go to the earlier sentence. A sentence with chrF > 60 to one
+  already selected is skipped as redundant. The teacher never names sentence ids.
+
+**Not done:** the Wikipedia-lead oracle and the judge.
+
+### Titles and annotations (`sum.title`)
+
+**Input.** A passage. A short heading-like first line is cut from the span, so the input does
+not contain its own title.
+
+**Gates:**
+- **Length:** title ≤ 12 words and subtitle ≤ 20, both on one line; annotation 1–2 sentences;
+  abstract and lead 2–5.
+- **Form:**
+  - no final period in titles;
+  - sentence case: a capitalized word must be a name in the text, and a name of the text must
+    keep its capitals;
+  - no quotation marks or label, and not the copied first sentence.
+- **Content:** no new digit groups and no other script.
+
+**Diagnostic.** A note lists capitalized words, not at a sentence start, that do not occur in
+the text.
+
+**Not done:** deterministic headings as references, and the judge.
+
+### Structured summaries (`sum.structured`)
+
+**Which passages get which mode.**
+- **timeline:** passages with at least three distinct years.
+- **arguments and thesis:** argumentative passages only. They must be of an argumentative genre,
+  have at least 3 argument markers per 150 words, and contain little dialogue.
+
+**Timeline items.** The teacher gives (date as written, normalized date, event) triples. The code
+checks:
+- **Date as written:** it occurs in the text.
+- **Normalized date:**
+  - its year is written in the date or in the date's sentence;
+  - its day and month are the ones written, as numbers or month names, abbreviations included;
+  - a month-and-year date is reduced to the year.
+
+The code then sorts the items by date and prefixes them with `YYYY – ` or `D. M. YYYY – `.
+
+**Other modes:**
+- at most `max_items` items (the thesis exactly one sentence);
+- distinct items of at most 45 words;
+- no new digit groups and no other script.
+
+**Presentation.** Seeds cover timeline, arguments and thesis. `key_facts` is generated, but it
+has no core until pools exist.
+
 ## Smoke run (2026-12-22)
 
 | | |
@@ -357,6 +419,39 @@ agreement). All six runs together cost $0.06.
   multi-label sets that differed by one label; that disagreement is now unmeasured noise in the
   silver labels.
 
+## Smoke run of summaries (2026-12-22)
+
+| | |
+|---|---|
+| Config | `configs/generation/teacher_ext_summaries.yaml`, mode `smoke` |
+| Teacher | Gemma 4 31B |
+| Stored in | `data/generation/teacher-ext-summaries-5` |
+| Validation | `czech-gen validate` finds no problems |
+| Presentation | every accepted record is presented over 6 epochs |
+
+| Task | Accepted | Rejected | Cost |
+|---|---|---|---|
+| sum.extractive | 12 | 0 | $0.001 |
+| sum.title | 16 | 0 | $0.002 |
+| sum.structured | 16 | 0 | $0.003 |
+
+Four development runs preceded this one. All five runs together cost $0.04.
+
+### What the sample shows
+
+Each of these problems was found while reading the development runs and is now fixed:
+- **Wrong months.** Timeline dates were normalized with invented days or months (`červnu 1948`
+  became `1. 6. 1948`). Month abbreviations (`listop.`, `kv.`) were not recognized.
+- **Theses of stories.** Narrative texts labelled `nonfiction` got a "thesis". The
+  argumentativeness filter now removes most of them, but not all: one dialogue scene still had a
+  thesis.
+- **Lower-cased names.** After a sentence-case rejection, the teacher lower-cased names. The
+  reverse check now catches it.
+- **Script glitches.** A Devanagari glitch in an annotation (`přisूरतीvuje`) was rejected by the
+  script gate.
+- **Formulaic annotations.** Most annotations began with "Text popisuje". The prompt now asks for
+  the content directly.
+
 ## Limitations
 
 - **The teacher's judgment is unchecked:**
@@ -382,6 +477,10 @@ agreement). All six runs together cost $0.06.
     sample);
   - `nelze rozhodnout` is the teacher's decision, not confirmed by a judge;
   - hierarchical topics are not generated.
+- **Summaries:**
+  - faithfulness and coverage are the teacher's; no judge checks them;
+  - the extractive reference is a teacher summary, not a Wikipedia lead;
+  - catalogue cores that say "čísly" can be shown with letter ids.
 - **Not generated yet:**
   - `hist.orthography_normalize` with UDPipe or MorfFlex checks (the catalogue's "lemma
     unchanged");
