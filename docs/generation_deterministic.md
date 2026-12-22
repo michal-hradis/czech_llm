@@ -231,8 +231,10 @@ Presented samples: `data/generation/det-59-inverse/long_features_presented.md`.
 `czech_gen/det/numeric.py` builds `corr.numeric_normalize` and `ext.temporal_expressions` from
 values drawn in code, so the value of every expression is known.
 
-- **Two backgrounds** (run-config key `synthetic_share`, default 0.35, drawn per contemporary
-  document):
+- **Two backgrounds** (run-config key `synthetic_share`, default 0.35, the share of the
+  contemporary documents tried that take the synthetic route; since only ~4 % of real
+  passages pass the screen, the realised share of records is higher: 72 of 120 in the smoke
+  batch):
   - **synthetic**: 2–7 filler sentences written for this purpose (`numeric.FILLERS`, a test
     checks each against the screen below) and the template sentences. The annotation is
     complete by construction, empty cases included. The input is a generated text; the sampled

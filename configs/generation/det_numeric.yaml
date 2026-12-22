@@ -17,7 +17,7 @@ tasks:
     sampler: numeric_normalize_passages
     generator: numeric_normalize
     length_words: [10, 200]
-    synthetic_share: 0.35        # contemporary documents: filler background (complete annotation)
+    synthetic_share: 0.35        # of contemporary documents tried: filler background (complete annotation)
     parameters:
       # an incompatible drawn pair is drawn again from the configured compatible pairs
       target_form: {choice: {iso_date: 2, digits: 3, words: 2}}
