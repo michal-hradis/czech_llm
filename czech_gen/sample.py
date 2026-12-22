@@ -172,9 +172,11 @@ def stratum_of(doc: dict, mixture: dict | None) -> str | None:
     return cell if cell in mixture["weights"] else None
 
 
-def sample_task(ctx: SampleCtx, spec: dict, sampler) -> tuple[list[dict], dict]:
+def sample_task(ctx: SampleCtx, spec: dict, sampler, used: set[str] | None = None) -> tuple[list[dict], dict]:
     """Instances for one resolved spec, and statistics (eligible documents, per-cell counts,
-    cells left short)."""
+    cells left short). `used`: documents this task already used in continued runs; they are not
+    sampled again but still count towards max_per_component, so a continuation with the same
+    spec and seed gives exactly the instances a larger n would have added."""
     task = ctx.cat.task(spec["task_id"])
     mixture = spec.get("mixture")
     left = quotas(spec["n"], mixture)
@@ -190,10 +192,13 @@ def sample_task(ctx: SampleCtx, spec: dict, sampler) -> tuple[list[dict], dict]:
         if per_comp[d["component"]] < spec["max_per_component"]:
             per_comp[d["component"]] += 1
             candidates.append(d)
-    out, tried, no_input = [], 0, 0
+    out, tried, no_input, skipped_used = [], 0, 0, 0
     for d in candidates:
         if all(v <= 0 for v in left.values()):
             break
+        if used and d["id"] in used:
+            skipped_used += 1
+            continue
         cell = stratum_of(d, mixture)
         if cell is None or left.get(cell, 0) <= 0:
             continue
@@ -212,4 +217,6 @@ def sample_task(ctx: SampleCtx, spec: dict, sampler) -> tuple[list[dict], dict]:
     stats = {"eligible_documents": len(eligible), "documents_tried": tried, "no_suitable_input": no_input,
              "wanted": want, "sampled": dict(got),
              "short": {k: want[k] - got.get(k, 0) for k in want if got.get(k, 0) < want[k]}}
+    if used is not None:
+        stats["used_in_continued_runs"] = skipped_used
     return out, stats

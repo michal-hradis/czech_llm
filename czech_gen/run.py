@@ -36,7 +36,7 @@ from .interfaces import LocalGenerator, Reject, Skip, TeacherGenerator
 from .pool import SourcePool, matches
 from .sample import SampleCtx, quotas, resolve_spec, sample_task, stratum_of
 from .schema import SCHEMA_VERSION, make_record, primary_source, sha16
-from .store import RunStore, StoreError
+from .store import RunStore, StoreError, read_instances
 from .teacher import Ledger, TeacherJobs, load_profile, resolve_settings, run_requests, teacher_identity
 from .validate import check_instance, check_record
 
@@ -145,6 +145,7 @@ class Run:
             "tasks": {tid: sha16({k: self.cat.task(tid).get(k) for k in TASK_SEMANTICS}) for tid in self.specs},
             "samplers": {tid: self.samplers[s["sampler"]].info() for tid, s in self.specs.items()},
             "generators": {tid: g.generation() for tid, g in self.generators.items()},
+            **({"continues": list(self.cfg["continues"])} if self.cfg.get("continues") else {}),
         }
 
     def provenance(self, store: RunStore) -> dict:
@@ -165,14 +166,42 @@ class Run:
         return RunStore(out).open(self.fingerprint_parts(), self.cfg, command)
 
     # ------------------------------------------------------------------ steps
+    def continued_documents(self, store: RunStore) -> dict[str, set[str]] | None:
+        """`continues: [run directory, ...]` (relative paths: siblings of this run's directory):
+        task -> primary documents those runs sampled for it. A continuation adds data to earlier
+        runs (e.g. with another teacher, which a run directory cannot change) without using a
+        document twice for a task. The continued runs must share the dataset build, the
+        exclusions and the mode."""
+        dirs = self.cfg.get("continues")
+        if not dirs:
+            return None
+        mine = self.fingerprint_parts()
+        used: dict[str, set[str]] = {}
+        for d in dirs:
+            root = Path(d) if Path(d).is_absolute() else store.root.parent / d
+            run_json = root / "run.json"
+            if not run_json.exists():
+                raise StoreError(f"continues: {root} is not a run directory")
+            theirs = json.loads(run_json.read_text(encoding="utf-8"))["fingerprint_parts"]
+            for k in ("dataset_version", "dataset_build_sha256", "exclusions_sha256", "mode", "splits"):
+                if theirs.get(k) != mine.get(k):
+                    raise StoreError(f"continues: {root} has another {k} ({theirs.get(k)!r}, this run {mine.get(k)!r})")
+            for inst in read_instances(root):
+                src = primary_source(inst)
+                if src:
+                    used.setdefault(inst["task_id"], set()).add(src["doc_id"])
+        return used
+
     def sample(self, store: RunStore) -> dict:
         ctx = SampleCtx(self.pool, self.cat, self.seed)
         report = {}
+        continued = self.continued_documents(store)
         for tid, spec in self.specs.items():
             if spec.get("from_task"):
                 insts, stats = self._sample_derived(ctx, store, tid, spec)
             else:
-                insts, stats = sample_task(ctx, spec, self.samplers[spec["sampler"]])
+                insts, stats = sample_task(ctx, spec, self.samplers[spec["sampler"]],
+                                           None if continued is None else continued.get(tid, set()))
             self._check_cap(store, tid, spec, insts)
             new = invalid = 0
             for inst in insts:

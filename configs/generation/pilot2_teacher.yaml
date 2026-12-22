@@ -1,0 +1,112 @@
+# Pilot dataset (#8), round 2 of the teacher part, continuing pilot-teacher (pilot_teacher.yaml:
+# same specs and seed, so each task takes the next documents of the same order). The teacher is
+# the FP8 Gemma 4 31B (#32, docs/teachers.md "FP8 weights"); round 1 keeps its bf16 provenance.
+# A run directory cannot change its teacher (jobs are keyed by it), hence a new directory.
+# n is the number of new instances; the exhausted 1800-1849 modernization cell is dropped.
+#
+#   GPUS=<g> PORT=8016 MODEL=RedHatAI/gemma-4-31B-it-FP8-block MAX_LEN=16384 GPU_UTIL=0.92 MAX_SEQS=256 \
+#       REVISION=5f5219032b1eff7a928d54a3f89c363ec6d3f57e VLLM=../vllm-venv/bin/vllm \
+#       scripts/serve_vllm.sh --reasoning-parser gemma4 --limit-mm-per-prompt '{"image": 0, "video": 0}'
+#   D=$CZECH_CORPUS_DATA/generation/pilot-teacher-2
+#   then sample / teacher-run three times, generate and validate, as in pilot_teacher.yaml
+name: pilot-teacher-2
+mode: production               # definitive exclusions; the teacher is the #6 initial choice
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 8
+continues: [pilot-teacher]   # round 1 (bf16 teacher): no document is used twice for a task
+
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 128
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+
+tasks:
+  # ---- extraction
+  ext.ner:
+    n: 4000
+    sampler: ner_passage
+    generator: ner_teacher
+    length_words: [40, 200]
+    parameters: {label_set: {choice: {all: 2, subset: 1}}, allow_nested: {choice: {false: 3, true: 1}}}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 2}}
+  # ---- summarization
+  sum.abstractive:
+    n: 2500
+    sampler: generic_text
+    generator: summary
+    length_words: [120, 500]
+    parameters: {length: {choice: {one_sentence: 1, 2-3_sentences: 1, max_50_words: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
+  # ---- historical
+  hist.modernize:
+    n: 1500
+    sampler: generic_text
+    generator: modernize
+    length_words: [40, 200]
+    parameters: {degree: {choice: {light: 1, full: 1}}}
+    # the 26 eligible 1800-1849 transcriptions were all used in round 1
+    mixture: {by: period, weights: {"1850-1899": 1, "1900-1944": 1}}
+  # ---- translation
+  tr.translate:
+    n: 2500
+    sampler: generic_text
+    generator: translate
+    length_words: [30, 200]
+    parameters: {direction: {choice: {cs-en: 3, cs-de: 1, cs-sk: 1}}}
+    # the catalogue selects contemporary sources (1990+) for translation
+  # ---- retrieval
+  ret.query_generate:
+    n: 3500
+    sampler: generic_text
+    generator: query_teacher
+    length_words: [50, 150]
+    parameters: {n_queries: 2, style: {choice: {question: 1, keywords: 1}}}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 2}}
+  ret.relevance_classify:
+    n: 3500
+    from_task: ret.query_generate
+    sampler: relevance_candidates
+    generator: relevance_grades
+    length_words: [15, 150]
+    n_candidates: [3, 6]
+    retrieval_docs: 4000
+  ret.rerank:
+    n: 2500
+    from_task: ret.relevance_classify
+    sampler: rerank_from_relevance
+    generator: rank_from_grades
+  ret.relevant_span_highlight:
+    n: 2500
+    from_task: ret.query_generate
+    sampler: highlight_from_query
+    generator: highlight_teacher
+    length_words: [50, 500]
+    negative_share: 0.2
+  # ---- morphology, teacher route (silver; the UD gold route is in pilot_local.yaml)
+  morph.lemmatize:
+    n: 1500
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [5, 40]
+    parameters: {mode: {choice: {all_words: 2, selected: 1}}, lemma_convention: {choice: {dictionary: 1, ud: 1}}}
+    mixture: {by: text_origin, weights: {born_digital: 1, transcription: 1, ocr: 1}}
+  morph.pos_tag:
+    n: 1500
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [5, 40]
+    parameters: {mode: {choice: {all_words: 1, selected: 1}}}
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
+  morph.feature_identify:
+    n: 1500
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [4, 30]
+    sentences: [1, 1]
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
