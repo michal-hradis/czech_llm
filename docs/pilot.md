@@ -80,8 +80,8 @@ over about 45,000 canonical targets.
 - **Teacher comparison** (`pilot_teacher_alt.yaml`), on the same instances:
   - modernization with Qwen3.8-27B, best on meaning preservation in #6;
   - translation with Gemma 4 26B-A4B, equal chrF at 4.5× lower cost.
-- **FP8 weights:** RedHatAI/gemma-4-31B-it-FP8-block was checked on bench-0.2 (docs/teachers.md,
-  FP8 weights). Quality is equal within the intervals at 1.8× the throughput (131 vs 238 GPU-s per
+- **FP8 weights:** RedHatAI/gemma-4-31B-it-FP8-block was checked on bench-0.2 in a separate PR
+  (#32; docs/teachers.md, "FP8 weights"). Quality is equal within the intervals at 1.8× the throughput (131 vs 238 GPU-s per
   1,000 requests), so it can replace bf16 for the full-scale run (#9). The pilot itself uses bf16.
 
 **Cost estimate:** about 22,000 jobs, plus retries (#23 smoke: 1.1–1.4 attempts per job;

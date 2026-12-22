@@ -36,7 +36,6 @@ case "$server" in
   qwen4-35b-a3b)   MODEL=Qwen/Qwen4-35B-A3B; VLLM=$NIGHTLY; MAX_LEN=24576; EXTRA=(--reasoning-parser qwen4 "${NO_MM[@]}") ;;
   gemma-4-26b-a4b) MODEL=google/gemma-4-26B-A4B-it; VLLM=$REL; MAX_LEN=24576; EXTRA=(--reasoning-parser gemma4 "${NO_MM[@]}") ;;
   gemma-4-31b)     MODEL=google/gemma-4-31B-it; VLLM=$REL; MAX_LEN=24576; EXTRA=(--reasoning-parser gemma4 "${NO_MM[@]}") ;;
-  gemma-4-31b-fp8) MODEL=RedHatAI/gemma-4-31B-it-FP8-block; VLLM=$REL; MAX_LEN=24576; EXTRA=(--reasoning-parser gemma4 "${NO_MM[@]}") ;;   # #8 quantization check
   gpt-oss-120b)    MODEL=openai/gpt-oss-120b; VLLM=$REL; MAX_LEN=24576; EXTRA=(--reasoning-parser openai_gptoss)
                    # FlashInfer JIT-compiles the MXFP4 MoE kernels; SM120 needs nvcc >= 12.8 (the venv's CUDA 13)
                    export CUDA_HOME=$VENVS/vllm-venv/lib/python3.12/site-packages/nvidia/cu13 PATH=$VENVS/vllm-venv/lib/python3.12/site-packages/nvidia/cu13/bin:$VENVS/vllm-venv/bin:$PATH ;;   # + ninja
