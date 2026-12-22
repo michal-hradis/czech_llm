@@ -37,6 +37,7 @@
 #   input_placeholders  given input texts (not shown as input fields) that fill a {placeholder}
 #               (such examples get no demonstration: the strings are the record's own)
 #   param_placeholders  scalar parameters whose value fills a {placeholder} of cores and stated clauses
+#   input_placeholders  given input texts (not shown as input fields) that fill a {placeholder}
 #   fixed_ids   identifiers are part of the input text (insertion markers): no display scheme
 #   empty       true, or a condition: the answer may be empty / unchanged, so the format's
 #               `empty` clause (what to answer then) is added
@@ -432,6 +433,86 @@ tasks:
         text: ["Nepřidávej žádné nové informace.", "Nic si nevymýšlej.", "Nevkládej nic, co v textu není."]
     unstated: {incompatible: "a sampling rule (excluded combinations), not a value of the record"}
     input: [{field: text, kind: text}]
+
+  ext.keyphrases:
+    fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: '; "typ" je vždy null', typ_value: "null"}
+    partition: {}
+    param_placeholders: [k]
+    stated:
+      - param: k
+        text: ["Výrazů má být přesně {k}.", "Počet výrazů: {k}.", "Vyber jich přesně {k}."]
+      - param: ranked
+        note: the target lists the keyphrases in importance order
+        text: ["Seřaď je od nejdůležitějšího.", "Nejdůležitější výraz uveď jako první.", "Pořadí: od nejdůležitějšího po nejméně důležitý."]
+      - param: verbatim
+        note: the spans are verbatim (the core may not say it)
+        text: ["Výrazy opiš přesně v podobě, v jaké jsou v textu.", "Použij jen výrazy, které jsou v textu doslova, ve stejném tvaru."]
+      - param: phrase_length
+        when: {phrase_length: [words]}
+        text: ["Uváděj jen jednotlivá slova.", "Každý výraz je jedno slovo."]
+      - param: phrase_length
+        when: {phrase_length: [phrases]}
+        text: ["Uváděj jen víceslovné výrazy.", "Každý výraz má mít dvě až pět slov."]
+    input: [{field: text, kind: text}]
+
+  sum.keywords_generate:
+    partition: {kind: [keywords, topic_labels]}
+    param_placeholders: [n]
+    stated:
+      - param: n
+        text: ["Počet: {n}.", "Uveď jich přesně {n}.", "Celkem {n} položek."]
+      - param: form
+        note: nominative, contemporary spelling, ordered by importance
+        text: ["Piš je v 1. pádě a v současném pravopisu, od nejdůležitějšího.", "Každou položku uveď v základním tvaru, nejdůležitější jako první."]
+      - param: kind
+        when: {kind: [topic_labels]}
+        text: ["Místo jednotlivých slov napiš krátká označení témat (dvě až pět slov).", "Každé téma pojmenuj krátkým výrazem o dvou až pěti slovech."]
+    input: [{field: text, kind: text}]
+
+  cls.topic:
+    partition: {label_mode: [single, multi]}
+    stated:
+      - param: label_set
+        text: ["Vyber z kategorií: {label_set}.", "Možné kategorie: {label_set}.", "Kategorie: {label_set}."]
+      - param: label_mode
+        when: {label_mode: [single]}
+        text: ["Uveď jen jednu, hlavní kategorii.", "Zvol právě jednu kategorii, tu hlavní."]
+      - param: label_mode
+        when: {label_mode: [multi]}
+        text: ["Uveď všechny kategorie, které na text sedí.", "Kategorií může být víc; vypiš všechny, které platí."]
+      - param: other
+        note: jiné when no label applies (it is the last label of the set)
+        text: ["Pokud žádná kategorie neodpovídá, napiš „jiné“.", "Když se nehodí žádná, odpověz „jiné“."]
+    unstated: {label_set_size: the label set shows it, label_source: provenance, definitions: the label set shows them}
+    supported: {label_mode: [single, multi]}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+      require: {label_only: {label_mode: [single]}, label_list: {label_mode: [multi]}}
+    input: [{field: text, kind: text}]
+
+  cls.custom_categories:
+    partition: {multi_label: [true, false]}
+    input_placeholders: [categories]
+    stated:
+      - param: categories
+        text: ["Kategorie: {categories}.", "Použij tyto kategorie: {categories}."]
+      - param: multi_label
+        when: {multi_label: [true]}
+        text: ["Pasáž může patřit i do více kategorií.", "Jedna pasáž může mít několik kategorií."]
+      - param: multi_label
+        when: {multi_label: [false]}
+        text: ["Každé pasáži přiřaď právě jednu kategorii.", "U každé pasáže uveď jen jednu, nejvhodnější kategorii."]
+      - param: other
+        note: jiné for a passage that fits no category
+        text: ["Pasáž, která nepatří nikam, označ „jiné“.", "Co se nehodí do žádné kategorie, označ jako „jiné“."]
+      - param: uncertain_label
+        when: {uncertain_label: [nelze rozhodnout]}
+        text: ["Pokud z pasáže samotné nelze rozhodnout, napiš „nelze rozhodnout“.", "Když pasáž nedává dost informací k zařazení, uveď „nelze rozhodnout“."]
+    unstated: {n_items: the input shows it, definitions: the categories show them}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: items, kind: items}]
+    shuffle: true
 
   tr.translate:
     partition: {}

@@ -29,6 +29,10 @@ diagnostics and limitations.
 | `corr.ocr_flag` (route `teacher`) | `real_ocr_passage` → `ocr_teacher` | The same target, rendered as flagged spans. |
 | `hist.orthography_normalize` | `orthography_passage` → `orthography_teacher_conservative` (configured for the initial mix) or `orthography_teacher` | text_edit of the teacher's spelling changes, typed `graph`, `digraph`, `quantity`, `capitalization`, `word_separation` or `other`. The general generator keeps `other` edits with a note ("suspected lexical change"); the conservative route retries such an answer once and excludes the record if they remain. |
 | `rw.shorten` | `shorten_passage` → `shorten_teacher` | text within `max_words`. The kept items are checked as far as they are mechanical. |
+| `ext.keyphrases` | `generic_text` → `keyphrase_teacher` | Ranked spans: `k` verbatim phrases, anchored by code to their first occurrence. |
+| `sum.keywords_generate` | `generic_text` → `keywords_teacher` | text_list of `n` generated keywords or topic labels, in importance order. |
+| `cls.topic` | `topic_passage` → `topic_teacher` | labels from a drawn label set ending with `jiné`. The two label orders must agree. |
+| `cls.custom_categories` | `category_items` → `categories_teacher` | per-paragraph labels. Each paragraph is labelled on its own in three category orders, and a majority decides. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
 
@@ -162,6 +166,86 @@ not prove the date is kept.
 **Not checked:** persons and places. There is no NER here, so this is a diagnostic note listing
 the capitalized words that were lost.
 
+### Keyphrases (`ext.keyphrases`)
+
+**Selection.** The teacher selects `k` phrases, in importance order, as they are written in the
+text. The code anchors each phrase to its first occurrence: exactly, else up to whitespace, which
+covers no-break spaces and wrapped lines.
+
+**Gates:**
+- exactly `k` phrases;
+- the length set by `phrase_length` (words: 1 word; phrases: 2–5 words; both: 1–5 words);
+- no exact duplicates (after case and whitespace normalization).
+
+**Line breaks.** A phrase may cross a plain line break (wrapped OCR or transcribed text); its span
+keeps the break. The `span_list` rendering (one phrase per line) cannot show it, so the presenter
+uses another supported rendering (`json_records`) for such a record. A phrase hyphenated at a line
+end is refused.
+
+**Diagnostics, not gates:** generic words (text, článek, informace, …), which can be the real
+topic of a text about documents; and possible near-duplicates by a rough prefix stem, which also
+pairs different words (`rada` / `radost`).
+
+**Not generated:** the catalogue's UDPipe noun-phrase candidates. Any verbatim phrase is accepted.
+
+### Keywords and topic labels (`sum.keywords_generate`)
+
+The teacher writes `n` items in importance order:
+- in the nominative and in contemporary spelling, also for historical and OCR text;
+- lower case except proper names.
+
+**Gates:**
+- exactly `n` distinct items (after case and whitespace normalization);
+- item length by `kind`: keywords 1–4 words, topic labels 2–5 words;
+- no commas inside an item;
+- no letters of another script.
+
+**Diagnostics.** Generic words and possible near-duplicates, as for keyphrases; and, when more
+than half of the items share no stem with the text, a note lists them. The prompt tells the
+teacher that a bare name is not a topic label.
+
+### Topic (`cls.topic`)
+
+**Topic inventory.** The sampler draws the label set from 18 broad topics. Each topic has a
+definition, an exclusion and keyword stems. The stems are only a hint of what the passage is
+about; the labels come from the teacher.
+
+**The label set** (`jiné` is always the last label):
+- **Hinted** (`hint_share`, default 0.6, of passages with hint words): every hinted topic is
+  offered, near-equal and multiple ones included, among random distractors. Multi-topic and
+  ambiguous passages stay as they are.
+- **Random** (the rest, and passages without hint words): a random set, independent of the hints.
+- **Escape probe** (`escape_share`): no topic the text mentions is offered, so `jiné` is expected.
+  A diagnostic notes when the teacher chose something else.
+
+**Labelling.** One teacher call. Gates: labels from the set, exactly one in single mode, `jiné`
+only alone. Label-order dependence is not a gate; it can be measured on a small optional sample.
+
+**Not generated:** `hierarchical` and the metadata-mapped labels.
+
+### User-defined categories (`cls.custom_categories`)
+
+**Items.** 2–10 consecutive paragraphs of one non-fiction document.
+
+**Categories.**
+- **Topic categories:** 2–6 topics. In `hint_share` (default 0.75) of the instances the topics the
+  paragraphs hint at are among them; the others are random. A set without hinted topics is still
+  valid: the paragraphs then get `jiné`, or the teacher finds a fit the hints missed.
+- **Content-type schema:** for news, periodical, web and administrative texts. The categories are
+  zpráva o události, oznámení nebo výzva, názor nebo hodnocení and popis nebo výklad.
+- **`definitions`** decides how the categories are written: names only, with definitions, or with
+  definitions and exclusions.
+- **`jiné`** is always available. **`nelze rozhodnout`** is available when `uncertain_label`
+  offers it.
+
+**Labelling.** One teacher call labels all the numbered paragraphs, as the student does. The
+prompt shows the same information as the student's input; the source genre is not shown. Gates:
+every paragraph labelled exactly once, labels from the set, single vs multi label, `jiné` and
+`nelze rozhodnout` only alone.
+
+**Presentation.** The categories are given text and fill the cores' `{categories}`
+(`input_placeholders` in `tasks/presentation/tasks.yaml`).
+
 ## Smoke run (2026-12-22)
 
 | | |
@@ -224,6 +308,55 @@ together cost $0.08.
 - **Names.** Persons or places are now requested whenever all names fit in the limit (8 of 16);
   the names lost are diagnostic notes.
 
+## Smoke run of keyphrases, keywords and classification (2026-12-22)
+
+| | |
+|---|---|
+| Config | `configs/generation/teacher_ext_keywords.yaml`, mode `smoke` |
+| Teacher | the same Gemma 4 31B profile |
+| Stored in | `data/generation/teacher-ext-keywords-6`, after the review of #45 |
+| Validation | `czech-gen validate` finds no problems |
+| Presentation | every accepted record is presented over 6 epochs |
+
+| Task | Accepted | Rejected | Requests per record | Content | Cost |
+|---|---|---|---|---|---|
+| ext.keyphrases | 16 | 0 | 1.31 | 101 phrases | $0.002 |
+| sum.keywords_generate | 16 | 0 | 1.19 | 80 items | $0.002 |
+| cls.topic | 16 | 0 | 1.0 | 8 hinted sets (1 jiné), 8 random sets (5 jiné) | $0.001 |
+| cls.custom_categories | 12 | 0 | 1.0 | 49 paragraphs, 16 of them jiné | $0.002 |
+
+Five development runs preceded this one (`-2` to `-5` with the earlier two- and three-order
+agreement). All six runs together cost $0.06.
+
+### What the sample shows
+
+**Keyphrases.**
+- **Mostly good.** The phrases are mostly good noun phrases and names.
+- **Weak cases.** Lists and tables, such as a tennis draw, give weak phrases like `Pavouk`.
+- **A no-break space** (`a\xa0Liburnie`) defeated exact anchoring until whitespace-tolerant
+  anchoring was added.
+
+**Keywords.**
+- **Reasonable,** including contemporary forms for historical texts.
+- **Bare names as topic labels.** The first runs used names (`José Mourinho`, `Petr Fiala`) as
+  topic labels. The prompt now says that a topic label is built around a common noun.
+- **Inferred topics.** For short passages, Gemma adds topics that the passage only implies, for
+  example `lidové kroje` for a passage on a region. The diagnostic flags such items.
+
+**Topic.**
+- **Random label sets give `jiné` controls.** 5 of 8 random sets have no fitting topic; the
+  hinted sets give plausible single labels.
+- **An escape probe is not always `jiné`.** In an earlier run, chess-problem solvers were
+  labelled `sport`.
+
+**Custom categories.**
+- **One call per record.** The earlier per-paragraph calls with three orders (13 requests a
+  record) are replaced by one call; all 12 records were accepted.
+- **More `jiné`.** Without the hint gate, 16 of 49 paragraphs are `jiné`, mostly in sets without
+  hinted topics. In the earlier runs, two orders disagreed on 4 to 6 of 12 records, almost all on
+  multi-label sets that differed by one label; that disagreement is now unmeasured noise in the
+  silver labels.
+
 ## Limitations
 
 - **The teacher's judgment is unchecked:**
@@ -238,6 +371,17 @@ together cost $0.08.
   typed `other`, which excludes its record when the retry keeps it.
 - **The `orthography` parameter is inferred** from the passage and its period. 19th-century
   passages in Wikisource are mostly already modern, so they are "no change" items.
+- **Keyphrases and keywords:**
+  - their importance ranking and relevance are the teacher's;
+  - there are no UDPipe candidates or lemma checks;
+  - there is no Wikipedia link or category reference.
+- **Classification:**
+  - the label sets come from an 18-topic inventory (a keyword hint enriches them), not from real application
+    schemas or metadata, such as Wikipedia categories, rubrics or psp.cz agendas;
+  - one teacher call, no agreement check (label-order dependence can be measured on an optional
+    sample);
+  - `nelze rozhodnout` is the teacher's decision, not confirmed by a judge;
+  - hierarchical topics are not generated.
 - **Not generated yet:**
   - `hist.orthography_normalize` with UDPipe or MorfFlex checks (the catalogue's "lemma
     unchanged");
