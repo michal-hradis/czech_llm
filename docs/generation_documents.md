@@ -19,6 +19,7 @@ This page grows with each #28 PR. Implemented so far:
 | OCR hypotheses | `corr.ocr_select` (new), `corr.ocr_consolidate` (new) |
 | Document structure | `seg.structure_restore` |
 | Text versions | `ext.text_diff` (new) |
+| Selective edits | `rw.selective_edit` (new) |
 
 ## Page furniture, duplicated text and discontinuities
 
@@ -409,3 +410,75 @@ routes, recorded material spans). 118 documents were tried.
 - **Not generated:** character-level edits (typos), punctuation-only, numeric and case-only
   changes, whitespace changes, and several unit sizes in one record. These are a possible later
   extension.
+
+## Selective edits of a named string
+
+Code: `czech_gen/det/selective.py`. Run config: `configs/generation/det_versions.yaml` (the
+same batch as `ext.text_diff`).
+
+**The task.** In `rw.selective_edit` (new), the instruction quotes an exact string (`pattern`)
+and an operation:
+
+| `operation` | What happens to the selected occurrences |
+|---|---|
+| `replace` | replaced by the quoted `replacement` |
+| `remove` | deleted |
+| `redact` | replaced by `[…]` |
+| `remove_sentence` | every sentence containing one is deleted |
+
+- **Which occurrences:** `occurrence` selects `all`, the `first` or the `last`.
+- **Everything else stays as it is.**
+- **Matching** is exact and case-sensitive, on whole words.
+- **The target** is computed in code from the match positions.
+- **Removals take the space that joins the removed part:** the following space, or the
+  preceding one before punctuation or a line end.
+
+**Patterns and replacements.**
+- A pattern is a word form of 4+ letters, or a two-word name (both words capitalized, preferred
+  in 40 % of the draws when the passage has one).
+- It has exactly `n_matches` (1–4) whole-word occurrences in the passage, and none in another
+  letter case or inside a longer word. "Exact whole word" and a looser reading therefore give
+  the same matches.
+- With `n_matches: 0` the pattern is a word of the same document that does not occur in the
+  passage, and the text stays unchanged (`BEZ ZMĚN`).
+- Replacements are word forms of the same document with the same last two letters and a similar
+  length. For a name, the replacement is another two-word name.
+- `remove_sentence` acts only in prose paragraphs of 2+ sentences on one line; list and verse
+  lines are not sentences.
+
+**Rejected cases.** A removal that would leave empty lines or double spaces. A sentence removal
+that would delete more than 30 % of the passage.
+
+**Presentation.**
+- Cores are partitioned by `operation` and quote `{pattern}` (and `{replacement}`). The
+  occurrence is a stated clause: "Uprav jen první výskyt." etc.
+- New presentation field `input_placeholders`: input strings that fill a placeholder of the
+  same name. It is the same field and code as in #34 (PR #45).
+- Examples with such placeholders get no demonstrations, because the strings are the record's
+  own.
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is stored in `data/generation/det-28-versions`. All 60 `rw.selective_edit` records are
+accepted, and validation finds no problems. 129 documents were tried.
+
+| | |
+|---|---|
+| Operation: remove / redact / replace / remove_sentence | 20 / 19 / 13 / 8 |
+| Occurrence: all / last / first | 41 / 10 / 9 |
+| Matches: 0 / 1 / 2 / 3 / 4 | 8 / 28 / 18 / 5 / 1 |
+| Two-word names | 4 |
+| Period: historical / contemporary | 30 / 30 |
+
+### Limitations
+
+- **The exact-form rule is not tested.** Generated passages never contain the pattern in another
+  letter case, so the student is not tested on that rule itself. Inflected forms are other
+  strings and stay unchanged.
+- **Mechanical replacements.** They match the ending, not the meaning, e.g. vydala → začala,
+  okolí → pondělí. A removal can leave a sentence ungrammatical or starting in lower case.
+- **Under-represented cases.** `replace` is rarer than configured, because a matching
+  replacement is needed. `remove_sentence` is rarer too, because it needs prose paragraphs.
+  Occurrence 3–4 is rare.
+- **Not covered:** regular-expression or character-class patterns, numbers, extraction and
+  reordering. These belong to the lexical-match work of P2.

@@ -34,6 +34,8 @@
 #               never presented (every catalogue parameter is partition, stated, unstated or
 #               supported: checked by czech_gen.present.compose.spec_problems)
 #   fill        fixed placeholder values of the task's format clauses
+#   input_placeholders  given input texts (not shown as input fields) that fill a {placeholder}
+#               (such examples get no demonstration: the strings are the record's own)
 #   fixed_ids   identifiers are part of the input text (insertion markers): no display scheme
 #   empty       true, or a condition: the answer may be empty / unchanged, so the format's
 #               `empty` clause (what to answer then) is added
@@ -320,6 +322,24 @@ tasks:
     input: [{field: text, kind: text}]
 
   # ------------------------------------------------------------------ summarization / rewriting / translation
+  rw.selective_edit:
+    empty: {n_matches: [0]}
+    partition: {operation: [replace, remove, redact, remove_sentence]}
+    stated:
+      - param: occurrence
+        when: {occurrence: [first]}
+        text: ["Uprav jen první výskyt.", "Týká se to pouze prvního výskytu.", "Změň jen jeho první výskyt, další nech."]
+      - param: occurrence
+        when: {occurrence: [last]}
+        text: ["Uprav jen poslední výskyt.", "Týká se to pouze posledního výskytu.", "Změň jen jeho poslední výskyt, předchozí nech."]
+      - param: occurrence
+        when: {occurrence: [all]}
+        text: ["Platí to pro všechny výskyty.", "Uprav každý jeho výskyt.", ""]
+    unstated: {n_matches: "the text shows it; there may be none"}
+    input_placeholders: [pattern, replacement]
+    core_placeholders: [pattern]
+    input: [{field: text, kind: text}]
+
   sum.abstractive:
     partition: {}
     stated:

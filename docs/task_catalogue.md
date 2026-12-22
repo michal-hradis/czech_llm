@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**104 tasks** in 12 families. Benchmark candidates: **38 tasks**.
+**105 tasks** in 12 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -14,16 +14,16 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [retrieval](#retrieval) | 10 | 5 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
 | [discourse](#discourse) | 10 | 3 | 3 |
-| [rewriting](#rewriting) | 7 | 2 | 1 |
+| [rewriting](#rewriting) | 8 | 2 | 1 |
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 7 | 3 | 2 |
 | [translation](#translation) | 5 | 1 | 1 |
 | [generation](#generation) | 6 | 0 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
 
-Generation method: annotation 5, deterministic 20, hybrid 66, teacher 12, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 28, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 15, `ordering` 1, `ranking` 1, `records` 17, `segmentation` 3, `spans` 10, `text` 19, `text_edit` 17, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 5, deterministic 21, hybrid 66, teacher 12, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 29, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 15, `ordering` 1, `ranking` 1, `records` 17, `segmentation` 3, `spans` 10, `text` 19, `text_edit` 18, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -4307,6 +4307,7 @@ Rewriting a passage while changing exactly one requested property (wording, leng
 | [`rw.register_transfer`](#rwregister_transfer--převod-do-jiného-stylu-a-rejstříku) | Převod do jiného stylu a rejstříku | 2 | `text` | hybrid |  |
 | [`rw.speech_perspective`](#rwspeech_perspective--změna-přímé-a-nepřímé-řeči-a-perspektivy) | Změna přímé a nepřímé řeči a perspektivy | 2 | `text` | hybrid |  |
 | [`rw.anonymize`](#rwanonymize--anonymizace-vybraných-údajů) | Anonymizace vybraných údajů | 1 | `text_edit` | hybrid |  |
+| [`rw.selective_edit`](#rwselective_edit--cílená-úprava-zadaného-řetězce) | Cílená úprava zadaného řetězce | 2 | `text_edit` | deterministic |  |
 
 ### `rw.paraphrase` – Parafráze se zachováním smyslu
 
@@ -4662,6 +4663,73 @@ podatelna@mestys-lhota.cz → [E-MAIL 1]
 **Limitations:** Indirect identification (job title + place) is out of scope; the task redacts only the requested types, it does not guarantee anonymity. Whether public figures count as "persons" is stated in the instruction. The shared edit_list / edit_json format clauses speak of "opravy"; for redaction a wording such as "nahrazené údaje" would be more natural (to be added to representations.yaml as a task-specific clause).
 
 Related: `ext.ner`, `ext.custom_entities`, `ext.coreference`
+
+### `rw.selective_edit` – Cílená úprava zadaného řetězce
+
+Apply an exactly specified edit (replace, remove, redact, or remove the sentences containing a given string) to all, the first or the last occurrence of a named string, leaving everything else unchanged.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: passage of 40-300 words; `pattern`: the exact string to act on: a word form or a two-word name, matched case-sensitively as whole words; `replacement`: operation=replace only: the string to put in its place |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–300 words. Clean passages (contemporary edited text, historical transcriptions). The pattern is a word form (4+ letters) or a two-word name (both words capitalized) of the passage with exactly n_matches whole-word occurrences and no occurrence in another letter case or inside a longer word; for n_matches=0 a word of the same document absent from the passage. Replacement strings are other word forms of the same document with the same ending and a similar length (another two-word name for a name): the edit is mechanical, not a meaningful substitution. |
+| Canonical target | `text_edit` – Edits typed by the operation. A removal takes the space that joins the removed part (the following one, or the preceding one before punctuation or a line end). |
+| Representations | **corrected_text** (default), unchanged_marker |
+| Generation | **deterministic** – The matches are found in code (exact, case-sensitive, whole words) and the operation applied to the selected ones (czech_gen.det.selective, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `operation` (replace, remove, redact, remove_sentence) – redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete each sentence containing a selected occurrence (only in prose paragraphs of 2+ sentences on one line); `occurrence` (all, first, last); `n_matches` (0-4) – occurrences of the pattern in the passage
+
+**Validation:** target – recomputed from the pattern and parameters; the pattern has exactly n_matches unambiguous occurrences. Format – representation checks. Metric – exact match.
+
+**Empty / no-change cases:** The pattern does not occur (n_matches=0): the text unchanged / BEZ ZMĚN. (share 0.1)
+
+**Instruction seeds:**
+
+- „V textu nahraď „{pattern}“ výrazem „{replacement}“. Jinak nic neměň.“ *(explicit_output)*
+- „Potřebuju v tom textu zaměnit „{pattern}“ za „{replacement}“, zbytek nech, jak je.“ *(user_request)*
+- „Odstraň z textu „{pattern}“ (přesně v tomto tvaru) a nic jiného neupravuj.“ *(explicit_output)*
+- „Vymaž z textu výraz „{pattern}“, ostatní ponech beze změny.“ *(user_request)*
+- „Začerni v textu výraz „{pattern}“: nahraď ho značkou […]. Zbytek textu neměň.“ *(explicit_output)*
+- „Než text pošlu dál, potřebuju v něm skrýt „{pattern}“ – dej místo toho […] a jinak nic neměň.“ *(user_request)*
+- „Odstraň z textu každou větu, ve které je výraz „{pattern}“. Ostatní věty ponech přesně tak, jak jsou.“ *(explicit_output)*
+- „Vyhoď z textu věty s výrazem „{pattern}“, nic jiného neměň.“ *(user_request)*
+
+**Example 1** (representation `corrected_text`; operation: replace; occurrence: all; n_matches: 2):
+
+```text
+{
+ "text": "Obec leží u Labe. Obec má 600 obyvatel a obec je stará.",
+ "pattern": "Obec",
+ "replacement": "Ves"
+}
+```
+
+Output:
+
+```text
+Ves leží u Labe. Ves má 600 obyvatel a obec je stará.
+```
+
+**Example 2** (representation `unchanged_marker`; operation: remove; occurrence: all; n_matches: 0):
+
+```text
+{
+ "text": "Obec leží u Labe.",
+ "pattern": "Praha"
+}
+```
+
+Output:
+
+```text
+BEZ ZMĚN
+```
+
+**Limitations:** Generated passages never contain the pattern in another letter case (the first example above shows such a case only to state the rule), so the student is not tested on the exact-form rule itself; inflected forms of the pattern are other strings and stay. Removing a word can leave a sentence ungrammatical or starting in lower case: the task is the exact operation, not a fluent rewrite. Patterns are words and two-word phrases only (no regular expressions, character classes, or numbers).
+
+Related: `rw.anonymize`, `corr.artifact_cleanup`, `ext.text_diff`
 
 ## summarization
 

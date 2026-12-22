@@ -129,3 +129,53 @@ def test_change_json_fields_are_checked():
                 '[{"typ": "vloženo", "puvodni": null, "nove": "b"}]',        # b is not in the revised text
                 '[{"typ": "odstraněno", "puvodni": "d", "nove": null}]'):     # d is not in the original
         assert check_output("text_edit", "change_json", bad, source=src["text"], sources=src), bad
+
+
+# ----------------------------------------------------------------------------- selective edits
+
+from czech_gen.det import selective as S  # noqa: E402
+
+PASSAGE = "Obec leží u Labe. Obec má 600 obyvatel, obec je stará.\nV obci je škola. Obecní úřad sídlí na návsi."
+
+
+def test_matches_are_exact_whole_words():
+    assert S.find_matches(PASSAGE, "Obec") == [(0, 4), (18, 22)]          # not "obec", not "Obecní"
+    assert S.loose_matches(PASSAGE, "Obec") == 4
+
+
+@pytest.mark.parametrize("op,occ,expected", [
+    ("replace", "all", "Ves leží u Labe. Ves má 600 obyvatel, obec je stará."),
+    ("replace", "last", "Obec leží u Labe. Ves má 600 obyvatel, obec je stará."),
+    ("remove", "first", "leží u Labe. Obec má 600 obyvatel, obec je stará."),
+    ("redact", "all", "[…] leží u Labe. […] má 600 obyvatel, obec je stará."),
+    ("remove_sentence", "last", "Obec leží u Labe."),
+])
+def test_selective_operations(op, occ, expected):
+    text = PASSAGE.split("\n")[0]
+    edits = S.selective_edits(text, "Obec", op, occ, "Ves" if op == "replace" else None)
+    assert apply_edits(text, edits) == expected
+    assert {e["type"] for e in edits} == {op}
+
+
+def test_removal_before_punctuation_takes_the_preceding_space():
+    text = "Byl v Praze, kde žil u Prahy."
+    assert apply_edits(text, S.selective_edits(text, "Praze", "remove", "all")) == "Byl v, kde žil u Prahy."
+
+
+def test_selective_records(prose_pool, tmp_path):
+    tid = "rw.selective_edit"
+    tasks = task(tid, 12, length_words=[40, 300], parameters={
+        "operation": {"choice": {"replace": 1, "remove": 1, "redact": 1, "remove_sentence": 1}},
+        "n_matches": {"choice": {0: 1, 1: 2, 2: 1}}})
+    run, sample, gen, recs = run_tasks(prose_pool, tmp_path, tasks)
+    acc = accepted(recs, tid)
+    assert acc and gen[tid].get("rejected", 0) == 0, (sample[tid], gen.get(tid))
+    pres = Presenter(CAT, load_spec(), {"default_share": 0.4})
+    for r in acc:
+        assert check_record(r, prose_pool, CAT, run.generators[tid], run.expected_provenance()) == []
+        ex = pres.example(r, seed=0, epoch=0)
+        assert ex is not None and f"„{r['input']['pattern']}“" in ex["messages"][0]["content"]
+        if r["parameters"]["n_matches"] == 0:
+            assert r["target"]["text"] == r["input"]["text"]
+    r = next(r for r in acc if r["target"]["edits"])
+    assert run.generators[tid].validate(r, dict(r["target"], text=r["input"]["text"]))
