@@ -36,6 +36,7 @@
 #   fill        fixed placeholder values of the task's format clauses
 #   input_placeholders  given input texts (not shown as input fields) that fill a {placeholder}
 #               (such examples get no demonstration: the strings are the record's own)
+#   param_placeholders  scalar parameters whose value fills a {placeholder} of cores and stated clauses
 #   fixed_ids   identifiers are part of the input text (insertion markers): no display scheme
 #   empty       true, or a condition: the answer may be empty / unchanged, so the format's
 #               `empty` clause (what to answer then) is added
@@ -394,6 +395,42 @@ tasks:
         text: ["Text převeď do přirozené současné češtiny včetně větné stavby a stylu.", "Přepiš ho tak, aby zněl jako současný text, klidně i se změnou slovosledu a stylu."]
       - param: preserve
         text: ["Zachovej všechna jména, čísla a data.", "Vlastní jména, čísla ani data neměň.", ""]
+    input: [{field: text, kind: text}]
+
+  # #34 teacher generators (czech_gen/teacher_ext)
+  hist.orthography_normalize:
+    empty: true
+    partition: {}
+    stated:
+      - param: keep_archaic_forms
+        text: ["Dobová slova a tvary slov ponech.", "Slovní zásobu, tvary slov ani slovosled neměň.", ""]
+    unstated: {orthography: the input shows it}
+    input: [{field: text, kind: text}]
+
+  rw.shorten:
+    partition: {}
+    param_placeholders: [max_words]
+    stated:
+      - param: max_words
+        text: ["Výsledek smí mít nejvýše {max_words} slov.", "Nepřekroč {max_words} slov.", "Délka: nejvýše {max_words} slov."]
+      - param: keep
+        when: {keep: {contains: main_message}}
+        text: ["Zachovej hlavní sdělení.", "Hlavní myšlenka musí zůstat zachována."]
+      - param: keep
+        when: {keep: {contains: dates}}
+        text: ["Zachovej všechna data.", "Žádné datum nevynechávej."]
+      - param: keep
+        when: {keep: {contains: numbers}}
+        text: ["Zachovej všechna čísla.", "Čísla a částky nevynechávej."]
+      - param: keep
+        when: {keep: {contains: persons}}
+        text: ["Zachovej jména všech osob.", "Jména osob musí zůstat."]
+      - param: keep
+        when: {keep: {contains: places}}
+        text: ["Zachovej názvy všech míst.", "Místní názvy nevynechávej."]
+      - param: no_new_information
+        text: ["Nepřidávej žádné nové informace.", "Nic si nevymýšlej.", "Nevkládej nic, co v textu není."]
+    unstated: {incompatible: "a sampling rule (excluded combinations), not a value of the record"}
     input: [{field: text, kind: text}]
 
   tr.translate:

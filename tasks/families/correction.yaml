@@ -55,6 +55,20 @@ tasks:
         the input and rejected if any edit is not explainable as an OCR confusion (edit distance
         per word > 2, word reordering, inserted words, changed orthography such as "jest"->"je").
       resources: [ocr_noise_model, align_tool, teacher_llm]
+      routes:
+        teacher:
+          method: teacher
+          description: >-
+            (c) Real uncorrected OCR (semANT pages without a transcription) with a teacher target,
+            #34. The teacher lists the misread words of numbered lines with their corrections; code
+            anchors them, accepts only explainable OCR confusions (at most 2 character edits and a
+            third of the word, a split or a merge, no edition spelling, never a word form of the pool
+            lexicon) and builds the edits on the OCR input, layout kept and nothing added. Silver:
+            the record has input_kind teacher and names the route and the model.
+          select: {text_origin: [ocr]}
+          length_words: [30, 300]
+          resources: [dataset_ocr, teacher_llm, align_tool]
+          validation: ["corrections anchored to their line", "explainable OCR confusions only", "a lexicon word is never corrected", "unchanged words ratio >= 0.7"]
     validation:
       evaluation: {approach: [reference]}
       target: [edits apply to source and yield text, no edits outside OCR confusion classes, "unchanged words ratio >= 0.7", orthography preserved (historical spellings from a list are never edited)]
@@ -117,6 +131,17 @@ tasks:
       method: deterministic
       description: Reuses corr.ocr_correct targets from aligned_real and synthetic inputs; the flagged spans are the source sides of the edits, expanded to whole words when granularity=word.
       resources: [align_tool]
+      routes:
+        teacher:
+          method: teacher
+          description: >-
+            The teacher route of corr.ocr_correct on real uncorrected OCR (#34): the flagged spans are
+            the source sides of the teacher's checked corrections. Silver; the record names the route
+            and the model.
+          select: {text_origin: [ocr]}
+          length_words: [30, 300]
+          resources: [dataset_ocr, teacher_llm, align_tool]
+          validation: ["as the corr.ocr_correct teacher route"]
     validation:
       evaluation: {approach: [reference]}
       target: [as corr.ocr_correct]

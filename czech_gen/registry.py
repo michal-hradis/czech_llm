@@ -1,12 +1,12 @@
 """The samplers and generators a run config can name: the #21 fixture examples, the deterministic
 and annotation-based generators of #22 (det/) and the teacher task adapters of #23
-(teacher_tasks.py, morph_teacher.py)."""
+(teacher_tasks.py, morph_teacher.py) and the #34 teacher generators (teacher_ext/)."""
 
 from __future__ import annotations
 
-from . import det, fixtures, morph_teacher, teacher_tasks
+from . import det, fixtures, morph_teacher, teacher_ext, teacher_tasks
 
-_PARTS = (fixtures, det, teacher_tasks, morph_teacher)
+_PARTS = (fixtures, det, teacher_tasks, morph_teacher, teacher_ext)
 SAMPLERS = {k: v for m in _PARTS for k, v in m.SAMPLERS.items()}
 GENERATORS = {k: v for m in _PARTS for k, v in m.GENERATORS.items()}
 if len(SAMPLERS) != sum(len(m.SAMPLERS) for m in _PARTS) or \
