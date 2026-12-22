@@ -379,6 +379,9 @@ class Presenter:
             f["json_keys"] = " a ".join(", ".join(f'"{k}"' for k in names).rsplit(", ", 1))
             f["columns"] = ", ".join(names)
             f["line_template"] = "„" + "; ".join(f"{k}: …" for k in names) + "“ (údaj bez hodnoty vynech)"
+        for k, v in p.items():             # integer parameters (max_items, n_items) as such
+            if isinstance(v, int) and not isinstance(v, bool):
+                f.setdefault(k, v)
         f.update(self._tspec(rec).get("fill") or {})
         f["grade_names"] = opts.get("grade_names", "2 = relevantní, 1 = částečně relevantní, 0 = nerelevantní")
         return f

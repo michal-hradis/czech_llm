@@ -84,6 +84,24 @@ seeds:
   ret.query_generate:
     0: {exclude: "\"{n_queries} vyhledávací dotazy\" is ungrammatical for 1 and 5; the count is a stated clause"}
     1: {when: {lexical_overlap: [avoid]}, states: [lexical_overlap]}
+  ret.query_classify:
+    1: {when: {multi_label: [false], dimension: [intent, answer_type], taxonomy: [default]}}
+    2: {when: {multi_label: [false]}}
+  ret.query_decompose:
+    1: {exclude: "describes the need_facets mode (not generated)"}
+  ret.query_expansion:
+    0: {when: {expansion_type: [historical_vocabulary]}}
+    1: {exclude: "inflected_forms (not generated); names the query in the instruction"}
+    2: {when: {expansion_type: [synonyms, mixed]}, states: [max_items]}
+    3: {when: {expansion_type: [related_entities]}}
+    4: {when: {expansion_type: [synonyms]}}
+  ret.query_rewrite:
+    0: {when: {goal: [retrieval_keywords, clarity]}}
+    1: {when: {goal: [spelling]}}
+    2: {when: {goal: [resolve_context]}}
+    3: {when: {goal: [to_czech]}}
+    4: {when: {goal: [clarity]}}
+    5: {when: {goal: [retrieval_keywords]}}
   ret.relevance_classify:
     0: {when: {_single: [false], label_set: [graded]}, states: [label_set]}
     1: {when: {_single: [true]}}

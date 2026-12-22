@@ -106,6 +106,9 @@ via the #3 renderers.
 * [docs/generation_evaluation.md](docs/generation_evaluation.md): evaluation and refinement tasks (#36):
   flawed responses with known, localized errors (`eval.*`), instruction compliance, shared perturbation
   primitives; atomic claims, claim verification and NLI from one claim annotation
+* [docs/generation_rag.md](docs/generation_rag.md): query understanding, structured search and retrieval
+  evidence (#35): query bundles and the rewrite, decomposition, clarification, expansion and
+  classification tasks
 * `configs/generation/`: run configs; `tests/fixtures/gen/`: fixture records for #22–#24
 
 ```bash
