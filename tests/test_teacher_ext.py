@@ -531,3 +531,23 @@ def test_classify_checks():
         ct.parse(ci, '{"passages": {"1": ["sport"]}}')
     with pytest.raises(Reject, match="passage 2: exactly one"):
         ct.parse(ci, '{"passages": {"1": ["sport"], "2": ["sport", "kultura"]}}')
+
+
+def test_categories_instructions_get_no_cross_record_demo():
+    """The given category set fills {categories} through the generic input_placeholders, so such
+    an instruction is input-dependent and never gets a demonstration from another record."""
+    from pathlib import Path
+    recs = [json.loads(x) for x in Path(__file__).with_name("fixtures").joinpath("present", "records.jsonl").open()]
+    cats = [r for r in recs if r["task_id"] == "cls.custom_categories"]
+    assert len(cats) >= 2
+    demos = [{**cats[1], "record_id": "other", "sources": [{**cats[1]["sources"][0], "component": "elsewhere"}]}]
+    pres = Presenter(CAT, config={"demo_share": 1.0})
+    named = 0
+    for epoch in range(12):
+        ex = pres.example(cats[0], seed=0, epoch=epoch, demos=demos)
+        if ex is None:
+            continue
+        if cats[0]["input"]["categories"] in ex["messages"][0]["content"].split("\n\n")[0]:
+            named += 1
+            assert len(ex["messages"]) == 2, "a demonstration with another record's categories"
+    assert named
