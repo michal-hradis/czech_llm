@@ -71,6 +71,11 @@ seeds:
     0: {when: {mode: [all_words]}}
     1: {when: {mode: [selected]}}
     2: {when: {mode: [all_words]}}
+  morph.text_restore:
+    0: {when: {mode: [all_words]}, states: [mode]}
+    1: {when: {mode: [all_words]}, states: [mode]}
+    2: {when: {mode: [selected]}, states: [mode]}
+    4: {when: {mode: [selected]}}
   morph.pos_tag:
     0: {when: {mode: [all_words]}}
     1: {when: {mode: [all_words], tag_names: [upos_codes], include_punctuation: [false]}, states: [tag_names, include_punctuation], renderings: [word_slash], format: own}

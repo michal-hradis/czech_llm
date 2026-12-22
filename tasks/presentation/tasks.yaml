@@ -191,6 +191,27 @@ tasks:
         selected_answer: {_selected: [1]}
       options: [{set: {field: lemma}}]
 
+  morph.text_restore:
+    partition: {mode: [all_words, selected]}
+    stated:
+      - param: mode
+        when: {mode: [selected]}
+        text: ["Uprav jen slova v hranatých závorkách (závorky odstraň); zbytek textu ponech přesně tak, jak je.",
+               "Změň pouze slova v hranatých závorkách a závorky vynech; ostatní text opiš beze změny.",
+               "Ostatní slova nech, jak jsou; tvar doplň jen u slov v hranatých závorkách a závorky smaž."]
+      - param: mode
+        when: {mode: [all_words]}
+        text: ["Pořadí slov a interpunkci zachovej, nic nepřidávej ani nevynechávej.",
+               "Slova nepřehazuj, nepřidávej ani nevynechávej a interpunkci ponech.",
+               "Zachovej pořadí slov i interpunkci; začátky vět piš s velkým písmenem."]
+      - param: features
+        when: {features: [given]}
+        text: ["U slov v závorkách jsou za svislou čarou uvedeny mluvnické kategorie, které má mít výsledný tvar.",
+               "Za svislou čarou je u slova uvedeno, v jakém tvaru má být (pád, číslo, čas, …); údaje do výsledku nepiš.",
+               "Údaje za svislou čarou (pád, číslo, osoba, čas, …) určují požadovaný tvar slova; v odpovědi je vynech."]
+    unstated: {n_selected: the brackets show it, lemma_convention: the input lemmas show it, period: the input shows it}
+    input: [{field: text, kind: text}]
+
   morph.pos_tag:
     partition: {mode: [all_words, selected]}
     stated:

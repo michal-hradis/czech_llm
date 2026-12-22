@@ -9,6 +9,7 @@ Task-specific samplers and local generators, by family:
 * infill.py          masked word / sentence / paragraph gaps
 * classification.py  period of the language from metadata
 * morphology.py      lemmas, UPOS and features from the UD Czech treebanks
+* lemma_restore.py   inverse lemmatization from the forward records' annotation (#59)
 * documents.py       page furniture, duplicated units and line discontinuities of a printed
                      column (#28)
 * hypotheses.py      OCR hypothesis selection and consolidation (#28)
@@ -23,10 +24,12 @@ See docs/generation.md (#22) for what each one does and its limits.
 
 from __future__ import annotations
 
-from . import classification, correction, documents, hypotheses, infill, morphology, segmentation, selective, structure, versions
+from . import (classification, correction, documents, hypotheses, infill, lemma_restore, morphology, segmentation,
+               selective, structure, versions)
 from .common import rechecked
 
-MODULES = (correction, segmentation, infill, classification, morphology, documents, hypotheses, structure, versions, selective)
+MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses, structure,
+           versions, selective)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it

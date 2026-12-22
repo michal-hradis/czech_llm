@@ -44,7 +44,8 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `seg.insertion_point` | `insertion_gaps` → `removed_gap` | One sentence is removed, preferably one anchored by a connective or demonstrative. The remaining sentences are shown with the markers [1]…[n+1]. | may_be_none: a sentence of another document, empty target |
 | `gen.infill` | `infill_gaps` → `masked_original` | Gaps that the context constrains: a repeated word or a connective, a non-initial sentence, or a middle paragraph. The target is the removed text or the full passage. | gap_unit word / sentence / paragraph; n_gaps 1–3; output_scope |
 | `cls.period_estimate` | `period_passage` → `metadata_period` | The label is the bucket of the document's year. Only documents whose year dates the language are used (the benchmark rule). Years and dates are masked. The label set is a `given` input. | granularity period / coarse / decade; years_masked |
-| `morph.lemmatize` | `ud_sentences` → `ud_annotation` | 1–3 UD sentences, with the treebank lemmas anchored to the input. Selected words are verbatim token spans. | mode all_words / selected; lemma_convention ud / dictionary |
+| `morph.lemmatize` | `ud_sentences` → `ud_annotation` | 1–3 UD sentences, with the treebank lemmas anchored to the input. Selected words are verbatim token spans. With `length_bins`, longer contiguous passages of one document (#59). | mode all_words / selected; lemma_convention ud / dictionary |
+| `morph.text_restore` | `text_restore_from_lemmas` → `restore_from_lemmas` | Derived from accepted `morph.lemmatize` records (`from_task`): the same passage with lemmas written over the words; the target is the original. See [inverse lemmatization](#inverse-lemmatization-59). | mode all_words / selected; n_selected 1–6; features none / given |
 | `morph.pos_tag` | `ud_sentences` → `ud_annotation` | UD UPOS, as above. In selected mode, categorially ambiguous words. | mode; tag_names; tagset_scope (rendering) |
 | `morph.feature_identify` | `ud_sentences` → `ud_annotation` | One word with 1–3 requested UD features, or "all". Forms that the treebank annotates with several feature sets are preferred. | features; n_words 1 |
 
@@ -131,6 +132,71 @@ another permutation, or another gap marker.
 Instances that do not support a target are never stored. Examples are a passage without the
 needed units, a corruption that changed nothing, or synthetic OCR noise that changed more than
 30 % of the words.
+
+## Inverse lemmatization (#59)
+
+`morph.text_restore` turns lemmas back into the text: `malý dítě si hrát s nový hračka.` →
+`Malé děti si hrály s novými hračkami.` It is the inverse of `morph.lemmatize`, and both directions
+come from one annotation (`czech_gen/det/lemma_restore.py`, config
+`configs/generation/det_morph_inverse.yaml`).
+
+- **One annotation, two directions.** The inverse task is derived (`from_task: morph.lemmatize`)
+  from accepted forward records of the same run. It reuses the forward record's passage (the
+  same source span) and token annotation (form, offsets, lemma, UPOS); nothing is annotated
+  again. The instance names the forward record (`strata.from_record`), and the record's
+  `generation.upstream` names it with its annotation route and quality (`ud_gold`, `gold`).
+  Each task has its own `n` and parameter mixture; an inverse instance takes at most one forward
+  record, and the run is sampled and generated twice (forward, then inverse).
+- **Input.** The original passage with lemmas written over the token spans (transform
+  `replace_spans`, which validation recomputes from the source span): punctuation, whitespace,
+  paragraph breaks and order are the original's. Lemmas follow the forward record's convention
+  (UD lemmas: no negation or degree, lowercase except proper names), so sentence-initial
+  capitals are part of what is restored.
+- **Variants.**
+  - `mode: all_words`: every word is its lemma (the forward task's lemmatized_text rendering).
+  - `mode: selected`: 1–6 words are bracketed lemmas `[lemma]` in otherwise original text, which
+    must stay unchanged. A share of them (`unchanged_share`, default 0.1) are their own lemma, so
+    the answer for them is the word itself.
+  - `features: given`: a lemma carries the inflectional features of its form,
+    `[lemma | 4. pád, množné číslo]` (case, number, gender and animacy except of nouns, person,
+    tense, mood, infinitive / participle / transgressive, passive, comparative / superlative,
+    negation). In all_words mode, words with such features are bracketed. The features come from
+    the UD treebank of the same sentences, never from a guess.
+- **Target.** A `text_edit`: the original passage, with one edit per written lemma (its input
+  span, brackets and features included, → the original form). Renderings: corrected_text
+  (default) and edit_list.
+- **Checks.** The input is recomputed from the source span and the recorded replacements; the
+  target is recomputed from the source (`rechecked`); applying the edits gives the target; every
+  edit restores one word; in selected mode the number of bracketed words is n_selected. The
+  corrected_text length check of #3 compares the output with the input without its feature
+  annotations.
+- **Longer passages, both directions.** With `length_bins` (e.g. `{"5-30": 2, "30-120": 2,
+  "120-500": 1}`), `ud_sentences` draws a length bin per document and takes a run of consecutive
+  usable UD sentences of that document whose word count is in the bin, across paragraph breaks.
+  It never joins sentences of different documents. Without `length_bins`, it samples 1–3
+  sentences as before.
+- **Routes.** Part 1 registers the UD gold route only (`ROUTES` in `lemma_restore.py`). A record
+  of another forward generator gives no inverse instance. The teacher silver route of #23
+  (`morph_teacher`, no features) and a tool silver route (#52, UDPipe or MorphoDiTa) are added
+  there, each with its own catalogue route and quality label, once #52 has settled them.
+- **Ambiguity.** Lemmas lose number, tense, negation and degree. In all_words mode without
+  features, the original is one plausible reconstruction, not the only one, so exact match is a
+  diagnostic. The selected and feature-conditioned variants are more recoverable.
+
+Smoke batch (2026-12-22, `data/generation/det-59-inverse`, production, v0.2 train, bench-0.2
+exclusions): 60 forward and 50 inverse records, all accepted, `czech-gen validate` without
+problems; each inverse record restores exactly its forward record's passage. In selected mode, 9 of
+the 75 bracketed words are their own lemma (no change). Readable paired examples:
+`data/generation/det-59-inverse/paired_sample.md` (internal storage).
+
+| Direction | Variant | 5–30 words | 30–120 | 120–500 |
+|---|---|---|---|---|
+| forward | all_words | 18 | 17 | 4 |
+| forward | selected | 6 | 14 | 1 |
+| inverse | all_words, no features | 3 | 8 | 1 |
+| inverse | all_words, features | 2 | 5 | 0 |
+| inverse | selected, no features | 11 | 9 | 3 |
+| inverse | selected, features | 3 | 4 | 1 |
 
 ## Real OCR and its transcriptions
 

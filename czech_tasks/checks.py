@@ -246,12 +246,17 @@ def _c_text_list(r, out, c, errs):
         errs.append("duplicate items")
 
 
+# a word annotated in the input, "[lemma | 4. pád, množné číslo]" (morph.text_restore, #59): only
+# the word counts towards the length the corrected text is compared with
+_ANNOTATED = re.compile(r"\[([^\[\]|]+) \| [^\[\]]+\]")
+
+
 def _c_text_edit(r, out, c, errs):
     src = c.source
     if r in ("corrected_text", "unchanged_marker"):
         if not out.strip():
             errs.append("empty output")
-        elif r == "corrected_text" and src and not 0.5 <= len(out) / max(1, len(src)) <= 2.0:
+        elif r == "corrected_text" and src and not 0.5 <= len(out) / max(1, len(_ANNOTATED.sub(r"\1", src))) <= 2.0:
             errs.append("length differs too much from the source")
     elif r == "edit_list":
         if out.strip() in EMPTY_LIST:
