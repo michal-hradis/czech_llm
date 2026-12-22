@@ -295,3 +295,21 @@ def test_silver_route_is_measured_against_gold_on_ud_sentences(pool, tmp_path):
     assert rep["morph.lemmatize"]["lemma_accuracy"] == 1.0
     fi = rep["morph.feature_identify"]
     assert fi["feature_accuracy"] == 0.0 and fi["words_with_all_features_right"] == 0.0
+
+
+def test_untokenizable_ud_sentence_is_skipped_before_any_request(pool, tmp_path):
+    """#8: ud_sentences may draw a sentence with two words in one whitespace token (Praha-Brno);
+    the job is skipped instead of aborting the teacher run."""
+    from czech_gen.morph_teacher import MorphTeacher
+    from czech_gen.store import read_instances
+    from czech_gen.teacher import job_state
+    spec = {"route": "teacher", "sampler": "ud_sentences", "generator": "morph_teacher"}
+    tasks = {"morph.pos_tag": {"n": 1, **spec, "length_words": [5, 60], "parameters": {"mode": "all_words"}}}
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+    inst = next(iter(read_instances(out)))
+    inst["input"]["text"] = "Vlak Praha-Brno " + inst["input"]["text"]
+    state = job_state(MorphTeacher(), inst, ledger=None, settings={})
+    assert state["parts"] == {} and "cannot be tokenized" in state["skip"]
