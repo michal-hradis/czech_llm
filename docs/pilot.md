@@ -8,13 +8,14 @@ generators of #22 and the teacher adapters of #23. It then measures:
 This document is the plan, the analysis tooling and the results so far. It is updated as the
 parts run.
 
-**Status (2026-12-21):**
+**Status (2026-12-22):**
 
 | part | state |
 |---|---|
 | local part: deterministic and UD annotation targets | generated and analysed (below) |
-| teacher part, Gemma 4 31B | configured and sampled; waits for a free GPU |
-| teacher comparison: Qwen3.8 for modernization, Gemma 26B for translation | configured and sampled; waits for a GPU |
+| teacher part, Gemma 4 31B | generated and analysed (below) |
+| silver morphology against UD gold | measured (below) |
+| teacher comparison: Qwen3.8 for modernization, Gemma 26B for translation | generated; the quality comparison is pending (judge or inspection) |
 | student-facing rendering, instruction pools, identifier variants | waits for #24 (in progress); their pilot checks follow its merge |
 | manual inspection | sample tool ready; the inspection runs on the complete pilot |
 
@@ -177,7 +178,7 @@ instances and 22,779 accepted records (99.8 %); 36 were rejected and none skippe
   - Morphology gold is contemporary only (1,959 of 2,000 lemmatization records).
   - The silver teacher route adds the historical and OCR morphology.
 
-### Findings so far
+### Findings from the local part
 
 1. **Real OCR has no gold target in v0.2.** Only 2 of 1,250 requested real-OCR correction
    passages were found (2 of 333 for OCR flagging).
@@ -203,27 +204,103 @@ instances and 22,779 accepted records (99.8 %); 36 were rejected and none skippe
 4. **No-change cases are present:** 80–214 per correction task (5–17 %), the controls
    against over-correction that #22 builds in.
 
+## Results: teacher part
+
+Gemma 4 31B IT (bf16, non-thinking) on one GPU. The run took 3.1 busy GPU-hours for 26,166
+requests: three rounds, because the derived retrieval tasks wait for the query answers. With
+the local part and the comparison run, the pilot has **42,327 records: 41,922 accepted, 356
+rejected, 49 skipped**. The independent exclusion check found no violation in any run (14,399
+source documents of the teacher part, including 1,912 context and 4,446 candidate documents).
+
+| task | accepted | rejected | skipped | attempts / job | main retry reason |
+|---|---:|---:|---:|---:|---|
+| ext.ner | 2,433 | 67 | | 1.10 | mention not found verbatim, or occurrence number wrong |
+| hist.modernize | 1,500 | 0 | | 1.00 | |
+| morph.feature_identify (silver) | 1,342 | 109 | 49 | 1.20 | a requested feature left out of the answer |
+| morph.lemmatize (silver) | 1,987 | 14 | | 1.48 | output limit (903 attempts) |
+| morph.pos_tag (silver) | 1,500 | 0 | | 1.15 | output limit (230 attempts) |
+| ret.query_generate | 1,919 | 81 | | 1.10 | evidence quote not exact |
+| ret.relevance_classify | 1,912 | 0 | | 1.00 (4.5 requests: one per candidate) | |
+| ret.relevant_span_highlight | 1,499 | 1 | | 1.01 | unknown item id |
+| ret.rerank (projection) | 1,500 | 0 | | – | |
+| sum.abstractive | 1,452 | 48 | | 1.08 | summary over the word limit, wrong sentence count |
+| tr.translate | 1,500 | 0 | | 1.00 | |
+
+Comparison run, same instances: Qwen3.8-27B modernized 299 of 299 and Gemma 4 26B-A4B
+translated 300 of 300, all on the first attempt.
+
+**Throughput and cost:**
+- 426 GPU-s per 1,000 requests, against 238 on bench-0.2. Three causes:
+  - the pilot server ran with vLLM's default memory settings (GPU_UTIL 0.85, 1,024
+    sequences), not the #6 ones (0.92, 256). Its KV cache held about 21k tokens, so vLLM ran
+    about 30 requests at once with preemptions;
+  - longer requests than the benchmark mix: relevance prompts with the candidate passage,
+    morphology answers of 15–22 tokens per word;
+  - 1,133 truncated lemmatization and POS attempts: each generated its full budget and was
+    resent.
+- About 0.65 GPU-s per accepted teacher record (17,044 records). At that rate a million
+  teacher records need about 180 GPU-hours. The #6 settings, the corrected morphology budgets
+  and the FP8 weights (#32, 1.8×) should cut that to roughly a third; #9 should measure it.
+- Comparison profiles: Gemma 26B 83 GPU-s and Qwen3.8 271 GPU-s per 1,000 requests.
+
+### Silver morphology against UD gold
+
+The morphology teacher route on UD sentences, against the treebank annotation of the same
+tokens (`pilot_morph_check.yaml`, `czech-gen morph-agreement`).
+
+| task | accepted / 300 | skipped | UPOS | UPOS without punctuation | lemma | features |
+|---|---:|---:|---:|---:|---:|---:|
+| morph.lemmatize | 257 | 41 | 92.4 % | 91.2 % | 92.8 % (93.4 % ignoring case) | |
+| morph.pos_tag | 278 | 22 | 91.6 % | 90.2 % | | |
+| morph.feature_identify | 246 | 41 | 91.4 % | 90.1 % | | 78.8 % of values; 61.8 % of words all right |
+
+Token coverage is 100 %: every accepted answer covers every gold token.
+- **UPOS:** about 60 % of the errors are UD Czech conventions the prompt does not state, not
+  mistakes:
+
+  | gold → teacher | POS-tagging errors |
+  |---|---:|
+  | NOUN → PROPN (common nouns inside names) | 133 |
+  | DET → PRON (ten, který, každý) | 101 |
+  | X → PROPN (foreign words inside names) | 92 |
+  | PART → ADV | 74 |
+  | CCONJ → PART | 40 |
+
+  ADJ → VERB (participles, 53) is partly convention too.
+- **Lemmas:** the same mix. Conventions: reflexive si → se, vocalized ze → z, myslit for
+  myslet. Real errors: říc for říci, toml for ten, jít for být.
+- **Features:** most errors are a null answer where UD has a value: the defaults Polarity=Pos
+  and Degree=Pos, but also cases (Loc, Acc, Gen). Real value errors are few (Acc → Nom 7).
+- **Skipped:** 7–14 % of UD sentences cannot be tokenized one word per whitespace token. The
+  route now skips them before any request; the pilot first exposed this as a crash (fixed).
+
+### Findings from the teacher part
+
+5. **Morphology output budgets were too low.** The answers need about 21–22 output tokens per
+   word with lemmas and 15 without (p99). The budgets were 16 and 11, so 30 % of the
+   lemmatization attempts were truncated and resent. Raised to 26 and 18.
+6. **The silver morphology route is about 92 % UPOS and 93 % lemma accuracy against UD**, and
+   most of the gap is convention. **Recommendation:** add the UD Czech conventions above to the
+   prompt (DET for determiner pronouns, NOUN/X inside names, the reflexive and vocalized lemmas,
+   always give default Polarity and Degree), and rerun this check. Until then, weight the silver
+   route below the gold route and use it for what gold cannot cover: historical and OCR text.
+7. **Feature answers leave requested features out** (335 retries; 100 records rejected after
+   three attempts). The feedback names the missing feature, but the model repeats the omission.
+   A prompt that lists the requested features in the JSON template would likely fix it.
+8. **Retrieval and generation tasks are reliable**: 96–100 % acceptance, mostly at the first
+   attempt. NER loses 2.7 %, mostly to mention offsets (verbatim copy, occurrence numbers).
+9. **Serve with the #6 settings.** The pilot's own server script left out GPU_UTIL 0.92 and
+   MAX_SEQS 256; Qwen3.8 does not even start without the latter (its Mamba cache holds 546
+   sequences). Production runs should use `scripts/serve_vllm.sh` with those settings.
+
 ## Pending checks (#8 scope)
 
 - **Teacher part:**
-  - acceptance and retry reasons per task and source;
-  - throughput and GPU-seconds;
   - teacher errors in the inspection sample, especially historical and OCR inputs;
-  - the paired teacher comparison;
+  - the paired teacher comparison (Qwen3.8 modernization, Gemma 26B translation, against
+    Gemma 31B on the same 300 instances): needs the judge or manual inspection;
   - whether the diagnostic notes (language ID, numbers, length ratio) predict real errors
     found by inspection, before any of them becomes a filter.
-- **Silver morphology against gold:** `pilot_morph_check.yaml` runs the teacher route's
-  generator on UD sentences, sampled as by the gold route (300 per task).
-  - `czech-gen morph-agreement --config configs/generation/pilot_morph_check.yaml --out $D`
-    compares each accepted answer with the treebank annotation of the same tokens.
-  - It reports token coverage, UPOS accuracy (with and without punctuation), lemma accuracy
-    (exact and ignoring case), the accuracy of the requested features, UPOS confusions and
-    lemma error examples.
-  - About 10 % of the UD sentences cannot be tokenized one word per whitespace token
-    (hyphenated compounds, decimals). The teacher route skips them, as it does on general
-    text.
-  - The result sets the weight of the silver route against the gold one. These records are
-    never exported: the same sentences have gold records.
 - **Rendering, after #24:**
   - distinct cores per task, sampled and unused;
   - concentration and near-duplicates;
