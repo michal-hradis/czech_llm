@@ -20,16 +20,21 @@ take claims from accepted annotation records without asking the teacher for clai
 * ext.statements (statement_type fact / opinion, passages with both): the sentences that state
   opinion claims, or only fact claims (a deterministic projection).
 
-The verdict or label of a claim_verify / NLI instance is known by construction. Semantic edits
-are not mechanically verifiable, so a blind teacher verification (`claim_verifier`, the same
-teacher, which never sees the construction label) must reach the same verdict; when it does not,
-the record is skipped (never retried towards the expected answer). Evidence quotes are the
-verifier's, anchored by code.
+The construction (a claim, a contradicting edit, an unstated claim) is a sampling intention, not
+the truth: a premise cut to 1-3 sentences, a BM25 distractor or a modality edit can change what
+the context supports. So a blind teacher verification (`claim_verifier` / `nli_verifier`, the same
+teacher, which never sees the construction) labels the item for the context actually shown. The
+spec's `label_from` chooses the target: `agreement` (default) keeps only items whose blind verdict
+equals the construction, a high-confidence subset; `verifier` takes the blind verdict as the
+silver label, whatever the construction. Both are recorded in the target (`construction`,
+`verifier`); disagreement is a diagnostic. Never retried towards the construction. Evidence
+quotes are the verifier's, anchored by code.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from difflib import SequenceMatcher
 
 from czech_bench.silver import terms
@@ -46,9 +51,25 @@ from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, _prepare_index, fill
 KINDS = {"fact": "fakt", "opinion": "názor", "assumption": "předpoklad"}
 CHANGES = ("negation", "quantity", "name", "date", "temporal", "modality")
 MAX_CLAIMS = 12
-MAX_CLAIM_WORDS = 45
-MAX_EDIT_WORDS = 6
-FOREIGN_SCRIPT = re.compile(r"[\u0370-\u03ff\u0400-\u052f\u0590-\u06ff\u3040-\u30ff\u4e00-\u9fff]")   # Greek, Cyrillic, ...
+LONG_CLAIM_WORDS = 45          # a diagnostic note only: length is no test of atomicity
+MAX_EDIT_WORDS = 6             # selects small edits; it is no proof that an edit contradicts
+LABEL_FROM = ("agreement", "verifier")
+
+
+def _script(ch: str) -> str | None:
+    if not ch.isalpha():
+        return None
+    name = unicodedata.name(ch, "")
+    return name.split(" ", 1)[0] if name else None
+
+
+def foreign_letters(text: str, source: str) -> list[str]:
+    """Letters of a script (Cyrillic, Greek, CJK, ...) that the output has and the source does not:
+    a known glitch of teacher models ("odнесла"). Latin letters never count; a name or quotation in
+    another script that the source has is fine. The same rule as
+    czech_gen/teacher_ext/common.foreign_letters of #39; one of the two goes once both are merged."""
+    have = {_script(c) for c in source}
+    return sorted({c for c in text if _script(c) not in (None, "LATIN") and _script(c) not in have})
 
 CLAIMS_PROMPT = """Decompose the Czech passage below into atomic claims (training data for Czech language models).
 
@@ -70,6 +91,8 @@ CLAIMS
   the passage. Inferred claims are optional: at most 2, only when clearly implied.
 - "sentence": the number of the sentence that states the claim (for an inferred claim, the
   main sentence it follows from).
+- "also": the numbers of other sentences the claim needs as evidence, e.g. the sentence that
+  names the person a pronoun refers to, or the other premises of an inferred claim; usually [].
 - "subject", "relation", "object": short Czech phrases when the claim is a simple relation
   between two things (e.g. "Karel Čapek" / "napsal" / "R.U.R."), otherwise null.
 - Cover all informative content of the passage, at most {max_claims} claims. Skip headings,
@@ -81,7 +104,9 @@ CONTRADICTIONS (for checking claim verification)
   "negation" (negate the claim), "quantity" (another number or amount), "name" (another person,
   place or organization than the passage gives for this fact), "date" (another date or year),
   "temporal" (another order of events, before/after), "modality" (certain vs. only possible or
-  planned). Keep the rest of the claim word for word.
+  planned: only a certain claim where the passage presents the opposite as certain, e.g. "will
+  not" for "will"; never a mere strengthening such as "will" for "may"). Keep the rest of the
+  claim word for word.
 
 UNSTATED (for checking claim verification)
 - 1 to 3 plausible claims about people, places or things of the passage that the passage
@@ -91,7 +116,7 @@ UNSTATED (for checking claim verification)
 SENTENCES:
 {numbered}
 
-JSON: {"claims": [{"claim": "...", "type": "fact|opinion|assumption", "explicit": true, "sentence": 1, "subject": null, "relation": null, "object": null}], "contradictions": [{"claim": 1, "text": "...", "change": "negation|quantity|name|date|temporal|modality"}], "unstated": [{"text": "...", "sentence": 1}]}
+JSON: {"claims": [{"claim": "...", "type": "fact|opinion|assumption", "explicit": true, "sentence": 1, "also": [], "subject": null, "relation": null, "object": null}], "contradictions": [{"claim": 1, "text": "...", "change": "negation|quantity|name|date|temporal|modality"}], "unstated": [{"text": "...", "sentence": 1}]}
 "claim" in "contradictions" is the position of the edited claim in your "claims" list (1 = first)."""
 
 
@@ -120,12 +145,13 @@ class ClaimsTeacher(TeacherGenerator):
     prompt does not depend on the parameters, so one annotation serves every configuration and
     the derived tasks."""
     name = "claims_teacher"
-    version = "2"
-    prompt_version = "claims-1"
+    version = "3"
+    prompt_version = "claims-2"
     max_output_tokens = 3000
-    checks = ("valid JSON; 1-12 distinct claims, each with a kind, explicitness and a valid sentence number",
-              "no claim contains a word in another script (Cyrillic, Greek, ...: a known Gemma slip)",
-              f"claims at most {MAX_CLAIM_WORDS} words (atomic)",
+    checks = ("valid JSON; 1-12 distinct claims, each with a kind, explicitness and valid sentence numbers",
+              "no claim introduces letters of a script the passage does not have (Cyrillic, Greek, ...: a "
+              "known Gemma slip)",
+              f"claims over {LONG_CLAIM_WORDS} words get a diagnostic note (not rejected)",
               "contradicting edits: of an explicit claim, a known change type, a different text that differs "
               f"in at most {MAX_EDIT_WORDS} words; quantity/date edits change a number to one the claim's "
               "sentence does not contain (else the edit is dropped, with a note)",
@@ -172,17 +198,21 @@ class ClaimsTeacher(TeacherGenerator):
             if not isinstance(k, int) or not 1 <= k <= len(sents):
                 problems.append(f'{claim!r}: "sentence" must be a sentence number 1-{len(sents)}')
                 continue
-            if FOREIGN_SCRIPT.search(claim):
-                problems.append(f"{claim[:60]!r} contains a word in another script: write it in Czech")
-            if len(claim.split()) > MAX_CLAIM_WORDS:
-                problems.append(f"{claim[:60]!r}… is not atomic ({len(claim.split())} words): split it")
+            if foreign_letters(claim, text):
+                problems.append(f"{claim[:60]!r} contains letters of another script: write it in Czech")
+            if len(claim.split()) > LONG_CLAIM_WORDS:
+                self.note(f"a claim of {len(claim.split())} words")
+            also = c.get("also") if isinstance(c.get("also"), list) else []
+            also = sorted({x for x in also if isinstance(x, int) and 1 <= x <= len(sents) and x != k})
             triple = {x: (_norm(c[x]) if isinstance(c.get(x), str) and c[x].strip() else None)
                       for x in ("subject", "relation", "object")}
             if any(triple.values()) and not all(triple.values()):
                 triple = dict.fromkeys(triple)          # a partial triple is no triple
             a, b = sents[k - 1]
+            ev = [k] + also
             claims.append({"claim": claim, "type": c.get("type"), "explicit": c.get("explicit"),
-                           "sentence": k, "start": a, "end": b, **triple})
+                           "sentence": k, "start": a, "end": b, "also": also,
+                           "ev_start": sents[min(ev) - 1][0], "ev_end": sents[max(ev) - 1][1], **triple})
         if len(claims) > MAX_CLAIMS:
             problems.append(f"{len(claims)} claims, at most {MAX_CLAIMS}")
         if len({c["claim"].casefold() for c in claims}) != len(claims):
@@ -256,7 +286,7 @@ def claims_target(ann: dict, params: dict, text: str) -> dict:
         r = {"tvrzeni": c["claim"], "druh": KINDS[c["type"]]}
         if "zpusob" in fields:
             r["zpusob"] = "výslovně" if c["explicit"] else "odvozeně"
-        r["doklad"] = text[c["start"]:c["end"]]
+        r["doklad"] = text[c.get("ev_start", c["start"]):c.get("ev_end", c["end"])]
         if "subjekt" in fields:
             r.update(subjekt=c["subject"], vztah=c["relation"], objekt=c["object"])
         out.append(r)
@@ -279,26 +309,37 @@ def _generated(rec: dict, field: str, contexts: list[str], **extra) -> dict:
             "record_id": rec["record_id"], "from": contexts, **extra}
 
 
-def pick_hypothesis(ann: dict, kind: str, rng, explicit_only: bool = False) -> dict | None:
+def _ev(c: dict) -> dict:
+    """The evidence span of a claim: its sentence and the sentences it also needs."""
+    return {"ev_start": c.get("ev_start", c["start"]), "ev_end": c.get("ev_end", c["end"])}
+
+
+def pick_hypothesis(ann: dict, kind: str, rng, explicit_only: bool = False,
+                    exclude_changes: tuple = ()) -> dict | None:
     """A claim of the construction kind: supported (a claim), refuted (a contradicting edit) or
-    not_enough_info (an unstated claim); with its sentence and the edit's change type."""
+    not_enough_info (an unstated claim); with its sentence, its evidence span and the edit's
+    change type. `exclude_changes`: edit types not used for refuted (modality edits, when only
+    agreeing items are kept: strengthening "may" to "will" is not a contradiction)."""
     if kind == "supported":
         cs = [c for c in ann["claims"] if c["explicit"] or not explicit_only]
         if not cs:
             return None
         c = cs[rng.randrange(len(cs))]
         return {"text": c["claim"], "start": c["start"], "end": c["end"], "change": "none",
-                "explicit": c["explicit"]}
+                "explicit": c["explicit"], **_ev(c)}
     if kind == "refuted":
-        if not ann["contradictions"]:
+        es = [e for e in ann["contradictions"] if e["change"] not in exclude_changes]
+        if not es:
             return None
-        e = ann["contradictions"][rng.randrange(len(ann["contradictions"]))]
+        e = es[rng.randrange(len(es))]
         c = ann["claims"][e["claim"]]
-        return {"text": e["text"], "start": c["start"], "end": c["end"], "change": e["change"], "original": c["claim"]}
+        return {"text": e["text"], "start": c["start"], "end": c["end"], "change": e["change"], "original": c["claim"],
+                **_ev(c)}
     if not ann["unstated"]:
         return None
     u = ann["unstated"][rng.randrange(len(ann["unstated"]))]
-    return {"text": u["text"], "start": u["start"], "end": u["end"], "change": "unstated_fact"}
+    return {"text": u["text"], "start": u["start"], "end": u["end"], "change": "unstated_fact",
+            "ev_start": u["start"], "ev_end": u["end"]}
 
 
 class ClaimsToVerify(Sampler):
@@ -326,7 +367,7 @@ class ClaimsToVerify(Sampler):
             return None
         params = ctx.parameters(task, spec, doc)
         rng = ctx.rng(task["id"], "claim", rec["record_id"])
-        hyp = pick_hypothesis(ann, params["claim_kind"], rng)
+        hyp = pick_hypothesis(ann, params["claim_kind"], rng, exclude_changes=_excluded(spec))
         if hyp is None:
             return None
         passages, index = self._index[self._key]
@@ -350,11 +391,17 @@ class ClaimsToVerify(Sampler):
                    for i in order]
         main = f"passages.{ids[0]}"
         derived = [_generated(rec, "claim", [main], construction=params["claim_kind"], change=hyp["change"],
-                              evidence={"source_id": ids[0], "start": hyp["start"] - span[0],
-                                        "end": hyp["end"] - span[0]},
+                              label_from=spec.get("label_from", "agreement"),
+                              evidence={"source_id": ids[0], "start": hyp["ev_start"] - span[0],
+                                        "end": hyp["ev_end"] - span[0]},
                               **({"original": hyp["original"]} if "original" in hyp else {}))]
         return make_instance(task_id=task["id"], parameters=params, input=inp, sources=sources, sampler=self.info(),
                              seed=ctx.seed, strata={**stratum, "from_record": rec["record_id"]}, derived=derived)
+
+
+def _excluded(spec: dict) -> tuple:
+    """Edit types not used as contradictions: modality edits when only agreeing items are kept."""
+    return ("modality",) if spec.get("label_from", "agreement") == "agreement" else ()
 
 
 NLI_OF = {"supported": "vyplývá", "refuted": "je v rozporu", "not_enough_info": "nelze určit"}
@@ -379,18 +426,22 @@ class ClaimsToNli(Sampler):
         rng = ctx.rng(task["id"], "hyp", rec["record_id"])
         w = spec.get("labels") or {"entailment": 1, "contradiction": 1, "neutral": 1}
         label = rng.choices(list(w), list(w.values()))[0]
-        hyp = pick_hypothesis(ann, self.KIND[label], rng, explicit_only=True)
+        hyp = pick_hypothesis(ann, self.KIND[label], rng, explicit_only=True, exclude_changes=_excluded(spec))
         if hyp is None:
             return None
         text = rec["input"]["text"]
         sents = units.sentence_spans(text)
-        k = next((i for i, (a, b) in enumerate(sents) if (a, b) == (hyp["start"], hyp["end"])), None)
-        if k is None:
+        first = next((i for i, (a, b) in enumerate(sents) if a == hyp["ev_start"]), None)
+        last = next((i for i, (a, b) in enumerate(sents) if b == hyp["ev_end"]), None)
+        if first is None or last is None or last - first > 2:
             return None
         lo, hi = spec["length_words"]
-        for _ in range(4):                                   # 1-3 sentences containing it
+        for _ in range(4):                       # 1-3 sentences containing all its evidence sentences
             before, after = rng.randint(0, 1), rng.randint(0, 1)
-            a, b = sents[max(0, k - before)][0], sents[min(len(sents) - 1, k + after)][1]
+            i, j = max(0, first - before), min(len(sents) - 1, last + after)
+            if j - i > 2:
+                continue
+            a, b = sents[i][0], sents[j][1]
             if lo <= len(words(text[a:b])) <= hi:
                 break
         else:
@@ -399,10 +450,15 @@ class ClaimsToNli(Sampler):
         perturbation = CHANGE_TO_NLI[hyp["change"]]
         params = ctx.parameters(task, spec, doc, perturbation=perturbation)
         inp = {"premise": doc["text"][span[0]:span[1]], "hypothesis": hyp["text"]}
-        derived = [_generated(rec, "hypothesis", ["premise"], construction=label, change=hyp["change"],
-                              **({"original": hyp["original"]} if "original" in hyp else {}))]
-        return make_instance(task_id=task["id"], parameters=params, input=inp,
-                             sources=[source_ref(doc, span, "main", "premise")], sampler=self.info(), seed=ctx.seed,
+        # the hypothesis was written from the whole annotated passage (references resolved
+        # there): that passage is its generation context, recorded but not shown
+        derived = [_generated(rec, "hypothesis", ["premise", "hypothesis_context"], construction=label,
+                              label_from=spec.get("label_from", "agreement"),
+                              change=hyp["change"], **({"original": hyp["original"]} if "original" in hyp else {}))]
+        sources = [source_ref(doc, span, "main", "premise"),
+                   source_ref(doc, (src["start"], src["end"]), "context", "hypothesis_context")]
+        return make_instance(task_id=task["id"], parameters=params, input=inp, sources=sources,
+                             sampler=self.info(), seed=ctx.seed,
                              strata={**stratum, "from_record": rec["record_id"]}, derived=derived)
 
 
@@ -481,9 +537,10 @@ knowledge.
 
 - "supported": a passage states the claim (possibly in other words), including all its details.
 - "refuted": a passage states something incompatible with the claim (another number, date, name,
-  order of events, the negation, or certainty where the passage only reports a possibility or plan).
+  order of events, the negation).
 - "not_enough_info": no passage states the claim or anything incompatible with it, even if they
-  are about the same subject.
+  are about the same subject. Also when the claim is more certain than the passage: a passage
+  that says something may or is planned to happen does not say that it will.
 
 For "supported" and "refuted" quote the shortest decisive part(s) of the passages exactly, with
 the passage number. For "not_enough_info" give no quotes.
@@ -500,7 +557,8 @@ premise, never from outside knowledge.
 
 - "entailment": the premise states the hypothesis or it follows necessarily from the premise.
 - "contradiction": the premise states something incompatible with the hypothesis.
-- "neutral": neither; the premise does not say whether the hypothesis is true.
+- "neutral": neither; the premise does not say whether the hypothesis is true. Also when the
+  hypothesis is more certain than the premise ("will" where the premise says "may" or "plans").
 
 PREMISE:
 <<<
@@ -516,7 +574,21 @@ NLI_LABELS = {"entailment": "vyplývá", "contradiction": "je v rozporu", "neutr
 
 
 def _construction(inst: dict, field: str) -> str:
+    """The construction kind in the verdict vocabulary (supported / refuted / not_enough_info for
+    claim_verify; entailment / contradiction / neutral for NLI)."""
     return next(d for d in inst["derived"] if d["field"] == field)["construction"]
+
+
+def _label_from(inst: dict) -> str:
+    """The instance's label rule, recorded in its derivation (so validation needs no spec)."""
+    d = next(d for d in inst["derived"] if d["field"] in ("claim", "hypothesis"))
+    return d.get("label_from", "agreement")
+
+
+def _check_label_from(task: dict, spec: dict) -> None:
+    from ..sample import SpecError
+    if spec.get("label_from", "agreement") not in LABEL_FROM:
+        raise SpecError(f"{task['id']}: label_from must be one of {', '.join(LABEL_FROM)}")
 
 
 class ClaimVerifier(TeacherGenerator):
@@ -524,8 +596,8 @@ class ClaimVerifier(TeacherGenerator):
     The verdict is the construction's; the record is kept only when the teacher reaches it
     (otherwise skipped, not retried). Evidence: the teacher's quotes, anchored in their passage."""
     name = "claim_verifier"
-    version = "1"
-    prompt_version = "verify-1"
+    version = "2"
+    prompt_version = "verify-2"
     max_output_tokens = 600
     checks = ("valid JSON with a known verdict",
               "supported/refuted: at least one quote, each found verbatim in the passage it names",
@@ -575,19 +647,28 @@ class ClaimVerifier(TeacherGenerator):
                 ev.append({"start": a, "end": b, "text": src[a:b], "source_id": cid})
         return {"verdict": v, "evidence": ev}
 
+    def check_spec(self, task, spec):
+        super().check_spec(task, spec)
+        _check_label_from(task, spec)
+
     def combine(self, inst, values):
         v = values["main"]
-        want = inst["parameters"]["claim_kind"]
-        if v["verdict"] != want:
+        want = _construction(inst, "claim")
+        if v["verdict"] != want and _label_from(inst) == "agreement":
             raise Skip(f"the teacher's blind verdict {v['verdict']} differs from the construction ({want})")
         ev = sorted({(e["source_id"], e["start"], e["end"]): e for e in v["evidence"]}.values(),
                     key=lambda e: (list(inst["input"]["passages"]).index(e["source_id"]), e["start"]))
-        return {"verdict": VERDICTS[want], "label_set": list(VERDICTS.values()), "evidence": ev}
+        return {"verdict": VERDICTS[v["verdict"]], "label_set": list(VERDICTS.values()), "evidence": ev,
+                "construction": want, "verifier": v["verdict"]}
 
     def validate(self, rec, target):
         p = []
-        if target["verdict"] != VERDICTS[_construction(rec, "claim")]:
-            p.append("the verdict is not the construction's")
+        if target["verdict"] != VERDICTS.get(target.get("verifier")):
+            p.append("the verdict is not the blind verifier's")
+        if target.get("construction") != _construction(rec, "claim"):
+            p.append("the recorded construction is not the instance's")
+        if _label_from(rec) == "agreement" and target.get("verifier") != target.get("construction"):
+            p.append("label_from agreement: the verdict is not the construction's")
         if (target["verdict"] == VERDICTS["not_enough_info"]) != (not target["evidence"]):
             p.append("evidence must be given exactly for supported and refuted")
         return p
@@ -597,8 +678,8 @@ class NliVerifier(TeacherGenerator):
     """sem.nli: the label is the construction's (entailed claim / contradicting edit / unstated
     claim), kept only when the teacher's blind label agrees."""
     name = "nli_verifier"
-    version = "1"
-    prompt_version = "nli-1"
+    version = "2"
+    prompt_version = "nli-2"
     max_output_tokens = 200
     checks = ("valid JSON with a known label", "the label equals the construction; otherwise the record is skipped")
     limitations = ("hypotheses are teacher-written claims and edits: stylistic artefacts are possible",
@@ -621,15 +702,26 @@ class NliVerifier(TeacherGenerator):
             raise Reject('"label" must be entailment, contradiction or neutral')
         return d["label"]
 
+    def check_spec(self, task, spec):
+        super().check_spec(task, spec)
+        _check_label_from(task, spec)
+
     def combine(self, inst, values):
-        want = _construction(inst, "hypothesis")
-        if values["main"] != want:
-            raise Skip(f"the teacher's blind label {values['main']} differs from the construction ({want})")
-        return {"labels": [NLI_LABELS[want]], "label_set": list(NLI_LABELS.values())}
+        want, got = _construction(inst, "hypothesis"), values["main"]
+        if got != want and _label_from(inst) == "agreement":
+            raise Skip(f"the teacher's blind label {got} differs from the construction ({want})")
+        return {"labels": [NLI_LABELS[got]], "label_set": list(NLI_LABELS.values()),
+                "construction": want, "verifier": got}
 
     def validate(self, rec, target):
-        return [] if target["labels"] == [NLI_LABELS[_construction(rec, "hypothesis")]] else \
-            ["the label is not the construction's"]
+        p = []
+        if target["labels"] != [NLI_LABELS.get(target.get("verifier"))]:
+            p.append("the label is not the blind verifier's")
+        if target.get("construction") != _construction(rec, "hypothesis"):
+            p.append("the recorded construction is not the instance's")
+        if _label_from(rec) == "agreement" and target.get("verifier") != target.get("construction"):
+            p.append("label_from agreement: the label is not the construction's")
+        return p
 
 
 SAMPLERS = [ClaimsToVerify(), ClaimsToNli(), StatementsFromClaims()]

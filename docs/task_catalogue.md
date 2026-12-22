@@ -2059,7 +2059,7 @@ Extract the sentences or clauses that are main claims, statements of fact, opini
 - „Vypiš z textu věty, které vyjadřují názor autora nebo jiné osoby. Věty uváděj v přesném znění.“ *(descriptive)*
 - „Najdi hlavní tvrzení textu a ocituj ho.“ *(terse)*
 - „Odděl v textu fakta od názorů: věty s fakty označ <fakt>…</fakt> a věty s názory <názor>…</názor>.“ *(explicit_output)*
-- „Vypiš z textu věty, které uvádějí fakta, tedy ověřitelné údaje, ne názory ani hodnocení. Věty uváděj v přesném znění.“ *(descriptive)*
+- „Vypiš z textu věty, které uvádějí jen fakta, tedy ověřitelné údaje; věty, ve kterých je i názor nebo hodnocení, vynech. Věty uváděj v přesném znění.“ *(descriptive)*
 
 **Example 1** (representation `span_list`; statement_type: opinion; granularity: sentence):
 

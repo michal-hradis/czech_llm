@@ -2,7 +2,9 @@
 # One claim annotation per passage (ext.atomic_claims). The derived tasks reuse its claims, its
 # contradicting edits and its unstated claims without asking for claims again:
 #   - sem.claim_verify (with BM25 distractor passages) and sem.nli: one blind verification call
-#     each; a record is kept only when the teacher's verdict equals the construction;
+#     each. label_from: verifier takes the blind verdict for the shown context as the silver label
+#     and records the construction beside it (a diagnostic); label_from: agreement (the default)
+#     keeps only items whose verdict equals the construction;
 #   - ext.statements: a projection, with no call.
 #
 #   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_claims_teacher.yaml --out data/generation/eval-36-claims
@@ -41,6 +43,7 @@ tasks:
     from_task: ext.atomic_claims
     sampler: claims_to_verify
     generator: claim_verifier
+    label_from: verifier
     length_words: [40, 200]
     retrieval_docs: 15000
     parameters:
@@ -51,6 +54,7 @@ tasks:
     from_task: ext.atomic_claims
     sampler: claims_to_nli
     generator: nli_verifier
+    label_from: verifier
     length_words: [10, 120]
     labels: {entailment: 1, contradiction: 1, neutral: 1}
   ext.statements:

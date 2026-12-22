@@ -503,7 +503,7 @@ tasks:
     stated:
       - param: statement_type
         when: {statement_type: [fact]}
-        text: ["Hledej věty, které uvádějí fakta.", "Vybírej věty s fakty, ne s názory."]
+        text: ["Hledej věty, které uvádějí jen fakta; věty, kde je vedle faktu i názor nebo hodnocení, vynech.", "Vybírej věty, které obsahují pouze fakta, ne názory ani předpoklady (smíšené věty nevypisuj)."]
       - param: statement_type
         when: {statement_type: [opinion]}
         text: ["Hledej věty, které vyjadřují názor.", "Vybírej věty s názory a hodnoceními."]
@@ -519,7 +519,7 @@ tasks:
       - param: _verdicts
         note: the verdict names are part of the output specification
         text: ["Výrok: {label_set}.", "Možné výroky jsou {label_set}."]
-    unstated: {n_passages: the input shows it, claim_kind: the answer}
+    unstated: {n_passages: the input shows it, claim_kind: the construction (the answer or a diagnostic)}
     input: [{field: claim, kind: claim}, {field: passages, kind: candidates}]
     shuffle: true
 

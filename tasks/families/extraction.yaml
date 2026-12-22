@@ -579,7 +579,7 @@ tasks:
       - {text: "Vypiš z textu věty, které vyjadřují názor autora nebo jiné osoby. Věty uváděj v přesném znění.", style: descriptive}
       - {text: "Najdi hlavní tvrzení textu a ocituj ho.", style: terse}
       - {text: "Odděl v textu fakta od názorů: věty s fakty označ <fakt>…</fakt> a věty s názory <názor>…</názor>.", style: explicit_output, representation: inline_tags}
-      - {text: "Vypiš z textu věty, které uvádějí fakta, tedy ověřitelné údaje, ne názory ani hodnocení. Věty uváděj v přesném znění.", style: descriptive}
+      - {text: "Vypiš z textu věty, které uvádějí jen fakta, tedy ověřitelné údaje; věty, ve kterých je i názor nebo hodnocení, vynech. Věty uváděj v přesném znění.", style: descriptive}
     examples:
       - input: {text: "Nová lávka přes Vltavu byla otevřena v pondělí. Podle mého názoru je to nejhezčí stavba posledních let. Lávka stála 180 milionů korun."}
         parameters: {statement_type: opinion, granularity: sentence}

@@ -130,21 +130,31 @@ lists.
 - **Claims.** Each claim is a standalone Czech sentence: pronouns are resolved; negation,
   modality, conditions and attribution are kept. It carries its kind (fact / opinion /
   assumption), whether it is explicit or inferred, the number of the sentence that states it, and
-  optionally subject / relation / object. Offsets are the code's: the `doklad` of a record is the
-  source sentence, verbatim.
+  optionally subject / relation / object, and `also`: other sentences it needs as evidence (the
+  sentence naming the referent of a pronoun, the other premises of an inferred claim). Offsets are
+  the code's: the `doklad` of a record is the source text from the first to the last evidence
+  sentence, verbatim (one sentence for most claims).
 - **Contradictions.** Up to 3 minimal edits of explicit claims that the passage contradicts. Each
-  has its change type: negation, quantity, name, date, temporal or modality.
+  has its change type: negation, quantity, name, date, temporal or modality. A modality edit must
+  state the opposite as certain; a mere strengthening ("bude" for "může") is not asked for, and
+  modality edits are not used as contradictions when only agreeing items are kept (below).
 - **Unstated claims.** Plausible claims about entities of the passage that it neither states nor
   contradicts.
 
 Mechanical checks of the annotation:
-- at most 12 distinct claims, each with a valid sentence number;
-- a claim has at most 45 words and no words in another script. Gemma once wrote a Ukrainian word
-  inside a Czech claim; such answers are rejected and retried with feedback.
+- at most 12 distinct claims, each with a valid sentence number (invalid `also` numbers are
+  dropped);
+- no claim introduces letters of a script the passage does not have. Gemma once wrote a
+  Ukrainian word inside a Czech claim; such answers are rejected and retried with feedback. A
+  name or quotation in another script that the passage has is fine (the same rule as
+  `teacher_ext.common.foreign_letters` of #39);
+- a claim over 45 words gets a diagnostic note, not a rejection: length is no test of
+  atomicity, and qualifiers or attribution must not be dropped to pass a gate.
 
 Mechanical filters on the contradictions and unstated claims, which drop the item with a note
 instead of rejecting the answer:
-- a contradiction changes at most 6 words of an explicit claim;
+- a contradiction changes at most 6 words of an explicit claim (this selects small edits; it is
+  no proof that an edit contradicts the passage: the blind verification decides);
 - a quantity or date edit must not use a number that the claim's sentence contains;
 - an unstated claim must not repeat a claim.
 
@@ -156,29 +166,39 @@ instead of rejecting the answer:
   - the passages are the annotated passage plus `n_passages − 1` BM25 neighbours of the claim
     from other split components (`retrieval_docs` passages of the selection), in a seeded order.
 - **sem.nli** (`claims_to_nli`): the hypothesis is an explicit claim, a contradicting edit or an
-  unstated claim. The premise is 1–3 sentences of the passage around the hypothesis's sentence.
-  `perturbation` records the change type.
+  unstated claim. The premise is 1–3 sentences of the passage containing all evidence sentences
+  of the hypothesis. `perturbation` records the change type. The hypothesis was written from the
+  whole annotated passage (its references resolved there), so that passage is recorded as a
+  `context` source (`hypothesis_context`, a generation context of the hypothesis), never shown to
+  the student; the verifier sees only the premise.
 - **ext.statements**, `statement_type` fact or opinion (`statements_from_claims`):
   - only passages that have both fact and opinion sentences are used, as the catalogue asks;
   - opinion = a sentence stating an explicit opinion claim;
   - fact = a sentence stating explicit fact claims only;
-  - a deterministic projection, so a `teacher` record whose `upstream` names the annotation.
+  - a deterministic projection of a non-exhaustive teacher annotation: silver, a `teacher` record
+    whose `upstream` names the annotation;
+  - the instruction says that only sentences with facts alone count (sentences that also carry
+    an opinion or an evaluation are left out), in the stated clause and in the catalogue seed.
 
-**Blind verification.** The label of a claim_verify or NLI instance is known by construction, but
-semantic edits cannot all be verified mechanically. A contradiction may be compatible after all,
-and an "unstated" claim may follow from the passage.
-
-So the same teacher verifies each item without seeing the construction:
+**Blind verification.** The construction is a sampling intention, not the truth. Cutting the
+premise to 1–3 sentences can turn a supported claim into a neutral one, a BM25 distractor can
+bear on the claim, a contradiction may be compatible after all, and an "unstated" claim may follow
+from the passage. So the same teacher labels each item without seeing the construction, for the
+context actually shown:
 - `claim_verifier` gives the verdict with evidence quotes. The quotes are anchored in their
-  passages by code, and must be found verbatim.
-- `nli_verifier` gives the label.
+  passages by code, and must be found verbatim;
+- `nli_verifier` gives the label. Both prompts say that a claim more certain than the text
+  ("will" where the text says "may") is not enough information / neutral, not a contradiction.
 
-A record is kept only when the teacher's verdict equals the construction. Otherwise it is
-*skipped* and never retried towards the expected answer. The evidence of claim_verify is the
-verifier's quotes.
+The spec's `label_from` chooses the target:
+- `agreement` (the default): only items whose blind verdict equals the construction are kept, a
+  high-confidence subset; the others are *skipped*, never retried towards the construction;
+  modality edits are not used as contradictions;
+- `verifier`: the blind verdict is the silver label, whatever the construction.
 
-The catalogue's hypothesis-only baseline and the second judge are not implemented: there is no
-Sonnet filter in this route, within the #36 budget.
+Both the construction and the verdict are recorded in the target (`construction`, `verifier`);
+disagreement is a diagnostic. No hypothesis-only baseline gate and no second judge: the blind
+verification produces these targets and their evidence, it is not an extra filter.
 
 ## Checks
 
@@ -260,15 +280,30 @@ bench-0.2 exclusions, seed 36.
 - **Selection:** news, periodical and encyclopedic passages of 60–180 words, two thirds
   contemporary.
 
-| Task | Instances | Accepted | Skipped (blind verdict ≠ construction) | Teacher attempts | Cost |
+Rerun after the review (annotation prompt claims-2 with evidence sentences, verify-2 / nli-2,
+`label_from: verifier`, so every verified item is kept with both labels):
+
+| Task | Instances | Accepted | Rejected | Teacher attempts | Cost |
 |---|---|---|---|---|---|
-| ext.atomic_claims | 30 | 30 | – | 36 | $0.023 |
-| sem.claim_verify | 15 | 14 (supported 6, refuted 4, not enough info 4) | 1 | 15 | $0.002 |
-| sem.nli | 15 | 11 (entailment 4, contradiction 1, neutral 6) | 4 | 15 | $0.001 |
+| ext.atomic_claims | 30 | 28 (302 claims, 51 with extra evidence sentences) | 2 (a Ukrainian word, 3 attempts) | 40 | $0.025 |
+| sem.claim_verify | 15 | 14 | 1 (a quote not verbatim, 3 attempts) | 18 | $0.003 |
+| sem.nli | 15 | 15 | – | 15 | $0.001 |
 | ext.statements | 11 | 11 | – | 0 (projection) | $0 |
 
-The run cost $0.025. An earlier version of the same run, with no script check and 20 passages,
-cost about $0.015 and was replaced.
+Construction → blind verdict (agreement 24 of 29):
+
+| | agrees | disagrees |
+|---|---|---|
+| sem.claim_verify | supported 5, refuted 3, not enough info 4 | not enough info → supported 2 |
+| sem.nli | entailment 3, contradiction 6, neutral 3 | entailment → neutral 1, contradiction → neutral 1, neutral → entailment 1 |
+
+The disagreements are mostly the verifier being right for the shown context: two "unstated"
+claims that the passage does imply (a deficit that the text treats as current; a former
+prosecutor general named in a report of his dismissal), a contradiction whose decisive referent
+("z tohoto pískovce") lies outside the 1–3 sentence premise, and an entailment that drops a
+restriction of the premise. With `label_from: agreement` the 24 agreeing items would be kept.
+The contradicting edits are negation 38, name 12, quantity 11, date 9 (no modality edits in this
+run). The run cost $0.028.
 
 What the annotations contain:
 - **Claims:** 10.6 per passage; 273 facts, 37 opinions, 7 assumptions; only 2 inferred.

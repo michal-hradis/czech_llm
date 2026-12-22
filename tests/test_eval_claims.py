@@ -2,6 +2,7 @@
 derived sem.claim_verify / sem.nli instances with blind teacher verification, the ext.statements
 projection, and presentation of the records. Mock teachers only."""
 
+import copy
 import json
 import re
 
@@ -125,6 +126,13 @@ def test_claims_chain(pool, tmp_path):  # noqa: F811
         fmt = ex["meta"]["rendering"]
         assert check_output("records", fmt, ex["messages"][-1]["content"], fields=t["fields"],
                             sources={"text": r["input"]["text"]}) == [] or fmt != "json"
+    for r in by["sem.nli"]:
+        # the hypothesis was written from the whole passage: recorded as an unshown context
+        ctx = [x for x in r["sources"] if x["field"] == "hypothesis_context"]
+        assert len(ctx) == 1 and ctx[0]["role"] == "context" and "hypothesis_context" not in r["input"]
+        d = next(x for x in r["derived"] if x["field"] == "hypothesis")
+        assert d["from"] == ["premise", "hypothesis_context"] and d["label_from"] == "agreement"
+        assert r["target"]["construction"] == r["target"]["verifier"]
     for r in by["ext.statements"]:
         lab = {"fact": "fakt", "opinion": "názor"}[r["parameters"]["statement_type"]]
         assert all(s["label"] == lab for s in r["target"]["spans"])
@@ -137,6 +145,44 @@ def test_blind_disagreement_is_skipped(pool, tmp_path):  # noqa: F811
     assert refuted and all(r["validation"]["status"] == "skipped" for r in refuted)
     assert all("differs from the construction" in r["validation"]["problems"][0] for r in refuted)
     assert all(r["validation"]["status"] == "accepted" for r in ver if r not in refuted)
+
+
+def test_verifier_labels_keep_disagreements(pool, tmp_path):  # noqa: F811
+    """label_from: verifier takes the blind verdict for the context shown, the construction is
+    kept as a diagnostic; nothing is skipped."""
+    spec = copy.deepcopy(CLAIMS)
+    spec["sem.claim_verify"]["label_from"] = "verifier"
+    spec["sem.claim_verify"]["parameters"]["claim_kind"] = {"choice": {"refuted": 1}}
+    run = Run(config(spec), pool, CAT)
+    out = tmp_path / "run"
+    mock = Mock(ClaimsMock(wrong="refuted"))
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        run.generate(st)
+        recs = list(st.records().values())
+    ver = [r for r in recs if r["task_id"] == "sem.claim_verify"]
+    assert ver and all(r["validation"]["status"] == "accepted" for r in ver)
+    for r in ver:
+        assert r["target"]["construction"] == "refuted" and r["target"]["verifier"] == "not_enough_info"
+        assert r["target"]["verdict"] == "nedostatek informací" and r["target"]["evidence"] == []
+        assert check_record(r, pool, CAT, run.generators[r["task_id"]], run.expected_provenance()) == []
+    with pytest.raises(Exception, match="label_from"):
+        bad = copy.deepcopy(CLAIMS)
+        bad["sem.nli"]["label_from"] = "construction"
+        Run(config(bad), pool, CAT)
+
+
+def test_modality_edits_are_not_contradictions_when_only_agreement_is_kept():
+    import random
+
+    from czech_gen.evaluation.claims import pick_hypothesis
+    ann = {"claims": [{"claim": "Může pršet.", "explicit": True, "start": 0, "end": 11}],
+           "contradictions": [{"claim": 0, "text": "Bude pršet.", "change": "modality"}], "unstated": []}
+    assert pick_hypothesis(ann, "refuted", random.Random(0), exclude_changes=("modality",)) is None
+    assert pick_hypothesis(ann, "refuted", random.Random(0))["change"] == "modality"
 
 
 def _inst(text, params=None):
@@ -173,6 +219,32 @@ def test_annotation_checks():
         with pytest.raises(Reject):
             t.parse(_inst(text), json.dumps(bad, ensure_ascii=False))
     assert edit_size("a b c d", "a x c d") == 1 and edit_size("a b", "a b c d") == 2
+
+
+def test_evidence_sentences_scripts_and_length():
+    t = ClaimsTeacher()
+    text = "Jan Novák přijel do Kyjeva (Київ). On tam otevřel školu. Škola má sto žáků."
+    ann = {"claims": [
+        # the referent is in sentence 1: the evidence spans sentences 1-2
+        {"claim": "Jan Novák otevřel školu v Kyjevě.", "type": "fact", "explicit": True, "sentence": 2, "also": [1]},
+        # a name in the script of the source is fine
+        {"claim": "Novák přijel do města Київ.", "type": "fact", "explicit": True, "sentence": 1, "also": []},
+        {"claim": "Škola Jana Nováka v Kyjevě, kterou otevřel poté, co přijel do Kyjeva, má podle textu "
+                  "celkem sto žáků, kteří do ní chodí každý den od pondělí do pátku a učí se tam číst, psát a "
+                  "počítat a také zpívat, kreslit, malovat, tančit a hrát na housle a na klavír.", "type": "fact", "explicit": True, "sentence": 3, "also": [7, "x"]}],
+        "contradictions": [], "unstated": []}
+    v = t.parse(_inst(text), json.dumps(ann, ensure_ascii=False))
+    notes = t.take_notes()
+    assert any("a claim of" in n for n in notes)                   # long: a note, not a rejection
+    assert v["claims"][2]["also"] == []                             # invalid numbers dropped
+    tg = claims_target(v, {"include_inferred": False}, text)
+    doklad = {r["tvrzeni"]: r["doklad"] for r in tg["records"]}
+    assert doklad["Jan Novák otevřel školu v Kyjevě."] == "Jan Novák přijel do Kyjeva (Київ). On tam otevřel školu."
+    assert doklad["Novák přijel do města Київ."] == "Jan Novák přijel do Kyjeva (Київ)."
+    # letters of a script the source does not have: rejected
+    greek = {"claims": [{"claim": "Škola má sto žáků (εκατό).", "type": "fact", "explicit": True, "sentence": 3}]}
+    with pytest.raises(Reject):
+        t.parse(_inst(text), json.dumps(greek, ensure_ascii=False))
 
 
 def test_statement_sentences_are_unmixed():
