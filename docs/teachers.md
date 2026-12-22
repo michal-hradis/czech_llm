@@ -157,17 +157,21 @@ config `gemma-4-31b-fp8.nothink`. It was added after this table, so the ranks be
 | gold-reference tasks only | 6.44 | 7.38 |
 | P(bf16 ranks ahead), paired bootstrap | | 73 % |
 
-* **Quality:** every per-task difference is inside the 95 % intervals. Small losses on
+* **Quality:** the observed per-task differences are small relative to the reported 95 %
+  confidence intervals. Small losses on
   spelling (edit F0.5 0.830 → 0.815), NER (0.862 → 0.854) and claim verification; gains on
   lemmatization (0.867 → 0.896 strict, fewer dropped words; lenient 0.931 vs 0.928) and relevant
   spans (0.897 → 0.928). Translation chrF 62.4 vs 62.3, OCR CER 0.025 vs 0.026.
 * **Judge:** summaries faithful 0.63 vs 0.57 (30 items), hallucinated claims 0.077 vs 0.073,
   language errors 1.6 vs 1.2 per 100 words; modernization meaning preserved 0.23 vs 0.27, fewer
   unnecessary changes (2.4 vs 1.8). No consistent direction.
-* **Throughput:** the 1.8× speed-up comes from the larger KV cache (more sequences per batch)
-  and FP8 matrix kernels on Blackwell; the bf16 model is KV-limited on one GPU.
-* **Conclusion:** FP8 is an acceptable replacement for bf16 for bulk generation where the
-  1.8× throughput matters. The bf16 model stays the reference.
+* **Throughput:** the observed 1.82× speed-up reflects this benchmark and serving configuration,
+  with a larger KV cache (more sequences per batch) and FP8 matrix kernels on Blackwell.
+  Actual generation throughput may differ with input and output lengths.
+* **Conclusion:** FP8 achieves broadly comparable benchmark performance while providing
+  1.82× higher throughput. These results justify selecting FP8 for the initial large-scale
+  data generation experiments, although statistical non-inferiority has not been established.
+  The bf16 model stays the reference.
 
 ### Confidence intervals
 
