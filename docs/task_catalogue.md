@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**107 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**108 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -20,11 +20,11 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [translation](#translation) | 5 | 1 | 1 |
 | [generation](#generation) | 6 | 0 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
-| [evaluation](#evaluation) | 2 | 2 | 0 |
+| [evaluation](#evaluation) | 3 | 2 | 0 |
 
-Generation method: annotation 5, deterministic 23, hybrid 66, teacher 12, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 31, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 15, `ordering` 1, `ranking` 1, `records` 18, `segmentation` 3, `spans` 10, `text` 20, `text_edit` 18, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 5, deterministic 24, hybrid 66, teacher 12, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 32, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 16, `ordering` 1, `ranking` 1, `records` 18, `segmentation` 3, `spans` 10, `text` 20, `text_edit` 18, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -6649,6 +6649,7 @@ Shared rules:
 |---|---|---|---|---|---|
 | [`eval.response_errors`](#evalresponse_errors--nalezení-chyb-v-odpovědi) | Nalezení chyb v odpovědi | 1 | `records` | deterministic |  |
 | [`eval.refine`](#evalrefine--oprava-odpovědi-podle-zadání) | Oprava odpovědi podle zadání | 1 | `text` | deterministic |  |
+| [`eval.instruction_compliance`](#evalinstruction_compliance--kontrola-dodržení-pokynů-zadání) | Kontrola dodržení pokynů zadání | 2 | `labels` | deterministic |  |
 
 ### `eval.response_errors` – Nalezení chyb v odpovědi
 
@@ -6759,3 +6760,55 @@ B, C, A
 **Limitations:** Only errors made by the perturbations are corrected; the target is the canonical answer, so a response that is correct in another valid way never occurs as input.
 
 Related: `eval.response_errors`
+
+### `eval.instruction_compliance` – Kontrola dodržení pokynů zadání
+
+Given a task request, a response and a list of requirements quoted from the request (format, length, count, what to answer when there is nothing), decide for each requirement whether the response meets it.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `request`: the complete task prompt: instruction and input; `response`: a response, meeting all requirements or breaking 1-2 of them; `requirements`: 1-5 labelled requirement clauses quoted verbatim from the request |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. As eval.response_errors. The requirements are the clauses the #24 presenter composed from the record's parameters and rendering: stated parameter clauses, the format clause and the empty-answer clause; the core task instruction is not a requirement (content correctness is eval.response_errors). |
+| Canonical target | `labels` – One label per requirement (per_item). A requirement is judged on its own: a limit ("nejvýše 50 slov") is met by a shorter answer, and the content of the answer is not judged. |
+| Representations | **per_item_lines** (default), json |
+| Generation | **deterministic** – The correct answer of the presented upstream record meets every requirement; violations are deterministic and each breaks exactly one requirement, checked mechanically: another offered rendering of the same target (the requested rendering's format check fails), an unclosed JSON answer, commentary when the format clause asks for the answer only, a prose sentence instead of the prescribed empty answer, a query fewer than asked, source sentences appended to a summary beyond its length limit, joined line breaks. |
+| Evaluation | reference – violations are known by construction; a teacher-derived upstream answer makes the 'splněno' labels silver |
+| Benchmark candidate | no |
+
+**Parameters:** `n_violations` (0-2) – number of requirements the response breaks; not stated; `source_task` (task id of the upstream record) – metadata: the task of the request
+
+**Validation:** target – exactly n_violations requirements are nesplněno; every requirement is verbatim in the request; a response without violations equals the correct answer. Format – every requirement id labelled once. Metric – per-requirement accuracy; accuracy on nesplněno.
+
+**Empty / no-change cases:** A response that meets every requirement: all splněno. (share 0.25)
+
+**Instruction seeds:**
+
+- „Zkontroluj, zda odpověď dodržuje uvedené požadavky zadání. U každého požadavku napiš, zda je splněn. Věcnou správnost odpovědi neposuzuj.“ *(descriptive)*
+- „Splňuje odpověď jednotlivé požadavky?“ *(terse)*
+- „Koukni, jestli ta odpověď dodržela, co se po ní chtělo – projdi ty body jeden po druhém.“ *(user_request)*
+- „Pro každý vypsaný požadavek urči „splněno“, nebo „nesplněno“ podle toho, zda ho odpověď dodržuje. Obsah odpovědi nehodnoť, jen dodržení požadavků.“ *(explicit_output, held out)*
+
+**Example 1** (representation `per_item_lines`; n_violations: 1; source_task: ret.query_generate):
+
+```text
+{
+ "request": "Napiš k textu dotazy, na které odpovídá. Napiš dva dotazy. Každý dotaz napiš na samostatný řádek.\n\nText:\nKarel Čapek napsal hru R.U.R. v roce 1920.",
+ "response": "Kdo napsal R.U.R.?",
+ "requirements": {
+  "q1": "Napiš dva dotazy.",
+  "q2": "Každý dotaz napiš na samostatný řádek."
+ }
+}
+```
+
+Output:
+
+```text
+q1: nesplněno
+q2: splněno
+```
+
+**Limitations:** Only requirements the presenter composes are covered, and only some can be broken deterministically (format, empty answer, count, summary length, line breaks); topical or stylistic requirements (audience, style of queries) are always met in the data. The correct answer's compliance is assumed, which is silver for teacher records.
+
+Related: `eval.response_errors`, `eval.refine`

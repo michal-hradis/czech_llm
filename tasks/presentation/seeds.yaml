@@ -126,3 +126,5 @@ seeds:
     3: {states: [_error_types]}
   eval.refine:
     2: {when: {feedback: [given]}, states: [feedback]}
+  eval.instruction_compliance:
+    3: {states: [_labels]}

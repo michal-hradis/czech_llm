@@ -163,3 +163,78 @@ tasks:
         output: "B, C, A"
     limitations: Only errors made by the perturbations are corrected; the target is the canonical answer, so a response that is correct in another valid way never occurs as input.
     related: [eval.response_errors]
+
+  - id: eval.instruction_compliance
+    name: Kontrola dodržení pokynů zadání
+    purpose: Given a task request, a response and a list of requirements quoted from the request (format, length, count, what to answer when there is nothing), decide for each requirement whether the response meets it.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: request, description: "the complete task prompt: instruction and input"}
+      - {name: response, description: "a response, meeting all requirements or breaking 1-2 of them"}
+      - {name: requirements, description: "1-5 labelled requirement clauses quoted verbatim from the request"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr]
+      unit: passage
+      length_words: [5, 1000]
+      notes: >-
+        As eval.response_errors. The requirements are the clauses the #24 presenter composed from
+        the record's parameters and rendering: stated parameter clauses, the format clause and the
+        empty-answer clause; the core task instruction is not a requirement (content correctness is
+        eval.response_errors).
+    parameters:
+      - {name: n_violations, values: 0-2, description: "number of requirements the response breaks; not stated"}
+      - {name: source_task, values: "task id of the upstream record", description: "metadata: the task of the request"}
+    canonical_target:
+      type: labels
+      label_set: [splněno, nesplněno]
+      notes: >-
+        One label per requirement (per_item). A requirement is judged on its own: a limit ("nejvýše
+        50 slov") is met by a shorter answer, and the content of the answer is not judged.
+    representations:
+      default: per_item_lines
+      supported: [per_item_lines, json]
+    generation:
+      method: deterministic
+      description: >-
+        The correct answer of the presented upstream record meets every requirement; violations are
+        deterministic and each breaks exactly one requirement, checked mechanically: another offered
+        rendering of the same target (the requested rendering's format check fails), an unclosed
+        JSON answer, commentary when the format clause asks for the answer only, a prose sentence
+        instead of the prescribed empty answer, a query fewer than asked, source sentences appended
+        to a summary beyond its length limit, joined line breaks.
+      resources: [align_tool]
+    validation:
+      evaluation: {approach: [reference], notes: "violations are known by construction; a teacher-derived upstream answer makes the 'splněno' labels silver"}
+      target: [exactly n_violations requirements are nesplněno, every requirement is verbatim in the request, a response without violations equals the correct answer]
+      format: [every requirement id labelled once]
+      metric: [per-requirement accuracy, accuracy on nesplněno]
+    edge_cases:
+      description: "A response that meets every requirement: all splněno."
+      share: 0.25
+    benchmark:
+      initial: false
+    instructions:
+      - {text: "Zkontroluj, zda odpověď dodržuje uvedené požadavky zadání. U každého požadavku napiš, zda je splněn. Věcnou správnost odpovědi neposuzuj.", style: descriptive}
+      - {text: "Splňuje odpověď jednotlivé požadavky?", style: terse}
+      - {text: "Koukni, jestli ta odpověď dodržela, co se po ní chtělo – projdi ty body jeden po druhém.", style: user_request}
+      - {text: "Pro každý vypsaný požadavek urči „splněno“, nebo „nesplněno“ podle toho, zda ho odpověď dodržuje. Obsah odpovědi nehodnoť, jen dodržení požadavků.", style: explicit_output, heldout: true}
+    examples:
+      - input:
+          request: "Napiš k textu dotazy, na které odpovídá. Napiš dva dotazy. Každý dotaz napiš na samostatný řádek.\n\nText:\nKarel Čapek napsal hru R.U.R. v roce 1920."
+          response: "Kdo napsal R.U.R.?"
+          requirements:
+            q1: "Napiš dva dotazy."
+            q2: "Každý dotaz napiš na samostatný řádek."
+        parameters: {n_violations: 1, source_task: ret.query_generate}
+        target:
+          per_item: {q1: [nesplněno], q2: [splněno]}
+          label_set: [splněno, nesplněno]
+        representation: per_item_lines
+        output: "q1: nesplněno\nq2: splněno"
+    limitations: >-
+      Only requirements the presenter composes are covered, and only some can be broken
+      deterministically (format, empty answer, count, summary length, line breaks); topical or
+      stylistic requirements (audience, style of queries) are always met in the data. The correct
+      answer's compliance is assumed, which is silver for teacher records.
+    related: [eval.response_errors, eval.refine]

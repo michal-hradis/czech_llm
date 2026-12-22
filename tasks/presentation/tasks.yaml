@@ -495,3 +495,12 @@ tasks:
         text: ["Řiď se připomínkami.", "Připomínky uvádějí, co je v odpovědi špatně.", ""]
     unstated: {n_errors: the number of errors is what the model finds, source_task: metadata}
     input: [{field: request, kind: request}, {field: response, kind: response}, {field: feedback, kind: feedback}]
+
+  eval.instruction_compliance:
+    partition: {}
+    stated:
+      - param: _labels
+        note: the label names are part of the output specification
+        text: ["Hodnocení: {label_set}.", "U každého požadavku použij „splněno“, nebo „nesplněno“."]
+    unstated: {n_violations: the number of violations is what the model finds, source_task: metadata}
+    input: [{field: request, kind: request}, {field: response, kind: response}, {field: requirements, kind: requirements}]

@@ -8,6 +8,7 @@ unchanged. The roadmap is #33; this document covers what is implemented so far.
 |---|---|---|---|
 | `eval.response_errors` | a task request (instruction and input) and a response | the response's errors: type, the erroneous text of the response, what the correct answer has; none for a correct response | deterministic, from presented records |
 | `eval.refine` | the request, a response and optionally feedback that names its errors | the corrected response | deterministic, from presented records |
+| `eval.instruction_compliance` | the request, a response, requirement clauses quoted from the request | splněno / nesplněno per requirement | deterministic, from presented records |
 
 The code is in `czech_gen/evaluation/` (one module per area) and the shared perturbation
 primitives in `czech_gen/perturb.py`. The tasks form the new catalogue family `evaluation`
@@ -114,6 +115,48 @@ line per error, in fixed Czech templates. Some templates give the fix ("„X“ 
 only the place. With `feedback: none` the model finds the errors itself, and a correct response
 is returned unchanged.
 
+## Instruction compliance
+
+`czech_gen/evaluation/compliance.py`. An upstream record is presented as in eval.response_errors.
+The **requirements** are the clauses the presenter composed from the record's parameters and
+rendering. They are recovered from the example's meta, and each must occur verbatim in the
+request:
+
+- the stated clauses, such as the number of queries, the summary length, kept line breaks,
+  allowed labels or tag names. Clauses that only describe the input or the procedure are not
+  requirements ("Letopočty jsou v textu skryté", "Slovo: …", "Je možné, že tam žádný takový
+  úsek není", "Řiď se připomínkami");
+- the format clause;
+- the clause on what to answer when there is nothing.
+
+The core instruction is not a requirement: content correctness is eval.response_errors. The
+requirements are listed in the input as labelled items (input kind `requirements`). The target is
+a per-item label, splněno or nesplněno; the default rendering is `per_item_lines`.
+
+**Violations** (`n_violations` 0–2). Each one breaks exactly one requirement and is checked when
+it is made:
+
+| Requirement | Violation |
+|---|---|
+| format | **Another rendering.** The answer in another offered rendering of the same target; the #3 format check of the requested rendering must fail on it. It is not used with a layout requirement (kept line breaks or paragraphs, output scope, preserved structure), which the other rendering would break too, nor for an empty answer. |
+| format | **Unclosed JSON.** A JSON answer left unclosed; the format check fails. |
+| format | **Commentary.** A preamble or closing commentary, only when the format clause itself asks for the answer only ("pouze", "jen", "bez komentáře"). |
+| empty | **Prose for nothing.** For an empty target, a prose sentence ("V textu jsem nic takového nenašel.") instead of the prescribed empty answer. Not used with JSON renderings, where the prose would break the format clause too. |
+| stated: n_queries | **One query fewer** than asked. |
+| stated: length | **Too long.** Whole source sentences (at least 5 words, headings left out) are appended to the summary until it has more sentences or words than allowed. |
+| stated: keep_line_breaks | **Joined lines.** At least two line breaks of the answer are joined; paragraph breaks are kept. |
+
+A response breaks distinct requirements: whole-answer changes come first, and commentary or an
+unclosed JSON goes on top. With no violation, the response is the correct answer.
+
+**Checks:**
+- exactly `n_violations` requirements are nesplněno, and their violations are recorded with the
+  response;
+- every requirement is verbatim in the request;
+- the response equals the correct answer exactly when nothing is violated;
+- the target is recomputed from the instance (`rechecked`);
+- a production record needs a production upstream record.
+
 ## Checks
 
 On top of the common record checks (exclusions, recomputed inputs, rendering in the default
@@ -131,12 +174,15 @@ representation and the #3 format validator):
 
 ## Presentation
 
-`tasks/presentation/tasks.yaml` has entries for both tasks:
+`tasks/presentation/tasks.yaml` has entries for the eval tasks:
 - input kinds `request`, `response` and `feedback`, with labels in `layouts.yaml`;
 - the clauses of the `records` renderings in `formats.yaml`. Their {json_keys}, {columns} and
   {line_template} are filled per task;
 - for eval.response_errors, a stated clause that names the error types and fields;
 - for eval.refine, a partition by `feedback`.
+- for eval.instruction_compliance, a stated clause that names the labels, and the input kind
+  `requirements`: labelled items, like candidates, with display identifiers
+  (`compose.ITEM_KINDS`).
 
 The cores are the catalogue seeds; no instruction pool has been generated yet. The fixture
 `tests/fixtures/present/records.jsonl` has 3 records of each task.
@@ -174,6 +220,22 @@ modernizations and translations, wrong NER types), chybný formát 13, nadbyteč
 queries), chybné pořadí 2 (cross-grade rerank swaps). Its morphology, highlight and relevance
 records get format errors only.
 
+**Instruction compliance** (`configs/generation/eval_compliance.yaml` and
+`eval_compliance_teacher.yaml`). Both runs are deterministic: no teacher calls, $0.
+
+| Run | Upstream | Mode | Records | n_violations 0 / 1 / 2 | Violations |
+|---|---|---|---|---|---|
+| eval-36-compliance | det-22 (14 tasks) | production | 60, all accepted | 22 / 38 / 0 | rendering 23, preamble 8, epilogue 4, unclosed 2, joined lines 1 |
+| eval-36-compliance-teacher | teacher-smoke-or, teacher-morph-or (10 tasks) | smoke | 40, all accepted | 11 / 28 / 1 | rendering 17, too long 4, epilogue 4, unclosed 3, empty prose 1, preamble 1 |
+
+Requests have 1–4 requirements. The format clause is in nearly every request. The most common
+stated requirements are not_applicable, label sets, kept line breaks or paragraphs, the lemma
+convention, tag names, granularity, length and the number of queries.
+
+Two violations are rarely possible: most requests have only one violable requirement, the
+format. Draws of n_violations 2 then fail and are replaced by other records, so the realized
+distribution has almost no 2s.
+
 ## Limitations
 
 - **Simpler than real errors.** Perturbations are simpler and more regular than the errors of
@@ -192,6 +254,11 @@ records get format errors only.
 - **A perturbed answer is wrong, but not always visibly so.** For the gold tasks the error is a
   fact (the decade, the original word, the intruder); a student may still be unable to see it
   from the input alone in hard cases.
+- **Compliance covers few requirement kinds.** Only some requirements can be broken
+  deterministically: format, empty answer, count, summary length and line breaks. Topical and
+  stylistic requirements (audience, query style, lemma convention) are always met in the data,
+  so the task does not teach detecting their violation. A teacher judge of real responses would
+  cover them.
 - **Silver stays silver.** An upstream teacher record makes the record silver: its "correct"
   answer can itself be wrong.
 - **Few semantic errors in free text.** The only content error in free text (summaries,
