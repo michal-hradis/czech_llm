@@ -36,3 +36,4 @@ tasks:
     sampler: search_request_from_bundle
     generator: search_request_from_bundle
     parameters: {form: {choice: {query: 2, history: 1}}}
+    template_share: 0.2          # requests from fixed templates of the same spec (known semantics)

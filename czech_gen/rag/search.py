@@ -151,26 +151,55 @@ def stem_in(w: str, text: str) -> bool:
     return any(x.casefold().startswith(stem) for x in words(text))
 
 
+# wording cues of each constraint, for diagnostics only (a request can express a bound in many ways)
+BOUND_CUES = {
+    "range": r"\bod\b.*\bdo\b|\bmezi\b|[-–]\s*\d{4}|\bletech\b|\bobdobí\b",
+    "gte": r"\bod\b|nejdříve|počínaje|(?:a|nebo)\s+později|(?:a|nebo)\s+novější|včetně|\bpo\s+roce\b.*včetně",
+    "gt": r"\bpo\b|později\s+než|novější\s+než|\bod\b.*(?:bez|vyjma|kromě|ne)",
+    "lte": r"\bdo\b|nejpozději|(?:a|nebo)\s+dříve|(?:a|nebo)\s+starší|včetně",
+    "lt": r"\bpřed\b|dříve\s+než|starší\s+než|\bdo\b.*(?:bez|vyjma|kromě|ne)",
+    "eq": r"\bv\s+roce\b|\broku\b|\bz\s+roku\b|\broce\b",
+}
+SORT_CUES = {"desc": r"nejnověj|sestupn|od\s+nejnovějších|nejdřív\w*\s+nov", "asc": r"nejstarš|vzestupn|chronologick"}
+
+
+def wording_notes(spec: dict, text: str) -> list[str]:
+    """Diagnostics of a request's wording against its spec: a bound, sort direction or limit
+    without its usual wording cue. Not a gate: they cannot tell a publication year from a
+    historical date, or an exclusive bound phrased in other words."""
+    out = []
+    d = spec["date"]
+    if d and not re.search(BOUND_CUES[d["op"]], text, re.I):
+        out.append(f"no wording cue of the {d['op']} bound")
+    if spec["sort"] and not re.search(SORT_CUES[spec["sort"]], text, re.I):
+        out.append(f"no wording cue of the {spec['sort']} sort")
+    return out
+
+
 class SearchBundleTeacher(QueryBundleTeacher):
     """A query bundle with a search part: the constraint spec of the passage (drawn from its
     document's metadata, seeded by the instance) and the teacher's search terms, request and
-    two-turn conversation for it (target `search`)."""
+    two-turn conversation for it (target `search`). The search part is independent of the query
+    variants: a malformed search part is left out (`search: null`, a note) and the rest of the
+    bundle is kept; a left-out query variant does not affect the search part."""
     name = "search_bundle"
-    version = "4"
+    version = "5"
     prompt_version = "search-3"
     max_output_tokens = 2800
     checks = QueryBundleTeacher.checks + (
-        "search: terms, request and a two-message history, each non-empty and single-line",
-        "every year of the constraints is in the request and in the history; no other year",
+        "search (else left out): terms, request and a two-message history, each non-empty and single-line",
+        "every year of the constraints is in the request and in the history (digits)",
         "the result limit is in the request and in the history (digits or a Czech number word)",
-        "terms contain no year and no limit; no part refers to the passage",
-        "the request and the first history message name the topic (no demonstrative 'tato atletka')",
-        "every term word shares its stem (first 3-5 letters) with a word of the request and of the history",
-        "every lower-case word of the request, history and terms is a word form of the pool lexicon, a search "
-        "imperative, or shares its stem with a word of the passage (topic words)")
+        "terms are at most 8 words")
+    diagnostics = QueryBundleTeacher.diagnostics + (
+        "other years in the request (a topic date is valid: not a gate); a constraint year or the limit in the "
+        "terms; a term word without a word of the same stem in the request; a demonstrative instead of the topic; "
+        "words not in the pool lexicon; a possible reference to the passage",
+        "a bound, sort direction without its usual wording cue (wording_notes)")
     limitations = QueryBundleTeacher.limitations + (
-        "document type, language, sort order and range bounds are expressed by instruction (only years and "
-        "limits are checked mechanically)",)
+        "the target is the exact mapping of the sampled spec, not a parse of the teacher's wording: whether the "
+        "request says a publication year rather than a historical date, or an exclusive bound, is by instruction "
+        "(diagnostics only); the template route (search_request_from_bundle template_share) has known semantics",)
 
     def prompt_template(self):
         return super().prompt_template() + SEARCH_PART + SEARCH_JSON
@@ -190,62 +219,106 @@ class SearchBundleTeacher(QueryBundleTeacher):
         return req
 
     def parse(self, inst, output):
-        problems = []
-        try:
-            target = super().parse(inst, output)
-        except Reject as e:
-            problems.append(str(e))
-            target = None
+        target = super().parse(inst, output)
         d, _ = parse_json(output)
-        spec = self.spec(inst)
-        passage = inst["input"]["text"]
-        search = d.get("search")
         try:
-            if not isinstance(search, dict):
-                raise Reject('"search" must be an object with "terms", "request" and "history"')
-            terms = one_line(search.get("terms"), "search.terms")
-            req = one_line(search.get("request"), "search.request")
-            hist = search.get("history")
-            if not isinstance(hist, list) or len(hist) != 2:
-                raise Reject('"search.history" must be a list of two messages')
-            hist = [one_line(h, "search.history") for h in hist]
+            search = self.search_part(inst, d.get("search"))
         except Reject as e:
-            raise Reject("; ".join(problems + [str(e)])) from None
+            self.note(f"diagnostic: search part left out: {e}")
+            search = None
+        return {**target, "search": search}
+
+    def search_part(self, inst, search) -> dict:
+        spec = self.spec(inst)
+        if not isinstance(search, dict):
+            raise Reject('"search" must be an object with "terms", "request" and "history"')
+        terms = one_line(search.get("terms"), "search.terms")
+        req = one_line(search.get("request"), "search.request")
+        hist = search.get("history")
+        if not isinstance(hist, list) or len(hist) != 2:
+            raise Reject('"search.history" must be a list of two messages')
+        hist = [one_line(h, "search.history") for h in hist]
+        problems, notes = [], []
         want = set((spec["date"] or {}).get("years") or [])
+        lim = spec["limit"]
         for name, text in (("request", req), ("history", " ".join(hist))):
             got = _years(text)
             if want - got:
-                problems.append(f"search.{name} must state the years {sorted(want - got)} (in digits)")
+                problems.append(f"search.{name} does not state the years {sorted(want - got)} (in digits)")
             if got - want:
-                problems.append(f"search.{name} states years {sorted(got - want)} that are not among the constraints")
-            lim = spec["limit"]
+                notes.append(f"search.{name} has other years {sorted(got - want)} (a topic date?)")
             if lim and not (re.search(rf"(?<!\d){lim}(?!\d)", text) or
                             any(w in text.lower() for w in LIMIT_WORDS[lim])):
-                problems.append(f"search.{name} must state the limit of {lim} results")
+                problems.append(f"search.{name} does not state the limit of {lim} results")
             if refers_to_passage(text) or SEARCH_REF.search(text):
-                problems.append(f"search.{name} refers to the passage; the user has not seen it")
-        for name, text in (("request", req), ("history", " ".join(hist))):
+                notes.append(f"search.{name} may refer to the passage")
+            notes += [f"search.{name}: {n}" for n in wording_notes(spec, text)]
             missing = [w for w in words(terms) if not stem_in(w, text)]
             if missing:
-                problems.append(f"search.terms {missing} are not in search.{name}: use only the request's words")
+                notes.append(f"search.terms {missing} without a same-stem word in search.{name}")
         for name, text in (("request", req), ("history[0]", hist[0])):
             if DEMONSTRATIVE.search(text):
-                problems.append(f"search.{name} must name the topic, not refer to it by a demonstrative "
-                                f"({DEMONSTRATIVE.search(text).group(0)!r})")
-        for name, text in (("request", req), ("history", hist[0]), ("history", hist[1]), ("terms", terms)):
+                notes.append(f"search.{name} has a demonstrative ({DEMONSTRATIVE.search(text).group(0)!r})")
+        for name, text in (("request", req), ("history", " ".join(hist)), ("terms", terms)):
             unknown = [w for w in unknown_words(self.pool, text, sentence_initial=True)
-                       if w.casefold() not in SEARCH_WORDS and not stem_in(w, passage)]
+                       if w.casefold() not in SEARCH_WORDS]
             if unknown:
-                problems.append(f"search.{name}: {', '.join(unknown)} is not a Czech word form (misspelled?)")
-        if _years(terms) or re.search(r"\d", terms):
-            problems.append("search.terms must contain only the topic, no years or numbers")
+                notes.append(f"search.{name}: {', '.join(unknown)} not in the pool lexicon")
+        if _years(terms) & want or (lim and re.search(rf"(?<!\d){lim}(?!\d)", terms)):
+            notes.append("search.terms repeat a constraint year or the limit")
         if len(words(terms)) > 8:
-            problems.append("search.terms must be 2-6 keywords")
+            problems.append("search.terms has more than 8 words")
         if hist[1].casefold() == req.casefold():
-            problems.append("the second history message must not repeat the whole request")
-        if problems or target is None:
+            notes.append("the second history message repeats the whole request")
+        for n in notes:
+            self.note(f"diagnostic: {n}")
+        if problems:
             raise Reject("; ".join(problems))
-        return {**target, "search": {"spec": spec, "terms": terms, "request": req, "history": hist}}
+        return {"spec": spec, "terms": terms, "request": req, "history": hist}
+
+
+# ============================================================================ template requests
+
+def _cs_results(n: int) -> str:
+    return "výsledků" if n >= 5 else "výsledky"
+
+
+TEMPLATE_BOUNDS = {
+    "range": ("vydané v letech {a} až {b} (oba roky včetně)", "z let {a}–{b} včetně"),
+    "gte": ("vydané v roce {a} nebo později", "vydané od roku {a} včetně"),
+    "gt": ("vydané až po roce {a} (rok {a} už ne)", "novější než z roku {a}"),
+    "lte": ("vydané v roce {a} nebo dříve", "vydané do roku {a} včetně"),
+    "lt": ("vydané před rokem {a} (rok {a} už ne)", "starší než z roku {a}"),
+    "eq": ("vydané v roce {a}", "z roku {a}"),
+}
+TEMPLATE_HEADS = ("Najdi dokumenty na téma {terms}", "Hledám dokumenty k tématu „{terms}“",
+                  "Vyhledej texty o tématu {terms}")
+
+
+def template_request(spec: dict, terms: str, u) -> tuple[str, list[str]]:
+    """A request and a two-turn conversation for the spec from fixed Czech templates (the
+    teacher's topic terms inserted verbatim), drawn with `u(part)`: their constraint semantics
+    are known, including exclusive bounds, sorting, no constraints and the history form."""
+    head = TEMPLATE_HEADS[int(u("head") * len(TEMPLATE_HEADS))].format(terms=terms)
+    parts = []
+    d = spec["date"]
+    if d:
+        y = d["years"]
+        forms = TEMPLATE_BOUNDS[d["op"]]
+        parts.append(forms[int(u("bound") * len(forms))].format(a=y[0], b=y[-1]))
+    if spec["doc_type"]:
+        parts.append(f"pouze typ dokumentu {spec['doc_type']}")
+    if spec["language"]:
+        parts.append("pouze v češtině")
+    if spec["sort"]:
+        parts.append("seřazené od nejnovějších" if spec["sort"] == "desc" else "seřazené od nejstarších")
+    if spec["limit"]:
+        parts.append(f"nejvýše {spec['limit']} {_cs_results(spec['limit'])}")
+    cons = ", ".join(parts)
+    req = head + (f", {cons}." if cons else ".")
+    first = f"Zajímá mě téma {terms}."
+    second = (f"Najdi k tomu dokumenty, {cons}." if cons else "Najdi mi k tomu dokumenty.")
+    return req, [first, second]
 
 
 # ============================================================================ schemas
@@ -410,10 +483,23 @@ def schema_problems(req: dict, sch: dict) -> list[str]:
 
 # ============================================================================ ret.search_request
 
+def request_input(s: dict, form: str, template_seed: int | None) -> dict:
+    """The student's request: the teacher's (template_seed None) or a template request of the
+    same spec and terms."""
+    if template_seed is None:
+        req, hist = s["request"], s["history"]
+    else:
+        from czech_corpus.utils import stable_unit
+        req, hist = template_request(s["spec"], s["terms"],
+                                     lambda part: stable_unit("search_template", str(template_seed), part))
+    return {"context": hist[0], "query": hist[1]} if form == "history" else {"query": req}
+
+
 class SearchRequestFromBundle(FromRecordSampler):
     """ret.search_request from a search bundle: the request (form=query) or the two-turn
     conversation (form=history: the first message is the context, the second the query), and a
-    schema drawn per record (a `given` input)."""
+    schema drawn per record (a `given` input). With `template_share` (default 0) the request is
+    a fixed Czech template of the same spec and terms, whose constraint semantics are known."""
     name = "search_request_from_bundle"
     version = "1"
 
@@ -421,19 +507,22 @@ class SearchRequestFromBundle(FromRecordSampler):
         s = (rec.get("target") or {}).get("search")
         if not s:
             return None
+        tid, rid = task["id"], rec["record_id"]
         form = ctx.parameters(task, spec, doc)["form"]
-        sch = draw_schema(lambda part: ctx.u(task["id"], "schema", rec["record_id"], part))
+        sch = draw_schema(lambda part: ctx.u(tid, "schema", rid, part))
+        template = ctx.u(tid, "template", rid) < spec.get("template_share", 0.0)
+        tseed = int(ctx.u(tid, "tseed", rid) * 2**31) if template else None
+        inp = request_input(s, form, tseed)
+        tr = {"transform": {"name": "template_request", "seed": tseed}} if template else {}
         if form == "history":
-            inp = {"context": s["history"][0], "query": s["history"][1]}
-            derived = [generated_input(rec, "context", variant="search.history.0"),
-                       generated_input(rec, "query", variant="search.history.1")]
+            derived = [generated_input(rec, "context", variant="search.history.0", **tr),
+                       generated_input(rec, "query", variant="search.history.1", **tr)]
         else:
-            inp = {"query": s["request"]}
-            derived = [generated_input(rec, "query", variant="search.request")]
+            derived = [generated_input(rec, "query", variant="search.request", **tr)]
         inp["schema"] = schema_text(sch)
         derived.append(given_input("schema", "search_request schema " + json.dumps(sch, sort_keys=True)))
         n = len(canonical_request(s["spec"], s["terms"], sch)[SCHEMA_STYLES[sch["style"]]["filters"]])
-        return {"form": form, "n_filters": n}, inp, derived, {"schema": sch}
+        return {"form": form, "n_filters": n}, inp, derived, {"schema": sch, "template_seed": tseed}
 
 
 class SearchRequestFromBundleGen(FromRecord):
@@ -445,8 +534,7 @@ class SearchRequestFromBundleGen(FromRecord):
 
     def expected_input(self, inst, up):
         s, sch = up["target"]["search"], inst["strata"]["schema"]
-        inp = ({"context": s["history"][0], "query": s["history"][1]} if inst["parameters"]["form"] == "history"
-               else {"query": s["request"]})
+        inp = request_input(s, inst["parameters"]["form"], inst["strata"].get("template_seed"))
         inp["schema"] = schema_text(sch)
         return inp
 

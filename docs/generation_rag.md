@@ -273,25 +273,35 @@ four keys:
 
 ### Checks of the teacher's search part
 
-These are rejections with feedback:
+The search part is independent of the query variants. If it fails these format checks it is
+left out of the bundle (`search: null`, a note) and the rest of the bundle is kept; a left-out
+query variant does not affect it. There is no retry for it.
 
-- **Years.** Every year of the spec is in the request and in the conversation, in digits, and
-  no other year is.
-- **Limit.** The limit is stated, in digits or as a Czech number word.
-- **Terms.** The terms contain no number, and every term word shares its stem (the first 3–5
-  letters) with a word of the request and of the conversation. The student cannot be expected
-  to add a topic word the user did not say.
-- **Topic.** The request and the first message name the topic, not "tato atletka". Only the
-  second message may refer back.
-- **No passage reference.**
-- **Spelling.** Every lower-case word of the request, conversation and terms is a word form of
-  the pool lexicon, one of a short list of search imperatives (seřaď, vyfiltruj, zužte…), or
-  shares its stem with a word of the passage (rare topic words). Gemma at temperature 0
-  otherwise writes "Zužeř", "vyberej", "peticie".
+- **Shape.** Terms, a request and a two-message conversation, each a non-empty single line;
+  terms of at most 8 words.
+- **Requested values.** Every year of the spec is in the request and in the conversation, in
+  digits; the limit is stated, in digits or as a Czech number word.
 
-Document type, language, sort order and the inclusive or exclusive reading of a bound are
-expressed by instruction only. The samples read correctly ("do roku 2002 včetně", "po roce
-1988", "od nejstarších").
+Diagnostics (notes for inspection, not gates; they do not prove or disprove that the wording
+means the spec):
+- other years in the request: a topic date ("1. světová válka, 1914") is valid;
+- a constraint year or the limit repeated in the terms (a number of the topic, "Charta 77",
+  "Škoda 120", is valid);
+- a term word without a word of the same stem in the request (inflection changes such as
+  Praha/Praze are valid);
+- a demonstrative instead of the topic ("o této atletce"), a possible passage reference, words
+  not in the pool lexicon;
+- a bound or sort direction without its usual wording cue (`wording_notes`: "od", "po roce",
+  "před", "nejpozději", "od nejnovějších"…).
+
+The target is the exact mapping of the *sampled spec*, not a parse of the teacher's wording:
+whether a request says a publication year rather than a historical date, or reads a bound as
+exclusive, is by instruction. To cover the boundary conditions with known semantics,
+`template_share` (0.2 in the smoke config) of the requests are fixed Czech templates of the same
+spec and the teacher's terms (`template_request`, recorded as a `transform` of the input and
+recomputed by validation): every bound in two wordings ("vydané až po roce 1918 (rok 1918 už
+ne)", "vydané do roku 1938 včetně"), both sort directions, no constraint, and the conversation
+form.
 
 ### Presentation
 
@@ -301,38 +311,33 @@ expressed by instruction only. The samples read correctly ("do roku 2002 včetn�
   record's `fields`).
 - The output is the request as JSON.
 
-### Smoke run (2026-12-22)
+### Smoke run (2026-12-22, after the review of #43)
 
 - **Configuration:** `configs/generation/rag_search.yaml`: v0.2 train with the bench-0.2
   exclusions, `mode: smoke`. The passages are 50–200 words, of genres with a reliable document
   type, half historical.
 - **Teacher:** Gemma 4 31B IT through OpenRouter (temperature 0, seed 0, thinking off).
-- **Storage:** `data/generation/rag-search-35`.
-- **Cost:** $0.023.
+- **Storage:** `data/generation/rag-search-35b` (the first run, with the stricter gates, is
+  `rag-search-35`).
+- **Cost:** about $0.02.
 
 | task | accepted | rejected |
 |---|---|---|
-| ret.query_generate (search bundles) | 31 | 5 |
-| ret.search_request | 31 | 0 |
+| ret.query_generate (search bundles) | 36 | 0 |
+| ret.search_request | 34 | 0 |
 
-- **Bundles:**
-  - 20 needed one attempt, 9 two and 7 three;
-  - rejected for evidence not quoted exactly (2), underspecified equal to the follow-up (2) and
-    one misspelling.
-- **Requests:**
-  - 17 single requests and 14 conversations;
-  - 0–3 filters: 4 with none, 10 with one, 12 with two, 5 with three;
-  - date constraints of every kind (≤ 7, ≥ 5, = 4, > 4, range 3, < 1);
-  - document type 15, language 6, sort 8, limit 9, no constraint 3;
-  - all six key-style and date-field combinations.
+- **Bundles:** two search parts were left out (a one-message history, empty terms); their query
+  bundles were kept. Diagnostics: terms without a same-stem word in the request (6), a range or
+  single year without its usual cue in the conversation (4), one demonstrative ("o této
+  atletce", with the terms "atletka sediboj", which the earlier gate rejected).
+- **Requests:** 20 single requests and 14 conversations, 6 from templates; date constraints of
+  every kind (≤ 7, ≥ 5, > 4, = 5, range 4, < 1), both sort directions, 9 without a date.
 - `czech-gen validate`: no problems.
 
-An earlier run without the term, demonstrative and spelling checks showed these problems, which
-the checks now reject:
-- terms the request did not contain ("atletka sediboj olympijské hry" for "o této atletce");
-- topics named by a demonstrative;
-- misspellings;
-- bounds in the future (2035).
+The first run (`rag-search-35`) rejected 5 bundles and needed retries for 16 of 36, mostly for
+the lexical gates now turned into diagnostics. The inspected wordings read correctly: "do roku
+2002", "po roce 1988", "v roce 1992 nebo dříve", "od roku 1759 do roku 1769", "seřaď je od
+nejstaršího". A degenerate bound "do roku 2026" (the current year) still occurs.
 
 ### Limitations
 

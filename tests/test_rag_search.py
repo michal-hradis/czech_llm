@@ -7,11 +7,10 @@ import re
 import pytest
 
 from czech_gen.exclusions import Exclusions
-from czech_gen.interfaces import Reject
 from czech_gen.pool import SourcePool
 from czech_gen.present import Presenter
 from czech_gen.rag.search import (SCHEMA_STYLES, SearchBundleTeacher, canonical_request, constraint_spec,
-                                  draw_schema, schema_problems, schema_text)
+                                  draw_schema, schema_problems, schema_text, template_request, wording_notes)
 from czech_gen.render import applicable_renderings, check_rendered, render_target
 from czech_gen.run import Run
 from czech_gen.validate import check_record
@@ -97,23 +96,19 @@ def test_search_chain_records_are_valid_and_presentable(pool, tmp_path):
         assert gen.validate(bad, bad["target"])            # recomputed from the bundle
 
 
-def test_bundle_must_state_the_years_and_the_limit(pool, tmp_path):
+def test_a_search_part_without_the_constraint_years_is_left_out_not_retried(pool, tmp_path):
     tasks = {"ret.query_generate": {**TASKS["ret.query_generate"], "n": 4}}
     run = Run(config(tasks, teacher={"profile": "mock", "max_attempts": 2}), pool, CAT)
     out = tmp_path / "run"
-    calls = []
-
-    def respond(req, attempt):
-        calls.append(req)
-        return search_answer(req, wrong_year=attempt == 1)
     with run.open(out, "s") as st:
         run.sample(st)
-        run.teacher_run(st, out / "teacher", send=Mock(respond))
+        run.teacher_run(st, out / "teacher", send=Mock(lambda req, a: search_answer(req, wrong_year=True)))
         recs = list(st.records().values())
-    with_years = [r for r in recs if (r["target"]["search"]["spec"]["date"] if r["target"] else None)]
-    assert all(r["generation"]["attempts"] == 2 for r in with_years)
-    fb = [c["messages"][-1]["content"] for c in calls if "~a2" in c["id"]]
-    assert any("not among the constraints" in f for f in fb)
+    assert {r["validation"]["status"] for r in recs} == {"accepted"}
+    assert all(r["generation"]["attempts"] == 1 for r in recs)
+    with_years = [r for r in recs if r["target"]["items"] and r["target"]["search"] is None]
+    assert with_years                                    # the bundle is kept, its search part left out
+    assert all(r["target"]["variants"] for r in with_years)
 
 
 def test_constraint_specs_hold_for_the_document():
@@ -171,37 +166,70 @@ def test_schema_problems_catch_invalid_requests():
     assert check_output("records", "json_object", json.dumps(ok, ensure_ascii=False), fields=fields) == []
 
 
-def test_search_bundle_rejects_a_reference_to_the_passage(pool):
-    gen = SearchBundleTeacher(pool)
-    doc = next(d for d in pool.docs() if d.get("year"))
-    from czech_gen.schema import make_instance, source_ref
-    text = doc["text"][:300]
-    inst = make_instance(task_id="ret.query_generate", parameters={"n_queries": 1, "style": "question"},
-                         input={"text": text}, sources=[source_ref(doc, (0, 300))], sampler={"name": "t", "version": "1"},
-                         seed=0)
-    req = {"id": "x", **gen.request(inst)}
-    ans = json.loads(search_answer(req))
-    ans["search"]["request"] = "Najdi další dokumenty k tomuto článku" + ans["search"]["request"][5:]
-    with pytest.raises(Reject, match="refers to the passage"):
-        gen.parse(inst, json.dumps(ans, ensure_ascii=False))
-
-
-def test_search_request_wording_is_checked(pool, monkeypatch):
-    gen = SearchBundleTeacher(pool)
+def _search_inst(pool, gen):
     doc = next(d for d in pool.docs() if d.get("year"))
     from czech_gen.schema import make_instance, source_ref
     inst = make_instance(task_id="ret.query_generate", parameters={"n_queries": 1, "style": "question"},
                          input={"text": doc["text"][:300]}, sources=[source_ref(doc, (0, 300))],
                          sampler={"name": "t", "version": "1"}, seed=0)
-    ans = json.loads(search_answer({"id": "x", **gen.request(inst)}))
+    return inst, json.loads(search_answer({"id": "x", **gen.request(inst)}))
+
+
+def test_wording_cues_are_diagnostics_not_gates(pool, monkeypatch):
+    gen = SearchBundleTeacher(pool)
+    inst, ans = _search_inst(pool, gen)
     req = ans["search"]["request"]
-    for change, why in (({"terms": "zastupitelstvo hasiči"}, "not in search.request"),
-                        ({"request": req.replace("o schůzi zastupitelstva", "o této schůzi")}, "demonstrative")):
-        bad = {**ans, "search": {**ans["search"], **change}}
-        with pytest.raises(Reject, match=why):
-            gen.parse(inst, json.dumps(bad, ensure_ascii=False))
+    changes = ({"request": "Najdi další dokumenty k tomuto článku" + req[5:]},          # a lexical cue only
+               {"terms": "zastupitelstvo Praze"},                                     # inflection change
+               {"terms": "Charta 77"},                                                # a number in the topic
+               {"request": req.replace("o schůzi zastupitelstva", "o této schůzi")},
+               {"request": req.replace("Najdi", "Najdi (o 1. světové válce, 1914)")})  # a topic year
+    for change in changes:
+        gen.take_notes()
+        ok = {**ans, "search": {**ans["search"], **change}}
+        t = gen.parse(inst, json.dumps(ok, ensure_ascii=False))
+        assert t["search"] is not None, change
+        assert any(n.startswith("diagnostic: search.") for n in gen.take_notes()), change
     monkeypatch.setattr("czech_gen.rag.search.unknown_words",
                         lambda pool, text, sentence_initial=False: ["Zužeř"] if "Zužeř" in text else [])
-    bad = {**ans, "search": {**ans["search"], "request": "Zužeř " + req}}
-    with pytest.raises(Reject, match="Zužeř is not a Czech word form"):
-        gen.parse(inst, json.dumps(bad, ensure_ascii=False))
+    ok = {**ans, "search": {**ans["search"], "request": "Zužeř " + req}}
+    assert gen.parse(inst, json.dumps(ok, ensure_ascii=False))["search"]["request"].startswith("Zužeř")
+    assert any("not in the pool lexicon" in n for n in gen.take_notes())
+    # a malformed search part is left out; the query bundle is kept
+    bad = {**ans, "search": {**ans["search"], "history": ["jen jedna"]}}
+    t = gen.parse(inst, json.dumps(bad, ensure_ascii=False))
+    assert t["search"] is None and t["items"]
+
+
+def test_template_requests_have_known_semantics():
+    u = lambda part: 0.0                                                             # noqa: E731
+    spec = {"date": {"op": "gt", "years": [1918]}, "doc_type": "noviny", "language": None, "sort": "desc", "limit": 5}
+    req, hist = template_request(spec, "elektrifikace železnic", u)
+    assert req == ("Najdi dokumenty na téma elektrifikace železnic, vydané až po roce 1918 (rok 1918 už ne), "
+                   "pouze typ dokumentu noviny, seřazené od nejnovějších, nejvýše 5 výsledků.")
+    assert hist[0] == "Zajímá mě téma elektrifikace železnic." and "1918" in hist[1] and "1918" not in hist[0]
+    for op in ("range", "gte", "gt", "lte", "lt", "eq"):
+        for b in (0.0, 0.9):
+            sp = {**spec, "date": {"op": op, "years": [1900, 1910] if op == "range" else [1900]}}
+            r, _ = template_request(sp, "x", lambda part, b=b: b if part == "bound" else 0.0)
+            assert wording_notes(sp, r) == [], (op, r)
+    none = {"date": None, "doc_type": None, "language": None, "sort": None, "limit": None}
+    assert template_request(none, "x", u) == ("Najdi dokumenty na téma x.", ["Zajímá mě téma x.", "Najdi mi k tomu dokumenty."])
+
+
+def test_template_route_is_recomputed(pool, tmp_path):
+    tasks = {**TASKS, "ret.search_request": {**TASKS["ret.search_request"], "template_share": 1.0}}
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=Mock(lambda r, a: search_answer(r)))
+        run.sample(st)
+        run.generate(st)
+        recs = list(st.records().values())
+    reqs = [r for r in recs if r["task_id"] == "ret.search_request"]
+    assert reqs and {r["validation"]["status"] for r in recs} == {"accepted"}
+    for r in reqs:
+        assert r["strata"]["template_seed"] is not None
+        assert r["derived"][0]["transform"]["name"] == "template_request"
+        assert check_record(r, pool, CAT, run.generators[r["task_id"]], run.expected_provenance()) == []
