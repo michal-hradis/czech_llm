@@ -252,20 +252,42 @@ A separate route of `ret.query_expansion` (`configs/generation/rag_expansion_cor
 `czech_gen/rag/expansion.py`):
 
 - **Passages.** `expansion_corpus_from_bundle` takes the query or its keyword form from a bundle
-  (as the query-only route) and retrieves `n_passages` (5) passages for it with the BM25 index of
-  #23 over the pool, one per document, interleaved by period group (historical first) so that
-  both appear when the hits have both. The passages are `reference` sources of the instance
+  (as the query-only route). Passage 1 is the bundle's own passage, a known relevant text
+  (`own_passage`, default true). It adds `n_passages` (5) passages retrieved for the query from
+  other documents with the BM25 index of #23 over the pool, one per document, interleaved by
+  period group (historical first) so that both appear when the hits have both. The passages are
+  `reference` sources of the instance
   (`expansion@reference.<i>`), with item ids in `strata.passage_ids`: provenance, never a
   student input. The student input is the query only.
 - **Teacher.** The teacher sees the query and the numbered passages and copies at most
   max_items expressions from them (old spellings, variant and inflected forms, synonyms or
   closely related terms of a query term), naming the passage.
-- **Attestation.** An expression is kept only if it occurs as whole words in one of the passages
-  (the passage is recorded per item in the target's `support`); validation recomputes this from
-  the pool. Unattested, repeated, overlong or query-repeating expressions are left out with a
-  note. An empty list is valid: no fixed number is forced.
+- **Attestation.** An expression is kept only if `anchor.find` (the span anchoring of #23)
+  locates it in one of the passages: exactly, case-sensitive, at word boundaries and with its
+  punctuation ("Karel IV" is not attested by "Karla, IV." or "karel IV"). Only whitespace runs (a
+  line break for a space) and OCR line-break hyphenation ("Kar-⏎líně" for "Karlíně") may differ.
+  Each item's `support` entry records the passage (`source_id`), the offsets in it and the
+  attested source text; validation repeats the same test at the recorded span. Unattested,
+  repeated, overlong or query-repeating expressions are left out with a note.
+- **Empty answers.** If the teacher proposed expressions and none survived the checks, the
+  instance is skipped: a failed generation, not a negative example. An explicitly empty answer is
+  a valid no-result example, but it is kept only for the instances the sampler marked
+  (`empty_keep_share`, default 0.25, `strata.keep_empty`); on the others it is skipped, so
+  no-result examples stay a small share.
 
-**Smoke run** (`data/generation/rag-expansion-corpus-35`, Gemma 4 31B, $0.05): 20 bundles (half
+**Smoke run after the #53 review** (`data/generation/rag-expansion-corpus-35b`, same seed and
+bundles, Gemma 4 31B, $0.049 with the bundles): 22 expansions; 20 accepted, all with
+expressions (57 in total, 1–8 each), so the positive yield is 20/22. 2 were skipped: one
+proposed only unattested or invalid expressions, one was an explicit empty answer not marked
+to be kept. 41 of the 57 expressions come from the bundle's own passage and 16 from retrieved
+passages: "Mattea Viscontiho", "Viscontiův" for Visconti; "kněhkupectví", "kněhkupectvích",
+"racionelního včelařství" for a bookshop query; "pohřbův" for "pohřby"; "Božská miľost" in its
+source spelling; "rozvodňo-⏎vání-se potoků a řek" across a line break. Weak points remain: the
+own passage gives contextual terms more than variants of a query term ("generální ředitel",
+"deficit" for a television budget query), and the relation is still the teacher's call.
+
+**First smoke run** (`data/generation/rag-expansion-corpus-35`, whole-word case-insensitive
+attestation, no own passage, Gemma 4 31B, $0.05): 20 bundles (half
 historical), 20 expansions, all accepted; 10 with expressions (1–7), 10 empty. Attested
 expressions came from historical passages as often as from contemporary ones (9 each, plus 5
 from 1945–1989): "jesuity", "jesuité", "jesuita" for "Jesuiterové"; "Kněhkupectví",

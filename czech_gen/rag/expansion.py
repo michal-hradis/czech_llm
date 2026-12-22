@@ -9,16 +9,23 @@ them, and asks for search expressions that occur in those passages: older names 
 variant and inflected forms, synonyms and closely related terms actually used in the texts.
 
 * `expansion_corpus_from_bundle` (sampler): the query or its keyword form from a bundle, as
-  ExpansionFromBundle; `n_passages` (default 5) passages retrieved for it, interleaved by period
-  group (historical / contemporary) in BM25 order, one per document. The passages are
-  `reference` sources of the instance (`expansion@reference.<i>`): recorded provenance, never a
-  student input. The student input is the query only.
+  ExpansionFromBundle; the bundle's own passage (a known relevant text, unless `own_passage:
+  false`) and `n_passages` (default 5) passages retrieved for the query from other documents,
+  interleaved by period group (historical / contemporary) in BM25 order, one per document. The
+  passages are `reference` sources of the instance (`expansion@reference.<i>`): recorded
+  provenance, never a student input. The student input is the query only.
 * `expansion_corpus_teacher` (generator): the teacher lists at most max_items expressions, each
-  with the number of the passage it is copied from. An expression is kept only if it occurs in
-  one of the passages as whole words (the attestation, recorded per item in `support`), is not
-  already in the query, has at most 4 words and is in Latin script; others are left out with a
-  note. An empty list is valid: no fixed number is forced. Validation recomputes the attestation
-  from the pool.
+  with the number of the passage it is copied from. An expression is kept only if it is
+  **attested**: `anchor.find` locates it in one of the passages exactly, case-sensitive, at word
+  boundaries and with its punctuation, allowing only whitespace runs (a line break for a space)
+  and OCR line-break hyphenation to differ. The attested source text and its offsets in the
+  passage are recorded per item in `support`, and validation repeats the same test. Expressions
+  that are not attested, already in the query, longer than 4 words, not in Latin script or
+  repeated are left out with a note.
+* Empty answers: if the teacher proposed expressions and none survived, the instance is skipped
+  (a failed generation, not a negative example). An explicitly empty answer is kept only for
+  the instances the sampler marked (`empty_keep_share`, default 0.25), so no-result examples
+  stay a small share; the others are skipped.
 """
 
 from __future__ import annotations
@@ -26,12 +33,13 @@ from __future__ import annotations
 from czech_bench.cases import period_group
 from czech_bench.silver import terms
 
+from ..anchor import find
 from ..answers import parse_json
-from ..interfaces import Reject, TeacherGenerator
+from ..interfaces import Reject, Skip, TeacherGenerator
 from ..schema import item_id, make_instance, source_ref
 from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, _prepare_index, fill
 from .common import context_source, one_line
-from .queries import EXPANSION_EN, ExpansionFromBundle, clean_expressions, in_query
+from .queries import EXPANSION_EN, ExpansionFromBundle, clean_expressions
 
 REF_FIELD = "expansion@reference"
 
@@ -59,7 +67,7 @@ class ExpansionCorpusFromBundle(ExpansionFromBundle):
     """ret.query_expansion with corpus passages retrieved for the query as reference sources (the
     teacher's evidence; not a student input)."""
     name = "expansion_corpus_from_bundle"
-    version = "1"
+    version = "2"
 
     def __init__(self):
         self._index = {}
@@ -78,16 +86,19 @@ class ExpansionCorpusFromBundle(ExpansionFromBundle):
         fixed, inp, derived, extra = built
         passages, index = self._index[self._key]
         k = int(spec.get("n_passages", 5))
-        hits = [passages[i] for i in index.top(terms(inp["query"]), 8 * k, lambda i: True)]
-        chosen = interleave_by_period(hits, k)
+        own = [{"doc": doc, "span": (src["start"], src["end"])}] if spec.get("own_passage", True) else []
+        hits = [passages[i] for i in index.top(terms(inp["query"]), 8 * k, lambda i: passages[i]["doc"]["id"] != doc["id"])]
+        chosen = own + interleave_by_period(hits, k)
         if not chosen:
             return None
         refs = [source_ref(p["doc"], p["span"], "reference", f"{REF_FIELD}.{i}") for i, p in enumerate(chosen)]
         params = {k2: v for k2, v in ctx.parameters(task, spec, doc, **fixed).items() if v is not None}
+        keep_empty = ctx.u(task["id"], "keep_empty", rec["record_id"]) < spec.get("empty_keep_share", 0.25)
         return make_instance(task_id=task["id"], parameters=params, input=inp, sources=[src] + refs,
                              sampler=self.info(), seed=ctx.seed, derived=derived,
                              strata={**stratum, "from_record": rec["record_id"], **extra, "route": "corpus",
-                                     "passage_ids": [item_id(p["doc"]["id"], *p["span"]) for p in chosen]})
+                                     "passage_ids": [item_id(p["doc"]["id"], *p["span"]) for p in chosen],
+                                     "own_passage": bool(own), "keep_empty": keep_empty})
 
 
 CORPUS_PROMPT = """A user searches a collection of Czech documents (contemporary and historical, partly
@@ -115,15 +126,17 @@ JSON: {"expressions": [{"expression": "...", "passage": 1}]}"""
 
 class ExpansionCorpusTeacher(TeacherGenerator):
     name = "expansion_corpus_teacher"
-    version = "1"
+    version = "2"
     prompt_version = "expansion-corpus-1"
     max_output_tokens = 600
     SUPPORTED = {"expansion_type": ("synonyms", "related_entities", "historical_vocabulary", "mixed")}
     checks = ("a list of at most max_items items {expression, passage}",
-              "kept only if attested: the expression occurs as whole words in one of the passages "
-              "(recorded in support, recomputed by validation); others left out with a note",
+              "kept only if attested: anchor.find locates it in a passage exactly (case-sensitive, word "
+              "boundaries, punctuation kept; only whitespace and OCR line-break hyphenation may differ); the "
+              "source text and offsets are recorded in support and validation repeats the test",
               "not already in the query, at most 4 words, Latin script, all different (else left out)",
-              "an empty list is valid; no fixed number")
+              "proposed expressions of which none survives: skipped; an explicit empty list: kept only for the "
+              "instances marked keep_empty (empty_keep_share), else skipped")
     diagnostics = ("an expression attested in another passage than the one named; words not in the pool lexicon",)
     limitations = ("attestation proves the form occurs in the collection, not that it means the same as the query "
                    "term (the relation is the teacher's; no judge)",
@@ -176,19 +189,26 @@ class ExpansionCorpusTeacher(TeacherGenerator):
         items, support = [], []
         for e in kept:
             want = named[raw.index(e)]
-            hit = [i for i, (_, t) in enumerate(ps) if in_query(e, t)]
+            hit = {i: find(t, e) for i, (_, t) in enumerate(ps)}
+            hit = {i: occ for i, occ in hit.items() if occ}
             if not hit:
-                self.note(f"diagnostic: left out: {e!r} is not in the passages")
+                self.note(f"diagnostic: left out: {e!r} is not in the passages verbatim")
                 continue
             try:
                 k = int(want) - 1
             except (TypeError, ValueError):
                 k = -1
             if k not in hit:
-                self.note(f"diagnostic: {e!r} is in passage {hit[0] + 1}, not {want}")
-                k = hit[0]
+                k = min(hit)
+                self.note(f"diagnostic: {e!r} is in passage {k + 1}, not {want}")
+            a, b = hit[k][0]
             items.append(e)
-            support.append(ps[k][0])
+            support.append({"source_id": ps[k][0], "start": a, "end": b, "text": ps[k][1][a:b]})
+        if xs and not items:
+            raise Skip("none of the proposed expressions is attested and valid (a failed generation, not an empty "
+                       "answer)")
+        if not xs and not (inst.get("strata") or {}).get("keep_empty"):
+            raise Skip("an empty answer, not kept (empty_keep_share)")
         return {"items": items, "ordered": False, "support": support}
 
     def validate(self, rec, target):
@@ -196,9 +216,10 @@ class ExpansionCorpusTeacher(TeacherGenerator):
         p = []
         if len(target.get("support") or []) != len(target["items"]):
             return ["every expression needs its supporting passage"]
-        for e, sid in zip(target["items"], target["support"]):
-            if sid not in ps or not in_query(e, ps[sid]):
-                p.append(f"{e!r} is not attested in its supporting passage")
+        for e, sup in zip(target["items"], target["support"]):
+            t = ps.get(sup.get("source_id")) if isinstance(sup, dict) else None
+            if t is None or (sup["start"], sup["end"]) not in find(t, e) or t[sup["start"]:sup["end"]] != sup["text"]:
+                p.append(f"{e!r} is not attested at its supporting span")
         return p
 
 

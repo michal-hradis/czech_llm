@@ -36,7 +36,9 @@ tasks:
     parameters:
       expansion_type: {choice: {historical_vocabulary: 2, synonyms: 1, mixed: 1}}
       max_items: 8
-    n_passages: 5
+    n_passages: 5                  # retrieved from other documents, after the bundle's own passage
+    own_passage: true              # the bundle's passage: one known relevant reference
+    empty_keep_share: 0.25         # explicit empty answers kept only for this share (others skipped)
     length_words: [60, 200]        # the retrieved passages
     retrieval_docs: 8000
     mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}

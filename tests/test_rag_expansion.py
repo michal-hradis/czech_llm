@@ -7,6 +7,7 @@ import re
 import pytest
 
 from czech_gen.exclusions import Exclusions
+from czech_gen.interfaces import Skip
 from czech_gen.pool import SourcePool
 from czech_gen.present import Presenter
 from czech_gen.rag.expansion import ExpansionCorpusTeacher, interleave_by_period
@@ -68,13 +69,17 @@ def test_corpus_expansion_records(pool, tmp_path):
         assert check_record(r, pool, CAT, gen, run.expected_provenance()) == []
         assert set(r["input"]) == {"query"}                                   # the passages are not an input
         refs = [s for s in r["sources"] if s["role"] == "reference"]
-        assert 1 <= len(refs) <= 3 and len({s["doc_id"] for s in refs}) == len(refs)
+        assert 2 <= len(refs) <= 4 and len({s["doc_id"] for s in refs}) == len(refs)
+        own = next(s for s in r["sources"] if s["role"] != "reference")           # the bundle's own passage
+        assert (refs[0]["doc_id"], refs[0]["start"], refs[0]["end"]) == (own["doc_id"], own["start"], own["end"])
         t = r["target"]
         assert len(t["items"]) == 1 and "vymyšlenýslovotvar" not in t["items"]   # unattested: left out
-        assert t["support"][0] in r["strata"]["passage_ids"]
+        sup = t["support"][0]
+        assert sup["source_id"] in r["strata"]["passage_ids"] and sup["text"] == t["items"][0]
         assert any("not in the passages" in n for n in r["generation"].get("notes") or [])
         assert gen.validate(r, t) == []
         assert gen.validate(r, {**t, "items": ["vymyšlenýslovotvar"]})            # recomputed attestation
+        assert gen.validate(r, {**t, "support": [{**sup, "start": sup["start"] + 1}]})
         assert presenter.example(r, epoch=0) is not None
         for k, why in applicable_renderings(r, CAT).items():
             if why is None:
@@ -103,4 +108,41 @@ def test_corpus_teacher_keeps_only_attested_expressions(pool):
     assert out["items"] == [word] and len(out["support"]) == 1
     notes = gen.take_notes()
     assert any("not 2" in n for n in notes) and any("already in the query" in n for n in notes)
+
+
+def _teacher(text, keep_empty=False):
+    gen = ExpansionCorpusTeacher(None)
+    gen.passages = lambda inst: [("kA", text)]
+    inst = {"parameters": {"expansion_type": "historical_vocabulary", "max_items": 6},
+            "input": {"query": "knihkupectví Praha"}, "strata": {"keep_empty": keep_empty}}
+    return gen, inst
+
+
+def _ans(*xs):
+    return json.dumps({"expressions": [{"expression": x, "passage": 1} for x in xs]}, ensure_ascii=False)
+
+
+def test_attestation_is_exact():
+    text = "Za Karla, IV. a za karla IV. Kněhkupectví Mikuláše a Knappa v Kar-\nlíně; Karel IV založil universitu."
+    gen, inst = _teacher(text)
+    # case, punctuation between words and word boundaries count; only whitespace and OCR line-break
+    # hyphenation may differ; a historical spelling is attested as such
+    out = gen.parse(inst, _ans("Karel IV", "Karla IV", "Kněhkupectví", "mikuláše", "Karlíně", "Karel I"))
+    assert out["items"] == ["Karel IV", "Kněhkupectví", "Karlíně"]
+    assert [x["text"] for x in out["support"]] == ["Karel IV", "Kněhkupectví", "Kar-\nlíně"]
+    for x in out["support"]:
+        assert text[x["start"]:x["end"]] == x["text"]
+    notes = gen.take_notes()
+    for left in ("Karla IV", "mikuláše", "Karel I"):     # 'Karla, IV' / 'karla IV' / a word prefix
+        assert any(f"{left!r} is not in the passages verbatim" in n for n in notes), left
+    assert gen.validate({"sources": []}, out) == []
+
+
+def test_empty_answers():
+    gen, inst = _teacher("Kněhkupectví Mikuláše.")
+    with pytest.raises(Skip, match="none of the proposed"):             # emptied by the checks: a failure
+        gen.parse(inst, _ans("knihkupectví", "vymyšlené"))
+    with pytest.raises(Skip, match="not kept"):                          # an explicit empty answer, not marked
+        gen.parse(inst, '{"expressions": []}')
+    gen, inst = _teacher("Kněhkupectví Mikuláše.", keep_empty=True)
     assert gen.parse(inst, '{"expressions": []}')["items"] == []
