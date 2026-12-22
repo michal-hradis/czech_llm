@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 
 import pytest
 from test_teacher_gen import NER, Mock, _text_of, config, ner_answer
@@ -26,10 +27,10 @@ def data(tmp_path):
     return pool, tmp_path / "data" / "dataset"
 
 
-def _ner_run(pool, out):
+def _ner_run(pool, out, mode="smoke", respond=None):
     """Three NER jobs; the first answer to each is malformed once, so every job takes two attempts."""
-    run = Run(config(NER), pool, CAT)
-    mock = Mock(lambda r, a: "not json" if a == 1 else ner_answer(_text_of(r)))
+    run = Run(config(NER, mode=mode), pool, CAT)
+    mock = Mock(respond or (lambda r, a: "not json" if a == 1 else ner_answer(_text_of(r))))
     with run.open(out, "s") as st:
         run.sample(st)
         run.teacher_run(st, out / "teacher", send=mock)
@@ -49,13 +50,93 @@ def test_report_counts_teacher_usage_and_checks_exclusions(data, tmp_path):
     assert t["attempts_per_job"] == {2: 3} and t["outcomes"] == {"rejected": 3, "ok": 3}
     assert t["prompt_tokens"] == 600 and t["retry_reasons"]
     ex = rep["exclusions"]["run"]
-    assert ex["checked"] and ex["violations"] == [] and ex["unknown"] == [] and ex["documents"] == 3
+    assert ex["checked"] and ex["complete"] and not ex["fatal"] and ex["problems"] == []
+    assert ex["violations"] == [] and ex["unknown"] == [] and ex["documents"] == 3
     assert rep["reuse"]["distinct_main_spans"] == 3
+    assert rep["size"]["canonical_records"] == 3 and rep["size"]["by_kind"] == {"teacher": 3}
+    assert rep["size"]["teacher_models"] == {"mock-teacher": 3}
+    assert rep["runs"][0]["role"] == "primary" and rep["runs"][0]["unfinished"] == {}
     md = (tmp_path / "rep" / "report.md").read_text()
     assert "| ext.ner | teacher | default | 3 | 0 | 0 | 100.0% |" in md
     sample = [json.loads(line) for line in open(tmp_path / "rep" / "inspect.jsonl")]
     assert sample and {r["task_id"] for r in sample} == {"ext.ner"}
     assert "verdict:" in (tmp_path / "rep" / "inspect.md").read_text()
+
+
+# ---------------------------------------------------------------- exclusion check: complete or failed
+
+def _tamper(path, fn):
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join(json.dumps(fn(json.loads(x)), ensure_ascii=False) for x in lines) + "\n")
+
+
+def _excl(rep):
+    return rep["exclusions"]["run"]
+
+
+def test_production_run_check_is_complete(data, tmp_path):
+    pool, dataset_dir = data
+    _ner_run(pool, tmp_path / "run", mode="production")
+    ex = _excl(pilot.write_report([str(tmp_path / "run")], tmp_path / "rep", dataset_dir=dataset_dir))
+    assert ex["mode"] == "production" and ex["complete"] and not ex["fatal"]
+
+
+def test_missing_dataset_fails_a_production_run_only(data, tmp_path):
+    pool, _ = data
+    _ner_run(pool, tmp_path / "prod", mode="production")
+    _ner_run(pool, tmp_path / "smoke")
+    empty = tmp_path / "no-dataset"
+    empty.mkdir()
+    rep = pilot.write_report([str(tmp_path / "prod"), str(tmp_path / "smoke")], tmp_path / "rep", dataset_dir=empty)
+    prod, smoke = rep["exclusions"]["prod"], rep["exclusions"]["smoke"]
+    assert not prod["checked"] and prod["fatal"] and any("dataset not found" in p for p in prod["problems"])
+    assert not smoke["checked"] and not smoke["fatal"]
+
+
+def test_unknown_document_fails_a_production_run(data, tmp_path):
+    pool, dataset_dir = data
+    out = tmp_path / "run"
+    _ner_run(pool, out, mode="production")
+
+    def ghost(rec):
+        rec["sources"][0]["doc_id"] = "wikipedia:no-such-document"
+        return rec
+    _tamper(out / "records.jsonl", ghost)
+    ex = _excl(pilot.write_report([str(out)], tmp_path / "rep", dataset_dir=dataset_dir))
+    assert ex["unknown"] == ["wikipedia:no-such-document"] and ex["fatal"] and not ex["complete"]
+    assert ex["violations"] == []
+
+
+def test_changed_dataset_build_fails_the_check(data, tmp_path):
+    pool, dataset_dir = data
+    out = tmp_path / "run"
+    _ner_run(pool, out, mode="production")
+    (dataset_dir / "vtest" / "build.json").write_text(json.dumps({"version": "vtest", "rebuilt": True}))
+    ex = _excl(pilot.write_report([str(out)], tmp_path / "rep", dataset_dir=dataset_dir))
+    assert ex["fatal"] and any("dataset build changed" in p for p in ex["problems"])
+
+
+def test_benchmark_manifest_of_another_build_fails_the_check(data, tmp_path):
+    pool, dataset_dir = data
+    out = tmp_path / "run"
+    _ner_run(pool, out, mode="production")
+    manifest = tmp_path / "data" / "benchmark" / "manifest.json"
+    manifest.write_text(json.dumps(gen_corpus.manifest_dict("0" * 64)))
+    ex = _excl(pilot.write_report([str(out)], tmp_path / "rep", dataset_dir=dataset_dir))
+    assert ex["fatal"] and any("benchmark manifest records dataset build" in p for p in ex["problems"])
+
+
+def test_records_of_another_build_fail_the_check(data, tmp_path):
+    pool, dataset_dir = data
+    out = tmp_path / "run"
+    _ner_run(pool, out, mode="production")
+
+    def rebuilt(rec):
+        rec["provenance"]["dataset_build_sha256"] = "f" * 64
+        return rec
+    _tamper(out / "records.jsonl", rebuilt)
+    ex = _excl(pilot.write_report([str(out)], tmp_path / "rep", dataset_dir=dataset_dir))
+    assert ex["fatal"] and any("records carry another dataset build" in p for p in ex["problems"])
 
 
 def test_report_flags_a_record_from_an_excluded_document(data, tmp_path, capsys):
@@ -93,19 +174,87 @@ def test_inspection_sample_is_stratified_and_seeded(data, tmp_path):
     out = tmp_path / "run"
     _ner_run(pool, out)
     runs = [pilot.load_run(out)]
-    a = pilot.inspection_sample(runs, per_cell=1)
-    b = pilot.inspection_sample(runs, per_cell=1)
-    assert [r["record_id"] for r in a] == [r["record_id"] for r in b]
-    cells = {(r["task_id"], pilot._route(r), pilot._status(r), pilot.period_group(pilot._main_source(r).get("period")))
-             for r in a}
-    assert len(cells) == len(a)
+    a = pilot.inspection_sample(runs)
+    b = pilot.inspection_sample(runs)
+    assert [e["record_id"] for e in a] == [e["record_id"] for e in b]
+    assert len({e["record_id"] for e in a}) == len(a)            # a record is taken once
+    # every job needed a retry: each entry shows the malformed first answer from the ledger
+    assert a and all(e["attempts"] == 2 and e["teacher_attempts"][0]["output"] == "not json"
+                     and e["teacher_attempts"][0]["outcome"] == "rejected" for e in a)
+    assert {"accepted after retry"} <= set(pilot._strata(runs[0]["records"][0]))
 
 
-def test_report_cli(data, tmp_path, monkeypatch, capsys):
+def test_unparsable_rejection_shows_the_raw_answer(data, tmp_path):
+    pool, _ = data
+    out = tmp_path / "run"
+    _ner_run(pool, out, respond=lambda r, a: "not json")
+    sample = pilot.inspection_sample([pilot.load_run(out)])
+    rej = [e for e in sample if e["status"] == "rejected"]
+    assert len(rej) == 2 and all(e["candidate"] is None for e in rej)
+    assert all([a["output"] for a in e["teacher_attempts"]] == ["not json"] * 3 for e in rej)
+    assert "*Attempt 3 (main, rejected, mock-teacher)*" in pilot.inspection_md(sample)
+
+
+def test_accepted_records_show_the_exported_example(data, tmp_path):
+    from czech_gen.present import export
+    pool, _ = data
+    out = tmp_path / "run"
+    _ner_run(pool, out)
+    export.export([out], tmp_path / "export", allow_smoke=True)
+    sample = pilot.inspection_sample([pilot.load_run(out)], export_dir=tmp_path / "export")
+    acc = [e for e in sample if e["status"] == "accepted"]
+    assert acc and all(e["rendered"] and e["rendered"]["messages"][-1]["role"] == "assistant" for e in acc)
+    md = pilot.inspection_md(sample)
+    assert "**user**" in md and "**assistant**" in md
+    ps = pilot.export_stats(tmp_path / "export")
+    t = ps["tasks"]["ext.ner"]
+    assert ps["examples"] == t["examples"] >= 3 and 1 <= t["cores_used"] <= t["pool_cores"]
+    assert 0 <= t["mixed_register_share"] <= 1 and t["prompt_chars"]["median"] > 0
+
+
+def test_mixed_register_heuristic():
+    assert pilot._FORMAL.search("Opravte chyby v textu.") and not pilot._INFORMAL.search("Opravte chyby v textu.")
+    instr = "Opravte chyby v textu. Konce řádků zachovej. Vrať celý text."
+    assert pilot._FORMAL.search(instr) and pilot._INFORMAL.search(instr)
+    assert not pilot._FORMAL.search("Oprav chyby. Vrať celý text.")
+
+
+def test_comparison_runs_are_reported_apart_and_paired(data, tmp_path):
     pool, dataset_dir = data
     out = tmp_path / "run"
     _ner_run(pool, out)
+    alt = tmp_path / "alt"
+    shutil.copytree(out, alt)
+
+    def other_teacher(rec):
+        rec["generation"]["model"] = "alt-teacher"
+        return rec
+    _tamper(alt / "records.jsonl", other_teacher)
+    # one primary instance without a record: unfinished in the primary run only
+    inst = json.loads((out / "instances.jsonl").read_text().splitlines()[0])
+    _tamper(out / "records.jsonl", lambda r: r)
+    lines = [x for x in (out / "records.jsonl").read_text().splitlines() if json.loads(x)["instance_id"] != inst["instance_id"]]
+    (out / "records.jsonl").write_text("\n".join(lines) + "\n")
+    rep = pilot.write_report([str(out)], tmp_path / "rep", dataset_dir=dataset_dir, comparison_dirs=[str(alt)])
+    assert rep["totals"]["accepted"] == 2 and rep["comparison"]["totals"]["accepted"] == 3
+    assert rep["size"]["alternative_teacher_targets"] == 3
+    assert rep["comparison"]["pairs"] == {"ext.ner": {"comparison_records": 3, "paired": 2, "both_accepted": 2}}
+    unfinished = {r["name"]: r["unfinished"] for r in rep["runs"]}
+    assert unfinished == {"run": {"ext.ner": 1}, "alt": {}}
+    pairs = [json.loads(x) for x in open(tmp_path / "rep" / "compare.jsonl")]
+    assert len(pairs) == 2 and {p["alternative"]["model"] for p in pairs} == {"alt-teacher"}
+    assert "primary better" in (tmp_path / "rep" / "compare.md").read_text()
+
+
+def test_report_cli_fails_on_an_incomplete_production_check(data, tmp_path, monkeypatch, capsys):
+    pool, dataset_dir = data
+    out = tmp_path / "run"
+    _ner_run(pool, out, mode="production")
     monkeypatch.setattr("czech_gen.pool.DATASET_DIR", dataset_dir)
     cli_main(["report", str(out), "--out", str(tmp_path / "rep"), "--gpus", "mock=1"])
     res = json.loads(capsys.readouterr().out)
-    assert res["totals"]["accepted"] == 3 and res["exclusion_violations"] == {"run": 0}
+    assert res["totals"]["accepted"] == 3 and res["exclusions"]["run"]["complete"]
+    monkeypatch.setattr("czech_gen.pool.DATASET_DIR", tmp_path / "nowhere")
+    with pytest.raises(SystemExit) as e:
+        cli_main(["report", str(out), "--out", str(tmp_path / "rep2")])
+    assert e.value.code == 1

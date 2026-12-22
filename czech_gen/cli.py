@@ -9,7 +9,7 @@
     czech-gen validate         --config C --out DIR     re-validate every stored record
     czech-gen status DIR
     czech-gen coverage                                  supported generators, their checks and limitations
-    czech-gen report DIR ... --out REPORT              pilot analysis of runs and an inspection sample (#8)
+    czech-gen report DIR ... [--comparison DIR ...] [--export D] --out REPORT   pilot analysis, inspection samples (#8)
     czech-gen morph-agreement --config C --out DIR     teacher-route morphology on UD sentences vs. the gold
     czech-gen pools generate|judge|build --config C --out DIR    instruction core pools (#24)
     czech-gen export          --runs DIR ... --out D   training messages of accepted records (#24)
@@ -137,15 +137,21 @@ def cmd_validate(args) -> None:
 
 
 def cmd_report(args) -> None:
+    """Exits 1 if a run violates the exclusions, or a production run's exclusion check cannot be
+    completed (dataset missing, unknown documents, inconsistent build or manifest hashes)."""
     from .pilot import write_report
     gpus = {}
     for g in args.gpus or []:
         name, _, n = g.partition("=")
         gpus[name] = float(n)
-    rep = write_report(args.dirs, args.out, gpus, args.per_cell)
-    _print({"totals": rep["totals"], "out": args.out,
-            "exclusion_violations": {k: len(v["violations"]) for k, v in rep["exclusions"].items()}})
-    if any(v["violations"] for v in rep["exclusions"].values()):
+    rep = write_report(args.dirs, args.out, gpus, args.per_cell, comparison_dirs=args.comparison,
+                       export_dir=args.export)
+    ex = rep["exclusions"]
+    _print({"totals": rep["totals"], "comparison_totals": (rep.get("comparison") or {}).get("totals"),
+            "size": rep["size"], "out": args.out,
+            "exclusions": {k: {"complete": v["complete"], "violations": len(v["violations"]),
+                               "unknown": len(v["unknown"]), "problems": v["problems"]} for k, v in ex.items()}})
+    if any(v["fatal"] for v in ex.values()):
         sys.exit(1)
 
 
@@ -222,10 +228,13 @@ def main(argv=None) -> None:
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_teacher_status)
     p = sub.add_parser("report")
-    p.add_argument("dirs", nargs="+", help="run directories")
+    p.add_argument("dirs", nargs="+", help="run directories of the pilot dataset (primary)")
+    p.add_argument("--comparison", nargs="*", default=[],
+                   help="run directories of alternative teachers on primary instances (reported apart)")
+    p.add_argument("--export", help="a training export of the primary runs (czech-gen export): rendered examples")
     p.add_argument("--out", required=True, help="report directory (keep it with the data: inspect.md has source text)")
     p.add_argument("--gpus", nargs="*", help="GPUs per teacher profile, e.g. gemma-31b=1")
-    p.add_argument("--per-cell", type=int, default=3, help="inspection records per task/route/status/period cell")
+    p.add_argument("--per-cell", type=int, default=1, help="multiplier of the inspection records per stratum")
     p.set_defaults(fn=cmd_report)
     p = sub.add_parser("morph-agreement")
     p.add_argument("--config", required=True)
