@@ -21,6 +21,7 @@ This page grows with each #28 PR. Implemented so far:
 | Text versions | `ext.text_diff` (new) |
 | Selective edits | `rw.selective_edit` (new) |
 | Edit commands (#55) | `rw.selective_edit`: literal, positional and compound commands |
+| Inline edit markup (#56) | `rw.apply_inline_edits` (new); the `inline_edit_markup` representation of `rw.selective_edit` |
 
 ## Page furniture, duplicated text and discontinuities
 
@@ -614,3 +615,93 @@ documents were tried.
 - **Not covered.** Case-insensitive matching, regular expressions, word, line or character
   positions, nested selections ("the second word of the third sentence"), and inline edit
   markup (#56).
+
+## Inline edit markup (#56)
+
+Code:
+- `czech_tasks/inline_edits.py`: the convention, with parse, apply, revert and marking.
+- `czech_gen/det/inline.py`: the sampler and generator.
+- The `inline_edit_markup` rendering in `czech_tasks/render.py` and its check in
+  `czech_tasks/checks.py`.
+
+Run config: `configs/generation/det_inline.yaml`.
+
+**The convention.** One flat set of tags, neither nested nor overlapping:
+
+| Tag | Meaning |
+|---|---|
+| `<delete>text</delete>` | delete the text |
+| `<insert>text</insert>` | insert the text here |
+| `<replace new="nové">text</replace>` | replace the text by `nové` |
+| `<uppercase>text</uppercase>`, `<lowercase>text</lowercase>` | change the letter case |
+
+- **Exact content.** Spaces inside a tag belong to the edit, and nothing outside the tags
+  changes.
+- **Escaping.** In `new`, `&` is written `&amp;` and `"` is written `&quot;`. Everything else is
+  literal.
+- **Only these exact tags are markup.** A `<` or a foreign tag such as `<b>` is ordinary text. A
+  text that contains one of the convention's tag strings literally is not used, because its
+  markup would be ambiguous.
+- **Applying** the markup gives the edited text. **Reverting** it gives the original: the marked
+  content is kept and the inserts are dropped.
+
+**Two directions.**
+
+1. **Applying inline instructions: `rw.apply_inline_edits`** (new task ID, because the input
+   contract differs: the instructions are inside the text). The sampler places `n_edits` (0–6)
+   tags in code on a clean passage, on words and phrases of 1–3 words within a line:
+   - a deletion takes the space that joins it, so the result has no doubled space;
+   - an insertion is a word of the same document with a following space, before a word;
+   - a replacement is another word of the document;
+   - a case change has something to change.
+
+   Spec options set the shares of:
+   - empty tags (`<insert></insert>`, `<delete></delete>`; `empty_share`);
+   - a tag right after the previous one (`adjacent_share`);
+   - replacement values in straight quotes, escaped as `&quot;` (`literal_share`).
+
+   The marked input is a recorded `replace_spans` transform of the source span. The target is
+   `text_edit` of the marked input: each tag is replaced by its result. Validation recomputes
+   the target and checks two things: applying the markup gives the target, and reverting it
+   gives the source span. `n_edits: 0` has no markup and expects the text unchanged.
+2. **Marking a command's edits: the `inline_edit_markup` representation of
+   `rw.selective_edit`.** This is a representation, not a new task. The canonical edits are
+   rendered as tags:
+   - an insertion → `<insert>`;
+   - a deletion → `<delete>`;
+   - an edit that only changes the case → `<uppercase>` / `<lowercase>`;
+   - text added around unchanged text (wrapping) → two inserts around it;
+   - text removed around it (quotes, parentheses) → two deletes around it;
+   - anything else → `<replace>`.
+
+   The format clause states the convention. The check parses the markup and requires that
+   reverting it gives the source exactly. Inline OCR corrections keep their own
+   `inline_corrections` representation.
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is stored in `data/generation/det-56-inline`, with readable examples in
+`sample_apply_inline.md` and `sample_selective_markup.md`. All 80 `rw.apply_inline_edits` records
+are accepted, and validation finds no problems.
+
+| | |
+|---|---|
+| Tags per record: 0 / 1 / 2 / 3 / 4 / 5 / 6 | 8 / 10 / 12 / 24 / 14 / 9 / 3 |
+| Tags: delete / insert / replace / uppercase / lowercase | 67 / 61 / 53 / 28 / 16 |
+| Empty tags / quoted replacement values / adjacent tag pairs | 6 / 8 / 11 |
+| Period: historical / contemporary | 40 / 40 |
+
+All 150 `rw.selective_edit` records of the #55 batch render as `inline_edit_markup`. Each
+rendering round-trips: reverting it gives the input and applying it gives the target. Every
+operation has presentable examples.
+
+### Limitations
+
+- **One flat convention.** No nesting, no overlapping tags, no other attributes or entities.
+- **Mechanical instructions.** Inserted and replacing words are any words of the document.
+  Tags act within a line on 1–3 words; there are no sentence-level tags in the apply direction.
+- **Coarse marking.** The marking direction marks the canonical edits as they are, so a
+  sequential compound command (edits from the character alignment, widened to whole words)
+  gives coarser `<replace>` tags than its steps. A capitalized-words change is a `<replace>`.
+- **Free text.** No evaluation-time parser beyond the format check: `czech_bench` scoring of
+  marked outputs is not part of the frozen benchmark.

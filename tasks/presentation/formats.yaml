@@ -89,6 +89,11 @@ renderings:
     clauses:
       - 'Vrať původní text, ve kterém každou opravu označíš značkou <opr puv="původní">opraveno</opr>. Jinak text neměň.'
       - 'Vypiš celý text a každé opravené místo zapiš jako <opr puv="původní znění">nové znění</opr>; zbytek ponech beze změny.'
+  text_edit.inline_edit_markup:
+    clauses:
+      - 'Nevypisuj upravený text: vrať původní text a každou úpravu v něm vyznač značkou <delete>…</delete> (smazat), <insert>…</insert> (vložit), <replace new="nové">původní</replace> (nahradit), <uppercase>…</uppercase> nebo <lowercase>…</lowercase> (velká / malá písmena). Jinak text neměň.'
+      - 'Úpravy neprováděj, jen je vyznač v původním textu: mazané <delete>…</delete>, vkládané <insert>…</insert>, nahrazované <replace new="nové znění">původní znění</replace>, převod na velká písmena <uppercase>…</uppercase> a na malá <lowercase>…</lowercase>. Mezery patří do značky jen tehdy, když se mažou nebo vkládají; zbytek textu opiš beze změny.'
+    empty: ["Pokud není co upravit, vrať text beze značek.", "Když se nic nemění, opiš text beze změny a bez značek."]
   text_edit.flagged_spans:
     clauses:
       - "Vrať původní text beze změn a podezřelá místa pouze označ značkou <chyba>...</chyba>. Nic neopravuj."

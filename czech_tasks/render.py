@@ -222,6 +222,12 @@ def _text_edit(rendering, t, source, opts):
             cur = e["end"]
         out.append(source[cur:])
         return "".join(out)
+    if rendering == "inline_edit_markup":
+        from .inline_edits import MarkupError, mark_edits
+        try:
+            return mark_edits(source, edits)
+        except MarkupError as e:
+            raise NotDetermined(f"inline_edit_markup: {e}") from e
     if rendering == "flagged_spans":
         return _wrap(source, [e for e in edits if e["end"] > e["start"]],
                      lambda e: "<chyba>", lambda e: "</chyba>")

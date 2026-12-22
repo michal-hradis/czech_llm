@@ -541,7 +541,7 @@ tasks:
       notes: "Edits typed by the operation (a sequential compound command: edits of the character alignment between the input and the result, type compound). Removals separated only by spaces are merged; a removal takes the space that joins it (the following one, or the preceding one before punctuation or a line end); a removal that empties a paragraph takes the paragraph with its blank line. Removing characters deletes only them, except that a whitespace-separated word left empty is removed with its space. Moved or duplicated sentences are joined by one space, paragraphs by a blank line; a numbered paragraph starts with \"1. \" or \"1) \"."
     representations:
       default: corrected_text
-      supported: [corrected_text, unchanged_marker]
+      supported: [corrected_text, unchanged_marker, inline_edit_markup]
     generation:
       method: deterministic
       description: The matches are found in code (exact, case-sensitive, whole words or any string) and the operation applied to the selected ones (czech_gen.det.selective, #28). Commands are plans sampled in code; the Czech command and the edited text are both derived from the plan (czech_gen.det.commands, #55).
@@ -598,4 +598,67 @@ tasks:
       boundaries only (no words, lines or sections by position); positions go up to the tenth
       and the last / last but one. Compound commands combine different operations; independent
       ones never overlap, sequential ones are not required to depend on their order.
-    related: [rw.anonymize, corr.artifact_cleanup, ext.text_diff]
+    related: [rw.anonymize, corr.artifact_cleanup, ext.text_diff, rw.apply_inline_edits]
+
+  - id: rw.apply_inline_edits
+    name: Provedení úprav vyznačených přímo v textu
+    purpose: Apply edits marked inline in the text (delete, insert, replace, upper or lower case) with an explicit tag convention and return the clean edited text, leaving everything outside the tags unchanged (#56). The input modality differs from rw.selective_edit, where the edit is a separate command.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage of 30-300 words with inline edit tags: <delete>…</delete>, <insert>…</insert>, <replace new=\"…\">…</replace>, <uppercase>…</uppercase>, <lowercase>…</lowercase> (czech_tasks/inline_edits.py)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical]
+      select: {text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [30, 300]
+      notes: >-
+        Clean passages (contemporary edited text, historical transcriptions) without any tag
+        string of the convention. The tags are placed in code on words and phrases of 1-3 words:
+        a deletion takes the space that joins it, an insertion is a word or phrase of the same
+        document with its space, a replacement is another word of the document, a case change
+        affects 1-3 words. Adjacent tags, empty tags and attribute values with escaped quotation
+        marks occur by configurable shares.
+    parameters:
+      - {name: n_edits, values: 0-6, description: "tags in the text, empty ones included (n_edits=0: no markup, the text stays as it is)"}
+    canonical_target:
+      type: text_edit
+      notes: "Edits of the marked input: each tag (with its content) replaced by its result: nothing (delete, or an empty tag), the inserted text, the new value, the content in upper or lower case. Edit types are the tag names. Text outside the tags is unchanged."
+    representations:
+      default: corrected_text
+      supported: [corrected_text, unchanged_marker]
+    generation:
+      method: deterministic
+      description: Tags are placed on the passage in code (a recorded replace_spans transform of the source span); the target applies them (czech_gen.det.inline, #56).
+      resources: [dataset_contemporary, dataset_historical]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [recomputed from the source span and the recorded tags, applying the markup to the input gives the target, reverting it gives the source span]
+      format: [representation checks]
+      metric: [exact match]
+    edge_cases:
+      description: "No tags (n_edits=0): the text unchanged / BEZ ZMĚN. Empty tags (<insert></insert>, <delete></delete>) change nothing but disappear."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Text obsahuje vyznačené úpravy: <delete>…</delete> smaž, <insert>…</insert> vlož, <replace new=\"X\">…</replace> nahraď textem X, <uppercase>…</uppercase> převeď na velká písmena a <lowercase>…</lowercase> na malá. Proveď je a značky odstraň; mezery uvnitř značek patří k úpravě a mimo značky nic neměň.", style: descriptive}
+      - {text: "Proveď v textu všechny úpravy zapsané značkami (<delete> smazat, <insert> vložit, <replace new=\"…\"> nahradit hodnotou new, <uppercase> a <lowercase> změnit velikost písmen). Zbytek textu ponech přesně tak, jak je.", style: explicit_output}
+      - {text: "V textu jsou značky úprav. Uplatni je: obsah <delete> zmizí, obsah <insert> se vloží, <replace new=\"…\"> se nahradí hodnotou new, <uppercase> a <lowercase> změní velikost písmen. Text mimo značky se nemění.", style: explicit_output}
+      - {text: "Do textu jsem zapsal úpravy jako značky <delete>, <insert>, <replace new=\"…\">, <uppercase> a <lowercase>. Můžeš je provést a poslat mi čistý text bez značek?", style: user_request}
+      - {text: "Proveď úpravy vyznačené značkami <delete>, <insert>, <replace new=\"…\">, <uppercase> a <lowercase>.", style: terse}
+    examples:
+      - input: {text: "Večer přijel vlakem do <delete>malého </delete>města u řeky. Ráno navštívil <replace new=\"Brno\">Prahu</replace> a odpoledne se vrátil domů. <uppercase>pozor</uppercase>, vlak jede."}
+        parameters: {n_edits: 3}
+        target:
+          text: "Večer přijel vlakem do města u řeky. Ráno navštívil Brno a odpoledne se vrátil domů. POZOR, vlak jede."
+          edits: [{original: "<delete>malého </delete>", replacement: "", type: delete}, {original: "<replace new=\"Brno\">Prahu</replace>", replacement: "Brno", type: replace}, {original: "<uppercase>pozor</uppercase>", replacement: "POZOR", type: uppercase}]
+        representation: corrected_text
+        output: "Večer přijel vlakem do města u řeky. Ráno navštívil Brno a odpoledne se vrátil domů. POZOR, vlak jede."
+    limitations: >-
+      One flat tag convention: no nesting, no overlapping tags, no other attributes or entities
+      than &amp; and &quot; in new. Tags act on words and phrases of 1-3 words within a line; the
+      edits are mechanical (an inserted or replacing word is any word of the document). A text
+      that contains a tag string literally is not used. The opposite direction (marking the
+      edits of a command in the original text) is the inline_edit_markup representation of
+      rw.selective_edit.
+    related: [rw.selective_edit, corr.ocr_correct, ext.text_diff]
