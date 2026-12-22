@@ -386,3 +386,127 @@ def test_shortening_within_limit_needs_no_request(pool, tmp_path):
         assert r["target"]["text"] == r["input"]["text"] and r["generation"]["attempts"] == 0
     assert not calls
     _check_and_present(run, pool, recs)
+
+
+# ----------------------------------------------------------------------------- keyphrases, keywords
+
+KEYWORDS = {"ext.keyphrases": {"n": 3, "sampler": "generic_text", "generator": "keyphrase_teacher",
+                               "length_words": [60, 300], "parameters": {"k": 3, "phrase_length": "both"}},
+            "sum.keywords_generate": {"n": 3, "sampler": "generic_text", "generator": "keywords_teacher",
+                                      "length_words": [60, 300], "parameters": {"n": 3, "kind": "keywords"}}}
+
+
+def keyword_teacher(req, attempt):
+    c = req["messages"][1]["content"]
+    text = _text_of(req)
+    if c.startswith("Select the"):
+        got, seen = [], set()
+        for w in re.findall(r"\w{8,}", text):                  # long words, distinct stems
+            if w.lower()[:5] not in seen:
+                seen.add(w.lower()[:5])
+                got.append(w)
+        return json.dumps({"keyphrases": got[:3]}, ensure_ascii=False)
+    return json.dumps({"items": ["obecní samospráva", "venkov", "spolkový život"]}, ensure_ascii=False)
+
+
+def test_keyphrases_and_keywords(pool, tmp_path):
+    run, rep, recs = run_tasks(pool, tmp_path, KEYWORDS, keyword_teacher)
+    assert rep["progress"] == {"ext.keyphrases": {"accepted": 3}, "sum.keywords_generate": {"accepted": 3}}, rep
+    for r in recs:
+        if r["task_id"] == "ext.keyphrases":
+            t = r["target"]
+            assert t["ranked"] and len(t["spans"]) == 3
+            assert all(r["input"]["text"][s["start"]:s["end"]] == s["text"] for s in t["spans"])
+    _check_and_present(run, pool, recs)
+
+
+def test_keyphrase_and_keyword_checks():
+    from czech_gen.teacher_ext.keywords import KeyphraseTeacher, KeywordsTeacher
+    text = "Obecní zastupitelstvo schválilo opravu mostu. Most přes potok bude kamenný a obecní zastupitelstvo ho zaplatí."
+    inst = {"input": {"text": text}, "parameters": {"k": 2, "phrase_length": "both"}}
+    kp = KeyphraseTeacher(None)
+    t = kp.parse(inst, json.dumps({"keyphrases": ["oprava mostu.", "Obecní zastupitelstvo"]}, ensure_ascii=False)
+                 .replace("oprava mostu.", "opravu mostu."))
+    assert [s["text"] for s in t["spans"]] == ["opravu mostu", "Obecní zastupitelstvo"] and t["ranked"]
+    assert t["spans"][1]["start"] == 0                                         # first occurrence
+    with pytest.raises(Reject, match="not written like this"):
+        kp.parse(inst, json.dumps({"keyphrases": ["oprava mostu", "obecní zastupitelstvo"]}, ensure_ascii=False))
+    with pytest.raises(Reject, match="exactly 2"):
+        kp.parse(inst, json.dumps({"keyphrases": ["most"]}, ensure_ascii=False))
+    with pytest.raises(Reject, match="near-duplicate"):
+        kp.parse(inst, json.dumps({"keyphrases": ["Obecní zastupitelstvo", "obecní zastupitelstvo"]}, ensure_ascii=False))
+    kw = KeywordsTeacher(None)
+    inst = {"input": {"text": text}, "parameters": {"n": 3, "kind": "topic_labels"}}
+    with pytest.raises(Reject) as e:
+        kw.parse(inst, json.dumps({"items": ["text", "most, potok", "oprava mostů", "opravy mostu"]}, ensure_ascii=False))
+    msg = str(e.value)
+    assert "exactly 3" in msg and "generic" in msg and "comma" in msg and "duplicate" in msg
+
+
+# ----------------------------------------------------------------------------- topic, custom categories
+
+CLASSIFY = {"cls.topic": {"n": 3, "sampler": "topic_passage", "generator": "topic_teacher", "length_words": [40, 300],
+                          "parameters": {"label_mode": "single", "label_source": "teacher",
+                                         "definitions": "with_definitions", "label_set_size": 5}},
+            "cls.custom_categories": {"n": 2, "sampler": "category_items", "generator": "categories_teacher",
+                                      "length_words": [60, 900], "item_words": [5, 150],
+                                      "parameters": {"multi_label": True, "definitions": "names_only",
+                                                     "uncertain_label": "none", "n_items": 2}}}
+
+
+def classify_teacher(req, attempt):
+    c = req["messages"][1]["content"]
+    labels = [x[2:].split(" (")[0] for x in c.split("\n") if x.startswith("- ") and not x.startswith("- Use")
+              and not x.startswith("- Judge") and not x.startswith("- Decide") and not x.startswith('- "')]
+    key = "labels" if c.startswith("Classify") else "categories"
+    return json.dumps({key: [sorted(labels)[0]]}, ensure_ascii=False)     # order-independent
+
+
+def test_topic_and_categories(pool, tmp_path, monkeypatch):
+    from czech_gen.teacher_ext import classify
+    monkeypatch.setattr(classify.CategoryItems, "GENRES", classify.CategoryItems.GENRES + ("fiction",))
+    run, rep, recs = run_tasks(pool, tmp_path, CLASSIFY, classify_teacher)
+    acc = {t: v.get("accepted", 0) for t, v in rep["progress"].items()}
+    assert acc["cls.topic"] >= 1 and acc["cls.custom_categories"] >= 1, rep
+    for r in recs:
+        t = r.get("target")
+        if r["task_id"] == "cls.topic" and t:
+            assert t["label_set"][-1] == "jiné" and len(t["labels"]) == 1
+            assert r["derived"] == [{"field": "label_set", "kind": "given", "rule": "topic_label_set"}]
+        if r["task_id"] == "cls.custom_categories" and t:
+            assert set(t["per_item"]) == set(r["input"]["items"]) and "jiné" in t["label_set"]
+    _check_and_present(run, pool, recs)
+
+
+def test_classify_checks():
+    from czech_gen.teacher_ext.classify import CategoriesTeacher, TopicTeacher, label_names, topic_hits
+    assert label_names("sport (zápasy, kluby), místní samospráva, jiné") == ["sport", "místní samospráva", "jiné"]
+    assert topic_hits("Fotbalový zápas skončil, hráči a trenér slavili.")["sport"] == 4
+    inst = {"input": {"text": "x", "label_set": "sport (zápasy, kluby), kultura, jiné"},
+            "parameters": {"label_mode": "multi"}, "strata": {}}
+    tt = TopicTeacher(None)
+    reqs = tt.requests(inst)
+    assert reqs["a"]["messages"][1]["content"].index("- sport") < reqs["a"]["messages"][1]["content"].index("- kultura")
+    assert reqs["b"]["messages"][1]["content"].index("- kultura") < reqs["b"]["messages"][1]["content"].index("- sport")
+    assert tt.parse_part(inst, "a", '{"labels": ["Kultura", "sport (zápasy, kluby)"]}') == ["sport", "kultura"]
+    with pytest.raises(Reject, match="not in the label set"):
+        tt.parse_part(inst, "a", '{"labels": ["politika"]}')
+    with pytest.raises(Reject, match="only alone"):
+        tt.parse_part(inst, "a", '{"labels": ["jiné", "sport"]}')
+    assert tt.combine(inst, {"a": ["sport", "kultura"], "b": ["sport", "kultura"]})["labels"] == ["sport", "kultura"]
+    with pytest.raises(Reject, match="disagree"):
+        tt.combine(inst, {"a": ["sport"], "b": ["sport", "kultura"]})
+    single = {**inst, "parameters": {"label_mode": "single"}}
+    with pytest.raises(Reject, match="exactly one"):
+        tt.parse_part(single, "a", '{"labels": ["sport", "kultura"]}')
+    ct = CategoriesTeacher(None)
+    ci = {"input": {"items": {"k1": "a", "k2": "b"}, "categories": "sport, kultura"},
+          "parameters": {"multi_label": False, "uncertain_label": "nelze rozhodnout"}, "sources": [{"genre": "news"}]}
+    assert len(ct.requests(ci)) == 6
+    assert ct.parse_part(ci, "k1/a", '{"categories": ["nelze rozhodnout"]}') == ["nelze rozhodnout"]
+    t = ct.combine(ci, {"k1/a": ["sport"], "k1/b": ["sport"], "k1/c": ["kultura"],
+                        "k2/a": ["jiné"], "k2/b": ["jiné"], "k2/c": ["jiné"]})
+    assert t["per_item"] == {"k1": ["sport"], "k2": ["jiné"]} and t["label_set"][-2:] == ["jiné", "nelze rozhodnout"]
+    with pytest.raises(Reject, match="no majority .* on 1"):
+        ct.combine(ci, {"k1/a": ["sport"], "k1/b": ["kultura"], "k1/c": ["jiné"],
+                        "k2/a": ["jiné"], "k2/b": ["jiné"], "k2/c": ["jiné"]})

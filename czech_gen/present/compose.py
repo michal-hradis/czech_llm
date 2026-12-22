@@ -42,7 +42,7 @@ NUMERALS = {1: "jeden", 2: "dva", 3: "tři", 4: "čtyři", 5: "pět", 6: "šest"
 # placeholders whose value comes from the record's input: an instruction using one of them names
 # something specific to this input (a word, the label subset, the first item), so it cannot be
 # shared with a demonstration on another input
-INPUT_DEPENDENT = {"words", "word", "features", "label_set", "types", "first_id", "max_words"}
+INPUT_DEPENDENT = {"words", "word", "features", "label_set", "types", "first_id", "max_words", "categories"}
 UNIT = {"sentence": ("věta", "větu"), "paragraph": ("odstavec", "odstavec"), "line": ("řádek", "řádek"),
         "clause": ("klauze", "klauzi")}
 

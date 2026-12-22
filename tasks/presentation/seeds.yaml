@@ -38,6 +38,17 @@ seeds:
   corr.whitespace_hyphenation:
     0: {when: {operations: [join_lines], keep_paragraphs: [true]}, states: [keep_paragraphs]}
     1: {when: {operations: [word_boundaries]}}
+  cls.topic:
+    0: {when: {label_mode: [single]}, states: [label_set, label_mode, other]}
+    1: {when: {label_mode: [multi]}, states: [label_mode]}
+    2: {when: {label_mode: [single]}, states: [label_set]}
+  cls.custom_categories:
+    0: {when: {multi_label: [true]}, states: [categories, multi_label, other]}
+    1: {states: [categories]}
+    2: {states: [categories, other]}
+  ext.keyphrases:
+    0: {when: {k: [5, 6, 7, 8, 9, 10]}, states: [k, verbatim]}
+    1: {states: [verbatim]}
   ext.ner:
     0: {when: {label_set: [all]}, states: [label_set]}
     1: {exclude: "names two fixed types (a subset the record may not have)"}
@@ -67,6 +78,9 @@ seeds:
   rw.shorten:
     0: {when: {keep: [[main_message, dates, persons]]}, states: [max_words, keep, no_new_information]}
     1: {states: [max_words]}
+  sum.keywords_generate:
+    0: {when: {kind: [keywords]}, states: [n]}
+    1: {when: {kind: [topic_labels]}, states: [kind, form]}
   ret.query_generate:
     0: {exclude: "\"{n_queries} vyhledávací dotazy\" is ungrammatical for 1 and 5; the count is a stated clause"}
     1: {when: {lexical_overlap: [avoid]}, states: [lexical_overlap]}
