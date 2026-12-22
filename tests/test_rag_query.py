@@ -11,7 +11,8 @@ from czech_gen.interfaces import Reject
 from czech_gen.pool import SourcePool
 from czech_gen.present import Presenter
 from czech_gen.rag.queries import (CLEAR, DIMENSIONS, TAXONOMIES, ClassifyTeacher, ExpansionTeacher,
-                                   QueryBundleTeacher, project_labels, query_noise)
+                                   QueryBundleTeacher, project_annotation, project_labels,
+                                   query_noise)
 from czech_gen.render import applicable_renderings, check_rendered, render_target
 from czech_gen.run import Run
 from czech_gen.sample import SpecError
@@ -66,7 +67,7 @@ def bundle_answer(text: str, n: int, broken: str | None = None) -> str:
                    "verbose": f"Dobrý den, chtěl bych se prosím zeptat na jednu věc, {q[0].lower()}{q[1:]} Moc děkuji za odpověď.",
                    "english": "What happened when the council met?", "context": f"Zajímá mě, že {' '.join(w[:5]).lower()}.",
                    "followup": "A co se stalo potom?", "underspecified": "Co se stalo?",
-                   "clarification": "Kterou událost máte na mysli?"})
+                   "clarification": "Kterou událost máte na mysli?", "broad": "Dějiny obce"})
     if broken:
         qs[0][broken] = "" if broken != "clarification" else "Kterou událost máte na mysli."
     d = {"queries": qs}
@@ -192,28 +193,51 @@ def test_decompose_clarify_and_classification_targets(pool, tmp_path):
                 assert len(r["target"]["labels"]) == 1
 
 
-def test_bundle_checks_and_retry(pool, tmp_path):
-    tasks = {"ret.query_generate": TASKS["ret.query_generate"]}
+def test_a_broken_variant_is_left_out_without_a_retry(pool, tmp_path):
+    tasks = {k: TASKS[k] for k in ("ret.query_generate", "ret.query_rewrite", "ret.query_clarify")}
     for broken in ("followup", "clarification"):
         run, recs, mock = run_chain(pool, tmp_path / broken, tasks, QueryTeacherMock(broken))
         assert {r["validation"]["status"] for r in recs} == {"accepted"}
-        assert all(r["generation"]["attempts"] == 2 for r in recs)
+        bundles = [r for r in recs if r["task_id"] == "ret.query_generate"]
+        assert all(r["generation"]["attempts"] == 1 for r in bundles)
+        pair = {"followup": ("context", "followup"), "clarification": ("underspecified", "clarification")}[broken]
+        for r in bundles:
+            v0 = r["target"]["variants"][0]
+            assert not set(pair) & set(v0) and "keywords" in v0     # the pair is left out, the rest kept
+            assert set(pair) <= set(r["target"]["variants"][1])
+        ups = {r["record_id"]: r for r in bundles}
+        for r in recs:                                               # no projection uses the missing pair
+            if r["task_id"] == "ret.query_rewrite" and r["parameters"]["goal"] == "resolve_context" \
+                    and not r["strata"]["unchanged"]:
+                assert "followup" in ups[r["strata"]["from_record"]]["target"]["variants"][r["strata"]["query"]]
+            if r["task_id"] == "ret.query_clarify" and r["parameters"]["ambiguous"]:
+                assert "clarification" in ups[r["strata"]["from_record"]]["target"]["variants"][r["strata"]["query"]]
     inst = {"parameters": {"n_queries": 1, "style": "question"}, "input": {"text": "Obec opravila most."}}
+    gen = QueryBundleTeacher(None)
     ans = json.loads(bundle_answer("Obec opravila most.", 1))
     ans["queries"][0]["keywords"] = "kdy obec opravila most přes potok u mlýna?"
-    with pytest.raises(Reject, match="keywords"):
-        QueryBundleTeacher(None).parse(inst, json.dumps(ans, ensure_ascii=False))
-    ans = json.loads(bundle_answer("Obec opravila most.", 1))
     ans["queries"][0]["followup"] = ans["queries"][0]["query"]
-    with pytest.raises(Reject, match="followup must differ"):
-        QueryBundleTeacher(None).parse(inst, json.dumps(ans, ensure_ascii=False))
+    t = gen.parse(inst, json.dumps(ans, ensure_ascii=False))
+    assert {"keywords", "followup", "context"}.isdisjoint(t["variants"][0]) and "verbose" in t["variants"][0]
+    notes = gen.take_notes()
+    assert any("keywords left out" in n for n in notes) and any("followup left out" in n for n in notes)
+    # a lexical cue of a reference to the passage is a diagnostic: "Text státní hymny" is a real request
+    ans = json.loads(bundle_answer("Obec opravila most.", 1))
+    ans["queries"][0]["keywords"] = "text státní hymny"
+    t = gen.parse(inst, json.dumps(ans, ensure_ascii=False))
+    assert t["variants"][0]["keywords"] == "text státní hymny"
+    # an underspecified variant need not be shorter
+    ans["queries"][0]["underspecified"] = "Kdy byla postavena ta katedrála, o které se mluví?"
+    assert "underspecified" in gen.parse(inst, json.dumps(ans, ensure_ascii=False))["variants"][0]
 
 
 def test_expansion_and_classification_checks():
     inst = {"parameters": {"expansion_type": "synonyms", "max_items": 2}, "input": {"query": "obecní rada"}}
     gen = ExpansionTeacher(None)
     assert gen.parse(inst, '{"expressions": []}') == {"items": [], "ordered": False}
-    for bad, why in ((["a", "b", "c"], "at most 2"), (["obecní rada"], "already in the query"), (["rada"], "already in the query"), (["a", "A"], "not all different"),
+    # whole words only: "rad" or "radnice" are not in "obecní rada"
+    assert gen.parse(inst, '{"expressions": ["radnice", "rad"]}')["items"] == ["radnice", "rad"]
+    for bad, why in ((["a", "b", "c"], "at most 2"), (["obecní rada"], "already in the query"), (["Rada"], "already in the query"), (["a", "A"], "not all different"),
                      (["jedna dva tři čtyři pět"], "more than 4")):
         with pytest.raises(Reject, match=why):
             gen.parse(inst, json.dumps({"expressions": bad}, ensure_ascii=False))
@@ -250,9 +274,23 @@ def test_unsupported_configurations_are_refused(pool):
         Run(config(bad), pool, CAT)
 
 
-def test_expansion_words_must_be_known_word_forms(pool):
+def test_unknown_expansion_words_are_a_diagnostic(pool):
     gen = ExpansionTeacher(pool)
-    inst = {"parameters": {"expansion_type": "synonyms", "max_items": 5}, "input": {"query": "obecní les"}}
+    inst = {"parameters": {"expansion_type": "historical_vocabulary", "max_items": 5}, "input": {"query": "obecní les"}}
     assert gen.parse(inst, '{"expressions": ["obecní pokladny", "Josef Novák"]}')["items"]
-    with pytest.raises(Reject, match="not a Czech word form"):
-        gen.parse(inst, '{"expressions": ["obecní pokladnyy"]}')
+    gen.take_notes()
+    # a rare historical form absent from the pool lexicon is kept, with a note
+    assert gen.parse(inst, '{"expressions": ["obecní pokladnyy"]}')["items"] == ["obecní pokladnyy"]
+    assert any("not in the pool lexicon" in n for n in gen.take_notes())
+
+
+def test_one_annotation_projects_to_every_dimension_and_taxonomy():
+    ann = {d: list(s["labels"])[:2 if s["multi"] else 1] for d, s in DIMENSIONS.items()}
+    for dim in DIMENSIONS:
+        assert project_annotation(ann, dim, None, True) == ann[dim]
+        assert project_annotation(ann, dim, None, False) == ann[dim][:1]
+        for tax in range(len(TAXONOMIES.get(dim, []))):
+            got = project_annotation(ann, dim, tax, True)
+            assert got and set(got) <= set(TAXONOMIES[dim][tax])
+    # an explicit date is a time restriction, not necessarily the past (a query about 2030)
+    assert project_labels("temporal_scope", 0, ["konkrétní datum nebo rozmezí"]) == ["vymezené období"]

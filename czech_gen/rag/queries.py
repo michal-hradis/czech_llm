@@ -5,7 +5,8 @@ One teacher call per passage writes the intermediate annotations (`query_bundle`
 ret.query_generate): the realistic queries the passage answers, each with its evidence quotes,
 and for every query the same information need in other forms (a keyword query, a wordy user
 message, an English query, a context-dependent follow-up with its preceding turn, an
-underspecified version with the question that would clarify it), plus one combined question
+underspecified version with the question that would clarify it, a broad exploratory version that
+needs no clarification), plus one combined question
 asking for all of them. The variants are written *from* the clean query, so the clean query is
 the known target of the inverse operation (reverse generation):
 
@@ -20,8 +21,9 @@ the known target of the inverse operation (reverse generation):
 | ret.query_clarify | the underspecified query | the clarification question |
 
 No-change and control items use the clean query itself (spelling, clarity and resolve_context
-return it unchanged; a simple query decomposes into itself; a specific query needs no
-clarification). These targets are projections of the bundle record (`FromRecord`, no further
+return it unchanged; a simple query decomposes into itself; a specific query or its broad form
+needs no clarification). A variant that fails its format check is left out of the bundle, and only
+the projections that need it skip that query. These targets are projections of the bundle record (`FromRecord`, no further
 teacher call); they are silver, as the bundle is a teacher's.
 
 ret.query_expansion and ret.query_classify are teacher annotations of the queries and variants
@@ -79,10 +81,15 @@ and conditions, nothing added and nothing left out.
   query that refers to that subject only by a pronoun, "tam", "tehdy" or by leaving it out, so it
   can be understood only together with the context. The follow-up together with the context
   means exactly the query.
-- "underspecified": a shorter version of the query that leaves out an essential detail it
-  contains (the name of the person, place, organization or thing, or the time), so that a search
-  engine could not tell what exactly the user wants; it differs from the follow-up. And
-  "clarification": one short Czech question to the user that asks for the missing detail.{combined}
+- "underspecified": the query rewritten so that it cannot be answered or searched usefully
+  without asking the user: its subject is an unresolved reference or ambiguous ("Kdy se narodil?",
+  "Kdy byla postavena ta katedrála?"), or a constraint the answer depends on is missing ("Jak
+  dopadly volby?" without saying which). Being short or general is not enough: it must leave
+  open what exactly the user means. It differs from the follow-up (it has no preceding context).
+  And "clarification": one short Czech question to the user that asks for the missing detail.
+- "broad": a broader, exploratory version of the query on the same subject (the general topic,
+  an overview), which is still a clear search request that makes sense without asking the user
+  anything.{combined}
 
 The user has not seen the passage: no query or form may refer to "the text", "the article", "the
 passage" or "the document" the information comes from.
@@ -92,31 +99,43 @@ PASSAGE:
 {text}
 >>>
 
-JSON: {"queries": [{"query": "...", "evidence": ["..."]{style_json}, "keywords": "...", "verbose": "...", "english": "...", "context": "...", "followup": "...", "underspecified": "...", "clarification": "..."}]{combined_json}}"""
+JSON: {"queries": [{"query": "...", "evidence": ["..."]{style_json}, "keywords": "...", "verbose": "...", "english": "...", "context": "...", "followup": "...", "underspecified": "...", "clarification": "...", "broad": "..."}]{combined_json}}"""
 COMBINED = ('\n- "combined" (once, for all queries together): one natural Czech question, as a user with a '
             "complex information need would ask it, that asks for the information of all the queries at once.")
-VARIANTS = ("keywords", "verbose", "english", "context", "followup", "underspecified", "clarification")
+VARIANTS = ("keywords", "verbose", "english", "context", "followup", "underspecified", "clarification", "broad")
+# variants that are only usable together: a follow-up needs its context, a clarification its
+# underspecified query
+PAIRS = (("context", "followup"), ("underspecified", "clarification"))
 
 
 class QueryBundleTeacher(QueryTeacher):
     """ret.query_generate with the query variants as intermediate annotations (target
     `variants`, one dict per query, and `combined`). The queries themselves are checked as by
-    query_teacher."""
+    query_teacher (a failure rejects the bundle); a variant that fails its format check is left
+    out of the bundle (a note), and the projections that need it skip that query. No variant
+    problem rejects the bundle or asks for a retry."""
     name = "query_bundle"
-    version = "2"
-    prompt_version = "bundle-2"
-    max_output_tokens = 2400
+    version = "3"
+    prompt_version = "bundle-3"
+    max_output_tokens = 2600
     checks = QueryTeacher.checks + (
-        "every query has all variants, each a non-empty single line",
-        "keywords: at most 8 words, not a question; followup, underspecified and combined differ from the queries",
-        "underspecified: fewer words than the query, not the follow-up",
-        "no query or form refers to the passage (\"v textu\", \"tento článek\", ...)",
-        "clarification is a question (ends with '?')", "combined is given for two or more queries")
+        "a variant is kept only if it is a non-empty single line; context/followup and "
+        "underspecified/clarification only as pairs",
+        "keywords: at most 8 words, not a question; followup, underspecified, broad and combined differ "
+        "from the query",
+        "clarification is a question (ends with '?')")
     diagnostics = QueryTeacher.diagnostics + (
-        "english not identified as English; verbose not longer than the query",)
+        "english not identified as English; verbose not longer than the query; underspecified not shorter than "
+        "the query or equal to the follow-up",
+        "a query or variant that looks like it refers to the passage (\"v textu\", \"tento článek\", ...): a "
+        "lexical cue, which can be a meaningful standalone request (\"Text státní hymny\")",
+        "a variant left out of the bundle, with the reason")
     limitations = QueryTeacher.limitations + (
-        "the variants keep the information need of the query by instruction only (no judge)",
-        "only English as the foreign query language")
+        "the variants keep the information need of the query by instruction only (no judge); the reverse "
+        "route is silver, not a proof of semantic equivalence",
+        "only English as the foreign query language",
+        "every bundle starts from a narrowly answerable passage: document-free topic/discovery, known-document "
+        "and mixed-intent needs are a follow-up")
 
     def prompt_template(self):
         return BUNDLE_PROMPT + COMBINED + repr(STYLE_Q) + repr(OVERLAP_Q)
@@ -140,50 +159,61 @@ class QueryBundleTeacher(QueryTeacher):
         target = super().parse(inst, output)
         d, _ = parse_json(output)
         items = target["items"]
-        problems, variants = [], []
         qs = [q for q in d["queries"] if isinstance(q.get("query"), str) and q["query"].strip()]
-        for query, q in zip(items, qs):
-            v = {}
-            for name in VARIANTS:
-                try:
-                    v[name] = one_line(q.get(name), name)
-                except Reject as e:
-                    problems.append(f"{query!r}: {e}")
-            if len(v) < len(VARIANTS):
-                continue
-            kw = v["keywords"]
-            if n_words(kw) > 8 or kw.rstrip().endswith("?"):
-                problems.append(f"{query!r}: keywords must be 2-6 words, not a question")
-            for name in ("followup", "underspecified"):
-                if v[name].casefold() == query.casefold():
-                    problems.append(f"{query!r}: {name} must differ from the query")
-            if n_words(v["underspecified"]) >= n_words(query):
-                problems.append(f"{query!r}: underspecified must leave out a detail (fewer words than the query)")
-            if v["underspecified"].casefold() == v["followup"].casefold():
-                problems.append(f"{query!r}: underspecified must differ from the follow-up")
-            leaks = [name for name in ("query",) + VARIANTS if name != "clarification" and refers_to_passage(query if name == "query" else v[name])]
-            if leaks:
-                problems.append(f"{query!r}: {', '.join(leaks)} refer to the passage; the user has not seen it")
-            if not v["clarification"].rstrip().endswith("?"):
-                problems.append(f"{query!r}: clarification must be a question")
-            if guess_language(v["english"]) not in ("en", "und"):
-                self.note(f"diagnostic: english variant identified as {guess_language(v['english'])}")
-            if n_words(v["verbose"]) <= n_words(query):
-                self.note("diagnostic: verbose variant not longer than the query")
-            variants.append(v)
+        variants = [self.query_variants(query, q) for query, q in zip(items, qs)]
         combined = None
         if len(items) > 1:
             try:
                 combined = one_line(d.get("combined"), "combined")
                 if combined.casefold() in {q.casefold() for q in items}:
-                    problems.append("combined must differ from every query")
-                if refers_to_passage(combined):
-                    problems.append("combined refers to the passage; the user has not seen it")
+                    raise Reject("combined does not differ from a query")
             except Reject as e:
-                problems.append(str(e))
-        if problems:
-            raise Reject("; ".join(problems))
+                self.note(f"diagnostic: combined left out: {e}")
+                combined = None
+            if combined and refers_to_passage(combined):
+                self.note("diagnostic: combined may refer to the passage")
         return {**target, "variants": variants, "combined": combined}
+
+    def query_variants(self, query: str, q: dict) -> dict:
+        """The usable variants of one query: each that passes its format check (others are left
+        out, with a note); a pair only when both parts pass."""
+        v = {}
+        for name in VARIANTS:
+            try:
+                v[name] = one_line(q.get(name), name)
+            except Reject as e:
+                self.note(f"diagnostic: variant left out: {e}")
+        drop = set()
+        kw = v.get("keywords")
+        if kw is not None and (n_words(kw) > 8 or kw.rstrip().endswith("?")):
+            drop.add(("keywords", "more than 8 words or a question"))
+        for name in ("followup", "underspecified", "broad"):
+            if name in v and v[name].casefold() == query.casefold():
+                drop.add((name, "equal to the query"))
+        if "clarification" in v and not v["clarification"].rstrip().endswith("?"):
+            drop.add(("clarification", "not a question"))
+        for name, why in sorted(drop):
+            self.note(f"diagnostic: variant {name} left out: {why}")
+            v.pop(name, None)
+        for a, b in PAIRS:
+            if (a in v) != (b in v):
+                self.note(f"diagnostic: variant {a if a in v else b} left out: its pair is missing")
+                v.pop(a, None)
+                v.pop(b, None)
+        if "underspecified" in v:
+            if n_words(v["underspecified"]) >= n_words(query):
+                self.note("diagnostic: underspecified not shorter than the query")
+            if "followup" in v and v["underspecified"].casefold() == v["followup"].casefold():
+                self.note("diagnostic: underspecified equal to the follow-up")
+        leaks = [name for name in ("query",) + VARIANTS
+                 if name != "clarification" and refers_to_passage(query if name == "query" else v.get(name, ""))]
+        if leaks:
+            self.note(f"diagnostic: {', '.join(leaks)} may refer to the passage")
+        if "english" in v and guess_language(v["english"]) not in ("en", "und"):
+            self.note(f"diagnostic: english variant identified as {guess_language(v['english'])}")
+        if "verbose" in v and n_words(v["verbose"]) <= n_words(query):
+            self.note("diagnostic: verbose variant not longer than the query")
+        return v
 
 
 PASSAGE_REF = re.compile(
@@ -193,8 +223,9 @@ PASSAGE_REF = re.compile(
 
 
 def refers_to_passage(s: str) -> bool:
-    """A query or variant that points at the passage it was written from ("v textu", "tento
-    článek"): the user has not seen it."""
+    """A lexical cue that a query or variant points at the passage it was written from ("v
+    textu", "tento článek"). A diagnostic only: such a text can be a meaningful standalone
+    request ("Text státní hymny")."""
     return bool(PASSAGE_REF.search(s))
 
 
@@ -205,6 +236,14 @@ def bundle_ok(rec: dict) -> bool:
 
 def pick(ctx, tid: str, rec: dict, what: str, n: int) -> int:
     return int(ctx.u(tid, what, rec["record_id"]) * n)
+
+
+def pick_with(ctx, tid: str, rec: dict, what: str, need: tuple[str, ...] = ()) -> int | None:
+    """A query of the bundle (seeded) among those whose variants include all of `need`; None if
+    no query has them (a variant can be left out of a bundle)."""
+    t = rec["target"]
+    ks = [k for k in range(len(t["items"])) if all(n in t["variants"][k] for n in need)]
+    return ks[pick(ctx, tid, rec, what, len(ks))] if ks else None
 
 
 # ============================================================================ deterministic noise
@@ -261,10 +300,18 @@ class RewriteFromBundle(FromRecordSampler):
         tid = task["id"]
         goal = ctx.parameters(task, spec, doc)["goal"]
         t = rec["target"]
-        k = pick(ctx, tid, rec, "query", len(t["items"]))
-        q, v = t["items"][k], t["variants"][k]
         unchanged = goal in ("spelling", "clarity", "resolve_context") and \
             ctx.u(tid, "unchanged", rec["record_id"]) < spec.get("unchanged_share", 0.12)
+        need = {"spelling": (), "retrieval_keywords": ("keywords", "verbose"), "clarity": ("verbose",),
+                "resolve_context": ("context", "followup"), "to_czech": ("english",)}.get(goal, ())
+        if unchanged and goal == "clarity":
+            need = ()
+        if unchanged and goal == "resolve_context":
+            need = ("context",)
+        k = pick_with(ctx, tid, rec, "query", need)
+        if k is None:
+            return None
+        q, v = t["items"][k], t["variants"][k]
         extra = {"query": k, "goal": goal, "unchanged": unchanged}
         inp, derived = {}, []
         if goal == "spelling":
@@ -384,31 +431,43 @@ CLEAR = "Dotaz je dostatečně jasný."
 
 
 class ClarifyFromBundle(FromRecordSampler):
-    """ret.query_clarify: an underspecified query of a bundle (target: its clarification
-    question) or, with `clear_share` (default 0.4), the specific query (target: CLEAR)."""
+    """ret.query_clarify: an underspecified query of a bundle (an unresolved reference or a
+    missing constraint; target: its clarification question) or, with `clear_share` (default
+    0.4), a control that needs no clarification (target: CLEAR): the specific query or, with
+    `broad_share` of the controls (default 0.5), its broad exploratory form, so that being
+    general is not taught as being unclear."""
     name = "clarify_from_bundle"
-    version = "1"
+    version = "2"
 
     def build(self, ctx, task, spec, rec, doc):
         if not bundle_ok(rec):
             return None
         t, tid = rec["target"], task["id"]
-        k = pick(ctx, tid, rec, "query", len(t["items"]))
         clear = ctx.u(tid, "clear", rec["record_id"]) < spec.get("clear_share", 0.4)
-        q = t["items"][k] if clear else t["variants"][k]["underspecified"]
+        if clear:
+            k = pick_with(ctx, tid, rec, "query")
+            broad = "broad" in t["variants"][k] and ctx.u(tid, "broad", rec["record_id"]) < spec.get("broad_share", 0.5)
+            variant = "broad" if broad else "query"
+        else:
+            k = pick_with(ctx, tid, rec, "query", ("underspecified", "clarification"))
+            if k is None:
+                return None
+            variant = "underspecified"
+        q = t["items"][k] if variant == "query" else t["variants"][k][variant]
         return ({"ambiguous": not clear}, {"query": q},
-                [generated_input(rec, "query", query=k, variant="query" if clear else "underspecified")],
-                {"query": k, "clear": clear})
+                [generated_input(rec, "query", query=k, variant=variant)],
+                {"query": k, "clear": clear, "input_variant": variant})
 
 
 class ClarifyFromBundleGen(FromRecord):
     name = "clarify_from_bundle"
-    version = "1"
+    version = "2"
 
     def expected_input(self, inst, up):
         s = inst["strata"]
         v = up["target"]["variants"][s["query"]]
-        return {"query": up["target"]["items"][s["query"]] if s["clear"] else v["underspecified"]}
+        var = s.get("input_variant") or ("query" if s["clear"] else "underspecified")
+        return {"query": up["target"]["items"][s["query"]] if var == "query" else v[var]}
 
     def target(self, inst):
         up, s = self.upstream(inst), inst["strata"]
@@ -423,7 +482,8 @@ class ClarifyFromBundleGen(FromRecord):
 
 # ============================================================================ query inputs of the annotation tasks
 
-INPUT_VARIANTS = {"query": 4, "keywords": 2, "verbose": 2, "followup": 2, "underspecified": 2, "combined": 1}
+INPUT_VARIANTS = {"query": 4, "keywords": 2, "verbose": 2, "followup": 2, "underspecified": 2, "broad": 1,
+                  "combined": 1}
 
 
 class QueryFromBundle(FromRecordSampler):
@@ -441,9 +501,12 @@ class QueryFromBundle(FromRecordSampler):
             return None
         t, tid = rec["target"], task["id"]
         k = pick(ctx, tid, rec, "query", len(t["items"]))
-        w = {n: x for n, x in self.variants(spec).items() if n != "combined" or t.get("combined")}
+        w = {n: x for n, x in self.variants(spec).items()
+             if (t.get("combined") if n == "combined" else n == "query" or n in t["variants"][k])}
         if not self.with_context:
             w.pop("followup", None)
+        if not w:
+            return None
         name = ctx.rng(tid, "variant", rec["record_id"]).choices(list(w), list(w.values()))[0]
         if name == "query":
             inp = {"query": t["items"][k]}
@@ -502,16 +565,27 @@ class ExpansionFromBundle(QueryFromBundle):
         return spec.get("variants") or {"keywords": 3, "query": 1}
 
 
+NON_LATIN = re.compile(r"[\u0370-\u03ff\u0400-\u04ff\u0590-\u06ff\u3040-\u9fff]")
+
+
+def in_query(x: str, query: str) -> bool:
+    """The expression occurs in the query as whole words (case ignored): "rada" is in "obecní
+    rada", not in "radnice"."""
+    xs, qs = [w.casefold() for w in words(x)], [w.casefold() for w in words(query)]
+    return bool(xs) and any(qs[i:i + len(xs)] == xs for i in range(len(qs) - len(xs) + 1))
+
+
 class ExpansionTeacher(TeacherGenerator):
     name = "expansion_teacher"
-    version = "4"
+    version = "5"
     prompt_version = "expansion-3"
     max_output_tokens = 400
     SUPPORTED = {"expansion_type": ("synonyms", "related_entities", "historical_vocabulary", "mixed")}
     checks = ("a list of at most max_items distinct, non-empty single-line expressions of at most 4 words",
-              "no expression that is already in the query", "an empty list is a valid answer",
-              "every lower-case word is a word form of the pool lexicon (seen 3+ times in non-OCR text): no "
-              "misspelled or invented words")
+              "no expression that is already in the query as whole words", "Latin script only",
+              "an empty list is a valid answer")
+    diagnostics = ("lower-case words not in the pool lexicon (seen 3+ times in non-OCR text): rare inflections, "
+                   "historical spellings and technical terms are valid, so this is a note for inspection only",)
     limitations = ("inflected_forms not generated (needs MorfFlex)",
                    "the relation of each expression is the teacher's; historical terms are not checked against "
                    "the historical part of the dataset; no judge")
@@ -544,7 +618,7 @@ class ExpansionTeacher(TeacherGenerator):
         if not isinstance(xs, list):
             raise Reject('"expressions" must be a list')
         items, problems = [], []
-        q = inst["input"]["query"].casefold().strip()
+        q = inst["input"]["query"]
         for x in xs:
             try:
                 x = one_line(x, "expression")
@@ -553,11 +627,13 @@ class ExpansionTeacher(TeacherGenerator):
                 continue
             if n_words(x) > 4:
                 problems.append(f"{x!r} has more than 4 words; give single terms, not rewordings of the query")
-            if x.casefold() in q:
+            if NON_LATIN.search(x):
+                problems.append(f"{x!r} is not in Latin script")
+            if in_query(x, q):
                 problems.append(f"{x!r} is already in the query; give other expressions")
             unknown = self.unknown_words(x)
             if unknown:
-                problems.append(f"{x!r}: {', '.join(unknown)} is not a Czech word form (misspelled or invented)")
+                self.note(f"diagnostic: {x!r}: {', '.join(unknown)} not in the pool lexicon")
             items.append(x)
         if len({x.casefold() for x in items}) != len(items):
             problems.append("the expressions are not all different")
@@ -652,7 +728,7 @@ TAXONOMIES = {
          "seznam": ["výčet"], "jiné": ["jiné", "nejasné"]},
     ],
     "temporal_scope": [
-        {"bez času": ["bez časového určení"], "minulost": ["konkrétní datum nebo rozmezí", "historické období"],
+        {"bez času": ["bez časového určení"], "vymezené období": ["konkrétní datum nebo rozmezí", "historické období"],
          "dnešek": ["současnost"]},
     ],
 }
@@ -663,7 +739,8 @@ TAXONOMY_NOTES = {
     "konkrétní údaj": "jediný fakt", "konkrétní text": "dokument nebo citace",
     "širší informace": "informace o osobě, události nebo tématu obecně",
     "proč nebo jak": "vysvětlení nebo definice", "krátký údaj": "jméno, místo, datum nebo číslo",
-    "delší text": "vysvětlení, definice nebo dokument", "minulost": "určité datum nebo historické období",
+    "delší text": "vysvětlení, definice nebo dokument",
+    "vymezené období": "určité datum, rozmezí let nebo pojmenované období (minulé i budoucí)",
 }
 
 CLASSIFY_PROMPT = """Classify the search query below (written by a user of a search engine over Czech
@@ -702,6 +779,14 @@ def label_set_text(dimension: str, taxonomy: int | None, definitions: bool) -> t
     if definitions:
         return labels, "; ".join(f"{lab} ({TAXONOMY_NOTES[lab]})" if lab in TAXONOMY_NOTES else lab for lab in labels)
     return labels, ", ".join(labels)
+
+
+def project_annotation(annotation: dict, dimension: str, taxonomy: int | None, multi_label: bool) -> list[str]:
+    """The target labels of any dimension and label set from one stored annotation (every
+    dimension is annotated in one call, independent of the record's dimension): the same
+    annotation serves every dimension/taxonomy example without another inference request."""
+    labels = project_labels(dimension, taxonomy, annotation[dimension])
+    return labels if multi_label else labels[:1]
 
 
 def project_labels(dimension: str, taxonomy: int | None, labels: list[str]) -> list[str]:
@@ -798,10 +883,7 @@ class ClassifyTeacher(TeacherGenerator):
             raise Reject("; ".join(problems))
         self._diagnose(inst, ann)
         p, s = inst["parameters"], inst["strata"]
-        dim = p["dimension"]
-        labels = project_labels(dim, s.get("taxonomy"), ann[dim])
-        if not p.get("multi_label"):
-            labels = labels[:1]
+        labels = project_annotation(ann, p["dimension"], s.get("taxonomy"), bool(p.get("multi_label")))
         return {"labels": labels, "label_set": list(s["labels"]), "multi_label": bool(p.get("multi_label")),
                 "per_item": None, "annotation": ann}
 

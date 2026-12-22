@@ -48,6 +48,7 @@ tasks:
     sampler: clarify_from_bundle
     generator: clarify_from_bundle
     clear_share: 0.4
+    broad_share: 0.5            # of the clear controls: the broad exploratory form
   ret.query_expansion:
     n: 20
     from_task: ret.query_generate

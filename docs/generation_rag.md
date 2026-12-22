@@ -23,7 +23,8 @@ and, for every query, the same information need in other forms:
 | `verbose` | a wordy, informal user message with the same request and no added detail |
 | `english` | the query in English |
 | `context` + `followup` | an earlier user turn naming the subject, and a follow-up that refers to it by a pronoun, "tam", "tehdy" or ellipsis |
-| `underspecified` + `clarification` | the query with an essential detail left out, and the question that asks for it |
+| `underspecified` + `clarification` | the query with an unresolved reference, an ambiguous subject or a missing constraint the answer depends on, and the question that asks for it |
+| `broad` | a broader, exploratory form of the query that is still clear without asking the user (a control for clarification) |
 | `combined` (once per bundle) | one question asking for all the queries' information |
 
 The record is an ordinary `ret.query_generate` record: its target `items` are the queries. The
@@ -31,6 +32,11 @@ variants are intermediate annotations in the same target (`variants`, `combined`
 grounds the generation only: no student input of the derived tasks contains it (the passage is a
 `context` source, and the inputs are `generated` texts that name the bundle record, its model,
 prompt and request).
+
+A bundle is accepted when its queries pass `query_teacher`'s checks. A variant that fails its own
+format check is left out of the bundle with a note (context/follow-up and
+underspecified/clarification only as pairs), and only the projections that need that variant skip
+the query: one broken optional variant does not discard the bundle or cost a retry.
 
 ### Derived tasks
 
@@ -47,7 +53,7 @@ bundle record and its teacher. They are silver, because the bundle is a teacher'
 | `ret.query_rewrite` to_czech | the English query (`query_language: en`) | the query | |
 | `ret.query_rewrite` retrieval_keywords | the question or the wordy message | the keyword variant | |
 | `ret.query_decompose` (subqueries) | the combined question | the queries | 25 % one query, which decomposes into itself |
-| `ret.query_clarify` (new) | the underspecified query | the clarifying question | 40 % the specific query: „Dotaz je dostatečně jasný.“ |
+| `ret.query_clarify` (new) | the underspecified query | the clarifying question | 40 % a control: the specific query or (half of the controls, `broad_share`) its broad exploratory form; target „Dotaz je dostatečně jasný.“ |
 
 Two teacher annotations of the queries and variants follow:
 
@@ -67,7 +73,9 @@ Two teacher annotations of the queries and variants follow:
   - suitable retrieval strategy (multi-label).
 
   The record keeps the whole annotation (`annotation`), and its target is the record's
-  dimension. `taxonomy: user_defined` shows a user-defined grouping of the default labels (for
+  dimension. The request does not depend on the dimension, and `project_annotation` gives the
+  target of any dimension and label set from the stored annotation, so a later projection route
+  can make examples of other dimensions without another inference request. `taxonomy: user_defined` shows a user-defined grouping of the default labels (for
   example vyhledání faktu / dohledání dokumentu / průzkum tématu), optionally with definitions.
   Its labels are a deterministic projection of the same annotation. The inputs are drawn from
   all variants (query, keywords, wordy message, follow-up with context, underspecified, combined),
@@ -78,25 +86,28 @@ Two teacher annotations of the queries and variants follow:
 Every record gets the common validation of #21 and the format check of its default rendering.
 On top of that:
 
-- **Bundle** (rejected, with feedback for a retry):
-  - all of `query_teacher`'s checks;
-  - every variant is present and a single line;
+- **Bundle** (rejected, with feedback for a retry): all of `query_teacher`'s checks on the
+  queries and their evidence.
+- **Variants** (a failing variant is left out of the bundle, with a note; no retry):
+  - a non-empty single line;
   - keywords are at most 8 words and not a question;
-  - follow-up, underspecified and combined differ from the queries;
-  - underspecified has fewer words than the query and differs from the follow-up;
-  - the clarification is a question;
-  - no query or variant refers to the passage ("v textu", "tento článek"…): the user has not seen it.
-- **Bundle diagnostics** (notes, not gates): the English variant is not identified as English,
-  or the wordy variant is not longer than the query.
+  - follow-up, underspecified, broad and combined differ from the query;
+  - the clarification is a question.
+- **Bundle diagnostics** (notes, not gates):
+  - the English variant is not identified as English;
+  - the wordy variant is not longer than the query;
+  - the underspecified variant is not shorter than the query, or equals the follow-up;
+  - a query or variant that may refer to the passage ("v textu", "tento článek"…). This is a
+    lexical cue only: "Text státní hymny" is a meaningful standalone request.
 - **Projections** (`FromRecord`): validation recomputes both the input and the target from the
   bundle record. For spelling it recomputes the noise from the recorded recipe. A tampered input
   or target is a problem.
 - **Expansion:**
-  - at most `max_items` distinct expressions of at most 4 words;
-  - none is already in the query;
-  - every lower-case word is a word form of the pool lexicon (seen 3+ times in non-OCR text of
-    the pool, the lexicon of corr.spelling_correct), which catches misspelled or invented words.
-    Names and words with digits are not checked.
+  - at most `max_items` distinct expressions of at most 4 words, in Latin script;
+  - none is already in the query as whole words ("rada" is in "obecní rada", "radnice" is not);
+  - diagnostic only: lower-case words not in the pool lexicon (seen 3+ times in non-OCR text).
+    Rare inflections, historical spellings and technical terms are valid expansions, so this
+    is a note for inspection, not a gate.
 - **Classification:**
   - labels come from each dimension's set, and a single-label dimension has exactly one;
   - the target is the projection of the annotation;
@@ -130,30 +141,37 @@ Additions to the presentation files:
 `tests/fixtures/present/records.jsonl` holds smoke records of the new tasks (redistributable
 sources only, `scripts/make_present_fixtures.py --merge --tasks …`).
 
-### Smoke run (2026-12-22)
+### Smoke run (2026-12-22, after the review of #41)
 
 - **Configuration:** `configs/generation/rag_query.yaml` on v0.2 train with the bench-0.2
   exclusions, `mode: smoke`.
 - **Teacher:** Gemma 4 31B IT through OpenRouter (`configs/teachers/gemma-4-31b.openrouter.yaml`:
   temperature 0, seed 0, thinking off).
-- **Storage:** `data/generation/rag-query-35`, internal storage.
-- **Cost:** $0.03 for the whole chain.
+- **Storage:** `data/generation/rag-query-35b`, internal storage (the first run, with the
+  stricter gates, is `rag-query-35`).
+- **Cost:** $0.05 for the whole chain.
 
 | task | accepted | rejected | composition |
 |---|---|---|---|
-| ret.query_generate (bundles) | 36 | 4 | 20 born-digital, 10 OCR, 10 transcriptions requested |
-| ret.query_rewrite | 30 | 0 | spelling 10, resolve_context 10, retrieval_keywords 5, clarity 3, to_czech 2; 5 unchanged |
-| ret.query_decompose | 16 | 0 | 12 combined, 4 simple |
-| ret.query_clarify | 16 | 0 | 10 underspecified, 6 clear |
-| ret.query_expansion | 18 | 2 | all four types; 2 empty |
-| ret.query_classify | 20 | 0 | all eight dimensions; 5 user-defined taxonomies |
+| ret.query_generate (bundles) | 39 | 1 | 20 born-digital, 10 OCR, 10 transcriptions requested; no variant left out |
+| ret.query_rewrite | 30 | 0 | spelling 14, resolve_context 7, retrieval_keywords 4, to_czech 3, clarity 2; 4 unchanged |
+| ret.query_decompose | 16 | 0 | 11 combined, 5 simple |
+| ret.query_clarify | 16 | 0 | 8 underspecified, 7 specific and 1 broad controls |
+| ret.query_expansion | 20 | 0 | all four types; 2 empty |
+| ret.query_classify | 20 | 0 | all eight dimensions; 2 user-defined taxonomies |
 
-Bundles were rejected for:
-- an evidence quote that was not verbatim (2);
-- an underspecified variant that was not shorter (2).
-
-Expansions were rejected for an invented word or a term already in the query. `czech-gen
+The rejected bundle quoted its evidence inexactly three times. The bundle diagnostics were: the
+underspecified form equal to the follow-up (11; both lack the subject, which is expected), an
+English variant identified as Czech (5, short names), an underspecified form not shorter than the
+query (2) and a possible reference to the passage (7, among them "Kdo podle textu zajistil…",
+which would deserve a rewrite; the cue is kept as a diagnostic, as the review asks). `czech-gen
 validate` finds no problems.
+
+The underspecified forms now leave a reference unresolved ("Kam se stěhují?" → "Které
+organizace nebo stanice se stěhují?"; "Kdo to napsal?"); the broad forms are clear topic
+requests ("Klimatické podmínky v Rabacu"). Without the lexicon gate, the expansions include
+invented or garbled forms ("městsképřistupnice", "vázací datum") and one mixed-script word, now
+rejected by the Latin-script check added after this run; they are diagnostics for inspection.
 
 ### What the samples show
 
@@ -175,7 +193,7 @@ validate` finds no problems.
     better but not checked mechanically.
 - **Weak:** Gemma's historical vocabulary is mostly modern synonyms, abbreviations or names
   ("Všeobecná fakultní nemocnice" for VFN). Its related entities sometimes drift ("Karel IV."
-  for "pan Václav"). The lexicon check removes misspellings, but not drift. Expansion records
+  for "pan Václav"). Without a lexicon gate misspellings remain too (a diagnostic). Expansion records
   need a stronger teacher, or review, before large-scale use. historical_vocabulary in
   particular should not be weighted up on this teacher.
 
@@ -183,10 +201,11 @@ validate` finds no problems.
 
 - All query-only targets are teacher silver. The variants keep the information need by
   instruction only.
-- Only one kind of ambiguity is constructed: a detail left out. Multiple word senses and vague
-  topics are not.
+- Ambiguity is constructed from a specific query (an unresolved reference or a missing
+  constraint); multiple word senses are not. A broad query is a control that needs no
+  clarification.
 - English is the only foreign query language (de is refused).
-- Queries come only from passages. Document-free queries are not generated, so information
-  needs follow the corpus.
+- Queries come only from passages, so every bundle starts from a narrowly answerable need.
+  Document-free topic/discovery, known-document and mixed-intent needs are a follow-up.
 - Topic is not a classification dimension (cls.topic covers it).
 - inflected_forms expansion and need_facets decomposition are not generated.
