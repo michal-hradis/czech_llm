@@ -49,7 +49,7 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `morph.text_restore` | `text_restore_from_lemmas` → `restore_from_lemmas` | Derived from accepted `morph.lemmatize` records (`from_task`): the same passage with lemmas written over the words; the target is the original. See [inverse lemmatization](#inverse-lemmatization-59). | mode all_words / selected; n_selected 1–6; features none / given |
 | `morph.pos_tag` | `ud_sentences` → `ud_annotation` | UD UPOS, as above. In selected mode, categorially ambiguous words. | mode; tag_names; tagset_scope (rendering) |
 | `morph.feature_identify` | `ud_sentences` → `ud_annotation` | One word with 1–3 requested UD features, or "all". Forms that the treebank annotates with several feature sets are preferred. | features; n_words 1 |
-| `rw.anonymize` | `identifier_insertion` → `anonymize_target` | A clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails, birth dates, rodná čísla (valid check digit, agreeing with the person's birth date) and ID card numbers, bank accounts (valid mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
+| `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
 
 Every record records how its target was made:
 - `generation.method` is `deterministic`, or `annotation` for UD.
@@ -111,7 +111,9 @@ On top of these, each generator checks its own target:
     exactly the target lower- or upper-cased; corruption none has no edits, any other has some.
   - **anonymization:** every inserted identifier has the form of its type; the requested mentions
     number n_targets; no requested value remains in the output and every other identifier is
-    unchanged; the source passage holds nothing that looks like an identifier.
+    unchanged; the source passage (route insertion) holds nothing that looks like an identifier, and a
+    synthetic background (route synthetic) holds no digit or identifier cue and, with the recorded
+    insertions, gives exactly the input.
   - **OCR:** at least 70 % of the words are unchanged; a clean input has no edits; a noisy input
     has edits; an aligned_real record has its reference transcription.
 - **ordering:** the order is a permutation of the item ids, not the presented order, and its
@@ -326,7 +328,13 @@ doesn't make, rather than mislabelling it.
   pseudonyms (inflected to the original case) need NER, coreference and morphology: the
   catalogue's teacher route and #58. Identifiers are inserted into contemporary text only, in
   fixed carrier wordings; real identifiers in running text are not used, so the passages that
-  contain any are skipped. A removal mode (deleting the value) is not offered: the remaining cue
+  contain any are skipped. That screen is heuristic: a real passage can still hold an unscreened
+  requested identifier (e.g. an address cued by a town only, with no postal code), which then
+  stays unchanged in the target, wrongly. The synthetic route (complete annotation by
+  construction, including the empty records) is mixed in for that reason; the insertion route is
+  kept for natural backgrounds and checked by reading samples, not by ever more filters. Values
+  are synthetic: reserved e-mail domains, rodná čísla and accounts that fail their checks; phone
+  and ID card numbers have no public check and are random strings in realistic formats. A removal mode (deleting the value) is not offered: the remaining cue
   ("tel. ,") has no single right form.
 - **Unsupported configurations:**
   - whitespace_hyphenation operations dehyphenate and join_lines;

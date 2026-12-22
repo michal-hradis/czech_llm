@@ -24,12 +24,13 @@ def test_synthetic_identifiers_have_their_form():
         for kind in A.TYPES + A.DISTRACTOR_ONLY:
             v = A.value_of(kind, who, rng)
             assert A.PATTERNS[kind].fullmatch(v), (kind, v)
+        # deliberately invalid: never a real rodné číslo or bank account; e-mails on reserved domains
         rc = A.birth_number(*who["birth"], who["female"], rng)
-        assert int(rc.replace("/", "")) % 11 == 0
-        acc = A.account_number(rng).split("/")[0]
-        w = [6, 3, 7, 9, 10, 5, 8, 4, 2, 1]
-        for part in acc.split("-"):
-            assert sum(int(c) * k for c, k in zip(part.zfill(10), w)) % 11 == 0
+        assert int(rc.replace("/", "")) % 11 != 0
+        num = A.account_number(rng).split("/")[0].split("-")[-1]
+        assert A._mod11(num, A.ACCOUNT_WEIGHTS) != 0
+        domain = A.value_of("emails", who if rng.random() < 0.5 else None, rng).split("@")[1]
+        assert domain in ("example.com", "example.org", "example.net") or domain.endswith(".example")
 
 
 def test_suspect_passages_are_recognized():
@@ -37,6 +38,15 @@ def test_suspect_passages_are_recognized():
               "Bytem v Praze.", "PSČ 110 00", "účet 123456789/0800"):
         assert A.suspect(s), s
     assert not A.suspect("V roce 1918 vzniklo Československo. Měl 2 500 obyvatel.")
+
+
+def test_synthetic_backgrounds_hold_no_identifier():
+    for kind, b in A.BACKGROUNDS.items():
+        for x in b["sentences"] + b["heads"]:
+            assert not A.suspect(x) and not any(c.isdigit() for c in x), (kind, x)
+    for seed in range(50):
+        head, body = A.synthetic_background(random.Random(seed))
+        assert head and body and "\n\n\n" not in body
 
 
 def test_edits_number_placeholders_per_type_and_value():
@@ -65,6 +75,11 @@ def test_carriers_hold_exactly_the_requested_mentions():
         for k, a, b in ids:
             assert A.PATTERNS[k].fullmatch(out[a:b]), (k, out[a:b])
         assert "  " not in out and "\n\n\n" not in out
+        values = {out[a:b] for _k, a, b in ids}
+        for line in out.split("\n"):        # a contact-block line holds its label and value only
+            label, sep, rest = line.partition(": ")
+            if sep and label in A.BLOCK_LABEL.values():
+                assert rest in values, line
 
 
 @pytest.mark.parametrize("mode", list(A.MODES))
@@ -113,6 +128,28 @@ def test_a_tampered_record_is_rejected(det_pool, tmp_path):
     e = r["target"]["edits"][0]
     leaky = {**r["target"], "text": r["target"]["text"].replace(e["replacement"], e["original"], 1), "edits": r["target"]["edits"][1:]}
     assert g.validate(r, leaky)
+
+
+@pytest.mark.parametrize("share", [0.0, 1.0])
+def test_both_routes_give_valid_records(det_pool, tmp_path, share):
+    tasks = task(TID, 8, length_words=[10, 200], parameters={"mode": "placeholder"},
+                 synthetic_share=share, n_targets={0: 1, 2: 1}, empty_share=0.5)
+    run, sample, gen, recs = run_tasks(det_pool, tmp_path, tasks)
+    acc = accepted(recs, TID)
+    assert acc, (sample[TID], gen.get(TID))
+    route = "synthetic" if share else "insertion"
+    for r in acc:
+        assert check_record(r, det_pool, CAT, run.generators[TID], run.expected_provenance()) == []
+        d = next(x for x in r["derived"] if x["field"] == "text")
+        assert d["params"]["recipe"]["route"] == route
+        assert len(r["target"]["edits"]) == r["parameters"]["n_targets"]
+        if share:
+            assert [s["role"] for s in r["sources"]] == ["context"]
+            assert d["kind"] == "generated" and r["input"]["text"].split("\n\n")[0] in \
+                {h for b in A.BACKGROUNDS.values() for h in b["heads"]}
+            bad = {**d, "params": {**d["params"], "background": d["params"]["background"] + " Tel. 777 123 456."}}
+            tampered = {**r, "derived": [bad if x is d else x for x in r["derived"]]}
+            assert run.generators[TID].validate(tampered, r["target"])
 
 
 def test_unsupported_settings_are_refused(det_pool):

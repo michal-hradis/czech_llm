@@ -1,5 +1,6 @@
 # Anonymization of requested identifier types with known targets (#28, docs/generation_deterministic.md):
-# synthetic identifiers inserted into clean contemporary passages of dataset v0.2 train, with the
+# synthetic identifiers inserted into clean contemporary passages of dataset v0.2 train (route insertion)
+# or into fully synthetic notices, letters and minutes (route synthetic, complete annotation), with the
 # definitive bench-0.2 exclusions. No teacher is involved, so the run is a production run.
 #
 #   uv run czech-gen sample   --config configs/generation/det_anonymize.yaml --out data/generation/det-28-anonymize
@@ -25,3 +26,5 @@ tasks:
     max_distractors: 3
     repeat_share: 0.25
     block_share: 0.3
+    synthetic_share: 0.35    # fully controlled synthetic backgrounds
+    empty_share: 0.3         # synthetic records with n_targets 0 that hold no identifier at all

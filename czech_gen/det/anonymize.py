@@ -1,6 +1,8 @@
 """Anonymization of requested identifier types with known targets (#28): rw.anonymize.
 
-A clean contemporary passage gets 1-4 short carrier sentences (or a contact block) with
+Two routes, drawn per record (spec synthetic_share):
+
+* insertion (real background): a clean contemporary passage gets 1-4 short carrier sentences (or a contact block) with
 synthetic identifiers of known types inserted at sentence or paragraph boundaries: phone
 numbers, e-mail addresses, birth dates, personal ID numbers (rodné číslo, ID card), bank
 accounts and postal addresses, plus distractors that are never requested (other dates, case
@@ -13,6 +15,21 @@ and its recipe lists every inserted identifier with its type and position in the
 target is a function of the sources and the recipe. Passages that already contain anything that
 looks like an identifier (digit groups, e-mails, birth or address cues) are not used: the only
 identifiers in the input are the known ones.
+
+The screen is a heuristic: it cannot guarantee that a real passage holds no requested
+identifier (e.g. an address cued by a town only), so this route's annotation is complete only as
+far as the screen goes (docs/generation_deterministic.md).
+
+* synthetic (fully controlled): the background is a short notice, letter or minutes assembled
+from a fixed pool of neutral sentences with no identifier, digit or identifier cue, so every
+identifier in the input is one of the recorded ones. The sampled document is only the sampling
+unit (a context source for split, exclusion and component accounting); none of its text is used.
+Empty cases (nothing requested in the text, optionally nothing at all) are included.
+
+Values are synthetic and marked as such: e-mails use reserved example domains (RFC 2606/6761),
+rodná čísla and bank accounts deliberately fail their mod-11 checks, so a generated value is never
+a valid real identifier of those kinds. Phone and ID card numbers have no public check, so they are
+random strings in realistic formats, not drawn from any directory.
 
 Person names are only context here (never requested): name pseudonymization with inflection
 needs coreference and morphology (#58, the catalogue's teacher route).
@@ -54,7 +71,9 @@ FEMALE = [("Jana", "Malá"), ("Eva", "Růžičková"), ("Lucie", "Benešová"), 
           ("Tereza", "Sedláčková"), ("Petra", "Doležalová"), ("Markéta", "Zemanová"), ("Hana", "Kolářová"),
           ("Lenka", "Navrátilová"), ("Veronika", "Čermáková"), ("Alena", "Urbanová"), ("Martina", "Vaněčková"),
           ("Zuzana", "Blažková"), ("Monika", "Kříž"), ("Barbora", "Kopecká")]
-DOMAINS = ["seznam.cz", "email.cz", "centrum.cz", "post.cz", "gmail.com", "volny.cz", "atlas.cz", "tiscali.cz"]
+# reserved for examples (RFC 2606, RFC 6761): never a real mailbox
+DOMAINS = ["example.com", "example.org", "example.net", "posta.example", "mail.example", "firma.example",
+           "obec.example", "skola.example"]
 STREETS = ["Nádražní", "Školní", "Husova", "Komenského", "Palackého", "Masarykova", "Zahradní", "Lipová", "Krátká",
            "Polní", "Na Výsluní", "U Potoka", "Družstevní", "Sokolská", "Tyršova", "Jiráskova", "Smetanova",
            "Havlíčkova", "Revoluční", "Pražská", "Za Humny", "K Lesu"]
@@ -80,27 +99,32 @@ def fmt_date(d: int, m: int, y: int, style: int) -> str:
     return [f"{d}. {m}. {y}", f"{d}.{m}.{y}", f"{d}. {MONTHS[m - 1]} {y}", f"{d:02d}.{m:02d}.{y}"][style % 4]
 
 
+def _mod11(digits: str, weights) -> int:
+    return sum(int(c) * k for c, k in zip(digits.zfill(len(weights)), weights)) % 11
+
+
 def birth_number(d: int, m: int, y: int, female: bool, rng) -> str:
-    """A rodné číslo of the date (a valid check digit: the number is divisible by 11)."""
-    while True:
-        base = f"{y % 100:02d}{m + (50 if female else 0):02d}{d:02d}{rng.randint(0, 999):03d}"
-        c = int(base) % 11
-        if c != 10:
-            return f"{base[:6]}/{base[6:]}{c}"
+    """A rodné číslo of the date in the real format, deliberately invalid: the ten-digit number is
+    never divisible by 11, so it cannot be anyone's real number."""
+    base = f"{y % 100:02d}{m + (50 if female else 0):02d}{d:02d}{rng.randint(0, 999):03d}"
+    c = rng.choice([x for x in range(10) if int(base + str(x)) % 11])
+    return f"{base[:6]}/{base[6:]}{c}"
 
 
 def account_number(rng) -> str:
-    """A bank account with valid mod-11 prefix and number, and a bank code."""
-    w = [6, 3, 7, 9, 10, 5, 8, 4, 2, 1]
-
-    def valid(n_digits: int) -> str:
+    """A bank account in the real format (optional prefix, number, bank code), deliberately invalid:
+    the number fails the mod-11 check, so it cannot be a real account."""
+    def invalid(n_digits: int) -> str:
         while True:
             s = str(rng.randint(10 ** (n_digits - 1), 10 ** n_digits - 1))
-            if sum(int(c) * k for c, k in zip(s.zfill(10), w)) % 11 == 0:
+            if _mod11(s, ACCOUNT_WEIGHTS):
                 return s
-    num = valid(rng.choice([8, 9, 10]))
-    pre = valid(rng.choice([2, 6])) + "-" if rng.random() < 0.25 else ""
+    num = invalid(rng.choice([8, 9, 10]))
+    pre = str(rng.randint(10, 999999)) + "-" if rng.random() < 0.25 else ""
     return f"{pre}{num}/{rng.choice(BANKS)}"
+
+
+ACCOUNT_WEIGHTS = [6, 3, 7, 9, 10, 5, 8, 4, 2, 1]
 
 
 def phone(rng) -> str:
@@ -203,6 +227,53 @@ def suspect(text: str) -> bool:
     return bool(_SUSPECT.search(text))
 
 
+# ----------------------------------------------------------------------------- synthetic backgrounds
+# neutral sentences with no identifier, digit or identifier cue (checked by tests and validation)
+BACKGROUNDS = {
+    "oznámení": {"heads": ["Oznámení", "Informace pro veřejnost", "Upozornění"],
+                 "sentences": ["Obecní úřad oznamuje, že se připravuje oprava místní knihovny.",
+                               "Během prací bude knihovna uzavřena a výpůjčky se přesouvají do sálu kulturního domu.",
+                               "Prosíme čtenáře, aby si vypůjčené knihy vrátili včas.",
+                               "Děkujeme všem za trpělivost a pochopení.",
+                               "Bližší podrobnosti budou zveřejněny na úřední desce.",
+                               "Zájemci o dobrovolnou výpomoc se mohou přihlásit na podatelně.",
+                               "Na akci se mohou přihlásit i rodiny s malými dětmi.",
+                               "Program zahrnuje prohlídku zahrady a krátkou přednášku o místní přírodě."]},
+    "dopis": {"heads": ["Vážená paní, vážený pane,", "Dobrý den,", "Milí rodiče,"],
+              "sentences": ["obracíme se na vás ve věci připravované sbírky pro místní spolek.",
+                            "Děkujeme za vaši dosavadní podporu i za ochotu pomoci.",
+                            "Sbírka proběhne během jarních měsíců a výtěžek poslouží k opravě klubovny.",
+                            "Pokud máte dotazy, rádi je zodpovíme.",
+                            "Prosíme o vyplnění přihlášky a její odevzdání třídnímu učiteli.",
+                            "Výlet se uskuteční za každého počasí, proto doporučujeme vhodné oblečení.",
+                            "Svačinu a pití si děti přinesou z domova.",
+                            "S pozdravem a poděkováním za spolupráci."]},
+    "zápis": {"heads": ["Zápis z jednání", "Záznam z pracovní schůzky", "Zápis ze schůze výboru"],
+              "sentences": ["Jednání zahájil předseda a přivítal přítomné členy výboru.",
+                            "Výbor projednal návrh rozpočtu na příští rok a doporučil jej ke schválení.",
+                            "Diskuse se týkala hlavně údržby hřiště a nového osvětlení.",
+                            "Členové se shodli, že oprava hřiště má přednost.",
+                            "Pokladník informoval o stavu hospodaření spolku.",
+                            "Další jednání bude svoláno podle potřeby.",
+                            "Na závěr předseda poděkoval všem za účast.",
+                            "Výbor pověřil jednatele přípravou podkladů pro valnou hromadu."]},
+}
+
+
+def synthetic_background(rng) -> tuple[str, str]:
+    """A short notice, letter or minutes: its heading and a body of 2-6 neutral sentences in 1-2
+    paragraphs (carriers go into the body only)."""
+    kind = rng.choice(sorted(BACKGROUNDS))
+    b = BACKGROUNDS[kind]
+    pool = b["sentences"]      # in the pool's (natural) order
+    sents = [pool[i] for i in sorted(rng.sample(range(len(pool)), rng.randint(2, min(6, len(pool)))))]
+    if kind == "dopis":        # the salutation ends with a comma: the body starts in lower case
+        sents = [x[0].lower() + x[1:] if i == 0 else x[0].upper() + x[1:] for i, x in enumerate(sents)]
+    cut = rng.randint(1, len(sents)) if len(sents) > 2 and rng.random() < 0.6 else len(sents)
+    paras = [" ".join(sents[:cut])] + ([" ".join(sents[cut:])] if cut < len(sents) else [])
+    return rng.choice(b["heads"]), "\n\n".join(paras)
+
+
 def _weighted(rng, weights: dict):
     items = [(k, w) for k, w in weights.items() if w]
     x = rng.random() * sum(w for _, w in items)
@@ -298,9 +369,9 @@ def insert_carriers(text: str, carriers: list[dict], rng) -> tuple[list, list] |
     for pos in sorted({s[0] for s in slots}):
         chunk = ""
         here = []
-        for p, c, sep in slots:
-            if p != pos:
-                continue
+        # at one position, sentences continuing the paragraph come before new paragraphs (a block
+        # must not be followed by a sentence on its last line)
+        for p, c, sep in sorted((x for x in slots if x[0] == pos), key=lambda x: x[2] != " "):
             chunk += sep
             for part in c["parts"]:
                 if isinstance(part, tuple):
@@ -327,13 +398,16 @@ def label_examples(types: list[str]) -> str:
 
 
 class IdentifierInsertion(DetSampler):
-    """rw.anonymize, deterministic route: requested types (1-3 of TYPES, spec type_weights and
-    n_types), n_targets mentions of them and spec distractors (0-3 by default) of other types,
-    inserted as carrier sentences or contact blocks into a clean contemporary passage that holds no
-    identifier of its own. spec repeat_share (default 0.25) repeats an earlier value (the same
-    placeholder number), block_share (default 0.3) writes a person's items as a contact block."""
+    """rw.anonymize, deterministic routes: requested types (1-3 of TYPES, spec type_weights and
+    n_types), n_targets mentions of them and spec distractors (0-3 by default) of other types, as
+    carrier sentences or contact blocks. spec synthetic_share (default 0.35) of the records get a
+    fully controlled synthetic background (route synthetic), the rest a clean contemporary passage
+    that holds no identifier-like string of its own (route insertion). spec repeat_share (default
+    0.25) repeats an earlier value (the same placeholder number), block_share (default 0.3) writes
+    a person's items as a contact block, empty_share (default 0.3) of the synthetic records with
+    n_targets 0 have no identifier at all."""
     name = "identifier_insertion"
-    version = "1"
+    version = "2"
     SUPPORTED = {"mode": MODES}
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -342,13 +416,19 @@ class IdentifierInsertion(DetSampler):
         params = self.params(ctx, task, spec, doc)
         if params is None:
             return None
-        span = units.passage(doc["text"], ctx.u(task["id"], "pos", doc["id"]), tuple(spec["length_words"]))
-        if span is None:
-            return None
-        raw = doc["text"][span[0]:span[1]]
-        if not looks_clean(raw) or not ctx.text_ok(raw, spec) or suspect(raw):
-            return None
         rng = ctx.rng(task["id"], "anon", doc["id"])
+        synthetic = rng.random() < spec.get("synthetic_share", 0.35)
+        if synthetic:
+            sents = units.sentence_spans(doc["text"])
+            span = sents[0] if sents else (0, min(len(doc["text"]), 200))
+            head, body = synthetic_background(rng)
+        else:
+            span = units.passage(doc["text"], ctx.u(task["id"], "pos", doc["id"]), tuple(spec["length_words"]))
+            if span is None:
+                return None
+            body = doc["text"][span[0]:span[1]]
+            if not looks_clean(body) or not ctx.text_ok(body, spec) or suspect(body):
+                return None
         types = tuple(spec.get("types") or TYPES)
         if "types" not in params or not params["types"]:
             n_types = int(_weighted(rng, spec.get("n_types") or {1: 3, 2: 2, 3: 1}))
@@ -365,34 +445,60 @@ class IdentifierInsertion(DetSampler):
             params["n_targets"] = int(_weighted(rng, spec.get("n_targets") or {0: 1, 1: 2, 2: 3, 3: 3, 4: 2, 5: 1, 6: 1}))
         n = int(params["n_targets"])
         dmax = spec.get("max_distractors", 3)
-        n_d = rng.randint(1 if n == 0 else 0, dmax)
+        if synthetic and n == 0 and rng.random() < spec.get("empty_share", 0.3):
+            n_d = 0                 # nothing at all: a plain notice stays as it is
+        else:
+            n_d = rng.randint(1 if n == 0 else 0, dmax)
         carriers = build_carriers(rng, req, n, n_d, types, spec)
-        if not carriers:
-            return None
-        edits, ids = insert_carriers(raw, carriers, rng)
-        tp = {"edits": edits, "recipe": {"rule": f"{self.name}-{self.version}", "identifiers": ids}}
-        text = apply_transform("replace_spans", raw, tp)
-        if sum(1 for k, *_ in ids if k in req) != n:
+        edits, ids = insert_carriers(body, carriers, rng) if carriers else ([], [])
+        recipe = {"rule": f"{self.name}-{self.version}", "route": "synthetic" if synthetic else "insertion",
+                  "identifiers": ids}
+        if synthetic:
+            off = len(head) + 2
+            background = head + "\n\n" + body
+            edits = [[a + off, b + off, t, k] for a, b, t, k in edits]
+            recipe["identifiers"] = [[k, a + off, b + off] for k, a, b in ids]
+            tp = {"edits": edits, "recipe": recipe, "background": background}
+            text = apply_transform("replace_spans", background, {"edits": edits})
+        else:
+            tp = {"edits": edits, "recipe": recipe}
+            text = apply_transform("replace_spans", body, tp)
+        if sum(1 for k, *_ in recipe["identifiers"] if k in req) != n:
             return None
         if len(words(text)) > spec.get("max_words", 320):
             return None
         inp = {"text": text, "what": requested_phrase(req, rng)}
         if params.get("mode", "placeholder") == "placeholder":
             inp["labels"] = label_examples(req)
-        derived = [{"field": "text", "kind": "transform", "transform": "replace_spans", "params": tp},
-                   {"field": "what", "kind": "given", "rule": "the requested types in Czech (part of the instruction)"}]
+        if synthetic:
+            derived = [{"field": "text", "kind": "generated", "method": "deterministic",
+                        "generator": self.name, "generator_version": self.version, "from": ["sampling_unit"],
+                        "rule": "a synthetic notice, letter or minutes (fixed neutral sentence pool) with "
+                                "identifiers inserted at recorded positions; the sampled document is only "
+                                "the sampling unit, none of its text is used",
+                        "params": tp}]
+            sources = [source_ref(doc, span, "context", "sampling_unit")]
+        else:
+            derived = [{"field": "text", "kind": "transform", "transform": "replace_spans", "params": tp}]
+            sources = [source_ref(doc, span, "main", "text")]
+        derived.append({"field": "what", "kind": "given", "rule": "the requested types in Czech (part of the instruction)"})
         if "labels" in inp:
             derived.append({"field": "labels", "kind": "given", "rule": "the first placeholder of each requested type"})
-        return make_instance(task_id=task["id"], parameters=params, input=inp,
-                             sources=[source_ref(doc, span, "main", "text")], sampler=self.info(),
-                             seed=ctx.seed, strata=stratum, derived=derived)
+        return make_instance(task_id=task["id"], parameters=params, input=inp, sources=sources,
+                             sampler=self.info(), seed=ctx.seed, strata=stratum, derived=derived)
+
+
+def _derivation(instance: dict) -> dict:
+    d = next((d for d in instance.get("derived") or [] if d["field"] == "text"), None)
+    ok = d is not None and "identifiers" in (d.get("params") or {}).get("recipe", {}) and (
+        d.get("transform") == "replace_spans" or (d.get("kind") == "generated" and "background" in d["params"]))
+    if not ok:
+        raise Reject("the input is not a recorded identifier insertion")
+    return d
 
 
 def _identifiers(instance: dict) -> list:
-    d = next((d for d in instance.get("derived") or [] if d["field"] == "text"), None)
-    if d is None or d.get("transform") != "replace_spans" or "identifiers" not in d["params"].get("recipe", {}):
-        raise Reject("the input is not a recorded identifier insertion")
-    return d["params"]["recipe"]["identifiers"]
+    return _derivation(instance)["params"]["recipe"]["identifiers"]
 
 
 def replacement(mode: str, kind: str, value: str, number: int) -> str:
@@ -423,7 +529,7 @@ def anonymize_edits(text: str, identifiers: list, types: list[str], mode: str) -
 class AnonymizeTarget(LocalGenerator):
     """text_edit: every inserted identifier of a requested type replaced by the convention."""
     name = "anonymize_target"
-    version = "1"
+    version = "2"
     method = "deterministic"
     tools = {"identifiers": "czech_gen.det.anonymize (synthetic identifiers inserted at known positions)"}
 
@@ -453,7 +559,14 @@ class AnonymizeTarget(LocalGenerator):
                 p.append(f"the requested {k} value {v!r} remains in the output")
             if k not in par["types"] and v not in out:
                 p.append(f"the non-requested {k} value {v!r} was changed")
-        if suspect(main_text(self.pool, rec)):
+        d = _derivation(rec)
+        if d.get("kind") == "generated":
+            bg = d["params"]["background"]
+            if suspect(bg) or re.search(r"\d", bg):
+                p.append("the synthetic background holds something like an identifier")
+            if apply_transform("replace_spans", bg, {"edits": d["params"]["edits"]}) != inp["text"]:
+                p.append("the input is not the synthetic background with the recorded insertions")
+        elif suspect(main_text(self.pool, rec)):
             p.append("the source passage itself holds something like an identifier")
         if par.get("mode", "placeholder") == "placeholder" and inp.get("labels") != label_examples(list(par["types"])):
             p.append("the placeholder examples do not match the requested types")

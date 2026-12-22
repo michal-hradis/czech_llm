@@ -446,11 +446,13 @@ tasks:
         requested (places, institutions, public figures when only private persons are requested)
         must stay. Historical records (psp.cz, periodicals) are included; names of long-dead
         persons are anonymized only because the instruction says so.
-        Deterministic route (#28, czech_gen/det/anonymize.py): synthetic phone numbers, e-mails,
-        birth dates, rodná čísla and ID card numbers, bank accounts and postal addresses are
-        inserted into clean contemporary passages (which hold no identifier-like string of their
-        own) in short carrier sentences or contact blocks, together with identifiers of the
-        non-requested types and never-requested distractors (other dates, case reference numbers).
+        Deterministic routes (#28, czech_gen/det/anonymize.py): synthetic phone numbers, e-mails
+        (reserved example domains), birth dates, rodná čísla and ID card numbers, bank accounts
+        (both failing their checks) and postal addresses are inserted in short carrier sentences or
+        contact blocks, together with identifiers of the non-requested types and never-requested
+        distractors (other dates, case reference numbers), either into fully synthetic notices,
+        letters and minutes (complete annotation, including empty records) or into clean
+        contemporary passages that hold no identifier-like string of their own (a heuristic screen).
     parameters:
       - {name: types, values: [persons, addresses, birth_dates, phone_numbers, emails, id_numbers, bank_accounts, institutions, all_personal], description: "requested types (subset); everything else is kept. id_numbers = rodná čísla and personal document numbers"}
       - {name: mode, values: [placeholder, marker, mask, pseudonym], default: placeholder, description: "placeholder = [OSOBA 1], [ADRESA 1] ... (same entity -> same number); marker = the fixed marker [ANONYMIZOVÁNO]; mask = every letter and digit of the value replaced by X, other characters kept; pseudonym = consistent fictitious values, inflected to the original case"}
