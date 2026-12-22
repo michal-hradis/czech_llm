@@ -25,12 +25,20 @@ diagnostics and limitations.
 
 | Task | Sampler → generator | Target and checks |
 |---|---|---|
-| `corr.ocr_correct` (route `teacher`, `input_kind: teacher`) | `real_ocr_passage` → `ocr_teacher` (or `ocr_teacher_conservative`) | text_edit on a real OCR passage. Each correction is checked as described in "Real OCR correction" below. |
+| `corr.ocr_correct` (route `teacher`, `input_kind: teacher`; optional, not in the initial production mix) | `real_ocr_passage` → `ocr_teacher_conservative` (configured); `ocr_teacher` for analysis only | text_edit on a real OCR passage. Each correction is checked as described in "Real OCR correction" below. |
 | `corr.ocr_flag` (route `teacher`) | `real_ocr_passage` → `ocr_teacher` | The same target, rendered as flagged spans. |
-| `hist.orthography_normalize` | `orthography_passage` → `orthography_teacher` | text_edit of the teacher's spelling changes. Each edit is typed `graph`, `digraph`, `quantity`, `capitalization`, `word_separation` or `other` (a diagnostic). |
+| `hist.orthography_normalize` | `orthography_passage` → `orthography_teacher` | text_edit of the teacher's spelling changes, typed `graph`, `digraph`, `quantity`, `capitalization` or `word_separation`. An answer with `other` edits (a possible change of the word or its form) is retried once; if it keeps them, the record is excluded. |
 | `rw.shorten` | `shorten_passage` → `shorten_teacher` | text within `max_words`. The kept items are checked as far as they are mechanical. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
+
+**Production decision (review of #39).** Synthetic OCR noise on clean text (#22) stays the main
+source of OCR correction examples, supplemented by real OCR aligned to manual transcriptions
+where available. This unverified real-OCR teacher route is optional and **not in the initial
+production mix**. At most a small, inspected conservative subset (`ocr_teacher_conservative`,
+the configured generator) may be added later, and it may be omitted entirely. The unrestricted
+`ocr_teacher` stays available for analysis only. Unchanged records of either are not verified
+clean OCR.
 
 The catalogue's input kind (c) is real uncorrected OCR with a teacher target. It is used for OCR
 pages that have no manual transcription to align to, which is most semANT pages.
@@ -57,11 +65,10 @@ rewrite the text.
      real-word error.
 
    These heuristics are imperfect: real-word OCR errors and misread w/g/au exist. So they do not
-   decide the target in the default route. Read a sample of the flagged corrections and of the
-   unchanged passages before choosing this route's mixture weight.
-   **Conservative route (`ocr_teacher_conservative`).** An explicit, configurable subset: the
-   flags reject the correction, and the retry asks the teacher to leave those words. It is biased
-   to light corrections and never corrects real-word errors.
+   decide the target in `ocr_teacher`, the unrestricted analysis generator.
+   **Conservative route (`ocr_teacher_conservative`, configured).** The flags reject the
+   correction, and the retry asks the teacher to leave those words. It is biased to light
+   corrections and never corrects real-word errors.
 5. **The target** is the input with the accepted edits. The layout, line breaks and hyphenation
    stay, and nothing is added, so missing or garbled text is never reconstructed. At most 30 % of
    the words may change.
@@ -99,13 +106,18 @@ vocabulary, word forms and syntax; changing those is `hist.modernize`.
 
    Such edits are `graph`, `digraph`, `quantity` or `capitalization`; a split or merge is
    `word_separation`. Anything else (`jest` → `je`, `swýho` → `svého`, `Auřadu` → `Ouradu`) is
-   typed `other` and listed in a note. The classes approximate Czech orthography; they are not an
-   oracle, so they do not remove edits.
-4. **When an answer is rejected (structural gates):**
-   - words were added or removed, other than a split or merged word;
-   - a rewritten run of more than 3 words, or a change across a line break;
-   - more than half of the changes are `other`: a modernization or a rewrite, not a spelling
-     normalization. The retry lists them.
+   typed `other`. The classes approximate Czech orthography; they are not an oracle, so they never
+   remove individual edits.
+4. **When an answer is rejected:**
+   - structural gates: words were added or removed, other than a split or merged word; a
+     rewritten run of more than 3 words, or a change across a line break;
+   - **`other` edits (review of #39).** The task preserves the vocabulary and the grammatical
+     forms, so an answer with `other` edits is suspicious. It is retried once (`max_attempts: 2`
+     in the config) with the edits listed and explicit feedback to keep the original words and
+     their forms. A record whose second answer still has `other` edits is rejected, i.e.
+     excluded from the production set; its answers stay in the ledger for inspection. Some of
+     the excluded edits may be valid spellings the classes do not cover: this is a production
+     data-quality choice, not a judgement on each edit.
 5. **Diagnostics.** For `bratrsky`, the old spellings left in the target (w, a final -au,
    consonant + j, ss) are a note, not a gate: such strings also occur in names (`Wagner`,
    `Strauss`) and foreign material.
@@ -150,19 +162,21 @@ the capitalized words that were lost.
 | Config | `configs/generation/teacher_ext_rewrite.yaml`, mode `smoke` |
 | Data | v0.2 train, bench-0.2 exclusions |
 | Teacher | `configs/teachers/gemma-4-31b.openrouter.yaml`: `google/gemma-4-31b-it` via OpenRouter, temperature 0, seed 0, reasoning off |
-| Stored in | `data/generation/teacher-ext-rewrite-6` (internal storage, not committed), after the review of #39 |
+| Stored in | `data/generation/teacher-ext-rewrite-7` (internal storage, not committed), after the re-review of #39 |
 | Validation | `czech-gen validate` finds no problems |
 | Presentation | every accepted record is presented over 6 epochs |
 
 | Task | Accepted | Rejected | Attempts per record | Content | Cost |
 |---|---|---|---|---|---|
-| corr.ocr_correct | 15 | 0 | 1.20 | 5 unchanged, 22 corrections, 28 diagnostic flags | $0.003 |
-| corr.ocr_flag | 8 | 0 | 1.00 | 5 unchanged, 7 flags | $0.001 |
-| hist.orthography_normalize | 16 | 0 | 1.00 | 4 unchanged (19th-century text); 310 edits: 231 graph, 43 digraph, 2 quantity, 1 word_separation, 33 other | $0.003 |
+| corr.ocr_correct (conservative) | 15 | 0 | 1.53 | 13 unchanged, 6 corrections | $0.003 |
+| corr.ocr_flag (conservative) | 8 | 0 | 1.12 | 6 unchanged, 2 flags | $0.001 |
+| hist.orthography_normalize | 11 | 5 | 1.50 | 8 retried for `other` edits: 3 fixed, 5 excluded; 120 edits, none `other` | $0.005 |
 | rw.shorten | 15 | 1 | 1.25 | 1 within the limit (no request); persons or places requested in 8 of 16 | $0.003 |
 
-Five development runs preceded this one (`teacher-ext-rewrite-2` to `-5`, with the earlier
-stricter gates). All six runs together cost $0.07.
+`teacher-ext-rewrite-6` was the same config with the unrestricted `ocr_teacher` and the `other`
+edits kept: OCR 15 accepted with 22 corrections and 28 flags; orthography 16 accepted with 33
+`other` edits among 310. Five development runs preceded those (`-2` to `-5`). All seven runs
+together cost $0.08.
 
 ### What the sample shows
 
@@ -179,16 +193,21 @@ stricter gates). All six runs together cost $0.07.
 
   Some flagged corrections are right (`ledař` → `lékař`, `Te-li` → `Je-li`, `leddem` → `ledem`),
   which is why the flags are not gates by default.
-- **Recommendation.** Keep the synthetic and aligned routes primary. Until a larger read sample
-  sets the weight, use this route only with a small capped share, or use the conservative route
-  (`ocr_teacher_conservative`), whose no-op records are still not verified negatives.
+  (These are from run `-6` with the unrestricted `ocr_teacher`.)
+- **Decision.** The route is not in the initial production mix (see above). The conservative run
+  `-7` leaves 13 of 15 passages unchanged with 6 corrections: a light, still unverified subset.
 
 **Orthography.**
-- **Gemma 31B normalizes bratrský text incompletely and sometimes rewrites words.** The 33 `other`
-  edits are mostly not spelling: lexical changes (`newděčnosti` → `nevědomosti`, `slowami` →
-  `slovy`, `weliký` → `velký`), modernized forms (`swýho` → `svého`) and wrong letters (`Auřadu`
-  → `Ouradu`, `wssak` → `vsak`). A few are spelling the classes do not cover. The targets keep them
-  (typed `other`, listed in the notes); the 50 % gate catches only wholesale rewrites.
+- **Gemma 31B normalizes bratrský text incompletely and sometimes rewrites words.** In run `-6`
+  the 33 `other` edits were mostly not spelling: lexical changes (`newděčnosti` → `nevědomosti`,
+  `slowami` → `slovy`, `weliký` → `velký`), modernized forms (`swýho` → `svého`) and wrong letters
+  (`Auřadu` → `Ouradu`, `wssak` → `vsak`).
+- **The retry fixes some.** In run `-7`, 8 of 16 answers had `other` edits. After the feedback, 3
+  were accepted, mostly by leaving the word as written (`Teynost`, `Raddy`, `slowami` stay in
+  the old spelling: a recall loss, not a wrong edit), and 5 still had them
+  (`Auřadu` → `Ouradu`, `wssak` → `vsak`, `přestupugjce` → `přestupující`, `djwá` → `djiá`,
+  `swětleg=` → `světle=`) and were excluded. The excluded edits read as real errors, apart from
+  possibly `swětleg=` (an OCR fragment).
 - **Accepted bratrský targets keep a few old spellings,** listed in the notes.
 
 **Shortening.**
@@ -200,14 +219,14 @@ stricter gates). All six runs together cost $0.07.
 
 - **The teacher's judgment is unchecked:**
   - the recall and precision of real OCR corrections (the heuristic flags are notes in the
-    default route) and of orthographic normalization (`other` edits stay in the target);
+    unrestricted analysis generator) and of orthographic normalization;
   - the main message of a shortened text, and persons and places in it;
   - no judge or second annotator.
 - **The conservative OCR route** never corrects real-word OCR errors or errors that need more than
   two character edits.
 - **The orthography classes** are a diagnostic approximation: a change they cover can really be
   another word form (a vowel length that marks a case), and a valid spelling they do not cover is
-  typed `other`.
+  typed `other`, which excludes its record when the retry keeps it.
 - **The `orthography` parameter is inferred** from the passage and its period. 19th-century
   passages in Wikisource are mostly already modern, so they are "no change" items.
 - **Not generated yet:**

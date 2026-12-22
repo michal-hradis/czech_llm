@@ -236,16 +236,44 @@ def _normalize(text: str) -> str:
 
 def test_orthography_normalization(pool, tmp_path):
     def respond(req, attempt):
-        return _normalize(_text_of(req)).replace("Starosta", "Předseda")      # one lexical change: kept, other
+        return _normalize(_text_of(req))
     run, rep, recs = run_tasks(pool, tmp_path, ORTHO, respond)
     assert rep["progress"] == {"hist.orthography_normalize": {"accepted": 3}}, rep
     for r in recs:
         assert r["parameters"]["orthography"] == "bratrsky"
-        assert r["target"]["text"] == _normalize(r["input"]["text"]).replace("Starosta", "Předseda")
-        assert {e["type"] for e in r["target"]["edits"]} <= {"graph", "digraph", "other"}
-        if "Starosta" in r["input"]["text"]:
-            assert any("Předseda" in n for n in r["generation"]["notes"])
+        assert r["target"]["text"] == _normalize(r["input"]["text"])
+        assert {e["type"] for e in r["target"]["edits"]} <= {"graph", "digraph"}
     _check_and_present(run, pool, recs)
+
+
+def test_orthography_word_changes_are_retried_then_excluded(pool, tmp_path):
+    feedback = []
+
+    def respond(req, attempt):              # the last word replaced by another word, also after the feedback
+        if attempt > 1:
+            feedback.append(req["messages"][-1]["content"])
+        out = _normalize(_text_of(req)).rsplit(" ", 1)
+        return out[0] + " slovíčko"
+    spec = {**ORTHO["hist.orthography_normalize"], "teacher": {"max_attempts": 2}}
+    run, rep, recs = run_tasks(pool, tmp_path, {"hist.orthography_normalize": spec}, respond)
+    assert rep["progress"] == {"hist.orthography_normalize": {"rejected": 3}}, rep
+    for r in recs:                          # still changed after one retry: excluded, never a dropped edit
+        assert r["generation"]["attempts"] == 2 and r["target"] is None
+        assert "-> 'slovíčko" in " ".join(r["validation"]["problems"])
+    assert len(feedback) == 3 and all("original vocabulary and grammatical forms" in f for f in feedback)
+
+
+def test_orthography_retry_can_fix_the_word():
+    gen = OrthographyTeacher(None)
+    src = "Starosta přigel do obce."
+    rec = {"input": {"text": src}, "parameters": {"orthography": "bratrsky"}}
+    with pytest.raises(Reject, match="'Starosta' -> 'Předseda'"):
+        gen.parse(rec, "Předseda přijel do obce.")
+    t = gen.parse(rec, "Starosta přijel do obce.")
+    assert t["text"] == "Starosta přijel do obce." and gen.validate(rec, t) == []
+    bad = {"text": "Předseda přigel do obce.", "edits": [{"original": "Starosta", "replacement": "Předseda",
+                                                          "start": 0, "end": 8, "type": "other"}]}
+    assert any("changes the word" in p for p in gen.validate(rec, bad))
 
 
 def test_orthography_rewrites_are_rejected(pool, tmp_path):
@@ -253,7 +281,7 @@ def test_orthography_rewrites_are_rejected(pool, tmp_path):
         return " ".join("slovo" for _ in _text_of(req).split())
     run, rep, recs = run_tasks(pool, tmp_path, ORTHO, respond, teacher={"profile": "mock", "max_attempts": 1})
     assert rep["progress"] == {"hist.orthography_normalize": {"rejected": 3}}, rep
-    assert "not spelling changes" in " ".join(recs[0]["validation"]["problems"])
+    assert "changes of the word or its form" in " ".join(recs[0]["validation"]["problems"])
 
 
 # ----------------------------------------------------------------------------- shortening

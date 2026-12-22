@@ -20,11 +20,15 @@ teachers:
 teacher: {profile: gemma-31b, max_attempts: 3}
 
 tasks:
+  # Real-OCR teacher route: optional, NOT in the initial production mix. Synthetic OCR noise on
+  # clean text (#22) is the main source, with real OCR aligned to manual transcriptions where
+  # available. At most a small, inspected conservative subset may be added later; the
+  # unrestricted `ocr_teacher` is for analysis only. Unchanged records are not verified clean OCR.
   corr.ocr_correct:
     n: 16
     route: teacher                   # real uncorrected OCR, teacher target (input_kind teacher)
     sampler: real_ocr_passage
-    generator: ocr_teacher           # ocr_teacher_conservative: the explicit conservative subset
+    generator: ocr_teacher_conservative
     length_words: [40, 200]
     select: {period: [1800-1849, 1850-1899, 1900-1944]}
     mixture: {by: period, weights: {1800-1849: 1, 1850-1899: 2, 1900-1944: 2}}
@@ -32,12 +36,13 @@ tasks:
     n: 8
     route: teacher
     sampler: real_ocr_passage
-    generator: ocr_teacher
+    generator: ocr_teacher_conservative
     length_words: [40, 200]
   hist.orthography_normalize:
     n: 16
     sampler: orthography_passage
     generator: orthography_teacher
+    teacher: {max_attempts: 2}       # one retry for an answer that changes words or forms, then excluded
     length_words: [30, 200]
     select: {text_origin: [ocr, transcription]}
     parameters: {orthography: {choice: {bratrsky: 3, 19th_century: 1}}}

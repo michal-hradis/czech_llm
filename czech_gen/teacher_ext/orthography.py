@@ -6,15 +6,19 @@ words (runs of up to three words for split and merged words) and takes the teach
 edits on the input, so the layout is the input's. Each edit is typed by `edit_type`: the old form
 rewritten into the new one letter by letter (length marks, case, the spelling correspondences of
 `CORRESPONDENCES`: w/v, g/j, j/í, au/ou, ss/š, ...) or by word separation. These classes are a
-diagnostic approximation of Czech orthography, not an oracle: a change they do not cover is kept
-as the teacher gave it, typed `other` and listed in a note.
+diagnostic approximation of Czech orthography, not an oracle: a change they do not cover is typed
+`other` and never silently removed.
 
 Gates are structural: words added or removed (other than split or merged), a rewritten run of
-more than three words, a change across a line break, and an answer whose changes are mostly
-(more than half) `other`, which is a modernization or rewrite rather than a spelling
-normalization (rejected with the reason, for the retry). Old spellings left in a bratrsky target
-(w, final -au, consonant + j, ss) are a diagnostic note, since such strings also occur in names
-and foreign material.
+more than three words, a change across a line break. An answer with `other` edits is suspicious
+(the task preserves the vocabulary and the grammatical forms): it is retried with the edits
+listed and explicit feedback to keep the original words and forms. Individual edits are never
+dropped; a record whose answer still has `other` edits when the attempts are used up (the
+config allows one retry) is rejected, i.e. excluded from the production set, and its answers
+stay in the ledger for inspection. Some of those may be valid spellings the classes do not
+cover: the exclusion is a production data-quality choice, not a judgement on every edit. Old
+spellings left in a bratrsky target (w, final -au, consonant + j, ss) are a diagnostic note,
+since such strings also occur in names and foreign material.
 """
 
 from __future__ import annotations
@@ -40,7 +44,6 @@ CORRESPONDENCES = [("w", "v"), ("g", "j"), ("j", "í"), ("j", "i"), ("j", "ý"),
                    ("ie", "ě"), ("th", "t"), ("ph", "f"), ("s", "z"), ("z", "s"), ("c", "k"), ("qu", "kv"),
                    ("x", "ks"), ("=", "-"), ("nn", "n"), ("ll", "l"), ("tt", "t"), ("mm", "m"), ("ff", "f"),
                    ("pp", "p"), ("rr", "r")]
-MAX_OTHER = 0.5             # changes of no orthographic class, at most this share of the changes
 MAX_RUN = 3                 # an aligned run of split or merged words has at most this many words a side
 BRATRSKY_RATE = 0.03
 _OLD = re.compile(r"[wW]|au$|[bcdfhklmnprstvzčďňřšťž]j$|ss", re.I)
@@ -275,21 +278,22 @@ class OrthographyPassage(GenericSampler):
 
 class OrthographyTeacher(TeacherGenerator):
     name = "orthography_teacher"
-    version = "5"
+    version = "6"
     prompt_version = "ortho-2"
     max_output_tokens = 800
     SUPPORTED = {"keep_archaic_forms": (True,)}
     checks = ("the rewritten words aligned to the input words; added or removed words (other than a split "
               "or merged word), a rewritten run of more than 3 words or a change across a line break "
               "reject the answer",
-              "more than half of the changes of no orthographic class (a modernization or rewrite) rejects "
-              "the answer",
+              "an answer with changes of no orthographic class (`other`: a possible change of the vocabulary or "
+              "grammatical forms) is retried with explicit feedback; a record whose last answer still has them is "
+              "rejected (excluded from production; no edit is dropped from an accepted target)",
               "edits typed graph / digraph / quantity / capitalization / word_separation, else other; the "
               "target is the input with the teacher's edits (layout kept)")
-    diagnostics = ("changes of no orthographic class (typed other); old spellings left in a bratrsky target "
-                   "(w, final -au, consonant + j, ss): notes, not gates",)
-    limitations = ("silver: the teacher's normalization; an old spelling it keeps stays in the target, and an "
-                   "`other` edit may be a word-form change (within the 50 % allowance)",
+    diagnostics = ("old spellings left in a bratrsky target (w, final -au, consonant + j, ss): notes, not gates",)
+    limitations = ("silver: the teacher's normalization; an old spelling it keeps stays in the target",
+                   "records whose answers keep an `other` edit after the retry are excluded, including some valid "
+                   "spellings the classes do not cover",
                    "the orthographic classes are an approximation (diagnostic typing, not an oracle)",
                    "the orthography parameter is inferred from the passage (w- and -au marks) and its period",
                    "OCR inputs keep their recognition errors (the task normalizes spelling only)")
@@ -310,18 +314,25 @@ class OrthographyTeacher(TeacherGenerator):
             self.note(n)
         src = inst["input"]["text"]
         edits, other, changed = orthographic_edits(src, out)
-        if changed and len(other) > MAX_OTHER * changed:
-            listed = ", ".join(f"{o!r} -> {r!r}" for o, r in other[:8])
-            raise Reject(f"{len(other)} of {changed} changed words are not spelling changes ({listed}); "
-                         "change only how words are written, never the words or their forms")
         if other:
-            self.note("diagnostic: changes of no orthographic class: " +
-                      ", ".join(f"{o}->{r}" for o, r in other[:10]))
+            listed = ", ".join(f"{o!r} -> {r!r}" for o, r in other[:12])
+            raise Reject(f"{len(other)} of {changed} changed words look like changes of the word or its form, not "
+                         f"of its spelling: {listed}")
         target = {"text": apply_edits(src, edits), "edits": edits}
         left = old_spellings(target["text"])
         if left and inst["parameters"].get("orthography") == "bratrsky":
             self.note(f"diagnostic: old spellings left: {', '.join(left[:10])}")
         return target
+
+    def feedback(self, problems):
+        listed = "\n".join(f"- {p}" for p in problems)
+        return ("Your answer changes more than the spelling:\n" + listed +
+                "\n\nThe task preserves the original vocabulary and grammatical forms: the same words with the "
+                "same endings, the same word order and punctuation; only the way each word is written changes "
+                "(letters, digraphs, length marks, capitals, word separation). For each change listed above, "
+                "write the original word again, changing only its spelling where current orthography requires "
+                "it (e.g. \"jest\" stays \"jest\", \"swýho\" becomes \"svýho\", not \"svého\"). Keep all "
+                "your other changes. Answer with the whole rewritten text only.")
 
     def validate(self, rec, target):
         src = rec["input"]["text"]
@@ -332,6 +343,8 @@ class OrthographyTeacher(TeacherGenerator):
                 p.append(f"edit {e['original']!r} -> {e['replacement']!r} is typed {e.get('type')}, not {typ}")
             if "\n" in e["original"]:
                 p.append(f"edit {e['original']!r} crosses a line break")
+            if typ == "other":
+                p.append(f"edit {e['original']!r} -> {e['replacement']!r} changes the word or its form")
         return p
 
 

@@ -65,7 +65,9 @@ tasks:
             Recognition-error heuristics (more than 2 character edits, edition spelling, a lexicon
             word form) are diagnostic flags; an explicit conservative subset
             (ocr_teacher_conservative) rejects them. Silver: the record has input_kind teacher and
-            names the route and the model; unchanged passages are not verified negatives.
+            names the route and the model; unchanged passages are not verified negatives. Optional:
+            not in the initial production mix (synthetic noise and aligned real OCR are the main
+            sources); at most a small inspected conservative subset.
           select: {text_origin: [ocr]}
           length_words: [30, 300]
           resources: [dataset_ocr, teacher_llm, align_tool]
