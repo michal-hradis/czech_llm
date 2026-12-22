@@ -510,7 +510,7 @@ tasks:
     feasibility: high
     inputs:
       - {name: text, description: "passage of 40-300 words"}
-      - {name: pattern, description: "the exact string to act on: a word form or a two-word name, matched case-sensitively as whole words"}
+      - {name: pattern, description: "the exact string to act on: a word, a phrase of 2-3 words or a two-word name, matched case-sensitively as whole words"}
       - {name: replacement, description: "operation=replace only: the string to put in its place"}
     sources:
       resources: [dataset_contemporary, dataset_historical]
@@ -519,19 +519,22 @@ tasks:
       length_words: [40, 300]
       notes: >-
         Clean passages (contemporary edited text, historical transcriptions). The pattern is a word
-        form (4+ letters) or a two-word name (both words capitalized) of the passage with exactly
-        n_matches whole-word occurrences and no occurrence in another letter case or inside a
-        longer word; for n_matches=0 a word of the same document absent from the passage.
-        Replacement strings are other word forms of the same document with the same ending and a
-        similar length (another two-word name for a name): the edit is mechanical, not a
-        meaningful substitution.
+        (2+ letters), a phrase of 2-3 words or a two-word name (both words capitalized) of the
+        passage with exactly n_matches exact whole-word occurrences. Distractors are preferred in
+        half of the draws: the pattern also occurs in another letter case, inside a longer word,
+        or in another form. For n_matches=0 the pattern is a word of the same document absent from
+        the passage, or a case variant of a passage word (only a looser reading would match).
+        Replacement strings are arbitrary literal strings of the same document (a word, a phrase
+        of the same length, another name for a name): the edit is mechanical, not a meaningful
+        substitution.
     parameters:
-      - {name: operation, values: [replace, remove, redact, remove_sentence], default: replace, description: "redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete each sentence containing a selected occurrence (only in prose paragraphs of 2+ sentences on one line)"}
-      - {name: occurrence, values: [all, first, last], default: all}
+      - {name: operation, values: [replace, remove, redact, remove_sentence], default: replace, description: "redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete the sentence containing each selected occurrence (only in prose paragraphs: one line ending like a sentence)"}
+      - {name: occurrence, values: [all, first, last], default: all, description: "first / last: the first or last occurrence of the pattern (for remove_sentence, the sentence containing it)"}
+      - {name: matching, values: [exact_word], default: exact_word, description: "the matching rule the instruction states: the exact form, case-sensitive, whole words only"}
       - {name: n_matches, values: 0-4, description: "occurrences of the pattern in the passage"}
     canonical_target:
       type: text_edit
-      notes: "Edits typed by the operation. A removal takes the space that joins the removed part (the following one, or the preceding one before punctuation or a line end)."
+      notes: "Edits typed by the operation. Removals separated only by spaces are merged; a removal takes the space that joins it (the following one, or the preceding one before punctuation or a line end); a removal that empties a paragraph takes the paragraph with its blank line."
     representations:
       default: corrected_text
       supported: [corrected_text, unchanged_marker]
@@ -541,7 +544,7 @@ tasks:
       resources: [dataset_contemporary, dataset_historical]
     validation:
       evaluation: {approach: [reference]}
-      target: [recomputed from the pattern and parameters, the pattern has exactly n_matches unambiguous occurrences]
+      target: [recomputed from the pattern and parameters, the pattern has exactly n_matches exact whole-word occurrences]
       format: [representation checks]
       metric: [exact match]
     edge_cases:
@@ -555,7 +558,7 @@ tasks:
       - {text: "Vymaž z textu výraz „{pattern}“, ostatní ponech beze změny.", style: user_request}
       - {text: "Začerni v textu výraz „{pattern}“: nahraď ho značkou […]. Zbytek textu neměň.", style: explicit_output}
       - {text: "Než text pošlu dál, potřebuju v něm skrýt „{pattern}“ – dej místo toho […] a jinak nic neměň.", style: user_request}
-      - {text: "Odstraň z textu každou větu, ve které je výraz „{pattern}“. Ostatní věty ponech přesně tak, jak jsou.", style: explicit_output}
+      - {text: "Odstraň z textu větu, ve které je výraz „{pattern}“. Ostatní věty ponech přesně tak, jak jsou.", style: explicit_output}
       - {text: "Vyhoď z textu věty s výrazem „{pattern}“, nic jiného neměň.", style: user_request}
     examples:
       - input: {text: "Obec leží u Labe. Obec má 600 obyvatel a obec je stará.", pattern: "Obec", replacement: "Ves"}
@@ -571,10 +574,8 @@ tasks:
         representation: unchanged_marker
         output: "BEZ ZMĚN"
     limitations: >-
-      Generated passages never contain the pattern in another letter case (the first example
-      above shows such a case only to state the rule), so the student is not tested on the
-      exact-form rule itself; inflected forms of the pattern are other strings and stay. Removing
-      a word can leave a sentence ungrammatical or starting in lower case: the task is the exact
-      operation, not a fluent rewrite. Patterns are words and two-word phrases only (no regular
-      expressions, character classes, or numbers).
+      Only the exact-word matching mode is generated (no case-insensitive or substring variants).
+      Removing a word can leave a sentence ungrammatical or starting in lower case: the task is
+      the exact operation, not a fluent rewrite. Patterns are words, phrases and names only (no
+      regular expressions, character classes, or numbers).
     related: [rw.anonymize, corr.artifact_cleanup, ext.text_diff]

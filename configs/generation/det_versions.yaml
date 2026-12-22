@@ -27,6 +27,9 @@ tasks:
     sampler: selective_edits
     generator: selective_target
     length_words: [40, 300]
+    pattern_kinds: {word: 2, phrase: 1, name: 1}
+    distractor_share: 0.5            # prefer patterns with case / substring / inflection distractors
+    max_removed_share: 0.5           # sampling preference: a removal keeps at least half the passage
     parameters:
       operation: {choice: {replace: 1, remove: 1, redact: 1, remove_sentence: 1}}
       occurrence: {choice: {all: 2, first: 1, last: 1}}

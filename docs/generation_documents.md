@@ -428,30 +428,38 @@ and an operation:
 
 - **Which occurrences:** `occurrence` selects `all`, the `first` or the `last`.
 - **Everything else stays as it is.**
-- **Matching** is exact and case-sensitive, on whole words.
+- **Matching** is exact and case-sensitive, on whole words, and every instruction states this
+  rule (stated parameter `matching: exact_word`).
 - **The target** is computed in code from the match positions.
-- **Removals take the space that joins the removed part:** the following space, or the
-  preceding one before punctuation or a line end.
+- **One whitespace policy for removals.** Removals separated only by spaces are merged, so
+  adjacent matches ("slovo slovo") or adjacent selected sentences give one edit. A removal takes
+  the space that joins it: the following space, or the preceding one before punctuation or a
+  line end. A removal that empties a paragraph takes the paragraph with its blank line.
 
-**Patterns and replacements.**
-- A pattern is a word form of 4+ letters, or a two-word name (both words capitalized, preferred
-  in 40 % of the draws when the passage has one).
-- It has exactly `n_matches` (1–4) whole-word occurrences in the passage, and none in another
-  letter case or inside a longer word. "Exact whole word" and a looser reading therefore give
-  the same matches.
-- With `n_matches: 0` the pattern is a word of the same document that does not occur in the
-  passage, and the text stays unchanged (`BEZ ZMĚN`).
-- Replacements are word forms of the same document with the same last two letters and a similar
-  length. For a name, the replacement is another two-word name.
-- `remove_sentence` acts only in prose paragraphs of 2+ sentences on one line; list and verse
-  lines are not sentences.
-
-**Rejected cases.** A removal that would leave empty lines or double spaces. A sentence removal
-that would delete more than 30 % of the passage.
+**Patterns and replacements.** All choices are configurable mixtures, not validity rules.
+- **Pattern kind** (`pattern_kinds`, word 2 : phrase 1 : name 1): a word of 2+ letters, a phrase
+  of 2–3 words, or a two-word name (both words capitalized).
+- It has exactly `n_matches` (1–4) exact whole-word occurrences in the passage.
+- **Distractors** (`distractor_share`, 0.5): half of the draws prefer a pattern that a looser
+  reading would match more often: the string in another letter case, inside a longer word, or
+  another form of its last word. These test the stated matching rule.
+- **`n_matches: 0`:** the pattern is a word of the same document absent from the passage, or, on
+  a distractor draw, a case variant of a passage word ("obec" when the passage has only "Obec").
+  The text stays unchanged (`BEZ ZMĚN`).
+- **Replacements** are arbitrary literal strings of the same document: a word, a phrase of the
+  same length, or another two-word name for a name. The edit is mechanical.
+- `remove_sentence` acts only in prose paragraphs: one line ending like a sentence. List and
+  verse lines are not sentences.
+- **Sampling preference** (`max_removed_share`, 0.5 in the batch; no limit by default): a
+  removal keeps at least half of the passage.
 
 **Presentation.**
 - Cores are partitioned by `operation` and quote `{pattern}` (and `{replacement}`). The
-  occurrence is a stated clause: "Uprav jen první výskyt." etc.
+  occurrence is a stated clause: "Uprav jen první výskyt." etc. For `remove_sentence` the clauses
+  speak of sentences ("Odstraň jen větu s jeho prvním výskytem."), and its core no longer says
+  "každou větu", which conflicted with first/last.
+- The matching rule is a stated clause in every example, e.g. "Hledej přesně tento tvar jako
+  celé slovo a rozlišuj velká a malá písmena."
 - New presentation field `input_placeholders`: input strings that fill a placeholder of the
   same name. It is the same field and code as in #34 (PR #45).
 - Examples with such placeholders get no demonstrations, because the strings are the record's
@@ -460,25 +468,24 @@ that would delete more than 30 % of the passage.
 ### Batch on v0.2 (2026-12-22)
 
 The batch is stored in `data/generation/det-28-versions`. All 60 `rw.selective_edit` records are
-accepted, and validation finds no problems. 129 documents were tried.
+accepted, and validation finds no problems (after the review fixes). 132 documents were tried.
 
 | | |
 |---|---|
-| Operation: remove / redact / replace / remove_sentence | 20 / 19 / 13 / 8 |
-| Occurrence: all / last / first | 41 / 10 / 9 |
-| Matches: 0 / 1 / 2 / 3 / 4 | 8 / 28 / 18 / 5 / 1 |
-| Two-word names | 4 |
+| Operation: remove / redact / replace / remove_sentence | 19 / 17 / 17 / 7 |
+| Occurrence: all / last / first | 35 / 14 / 11 |
+| Matches: 0 / 1 / 2 / 3 / 4 | 9 / 28 / 16 / 6 / 1 |
+| Pattern kind: word / phrase / name | 36 / 18 / 6 |
+| With a distractor (a looser reading matches more) | 21, of which 6 with no exact match |
 | Period: historical / contemporary | 30 / 30 |
 
 ### Limitations
 
-- **The exact-form rule is not tested.** Generated passages never contain the pattern in another
-  letter case, so the student is not tested on that rule itself. Inflected forms are other
-  strings and stay unchanged.
-- **Mechanical replacements.** They match the ending, not the meaning, e.g. vydala → začala,
-  okolí → pondělí. A removal can leave a sentence ungrammatical or starting in lower case.
-- **Under-represented cases.** `replace` is rarer than configured, because a matching
-  replacement is needed. `remove_sentence` is rarer too, because it needs prose paragraphs.
-  Occurrence 3–4 is rare.
+- **One matching mode.** Only exact whole-word matching is generated; case-insensitive or
+  substring modes would be explicit variants.
+- **Mechanical replacements.** They are arbitrary strings of the document (e.g. "byla" →
+  "černými"). A removal can leave a sentence ungrammatical or starting in lower case.
+- **Under-represented cases.** `remove_sentence` is rarer than configured, because it needs
+  prose paragraphs. Occurrence 3–4 is rare.
 - **Not covered:** regular-expression or character-class patterns, numbers, extraction and
   reordering. These belong to the lexical-match work of P2.

@@ -1,15 +1,20 @@
 """Selective text transformation with explicit targets (#28): rw.selective_edit.
 
-The instruction names an exact string (a word form or a two-word phrase of the passage, matched
-case-sensitively as whole words) and an operation: replace it with a given string, remove it,
-redact it with the marker "[…]", or remove every sentence containing it; for all occurrences,
-the first or the last. Everything else stays unchanged. The target is computed in code from the
-match positions.
+The instruction names an exact string (a word, a phrase of 2-3 words or a two-word name of the
+passage) and an operation: replace it with a given string, remove it, redact it with the marker
+"[…]", or remove the sentences containing it; for all occurrences, the first or the last.
+Everything else stays unchanged. The target is computed in code from the match positions.
 
-Unambiguous by construction: the passage has no occurrence of the string in another letter case
-or inside a longer word (so "whole word, exact form" and a looser reading give the same matches).
-With n_matches = 0 the string is a word of the same document that does not occur in the passage,
-and the text stays unchanged (the no-op case).
+Matching is exact, case-sensitive and on whole words, and the instruction states this rule
+(parameter `matching`). The passage may hold distractors that a looser reading would also match:
+the string in another letter case, inside a longer word, or another form of the same word (spec
+distractor_share prefers patterns that have them). With n_matches = 0 the string either does not
+occur at all (a word of the same document) or occurs only as such a distractor (a case variant of
+a passage word), and the text stays unchanged.
+
+Removals are merged when only spaces separate them; a removal takes the spaces that join it to
+the rest of the line, and a removal that empties a paragraph takes the paragraph with its blank
+line, so the output never has empty lines or doubled spaces.
 """
 
 from __future__ import annotations
@@ -39,6 +44,16 @@ def loose_matches(text: str, pattern: str) -> int:
     return len(re.findall(re.escape(pattern.lower()), text.lower()))
 
 
+def has_distractor(text: str, pattern: str) -> bool:
+    """A looser reading would match more: another letter case or a longer word containing the
+    pattern, or another form of its last word (the same first letters, a different ending)."""
+    if loose_matches(text, pattern) > len(find_matches(text, pattern)):
+        return True
+    last = pattern.split()[-1]
+    stem = last[:max(3, len(last) - 2)].lower()
+    return any(t.lower().startswith(stem) and t != last for t in _TOKEN.findall(text)) and len(last) >= 4
+
+
 def selected(matches: list, occurrence: str) -> list:
     if not matches:
         return []
@@ -59,9 +74,46 @@ def _delete_span(text: str, a: int, b: int) -> tuple[int, int]:
     return s, b
 
 
+def removal_spans(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The spans to delete for removing `spans`, by one deterministic whitespace policy: spans
+    separated only by spaces are merged; a merged span that covers a whole paragraph is deleted
+    with the blank line after it (before it, for the last paragraph); any other takes the spaces
+    that join it (_delete_span); spans that then touch are merged again."""
+    merged: list[list[int]] = []
+    for a, b in sorted(spans):
+        if merged and a <= merged[-1][1] or merged and not text[merged[-1][1]:a].strip(" "):
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    blocks = units.block_spans(text)
+    out: list[list[int]] = []
+    for a, b in merged:
+        blk = next((x for x in blocks if x[0] <= a < x[1]), None)
+        if blk and not text[blk[0]:a].strip() and not text[b:blk[1]].strip():
+            e = blk[1]
+            while e < len(text) and text[e] in " \t\n":
+                e += 1
+            if e < len(text):
+                a, b = blk[0], e
+            else:
+                s0 = blk[0]
+                while s0 > 0 and text[s0 - 1] in " \t\n":
+                    s0 -= 1
+                a, b = s0, blk[1]
+        else:
+            a, b = _delete_span(text, a, b)
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [(a, b) for a, b in out]
+
+
 def selective_edits(text: str, pattern: str, operation: str, occurrence: str,
                     replacement: str | None = None) -> list[dict]:
-    """text_edit edits of the operation on text (source offsets), typed by the operation."""
+    """text_edit edits of the operation on text (source offsets), typed by the operation.
+    remove_sentence acts in prose paragraphs (one line ending like a sentence); a match elsewhere
+    (a list or verse line, a heading) raises ValueError."""
     out = []
     ms = selected(find_matches(text, pattern), occurrence)
     if operation == "remove_sentence":
@@ -72,20 +124,18 @@ def selective_edits(text: str, pattern: str, operation: str, occurrence: str,
             if s is None:
                 raise ValueError("a match outside every sentence")
             block = next(x for x in units.block_spans(text) if x[0] <= a < x[1])
-            if "\n" in text[block[0]:block[1]] or sum(block[0] <= x[0] < block[1] for x in sents) < 2:
-                raise ValueError("remove_sentence only in prose paragraphs of 2+ sentences")
+            if "\n" in text[block[0]:block[1]] or text[block[1] - 1] not in ".!?…“\"":
+                raise ValueError("remove_sentence only in prose paragraphs")
             if s not in chosen:
                 chosen.append(s)
-        spans = [_delete_span(text, a, b) for a, b in chosen]
-        for a, b in spans:
+        for a, b in removal_spans(text, chosen):
+            out.append({"start": a, "end": b, "original": text[a:b], "replacement": "", "type": operation})
+    elif operation == "remove":
+        for a, b in removal_spans(text, ms):
             out.append({"start": a, "end": b, "original": text[a:b], "replacement": "", "type": operation})
     else:
+        rep = replacement if operation == "replace" else REDACTION
         for a, b in ms:
-            if operation == "remove":
-                a, b = _delete_span(text, a, b)
-                rep = ""
-            else:
-                rep = replacement if operation == "replace" else REDACTION
             out.append({"start": a, "end": b, "original": text[a:b], "replacement": rep, "type": operation})
     out.sort(key=lambda e: e["start"])
     for x, y in zip(out, out[1:]):
@@ -94,12 +144,38 @@ def selective_edits(text: str, pattern: str, operation: str, occurrence: str,
     return out
 
 
+PATTERN_KINDS = ("word", "phrase", "name")
+_NAME = re.compile(r"(?<![^\W\d_])(?=([^\W\d_]{2,} [^\W\d_]{3,}))")
+
+
+def _phrases(text: str, n: int) -> list[str]:
+    """Sequences of n words of letters joined by single spaces."""
+    return [m.group(1) for m in re.finditer(r"(?<![^\W\d_])(?=((?:[^\W\d_]+ ){%d}[^\W\d_]+)(?![^\W\d_]))" % (n - 1), text)]
+
+
+def _names(text: str) -> list[str]:
+    return [m.group(1) for m in _NAME.finditer(text) if all(w[0].isupper() and w[1:].islower() for w in m.group(1).split())]
+
+
+def _candidates(text: str, kind: str) -> list[str]:
+    if kind == "word":
+        return [w for w in dict.fromkeys(_TOKEN.findall(text)) if len(w) >= 2]
+    if kind == "name":
+        return list(dict.fromkeys(_names(text)))
+    return list(dict.fromkeys(_phrases(text, 2) + _phrases(text, 3)))
+
+
 class SelectiveEdits(DetSampler):
     """rw.selective_edit: a clean passage and an exact string with n_matches whole-word
-    occurrences (0 = a word of the document absent from the passage)."""
+    occurrences. The pattern kind is drawn by spec pattern_kinds (default word 2, phrase 1,
+    name 1); spec distractor_share (default 0.5) prefers patterns with distractors (another case,
+    inside a longer word, another form). n_matches = 0: a word of the document absent from the
+    passage, or (distractor draw) a case variant of a passage word. Replacements are arbitrary
+    literal strings of the same document and kind (a word, a phrase of the same length, another
+    name). spec max_removed_share (default none) is a sampling preference for removals."""
     name = "selective_edits"
-    version = "1"
-    SUPPORTED = {"operation": OPERATIONS, "occurrence": ("all", "first", "last")}
+    version = "2"
+    SUPPORTED = {"operation": OPERATIONS, "occurrence": ("all", "first", "last"), "matching": ("exact_word",)}
 
     def make(self, ctx, task, spec, doc, stratum):
         if clean_kind(doc) is None:
@@ -113,34 +189,37 @@ class SelectiveEdits(DetSampler):
         if not looks_clean(text) or not ctx.text_ok(text, spec):
             return None
         rng = ctx.rng(task["id"], "pattern", doc["id"])
-        toks = _WORD.findall(text)
-        outside = _WORD.findall(doc["text"][:span[0]] + " " + doc["text"][span[1]:])
+        outside = doc["text"][:span[0]] + "\n\n" + doc["text"][span[1]:]
+        weights = spec.get("pattern_kinds") or {"word": 2, "phrase": 1, "name": 1}
+        kinds = [k for k in PATTERN_KINDS if weights.get(k)]
+        x = rng.random() * sum(weights[k] for k in kinds)
+        for kind in kinds:
+            x -= weights[kind]
+            if x < 0:
+                break
+        distract = rng.random() < spec.get("distractor_share", 0.5)
         if n == 0:
-            cands = [w for w in dict.fromkeys(outside) if len(w) >= 4 and loose_matches(text, w) == 0]
+            if distract:          # only a looser reading would match: a case variant of a passage word
+                cands = [v for w in dict.fromkeys(_TOKEN.findall(text)) if len(w) >= 4
+                         for v in (w.lower() if w[0].isupper() else w.capitalize(),)
+                         if not find_matches(text, v)]
+            else:
+                cands = [w for w in _candidates(outside, kind) if len(w) >= 4 and loose_matches(text, w) == 0]
         else:
-            words = [w for w in dict.fromkeys(toks) if len(w) >= 4]
-            # two-word patterns: names (both words capitalized), not arbitrary word pairs
-            pairs = [m.group(1) for m in re.finditer(r"(?<![^\W\d_])(?=([^\W\d_]{2,} [^\W\d_]{3,}))", text)
-                     if all(w[0].isupper() and w[1:].islower() for w in m.group(1).split())]
-            cands = [c for c in list(dict.fromkeys(words + [m for m in pairs if m]))
-                     if len(find_matches(text, c)) == n == loose_matches(text, c)]
+            cands = [c for c in _candidates(text, kind) if len(find_matches(text, c)) == n]
+            if distract:
+                cands = [c for c in cands if has_distractor(text, c)] or cands
         if not cands:
             return None
-        names = [c for c in cands if " " in c]
-        if names and rng.random() < 0.4:   # names are few among the candidates: prefer them sometimes
-            cands = names
         pattern = cands[int(rng.random() * len(cands))]
         replacement = None
         if op == "replace":
-            last = pattern.split()[-1]
-            reps = [w for w in dict.fromkeys(outside + toks) if len(w) >= 4 and w.lower() not in pattern.lower()
-                    and pattern.lower() not in w.lower() and w[0].isupper() == pattern[0].isupper()
-                    and w[-2:] == last[-2:] and abs(len(w) - len(last)) <= 3]
-            if " " in pattern:             # a name: another capitalized pair of the document
-                reps = [m for m in dict.fromkeys(re.findall(r"[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ][a-záčďéěíňóřšťúůýž]+ "
-                                                             r"[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ][a-záčďéěíňóřšťúůýž]{2,}",
-                                                             doc["text"]))
-                        if m != pattern and not find_matches(text, m) and m.split()[-1][-1] == last[-1]]
+            if kind == "name" and " " in pattern:
+                reps = [m for m in dict.fromkeys(_names(doc["text"])) if m != pattern]
+            elif " " in pattern:
+                reps = [m for m in dict.fromkeys(_phrases(outside, len(pattern.split()))) if m != pattern]
+            else:
+                reps = [w for w in dict.fromkeys(_TOKEN.findall(doc["text"])) if len(w) >= 2 and w != pattern]
             if not reps:
                 return None
             replacement = reps[int(rng.random() * len(reps))]
@@ -149,18 +228,19 @@ class SelectiveEdits(DetSampler):
         except ValueError:
             return None
         out = apply_edits(text, edits)
-        if op == "remove_sentence" and edits and len(out.split()) < 0.7 * len(text.split()):
-            return None                    # most of the passage would go
-        if out != out.strip() or "\n\n\n" in out or "  " in out and "  " not in text:
-            return None                    # a removal would leave empty lines or double spaces
+        cap = spec.get("max_removed_share")
+        if not out.strip() or (cap and edits and op.startswith("remove")
+                               and len(out.split()) < (1 - cap) * len(text.split())):
+            return None                    # sampling preference: not most of the passage
+        params["matching"] = "exact_word"
         inp = {"text": text, "pattern": pattern}
         derived = [{"field": "pattern", "kind": "given",
-                    "rule": "a word form or two-word phrase with n_matches exact whole-word occurrences in the "
-                            "passage (n_matches = 0: a word of the document absent from the passage)"}]
+                    "rule": f"a {kind} with n_matches exact whole-word occurrences in the passage (n_matches = 0: "
+                            "a word of the document absent from the passage, or a case variant of a passage word)"}]
         if replacement is not None:
             inp["replacement"] = replacement
             derived.append({"field": "replacement", "kind": "given",
-                            "rule": "a word form of the same document, not containing the pattern"})
+                            "rule": "an arbitrary literal string of the same document and kind"})
         return make_instance(task_id=task["id"], parameters=params, input=inp,
                              sources=[source_ref(doc, span, "main", "text")], sampler=self.info(),
                              seed=ctx.seed, strata=stratum, derived=derived)
@@ -170,7 +250,7 @@ class SelectiveEdits(DetSampler):
 class SelectiveTarget(LocalGenerator):
     """text_edit: the passage with the operation applied to the selected occurrences."""
     name = "selective_target"
-    version = "1"
+    version = "2"
     method = "deterministic"
     tools = {"matching": "czech_gen.det.selective.find_matches (exact, case-sensitive, whole words)"}
 
@@ -186,9 +266,8 @@ class SelectiveTarget(LocalGenerator):
     def validate(self, rec, target):
         p = []
         inp, par = rec["input"], rec["parameters"]
-        n = len(find_matches(inp["text"], inp["pattern"]))
-        if n != int(par["n_matches"]) or loose_matches(inp["text"], inp["pattern"]) != n:
-            p.append("the pattern's occurrences differ from n_matches or are ambiguous")
+        if len(find_matches(inp["text"], inp["pattern"])) != int(par["n_matches"]):
+            p.append("the pattern's exact occurrences differ from n_matches")
         if par["operation"] == "replace" and not inp.get("replacement"):
             p.append("replace needs a replacement string")
         if par["operation"] != "replace" and "replacement" in inp:

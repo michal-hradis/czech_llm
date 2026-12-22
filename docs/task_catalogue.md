@@ -4671,17 +4671,17 @@ Apply an exactly specified edit (replace, remove, redact, or remove the sentence
 | | |
 |---|---|
 | Priority / feasibility | P2 / high |
-| Inputs | `text`: passage of 40-300 words; `pattern`: the exact string to act on: a word form or a two-word name, matched case-sensitively as whole words; `replacement`: operation=replace only: the string to put in its place |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–300 words. Clean passages (contemporary edited text, historical transcriptions). The pattern is a word form (4+ letters) or a two-word name (both words capitalized) of the passage with exactly n_matches whole-word occurrences and no occurrence in another letter case or inside a longer word; for n_matches=0 a word of the same document absent from the passage. Replacement strings are other word forms of the same document with the same ending and a similar length (another two-word name for a name): the edit is mechanical, not a meaningful substitution. |
-| Canonical target | `text_edit` – Edits typed by the operation. A removal takes the space that joins the removed part (the following one, or the preceding one before punctuation or a line end). |
+| Inputs | `text`: passage of 40-300 words; `pattern`: the exact string to act on: a word, a phrase of 2-3 words or a two-word name, matched case-sensitively as whole words; `replacement`: operation=replace only: the string to put in its place |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–300 words. Clean passages (contemporary edited text, historical transcriptions). The pattern is a word (2+ letters), a phrase of 2-3 words or a two-word name (both words capitalized) of the passage with exactly n_matches exact whole-word occurrences. Distractors are preferred in half of the draws: the pattern also occurs in another letter case, inside a longer word, or in another form. For n_matches=0 the pattern is a word of the same document absent from the passage, or a case variant of a passage word (only a looser reading would match). Replacement strings are arbitrary literal strings of the same document (a word, a phrase of the same length, another name for a name): the edit is mechanical, not a meaningful substitution. |
+| Canonical target | `text_edit` – Edits typed by the operation. Removals separated only by spaces are merged; a removal takes the space that joins it (the following one, or the preceding one before punctuation or a line end); a removal that empties a paragraph takes the paragraph with its blank line. |
 | Representations | **corrected_text** (default), unchanged_marker |
 | Generation | **deterministic** – The matches are found in code (exact, case-sensitive, whole words) and the operation applied to the selected ones (czech_gen.det.selective, |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `operation` (replace, remove, redact, remove_sentence) – redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete each sentence containing a selected occurrence (only in prose paragraphs of 2+ sentences on one line); `occurrence` (all, first, last); `n_matches` (0-4) – occurrences of the pattern in the passage
+**Parameters:** `operation` (replace, remove, redact, remove_sentence) – redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete the sentence containing each selected occurrence (only in prose paragraphs: one line ending like a sentence); `occurrence` (all, first, last) – first / last: the first or last occurrence of the pattern (for remove_sentence, the sentence containing it); `matching` (exact_word) – the matching rule the instruction states: the exact form, case-sensitive, whole words only; `n_matches` (0-4) – occurrences of the pattern in the passage
 
-**Validation:** target – recomputed from the pattern and parameters; the pattern has exactly n_matches unambiguous occurrences. Format – representation checks. Metric – exact match.
+**Validation:** target – recomputed from the pattern and parameters; the pattern has exactly n_matches exact whole-word occurrences. Format – representation checks. Metric – exact match.
 
 **Empty / no-change cases:** The pattern does not occur (n_matches=0): the text unchanged / BEZ ZMĚN. (share 0.1)
 
@@ -4693,7 +4693,7 @@ Apply an exactly specified edit (replace, remove, redact, or remove the sentence
 - „Vymaž z textu výraz „{pattern}“, ostatní ponech beze změny.“ *(user_request)*
 - „Začerni v textu výraz „{pattern}“: nahraď ho značkou […]. Zbytek textu neměň.“ *(explicit_output)*
 - „Než text pošlu dál, potřebuju v něm skrýt „{pattern}“ – dej místo toho […] a jinak nic neměň.“ *(user_request)*
-- „Odstraň z textu každou větu, ve které je výraz „{pattern}“. Ostatní věty ponech přesně tak, jak jsou.“ *(explicit_output)*
+- „Odstraň z textu větu, ve které je výraz „{pattern}“. Ostatní věty ponech přesně tak, jak jsou.“ *(explicit_output)*
 - „Vyhoď z textu věty s výrazem „{pattern}“, nic jiného neměň.“ *(user_request)*
 
 **Example 1** (representation `corrected_text`; operation: replace; occurrence: all; n_matches: 2):
@@ -4727,7 +4727,7 @@ Output:
 BEZ ZMĚN
 ```
 
-**Limitations:** Generated passages never contain the pattern in another letter case (the first example above shows such a case only to state the rule), so the student is not tested on the exact-form rule itself; inflected forms of the pattern are other strings and stay. Removing a word can leave a sentence ungrammatical or starting in lower case: the task is the exact operation, not a fluent rewrite. Patterns are words and two-word phrases only (no regular expressions, character classes, or numbers).
+**Limitations:** Only the exact-word matching mode is generated (no case-insensitive or substring variants). Removing a word can leave a sentence ungrammatical or starting in lower case: the task is the exact operation, not a fluent rewrite. Patterns are words, phrases and names only (no regular expressions, character classes, or numbers).
 
 Related: `rw.anonymize`, `corr.artifact_cleanup`, `ext.text_diff`
 
