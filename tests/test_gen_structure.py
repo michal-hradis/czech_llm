@@ -40,7 +40,55 @@ def test_markup_is_matched_to_document_lines():
     lines = S.match_lines(TEXT, els)
     assert [TEXT[a:b] for a, b, _ in lines][:2] == ["Podmínky přijetí", "přihlášku se všemi údaji,"]
     assert len(lines) == 7
-    assert S.match_lines(TEXT, [("heading", "Jinde")] + els) == []          # in order only
+    assert len(S.match_lines(TEXT, [("heading", "Jinde")] + els)) == 7      # missing from the text: ignored
+
+
+def test_ambiguous_and_unmatched_markup_is_unreliable():
+    text = ("Termíny\nÚvodní věta o termínech.\n\nTermíny\nPřihlášky do března.\n\n"
+            "Poznámky k vydání najdete na konci svazku.\n\nZávěr\nKonec.")
+    # one heading "Termíny", but two lines with its text: neither is labelled, both are unreliable
+    m = S.match_lines(text, [("heading", "Termíny"), ("heading", "Poznámky k vydání"), ("heading", "Závěr")])
+    kinds = {text[a:b]: k for a, b, k in m}
+    assert kinds == {"Termíny": "unreliable", "Poznámky k vydání najdete na konci svazku.": "unreliable",
+                     "Závěr": "heading"}
+    assert [k for *_x, k in m].count("unreliable") == 3
+    # an unreliable line breaks every window: no passage includes it
+    blocks = S._blocks(text, m)
+    assert blocks.count(None) == 3
+    # as many lines as elements with the text: mapped in order
+    m2 = S.match_lines(text, [("heading", "Termíny"), ("heading", "Termíny")])
+    assert [k for *_x, k in m2] == ["heading", "heading"]
+    # out of order: unreliable
+    m3 = S.match_lines(text, [("heading", "Závěr"), ("heading", "Poznámky k vydání najdete na konci svazku.")])
+    assert sorted(k for *_x, k in m3) == ["heading", "unreliable"]
+
+
+def test_markdown_separates_lists_from_prose_and_keeps_all_content():
+    text = ("Stav k 1. 3. 1921\nObec měla 1 204 obyvatel (z toho 52 % žen).\n"
+            "trh v úterý,\njarmark 15. 8.\nOstatní dny jsou volné.")
+    spans, pos = [], 0
+    for line in text.split("\n"):
+        spans.append([pos, pos + len(line)])
+        pos += len(line) + 1
+    blocks = [[*x, k] for x, k in zip(spans, ["heading", "paragraph", "item_bullet", "item_bullet", "paragraph"])]
+    out = restore_structure(text, blocks, "all", True)
+    assert out == ("## Stav k 1. 3. 1921\nObec měla 1 204 obyvatel (z toho 52 % žen).\n\n"
+                   "- trh v úterý,\n- jarmark 15. 8.\n\nOstatní dny jsou volné.")
+    flat = flatten_structure_t(text, blocks, True)
+    assert S.content(out, markup=True) == S.content(flat)
+    # a changed number or punctuation mark is caught (letters alone would not be)
+    assert S.content(out.replace("1 204", "1 205"), markup=True) != S.content(flat)
+    assert S.content(out.replace("(z toho", "z toho"), markup=True) != S.content(flat)
+    # only lists restored: the prose after the last item is still a separate block
+    lists = restore_structure(text, blocks, "lists", True)
+    assert lists.endswith("- jarmark 15. 8.\n\nOstatní dny jsou volné.")
+
+
+def test_heading_length_is_an_option():
+    run = [[0, 60, "heading"]]
+    long = "Slovo " * 10
+    assert S._recoverable(long, run, "headings", False)
+    assert not S._recoverable(long, run, "headings", False, max_heading_words=8)
 
 
 def test_flatten_and_restore():

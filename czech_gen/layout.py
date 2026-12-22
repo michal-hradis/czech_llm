@@ -180,8 +180,9 @@ def flatten_structure_t(text: str, blocks: list, bullets: bool, recipe: dict | N
 
 def restore_structure(text: str, blocks: list, elements: str, bullets: bool) -> str:
     """The flattened text with the requested elements restored in Markdown: "## " headings
-    (preceded by a blank line), "- " and "1. " items on their own lines, a blank line between
-    paragraphs; elements that are not requested stay as flattened (joined by spaces)."""
+    (preceded by a blank line; one normalized level, not the original hierarchy), "- " and "1. "
+    items on their own lines, a blank line between paragraphs and between a list and adjacent
+    prose; elements that are not requested stay as flattened (joined by spaces)."""
     want = STRUCTURE_KINDS[elements]
     out, prev = "", None                   # prev: (kind, restored)
     for k, t, flat, num in _structure_parts(text, blocks, bullets):
@@ -190,14 +191,19 @@ def restore_structure(text: str, blocks: list, elements: str, bullets: bool) -> 
                  else f"{num}. {t}" if k == "item_number" else t) if on else flat
         if out:
             pk, pon = prev
+            # a list is separated from prose by a blank line both ways (no Markdown parser takes
+            # the prose for a continuation of the last item, or the list for part of a paragraph)
+            item_before = pon and pk.startswith("item")
             if on and k == "heading":
                 sep = "\n\n"
             elif on and k.startswith("item"):
-                sep = "\n"
+                sep = "\n" if item_before or (pon and pk == "heading") else "\n\n"
             elif on and k == "paragraph":
                 sep = "\n" if pon and pk == "heading" else "\n\n" if pon else " "
-            elif pon and pk in ("heading", "item_bullet", "item_number"):
+            elif pon and pk == "heading":
                 sep = "\n"
+            elif item_before:
+                sep = "\n\n"
             else:
                 sep = " "
             out += sep

@@ -238,18 +238,24 @@ uv run czech-gen validate --config configs/generation/det_structure.yaml --out d
 a PDF or a web page loses its layout. The target restores the requested elements in Markdown:
 - `## ` before a heading, on its own line;
 - `- ` before a bullet item and `1. ` before a numbered item, each on its own line;
-- a blank line between paragraphs.
+- a blank line between paragraphs, and between a list and the prose before or after it, so that
+  no Markdown parser reads the prose as a continuation of the last item.
 
-Elements that are not requested stay as they are in the flattened text. Both input and target
-are recomputed from the source span and the block labels recorded in the transform. The words
-never change; validation compares the letters-only projections.
+Headings get one normalized level (`## `), not the original hierarchy. Elements that are not
+requested stay as they are in the flattened text. Both input and target are recomputed from the
+source span and the block labels recorded in the transform. Validation also checks that the
+content is unchanged: the target without its `## ` and `- ` markers and the input without its `•`
+bullets must be equal up to whitespace, numbers and punctuation included.
+
+The target is a plausible reconstruction of a known source layout, not the only possible
+Markdown: two paragraphs run together can often be split in more than one reasonable place.
 
 **Where the labels come from.** The v0.2 documents are cleaned text without markup, so the
 structure is taken from elsewhere:
 
 | `elements` | Source of the labels |
 |---|---|
-| `headings`, `lists`, `all` | Wikisource pages: the wikitext of the raw dump (`data/raw/wikisource`, 2026-12-20) marks headings (`== … ==`), bullet items (`*`) and numbered items (`#`). `structure_index` matches their visible text, in order, to whole lines of the v0.2 document. Unmatched elements are not used. The map is cached under `data/generation/cache/` (about 25 s to build). It covers 1,099 of the 10,807 train pages with headings, and 540 with lists. |
+| `headings`, `lists`, `all` | Wikisource pages: the wikitext of the raw dump (`data/raw/wikisource`, 2026-12-20) marks headings (`== … ==`), bullet items (`*`) and numbered items (`#`). `structure_index` matches their visible text to whole lines of the v0.2 document. Only reliable mappings are used: a text maps only if as many lines as elements have it, in element order. Otherwise its lines are marked `unreliable`, as are lines that contain an unmatched element's text inside other text, and no passage includes an unreliable line. An element missing from the cleaned text is ignored. The map is cached under `data/generation/cache/` (about 25 s to build). It covers 1,097 train pages with headings and 496 with lists; 26 pages have unreliable lines. |
 | `paragraphs` | Clean contemporary prose (Wikipedia): 2+ single-line paragraphs separated by blank lines, all ending like a sentence. This rule keeps Wikipedia's unmarked section titles out. |
 
 **Parameter choice.** `elements` follows from the document; a configured choice only restricts
@@ -258,8 +264,9 @@ it:
 - other clean documents give `paragraphs`;
 - the source `mixture` sets the share of each route.
 
-**Recoverability rules.**
-- A heading has at most 8 words.
+**Sampling preferences.** These keep the elements plausible to find in the flattened input. They
+are not a proof that the layout is unique.
+- `max_heading_words` (spec option, an easy subset; the batch uses 15, no limit by default).
 - A passage never ends on a heading.
 - With `bullets_kept: false`, a restored list item must end with punctuation, and a restored
   item may not be numbered, because the number is not in the input. Items run together without
@@ -273,7 +280,9 @@ documents the route rejects.
 
 The batch is `configs/generation/det_structure.yaml` (seed 28), stored in
 `data/generation/det-28-structure`. All 60 records are accepted, and validation finds no
-problems. 1,314 documents were tried; most are Wikisource pages without matched markup.
+problems (after the review fixes: reliable mappings only, list/prose separation, content
+check with numbers and punctuation). 1,314 documents were tried; most are Wikisource pages without
+matched markup.
 
 | elements | bullets kept / dropped | Records |
 |---|---|---|
@@ -285,6 +294,7 @@ problems. 1,314 documents were tried; most are Wikisource pages without matched 
 - **Restored elements:** 38 headings, 41 bullet items, 5 numbered items and 201 paragraphs.
 - **No-change records:** 5.
 - **Input length:** median 78 words.
+- **Longest heading:** 7 words (the 15-word preference did not bind in this batch).
 
 ### Limitations
 
@@ -297,5 +307,8 @@ problems. 1,314 documents were tried; most are Wikisource pages without matched 
   leaves 5 `lists` records in 60.
 - **Historical and encyclopedic material.** The headings are mostly Wikisource chapter titles,
   e.g. "I.", "Rosice". Modern document headings (reports, web pages) are not represented.
+- **Partial mapping.** An element that the cleaning removed is ignored, so a page can have
+  structure that the map does not know. Unknown structure inside a passage is taken for a
+  paragraph or plain text.
 - **Shared knowledge across elements.** With `elements=headings`, list items in the passage
   stay flattened (`• …`); the model must leave them alone.

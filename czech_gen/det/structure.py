@@ -9,8 +9,11 @@ Where the structure comes from:
   of pages of the raw dump (data/raw/wikisource), whose wikitext marks headings (`== … ==`),
   bulleted items (`*`) and numbered items (`#`). `structure_index` maps these elements to the
   lines of the document text (a heading or an item is a line of its own after cleaning) and caches
-  the map. Only elements matched exactly, in order, are used; a passage with any unmatched
-  heading-like line is not.
+  the map. Only reliable mappings are used: an element whose text is on exactly as many document
+  lines as there are elements with that text, in the same order. Lines that an element could map
+  to ambiguously (repeated text) and lines that contain an element's text without being it are
+  marked `unreliable`, and no passage includes them. An element missing from the cleaned text
+  altogether is ignored.
 * **Paragraph breaks** of clean prose (contemporary edited text, transcriptions): the blank lines
   between single-line paragraphs, for elements=paragraphs. Every paragraph must end like a
   sentence, so an unmarked heading (Wikipedia section titles are plain lines in v0.2) is never
@@ -67,17 +70,45 @@ def markup_elements(wikitext: str) -> list[tuple[str, str]]:
 
 
 def match_lines(text: str, elements: list[tuple[str, str]]) -> list[list]:
-    """[start, end, kind] of the document lines that are the given elements, matched in order
-    (a line equals the element's visible text up to whitespace)."""
-    out, k, pos = [], 0, 0
+    """[start, end, kind] of the document lines that are the given elements (a line equals the
+    element's visible text up to whitespace), sorted by position. A text shared by elements and
+    lines maps only if there are as many lines as elements with it and the mapping keeps the
+    element order; otherwise its lines get kind `unreliable`, as do lines that contain an
+    unmatched element's text (of 2+ words) inside other text."""
+    lines, pos = [], 0
     for line in text.split("\n"):
-        a, b = pos, pos + len(line)
-        pos = b + 1
-        if k < len(elements) and line.strip() and _norm(line) == elements[k][1]:
-            lead = len(line) - len(line.lstrip())
-            out.append([a + lead, a + len(line.rstrip()), elements[k][0]])
-            k += 1
-    return out
+        lead = len(line) - len(line.lstrip())
+        if line.strip():
+            lines.append((pos + lead, pos + len(line.rstrip()), _norm(line)))
+        pos += len(line) + 1
+    by_text: dict[str, list] = {}
+    for a, b, t in lines:
+        by_text.setdefault(t, []).append((a, b))
+    n_el: dict[str, int] = {}
+    for _k, t in elements:
+        n_el[t] = n_el.get(t, 0) + 1
+    seen: dict[str, int] = {}
+    mapped, bad = [], set()
+    for k, t in elements:
+        cands = by_text.get(t, [])
+        if cands and len(cands) == n_el[t]:
+            i = seen.get(t, 0)
+            seen[t] = i + 1
+            mapped.append([*cands[i], k])
+        elif cands:
+            bad.update(cands)
+        elif len(t.split()) >= 2:
+            bad.update((a, b) for a, b, lt in lines if t in lt)
+    # the mapping must keep the element order; elements out of order are unreliable
+    ok, last = [], -1
+    for m in mapped:
+        if m[0] > last:
+            ok.append(m)
+            last = m[0]
+        else:
+            bad.add((m[0], m[1]))
+    out = [m for m in ok if (m[0], m[1]) not in bad] + [[a, b, "unreliable"] for a, b in bad]
+    return sorted(out)
 
 
 def structure_index(pool) -> dict[str, list[list]]:
@@ -92,7 +123,8 @@ def structure_index(pool) -> dict[str, list[list]]:
         pool._structure_memo = {}
         return pool._structure_memo
     st = DUMP.stat()
-    key = sha16({"dump": [st.st_size, int(st.st_mtime)], "docs": sorted((d["id"], d["text_sha1"]) for d in ws.values())})
+    key = sha16({"dump": [st.st_size, int(st.st_mtime)], "matching": 2,
+                 "docs": sorted((d["id"], d["text_sha1"]) for d in ws.values())})
     path = DATA_ROOT / "generation" / "cache" / f"wikisource-structure-{key}.json.gz"
     if path.exists():
         with gzip.open(path, "rt", encoding="utf-8") as f:
@@ -105,7 +137,7 @@ def structure_index(pool) -> dict[str, list[list]]:
             if d is None or not re.search(r"^(=+[^=\n]+=+|[*#]+\s*\S)", wikitext, re.M):
                 continue
             lines = match_lines(d["text"], markup_elements(wikitext))
-            if lines:
+            if any(k != "unreliable" for *_x, k in lines):
                 index[d["id"]] = lines
         if pool.dataset_build_sha256:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -120,14 +152,19 @@ def structure_index(pool) -> dict[str, list[list]]:
 def _blocks(text: str, marked: list[list]) -> list[list] | None:
     """The document as blocks [start, end, kind]: the marked lines, and paragraphs (blank-line
     separated runs of other lines, which must be single lines). None if a paragraph spans several
-    lines (verse, unmarked layout)."""
+    lines (verse, unmarked layout) and for an unreliable line, so that no passage includes it."""
     marks = {(a, b): k for a, b, k in marked}
     out = []
     for a, b in units.block_spans(text):
         para_lines = []
         for x, y in units.line_spans(text, a, b):
             k = marks.get((x, y))
-            if k:
+            if k == "unreliable":
+                if para_lines:
+                    out.append(None if len(para_lines) > 1 else [*para_lines[0], "paragraph"])
+                    para_lines = []
+                out.append(None)
+            elif k:
                 if para_lines:
                     out.append(None if len(para_lines) > 1 else [*para_lines[0], "paragraph"])
                     para_lines = []
@@ -161,18 +198,18 @@ def _window(text: str, blocks: list, u: float, n_words: tuple[int, int], need: s
     return None
 
 
-MAX_HEADING_WORDS = 8
 _ITEM_END = re.compile(r"[.,;:!?…“”\"»)]$")
 
 
-def _recoverable(text: str, run: list, elements: str, bullets: bool) -> bool:
-    """The restored elements can be found in the flattened input: every heading has at most
-    MAX_HEADING_WORDS words; without bullets every restored list item ends with punctuation
-    (items run together without it, as in a table of contents, are ambiguous) and no restored
-    item is numbered (its number is not in the input)."""
+def _recoverable(text: str, run: list, elements: str, bullets: bool, max_heading_words: int | None = None) -> bool:
+    """Sampling preferences that keep the restored elements plausible to find in the flattened
+    input (not a proof that the layout is unique): headings of at most max_heading_words words
+    (spec option, an easy subset; no limit by default); without bullets every restored list item
+    ends with punctuation (items run together without it, as in a table of contents, are
+    ambiguous) and no restored item is numbered (its number is not in the input)."""
     for a, b, k in run:
         t = text[a:b]
-        if k == "heading" and len(words(t)) > MAX_HEADING_WORDS:
+        if k == "heading" and max_heading_words and len(words(t)) > max_heading_words:
             return False
         if k.startswith("item") and not bullets and elements in ("lists", "all") and (
                 k == "item_number" or not _ITEM_END.search(t.rstrip())):
@@ -193,7 +230,7 @@ class StructurePassages(DetSampler):
     flattened input. A share (spec unchanged_share, default 0.06) is one plain paragraph of such
     a passage (nothing to restore)."""
     name = "structure_passages"
-    version = "1"
+    version = "2"
     SUPPORTED = {"elements": ("headings", "paragraphs", "lists", "all"), "bullets_kept": (True, False),
                  "output_markup": ("markdown",)}
 
@@ -233,7 +270,8 @@ class StructurePassages(DetSampler):
             paras = [x for x in run if x[2] == "paragraph" and _SENTENCE_END.search(doc["text"][x[0]:x[1]])]
             best = max(paras, key=lambda x: x[1] - x[0], default=None)
             run = [best] if best and len(words(doc["text"][best[0]:best[1]])) >= lo_hi[0] else None
-        if not run or not _recoverable(doc["text"], run, elements, bool(params["bullets_kept"])):
+        if not run or not _recoverable(doc["text"], run, elements, bool(params["bullets_kept"]),
+                                       spec.get("max_heading_words")):
             return None
         a, b = run[0][0], run[-1][1]
         raw = doc["text"][a:b]
@@ -251,9 +289,10 @@ class StructurePassages(DetSampler):
 
 class MarkdownStructure(LocalGenerator):
     """The flattened passage with the requested elements restored in Markdown ("## " headings,
-    "- " / "1. " items, a blank line between paragraphs); edits = null."""
+    "- " / "1. " items, a blank line between paragraphs and between a list and prose); edits =
+    null. It is a plausible reconstruction of the known source layout, not the only one."""
     name = "markdown_structure"
-    version = "1"
+    version = "2"
     method = "deterministic"
     tools = {"structure": f"Wikisource wikitext markup ({DUMP.name}, czech_gen.det.structure) / paragraph breaks",
              "layout": "czech_gen.layout.restore_structure"}
@@ -269,14 +308,23 @@ class MarkdownStructure(LocalGenerator):
 
     def validate(self, rec, target):
         p = []
-        letters = lambda t: re.sub(r"[\W\d_]", "", re.sub(r"(?m)^(## |- |\d+\. )", "", t))   # noqa: E731
-        if letters(target["text"]) != letters(rec["input"]["text"].replace("•", "")):
+        if content(target["text"], markup=True) != content(rec["input"]["text"]):
             p.append("the target differs from the input in more than structure markup")
         el = rec["parameters"]["elements"]
         blocks = _derived_blocks(rec)
         if el in ("headings", "lists") and len(blocks) > 1 and not any(k in KIND_OF[el] for *_x, k in blocks):
             p.append(f"elements={el}, but the passage has none")
         return p
+
+
+def content(text: str, markup: bool = False) -> str:
+    """The text without structure: the Markdown heading and bullet markers at line starts (markup)
+    and the "•" bullets of flattened items removed, whitespace collapsed. Words, numbers (item
+    numbers included) and punctuation all count."""
+    if markup:
+        text = re.sub(r"(?m)^(## |- )", "", text)
+    text = re.sub(r"(^|\s)• ", r"\1", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _derived_blocks(rec: dict) -> list:

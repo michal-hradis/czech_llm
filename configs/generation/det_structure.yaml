@@ -18,6 +18,7 @@ tasks:
     sampler: structure_passages
     generator: markdown_structure
     length_words: [30, 400]
+    max_heading_words: 15            # an easy-subset preference, not a recoverability rule
     # elements follows from the document: Wikisource pages with matched markup give headings /
     # lists / all, other clean documents paragraphs; the mixture sets the share of each route
     parameters:
