@@ -365,6 +365,26 @@ tasks:
     input_placeholders: [reference_date]
     input: [{field: text, kind: text}]
 
+  ext.lexical_match:
+    empty: {result: [empty]}
+    fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: '; "typ" je vždy "shoda"', typ_value: '"shoda"',
+           tag_examples: "<shoda>…</shoda>"}
+    partition: {}
+    stated: []
+    unstated: {operation: "the command (input) states the request", matching: "the command (input) states it",
+               occurrence: "the command (input) states it", unit: "the command (input) states it",
+               condition: "the command (input) states it", distance: "the command (input) states it",
+               delimiter: "the command (input) states it", include_delimiters: "the command (input) states it",
+               result: "the text shows it; there may be nothing"}
+    renderings:
+      require:          # a list of occurrences repeats the term: they are marked in the text; the other requests ask to list
+        span_list: {operation: [context, quote_source, boolean, proximity, delimited]}
+        json_records: {operation: [context, quote_source, boolean, proximity, delimited]}
+        inline_tags: {operation: [occurrences]}
+    input_placeholders: [command]
+    core_placeholders: [[command]]
+    input: [{field: text, kind: text}]
+
   ext.text_diff:
     empty: true
     partition: {unit: [word, sentence]}
