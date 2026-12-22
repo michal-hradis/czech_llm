@@ -44,10 +44,11 @@ from .morphology import _tokens_in
 VERSION = "1"
 
 # the inflectional features shown with a lemma (UD names), in this order; gender and animacy of
-# nouns are lexical (given by the lemma) and not shown for NOUN / PROPN
+# nouns are lexical (given by the lemma) and not shown for NOUN / PROPN; the case a preposition
+# governs is not a form of it (s, v, na do not inflect) and is not shown for ADP
 FEATURES = ["Case", "Number", "Gender", "Animacy", "Person", "Tense", "Mood", "VerbForm", "Voice", "Degree",
             "Polarity"]
-LEXICAL = {"NOUN": {"Gender", "Animacy"}, "PROPN": {"Gender", "Animacy"}}
+LEXICAL = {"NOUN": {"Gender", "Animacy"}, "PROPN": {"Gender", "Animacy"}, "ADP": {"Case"}}
 VERBFORM = {"Inf": "infinitiv", "Part": "příčestí", "Conv": "přechodník"}
 
 

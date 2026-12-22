@@ -168,7 +168,7 @@ tasks:
     parameters:
       - {name: mode, values: [all_words, selected], default: all_words, description: "all_words = every word is a lemma; selected = 1-6 words are bracketed lemmas [lemma], the rest of the text is original and stays unchanged"}
       - {name: n_selected, values: "1-6", description: number of bracketed words in selected mode}
-      - {name: features, values: [none, given], default: none, description: "given = each bracketed lemma carries the inflectional features of its form (case, number, gender, person, tense, mood, verb form, passive, degree, negation) from the same annotation; in all_words mode the words that have such features are bracketed"}
+      - {name: features, values: [none, given], default: none, description: "given = each bracketed lemma carries the inflectional features of its form (case, number, gender, person, tense, mood, verb form, passive, degree, negation; no case for prepositions) from the same annotation; in all_words mode the words that have such features are bracketed"}
       - {name: lemma_convention, values: [ud, dictionary], default: ud, description: "the lemma convention of the forward record (UD lemmas: no negation, no comparison, reflexive 'se' separate)"}
       - {name: period, values: [contemporary, historical]}
     canonical_target:
@@ -181,6 +181,7 @@ tasks:
     representations:
       default: corrected_text
       supported: [corrected_text, edit_list]
+      notes: "edit_list is offered in selected mode only; in all_words mode the full corrected text is the answer"
     generation:
       method: annotation
       description: >-

@@ -56,6 +56,29 @@ def test_feature_labels():
     assert lemma_restore.feature_label({"Gender": "Masc,Neut", "Polarity": "Neg", "Degree": "Sup"}, "ADJ") == \
         "rod mužský nebo střední, 3. stupeň, zápor"
     assert lemma_restore.feature_label({"Gender": "Bogus"}, "ADJ") == ""
+    # prepositions do not inflect: the case they govern is not shown
+    assert lemma_restore.feature_label({"Case": "Ins", "AdpType": "Prep"}, "ADP") == ""
+
+
+def test_annotation_aware_length_check_is_scoped_to_text_restore():
+    from czech_tasks.checks import check_output
+    src = "[malý | 1. pád, množné číslo, rod ženský, rod střední] [dítě | 1. pád, množné číslo] si hrát."
+    out = "Malé děti si hrály."
+    assert check_output("text_edit", "corrected_text", out, source=src, annotated_source=True) == []
+    # without the flag (any other task) the plain length ratio applies
+    assert check_output("text_edit", "corrected_text", out, source=src)
+
+
+def test_edit_list_only_in_selected_mode():
+    import json
+    from czech_gen.present import Presenter
+    from test_present import FIX
+    p = Presenter(CAT)
+    recs = [json.loads(x) for x in open(FIX / "records.jsonl", encoding="utf-8")]
+    recs = [r for r in recs if r["task_id"] == "morph.text_restore"]
+    by_mode = {(r["parameters"]["mode"], r["parameters"]["features"]): p.offered(r) for r in recs}
+    assert by_mode[("all_words", "none")] == by_mode[("all_words", "given")] == ["corrected_text"]
+    assert "edit_list" in by_mode[("selected", "none")] and "edit_list" in by_mode[("selected", "given")]
 
 
 def test_long_forward_passages_are_contiguous(det_pool, tmp_path):

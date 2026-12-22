@@ -27,7 +27,7 @@ import yaml
 from czech_bench.cases import period_group
 from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 from czech_tasks import catalogue as catmod
-from czech_tasks.checks import check_output
+from czech_tasks.checks import ANNOTATED_SOURCE_TASKS, check_output
 from czech_tasks.render import NotDetermined, _field_name, _json_key, render
 
 from .ids import IdView, remap_target
@@ -290,7 +290,7 @@ class Presenter:
             n_sel = len(tgt["ranked"])
         return dict(source=inp.get("text"), sources=sources or None, items=items,
                     label_set=ls if isinstance(ls, list) else None, allow_nested=bool(tgt.get("allow_nested")),
-                    n_selected=n_sel)
+                    n_selected=n_sel, annotated_source=rec["task_id"] in ANNOTATED_SOURCE_TASKS)
 
     def _output(self, rec: dict, rendering: str, shown: dict) -> str | None:
         task = self.cat.task(rec["task_id"])

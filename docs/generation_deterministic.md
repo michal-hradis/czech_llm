@@ -160,16 +160,18 @@ come from one annotation (`czech_gen/det/lemma_restore.py`, config
   - `features: given`: a lemma carries the inflectional features of its form,
     `[lemma | 4. pád, množné číslo]` (case, number, gender and animacy except of nouns, person,
     tense, mood, infinitive / participle / transgressive, passive, comparative / superlative,
-    negation). In all_words mode, words with such features are bracketed. The features come from
+    negation; prepositions carry no case, they do not inflect). In all_words mode, words with such features are bracketed. The features come from
     the UD treebank of the same sentences, never from a guess.
 - **Target.** A `text_edit`: the original passage, with one edit per written lemma (its input
   span, brackets and features included, → the original form). Renderings: corrected_text
-  (default) and edit_list.
+  (default) and edit_list; edit_list only in selected mode (an all_words edit list would repeat
+  the whole passage and is ambiguous when one lemma is restored to different forms).
 - **Checks.** The input is recomputed from the source span and the recorded replacements; the
   target is recomputed from the source (`rechecked`); applying the edits gives the target; every
   edit restores one word; in selected mode the number of bracketed words is n_selected. The
   corrected_text length check of #3 compares the output with the input without its feature
-  annotations.
+  annotations, for morph.text_restore only (`ANNOTATED_SOURCE_TASKS` in `czech_tasks/checks.py`);
+  other tasks keep the plain check.
 - **Longer passages, both directions.** With `length_bins` (e.g. `{"5-30": 2, "30-120": 2,
   "120-500": 1}`), `ud_sentences` draws a length bin per document and takes a run of consecutive
   usable UD sentences of that document whose word count is in the bin, across paragraph breaks.

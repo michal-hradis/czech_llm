@@ -211,6 +211,10 @@ tasks:
                "Údaje za svislou čarou (pád, číslo, osoba, čas, …) určují požadovaný tvar slova; v odpovědi je vynech."]
     unstated: {n_selected: the brackets show it, lemma_convention: the input lemmas show it, period: the input shows it}
     input: [{field: text, kind: text}]
+    renderings:
+      # all_words rewrites every word: an edit list would repeat the whole passage (and is
+      # ambiguous when one lemma is restored to different forms); the full text is the answer
+      require: {edit_list: {mode: [selected]}}
 
   morph.pos_tag:
     partition: {mode: [all_words, selected]}
