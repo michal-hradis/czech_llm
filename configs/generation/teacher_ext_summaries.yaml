@@ -1,0 +1,52 @@
+# Teacher generators of #34, part 3: extractive summaries (an oracle selection against a teacher
+# reference), titles and annotations, and structured summaries (timeline, arguments, thesis,
+# key facts), on dataset v0.2 train with the definitive bench-0.2 exclusions. A smoke run
+# (mode: smoke): Gemma 4 31B IT (Apache 2.0) through OpenRouter, thinking off.
+# docs/teacher_generation_ext.md.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/teacher_ext_summaries.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_ext_summaries.yaml --out DIR
+name: teacher-ext-summaries
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  sum.extractive:
+    n: 12
+    sampler: sentence_run
+    generator: extractive_teacher
+    length_words: [100, 800]
+    n_sentences: [8, 25]
+    select_all_share: 0.02           # the catalogue's edge case: k = the number of sentences, no request
+    parameters:
+      k: {choice: {1: 1, 2: 2, 3: 2, 4: 1, 5: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
+  sum.title:
+    n: 16
+    sampler: title_passage
+    generator: title_teacher
+    length_words: [40, 600]
+    parameters:
+      kind: {choice: {title: 3, annotation: 2}}
+      style: {choice: {neutral: 2, newspaper: 1, scholarly: 1}}
+    mixture: {by: text_origin, weights: {born_digital: 2, transcription: 1, ocr: 1}}
+  sum.structured:
+    n: 16
+    sampler: structured_passage
+    generator: structured_teacher
+    length_words: [80, 600]
+    sparse_share: 0.15               # timeline: passages with fewer than two years (empty / short timelines)
+    plain_share: 0.15                # arguments / thesis: non-argumentative passages (empty answers allowed)
+    parameters:
+      mode: {choice: {timeline: 2, arguments: 1, thesis: 1}}
+      max_items: {choice: {3: 1, 4: 1, 5: 1, 6: 1, 8: 1}}
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}

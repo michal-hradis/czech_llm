@@ -34,7 +34,6 @@ quotes are the verifier's, anchored by code.
 from __future__ import annotations
 
 import re
-import unicodedata
 from difflib import SequenceMatcher
 
 from czech_bench.silver import terms
@@ -46,6 +45,7 @@ from ..answers import parse_json
 from ..det.common import rechecked
 from ..interfaces import LocalGenerator, Reject, Sampler, Skip, TeacherGenerator
 from ..schema import item_id, make_instance, source_ref
+from ..teacher_ext.common import foreign_letters  # the shared script check (#39)
 from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, _prepare_index, fill
 
 KINDS = {"fact": "fakt", "opinion": "názor", "assumption": "předpoklad"}
@@ -56,21 +56,6 @@ MAX_EDIT_WORDS = 6             # selects small edits; it is no proof that an edi
 LABEL_FROM = ("agreement", "verifier")
 DEFAULT_LABEL_FROM = "verifier"     # the blind verdict for the shown context (#42 review decision)
 
-
-def _script(ch: str) -> str | None:
-    if not ch.isalpha():
-        return None
-    name = unicodedata.name(ch, "")
-    return name.split(" ", 1)[0] if name else None
-
-
-def foreign_letters(text: str, source: str) -> list[str]:
-    """Letters of a script (Cyrillic, Greek, CJK, ...) that the output has and the source does not:
-    a known glitch of teacher models ("odнесла"). Latin letters never count; a name or quotation in
-    another script that the source has is fine. The same rule as
-    czech_gen/teacher_ext/common.foreign_letters of #39; one of the two goes once both are merged."""
-    have = {_script(c) for c in source}
-    return sorted({c for c in text if _script(c) not in (None, "LATIN") and _script(c) not in have})
 
 CLAIMS_PROMPT = """Decompose the Czech passage below into atomic claims (training data for Czech language models).
 

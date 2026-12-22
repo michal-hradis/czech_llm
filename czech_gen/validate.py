@@ -209,7 +209,8 @@ def check_record(rec: dict, pool: SourcePool, cat: catmod.Catalogue, generator=N
     except KeyError:
         return problems
     problems += _check_method(rec, gen, task, pool)
-    if gen.get("method") == "teacher" and status != "skipped" and not gen.get("model"):
+    if gen.get("method") == "teacher" and status != "skipped" and not gen.get("model") \
+            and gen.get("attempts", 1) != 0:          # a target made without a request (e.g. rw.shorten within its limit)
         problems.append("a teacher record needs generation.model")
     if status != "accepted":
         if rec.get("target") is not None:

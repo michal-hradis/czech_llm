@@ -147,7 +147,7 @@ Mechanical checks of the annotation:
 - no claim introduces letters of a script the passage does not have. Gemma once wrote a
   Ukrainian word inside a Czech claim; such answers are rejected and retried with feedback. A
   name or quotation in another script that the passage has is fine (the same rule as
-  `teacher_ext.common.foreign_letters` of #39);
+  `teacher_ext.common.foreign_letters` of #39, which this task now reuses);
 - a claim over 45 words gets a diagnostic note, not a rejection: length is no test of
   atomicity, and qualifiers or attribution must not be dropped to pass a gate.
 

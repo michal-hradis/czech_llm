@@ -872,6 +872,7 @@ Correct OCR recognition errors in historical print without touching the period o
 | Canonical target | `text_edit` – Edits are character-level, aligned to the OCR input; edit types: substitution, insertion, deletion, split, merge. |
 | Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans |
 | Generation | **hybrid** – Deterministic for (a) and (b): the target is the clean text and edits come from the character alignment (align_tool). For (c) a teacher corrects; its output is aligned back to the input and rejected if any edit is not explainable as an OCR confusion (edit distance per word > 2, word reordering, inserted words, changed orthography such as "jest"->"je"). |
+| Route `teacher` | **teacher** – (c) Real uncorrected OCR (semANT pages without a transcription) with a teacher target, #34. The teacher lists the misread words of numbered lines with their corrections; code anchors them and builds the edits on the OCR input, layout kept and nothing added. Recognition-error heuristics (more than 2 character edits, edition spelling, a lexicon word form) are diagnostic flags; an explicit conservative subset (ocr_teacher_conservative) rejects them. Silver: the record has input_kind teacher and names the route and the model; unchanged passages are not verified negatives. Optional: not in the initial production mix (synthetic noise and aligned real OCR are the main sources); at most a small inspected conservative subset. |
 | Evaluation | reference |
 | Benchmark candidate | yes (ocr, historical, applications) – Aligned real OCR/transcription pairs where available, plus synthetic OCR noise (ocr_noise_model) applied to clean historical texts of the test split; both have known references. Scores are reported per input kind. |
 
@@ -932,6 +933,7 @@ Detect likely OCR errors without correcting them (useful for human-in-the-loop c
 | Canonical target | `text_edit` – Same target as corr.ocr_correct; only the flagged_spans / span renderings are used, i.e. the edits' source spans. |
 | Representations | **flagged_spans** (default) |
 | Generation | **deterministic** – Reuses corr.ocr_correct targets from aligned_real and synthetic inputs; the flagged spans are the source sides of the edits, expanded to whole words when granularity=word. |
+| Route `teacher` | **teacher** – The teacher route of corr.ocr_correct on real uncorrected OCR (#34): the flagged spans are the source sides of the teacher's checked corrections. Silver; the record names the route and the model. |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
@@ -4882,7 +4884,7 @@ Select the K sentences that best summarize a text, returned as ids or verbatim.
 
 **Instruction seeds:**
 
-- „Vyber věty, které text nejlépe shrnují (počet vět: {k}). Odpověz jejich čísly.“ *(explicit_output)*
+- „Vyber věty, které text nejlépe shrnují (počet vět: {k}). Odpověz jejich označeními.“ *(explicit_output)*
 - „Které věty jsou pro obsah textu nejdůležitější? Vypiš {k} z nich v přesném znění.“ *(user_request)*
 
 **Example 1** (representation `ids`; k: 2; order: document_order):

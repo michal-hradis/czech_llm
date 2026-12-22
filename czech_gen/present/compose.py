@@ -42,7 +42,7 @@ NUMERALS = {1: "jeden", 2: "dva", 3: "tři", 4: "čtyři", 5: "pět", 6: "šest"
 # placeholders whose value comes from the record's input: an instruction using one of them names
 # something specific to this input (a word, the label subset, the first item), so it cannot be
 # shared with a demonstration on another input
-INPUT_DEPENDENT = {"words", "word", "features", "label_set", "types", "first_id"}
+INPUT_DEPENDENT = {"words", "word", "features", "label_set", "types", "first_id", "max_words"}
 UNIT = {"sentence": ("věta", "větu"), "paragraph": ("odstavec", "odstavec"), "line": ("řádek", "řádek"),
         "clause": ("klauze", "klauzi")}
 
@@ -371,6 +371,9 @@ class Presenter:
         for k in self._tspec(rec).get("input_placeholders") or []:      # given texts named in cores
             if isinstance(inp.get(k), str):
                 f[k] = inp[k]
+        for k in self._tspec(rec).get("param_placeholders") or []:      # scalar parameters named in cores
+            if k in p:
+                f[k] = p[k]
         if ttype == "records" and isinstance(tgt.get("fields"), dict):     # the record's own fields
             names = list(tgt["fields"])
             f["json_keys"] = " a ".join(", ".join(f'"{k}"' for k in names).rsplit(", ", 1))
