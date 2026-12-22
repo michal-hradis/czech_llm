@@ -210,3 +210,107 @@ def restore_structure(text: str, blocks: list, elements: str, bullets: bool) -> 
         out += shown
         prev = (k, on)
     return out
+
+
+# ----------------------------------------------------------------------------- text versions (#28)
+
+def version_units(text: str, unit: str) -> list[str]:
+    """The text with whitespace normalized to single spaces, as words or sentences (which,
+    joined by single spaces, give the normalized text back)."""
+    from .units import sentence_spans
+    norm = " ".join(text.split())
+    if unit == "word":
+        return norm.split(" ") if norm else []
+    if unit != "sentence":
+        raise ValueError(f"unknown unit {unit!r}")
+    sents = [norm[a:b] for a, b in sentence_spans(norm)]
+    if " ".join(sents) != norm:
+        raise ValueError("the sentences do not cover the text")
+    return sents
+
+
+def apply_version_ops(us: list[str], ops: list) -> list[str]:
+    """Apply changes given in original unit positions: ["delete", i, n], ["replace", i, n,
+    [units]], ["insert", p, [units]] (before unit p; p = len for the end), ["move", i, n, p] (units
+    i..i+n-1 moved before unit p). Changes may not touch the same or adjacent units."""
+    taken, inserts, repl = set(), {}, {}
+    def claim(lo, hi):
+        if any(k in taken for k in range(lo, hi)):
+            raise ValueError("overlapping changes")
+        taken.update(range(lo, hi))
+    for op in ops:
+        kind = op[0]
+        if kind in ("delete", "replace", "move"):
+            i, n = op[1], op[2]
+            if n < 1 or i < 0 or i + n > len(us):
+                raise ValueError(f"bad change {op}")
+            claim(i - 1, i + n + 1)
+            if kind == "replace":
+                repl[i] = (n, list(op[3]))
+            else:
+                repl[i] = (n, [])
+            if kind == "move":
+                p = op[3]
+                if not 0 <= p <= len(us):
+                    raise ValueError(f"bad change {op}: destination outside the text")
+                if i - 1 <= p <= i + n + 1:
+                    raise ValueError("a move must leave its neighbourhood")
+                claim(p - 1, p + 1)
+                inserts[p] = list(us[i:i + n])
+        elif kind == "insert":
+            p = op[1]
+            if not 0 <= p <= len(us) or not op[2]:
+                raise ValueError(f"bad change {op}")
+            claim(p - 1, p + 1)
+            inserts[p] = list(op[2])
+        else:
+            raise ValueError(f"unknown change {kind!r}")
+    out, p = [], 0
+    while p <= len(us):
+        out += inserts.get(p, [])
+        if p == len(us):
+            break
+        if p in repl:
+            n, new = repl[p]
+            out += new
+            p += n
+        else:
+            out.append(us[p])
+            p += 1
+    return out
+
+
+def text_version_t(text: str, unit: str, ops: list, recipe: dict | None = None) -> str:
+    """The whitespace-normalized text with the recorded changes applied (see apply_version_ops);
+    with no changes, the normalized original. `recipe` records where inserted material came from."""
+    return " ".join(apply_version_ops(version_units(text, unit), ops))
+
+
+def diff_changes(a: list[str], b: list[str]) -> list[tuple]:
+    """Changes between two unit sequences by difflib (autojunk off), in the order of `a`: (delete,
+    old), (insert, new), (replace, old, new); a deletion and an insertion of the same units are a
+    (move, units), each deletion paired with at most one insertion. This is one conventional edit
+    script, not necessarily the only minimal one."""
+    import difflib
+    out = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "delete":
+            out.append(("delete", " ".join(a[i1:i2])))
+        elif tag == "insert":
+            out.append(("insert", " ".join(b[j1:j2])))
+        elif tag == "replace":
+            out.append(("replace", " ".join(a[i1:i2]), " ".join(b[j1:j2])))
+    paired: set[int] = set()            # indices into out of a delete or insert paired as a move
+    for i, c in enumerate(out):
+        if c[0] != "delete":
+            continue
+        j = next((j for j, d in enumerate(out) if d == ("insert", c[1]) and j not in paired), None)
+        if j is not None:
+            paired.update((i, j))
+    res = []
+    for i, c in enumerate(out):
+        if i not in paired:
+            res.append(c)
+        elif c[0] == "delete":
+            res.append(("move", c[1]))
+    return res

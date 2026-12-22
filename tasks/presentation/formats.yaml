@@ -65,6 +65,17 @@ renderings:
       - "Neopisuj celý text, jen pod sebe vypiš doslovně to, co z něj má být odstraněno."
       - "Na každý řádek napiš jednu odstraňovanou část přesně tak, jak je v textu."
     empty: ["Pokud není co odstranit, napiš „Žádné“.", "Když v textu nic takového není, odpověz „Žádné“."]
+  text_edit.change_list:
+    clauses:
+      - "Vypiš změny, každou na samostatném řádku ve tvaru „odstraněno: …“, „vloženo: …“, „nahrazeno: původní → nové“ nebo „přesunuto: …“, v pořadí původního textu."
+      - "Každou změnu napiš na nový řádek: „odstraněno: text“, „vloženo: text“, „nahrazeno: původní → nové“, nebo „přesunuto: text“. Řaď je podle původního znění."
+      - "Uveď seznam změn v pořadí, v jakém jsou v původním textu; každý řádek začni typem změny (odstraněno / vloženo / nahrazeno / přesunuto), dvojtečkou a přesným zněním (u náhrady „původní → nové“)."
+    empty: ["Pokud se verze neliší, napiš „Žádné“.", "Když mezi nimi žádný rozdíl není, odpověz „Žádné“."]
+  text_edit.change_json:
+    clauses:
+      - 'Odpověz pouze polem JSON objektů s klíči "typ" (odstraněno, vloženo, nahrazeno, přesunuto), "puvodni" a "nove"; chybějící stranu uveď jako null.'
+      - 'Změny vrať jako JSON pole objektů {"typ": …, "puvodni": …, "nove": …}, kde typ je odstraněno, vloženo, nahrazeno nebo přesunuto a chybějící text je null. Seřaď je podle původního textu.'
+    empty: ["Pokud se verze neliší, vrať prázdné pole []."]
   text_edit.inline_corrections:
     clauses:
       - 'Vrať původní text, ve kterém každou opravu označíš značkou <opr puv="původní">opraveno</opr>. Jinak text neměň.'

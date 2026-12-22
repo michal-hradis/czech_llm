@@ -248,6 +248,13 @@ tasks:
         - when: {unit: [line]}
           set: {joiner: "\n"}
 
+  ext.text_diff:
+    empty: true
+    partition: {unit: [word, sentence]}
+    stated: []
+    unstated: {n_changes: "the instruction asks for every change; there may be none"}
+    input: [{field: text, kind: original}, {field: revised, kind: revised}]
+
   seg.structure_restore:
     empty: true
     partition: {elements: [all, headings, lists, paragraphs]}

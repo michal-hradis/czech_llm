@@ -4,13 +4,13 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**103 tasks** in 12 families. Benchmark candidates: **38 tasks**.
+**104 tasks** in 12 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
 | [morphology](#morphology) | 10 | 5 | 4 |
 | [correction](#correction) | 17 | 8 | 9 |
-| [extraction](#extraction) | 11 | 5 | 5 |
+| [extraction](#extraction) | 12 | 5 | 5 |
 | [retrieval](#retrieval) | 10 | 5 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
 | [discourse](#discourse) | 10 | 3 | 3 |
@@ -21,9 +21,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [generation](#generation) | 6 | 0 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
 
-Generation method: annotation 5, deterministic 19, hybrid 66, teacher 12, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 27, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 15, `ordering` 1, `ranking` 1, `records` 17, `segmentation` 3, `spans` 10, `text` 19, `text_edit` 16, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 5, deterministic 20, hybrid 66, teacher 12, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 28, reference+judge 10, reference+silver 8, silver 33, silver+judge 9.
+Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 15, `ordering` 1, `ranking` 1, `records` 17, `segmentation` 3, `spans` 10, `text` 19, `text_edit` 17, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -1713,6 +1713,7 @@ Extracting information that is present in the source, in the source's exact word
 | [`ext.keyphrases`](#extkeyphrases--extrakce-klíčových-slov-a-frází) | Extrakce klíčových slov a frází | 2 | `spans` | hybrid |  |
 | [`ext.schema_records`](#extschema_records--extrakce-záznamů-podle-zadaného-schématu) | Extrakce záznamů podle zadaného schématu | 1 | `records` | teacher | ✓ |
 | [`ext.temporal_expressions`](#exttemporal_expressions--extrakce-a-normalizace-časových-údajů) | Extrakce a normalizace časových údajů | 2 | `spans` | hybrid |  |
+| [`ext.text_diff`](#exttext_diff--přesné-porovnání-dvou-znění-textu) | Přesné porovnání dvou znění textu | 2 | `text_edit` | deterministic |  |
 
 ### `ext.ner` – Rozpoznávání pojmenovaných entit
 
@@ -2279,6 +2280,70 @@ Output:
 **Limitations:** Historical datings by feast days and old abbreviations need a curated calendar list (project code); Julian vs. Gregorian dates before 1584 are not converted. The publication date of a periodical is not always the reference for relative expressions in reprinted reports; such items are filtered out by the judge.
 
 Related: `ext.events`, `corr.numeric_normalize`, `comp.filter_sort_extract`, `sem.temporal_causal`
+
+### `ext.text_diff` – Přesné porovnání dvou znění textu
+
+List the exact textual differences between two versions of a text (deleted, inserted, replaced and moved words or sentences), the way a diff does, without judging what the changes mean.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: the original version, 40-250 words, whitespace normalized; `revised`: the revised version: the original with 0-5 changes of words or sentences |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–250 words. Clean passages (contemporary edited text, historical transcriptions). The revised version is a recorded transform: deletions of 1-3 words or a sentence, insertions of 1-2 words or a sentence, replacements of a word (its letters; punctuation stays) or a sentence, and moves of 1-3 words or a sentence (unique in the passage). Inserted and replacing material comes from the same document outside the passage (its spans are recorded); word material is either lexicon-filtered (an easy subset) or any word of the document. Changes never touch the same or adjacent units, and a plan is kept only if a word/sentence diff (difflib) finds exactly the constructed changes. |
+| Canonical target | `text_edit` – text = the revised version; edits on the original typed delete / insert / replace / move (a move = a deletion and an insertion, both typed move). Rendered as typed change lines. |
+| Representations | **change_list** (default), change_json |
+| Generation | **deterministic** – The changes are the construction and also the difflib diff of the two versions - one conventional valid edit script, not necessarily the only minimal one (czech_gen.det.versions, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `unit` (word, sentence); `n_changes` (0-5)
+
+**Validation:** target – the edits applied to the original give the revised version; the difflib diff of the versions equals the recorded changes. Format – representation checks. Metric – exact match; precision/recall of changes (type and text).
+
+**Empty / no-change cases:** Identical versions (n_changes=0): Žádné / []. (share 0.1)
+
+**Instruction seeds:**
+
+- „Porovnej obě znění textu a vypiš všechny rozdíly mezi nimi.“ *(descriptive)*
+- „Najdi rozdíly mezi původní a novou verzí.“ *(terse)*
+- „Porovnej původní a upravenou verzi textu slovo po slově a uveď každé odstraněné, vložené, nahrazené nebo přesunuté slovo či slova.“ *(explicit_output)*
+- „Porovnej obě verze po větách a uveď každou větu, která byla odstraněna, vložena, nahrazena jinou nebo přesunuta.“ *(explicit_output)*
+- „Kolega mi poslal upravenou verzi textu, ale neoznačil změny. Co přesně v něm změnil?“ *(user_request)*
+
+**Example 1** (representation `change_list`; unit: word; n_changes: 2):
+
+```text
+{
+ "text": "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů a žije v ní asi 600 obyvatel.",
+ "revised": "Obec leží na pravém břehu Labe. Její katastr měří 412 hektarů a žije v ní 600 obyvatel."
+}
+```
+
+Output:
+
+```text
+nahrazeno: levém → pravém
+odstraněno: asi
+```
+
+**Example 2** (representation `change_list`; unit: sentence; n_changes: 0):
+
+```text
+{
+ "text": "Obec leží na levém břehu Labe.",
+ "revised": "Obec leží na levém břehu Labe."
+}
+```
+
+Output:
+
+```text
+Žádné
+```
+
+**Limitations:** The changes are mechanical: inserted words and sentences come from elsewhere in the document, so a revised sentence may be ungrammatical or incoherent; the task is about exact differences, not about plausible revisions (factual changes between real versions are sem.version_diff). Only one unit size per record; character-level changes (typos), changes of whitespace and punctuation-only changes are not generated. The reference is the difflib script, which matches the construction; other equally short scripts can exist (a block moved past its neighbour can be described as the neighbour moving).
+
+Related: `sem.version_diff`, `corr.duplicate_remove`, `tr.align`
 
 ## retrieval
 
