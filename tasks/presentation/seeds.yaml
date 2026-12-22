@@ -78,6 +78,15 @@ seeds:
   seg.insertion_point:
     0: {when: {unit: [sentence]}, renderings: [ids], format: own}
     1: {when: {unit: [sentence]}}
+  seg.structure_restore:
+    0: {when: {elements: [all]}}
+    1: {when: {elements: [all]}}
+    2: {when: {elements: [headings]}}
+    3: {when: {elements: [headings]}}
+    4: {when: {elements: [lists]}}
+    5: {when: {elements: [lists]}}
+    6: {when: {elements: [paragraphs]}}
+    7: {when: {elements: [paragraphs]}}
   seg.discontinuity:
     0: {when: {defect_types: [all]}}
     1: {when: {defect_types: [all]}}

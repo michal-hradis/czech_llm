@@ -600,46 +600,55 @@ tasks:
       - {name: text, description: "flattened text: line breaks removed, heading text run into the following sentence, list items joined (bullet characters may remain), 30-500 words"}
     sources:
       resources: [dataset_contemporary, dataset_historical, wikipedia_markup]
-      select: {genre: [encyclopedic, administrative, nonfiction, web], requires: [headings]}
+      select: {text_origin: [born_digital, transcription]}
       unit: document_excerpt
       length_words: [30, 500]
       notes: >-
-        Wikipedia and Wikisource sections with headings and bullet or numbered lists (markup ->
-        Markdown target); psp.cz agenda lists and statutes with numbered paragraphs (§, odst.);
-        web pages from BUT-LCC whose list structure is preserved. Flattening is deterministic:
-        join lines with spaces, drop heading markers, keep or drop list bullets (parameter).
+        Implemented (#28, czech_gen/det/structure.py): headings and bullet / numbered items of
+        Wikisource pages, matched from the wikitext of the raw dump to the lines of the v0.2
+        document (markup -> Markdown target); paragraph breaks of clean prose (single-line
+        paragraphs that all end like a sentence). Flattening is the recorded flatten_structure
+        transform: blocks joined with spaces, heading markers dropped, list bullets kept as "•"
+        (numbered items: their number) or dropped (bullets_kept). Not yet: psp.cz agenda lists and
+        statutes, BUT-LCC web lists, Wikipedia sections (their headings are plain lines in v0.2).
     parameters:
       - {name: elements, values: [headings, paragraphs, lists, all], default: all}
-      - {name: bullets_kept, values: [true, false], default: true, description: "false = list items are separated only by commas/semicolons that remain from the source"}
+      - {name: bullets_kept, values: [true, false], default: true, description: "false = list items are separated only by the punctuation that remains from the source"}
       - {name: output_markup, values: [markdown], default: markdown, description: "## for headings, - for bullet items, 1. for numbered items, blank line between paragraphs"}
     canonical_target:
       type: text_edit
-      notes: "Edits are whitespace and markup insertions only (newlines, '## ', '- '); bullet characters of the input are replaced by the Markdown marker. edits = null (the alignment is recomputed from the letters-only projection)."
+      notes: "Edits are whitespace and markup insertions only (newlines, '## ', '- '); bullet characters of the input are replaced by the Markdown marker. Headings get one normalized level (##), not the original hierarchy; a blank line separates a list from adjacent prose. The target is a plausible reconstruction of the known source layout, not the only valid Markdown. edits = null."
     representations:
       default: corrected_text
       supported: [corrected_text, unchanged_marker]
     generation:
       method: deterministic
       description: The Markdown rendering of the source structure is the target; the flattened version is the input.
-      resources: [wikipedia_markup]
+      resources: [wikipedia_markup, dataset_historical]
     validation:
       evaluation: {approach: [reference]}
-      target: [letters-only projection of input and target identical (markup characters excluded), target parses as Markdown with the same element counts as the source markup]
+      target: [input and target have the same content up to whitespace (numbers and punctuation included) once the Markdown markers and input bullets are removed, source markup mapped reliably (repeated or partly matched element texts are not used)]
       format: [letters-only projection of the output equals the input]
       metric: [F1 of heading lines, F1 of list items, paragraph boundary F1, exact match of the structure tree]
     edge_cases:
-      description: "Input that is already correctly structured (or plain prose without any structure): unchanged / BEZ ZMĚN."
-      share: 0.08
+      description: "Plain prose without any structure (one paragraph): unchanged / BEZ ZMĚN."
+      share: 0.06
     benchmark: {initial: false}
     instructions:
       - {text: "Obnov v textu nadpisy, odstavce a seznamy. Nadpisy uvoď „## “, položky seznamu „- “. Slova textu neměň.", style: explicit_output}
       - {text: "Tenhle text jsem zkopíroval z PDF a slilo se mi to do jednoho řádku. Dokážeš z něj zase udělat nadpisy a odrážky?", style: user_request}
+      - {text: "V tomto textu splynuly nadpisy s následujícím textem. Dej každý nadpis na samostatný řádek a uvoď ho „## “. Jinak text nech, jak je, a slova neměň.", style: explicit_output}
+      - {text: "Najdi v textu nadpisy, které se slily s okolním textem, a vrať text s nadpisy v Markdownu (## Nadpis). Nic jiného neupravuj.", style: user_request}
+      - {text: "Položky seznamu se v textu slily do jednoho řádku. Dej každou položku na vlastní řádek, odrážky piš jako „- “, číslované položky jako „1. “. Zbytek textu nech beze změny.", style: explicit_output}
+      - {text: "Je tu seznam, který se při kopírování spojil do souvislého textu. Obnov ho jako seznam v Markdownu, ostatní ponech, jak je.", style: user_request}
+      - {text: "Rozděl text zpět do odstavců. Odstavce odděl prázdným řádkem a slova ani interpunkci neměň.", style: explicit_output}
+      - {text: "Z tohohle textu se ztratilo členění do odstavců. Můžeš ho tam vrátit (s prázdným řádkem mezi odstavci)?", style: user_request}
     examples:
       - input: {text: "Podmínky přijetí Uchazeč musí předložit: • přihlášku, • vysvědčení z posledního ročníku, • lékařské potvrzení. Termíny Přihlášky se podávají do 31. března."}
         parameters: {elements: all, bullets_kept: true, output_markup: markdown}
-        target: {text: "## Podmínky přijetí\nUchazeč musí předložit:\n- přihlášku,\n- vysvědčení z posledního ročníku,\n- lékařské potvrzení.\n\n## Termíny\nPřihlášky se podávají do 31. března.", edits: null}
+        target: {text: "## Podmínky přijetí\nUchazeč musí předložit:\n\n- přihlášku,\n- vysvědčení z posledního ročníku,\n- lékařské potvrzení.\n\n## Termíny\nPřihlášky se podávají do 31. března.", edits: null}
         representation: corrected_text
-        output: "## Podmínky přijetí\nUchazeč musí předložit:\n- přihlášku,\n- vysvědčení z posledního ročníku,\n- lékařské potvrzení.\n\n## Termíny\nPřihlášky se podávají do 31. března."
+        output: "## Podmínky přijetí\nUchazeč musí předložit:\n\n- přihlášku,\n- vysvědčení z posledního ročníku,\n- lékařské potvrzení.\n\n## Termíny\nPřihlášky se podávají do 31. března."
       - input: {text: "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů."}
         parameters: {elements: all, bullets_kept: true, output_markup: markdown}
         target: {text: "Obec leží na levém břehu Labe. Její katastr měří 412 hektarů.", edits: null}
@@ -647,8 +656,10 @@ tasks:
         output: "BEZ ZMĚN"
     limitations: >-
       Headings run into the following sentence are recoverable only when they lack final
-      punctuation and are short; very ambiguous cases are filtered by requiring the source
-      heading to be <= 8 words. The task uses text_edit because the output is the restored text;
+      punctuation and are short; the boundaries are not always unique (two paragraphs run together
+      can be split in more than one place), so the target is one plausible reconstruction of the
+      known layout; a heading-length limit (max_heading_words) is an optional easy-subset
+      preference. The task uses text_edit because the output is the restored text;
       a dedicated segmentation rendering with element types (heading / paragraph / list item)
       would allow element-level scoring without Markdown parsing.
     related: [seg.split, seg.section_type, corr.whitespace_hyphenation, gen.format_convert]

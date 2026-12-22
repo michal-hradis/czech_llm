@@ -4094,23 +4094,29 @@ Restore headings, paragraphs and lists in text whose layout was flattened (copy-
 |---|---|
 | Priority / feasibility | P2 / high |
 | Inputs | `text`: flattened text: line breaks removed, heading text run into the following sentence, list items joined (bullet characters may remain), 30-500 words |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`; select: genre: encyclopedic, administrative, nonfiction, web; requires: headings; unit: document_excerpt; length: 30–500 words. Wikipedia and Wikisource sections with headings and bullet or numbered lists (markup -> Markdown target); psp.cz agenda lists and statutes with numbered paragraphs (§, odst.); web pages from BUT-LCC whose list structure is preserved. Flattening is deterministic: join lines with spaces, drop heading markers, keep or drop list bullets (parameter). |
-| Canonical target | `text_edit` – Edits are whitespace and markup insertions only (newlines, '## ', '- '); bullet characters of the input are replaced by the Markdown marker. edits = null (the alignment is recomputed from the letters-only projection). |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`; select: text_origin: born_digital, transcription; unit: document_excerpt; length: 30–500 words. Implemented (#28, czech_gen/det/structure.py): headings and bullet / numbered items of Wikisource pages, matched from the wikitext of the raw dump to the lines of the v0.2 document (markup -> Markdown target); paragraph breaks of clean prose (single-line paragraphs that all end like a sentence). Flattening is the recorded flatten_structure transform: blocks joined with spaces, heading markers dropped, list bullets kept as "•" (numbered items: their number) or dropped (bullets_kept). Not yet: psp.cz agenda lists and statutes, BUT-LCC web lists, Wikipedia sections (their headings are plain lines in v0.2). |
+| Canonical target | `text_edit` – Edits are whitespace and markup insertions only (newlines, '## ', '- '); bullet characters of the input are replaced by the Markdown marker. Headings get one normalized level (##), not the original hierarchy; a blank line separates a list from adjacent prose. The target is a plausible reconstruction of the known source layout, not the only valid Markdown. edits = null. |
 | Representations | **corrected_text** (default), unchanged_marker |
 | Generation | **deterministic** – The Markdown rendering of the source structure is the target; the flattened version is the input. |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `elements` (headings, paragraphs, lists, all); `bullets_kept` (True, False) – false = list items are separated only by commas/semicolons that remain from the source; `output_markup` (markdown) – ## for headings, - for bullet items, 1. for numbered items, blank line between paragraphs
+**Parameters:** `elements` (headings, paragraphs, lists, all); `bullets_kept` (True, False) – false = list items are separated only by the punctuation that remains from the source; `output_markup` (markdown) – ## for headings, - for bullet items, 1. for numbered items, blank line between paragraphs
 
-**Validation:** target – letters-only projection of input and target identical (markup characters excluded); target parses as Markdown with the same element counts as the source markup. Format – letters-only projection of the output equals the input. Metric – F1 of heading lines; F1 of list items; paragraph boundary F1; exact match of the structure tree.
+**Validation:** target – input and target have the same content up to whitespace (numbers and punctuation included) once the Markdown markers and input bullets are removed; source markup mapped reliably (repeated or partly matched element texts are not used). Format – letters-only projection of the output equals the input. Metric – F1 of heading lines; F1 of list items; paragraph boundary F1; exact match of the structure tree.
 
-**Empty / no-change cases:** Input that is already correctly structured (or plain prose without any structure): unchanged / BEZ ZMĚN. (share 0.08)
+**Empty / no-change cases:** Plain prose without any structure (one paragraph): unchanged / BEZ ZMĚN. (share 0.06)
 
 **Instruction seeds:**
 
 - „Obnov v textu nadpisy, odstavce a seznamy. Nadpisy uvoď „## “, položky seznamu „- “. Slova textu neměň.“ *(explicit_output)*
 - „Tenhle text jsem zkopíroval z PDF a slilo se mi to do jednoho řádku. Dokážeš z něj zase udělat nadpisy a odrážky?“ *(user_request)*
+- „V tomto textu splynuly nadpisy s následujícím textem. Dej každý nadpis na samostatný řádek a uvoď ho „## “. Jinak text nech, jak je, a slova neměň.“ *(explicit_output)*
+- „Najdi v textu nadpisy, které se slily s okolním textem, a vrať text s nadpisy v Markdownu (## Nadpis). Nic jiného neupravuj.“ *(user_request)*
+- „Položky seznamu se v textu slily do jednoho řádku. Dej každou položku na vlastní řádek, odrážky piš jako „- “, číslované položky jako „1. “. Zbytek textu nech beze změny.“ *(explicit_output)*
+- „Je tu seznam, který se při kopírování spojil do souvislého textu. Obnov ho jako seznam v Markdownu, ostatní ponech, jak je.“ *(user_request)*
+- „Rozděl text zpět do odstavců. Odstavce odděl prázdným řádkem a slova ani interpunkci neměň.“ *(explicit_output)*
+- „Z tohohle textu se ztratilo členění do odstavců. Můžeš ho tam vrátit (s prázdným řádkem mezi odstavci)?“ *(user_request)*
 
 **Example 1** (representation `corrected_text`; elements: all; bullets_kept: True; output_markup: markdown):
 
@@ -4123,6 +4129,7 @@ Output:
 ```text
 ## Podmínky přijetí
 Uchazeč musí předložit:
+
 - přihlášku,
 - vysvědčení z posledního ročníku,
 - lékařské potvrzení.
@@ -4143,7 +4150,7 @@ Output:
 BEZ ZMĚN
 ```
 
-**Limitations:** Headings run into the following sentence are recoverable only when they lack final punctuation and are short; very ambiguous cases are filtered by requiring the source heading to be <= 8 words. The task uses text_edit because the output is the restored text; a dedicated segmentation rendering with element types (heading / paragraph / list item) would allow element-level scoring without Markdown parsing.
+**Limitations:** Headings run into the following sentence are recoverable only when they lack final punctuation and are short; the boundaries are not always unique (two paragraphs run together can be split in more than one place), so the target is one plausible reconstruction of the known layout; a heading-length limit (max_heading_words) is an optional easy-subset preference. The task uses text_edit because the output is the restored text; a dedicated segmentation rendering with element types (heading / paragraph / list item) would allow element-level scoring without Markdown parsing.
 
 Related: `seg.split`, `seg.section_type`, `corr.whitespace_hyphenation`, `gen.format_convert`
 

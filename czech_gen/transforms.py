@@ -22,6 +22,8 @@ the input is reproducible from the source span. Randomized transforms take their
                      (czech_gen.layout.line_defects, #28)
 * ocr_variant        {width, edits}: one synthetic OCR hypothesis of a printed column
                      (czech_gen.layout.ocr_variant, #28)
+* flatten_structure  {blocks, bullets, recipe}: labelled blocks (headings, list items,
+                     paragraphs) joined into one line (czech_gen.layout, #28)
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ import re
 from czech_bench import corrupt
 from czech_bench.text import mask_years, strip_diacritics
 
-from .layout import line_defects_t, ocr_variant, page_furniture_t
+from .layout import flatten_structure_t, line_defects_t, ocr_variant, page_furniture_t
 
 _WORD = re.compile(r"\w+")
 
@@ -123,7 +125,7 @@ TRANSFORMS = {"strip_diacritics": strip_diacritics_t, "ocr_noise": ocr_noise_t, 
               "remove_punctuation": remove_punctuation_t, "mask_years": mask_years_t,
               "join_lines": join_lines_t, "replace_spans": replace_spans_t, "mask_gaps": mask_gaps_t,
               "gap_markers": gap_markers_t, "page_furniture": page_furniture_t, "line_defects": line_defects_t,
-              "ocr_variant": ocr_variant}
+              "ocr_variant": ocr_variant, "flatten_structure": flatten_structure_t}
 
 
 def apply(name: str, text: str, params: dict | None = None) -> str:

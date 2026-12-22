@@ -248,6 +248,14 @@ tasks:
         - when: {unit: [line]}
           set: {joiner: "\n"}
 
+  seg.structure_restore:
+    empty: true
+    partition: {elements: [all, headings, lists, paragraphs]}
+    stated: []
+    supported: {output_markup: [markdown]}
+    unstated: {bullets_kept: the input shows it}
+    input: [{field: text, kind: text}]
+
   seg.discontinuity:
     empty: true
     fill: {span_noun: řádek, span_noun_pl: řádky, typ_note: "", typ_value: druh chyby}
