@@ -78,9 +78,13 @@ def line_defects(text: str, width: int, ops: list) -> tuple[str, list[tuple[int,
     for kind, li, m in ops:
         if kind not in DEFECT_TYPES or not 0 <= li < len(lines) or m < 1 or li + m > len(lines):
             raise ValueError(f"bad line defect {[kind, li, m]}")
-        if any(k in plan for k in range(li, li + m)):
+        # a gap also consumes (and marks) the line after it
+        reach = li + m + (1 if kind == "gap" else 0)
+        if reach > len(lines):
+            raise ValueError("a gap needs a following line")
+        if any(k in plan for k in range(li, reach)):
             raise ValueError("line defects overlap")
-        plan.update({k: ("covered", 0) for k in range(li, li + m)})
+        plan.update({k: ("covered", 0) for k in range(li, reach)})
         plan[li] = (kind, m)
     out: list[tuple[str, bool]] = []        # (line, marked)
     i = 0

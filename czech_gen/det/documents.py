@@ -223,8 +223,22 @@ class ArtifactTarget(LocalGenerator):
 DEFECT_LABELS = {"duplicate": "opakování", "gap": "výpadek", "swap": "přehození"}
 
 
-def _defect_ops(rng, lines: list[str], kinds: list[str]) -> list | None:
-    """Non-overlapping defects inside paragraphs, at least two lines apart."""
+def _hyphen_cue(lines: list[str], kind: str, i: int, m: int) -> bool:
+    """A gap or swap at line i (m lines) breaks a word hyphenated across a line end, so the defect
+    is visible in the text: a gap after a hyphenated line or of a block ending with one (the
+    word's halves no longer meet), a swap touching a hyphenated line end."""
+    if kind == "gap":
+        ends = (i - 1, i + m - 1)
+    elif kind == "swap":
+        ends = (i - 1, i, i + 1)
+    else:
+        return True
+    return any(lines[k].rstrip().endswith("-") for k in ends)
+
+
+def _defect_ops(rng, lines: list[str], kinds: list[str], cue: bool = False) -> list | None:
+    """Non-overlapping defects inside paragraphs, at least two lines apart. With cue, gaps and swaps
+    must break a hyphenated word (_hyphen_cue)."""
     ops, taken = [], set()
     for kind in kinds:
         m = 2 if kind == "swap" else (rng.choice([1, 1, 2]))
@@ -241,6 +255,8 @@ def _defect_ops(rng, lines: list[str], kinds: list[str]) -> list | None:
                 continue
             if kind == "gap" and not all(lines[k].strip() for k in range(i - 1, i + m + 1)):
                 continue
+            if cue and not _hyphen_cue(lines, kind, i, m):
+                continue
             cands.append(i)
         if not cands:
             return None
@@ -254,10 +270,12 @@ class LineDefects(DetSampler):
     """seg.discontinuity, unit line: a clean passage laid out as a printed column (40-72
     characters a line) with 0-2 defects of the configured types inside paragraphs: repeated lines
     (1-2 lines repeated right after themselves), a gap (1-2 lines left out mid-paragraph, so the
-    text breaks off) and two neighbouring lines swapped. n_defects is configured or drawn (0: a
-    column without defects)."""
+    text breaks off) and two neighbouring lines swapped. Gaps and swaps are a conservative subset:
+    each breaks a word hyphenated across a line end (_hyphen_cue), so the defect is visible without
+    the original; a gap or swap that could leave a coherent text is never labelled. n_defects is
+    configured or drawn (0: a column without injected defects)."""
     name = "line_defects"
-    version = "1"
+    version = "2"
     SUPPORTED = {"unit": ("line",)}
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -274,7 +292,7 @@ class LineDefects(DetSampler):
         allowed = list(DEFECT_TYPES) if params["defect_types"] == "all" else [params["defect_types"]]
         n = int(params["n_defects"]) if "n_defects" in params else rng.choice([0, 1, 1, 1, 2, 2])
         kinds = [rng.choice(allowed) for _ in range(n)]
-        ops = _defect_ops(rng, lines, kinds) if kinds else []
+        ops = _defect_ops(rng, lines, kinds, cue=True) if kinds else []
         if ops is None:
             return None
         params["n_defects"] = n
@@ -379,9 +397,10 @@ class DuplicateUnits(DetSampler):
 
 
 class DuplicateRemoval(LocalGenerator):
-    """The text without the second copies: each copy is one deletion edit (type duplicate)."""
+    """The text without the second copies: each repeated unit (a block of 1-2 column lines, a
+    sentence, a paragraph) is one deletion edit (type duplicate)."""
     name = "duplicate_removal"
-    version = "1"
+    version = "2"
     method = "deterministic"
     tools = {"layout": "czech_gen.det.documents (recorded line_defects / replace_spans transforms)"}
 
@@ -393,9 +412,17 @@ class DuplicateRemoval(LocalGenerator):
             out, spans = line_defects(src, **d["params"])
             if out != text:
                 raise Reject("the input differs from its recorded line defects")
-            # a copied line is deleted with the line break before it
+            # a repeated block of lines is one deletion, with the line break before it
+            blocks: list[list[int]] = []
+            for s, e, k in spans:
+                if k != "duplicate":
+                    continue
+                if blocks and s == blocks[-1][1] + 1:
+                    blocks[-1][1] = e
+                else:
+                    blocks.append([s, e])
             edits = [{"start": s - 1, "end": e, "original": text[s - 1:e], "replacement": "", "type": "duplicate"}
-                     for s, e, k in spans if k == "duplicate"]
+                     for s, e in blocks]
             target_text = "\n".join(column(src, d["params"]["width"]))
         elif d["transform"] == "replace_spans":
             edits, shift = [], 0
@@ -422,10 +449,10 @@ class DuplicateRemoval(LocalGenerator):
 
 
 def _n_units(rec: dict) -> int:
-    """Removed copies expected: n_duplicates units; a repeated block of lines counts each line."""
+    """Removed copies expected: n_duplicates units; a repeated block of lines counts once."""
     d = next(d for d in rec.get("derived") or [] if d["field"] == "text")
     if d["transform"] == "line_defects":
-        return sum(m for _k, _i, m in d["params"]["ops"])
+        return len(d["params"]["ops"])
     return int(rec["parameters"].get("n_duplicates", 0))
 
 

@@ -494,7 +494,7 @@ tasks:
       - {name: n_duplicates, values: 0-2, description: "number of repeated units (a repeated block of 2 lines counts once)"}
     canonical_target:
       type: text_edit
-      notes: "Deletions only: each second copy (with the line break or space that joins it) is one edit of type duplicate. The first copy is kept."
+      notes: "Deletions only: each repeated unit - a block of 1-2 column lines, a sentence or a paragraph - is one edit of type duplicate that deletes its second copy (with the line break or space that joins it). The first copy is kept."
     representations:
       default: corrected_text
       supported: [corrected_text, unchanged_marker, removed_list, edit_json, flagged_spans]
@@ -508,7 +508,7 @@ tasks:
       format: [representation checks]
       metric: [exact match, precision/recall of removed copies]
     edge_cases:
-      description: "No repetition (n_duplicates=0): unchanged / BEZ ZMĚN. Legitimate repetitions of the source (refrains, repeated phrases) stay."
+      description: "No injected repetition (n_duplicates=0): unchanged / BEZ ZMĚN. Repetitions that are already in the source (refrains, repeated phrases or lines) stay; such a clean input is not always unambiguous, since an adjacent genuine repetition can look accidental."
       share: 0.15
     benchmark: {initial: false}
     instructions:

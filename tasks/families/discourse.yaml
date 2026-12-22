@@ -669,8 +669,11 @@ tasks:
         Clean passages (contemporary edited text, historical transcriptions) laid out as a printed
         column; 0-2 defects are applied inside paragraphs, at least two lines apart: 1-2 lines
         repeated right after themselves, 1-2 lines left out (the text breaks off mid-paragraph), or
-        two neighbouring lines swapped. Real OCR line order (semANT) is not used as gold: its
-        discontinuities are not annotated.
+        two neighbouring lines swapped. Gaps and swaps are a conservative synthetic subset: each
+        breaks a word hyphenated across a line end, so the defect is visible without the original
+        (a left-out line or a swap of whole sentences can leave coherent text and is not
+        generated). Real OCR line order (semANT) is not used as gold: its discontinuities are not
+        annotated.
     parameters:
       - {name: unit, values: [line], default: line}
       - {name: defect_types, values: [duplicate, gap, swap, all], default: all, description: "the kinds of defects the input may contain (the instruction names them)"}
@@ -692,7 +695,7 @@ tasks:
       format: [representation checks]
       metric: [span F1 by label, false-alarm rate on columns without defects]
     edge_cases:
-      description: "A column without defects (n_defects=0): Žádné / []. Hyphenated words at line ends and OCR-like line breaks are not defects."
+      description: "A column without injected defects (n_defects=0): Žádné / []. Hyphenated words at line ends and OCR-like line breaks are not defects. The source itself is clean edited text, but a column without injected defects is not guaranteed to read as flawless everywhere."
       share: 0.15
     benchmark: {initial: false}
     instructions:
@@ -710,12 +713,12 @@ tasks:
           spans: [{text: "škola bude postavena na návsi vedle kostela.", label: opakování, occurrence: 1}]
         representation: span_list
         output: "opakování: škola bude postavena na návsi vedle kostela."
-      - input: {text: "Starosta oznámil, že stavba začne na jaře\nvýboru. Stavbu provede zednický mistr\nJosef Říha z Chrudimě."}
+      - input: {text: "Starosta oznámil, že stavba začne na ja-\nokresního výboru. Stavbu provede mistr\nJosef Říha z Chrudimě."}
         parameters: {unit: line, defect_types: gap, n_defects: 1}
         target:
           label_set: [výpadek]
-          spans: [{text: "výboru. Stavbu provede zednický mistr", label: výpadek}]
+          spans: [{text: "okresního výboru. Stavbu provede mistr", label: výpadek}]
         representation: span_list
-        output: "výboru. Stavbu provede zednický mistr"
-    limitations: Synthetic defects of a clean column; a left-out line occasionally leaves grammatical text (the student cannot see the gap), and OCR noise is not combined with the defects yet. Only lines are units; sentence- and paragraph-level discontinuities (seg.reorder, seg.intruder, seg.insertion_point) are separate tasks.
+        output: "okresního výboru. Stavbu provede mistr"
+    limitations: Synthetic defects of a clean column; gaps and swaps are limited to those that break a hyphenated word, so the subtler gaps and swaps of real OCR (a whole sentence left out, coherent text) are not taught, and OCR noise is not combined with the defects yet. Only lines are units; sentence- and paragraph-level discontinuities (seg.reorder, seg.intruder, seg.insertion_point) are separate tasks.
     related: [seg.reorder, seg.insertion_point, corr.duplicate_remove, corr.artifact_cleanup]

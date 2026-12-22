@@ -50,7 +50,7 @@ same recorded parameters and compares it with the stored one.
 | Task | Sampler → generator | Input | Canonical target | Configurations |
 |---|---|---|---|---|
 | `corr.artifact_cleanup` | `page_furniture` → `artifact_removal` | The column split into pages of 8–16 lines, starting mid-page, with page furniture at the breaks. | text_edit: the column without the furniture. Every edit is a deletion: a whole inserted line with its line break, or a marker glued to a word. Each edit is typed: running_head, page_number, page_header, catchword or footnote_marker. | artifact_types all / one type; return clean_text / removed_lines; a share without furniture |
-| `corr.duplicate_remove` (new) | `duplicate_units` → `duplicate_removal` | The passage with 0–2 units repeated right after themselves. | text_edit: the source text. Each second copy is one deletion edit of type duplicate. | unit line (column lines) / sentence / paragraph; n_duplicates 0–2 |
+| `corr.duplicate_remove` (new) | `duplicate_units` → `duplicate_removal` | The passage with 0–2 units repeated right after themselves. | text_edit: the source text. Each repeated unit (a block of 1–2 lines, a sentence, a paragraph) is one deletion edit of type duplicate. | unit line (column lines) / sentence / paragraph; n_duplicates 0–2 |
 | `seg.discontinuity` (new) | `line_defects` → `defect_spans` | The column with 0–2 defects inside paragraphs, at least two lines apart. | spans, whole lines labelled `opakování` (the copy), `výpadek` (the line before which text is missing) or `přehození` (both swapped lines). The label set holds only the requested defect types, so a single type renders without labels. | defect_types all / duplicate / gap / swap; n_defects 0–2 |
 
 **Furniture of `corr.artifact_cleanup`.** Each document gets one consistent page template, as a
@@ -73,6 +73,13 @@ breaks off:
 - **Repeated lines:** 1–2 lines repeated right after themselves.
 - **A gap:** 1–2 lines left out.
 - **A swap:** two neighbouring, different lines exchanged.
+
+Gaps and swaps are a conservative synthetic subset. Each one breaks a word hyphenated across a line
+end: the line before a gap, or the last left-out line, ends with a hyphen, and a swap touches a
+hyphenated line end. The defect is then visible without the original text. A left-out line or a
+swap of whole sentences can leave coherent text, so such defects are not generated; repeated lines
+need no cue. The pure transform `line_defects` also refuses a plan in which another defect starts
+on the line that a gap marks.
 
 The task asks for the location only. It never asks the student to reconstruct the missing text.
 
@@ -104,7 +111,7 @@ On top of the common record checks:
   - the target is exactly the column of the source;
   - only the requested artifact types occur.
 - **duplicate_remove:**
-  - one removed copy for each repeated unit (each line of a repeated block);
+  - one deletion edit for each repeated unit (a repeated block of lines is one unit);
   - the removed text is kept once in the target;
   - repeated text is at most 40 % of the passage, so the length ratio of the corrected text stays
     within the format check.
@@ -124,8 +131,8 @@ record is accepted, and `czech-gen validate` finds no problems.
 | Task | Records | Historical / contemporary | Sources | Content | No change / empty |
 |---|---|---|---|---|---|
 | corr.artifact_cleanup | 40 | 20 / 20 | 20 Wikisource, 9 UD, 7 Wikipedia, 4 BUT-LCC | 61 page numbers, 26 running heads, 10 page headers, 38 catchwords, 19 footnote markers; 9 removed_lines | 2 |
-| corr.duplicate_remove | 30 | 15 / 15 | 15 Wikisource, 9 UD, 6 Wikipedia | 32 removed copies: 14 line, 8 sentence and 8 paragraph records | 7 |
-| seg.discontinuity | 40 | 20 / 20 | 20 Wikisource, 11 UD, 9 Wikipedia | 26 repeated, 14 gap, 26 swapped lines | 5 |
+| corr.duplicate_remove | 30 | 15 / 15 | 15 Wikisource, 9 UD, 6 Wikipedia | 26 removed units: 14 line, 8 sentence and 8 paragraph records | 7 |
+| seg.discontinuity | 40 | 20 / 20 | 20 Wikisource, 11 UD, 9 Wikipedia | 25 repeated, 11 gap, 20 swapped lines | 8 |
 
 ### Limitations
 
@@ -134,9 +141,13 @@ record is accepted, and `czech-gen validate` finds no problems.
 - **Real OCR pages** with repeated running heads (the catalogue's teacher-confirmed route) are not
   used. Real furniture is more varied than the injected patterns: column headers, signature
   marks, ornaments and marginalia.
-- **Some gaps are not detectable.** A left-out line occasionally leaves grammatical text, so the
-  student cannot see the gap. Some swaps of short lines are also hard. Neither has a judge filter;
-  these are training-only tasks.
+- **Only visibly broken gaps and swaps.** Gaps and swaps always break a hyphenated word, so the
+  subtler real cases (a whole sentence left out, swapped lines that still read well) are not
+  taught. A column without injected defects is clean edited text, but it is not guaranteed to read
+  as flawless everywhere.
+- **Clean inputs of corr.duplicate_remove are not always unambiguous.** Repetitions already in the
+  source (refrains, a repeated phrase or line) stay in the target, though an adjacent genuine
+  repetition can look accidental.
 - **Exact repetitions only.** Duplicates are always exact and immediately follow the original.
   Near-duplicates with OCR differences and distant repetitions are not generated.
 - **Lines only.** seg.discontinuity works on lines. Sentence- and paragraph-level discontinuity is

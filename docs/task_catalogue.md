@@ -1265,7 +1265,7 @@ Remove text that was accidentally repeated (a line, sentence or paragraph copied
 | Priority / feasibility | P2 / high |
 | Inputs | `text`: passage of 60-500 words; lines of a printed column, running text or paragraphs, with 0-2 repeated units |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 60–500 words. Clean passages (contemporary edited text, historical transcriptions). unit=line lays the passage out as a printed column (40-72 characters, Czech hyphenation) and repeats 1-2 consecutive lines inside a paragraph right after themselves, as OCR serialization does; unit=sentence repeats a sentence right after itself; unit=paragraph repeats a whole paragraph. A share of passages has no repetition (n_duplicates=0). |
-| Canonical target | `text_edit` – Deletions only: each second copy (with the line break or space that joins it) is one edit of type duplicate. The first copy is kept. |
+| Canonical target | `text_edit` – Deletions only: each repeated unit - a block of 1-2 column lines, a sentence or a paragraph - is one edit of type duplicate that deletes its second copy (with the line break or space that joins it). The first copy is kept. |
 | Representations | **corrected_text** (default), unchanged_marker, removed_list, edit_json, flagged_spans |
 | Generation | **deterministic** – The repetition is a recorded transform of a clean source span (czech_gen.det.documents, |
 | Evaluation | reference |
@@ -1275,7 +1275,7 @@ Remove text that was accidentally repeated (a line, sentence or paragraph copied
 
 **Validation:** target – edits are deletions of exactly the inserted copies; the target is the source text. Format – representation checks. Metric – exact match; precision/recall of removed copies.
 
-**Empty / no-change cases:** No repetition (n_duplicates=0): unchanged / BEZ ZMĚN. Legitimate repetitions of the source (refrains, repeated phrases) stay. (share 0.15)
+**Empty / no-change cases:** No injected repetition (n_duplicates=0): unchanged / BEZ ZMĚN. Repetitions that are already in the source (refrains, repeated phrases or lines) stay; such a clean input is not always unambiguous, since an adjacent genuine repetition can look accidental. (share 0.15)
 
 **Instruction seeds:**
 
@@ -4055,7 +4055,7 @@ Locate defects of the text flow of a printed page as OCR serializes it - repeate
 |---|---|
 | Priority / feasibility | P2 / high |
 | Inputs | `text`: a printed column of 60-400 words (lines of 40-72 characters, Czech hyphenation), possibly with defects |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 60–400 words. Clean passages (contemporary edited text, historical transcriptions) laid out as a printed column; 0-2 defects are applied inside paragraphs, at least two lines apart: 1-2 lines repeated right after themselves, 1-2 lines left out (the text breaks off mid-paragraph), or two neighbouring lines swapped. Real OCR line order (semANT) is not used as gold: its discontinuities are not annotated. |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 60–400 words. Clean passages (contemporary edited text, historical transcriptions) laid out as a printed column; 0-2 defects are applied inside paragraphs, at least two lines apart: 1-2 lines repeated right after themselves, 1-2 lines left out (the text breaks off mid-paragraph), or two neighbouring lines swapped. Gaps and swaps are a conservative synthetic subset: each breaks a word hyphenated across a line end, so the defect is visible without the original (a left-out line or a swap of whole sentences can leave coherent text and is not generated). Real OCR line order (semANT) is not used as gold: its discontinuities are not annotated. |
 | Canonical target | `spans` – Whole lines of the input: opakování = the second copy of a repeated line; výpadek = the line before which text is missing (it does not continue the previous line); přehození = both swapped lines. label_set = the labels of the requested defect_types (one label: unlabelled renderings). No defect: []. |
 | Representations | **span_list** (default), grouped, json_records, json_offsets, marked_source, inline_tags |
 | Generation | **deterministic** – The defects are a recorded transform (line_defects) of a clean source span; the spans are computed from the same recorded operations (czech_gen.det.documents, |
@@ -4066,7 +4066,7 @@ Locate defects of the text flow of a printed page as OCR serializes it - repeate
 
 **Validation:** target – spans are whole lines of the input; labels from the label set; one span per repeated line; one per gap; two per swap. Format – representation checks. Metric – span F1 by label; false-alarm rate on columns without defects.
 
-**Empty / no-change cases:** A column without defects (n_defects=0): Žádné / []. Hyphenated words at line ends and OCR-like line breaks are not defects. (share 0.15)
+**Empty / no-change cases:** A column without injected defects (n_defects=0): Žádné / []. Hyphenated words at line ends and OCR-like line breaks are not defects. The source itself is clean edited text, but a column without injected defects is not guaranteed to read as flawless everywhere. (share 0.15)
 
 **Instruction seeds:**
 
@@ -4095,18 +4095,18 @@ opakování: škola bude postavena na návsi vedle kostela.
 **Example 2** (representation `span_list`; unit: line; defect_types: gap; n_defects: 1):
 
 ```text
-Starosta oznámil, že stavba začne na jaře
-výboru. Stavbu provede zednický mistr
+Starosta oznámil, že stavba začne na ja-
+okresního výboru. Stavbu provede mistr
 Josef Říha z Chrudimě.
 ```
 
 Output:
 
 ```text
-výboru. Stavbu provede zednický mistr
+okresního výboru. Stavbu provede mistr
 ```
 
-**Limitations:** Synthetic defects of a clean column; a left-out line occasionally leaves grammatical text (the student cannot see the gap), and OCR noise is not combined with the defects yet. Only lines are units; sentence- and paragraph-level discontinuities (seg.reorder, seg.intruder, seg.insertion_point) are separate tasks.
+**Limitations:** Synthetic defects of a clean column; gaps and swaps are limited to those that break a hyphenated word, so the subtler gaps and swaps of real OCR (a whole sentence left out, coherent text) are not taught, and OCR noise is not combined with the defects yet. Only lines are units; sentence- and paragraph-level discontinuities (seg.reorder, seg.intruder, seg.insertion_point) are separate tasks.
 
 Related: `seg.reorder`, `seg.insertion_point`, `corr.duplicate_remove`, `corr.artifact_cleanup`
 

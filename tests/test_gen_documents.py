@@ -158,3 +158,54 @@ def test_removed_list_rendering():
     with pytest.raises(NotDetermined):
         render("text_edit", "removed_list", {"text": "x", "edits": [{"start": 0, "end": 1, "original": "a",
                                                                        "replacement": "x"}]}, src)
+
+
+def test_gap_reserves_the_line_it_marks():
+    """A gap consumes and marks the line after it: an operation starting there is an overlap."""
+    with pytest.raises(ValueError, match="overlap"):
+        line_defects(TEXT, 40, [["gap", 1, 1], ["duplicate", 2, 1]])
+    with pytest.raises(ValueError, match="following line"):
+        n = len(column(TEXT, 40))
+        line_defects(TEXT, 40, [["gap", n - 1, 1]])
+    out, spans = line_defects(TEXT, 40, [["gap", 1, 1], ["duplicate", 3, 1]])
+    assert [k for *_, k in spans] == ["gap", "duplicate"]
+
+
+def test_gaps_and_swaps_break_a_hyphenated_word():
+    lines = ["Obecní zastupitelstvo se usneslo, že no-", "vá škola bude postavena na návsi vedle",
+             "kostela a že náklad uhradí obec z obec-", "ní pokladny a z příspěvku okresního",
+             "výboru. Stavbu provede zednický mistr", "Josef Říha z Chrudimě podle plánů."]
+    assert documents._hyphen_cue(lines, "gap", 1, 1)          # 'no-' would meet 'kostela'
+    assert documents._hyphen_cue(lines, "gap", 2, 1)          # the left-out line ends with 'obec-'
+    assert not documents._hyphen_cue(lines, "gap", 4, 1)      # 'okresního' + 'Josef': no visible cue
+    assert documents._hyphen_cue(lines, "swap", 3, 2)         # 'obec-' would meet 'výboru.'
+    assert not documents._hyphen_cue(lines, "swap", 4, 2)     # no hyphenated line end around it
+    import random
+    for seed in range(20):
+        ops = documents._defect_ops(random.Random(seed), lines, ["gap"], cue=True)
+        assert ops is None or documents._hyphen_cue(lines, "gap", ops[0][1], ops[0][2])
+
+
+def test_a_repeated_block_of_lines_is_one_edit(doc_pool, tmp_path):
+    tasks = task("corr.duplicate_remove", 8, length_words=[60, 400], unchanged_share=0,
+                 parameters={"unit": "line", "n_duplicates": 1})
+    *_, recs = run_tasks(doc_pool, tmp_path, tasks)
+    acc = accepted(recs, "corr.duplicate_remove")
+    assert acc
+    for r in acc:
+        ops = next(d for d in r["derived"] if d["field"] == "text")["params"]["ops"]
+        assert len(r["target"]["edits"]) == len(ops) == 1
+        (e,) = r["target"]["edits"]
+        assert e["original"].count("\n") == ops[0][2]          # each copied line with its break
+
+
+def test_line_instructions_only_for_whole_line_artifacts():
+    """Seeds that ask for 'řádky' are tied to artifact types that are whole lines."""
+    import yaml
+    cat = yaml.safe_load(open("tasks/families/correction.yaml"))
+    seeds = next(t for t in cat["tasks"] if t["id"] == "corr.artifact_cleanup")["instructions"]
+    when = yaml.safe_load(open("tasks/presentation/seeds.yaml"))["seeds"]["corr.artifact_cleanup"]
+    for i, s in enumerate(seeds):
+        if "řádk" in s["text"]:
+            types = set(when[i]["when"].get("artifact_types", ["all"]))
+            assert types <= {"running_head", "page_number", "catchword"}, (i, s["text"])
