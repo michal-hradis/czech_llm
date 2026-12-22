@@ -118,3 +118,20 @@ uv run czech-gen teacher-requests --config configs/generation/smoke.yaml --out d
 uv run czech-gen status data/generation/smoke
 uv run czech-gen teacher-run --config configs/generation/teacher_smoke.yaml --out DIR   # #23, retries included
 ```
+
+## Student training (#60)
+
+Full-parameter SFT of small causal LMs (starting with Qwen3-0.6B-Base) on a training export, on one
+GPU or with single-node DDP; ClearML reporting without model uploads; resumable checkpoints and HF
+inference exports (#63).
+
+* [docs/training.md](docs/training.md): setup, data adapter, batching, precision and loss, outputs,
+  ClearML, verified runs
+* `configs/training/`: run configs
+
+```bash
+uv sync --extra train
+czech-train prepare configs/training/qwen3-0.6b-pilot.yaml        # tokenise + batch plan
+CUDA_VISIBLE_DEVICES=1 czech-train train configs/training/qwen3-0.6b-pilot.yaml
+CUDA_VISIBLE_DEVICES=1,5,6,7 torchrun --nproc_per_node 4 -m czech_train.cli train CONFIG
+```
