@@ -121,7 +121,8 @@ is the module docstring of `czech_gen/pilot.py`.
     another record (rerank);
   - teacher models;
   - alternative teacher targets;
-  - from the export: rendered examples and exact projections.
+  - from the export: rendered examples, distinct projected records and their rendered examples
+    (these differ when the export has more than one presentation per record).
 - **Records:** by task × method × route × status.
   - Accepted / rejected / skipped by text origin, period group and source, for the combinations
     that lost records.
@@ -285,14 +286,15 @@ with one record per stratum:
 - accepted;
 - historical;
 - real OCR, transcription and born-digital;
-- accepted after a retry;
+- accepted after a retry: some part of the job was answered again, read from the ledger (a
+  multi-part job answered at once on every part is not a retry);
 - two rejected;
 - skipped.
 
 Each cell is seeded on its own, so adding runs does not change existing picks.
-- Accepted records show the exported student-facing prompt and answer.
+- Accepted records show the exported student-facing prompt and answer in full, without clipping.
 - Teacher records show every attempt from the ledger, including the raw answer of a rejected
-  attempt that could not be parsed.
+  attempt that could not be parsed. The JSONL keeps each raw teacher response in full.
 - The JSONL has `verdict` and `note` fields for an external annotation tool.
 
 **The comparison sample (`compare.md`, `compare.jsonl`):** 15 pairs per task, the primary and

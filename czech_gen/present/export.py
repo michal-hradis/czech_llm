@@ -218,7 +218,8 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                 if m.get("demonstration"):
                     counts["demonstration"][rec["task_id"]] += 1
     manifest = {
-        "examples": n, "records": len(records), "sha256": h.hexdigest(), "config": cfg, "allow_smoke": allow_smoke,
+        "examples": n, "records": len(records),
+        "projected_records": sum(1 for r in records if r["generation"].get("projection")), "sha256": h.hexdigest(), "config": cfg, "allow_smoke": allow_smoke,
         "not_exported": dict(sorted(not_exported.items())),
         "presentation_version": p.spec.version,
         "pools": {t: p.pool_version(t) for t in sorted({r["task_id"] for r in records})},

@@ -258,3 +258,38 @@ def test_report_cli_fails_on_an_incomplete_production_check(data, tmp_path, monk
     with pytest.raises(SystemExit) as e:
         cli_main(["report", str(out), "--out", str(tmp_path / "rep2")])
     assert e.value.code == 1
+
+
+def test_retry_is_read_from_the_ledger_per_part():
+    gen = {"method": "teacher", "generator": "g", "attempts": 3, "requests": {"a": "x", "b": "y", "c": "z"}}
+    rec = {"instance_id": "i", "status": "accepted", "generation": gen, "sources": []}
+    first_try = {"i": [{"generator": "g", "part": p, "attempt": 1} for p in "abc"]}
+    assert not pilot._retried(rec, first_try)                    # three parts, each answered at once
+    assert pilot._retried(rec, {"i": first_try["i"][:2] + [{"generator": "g", "part": "b", "attempt": 2}]})
+    assert not pilot._retried(rec, {"i": [{"generator": "other", "part": "a", "attempt": 2}]})
+    assert not pilot._retried(rec) and pilot._retried({**rec, "generation": {**gen, "attempts": 4}})
+    assert not pilot._retried({**rec, "generation": {"method": "deterministic", "attempts": 2}})
+
+
+def test_inspection_keeps_full_content(data, tmp_path):
+    pool, _ = data
+    out = tmp_path / "run"
+    long = "x" * 5000
+    _ner_run(pool, out, respond=lambda r, a: long)
+    sample = pilot.inspection_sample([pilot.load_run(out)])
+    assert all(a["output"] == long for e in sample for a in e["teacher_attempts"])
+    md = pilot.inspection_md(sample)
+    assert long in md and "more characters" not in md
+
+
+def test_export_size_separates_projected_records_from_rendered_examples():
+    runs = [{"records": [], "name": "r", "meta": {}}]
+    export = {"examples": 30, "records": 15, "projected_records": 5, "config": {"presentations": 2},
+              "counts": {"projection": {"t": 10}}}
+    x = pilot._dataset_size(runs, [], export)["export"]
+    assert (x["projected_records"], x["projection_examples"], x["canonical"]) == (5, 10, 10)
+    old = {k: v for k, v in export.items() if k != "projected_records"}
+    x = pilot._dataset_size(runs, [], old)["export"]
+    assert x["projected_records"] is None and x["canonical"] is None    # unknown, not records - examples
+    x = pilot._dataset_size(runs, [], {**old, "config": {"presentations": 1}})["export"]
+    assert (x["projected_records"], x["canonical"]) == (10, 5)

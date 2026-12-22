@@ -381,10 +381,15 @@ def _dataset_size(runs: list[dict], comparison: list[dict], export: dict | None)
            "alternative_teacher_targets": sum(1 for run in comparison for r in run["records"]
                                               if _status(r) == "accepted")}
     if export:
-        proj = sum((export.get("counts") or {}).get("projection", {}).values())
+        shown = sum((export.get("counts") or {}).get("projection", {}).values())   # rendered examples
+        pres = (export.get("config") or {}).get("presentations") or 1
+        proj = export.get("projected_records")         # distinct records (older manifests lack it)
+        if proj is None and pres == 1:
+            proj = shown
         out["export"] = {"examples": export.get("examples"), "records": export.get("records"),
-                         "projections": proj, "canonical": (export.get("records") or 0) - proj,
-                         "presentations_per_record": (export.get("config") or {}).get("presentations"),
+                         "projected_records": proj, "projection_examples": shown,
+                         "canonical": (export.get("records") or 0) - proj if proj is not None else None,
+                         "presentations_per_record": pres,
                          "not_exported": export.get("not_exported"), "skipped": export.get("skipped"),
                          "sha256": export.get("sha256")}
     return out
@@ -632,7 +637,20 @@ STRATA = (("accepted", 1), ("historical", 1), ("ocr", 1), ("transcription", 1), 
           ("accepted after retry", 1), ("rejected", 2), ("skipped", 1))
 
 
-def _strata(rec: dict) -> list[str]:
+def _retried(rec: dict, ledger: dict[str, list[dict]] | None = None) -> bool:
+    """Whether a teacher record needed a retry: from the ledger, any attempt of a part after the
+    first (attempts are numbered per part). Without a ledger, more attempts than parts (the
+    record's total `attempts` counts every part, so a multi-part job is not a retry by itself)."""
+    g = rec.get("generation") or {}
+    if g.get("method") != "teacher":
+        return False
+    if ledger is not None:
+        return any(a["attempt"] > 1 for a in ledger.get(rec["instance_id"], [])
+                   if a.get("generator") == g.get("generator"))
+    return (g.get("attempts") or 1) > max(1, len(g.get("requests") or {}))
+
+
+def _strata(rec: dict, ledger: dict[str, list[dict]] | None = None) -> list[str]:
     st, s = _status(rec), _main_source(rec)
     if st != "accepted":
         return [st]
@@ -641,7 +659,7 @@ def _strata(rec: dict) -> list[str]:
         out.append("historical")
     if s.get("text_origin") in ("ocr", "transcription", "born_digital"):
         out.append(s["text_origin"])
-    if ((rec.get("generation") or {}).get("attempts") or 1) > 1:
+    if _retried(rec, ledger):
         out.append("accepted after retry")
     return out
 
@@ -667,7 +685,7 @@ def _attempts(ledger: dict[str, list[dict]], rec: dict) -> list[dict]:
         r = a.get("result") or {}
         out.append({"part": a.get("part"), "attempt": a["attempt"], "reason": a.get("reason"),
                     "model": (a.get("teacher") or {}).get("model"), "outcome": r.get("outcome"),
-                    "problems": r.get("problems"), "output": _clip(r.get("output") or "", 3000) if r else None})
+                    "problems": r.get("problems"), "output": r.get("output") if r else None})
     return out
 
 
@@ -705,10 +723,11 @@ def inspection_sample(runs: list[dict], per_cell: int = 1, seed: int = 8, export
     attempt, which a canonical record may lack when it could not be parsed)."""
     cells = defaultdict(list)
     run_of = {}
+    ledgers = {run["name"]: _ledger_by_instance(run) for run in runs if run["ledger"]}
     for run in runs:
         for r in run["records"]:
             g = r.get("generation") or {}
-            for st in _strata(r):
+            for st in _strata(r, ledgers.get(run["name"])):
                 cells[(r["task_id"], _route(r), g.get("model") or g.get("method") or "?", st)].append(r)
             run_of[r["record_id"]] = run
     order = {st: i for i, (st, _) in enumerate(STRATA)}
@@ -726,7 +745,6 @@ def inspection_sample(runs: list[dict], per_cell: int = 1, seed: int = 8, export
             picked.add(r["record_id"])
             n += 1
             out.append((key[3], r))
-    ledgers = {run["name"]: _ledger_by_instance(run) for run in runs if run["ledger"]}
     rendered = _rendered(export_dir, {r["record_id"] for _, r in out})
     sample = []
     for i, (stratum, r) in enumerate(out, 1):
@@ -775,7 +793,7 @@ def _clip(s: str, n: int = 1500) -> str:
 
 def _block(x) -> list[str]:
     text = x if isinstance(x, str) else json.dumps(x, ensure_ascii=False, indent=1)
-    return ["```", _clip(text, 2500), "```", ""]
+    return ["```", text, "```", ""]
 
 
 def inspection_md(sample: list[dict]) -> str:
@@ -861,7 +879,8 @@ def report_md(rep: dict) -> str:
     if z.get("export"):
         x = z["export"]
         L += [f"* **Training export:** {x['examples']} rendered examples ({x['presentations_per_record']} presentation per "
-              f"record) from {x['canonical']} canonical records and {x['projections']} exact projections; not exported: "
+              f"record) from {x['canonical']} canonical records and {x['projected_records']} exact projections "
+              f"({x['projection_examples']} rendered projection examples); not exported: "
               f"{x['not_exported'] or 0}, skipped: {x['skipped'] or 0}."]
     L += ["", "## Records by task, method and route (primary runs)", ""] + _records_md(rep["records"])
     if rep.get("presentation"):
