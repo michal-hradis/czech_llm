@@ -144,6 +144,34 @@ tasks:
         inline_edit_markup: {corruption: [lowercase, sentence_start, names, mixed, none]}
     input: [{field: text, kind: text}]
 
+  corr.numeric_normalize:
+    empty: true
+    partition: {target_form: [iso_date, digits, words]}
+    stated:
+      - param: expression_types
+        when: {expression_types: [numbers]}
+        text: ["Týká se to jen počtů (např. návrhů, knih nebo stromů), ne peněžních částek, měr ani dat.",
+               "Převáděj jen čísla vyjadřující počet věcí; částky, jednotky a data ponech, jak jsou."]
+      - param: expression_types
+        when: {expression_types: [currency]}
+        text: ["Převáděj jen peněžní částky; ostatní čísla ponech, jak jsou.",
+               "Týká se to pouze částek v penězích (koruny, zlaté, eura, dolary)."]
+      - param: expression_types
+        when: {expression_types: [units]}
+        text: ["Převáděj jen údaje s jednotkami (délka, hmotnost, objem, plocha, procenta); ostatní čísla ponech.",
+               "Týká se to pouze měr a procent; počty, částky a data neměň."]
+      - param: expression_types
+        when: {expression_types: [dates], target_form: [digits]}
+        text: ["Týká se to jen dat; den zapiš jako „12.“, zbytek data ponech. Ostatní čísla neměň.",
+               "Převáděj pouze data (den slovy -> „12.“); počty, částky a jednotky ponech."]
+      - param: expression_types
+        when: {expression_types: [all]}
+        text: ["Týká se to všech počtů, částek, měr i dat (den data zapiš jako „12.“).",
+               "Převeď všechny takové údaje: počty, peníze, jednotky i dny v datech (jako „12.“)."]
+    unstated: {expression_types: "iso_date: the core says dates (the only generated combination)"}
+    supported: {target_form: [iso_date, digits, words]}
+    input: [{field: text, kind: text}]
+
   corr.whitespace_hyphenation:
     empty: true
     partition: {operations: [dehyphenate, join_lines, word_boundaries, all]}
@@ -332,6 +360,26 @@ tasks:
         - when: {unit: [line]}
           set: {joiner: "\n"}
 
+  ext.temporal_expressions:
+    empty: true
+    fill: {span_noun: časový údaj, span_noun_pl: časové údaje,
+           typ_note: '; každý objekt má navíc klíč "hodnota" s normalizovanou hodnotou (datum RRRR-MM-DD, neúplné datum RRRR-MM nebo RRRR, čas T14:30, doba trvání P3D, P2W, P5M, P1Y, PT4H nebo PT30M, období 1880/1889, opakování XXXX-WXX-3 pro každou středu), nebo null, když hodnotu nelze určit',
+           typ_value: 'typ údaje, "hodnota": normalizovaná hodnota (datum RRRR-MM-DD nebo RRRR-MM nebo RRRR, čas T14:30, doba trvání P3D/P2W/P5M/P1Y/PT4H/PT30M, období 1880/1889, opakování XXXX-WXX-3) nebo null'}
+    partition: {}
+    stated:
+      - param: types
+        text: ["Hledej jen tyto typy údajů: {types}.", "Zajímají mě pouze tyto typy: {types}; ostatní vynech.",
+               "Typy údajů: {types}."]
+      - param: resolve_relative
+        when: {resolve_relative: [true]}
+        text: ["Text dokumentu je ze dne {reference_date}; relativní údaje (např. „včera“) vztahuj k tomuto dni.",
+               "Dokument pochází ze dne {reference_date}.", "Datum dokumentu: {reference_date}."]
+      - param: resolve_relative
+        when: {resolve_relative: [false]}
+        text: ["Datum dokumentu není známo.", ""]
+    input_placeholders: [reference_date]
+    input: [{field: text, kind: text}]
+
   ext.text_diff:
     empty: true
     partition: {unit: [word, sentence]}
@@ -404,6 +452,31 @@ tasks:
     input: [{field: text, kind: text}]
 
   # ------------------------------------------------------------------ summarization / rewriting / translation
+  rw.anonymize:
+    empty: {n_targets: [0]}
+    partition: {}
+    stated:
+      - param: mode
+        when: {mode: [placeholder]}
+        text: ["Každý takový údaj nahraď značkou jeho druhu s pořadovým číslem ({labels} atd.). Čísluj zvlášť pro každý druh v pořadí prvního výskytu; stejný údaj dostane při každém dalším výskytu stejné číslo. Jména osob a všechny ostatní údaje ponech beze změny.",
+               "Místo každého údaje napiš značku s druhem údaje a pořadovým číslem, např. {labels}. Každý druh má vlastní číslování podle pořadí prvního výskytu a opakovaný stejný údaj má vždy stejné číslo. Jména osob ani jiné údaje neměň.",
+               "Použij značky {labels}, …: čísluj je zvlášť pro každý druh údaje v pořadí prvního výskytu a stejnému údaji dej při opakování stejné číslo. Jména osob a ostatní údaje zůstanou, jak jsou."]
+      - param: mode
+        when: {mode: [marker]}
+        text: ["Každý takový údaj nahraď značkou [ANONYMIZOVÁNO]. Jména osob a všechny ostatní údaje ponech beze změny.",
+               "Místo každého z nich napiš [ANONYMIZOVÁNO]; jména osob ani jiné údaje neměň.",
+               "Na jejich místo dej značku [ANONYMIZOVÁNO]. Jména osob a ostatní údaje zůstanou, jak jsou."]
+      - param: mode
+        when: {mode: [mask]}
+        text: ["V každém takovém údaji nahraď každé písmeno a číslici znakem X; mezery, tečky, čárky, lomítka, pomlčky a zavináče ponech. Jména osob a všechny ostatní údaje ponech beze změny.",
+               "Údaje zamaskuj: každé písmeno a každou číslici přepiš na X, ostatní znaky nech na místě. Jména osob ani jiné údaje neměň.",
+               "Každý znak těchto údajů, který je písmenem nebo číslicí, nahraď velkým X; interpunkci a mezery zachovej. Jména osob a ostatní údaje zůstanou, jak jsou."]
+    unstated: {n_targets: "the text shows it; there may be none", types: "the core's {what} placeholder names them"}
+    supported: {mode: [placeholder, marker, mask]}
+    input_placeholders: [what, labels]
+    core_placeholders: [what]               # a core names the requested types
+    input: [{field: text, kind: text}]
+
   rw.selective_edit:
     empty: {n_matches: [0]}
     partition: {operation: [replace, remove, redact, remove_sentence, case, wrap, remove_chars, replace_chars,

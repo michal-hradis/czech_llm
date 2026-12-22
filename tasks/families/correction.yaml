@@ -817,7 +817,13 @@ tasks:
       supported: [corrected_text, edit_list, edit_json]
     generation:
       method: hybrid
-      description: Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value.
+      description: >-
+        Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value.
+        Deterministic route (#28, czech_gen/det/numeric.py): a clean passage screened for any number, date or time word receives
+        template sentences with dates, counts, amounts and measures of known value in a source form (iso_date: non-ISO full dates;
+        digits: numbers and written-out days in words; words: numbers in digits, 1-9999 with fixed agreement only) plus
+        distractors of other types; edits cover only the number part (the whole date for ISO). written_out_for_speech is not
+        generated, nor words with dates.
       resources: [morfflex, teacher_llm]
     validation:
       evaluation: {approach: [silver], notes: "values parsed and compared automatically"}
@@ -831,6 +837,10 @@ tasks:
     instructions:
       - {text: "Převeď všechna data v textu do formátu RRRR-MM-DD. Jinak text neměň.", style: explicit_output}
       - {text: "Přepiš číslovky v textu slovy tak, aby se text dal plynule přečíst nahlas.", style: descriptive}
+      - {text: "Čísla zapsaná slovy přepiš číslicemi (bez mezer mezi řády, např. 2500). Jinak text neměň.", style: explicit_output}
+      - {text: "Čísla zapsaná číslicemi přepiš slovy ve tvaru, který odpovídá větě (např. „25 korun“ → „dvacet pět korun“, ne „pětadvacet“). Zbytek textu ponech beze změny.", style: descriptive}
+      - {text: "Sjednoť zápis dat: každé úplné datum přepiš do tvaru RRRR-MM-DD, nic jiného neměň.", style: terse}
+      - {text: "Nahraď číslovky vyjádřené slovy číslicemi (bez mezer mezi řády); ostatní text zůstane stejný.", style: terse}
     examples:
       - input: {text: "Schůze se konala 12. března 1868 a trvala do 3 hodin odpoledne."}
         parameters: {target_form: iso_date, expression_types: dates}

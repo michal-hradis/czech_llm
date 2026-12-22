@@ -1605,7 +1605,7 @@ Normalize dates, numbers, currencies and units to a requested form (ISO date, di
 | Sources | resources: `dataset_historical`, `dataset_contemporary`, `teacher_llm`; unit: passage; length: 10–200 words |
 | Canonical target | `text_edit` – Each edit replaces one expression; edits carry attrs with the normalized value (e.g. date=1868-03-12). |
 | Representations | **corrected_text** (default), edit_list, edit_json |
-| Generation | **hybrid** – Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value. |
+| Generation | **hybrid** – Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value. Deterministic route (#28, czech_gen/det/numeric.py): a clean passage screened for any number, date or time word receives template sentences with dates, counts, amounts and measures of known value in a source form (iso_date: non-ISO full dates; digits: numbers and written-out days in words; words: numbers in digits, 1-9999 with fixed agreement only) plus distractors of other types; edits cover only the number part (the whole date for ISO). written_out_for_speech is not generated, nor words with dates. |
 | Evaluation | silver – values parsed and compared automatically |
 | Benchmark candidate | no |
 
@@ -1619,6 +1619,10 @@ Normalize dates, numbers, currencies and units to a requested form (ISO date, di
 
 - „Převeď všechna data v textu do formátu RRRR-MM-DD. Jinak text neměň.“ *(explicit_output)*
 - „Přepiš číslovky v textu slovy tak, aby se text dal plynule přečíst nahlas.“ *(descriptive)*
+- „Čísla zapsaná slovy přepiš číslicemi (bez mezer mezi řády, např. 2500). Jinak text neměň.“ *(explicit_output)*
+- „Čísla zapsaná číslicemi přepiš slovy ve tvaru, který odpovídá větě (např. „25 korun“ → „dvacet pět korun“, ne „pětadvacet“). Zbytek textu ponech beze změny.“ *(descriptive)*
+- „Sjednoť zápis dat: každé úplné datum přepiš do tvaru RRRR-MM-DD, nic jiného neměň.“ *(terse)*
+- „Nahraď číslovky vyjádřené slovy číslicemi (bez mezer mezi řády); ostatní text zůstane stejný.“ *(terse)*
 
 **Example 1** (representation `corrected_text`; target_form: iso_date; expression_types: dates):
 
@@ -2431,11 +2435,11 @@ Find dates and temporal expressions (absolute, relative, durations, periods, his
 | Sources | resources: `dataset_historical`, `dataset_contemporary`, `dataset_ocr`, `cnec`, `teacher_llm`, `judge_llm`; select: genre: news, periodical, administrative, encyclopedic, nonfiction; text_origin: born_digital, transcription, ocr_corrected, ocr; requires: date; unit: passage; length: 10–300 words. Date-dense passages: news (relative dates: včera, minulý týden), parliamentary records, chronicles, historical datings (o sv. Janě, léta Páně 1620, 3. t. m. = tohoto měsíce, ult. = ultimo), Roman-numeral months (3. IV. 1921). CNEC t* annotations give gold spans for contemporary sentences. |
 | Canonical target | `spans` – attrs.hodnota is a TIMEX3-like normalized value: ISO date/partial date (1918-10-28, 1885-01, 1620), time (T14:00), duration (P3D), period (1880/1889), set (každou středu -> XXXX-WXX-3); "null" when the expression cannot be normalized (e.g. "kdysi"). |
 | Representations | **json_records** (default), json_offsets, span_list, inline_tags |
-| Generation | **hybrid** – Spans: CNEC gold (contemporary) or rule-based Czech date grammar (month names incl. historical and genitive forms, Roman numerals, relative expressions, feast days from a calendar list) + teacher for misses. Values: the deterministic normalizer computes the value from the span and reference_date; teacher values are used only where the normalizer returns nothing, and then judge-checked. |
+| Generation | **hybrid** – Spans: CNEC gold (contemporary) or rule-based Czech date grammar (month names incl. historical and genitive forms, Roman numerals, relative expressions, feast days from a calendar list) + teacher for misses. Values: the deterministic normalizer computes the value from the span and reference_date; teacher values are used only where the normalizer returns nothing, and then judge-checked. Deterministic route (#28, czech_gen/det/numeric.py): a clean passage screened for any number, date or time word receives template sentences with expressions of known value (full and partial dates, years, periods, times, durations, weekly repetition, relative day/year words) and numeric distractors; spans and values come from the same explicit grammar and must equal the recorded ones. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
-**Parameters:** `types` (subset of [datum, čas, doba_trvání, období, opakování]); `resolve_relative` (True, False) – true only when reference_date is given
+**Parameters:** `types` (datum, čas, doba_trvání, období, opakování) – the requested types (a non-empty subset; the label set of the target); `resolve_relative` (True, False) – true only when reference_date is given
 
 **Validation:** target – spans are substrings at their offsets; normalizer and teacher agree on value (or judge); values are valid TIMEX-like strings; relative values only with reference_date. Format – representation checks; hodnota parses. Metric – span F1; value accuracy on matched spans.
 
@@ -2445,6 +2449,9 @@ Find dates and temporal expressions (absolute, relative, durations, periods, his
 
 - „Najdi v textu všechny časové údaje a ke každému uveď jeho hodnotu ve tvaru RRRR-MM-DD. Text dokumentu je ze dne {reference_date}.“ *(explicit_output)*
 - „Vypiš všechna data, která se v textu objevují, v přesném znění.“ *(terse)*
+- „Najdi v textu časové údaje a urči jejich typ.“ *(terse)*
+- „Vyhledej v textu všechny časové údaje požadovaných typů. Každý uveď v přesném znění, v jakém se v textu vyskytuje.“ *(descriptive)*
+- „Projdi text a vypiš z něj časové údaje: data, časy, doby trvání, období nebo pravidelná opakování, podle zadání níže.“ *(descriptive)*
 
 **Example 1** (representation `json_records`; types: [datum]; resolve_relative: True):
 
@@ -5041,15 +5048,15 @@ Redact or pseudonymize only the requested types of personal information (persons
 | | |
 |---|---|
 | Priority / feasibility | P1 / high |
-| Inputs | `text`: passage with personal information (administrative records, news, letters, discussions), 10-300 words |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `cnec`, `nametag`, `morfflex`, `teacher_llm`, `judge_llm`; select: genre: administrative, news, periodical, spoken, web; text_origin: born_digital, transcription, ocr_corrected, ocr; unit: passage; length: 10–300 words. Spans come from CNEC annotation (persons, addresses, dates) or nametag pre-annotation checked by a teacher, plus regular expressions for e-mails, phone numbers and rodná čísla. Synthetic personal data (fake phone numbers, e-mails) may be inserted into real text to cover rare types. Sampling deliberately includes distractors: entity types that are NOT requested (places, institutions, public figures when only private persons are requested) must stay. Historical records (psp.cz, periodicals) are included; names of long-dead persons are anonymized only because the instruction says so. |
+| Inputs | `text`: passage with personal information (administrative records, news, letters, discussions), 10-300 words; `what`: the requested types in Czech (accusative), part of the instruction; `labels`: mode=placeholder: the first placeholder of each requested type ([TELEFON 1], …), part of the instruction |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `cnec`, `nametag`, `morfflex`, `teacher_llm`, `judge_llm`; select: genre: administrative, news, periodical, spoken, web; text_origin: born_digital, transcription, ocr_corrected, ocr; unit: passage; length: 10–300 words. Spans come from CNEC annotation (persons, addresses, dates) or nametag pre-annotation checked by a teacher, plus regular expressions for e-mails, phone numbers and rodná čísla. Synthetic personal data (fake phone numbers, e-mails) may be inserted into real text to cover rare types. Sampling deliberately includes distractors: entity types that are NOT requested (places, institutions, public figures when only private persons are requested) must stay. Historical records (psp.cz, periodicals) are included; names of long-dead persons are anonymized only because the instruction says so. Deterministic routes (#28, czech_gen/det/anonymize.py): synthetic phone numbers, e-mails (reserved example domains), birth dates, rodná čísla and ID card numbers, bank accounts (both failing their checks) and postal addresses are inserted in short carrier sentences or contact blocks, together with identifiers of the non-requested types and never-requested distractors (other dates, case reference numbers), either into fully synthetic notices, letters and minutes (complete annotation, including empty records) or into clean contemporary passages that hold no identifier-like string of their own (a heuristic screen). |
 | Canonical target | `text_edit` – Edits are exactly the redacted spans (whole entity mentions, including inflected repetitions); replacement is the placeholder or the inflected pseudonym. Edit type = the information type. Coreferent mentions get the same placeholder number. |
 | Representations | **corrected_text** (default), edit_list, edit_json |
-| Generation | **hybrid** – Spans from annotation / regex (deterministic); a teacher resolves which mentions corefer and rejects spans that are not of the requested type. Placeholders are assigned deterministically in order of first mention; pseudonyms are drawn from name lists and inflected with morfflex to the case/number of the original mention. |
+| Generation | **hybrid** – Spans from annotation / regex (deterministic); a teacher resolves which mentions corefer and rejects spans that are not of the requested type. Placeholders are assigned deterministically in order of first mention; pseudonyms are drawn from name lists and inflected with morfflex to the case/number of the original mention. Deterministic route (#28): synthetic identifiers inserted at recorded positions; the target replaces exactly the identifiers of the requested types (modes placeholder, marker, mask). |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
-**Parameters:** `types` (persons, addresses, birth_dates, phone_numbers, emails, id_numbers, institutions, all_personal) – requested types (subset); everything else is kept; `mode` (placeholder, pseudonym) – placeholder = [OSOBA 1], [ADRESA 1] ... (same entity -> same number); pseudonym = consistent fictitious values, inflected to the original case
+**Parameters:** `types` (persons, addresses, birth_dates, phone_numbers, emails, id_numbers, bank_accounts, institutions, all_personal) – requested types (subset); everything else is kept. id_numbers = rodná čísla and personal document numbers; `mode` (placeholder, marker, mask, pseudonym) – placeholder = [OSOBA 1], [ADRESA 1] ... (same entity -> same number); marker = the fixed marker [ANONYMIZOVÁNO]; mask = every letter and digit of the value replaced by X, other characters kept; pseudonym = consistent fictitious values, inflected to the original case; `n_targets` (0-8) – mentions of the requested types in the text (0: nothing to anonymize, the text stays as it is)
 
 **Validation:** target – applying the edits to the input gives the target; nothing outside the edited spans changes; no remaining mention of a requested type (nametag + regex on the target; for pseudonyms, the original surnames do not occur in any form); placeholders consistent (same entity -> same id), pseudonyms consistent and grammatically agreeing. Format – output equals the input outside redacted spans (diff check); representation checks. Metric – redaction recall per type (leaks); precision (over-redaction of non-requested types); exact match of the output.
 
@@ -5060,6 +5067,10 @@ Redact or pseudonymize only the requested types of personal information (persons
 - „Anonymizuj text: jména osob nahraď značkami [OSOBA 1], [OSOBA 2] atd. Místa ani instituce neměň.“ *(explicit_output)*
 - „Odstraň z textu telefonní čísla a e-mailové adresy, nic jiného neměň.“ *(terse)*
 - „Potřebuji tento zápis zveřejnit. Nahraď v něm jména soukromých osob smyšlenými jmény ve správném tvaru.“ *(user_request)*
+- „Anonymizuj v textu {what}. Nic jiného neměň.“ *(explicit_output)*
+- „Skryj v následujícím textu {what}; ostatní údaje i text ponech beze změny.“ *(descriptive)*
+- „Potřebuju tenhle text zveřejnit bez osobních údajů. Jde mi o {what}, zbytek nech, jak je.“ *(user_request)*
+- „Anonymizace: {what}.“ *(terse)*
 
 **Example 1** (representation `corrected_text`; types: persons; mode: placeholder):
 

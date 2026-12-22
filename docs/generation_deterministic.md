@@ -37,10 +37,12 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `corr.spelling_correct` | `spelling_noise` → `spelling_inverse` | Clean contemporary text gets n typed misspellings: i/y, mě/mně, s-/z-, ú/ů, bje/bě, doubled letters, keyboard typos, capitalization. A misspelling that is itself a word form of the pool lexicon is never used. Each edit is typed and inverts one corruption. | error_types all / typos / orthography / capitalization; n_errors 0–8 |
 | `corr.capitalization_restore` | `case_corruption` → `restore_case` | Only the letter case of a clean passage (contemporary text or a historical transcription, whose period capitalization is kept) is corrupted: the whole passage lower- or upper-cased, the capitals of sentence starts dropped, every capitalized or upper-case word inside a sentence lower-cased (names, places, acronyms as the source writes them), or a random 15–40 % of the words given missing or wrong case. Letters whose other case is not one letter (ß, ſ) are never recased. The original is the target, with one capitalization edit per changed word. Run config `configs/generation/det_capitalization.yaml` (#57). | corruption lowercase / uppercase / sentence_start / names / mixed / none |
 | `gen.format_convert` | `catalogue_records` → `catalogue_records` (route `catalogue_metadata`) | 2–8 real catalogue records of one source with a subset of its fields: Wikisource works (název, autor, rok, žánr, překladatel), Kramerius items of semANT (název, druh, místo vydání, vydavatel, rok) and PSP stenographic records (označení, schůze, den, datum). The input is the records rendered as running text (fixed sentence phrases), bullets, a Markdown table, JSON or key-value blocks; the target is the records, presented as a Markdown table or JSON. Missing values (no author, no place) stay null; a field without any value is not shown. Values are verbatim unless `numbers` (years and sitting numbers become JSON numbers; JSON output only) or `dates` (the Czech date of a sitting becomes ISO) is asked for. Run config `configs/generation/det_records.yaml` (#28). | from_format text / bullets / markdown_table / json / key_value_lines; to_format markdown_table / json; type_normalization none / numbers / dates |
+| `corr.numeric_normalize` | `numeric_normalize_passages` → `numeric_normalize` | A clean prose passage with no number, date or time word gets 1–5 template sentences carrying full dates, counts, money amounts or measures of known value (see [Dates, times and numbers](#dates-times-and-numbers-28)). The target rewrites the requested types in the target form; an edit covers the number only (`pět` → `5`, `dvanáctého` → `12.`) or the whole date (→ ISO), with the value in `attrs`. Run config `configs/generation/det_numeric.yaml`. | target_form iso_date (dates) / digits (any) / words (numbers, currency, units); 8 % unchanged |
 | `gen.record_operations` | `record_operations` → `record_operations` (route `catalogue_metadata`) | 4–10 catalogue records of one source (the records of `gen.format_convert`) and a Czech command derived in code from a JSON plan: filter (an exact text value, a present or missing value, a number or sitting date less than / greater than / in a closed range; records without the value never match), sort (numbers and dates only, ties in input order, missing values last), project, project + deduplicate (first occurrence kept), count per value (groups in first-occurrence order, missing values as one group), join of two tables A and B by the unique title or designation (left or inner, A's order), and the combinations filter + sort, filter + sort + project and filter + count. `result` = empty asks for a filter nothing satisfies. Text fields are never sorted (Czech collation is not stated). Run config `configs/generation/det_record_ops.yaml` (#28). | operation; from_format bullets / markdown_table / json / key_value_lines (join: markdown_table / json); to_format markdown_table / json; result nonempty / empty |
 | `corr.punctuation_restore` | `punctuation_strip` → `restore_punctuation` | Punctuation of the scope is removed (and the text lower-cased) from Wikipedia, written UD or BUT-LCC news text. The target is the original. | scope commas_only / all_punctuation / punctuation_and_case; a share unchanged |
 | `corr.ocr_correct` | `ocr_passages` → `ocr_reference` | **synthetic:** a clean historical transcription with OCR noise (the benchmark's confusion model) at the requested level. **aligned_real:** a real OCR passage, with its manual transcription as a `reference` source (see below). The original OCR lines are kept. | noise_level clean / light / medium / heavy; input_kind synthetic / aligned_real |
 | `corr.ocr_flag` | `ocr_passages` → `ocr_reference` | The same target as `corr.ocr_correct`, rendered as flagged spans. | granularity word |
+| `ext.temporal_expressions` | `temporal_passages` → `temporal_spans` | The same construction with dates (full, month, year), relative day and year words, times, durations, periods and weekly repetition, plus numeric distractors. Spans of the requested types with `attrs.hodnota`; relative words resolved against `reference_date`, else null. | types (drawn: all five, datum, or 2–3 of them); resolve_relative; 8 % empty |
 | `seg.reorder` | `reorder_units` → `document_order_v2` | n consecutive units, shown in an order that is not the identity and keeps at most half of the items in place. The target is the document order. | unit sentence / paragraph / line (OCR lines); id_style; anchor_first |
 | `seg.split` | `split_units` → `gold_segments` | Segments joined into one line. **sentence:** UD gold sentences only, and only where every segment has at least 3 words and final punctuation. **paragraph:** the source's paragraph breaks. | unit sentence / paragraph; a share of single sentences with an inner period |
 | `seg.intruder` | `intruder_items` → `inserted_item` | 3–9 sentences of one paragraph, with one sentence inserted at a non-initial position. The inserted sentence comes from another document of the same split, period, genre and text origin, in another component. | difficulty easy; may_be_none with a share without an intruder |
@@ -51,6 +53,7 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `morph.text_restore` | `text_restore_from_lemmas` → `restore_from_lemmas` | Derived from accepted `morph.lemmatize` records (`from_task`): the same passage with lemmas written over the words; the target is the original. See [inverse lemmatization](#inverse-lemmatization-59). | mode all_words / selected; n_selected 1–6; features none / given |
 | `morph.pos_tag` | `ud_sentences` → `ud_annotation` | UD UPOS, as above. In selected mode, categorially ambiguous words. | mode; tag_names; tagset_scope (rendering) |
 | `morph.feature_identify` | `ud_sentences` → `ud_annotation` | One word with 1–3 requested UD features, or "all". Forms that the treebank annotates with several feature sets are preferred. | features; n_words 1 |
+| `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
 
 Every record records how its target was made:
 - `generation.method` is `deterministic`, or `annotation` for UD.
@@ -110,6 +113,15 @@ On top of these, each generator checks its own target:
   - **capitalization:** input and target have the same length and the same case-folded text
     (punctuation, whitespace, diacritics and digits unchanged); a whole-text corruption is
     exactly the target lower- or upper-cased; corruption none has no edits, any other has some.
+  - **dates and numbers:** the grammar (`scan`) finds in the input exactly the recorded
+    expressions with their values (so the background has none); every remaining expression
+    of the target parses to the same kind and value, and none of the requested types is left
+    in the source form; spans are the input at their offsets and values are TIMEX-like.
+  - **anonymization:** every inserted identifier has the form of its type; the requested mentions
+    number n_targets; no requested value remains in the output and every other identifier is
+    unchanged; the source passage (route insertion) holds nothing that looks like an identifier, and a
+    synthetic background (route synthetic) holds no digit or identifier cue and, with the recorded
+    insertions, gives exactly the input.
   - **OCR:** at least 70 % of the words are unchanged; a clean input has no edits; a noisy input
     has edits; an aligned_real record has its reference transcription.
 - **ordering:** the order is a permutation of the item ids, not the presented order, and its
@@ -221,6 +233,61 @@ passages exceed the pilot trainer's `max_length: 4096` (input + output)
 and would be dropped there. Selected mode stays under 800 input tokens. The configs' length bins
 set the share of such passages; no extra filter.
 Presented samples: `data/generation/det-59-inverse/long_features_presented.md`.
+
+## Dates, times and numbers (#28)
+
+`czech_gen/det/numeric.py` builds `corr.numeric_normalize` and `ext.temporal_expressions` from
+values drawn in code, so the value of every expression is known.
+
+- **Two backgrounds** (run-config key `synthetic_share`, default 0.35, the share of the
+  contemporary documents tried that take the synthetic route; since only ~4 % of real
+  passages pass the screen, the realised share of records is higher: 72 of 120 in the smoke
+  batch):
+  - **synthetic**: 2–7 filler sentences written for this purpose (`numeric.FILLERS`, a test
+    checks each against the screen below) and the template sentences. The annotation is
+    complete by construction, empty cases included. The input is a generated text; the sampled
+    document is only its anchor source (role `context`, field `anchor`: split component,
+    exclusions, stratum), its text is not used.
+  - **real**: a passage of whole single-line paragraphs of running text (4+ words, ending a
+    sentence: no headings or link lists) from contemporary edited text or a historical
+    transcription. It must contain no digit, Roman numeral, number word, ordinal, month,
+    weekday, money or measure word, and no time word (rok, den, ráno, tehdy, doba, letopočet,
+    ...). About 4 % of the documents tried pass. **The screen is a curated word list, not a
+    temporal annotator**, and it is not extended further: an expression outside its tables
+    (`o Velikonocích`, `za úsvitu`, `v adventu`) can pass and is then a missing span or an
+    unconverted value. These records keep natural, on-topic backgrounds; check them by reading
+    (the smoke sample lists the real backgrounds separately).
+- **Insertion.** 1–5 template sentences go between the passage's sentences (a recorded
+  `replace_spans` transform; the recipe lists each expression's kind, form and value).
+  Prepositions (v/ve, dne, roku, v letech) are outside the span.
+- **Forms**, from small explicit tables, no general morphology:
+  - full dates `12. března 1868`, `12. 3. 1868`, `12.3.1868`, `12. III. 1868`, `1868-03-12`,
+    `dvanáctého března 1868`; `v březnu 1868`, `roku 1868`, `v letech 1880–1889`;
+  - relative `předevčírem`, `včera`, `dnes`, `zítra`, `pozítří`, `loni`, `letos`;
+  - times `ve 14:30`, `v 8.15 hod.`, `v devět hodin večer`; weekly `každou středu`;
+  - durations, counts, money (koruny, zlaté, eura, dolary) and measures (km, kg, l, m, ha, %)
+    with the noun in the accusative: `tři dny`, `25 návrhů`, `jednu korunu`.
+  Numbers in words are 1–9999 with fixed agreement: 1–4 with the noun's gender, otherwise not
+  ending in 1–4 (except teens), written `dvacet pět` (not `pětadvacet`).
+- **Targets** are built from the recipe (offsets, kind, value, form; for numbers the numeral's
+  offsets, value and noun). The grammar (`scan()`) is the round-trip check, when sampling and
+  in `validate()`: it must read exactly the recorded expressions from the whole input.
+  Values: dates `1868-03-12` / `1868-03` / `1868`, times `T14:30`, durations `P3D`, `P2W`,
+  `P5M`, `P1Y`, `PT4H`, `PT30M`, periods `1880/1889`, weekly `XXXX-WXX-3`.
+- **Parameters.** `target_form` and `expression_types` are drawn independently; a pair that is
+  not generated is drawn again from the configured compatible pairs (weight w(form) × w(types)),
+  never an unconfigured value.
+- **Distractors.** `corr.numeric_normalize`: expressions of the other types, in any form (never
+  a written-out date unless dates are requested; never a date with `words`, since its year
+  would be a number). `ext.temporal_expressions`: temporal expressions of the other types and
+  counts, money and measures. About 8 % of the records have no target (unchanged text, `[]`).
+- **Not generated:** `written_out_for_speech`; words with dates or `all`; `iso_date` with
+  anything but dates (refused when the run is set up); years, decimals and times in words for
+  normalization; abbreviated units (Kč, km); dates without a year; feast-day datings, centuries
+  and decades; the CNEC and teacher routes of the catalogue.
+- **Limits.** The template sentences are not about the passage's topic, and relative words
+  are shown with a tense that fits them but not the passage. The reference date is drawn in
+  the document's year (or its period).
 
 ## Record operations (#28)
 
@@ -340,6 +407,18 @@ doesn't make, rather than mislabelling it.
   - The deterministic parts of hybrid tasks (metadata labels in cls.topic and cls.genre_register,
     infobox relations, connective-based discourse labels): these sit next to teacher targets
     and are left to #23 and the pilot (#8).
+- **rw.anonymize:** only patterned identifiers are generated here. Persons, institutions and
+  pseudonyms (inflected to the original case) need NER, coreference and morphology: the
+  catalogue's teacher route and #58. Identifiers are inserted into contemporary text only, in
+  fixed carrier wordings; real identifiers in running text are not used, so the passages that
+  contain any are skipped. That screen is heuristic: a real passage can still hold an unscreened
+  requested identifier (e.g. an address cued by a town only, with no postal code), which then
+  stays unchanged in the target, wrongly. The synthetic route (complete annotation by
+  construction, including the empty records) is mixed in for that reason; the insertion route is
+  kept for natural backgrounds and checked by reading samples, not by ever more filters. Values
+  are synthetic: reserved e-mail domains, rodná čísla and accounts that fail their checks; phone
+  and ID card numbers have no public check and are random strings in realistic formats. A removal mode (deleting the value) is not offered: the remaining cue
+  ("tel. ,") has no single right form.
 - **Unsupported configurations:**
   - gen.format_convert to_format lines (records.lines is a held-out representation) and prose (the
     fixed sentence phrases cannot be stated to the student); the teacher route from enumerations in
