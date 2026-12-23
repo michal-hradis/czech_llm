@@ -23,6 +23,7 @@ Task-specific samplers and local generators, by family:
 * records.py         lossless format conversion of catalogue metadata records (#28)
 * anonymize.py       anonymization of requested identifier types inserted at known positions (#28)
 * alignment.py       monolingual unit alignment and original-continuation selection (#28)
+* record_synth.py    synthetic holdings for gen.record_operations (#75)
 * rename.py          renaming a specified person with Czech inflection (#58)
 
 `REGISTRY` lists the samplers and generators under their registry names (czech_gen/registry.py
@@ -33,12 +34,13 @@ See docs/generation.md (#22) for what each one does and its limits.
 from __future__ import annotations
 
 from . import (alignment, anonymize, classification, correction, documents, hypotheses, infill, inline,
-               lemma_restore, lexical, morphology, numeric, record_ops, records, rename, segmentation, selective,
-               structure, versions)
+               lemma_restore, lexical, morphology, numeric, record_ops, record_synth, records, rename,
+               segmentation, selective, structure, versions)
 from .common import rechecked
 
-MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses, structure,
-           versions, selective, inline, numeric, records, record_ops, anonymize, rename, alignment, lexical)
+MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses,
+           structure, versions, selective, inline, numeric, records, record_ops, record_synth, anonymize, rename,
+           alignment, lexical)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it

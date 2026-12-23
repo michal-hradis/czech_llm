@@ -55,6 +55,13 @@ CATALOGUES = {
                ("rok", "rok", "rok {}", "int")],
     "psp": [("označení", "označení", "Zasedání {}", "str"), ("schůze", "schůze", "schůze č. {}", "int"),
             ("den", "den", "den {}", "str"), ("datum", "datum", "datum {}", "date")],
+    # synthetic library holdings and reader ratings of gen.record_operations' synthetic route
+    # (czech_gen/det/record_synth.py); never a document source
+    "knihovna": [("kód", "kód", "kód {}", "str"), ("název", "název", "„{}“", "str"), ("autor", "autor", "autor {}", "str"),
+                 ("rok", "rok", "rok {}", "int"), ("pobočka", "pobočka", "pobočka {}", "str"),
+                 ("výtisky", "výtisky", "výtisků {}", "int"), ("cena", "cena", "cena {}", "int"),
+                 ("datum", "datum", "datum {}", "date"), ("hodnocení", "hodnocení", "hodnocení {}", "int"),
+                 ("čtenář", "čtenář", "čtenář {}", "str")],
 }
 FROM_FORMATS = ("text", "bullets", "markdown_table", "json", "key_value_lines")
 TO_FORMATS = ("markdown_table", "json")   # records.lines is a held-out representation (tasks/variation.yaml);

@@ -38,7 +38,7 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `corr.capitalization_restore` | `case_corruption` → `restore_case` | Only the letter case of a clean passage (contemporary text or a historical transcription, whose period capitalization is kept) is corrupted: the whole passage lower- or upper-cased, the capitals of sentence starts dropped, every capitalized or upper-case word inside a sentence lower-cased (names, places, acronyms as the source writes them), or a random 15–40 % of the words given missing or wrong case. Letters whose other case is not one letter (ß, ſ) are never recased. The original is the target, with one capitalization edit per changed word. Run config `configs/generation/det_capitalization.yaml` (#57). | corruption lowercase / uppercase / sentence_start / names / mixed / none |
 | `gen.format_convert` | `catalogue_records` → `catalogue_records` (route `catalogue_metadata`) | 2–8 real catalogue records of one source with a subset of its fields: Wikisource works (název, autor, rok, žánr, překladatel), Kramerius items of semANT (název, druh, místo vydání, vydavatel, rok) and PSP stenographic records (označení, schůze, den, datum). The input is the records rendered as running text (fixed sentence phrases), bullets, a Markdown table, JSON or key-value blocks; the target is the records, presented as a Markdown table or JSON. Missing values (no author, no place) stay null; a field without any value is not shown. Values are verbatim unless `numbers` (years and sitting numbers become JSON numbers; JSON output only) or `dates` (the Czech date of a sitting becomes ISO) is asked for. Run config `configs/generation/det_records.yaml` (#28). | from_format text / bullets / markdown_table / json / key_value_lines; to_format markdown_table / json; type_normalization none / numbers / dates |
 | `corr.numeric_normalize` | `numeric_normalize_passages` → `numeric_normalize` | A clean prose passage with no number, date or time word gets 1–5 template sentences carrying full dates, counts, money amounts or measures of known value (see [Dates, times and numbers](#dates-times-and-numbers-28)). The target rewrites the requested types in the target form; an edit covers the number only (`pět` → `5`, `dvanáctého` → `12.`) or the whole date (→ ISO), with the value in `attrs`. Run config `configs/generation/det_numeric.yaml`. | target_form iso_date (dates) / digits (any) / words (numbers, currency, units); 8 % unchanged |
-| `gen.record_operations` | `record_operations` → `record_operations` (route `catalogue_metadata`) | 4–10 catalogue records of one source (the records of `gen.format_convert`) and a Czech command derived in code from a JSON plan: filter (an exact text value, a present or missing value, a number or sitting date less than / greater than / in a closed range; records without the value never match), sort (numbers and dates only, ties in input order, missing values last), project, project + deduplicate (first occurrence kept), count per value (groups in first-occurrence order, missing values as one group), join of two tables A and B by the unique title or designation (left or inner, A's order), and the combinations filter + sort, filter + sort + project and filter + count. `result` = empty asks for a filter nothing satisfies. Text fields are never sorted (Czech collation is not stated). Run config `configs/generation/det_record_ops.yaml` (#28). | operation; from_format bullets / markdown_table / json / key_value_lines (join: markdown_table / json); to_format markdown_table / json; result nonempty / empty |
+| `gen.record_operations` | `record_operations` → `record_operations` (route `catalogue_metadata`) | 4–10 catalogue records of one source (the records of `gen.format_convert`) and a Czech command derived in code from a JSON plan: filter (an exact text value, a present or missing value, a number or sitting date less than / greater than / in a closed range; records without the value never match), sort (numbers and dates only, ties in input order, missing values last), project, project + deduplicate (first occurrence kept), count per value (groups in first-occurrence order, missing values as one group), join of two tables A and B by the unique title or designation (left or inner, A's order), and the combinations filter + sort, filter + sort + project and filter + count; #75 adds membership, substring / whole-word and AND / OR / AND NOT / NOT filters, two-field groups, min / max per group and keyed deduplication (first or last). **Route `synthetic_records`** (`record_operations_synthetic`, `czech_gen/det/record_synth.py`): 5–16 synthetic library holdings (and reader ratings) drawn in code with missing values, exact duplicates and repeated keys, for every operation including exact deduplication, two-key sorting, sums and joins on non-unique or two-field keys. `result` = empty asks for a filter nothing satisfies. Text fields are never sorted (Czech collation is not stated). Run configs `configs/generation/det_record_ops.yaml` (#28) and `det_record_ops_synthetic.yaml` (#75). | operation; from_format bullets / markdown_table / json / key_value_lines (join: markdown_table / json); to_format markdown_table / json; result nonempty / empty |
 | `corr.punctuation_restore` | `punctuation_strip` → `restore_punctuation` | Punctuation of the scope is removed (and the text lower-cased) from Wikipedia, written UD or BUT-LCC news text. The target is the original. | scope commas_only / all_punctuation / punctuation_and_case; a share unchanged |
 | `corr.ocr_correct` | `ocr_passages` → `ocr_reference` | **synthetic:** a clean historical transcription with OCR noise (the benchmark's confusion model) at the requested level. **aligned_real:** a real OCR passage, with its manual transcription as a `reference` source (see below). The original OCR lines are kept. | noise_level clean / light / medium / heavy; input_kind synthetic / aligned_real |
 | `corr.ocr_flag` | `ocr_passages` → `ocr_reference` | The same target as `corr.ocr_correct`, rendered as flagged spans. | granularity word |
@@ -314,6 +314,59 @@ filter + count 5; 6 empty results; output sizes 0-10 records (median 3). The sam
 `/mnt/maia/czech_llm_data/generation/det-28-recops/` (`sample.md`); after the review of #76 the batch was
 regenerated in `v2/` (120 accepted, every record presented; the empty-result clause is chosen by
 operation, not by the result).
+
+### Extensions (#75)
+
+The same task and plan mechanism, with more operations (`czech_gen/det/record_ops.py`) and a
+second route of synthetic records (`czech_gen/det/record_synth.py`):
+
+- **Filters** (step `filter_cond`): `filter_in` (the value is one of 2–3 listed values; for an
+  empty result values of the catalogue or vocabulary that are not shown), `filter_text` (a
+  case-sensitive substring, or a whole word: not part of a longer word), `filter_bool` (two
+  conditions with AND, OR, AND NOT, or one negated condition; each condition must change the
+  result). A condition on a missing value is false, so its negation is true; the command says so.
+  Presence tests are never negated ("neplatí, že údaj chybí" is avoided).
+- **sort_multi**: two numeric or date keys with their own directions, lexicographic and stable;
+  a missing value goes after the present ones at its level (stated). The primary key always has
+  a tie, otherwise the second key would not matter.
+- **group_multi** (count per pair of values; missing is a value of its own) and
+  **group_aggregate** (`součet` / `minimum` / `maximum` of a numeric field per value of one
+  field, an integer; missing values ignored, a group without any value gets null). Sums only for
+  `výtisky` and `cena`; for years and sitting numbers only min / max.
+- **deduplicate** (exact records, first occurrence) and **deduplicate_key** (1–2 key fields,
+  first or last occurrence kept, the kept records in input order; a record missing a key value
+  is never a duplicate).
+- **join_multi**: A and B by `kód` or by the pair `název` + `autor`; one output record per
+  matching pair (A's order, then B's), left (an unmatched A record once, with nulls) or inner; a
+  missing key value never matches. A or B always repeats a key value, and the pair key has a
+  distractor with the same title by another author.
+- **Combinations**: `filter_bool_project`, `deduplicate_key_sort`.
+
+**Synthetic route.** The catalogue records are distinct, a join key is unique and no catalogue
+has two numeric fields with ties (one record per PSP sitting), so exact deduplication, two-key
+sorting and non-unique joins are generated only on synthetic holdings: kód, název, autor, rok,
+pobočka, výtisky, cena, datum, with fictitious titles, authors, branches and readers, 3–6 distinct
+years, about 10 % missing values, 0–2 exact duplicates and 0–2 rows repeating a kód with other
+values. The rows are stored in the hidden plan, so the input, the command and the target are
+recomputed from it; validation also checks that every value comes from the vocabularies. The
+sampled document is only the anchor (its split, exclusions and stratum); none of its text or
+metadata is used. A bullets input is not used when a record lacks the first field (the bullet's
+head).
+
+Smoke batches on v0.2 train (2026-12-23), 120 + 120 records, all accepted, `czech-gen validate`
+without problems, every record presented in 3 epochs:
+
+- synthetic (`det_record_ops_synthetic.yaml`): deduplicate_key 16, group_aggregate 14,
+  sort_multi 13, filter_bool 12, filter_in 11, filter_bool_project 11, join_multi 8,
+  deduplicate 7, group_multi 6, filter 5, group_count 4, sort 4, deduplicate_key_sort 3,
+  filter_sort 3, filter_text 3; 6 empty results; output sizes median 6, at most 17.
+- catalogue (`det_record_ops.yaml`): the #76 operations plus filter_bool 12, filter_in 10,
+  filter_text 7, group_aggregate 6, filter_bool_project 5, deduplicate_key 3,
+  deduplicate_key_sort 3, group_multi 2; 6 empty results.
+
+Samples: `/mnt/maia/czech_llm_data/generation/det-75-recops/sample.md`. Operations a draw cannot
+serve (e.g. join_multi with a bullets input, an empty result for a non-filtering operation) are
+refused, not replaced, so the realised mixture is below the configured weights for them.
 
 ## Renaming a person (#58)
 
