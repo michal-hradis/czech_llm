@@ -387,16 +387,114 @@ they have no instances.
 ### Presentation
 
 The export renders one presentation per record (#24). The report's presentation table counts
-cores, wrappers and format clauses per task.
-- Mixed formal and informal register (heuristic) is in 18.9 % of prompts.
-- Single-core tasks such as `cls.custom_categories` and `cls.topic` use their 2–3 cores.
+cores, wrappers and format clauses per task. Two problems of this first export are fixed in
+the corrected export below:
+- mixed formal and informal address within one instruction (37.8 % of instructions by the
+  register check of #65; the earlier heuristic gave 18.9 %);
+- single-passage relevance and pairwise reranking cores never eligible.
 
-Both are #65. **This export is not the final training export.**
-- Exploratory training on it is fine.
-- Before substantive student training, #65 corrects the instruction composition and writes a
-  corrected, versioned production export. That includes the answer-dependent wording fixed in
-  #89 (`rw.selective_edit`) and the instructions embedded in derived `eval.*` inputs.
-- No canonical record is regenerated, and no new teacher inference is needed.
+**Use `prod-export-v2` for training.** `prod-export` stays as it was (reproducible with
+commit ea28d8f).
+
+### Corrected export (#65)
+
+`$G/prod-export-v2` re-renders all accepted primary records with the current presenter (#89 and
+#65 included). The runs are those of `prod-export`, with `prod-eval` replaced by `prod-eval-r2`.
+No canonical record was regenerated and no teacher was called.
+- `prod-eval-r2` is `prod-eval` regenerated deterministically from the corrected parent
+  presentations: same config and seed, 35,000 records, of which 99.7 % have the same parents
+  (14,985 / 9,991 / 9,914 for response errors / refine / compliance). The embedded instruction,
+  the perturbed response, the labels and the feedback come from the same composition, so they
+  stay consistent. The record ids are new, as the embedded request is part of the instance.
+- Presentation version 57f9d4ae (`COMPOSITION_REVISION` 2); manifest SHA-256 of the output
+  `3e89bb3d…`.
+
+| | prod-export | main 13f8943 | prod-export-v2 |
+|---|---:|---:|---:|
+| examples | 905,235 | 905,235 | 918,044 |
+| projected records | 25,999 | 25,999 | 38,808 |
+| mixed address (instruction block) | 37.77 % | 37.88 % | 0.01 % |
+| earlier heuristic (mixed register) | 23.13 % | 22.69 % | 0.00 % |
+| address formal / informal / neutral | 2.0 / 59.4 / 0.8 % | 1.9 / 59.5 / 0.8 % | 40.3 / 58.9 / 0.8 % |
+| cores used (sum over tasks, of 2,922) | 2,569 | 2,569 | 2,738 |
+
+The mixed-address check (`czech_gen/present/register.py`) classifies the instruction block (the
+block before the input, or after it when the layout puts the instruction last) by every
+second-person form. The 18.9 % in the first report took the first block even when it was the
+input, and counted fewer forms. The remaining 49 mixed instructions are `sum.focused`
+instructions whose focus (a teacher-written topic, part of the input) is itself an imperative
+(„o tématu Popište pravidla…“), plus words that only look formal.
+
+**Pre/post counts.** Every task has the same count except the two new exact projections:
+`ret.relevance_classify` 26,151 → 32,747 (+6,596 single-passage) and `ret.rerank` 24,888 →
+31,101 (+6,213 pairwise). These cores were never eligible before (relevance 76 → 160 of 160
+cores used, rerank 63 → 148 of 148). No record was skipped or left out (`not_exported` and
+`skipped` are empty). Benchmark and source exclusions are unchanged, as the same accepted
+records are read with the same provenance requirement.
+
+**`rw.selective_edit`.** All 8,251 examples were checked for answer-conditioned instructions.
+Within each operation × matching × occurrence cell, the no-op share (15.5 % overall) does not
+depend on the core, the stated clauses, the rendering (`unchanged_marker` 15.8 %, others
+15.3–15.6 %) or the empty clause (|z| < 1.5 for every value). So the instruction does not reveal
+whether there is a match. The empty clause (#89) is in 1,664 of them.
+
+**`cls.topic`.** With `label_mode: multi` the JSON clause now shows `{"kategorie": ["…"]}`, as the
+answer is a list. The `ret.relevant_span_highlight` `typ` mismatch stays with #7.
+
+**Remaining concentration** (diagnostic, not a target):
+- 31 tasks without a generated pool have one core in more than half of their examples
+  (`rw.shorten` 99 %, `sem.multi_passage_qa` 95 %, `sum.structured` 91 %). Their 2–3 seeds
+  differ in cell, so most records have one compatible core. This is a pool gap, not a
+  composition restriction.
+- `corr.whitespace_hyphenation`'s top five cores cover 41 % because the style is drawn first:
+  its 3 descriptive cores share the descriptive style's share. All 19 cores compatible with
+  `operations: all` are used. Dehyphenation-only and line-joining cores need records with those
+  operations, which the data does not have.
+
+### Token statistics (prod-export-v2)
+
+Student tokenizer Qwen/Qwen3-0.6B-Base at da87bfb608c14b7cf20ba1ce41287e8de496c0cd (its own chat
+template, sha 87a2728cb8dc9fe4, `enable_thinking: false`; end token `<|im_end|>` 151645), counted
+by `scripts/token_stats.py` exactly as the training adapter encodes (`czech_train.data.encode`:
+prompt = chat template with the generation prompt; response = the assistant text up to the
+template's end token, plus the end token). Planned context 4,096 tokens
+(`configs/training/qwen3-0.6b-pilot.yaml`); the adapter drops longer examples (it does not
+truncate).
+
+| | prompt | response | total |
+|---|---:|---:|---:|
+| tokens (raw) | 404,412,770 | 114,050,098 | 518,462,868 |
+| median | 352 | 52 | 466 |
+| p95 | 1,091 | 458 | 1,290 |
+| p99 | 1,470 | 1,013 | 1,789 |
+| max | 3,042 | 14,471 | 15,734 |
+
+- Over 4,096 tokens: 154 examples (0.017 %, 834,431 tokens), all `ext.atomic_claims` (claim lists
+  with evidence quotes for list-like passages).
+- After the adapter's filter: 917,890 examples, 404,311,584 prompt and 113,316,853 response
+  tokens (517,628,437 total). No example fails to encode.
+
+| family | examples | share | tokens | share | prompt | response |
+|---|---:|---:|---:|---:|---:|---:|
+| ret | 203,880 | 22.2 % | 129,980,378 | 25.1 % | 120,384,526 | 9,595,852 |
+| corr | 175,139 | 19.1 % | 99,547,699 | 19.2 % | 59,114,349 | 40,433,350 |
+| ext | 75,631 | 8.2 % | 53,563,318 | 10.3 % | 36,056,335 | 17,506,983 |
+| sum | 65,689 | 7.2 % | 46,737,275 | 9.0 % | 41,069,652 | 5,667,623 |
+| seg | 94,572 | 10.3 % | 45,127,997 | 8.7 % | 36,402,965 | 8,725,032 |
+| morph | 126,068 | 13.7 % | 37,153,726 | 7.2 % | 22,709,327 | 14,444,399 |
+| eval | 35,000 | 3.8 % | 26,042,630 | 5.0 % | 24,187,129 | 1,855,501 |
+| cls | 34,423 | 3.8 % | 19,203,348 | 3.7 % | 18,745,094 | 458,254 |
+| rw | 20,960 | 2.3 % | 16,367,511 | 3.2 % | 11,470,171 | 4,897,340 |
+| tr | 34,000 | 3.7 % | 15,288,698 | 2.9 % | 9,889,819 | 5,398,879 |
+| gen | 26,470 | 2.9 % | 12,730,407 | 2.5 % | 10,184,360 | 2,546,047 |
+| sem | 18,413 | 2.0 % | 11,980,757 | 2.3 % | 11,443,506 | 537,251 |
+| hist | 7,799 | 0.9 % | 4,739,124 | 0.9 % | 2,755,537 | 1,983,587 |
+
+Per-task numbers are in `$G/prod2-logs/tokens-prod-export-v2.json`; the presentation
+statistics per task (examples, cores used, top-5 share, address) in
+`$G/prod2-logs/stats-prod-export-v2.json`; representative before/after prompt–answer pairs
+(formal cores, the new projections, `cls.topic`, `rw.selective_edit` with the empty clause and
+embedded eval instructions) in `$G/prod-export-v2-report/before_after.md`.
 
 ## Manual inspection
 
@@ -421,12 +519,17 @@ scripts/gen_chain.sh configs/generation/prod_rag.yaml          $G/prod-rag      
 scripts/gen_chain.sh configs/generation/prod_rag_focus.yaml    $G/prod-rag-focus    "" 3   # after prod-rag sampled
 scripts/gen_chain.sh configs/generation/prod_search.yaml       $G/prod-search       "" 3   # after prod-rag-focus sampled
 scripts/gen_chain.sh configs/generation/prod_eval.yaml         $G/prod-eval         "" 1   # after all the above
-# export and report
+# export and report (first export)
 R="$G/pilot-local $G/pilot-local-2 $G/pilot-teacher $G/pilot-teacher-2 $G/prod-local $G/prod-teacher \
    $G/prod-teacher-ext $G/prod-rag $G/prod-rag-focus $G/prod-search $G/prod-eval"
 uv run czech-gen export --runs $R --out $G/prod-export
 uv run czech-gen report $R --comparison $G/pilot-teacher-alt --export $G/prod-export --out $G/prod-report \
     --gpus gemma-31b=1 gemma-31b-fp8=4 pilot-teacher-2:gemma-31b-fp8=1 qwen38-27b=1 gemma-26b=1
+# corrected export (#65, current code): prod-eval regenerated from the corrected presentations
+scripts/gen_chain.sh configs/generation/prod_eval.yaml         $G/prod-eval-r2      "" 1
+uv run czech-gen export --runs ${R/prod-eval/prod-eval-r2} --out $G/prod-export-v2
+python scripts/token_stats.py $G/prod-export-v2 --config configs/training/qwen3-0.6b-pilot.yaml \
+    --out $G/prod2-logs/tokens-prod-export-v2.json        # needs transformers (train extra)
 ```
 
 **Code version.** The runs were generated with commit ea28d8f. Later code changed catalogue
@@ -441,9 +544,8 @@ both.
 
 ## Follow-ups
 
-- **#65:** the corrected production export, required before substantive student training:
-  instruction register, pool coverage, the #89 wording fix and the embedded `eval.*`
-  instructions. Records are re-rendered, with no new inference.
+- **Pools for seed-only tasks:** 31 tasks without a generated pool are dominated by one seed
+  (see [Corrected export](#corrected-export-65)).
 - **#66:**
   - NER anchoring;
   - summary length about 45 words;

@@ -44,6 +44,7 @@ from czech_tasks.checks import check_output
 from .. import perturb, units
 from ..det.common import rechecked
 from ..interfaces import LocalGenerator, Reject
+from ..present.register import match
 from ..schema import make_instance
 from .responses import UpstreamSampler, _render, upstream_info
 
@@ -68,22 +69,26 @@ def requirements(p, rec: dict, ex: dict) -> list[dict]:
     params = rec["parameters"]
     fills = p.fill_values(rec, shown, meta["rendering"])
     correct = ex["messages"][1]["content"]
+    reg = meta.get("register", "neutral")             # the clauses were written in it (#65)
+
+    def fill(t, v):
+        return p.fill_addressed(t, v, reg)
     out = []
     for s in meta["stated"]:
         i, k = map(int, s.split("."))
         st = tspec["stated"][i]
-        txt = p.fill(st["text"][k], fills)
+        txt = fill(st["text"][k], fills)
         check = _stated_check(st["param"], params, ttype)
         if txt and check:
             out.append({"key": f"stated.{i}", "param": st["param"], "text": txt, "check": check})
     fmt = p.spec.formats[f"{ttype}.{meta['rendering']}"]
     f = meta["format"]
     if f["clause"] is not None and not f["omitted"]:
-        txt = p.fill(fmt["clauses"][f["clause"]], fills)
+        txt = fill(fmt["clauses"][f["clause"]], fills)
         out.append({"key": "format", "param": "format", "text": txt,
                     "check": {"kind": "format", "bare": perturb.bare_clause(fmt["clauses"][f["clause"]])}})
     if f.get("empty") is not None:
-        txt = fmt["empty"][f["empty"]]
+        txt = match(fmt["empty"][f["empty"]], reg)
         quoted = re.findall(r"„([^“]+)“", txt)
         if quoted and correct.strip() in quoted:           # applies only to an empty answer
             out.append({"key": "empty", "param": "empty", "text": txt,

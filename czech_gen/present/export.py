@@ -15,6 +15,8 @@ teacher call (they are the same canonical target restricted to a subset):
 
     all_words -> selected   morph.lemmatize / morph.pos_tag: a few words of a fully annotated text
     all -> subset           ext.ner: the spans of some of the entity types
+    several -> single       ret.relevance_classify: the grade of one of the graded passages
+    listwise -> pairwise    ret.rerank: two passages of different grades, in their order
 
 Only production records are exported by default: provenance mode production, the configured
 dataset version and the definitive benchmark exclusions (`require` in the config); smoke and
@@ -100,6 +102,51 @@ def project_subset(rec: dict, rng: random.Random, max_types: int = 3) -> dict | 
     return _mark(out, rec, "all->subset")
 
 
+def _keep_candidates(out: dict, keep: list[str]) -> None:
+    """Only the kept candidates in the input and sources (the query context stays)."""
+    out["input"]["candidates"] = {k: v for k, v in out["input"]["candidates"].items() if k in keep}
+    fields = {f"candidates.{k}" for k in keep}
+    out["sources"] = [s for s in out["sources"] if s.get("role") != "candidate" or s.get("field") in fields]
+
+
+def project_single(rec: dict, rng: random.Random) -> dict | None:
+    """A ret.relevance_classify record over several passages restricted to one passage and its
+    grade: a relevant or partly relevant one half the time when there is one, else any."""
+    per = rec["target"].get("per_item") or {}
+    if len(per) < 2 or rec["parameters"].get("criteria", "none") != "none":
+        return None
+    positive = [k for k, v in per.items() if v and v[0] != "nerelevantní"]
+    pick = rng.choice(positive) if positive and rng.random() < 0.5 else rng.choice(sorted(per))
+    out = copy.deepcopy(rec)
+    out["parameters"]["n_candidates"] = 1
+    out["target"]["per_item"] = {pick: per[pick]}
+    _keep_candidates(out, [pick])
+    return _mark(out, rec, "several->single")
+
+
+def project_pairwise(rec: dict, rng: random.Random) -> dict | None:
+    """A listwise ret.rerank record restricted to two passages of different grades (the more
+    relevant one has a positive grade), ranked by grade."""
+    t = rec["target"]
+    grades = t.get("grades") or {}
+    if rec["parameters"].get("cutoff", "none") != "none" or len(grades) < 3:
+        return None
+    pos = sorted(k for k, g in grades.items() if g > 0)
+    if not pos:
+        return None
+    a = rng.choice(pos)
+    lower = sorted(k for k, g in grades.items() if g < grades[a])
+    if not lower:
+        return None
+    b = rng.choice(lower)
+    out = copy.deepcopy(rec)
+    out["parameters"].update(mode="pairwise", n_candidates=2)
+    out["target"]["ranked"] = [a, b]
+    out["target"]["grades"] = {a: grades[a], b: grades[b]}
+    _keep_candidates(out, [a, b])
+    return _mark(out, rec, "listwise->pairwise")
+
+
 def _mark(out: dict, rec: dict, rule: str) -> dict:
     out["record_id"] = f"{rec['record_id']}~{rule.split('->')[1]}"
     out["generation"] = dict(out["generation"], projection={"from": rec["record_id"], "rule": rule})
@@ -127,6 +174,16 @@ def projections(records: list[dict], cfg: dict, seed: int) -> list[dict]:
                 x = project_subset(rec, rng, c.get("max_types", 3))
                 if x:
                     out.append(x)
+        elif t == "ret.relevance_classify" and int(p.get("n_candidates", 0)) > 1:
+            if u < (pc.get(t) or {}).get("share", 0):
+                x = project_single(rec, rng)
+                if x:
+                    out.append(x)
+        elif t == "ret.rerank" and p.get("mode") == "listwise":
+            if u < (pc.get(t) or {}).get("share", 0):
+                x = project_pairwise(rec, rng)
+                if x:
+                    out.append(x)
     return out
 
 
@@ -149,7 +206,21 @@ def provenance_problem(rec: dict, require: dict | None) -> str | None:
     return None
 
 
-def accepted(runs: list[str | Path], require: dict | None = None, rejected: Counter | None = None) -> list[dict]:
+def content_problem(rec: dict, exclude: list[str] | None) -> str | None:
+    """Why an accepted record is left out of training by a configured content rule (`exclude`):
+
+    contradicted_facts   gen.data_to_text (route claims) whose fact list has a deliberately
+                         contradicted claim (made for eval.claim_coverage): the text would state
+                         a false fact about a real entity. The coverage records stay."""
+    if "contradicted_facts" in (exclude or []) and rec["task_id"] == "gen.data_to_text":
+        facts = (((rec.get("strata") or {}).get("plan") or {}).get("facts")) or []
+        if any(f.get("origin") == "contradiction" for f in facts):
+            return "contradicted_facts"
+    return None
+
+
+def accepted(runs: list[str | Path], require: dict | None = None, rejected: Counter | None = None,
+             exclude: list[str] | None = None) -> list[dict]:
     """Accepted records of the runs that have the required provenance (rejected ones counted
     by reason)."""
     recs = {}
@@ -157,7 +228,7 @@ def accepted(runs: list[str | Path], require: dict | None = None, rejected: Coun
         for rid, r in read_records(d).items():
             if r["validation"]["status"] != "accepted" or r.get("target") is None:
                 continue
-            why = provenance_problem(r, require)
+            why = provenance_problem(r, require) or content_problem(r, exclude)
             if why:
                 if rejected is not None:
                     rejected[why] += 1
@@ -183,7 +254,7 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
     seed = int(cfg.get("seed", 0))
     p = presenter or Presenter(config=cfg.get("presenter"))
     not_exported: Counter = Counter()
-    records = accepted(runs, None if allow_smoke else cfg["require"], not_exported)
+    records = accepted(runs, None if allow_smoke else cfg["require"], not_exported, cfg.get("exclude"))
     records = records + projections(records, cfg, seed)
     records.sort(key=lambda r: r["record_id"])
     demos = records if cfg.get("demonstrations", False) else None
