@@ -72,7 +72,10 @@ The #9 plan, after the pilot:
   by every production teacher run.
 - **`scripts/gen_chain.sh CONFIG RUN_DIR [N_SCALE] [ROUNDS]`**: sample → generate →
   teacher-run, repeated so that derived tasks (`from_task`) are sampled once their upstream
-  records exist, then generate and validate. It stops at the first failed step.
+  records exist, then generate and `validate --complete`. It stops at the first failed step
+  and reports success (CHAIN DONE) only if every sampled instance has a terminal record
+  (accepted, rejected or skipped). A normally terminated teacher loop with open jobs is
+  therefore a failure (review of #106), while cells left short by an exhausted pool are not.
 - **Teacher answers with invalid Unicode escapes are rejected.** In production, one answer
   had `\uD8b4\uD834` inside a JSON string. It decoded to lone surrogates, which cannot be
   stored, and crashed `teacher-run`. `answers.parse_json` now rejects such an answer, so the
@@ -355,6 +358,31 @@ Production teacher runs shared one data-parallel endpoint on four RTX PRO 6000 B
 - **Per-run numbers.** The report's busy hours and GPU-s per 1,000 requests overlap, because
   the runs shared the server. They are not additive. Read the table above instead.
 
+### Completion
+
+Every sampled instance of every run has a terminal record (accepted, rejected or skipped). This
+is checked by `czech_gen.run.unfinished`, the check behind `validate --complete`:
+
+| run | instances | records | unfinished |
+|---|---:|---:|---:|
+| pilot-local | 22,815 | 22,815 | 0 |
+| pilot-local-2 | 23,579 | 23,579 | 0 |
+| pilot-teacher | 18,913 | 18,913 | 0 |
+| pilot-teacher-2 | 26,311 | 26,311 | 0 |
+| prod-local | 349,144 | 349,144 | 0 |
+| prod-teacher | 121,890 | 121,890 | 0 |
+| prod-teacher-ext | 107,026 | 107,026 | 0 |
+| prod-rag | 158,371 | 158,371 | 0 |
+| prod-rag-focus | 18,624 | 18,624 | 0 |
+| prod-search | 10,180 | 10,180 | 0 |
+| prod-eval | 35,000 | 35,000 | 0 |
+| pilot-teacher-alt (comparison) | 599 | 599 | 0 |
+
+No instance is intentionally left unfinished.
+- The shortfalls above are cells the sampler could not fill. They have no instances.
+- `prod-teacher-ext` was incomplete (15,224 instances: 7,402 claim verification, 7,181 NLI, 549 shortening, 52 structured summaries, 40 atomic claims) until it was resumed after the Unicode
+  fix. That would now fail its chain.
+
 ### Reuse and exclusions
 
 - **Exclusions.** The independent check (`czech_gen/exclusions.py`, fail-closed) is complete in
@@ -415,6 +443,16 @@ uv run czech-gen export --runs $R --out $G/prod-export
 uv run czech-gen report $R --comparison $G/pilot-teacher-alt --export $G/prod-export --out $G/prod-report \
     --gpus gemma-31b=1 gemma-31b-fp8=4 qwen38-27b=1 gemma-26b=1
 ```
+
+**Code version.** The runs were generated with commit ea28d8f of this branch. After main (the
+task PRs up to #104) was merged in, every production config's fingerprint differs from its
+run's:
+- catalogue entries and spec defaults changed;
+- sampler and generator versions were bumped, e.g. `rw.selective_edit` for #89.
+
+The records and their provenance are unaffected. The run directories, however, can only be
+resumed with ea28d8f: the store refuses another fingerprint. More generation with current code
+goes into new run directories that continue these (`continues: [prod-local, …]`).
 
 **Continuation order.** A continuation run excludes the spans of the runs it names. Those runs
 must therefore be sampled first: prod-rag-focus after prod-rag's bundles, and prod-search after

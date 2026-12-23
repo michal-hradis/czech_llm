@@ -27,14 +27,16 @@ import yaml
 from czech_bench.cases import period_group
 from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 from czech_tasks import catalogue as catmod
-from czech_tasks.checks import check_output
+from czech_tasks.checks import ANNOTATED_SOURCE_TASKS, check_output
 from czech_tasks.render import NotDetermined, _field_name, _json_key, render
 
 from .ids import IdView, remap_target
 
 PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
-ITEM_KINDS = ("items", "candidates", "requirements", "passages")
+ITEM_KINDS = ("items", "candidates", "requirements", "passages", "options", "version_a", "version_b", "claims",
+              "sentences", "source_sentences", "translated_sentences")
 LANG_TO = {"cs": "do češtiny", "en": "do angličtiny", "de": "do němčiny", "sk": "do slovenštiny", "pl": "do polštiny"}
+LANG_NAME = {"cs": "čeština", "en": "angličtina", "de": "němčina", "sk": "slovenština", "pl": "polština"}
 LANG_FROM = {"cs": "z češtiny", "en": "z angličtiny", "de": "z němčiny", "sk": "ze slovenštiny", "pl": "z polštiny"}
 LENGTH_GEN = {"one_sentence": "jedné věty", "2-3_sentences": "dvou až tří vět", "max_50_words": "nejvýše 50 slov",
               "max_100_words": "nejvýše 100 slov", "max_200_words": "nejvýše 200 slov"}
@@ -148,8 +150,10 @@ class Presenter:
 
     # -------------------------------------------------------------- record facts
     def values(self, rec: dict) -> dict:
-        """Parameters plus derived values (_items, _selected, _single, _gaps, _period)."""
+        """Parameters plus derived values (_items, _selected, _single, _gaps, _period, _generator)."""
         v = dict(rec["parameters"])
+        # the generation route (a task made by several generators may word a clause per route)
+        v["_generator"] = (rec.get("generation") or {}).get("generator")
         items = self._items_field(rec)
         if items:
             v["_items"] = len(rec["input"][items])
@@ -171,7 +175,12 @@ class Presenter:
         return self.spec.tasks[rec["task_id"]]
 
     def _items_field(self, rec: dict) -> str | None:
-        for f in self.spec.tasks.get(rec["task_id"], {}).get("input", []):
+        """The labelled items the target refers to: the task's `items_field`, else its first input
+        of an item kind (a task with two, e.g. sources and the sentences that cite them, names it)."""
+        spec = self.spec.tasks.get(rec["task_id"], {})
+        if spec.get("items_field"):
+            return spec["items_field"]
+        for f in spec.get("input", []):
             if f["kind"] in ITEM_KINDS:
                 return f["field"]
         return None
@@ -288,9 +297,10 @@ class Presenter:
         n_sel = len(sel) if isinstance(sel, list) and task["canonical_target"]["type"] == "token_annotation" else None
         if task["canonical_target"]["type"] == "ranking":
             n_sel = len(tgt["ranked"])
-        return dict(source=inp.get("text"), sources=sources or None, items=items,
+        two = {k: inp[k] for k in ("left", "right") if isinstance(inp.get(k), dict)}
+        return dict(source=inp.get("text"), sources=sources or None, items=items, **two,
                     label_set=ls if isinstance(ls, list) else None, allow_nested=bool(tgt.get("allow_nested")),
-                    n_selected=n_sel)
+                    n_selected=n_sel, annotated_source=rec["task_id"] in ANNOTATED_SOURCE_TASKS)
 
     def _output(self, rec: dict, rendering: str, shown: dict) -> str | None:
         task = self.cat.task(rec["task_id"])
@@ -332,6 +342,7 @@ class Presenter:
         if "direction" in p:
             src, _, dst = p["direction"].partition("-")
             f["to_lang"], f["from_lang"] = LANG_TO[dst], LANG_FROM[src]
+            f["to_lang_name"] = LANG_NAME[dst]
         if p.get("length") in LENGTH_GEN:
             f["length"] = LENGTH_GEN[p["length"]]
         if ttype == "ordering" and shown["target"].get("order"):
@@ -340,8 +351,9 @@ class Presenter:
             f["unit_name"], f["unit_acc"] = UNIT[p["unit"]]
         opts = self.render_options(rec, rendering)
         view = shown["view"]
-        if view is not None:
-            ids = list(view.to_canonical)
+        fixed = (shown["input"].get(shown["items_field"]) if view is None and shown["items_field"] else None)
+        if view is not None or isinstance(fixed, dict):
+            ids = list(view.to_canonical) if view is not None else list(fixed)      # fixed_ids: as shown
             ex = random.Random(stable_hash(rec["record_id"], "example")).sample(ids, min(3, len(ids)))
             f["example"] = ", ".join(ex)          # independent of the answer
             f["example_id"] = ids[0]
@@ -369,7 +381,7 @@ class Presenter:
             if labelled:
                 f["tag_examples"] = ", ".join(f"<{x}>…</{x}>" for x in tgt["label_set"])
         if ttype == "segmentation":
-            f["json_keys"] = '"text"'
+            f["json_keys"] = '"nadpis" a "text"' if tgt.get("titles") else '"text"'
         for k in self._tspec(rec).get("input_placeholders") or []:      # given texts named in cores
             if isinstance(inp.get(k), str):
                 f[k] = inp[k]
@@ -379,12 +391,16 @@ class Presenter:
         if ttype == "records" and isinstance(tgt.get("fields"), dict):     # the record's own fields
             names = list(tgt["fields"])
             f["json_keys"] = " a ".join(", ".join(f'"{k}"' for k in names).rsplit(", ", 1))
-            f["columns"] = ", ".join(names)
+            f["columns"] = ", ".join((v.get("label") if isinstance(v, dict) else None) or k   # table headings
+                                     for k, v in tgt["fields"].items())
             f["line_template"] = "„" + "; ".join(f"{k}: …" for k in names) + "“ (údaj bez hodnoty vynech)"
         for k, v in p.items():             # integer parameters (max_items, n_items) as such
             if isinstance(v, int) and not isinstance(v, bool):
                 f.setdefault(k, v)
         f.update(self._tspec(rec).get("fill") or {})
+        for o in self._tspec(rec).get("fill_when") or []:      # fills that depend on a design parameter
+            if matches(o.get("when"), self.values(rec)):
+                f.update(o["set"])
         f["grade_names"] = opts.get("grade_names", "2 = relevantní, 1 = částečně relevantní, 0 = nerelevantní")
         return f
 
@@ -422,7 +438,9 @@ class Presenter:
             if c.get("renderings") and rendering not in c["renderings"]:
                 continue
             states = set(c.get("states") or [])
-            if any("{" + ph + "}" not in c["text"] for ph in required) and "direction" not in states:
+            # a required placeholder, or one of a list of alternatives ([pattern, command])
+            if any(not any("{" + x + "}" in c["text"] for x in ([ph] if isinstance(ph, str) else ph))
+                   for ph in required) and "direction" not in states:
                 continue
             if values is not None and self.fill(c["text"], fills) is None:
                 continue
@@ -589,7 +607,7 @@ def spec_problems(cat: catmod.Catalogue | None = None, spec: Spec | None = None)
         for k in sorted(params - covered):
             errs.append(f"{tid}: parameter {k} is neither partition, stated, unstated nor supported")
         notes = {x["param"] for x in t.get("stated") or [] if x.get("note")}
-        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period"}):
+        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period", "_generator"}):
             errs.append(f"{tid}: unknown parameter {k}")
         ttype = task["canonical_target"]["type"]
         rs = t.get("renderings") or {}

@@ -131,6 +131,9 @@ tasks:
       - {text: "Napiš otázku, na kterou text odpovídá výrazem „{answer}“.", style: terse}
       - {text: "Vytvoř k textu testovou otázku s jednou správnou odpovědí „{answer}“ a třemi věrohodnými, ale nesprávnými možnostmi.", style: descriptive}
       - {text: "Formuluj otázku k zadané odpovědi vlastními slovy, nepřebírej formulace z textu.", style: descriptive}
+      - {text: "Polož k textu otázku, jejíž odpovědí je „{answer}“.", style: terse}
+      - {text: "Vytvoř k textu otázku s výběrem odpovědí. Správná odpověď je „{answer}“.", style: descriptive}
+      - {text: "Potřebuju k tomuhle textu otázku, na kterou se odpoví „{answer}“.", style: user_request}
     examples:
       - input: {text: "Nová škola v obci byla slavnostně otevřena 1. září 1908. Stavbu navrhl místní stavitel Josef Kraus.", answer: "Josef Kraus"}
         parameters: {mode: question, question_type: kdo, paraphrased: false}
@@ -185,6 +188,21 @@ tasks:
         checks for added claims and fluency. The Wikipedia lead sentence is not used as the
         target because it contains information outside the infobox.
       resources: [teacher_llm, judge_llm, morfflex, nametag]
+      routes:
+        claims:
+          method: teacher
+          description: >-
+            #36: the facts are claims of a claim annotation of a real passage (ext.atomic_claims):
+            a subset of its explicit claims, possibly an unstated claim and a contradicting edit of
+            another claim (input_format fact_list, shuffled). The teacher writes one sentence per
+            fact and says which fact each sentence states; code checks that every fact is used
+            once and that each sentence keeps exactly the numbers of its fact. The sentence-to-fact
+            map is kept in the target for eval.claim_coverage, eval.citation_check and
+            sem.shared_unique.
+          resources: [teacher_llm]
+          select: {genre: [news, periodical, encyclopedic]}
+          length_words: [30, 200]
+          validation: [every fact verbalized exactly once, numbers and dates of each fact kept, no other numbers]
     validation:
       evaluation: {approach: [judge], notes: "plus automatic fact recall"}
       target: [all values covered, no extra numbers/dates/entities, null fields not mentioned, judge (no added information, fluency)]
@@ -198,6 +216,8 @@ tasks:
       - {text: "Napiš z uvedených údajů krátký souvislý text. Nepřidávej žádné další informace.", style: descriptive}
       - {text: "Převeď záznam do jedné věty.", style: terse}
       - {text: "Z těchto poznámek mi napiš odstavec do kroniky obce. Použij jen to, co je v nich.", style: user_request}
+      - {text: "Vytvoř z údajů souvislý text. Použij všechny a nic nepřidávej.", style: descriptive}
+      - {text: "Udělej mi z tohohle záznamu text, ať to není jen seznam.", style: user_request}
     examples:
       - input: {data: "jméno: Bedřich Smetana\nnarozen: 2. 3. 1824, Litomyšl\nzemřel: 12. 5. 1884, Praha\npovolání: hudební skladatel"}
         parameters: {input_format: key_value_lines, length: short_paragraph, style: encyclopedic}
@@ -369,7 +389,7 @@ tasks:
         in running text (lists of members, candidates, prices, election results, programme items
         in historical periodicals) whose records are extracted. Include cells with missing values.
     parameters:
-      - {name: from_format, values: [text, bullets, markdown_table, json, key_value_lines]}
+      - {name: from_format, values: [text, bullets, markdown_table, json, key_value_lines, flat_cells, aligned_columns], description: "flat_cells / aligned_columns = a table flattened by text extraction or OCR (table reconstruction): one cell per line, header first, or space-padded columns"}
       - {name: to_format, values: [markdown_table, json, lines, prose], description: "must differ from from_format"}
       - {name: type_normalization, values: [none, numbers, dates], default: none, description: "numbers = '1 045' -> 1045 in JSON; stated in the instruction"}
     canonical_target:
@@ -387,6 +407,22 @@ tasks:
         (separated by commas/semicolons/conjunctions) is covered. Structured -> prose uses the
         fixed prose templates (deterministic).
       resources: [teacher_llm, align_tool]
+      routes:
+        catalogue_metadata:
+          method: deterministic
+          description: >-
+            Real catalogue metadata of the dataset's documents as known records (#28): Wikisource
+            works (název, autor, rok, žánr, překladatel), Kramerius items of semANT (název, druh,
+            místo vydání, vydavatel, rok; historical catalogue spelling kept) and parliamentary
+            stenographic records of PSP (označení, schůze, den, datum). 2-8 records of one
+            catalogue with a subset of its fields; missing values (no author, no place) stay
+            null. The input is the records in from_format, the target the records themselves;
+            the flattened-table formats (flat_cells, aligned_columns) give table reconstruction;
+            the generator recomputes both from the documents (czech_gen/det/records.py).
+          select: {source: [wikisource, semant, psp]}
+          length_words: [10, 250]
+          resources: [dataset_historical, dataset_ocr]
+          validation: ["the input re-rendered from the recomputed records equals the input", "verbatim values in the input", "from_format differs from to_format", "a flattened table reads back into exactly its cells"]
     validation:
       evaluation: {approach: [reference], notes: "the input data is the reference"}
       target: [verbatim values in the input, item count equals the enumeration, "round-trip: rendering the target back to the input format reproduces the input (structured inputs)"]
@@ -400,6 +436,10 @@ tasks:
       - {text: "Převeď údaje do tabulky se sloupci {columns}.", style: terse}
       - {text: "Přepiš tabulku do formátu JSON. Nic nevynechávej ani nepřidávej; chybějící údaje uveď jako null.", style: explicit_output}
       - {text: "Mám tady výčet v textu, potřebuji z něj udělat přehlednou tabulku. Zachovej jména přesně tak, jak jsou napsaná.", style: user_request}
+      - {text: "Převeď následující záznamy do jiného formátu.", style: terse}
+      - {text: "Tady jsou záznamy z katalogu. Potřebuji je v jiné podobě, obsah ale musí zůstat stejný.", style: user_request}
+      - {text: "Přepiš uvedené údaje do požadovaného formátu; každý záznam převeď celý a ve stejném pořadí.", style: explicit_output}
+      - {text: "Převeď data z jednoho zápisu do jiného beze ztráty informací.", style: descriptive, heldout: true}
     examples:
       - input:
           data: "Na valné hromadě byli zvoleni: Jan Novák předsedou, Marie Dvořáková jednatelkou a Petr Svoboda pokladníkem."
@@ -431,3 +471,119 @@ tasks:
       morph.inflect composition) and is not part of this task. Selecting only some records is
       ext.schema_records.
     related: [ext.schema_records, gen.data_to_text, seg.structure_restore]
+
+  - id: gen.record_operations
+    name: Operace se záznamy (výběr, řazení, seskupení, spojení)
+    purpose: "Apply an explicitly stated operation to structured records: filter by a value or a condition, keep chosen fields, sort, remove duplicates, count per value, join two tables by a key, or an explicit combination of these; including metadata-constrained selection (works of one author, items printed in one place, sittings before a date)."
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: data, description: "4-16 records as bullets, a markdown table, JSON or key-value blocks; for a join two tables A and B"}
+      - {name: command, description: "the Czech operation, derived in code from the plan; part of the instruction"}
+      - {name: plan, description: "the machine-readable operation plan (JSON) the command and the target follow from; never shown to the student"}
+    sources:
+      resources: [dataset_historical, dataset_ocr]
+      unit: multi_document
+      length_words: [10, 400]
+      notes: >-
+        Real catalogue metadata of the dataset's documents (the records of gen.format_convert,
+        czech_gen/det/records.py): Wikisource works, Kramerius items of semANT and PSP
+        stenographic records, with their missing values. Records of one catalogue, one per work or
+        sitting. The synthetic route draws library holdings (kód, název, autor, rok, pobočka, výtisky,
+        cena, datum) and reader ratings in code, with duplicates and repeated keys on purpose.
+    parameters:
+      - {name: operation, values: [filter, sort, project, group_count, join, filter_sort, filter_project_sort, project_deduplicate, filter_group_count, filter_in, filter_text, filter_bool, sort_multi, group_multi, group_aggregate, deduplicate, deduplicate_key, join_multi, filter_bool_project, deduplicate_key_sort], description: "filter = an exact text value, a present or missing value, or a number / sitting date less than, greater than or in a closed range (records without the value never match); sort = by a number or a date, ascending or descending, ties in input order, records without the value last; project = the listed fields in the listed order; deduplicate (after project) = records equal in every shown field once, at the first occurrence; group_count = records per value of a field, in order of first occurrence, records without the value as one group with a missing value; join = tables A and B by the key field, left (every A record) or inner (records in both), in A's order; combinations apply in the stated order. #75: filter_in = the value is one of a list; filter_text = a case-sensitive substring or whole word of a text field; filter_bool = two conditions with AND, OR or AND NOT, or one negated condition (a condition on a missing value is false, its negation true); sort_multi = two numeric or date keys with their directions (synthetic route), ties in input order, a missing value after the present ones at its level; group_multi = count per pair of values; group_aggregate = sum / minimum / maximum of a numeric field per value (missing values ignored, a group without any value gets a missing value); deduplicate = exact duplicate records once, first occurrence (synthetic route); deduplicate_key = one record per value of 1-2 key fields, the first or the last occurrence, in input order, records without a key value kept; join_multi = A and B by one or two key fields that need not be unique, one record per matching pair (A's order, then B's), left or inner, a missing key never matches (synthetic route); filter_bool_project and deduplicate_key_sort combine them"}
+      - {name: from_format, values: [bullets, markdown_table, json, key_value_lines], description: "join: markdown_table or json"}
+      - {name: to_format, values: [markdown_table, json]}
+      - {name: result, values: [nonempty, empty], default: nonempty, description: "empty = a filter nothing satisfies (only operations that start with a filter)"}
+    canonical_target:
+      type: records
+      notes: >-
+        The records the operation yields, values verbatim from the input (a count is an integer);
+        missing values stay null. Fields: those of the input, the projected ones in their order,
+        the grouped field and počet, or A's fields followed by the joined B fields.
+    representations:
+      default: markdown_table
+      supported: [markdown_table, json]
+    generation:
+      method: deterministic
+      description: >-
+        A plan (operation, field, value or threshold, direction, join type) is sampled in code
+        from the shown records; the Czech command and the target both follow from it; there is no
+        natural-language parser (czech_gen/det/record_ops.py). The synthetic route draws the records
+        themselves in code (czech_gen/det/record_synth.py).
+      resources: [dataset_historical, dataset_ocr]
+      routes:
+        catalogue_metadata:
+          method: deterministic
+          description: >-
+            4-10 catalogue records of one source (gen.format_convert's records); a join shows two
+            tables sharing the title or designation as a unique key, B with only some of A's records
+            (in another order) and 1-2 others. Filters select a strict non-empty subset, or nothing
+            for result=empty; deduplication and grouping need repeated values.
+          select: {source: [wikisource, semant, psp]}
+          length_words: [10, 400]
+          resources: [dataset_historical, dataset_ocr]
+          validation: ["the input re-rendered from the recomputed records equals the input", "the command re-derived from the plan equals the command", "the target recomputed from the plan and the records"]
+        synthetic_records:
+          method: deterministic
+          description: >-
+            5-16 synthetic library holdings drawn in code (czech_gen/det/record_synth.py): fictitious
+            titles, authors, branches and readers, a few distinct years, missing values, exact
+            duplicates and a kód repeated with other values; for join_multi a holdings table A and a
+            reader-ratings table B keyed by kód or by the pair název + autor, with repeated key values.
+            The rows are stored in the hidden plan; the sampled document is only the anchor (none of
+            its text or metadata is used).
+          length_words: [10, 400]
+          validation: ["the input re-rendered from the plan's rows equals the input", "the command re-derived from the plan equals the command", "the target recomputed from the plan", "the synthetic values come from the vocabularies"]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [the target recomputed from the plan, verbatim values in the input]
+      format: [table/JSON parse, the fields in the stated order, null for missing values]
+      metric: [record-level exact match, order exact match]
+    edge_cases:
+      description: "No record satisfies the filter: [] / Žádné. A field without a value stays null, never filled in."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "{command}", style: terse}
+      - {text: "Proveď se záznamy tuto operaci: {command} Hodnoty opiš přesně tak, jak jsou uvedeny.", style: explicit_output}
+      - {text: "Potřebuji z těchto katalogových záznamů něco vytáhnout. {command}", style: user_request}
+      - {text: "Zpracuj uvedené záznamy podle pokynu. {command} Nic nepřidávej a hodnoty neměň.", style: explicit_output}
+      - {text: "Upravte seznam záznamů takto: {command}", style: descriptive, heldout: true}
+    examples:
+      - input:
+          data: "| název | autor | rok |\n| --- | --- | --- |\n| Máj | Karel Hynek Mácha | 1836 |\n| Babička | Božena Němcová | 1855 |\n| Kytice | Karel Jaromír Erben | 1853 |\n| Povídky malostranské | Jan Neruda | 1878 |"
+          command: "Nejprve: vyber jen záznamy, u nichž je rok větší než 1840; záznamy bez tohoto údaje nevyhovují. Potom: seřaď záznamy podle údaje rok vzestupně (od nejmenšího); při shodě zachovej původní pořadí a záznamy bez této hodnoty dej na konec."
+          plan: '{"keys": ["název", "autor", "rok"], "steps": [{"op": "filter", "field": "rok", "cmp": "gt", "lo": 1840}, {"op": "sort", "field": "rok", "desc": false}]}'
+        parameters: {operation: filter_sort, from_format: markdown_table, to_format: markdown_table, result: nonempty}
+        target:
+          fields: {název: {type: str, verbatim: true}, autor: {type: str, verbatim: true}, rok: {type: str, verbatim: true}}
+          records:
+            - {název: "Kytice", autor: "Karel Jaromír Erben", rok: "1853"}
+            - {název: "Babička", autor: "Božena Němcová", rok: "1855"}
+            - {název: "Povídky malostranské", autor: "Jan Neruda", rok: "1878"}
+        representation: markdown_table
+        output: "| název | autor | rok |\n| --- | --- | --- |\n| Kytice | Karel Jaromír Erben | 1853 |\n| Babička | Božena Němcová | 1855 |\n| Povídky malostranské | Jan Neruda | 1878 |"
+      - input:
+          data: "[{\"název\": \"Máj\", \"žánr\": \"beletrie\"}, {\"název\": \"O vodě\", \"žánr\": \"naučná literatura\"}, {\"název\": \"Kytice\", \"žánr\": \"beletrie\"}, {\"název\": \"Pražská jména\", \"žánr\": null}]"
+          command: "Spočítej, kolik záznamů má jednotlivé hodnoty údaje žánr: pro každou hodnotu uveď záznam s údaji žánr a počet. Hodnoty uveď v pořadí, v jakém se poprvé objevují; záznamy bez údaje žánr započítej jako jednu skupinu s chybějící hodnotou."
+          plan: '{"keys": ["název", "žánr"], "steps": [{"op": "group_count", "field": "žánr"}]}'
+        parameters: {operation: group_count, from_format: json, to_format: json, result: nonempty}
+        target:
+          fields: {žánr: {type: str, verbatim: true}, počet: {type: int}}
+          records:
+            - {žánr: "beletrie", počet: 2}
+            - {žánr: "naučná literatura", počet: 1}
+            - {žánr: null, počet: 1}
+        representation: json
+        output: '[{"žánr": "beletrie", "počet": 2}, {"žánr": "naučná literatura", "počet": 1}, {"žánr": null, "počet": 1}]'
+    limitations: >-
+      Text fields are compared by exact equality, membership in a list, or a case-sensitive
+      substring / whole word, and are not sorted: Czech alphabetical order (ch after h) is not
+      stated to the student and differs from code-point order. Aggregates are computed only over
+      numeric fields where they make sense (no sum of years). Numbers
+      and dates are compared as values (the PSP date by its ISO form). Selecting records by a
+      semantic condition from running text is a different task (comp.filter_sort_extract,
+      ext.schema_records); this task is exact operations on given records.
+    related: [gen.format_convert, ext.schema_records, comp.filter_sort_extract]

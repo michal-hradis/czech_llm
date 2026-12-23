@@ -25,16 +25,18 @@ tasks:
     priority: 1
     feasibility: high
     inputs:
-      - {name: text, description: "sentence or short passage, 5-120 words"}
+      - {name: text, description: "sentence or passage, 5-500 words (longer passages are contiguous sentences of one document)"}
       - {name: words, description: "optional: the words to lemmatize (selected mode), each identified by its form and, if repeated, its occurrence"}
     sources:
       resources: [ud_czech, dataset_contemporary, dataset_historical, udpipe, morfflex]
       select: {requires: [ud_annotation]}
       unit: sentence
-      length_words: [5, 120]
+      length_words: [5, 500]
       notes: >-
         Contemporary and CAC (1970s-80s) inputs are whole UD sentences or 2-4 consecutive
-        sentences of one UD document, so the target is manual annotation. Historical inputs
+        sentences of one UD document, so the target is manual annotation; longer passages
+        (configurable length bins, e.g. 5-30, 30-120, 120-500 words) are contiguous sentences of
+        one UD document in source order, paragraph breaks kept (#59). Historical inputs
         (1850-1944 transcriptions and corrected OCR from dataset_historical) are tagged with
         UDPipe; only sentences in which every selected word gets a lemma that MorfFlex
         confirms for that form (form-lemma pair exists, the tag agrees) are kept. In selected
@@ -144,6 +146,113 @@ tasks:
       orthography (w, au, g/j) is low; such text is lemmatized after hist.orthography_normalize or
       excluded. PDT and FicTree annotations are CC BY-NC-SA (tracked per example).
     related: [morph.pos_tag, morph.feature_identify, morph.inflect]
+
+  - id: morph.text_restore
+    name: Obnovení textu ze základních tvarů
+    purpose: Turn words given in their base form (lemma) back into the grammatical forms that make a fluent Czech text, keeping word order and punctuation; the inverse of lemmatization.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "a passage (5-500 words) with all words replaced by their lemmas, or with 1-6 bracketed lemmas [lemma] in otherwise original text; with features given, a lemma carries the features of the form, [lemma | 4. pád, množné číslo]"}
+    sources:
+      resources: [ud_czech, dataset_contemporary]
+      select: {requires: [ud_annotation]}
+      unit: sentence
+      length_words: [5, 500]
+      notes: >-
+        Derived from accepted morph.lemmatize records of the same run (from_task): the same
+        passage and the same token annotation, no second annotation. The input is the passage
+        with lemmas written over the token spans (punctuation, whitespace, paragraph breaks and
+        order kept); the original passage is the target. Default route: UD gold lemmas and
+        features. Route teacher_silver: the teacher lemmas of #23 on contemporary and historical
+        general-corpus text (no features, no OCR). Tool silver lemmas (#52) are a later route.
+    parameters:
+      - {name: mode, values: [all_words, selected], default: all_words, description: "all_words = every word is a lemma; selected = 1-6 words are bracketed lemmas [lemma], the rest of the text is original and stays unchanged"}
+      - {name: n_selected, values: "1-6", description: number of bracketed words in selected mode}
+      - {name: features, values: [none, given], default: none, description: "given = each bracketed lemma carries the inflectional features of its form (case, number, gender, person, tense, mood, verb form, passive, degree, negation; no case for prepositions) from the same annotation; in all_words mode the words that have such features are bracketed"}
+      - {name: lemma_convention, values: [ud, dictionary], default: ud, description: "the lemma convention of the forward record (UD lemmas: no negation, no comparison, reflexive 'se' separate)"}
+      - {name: period, values: [contemporary, historical]}
+    canonical_target:
+      type: text_edit
+      notes: >-
+        The target text is the original passage; one edit per written lemma (its input span, with
+        brackets and features, -> the original form). Sentence-initial capitals are restored as
+        part of the forms. Lemmatization loses information (number, tense, negation, degree),
+        so in all_words mode the original is one plausible reconstruction, not the only one.
+    representations:
+      default: corrected_text
+      supported: [corrected_text, edit_list]
+      notes: "edit_list is offered in selected mode only; in all_words mode the full corrected text is the answer"
+    generation:
+      method: annotation
+      description: >-
+        A deterministic projection of the forward record's annotation: lemmas (and, from the
+        UD treebank of the same sentences, features) written over the token spans with the
+        replace_spans transform; the target is the source span. The record names the forward
+        record and its annotation route and quality (gold for UD).
+      resources: [ud_czech]
+      routes:
+        teacher_silver:
+          method: annotation
+          description: >-
+            The same projection of an accepted teacher-route morph.lemmatize record (#23):
+            silver lemmas of general-corpus passages, contemporary text and historical
+            transcriptions (the historical route of the task). The teacher gives no features,
+            so only features=none; OCR passages are not used, because the target would be the
+            OCR text with its errors. Records are silver and name the forward record and its
+            model.
+          resources: [dataset_contemporary, dataset_historical, teacher_llm]
+          select: {text_origin: [born_digital, transcription, ocr_corrected]}
+          length_words: [5, 60]
+          validation:
+            - the forward record is an accepted teacher-route record of the same run
+            - the input is the original with exactly the recorded lemma replacements
+            - every edit restores one word
+    validation:
+      evaluation: {approach: [reference]}
+      target: [the input is the original with exactly the recorded lemma replacements, text outside the bracketed words is unchanged, every edit restores one word]
+      format: [the output keeps the words, their order and the punctuation of the input]
+      metric: [word accuracy against the original, exact match of selected words, separate scores per mode and features]
+    edge_cases:
+      description: "In selected mode some bracketed words are their own lemma (prepositions, adverbs, nominative singular nouns): the answer is the word itself without the brackets."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Převeď slova v základním tvaru do správných mluvnických tvarů tak, aby vznikl přirozený český text. Zachovej pořadí slov.", style: terse}
+      - {text: "Text je zapsán pouze v základních (slovníkových) tvarech slov. Doplň u každého slova správný tvar – pád, číslo, rod, osobu, čas – tak, aby věty dávaly smysl. Slova nepřidávej, nevynechávej ani nepřehazuj, interpunkci ponech a začátky vět napiš s velkým písmenem.", style: descriptive}
+      - {text: "Slova v hranatých závorkách jsou v základním tvaru. Nahraď každé z nich tvarem, který do věty patří, a závorky odstraň. Zbytek textu opiš beze změny.", style: explicit_output}
+      - {text: "Mám text, kde jsou všechna slova jen v základním tvaru. Můžeš z něj udělat normální českou větu?", style: user_request, heldout: true}
+      - {text: "Doplň správné tvary slov v hranatých závorkách, aby text dával smysl.", style: user_request}
+    examples:
+      - input: {text: "malý dítě si hrát s nový hračka."}
+        parameters: {mode: all_words, features: none, lemma_convention: ud, period: contemporary}
+        target:
+          text: "Malé děti si hrály s novými hračkami."
+          edits:
+            - {start: 0, end: 4, original: "malý", replacement: "Malé"}
+            - {start: 5, end: 9, original: "dítě", replacement: "děti"}
+            - {start: 13, end: 17, original: "hrát", replacement: "hrály"}
+            - {start: 20, end: 24, original: "nový", replacement: "novými"}
+            - {start: 25, end: 31, original: "hračka", replacement: "hračkami"}
+        representation: corrected_text
+        output: "Malé děti si hrály s novými hračkami."
+      - input: {text: "Malé děti si [hrát | množné číslo, rod ženský, čas minulý, příčestí] s [nový] hračkami."}
+        parameters: {mode: selected, n_selected: 2, features: given, lemma_convention: ud, period: contemporary}
+        target:
+          text: "Malé děti si hrály s novými hračkami."
+          edits:
+            - {start: 13, end: 68, original: "[hrát | množné číslo, rod ženský, čas minulý, příčestí]", replacement: "hrály"}
+            - {start: 71, end: 77, original: "[nový]", replacement: "novými"}
+        representation: edit_list
+        output: "[hrát | množné číslo, rod ženský, čas minulý, příčestí] → hrály\n[nový] → novými"
+    limitations: >-
+      Lemmas are lossy: in all_words mode another grammatical reconstruction can be as good as
+      the original (number, tense, negation and degree are not recoverable from lemmas alone);
+      exact match with the original is a diagnostic. UD lemmatizes passive participles to the
+      verb and removes negation and degree, which the features variant restores. Part 1 uses
+      contemporary UD gold only (multiword tokens such as abych are excluded, as in
+      morph.lemmatize); silver routes follow #52.
+    related: [morph.lemmatize, morph.inflect, morph.agreement_transform]
 
   - id: morph.pos_tag
     name: Určení slovních druhů
@@ -330,6 +439,89 @@ tasks:
       Tense of such forms are therefore requested only when the instruction states the convention,
       otherwise they are not sampled. Gender/animacy of plural participles follows UD.
     related: [morph.pos_tag, morph.inflect, morph.lemmatize]
+
+  - id: morph.word_extract
+    name: Vyhledání slov podle slovního druhu, kategorie nebo závislosti
+    purpose: List the words of a passage that match one criterion of the UD annotation - a part of speech, a part of speech with one feature value, or a dependency relation - verbatim and in text order, under the UD conventions the request states.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "1-3 sentences, 5-60 words"}
+      - {name: command, description: "the Czech request, derived in code from the plan; part of the instruction"}
+      - {name: plan, description: "the machine-readable criterion (JSON) the request and the target follow from; never shown to the student"}
+    sources:
+      resources: [ud_czech, dataset_contemporary]
+      select: {requires: [ud_annotation]}
+      unit: sentence
+      length_words: [5, 60]
+      notes: >-
+        1-3 consecutive UD sentences without multiword tokens (manual UPOS, features and
+        dependencies). A feature request is used only where every word of that part of speech
+        has a single value of the feature (no "Masc,Neut", no dual) and no word is foreign (X,
+        Foreign=Yes); a relation request only in sentences without the unspecified relations dep
+        and orphan, and only where no selected word heads a multiword name or expression (flat,
+        fixed, compound), whose UD head is its first word alone, or is coordinated with a verb.
+    parameters:
+      - {name: criterion, values: [upos, feature, deprel], default: upos, description: "upos = all words of one UD part of speech (NOUN, PROPN, ADJ, VERB, ADV, ADP, NUM, CCONJ, SCONJ); feature = a part of speech with one feature value (noun or adjective case, noun number or gender with animacy, adjective degree, negative or infinitive full verbs); deprel = the head words of one UD relation (nsubj incl. nsubj:pass, obj, amod, advmod), coordinated non-verbal members (conj) included. Each request names the UD label and states the UD conventions that differ from school grammar (VERB includes modals, passive participles are ADJ, obj is not every předmět, advmod includes some particles); it does not claim the label equals the school category"}
+      - {name: result, values: [nonempty, empty], default: nonempty, description: "empty = no word of the passage matches"}
+    canonical_target:
+      type: spans
+      label_set: [slovo]
+      notes: "One span per matching token (one UD word), verbatim with offsets, in text order, labelled slovo; repeated forms are listed at each occurrence."
+    representations:
+      default: span_list
+      supported: [span_list, inline_tags, json_records, marked_source]
+    generation:
+      method: annotation
+      description: A criterion is sampled in code among those the passage decides unambiguously; the Czech request names the UD label (and says that UD, not school analysis, decides) and spells out the UD conventions that differ from school grammar, and the answer is the tokens of the manual UD annotation that match it (czech_gen.det.ud_extract, #28).
+      resources: [ud_czech]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [recomputed from the treebank annotation of the source span, the command is the one the plan gives, result fits the answer]
+      format: [representation checks, lines are substrings of the source]
+      metric: [span-level F1, exact match of the whole answer]
+    edge_cases:
+      description: "No word matches (no adverb, no subject in a pro-drop sentence, no noun in the instrumental): Žádné / [] / the unchanged text."
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "{command}", style: terse}
+      - {text: "{command} Nic dalšího nevypisuj.", style: explicit_output}
+      - {text: "Potřebuju z textu vytáhnout určitá slova. {command}", style: user_request}
+      - {text: "Projdi text slovo po slovu a vyber slova podle tohoto zadání: {command}", style: descriptive}
+      - {text: "Rozeber text podle zadání: {command}", style: user_request, heldout: true}
+    examples:
+      - input:
+          text: "Starý mlynář prodal mlýn sousední obci."
+          command: "Vypiš z textu všechna podstatná jména podle značení slovních druhů Universal Dependencies (UD NOUN). Pozor: vlastní jména (PROPN) se nepočítají, obecná jména uvnitř názvů ano („republika“ v „Česká republika“). Slova opiš přesně, každé tolikrát, kolikrát se v textu vyskytuje."
+          plan: '{"by": "upos", "upos": "NOUN", "v": 0}'
+        parameters: {criterion: upos, result: nonempty}
+        target:
+          spans:
+            - {text: "mlynář", label: slovo}
+            - {text: "mlýn", label: slovo}
+            - {text: "obci", label: slovo}
+          label_set: [slovo]
+        representation: span_list
+        output: "mlynář\nmlýn\nobci"
+      - input:
+          text: "Starý mlynář prodal mlýn sousední obci."
+          command: "Najdi v textu všechna slova ve vztahu obj, tedy předměty, které UD značí jako přímé (většinou ve 4. pádě; ostatní předměty mají v UD vztah iobj nebo obl:arg a nepočítají se). Vztahy určuj podle závislostní anotace Universal Dependencies (UD), ne podle školního rozboru. Uveď jen řídící slovo každého členu, jak ho určuje UD, ne celou skupinu slov (u „pět lidí“ je to „lidí“); u několikanásobného členu řídící slovo každé jeho části. Slova opiš přesně v pořadí, v jakém jsou v textu."
+          plan: '{"by": "deprel", "deprel": "obj", "v": 1}'
+        parameters: {criterion: deprel, result: nonempty}
+        target:
+          spans:
+            - {text: "mlýn", label: slovo}
+          label_set: [slovo]
+        representation: inline_tags
+        output: "Starý mlynář prodal <slovo>mlýn</slovo> sousední obci."
+    limitations: >-
+      Only the manual UD annotation (contemporary text); no historical text or tool-silver
+      annotation (#52). The labels are UD categories stated as such, not school syntax:
+      morph.syntax_constituents (school constituents) is not generated here because its UD
+      mapping is unreliable for předmět (obl:arg), přívlastek and the compound predicate
+      (modal + infinitive is xcomp in UD) and needs non-nested clause subtrees.
+    related: [morph.pos_tag, morph.feature_identify, ext.lexical_match, morph.syntax_constituents]
 
   - id: morph.inflect
     name: Skloňování a časování

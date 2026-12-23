@@ -2,6 +2,8 @@
 (round trip, resume, fingerprint, duplicates), both generator paths and rendering of records."""
 
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -356,14 +358,64 @@ def test_cli_end_to_end(data, tmp_path, monkeypatch, capsys):
     cli.main(["status", str(out)])
     st = json.loads(capsys.readouterr().out)
     assert st == {"corr.diacritics_restore": {"instances": 6, "accepted": 6}, "seg.reorder": {"instances": 4, "accepted": 4},
-                  "sum.abstractive": {"instances": 3}}
+                  "sum.abstractive": {"instances": 3, "unfinished": 3}}
+    validate = ["validate", "--config", str(cfg_path), "--out", str(out), "--complete"]
+    # the records are valid, but the open teacher jobs make the run incomplete (#106 review)
+    with pytest.raises(SystemExit):
+        cli.main(validate)
+    assert json.loads(capsys.readouterr().out)["unfinished"] == {"sum.abstractive": 3}
     reqs = [json.loads(x) for x in (out / "teacher" / "requests" / "sum.abstractive.summary_teacher.batch-001.jsonl").read_text().splitlines()]
     ans = tmp_path / "answers.jsonl"
-    ans.write_text("".join(json.dumps(_answer(q, "Obec schválila opravu silnice.")) + "\n" for q in reqs))
+    good = "".join(json.dumps(_answer(q, "Obec schválila opravu silnice.")) + "\n" for q in reqs)
+    ans.write_text(good.splitlines(keepends=True)[0])          # one answer arrives: still incomplete
+    cli.main(["teacher-collect", "--config", str(cfg_path), "--out", str(out), str(ans)])
+    with pytest.raises(SystemExit):
+        cli.main(validate)
+    ans.write_text(good)
     cli.main(["teacher-collect", "--config", str(cfg_path), "--out", str(out), str(ans)])
     capsys.readouterr()
     cli.main(["status", str(out)])
     assert json.loads(capsys.readouterr().out)["sum.abstractive"] == {"instances": 3, "accepted": 3}
+    cli.main(validate)
+    assert json.loads(capsys.readouterr().out)["unfinished"] == {}
+
+
+def _chain(data, tmp_path, cfg: dict):
+    """scripts/gen_chain.sh with the real czech-gen, except teacher-run, which ends normally without
+    answering anything (as at max_rounds or when no new answers arrive)."""
+    import subprocess
+    import yaml
+    root, excl = data
+    cfg_path = tmp_path / "chain.yaml"
+    cfg_path.write_text(yaml.safe_dump(dict(cfg, exclusions=str(excl))))
+    stub = tmp_path / "czech-gen"
+    stub.write_text(f'''#!/usr/bin/env bash
+[[ $1 == teacher-run ]] && {{ echo "teacher-run: no new answers" >&2; exit 0; }}
+exec {sys.executable} -c "import sys; from czech_gen.cli import main; main(sys.argv[1:])" "$@"
+''')
+    stub.chmod(0o755)
+    env = dict(os.environ, CZECH_CORPUS_DATA=str(root), CZECH_GEN=str(stub))
+    script = Path(__file__).parent.parent / "scripts" / "gen_chain.sh"
+    return subprocess.run(["bash", str(script), str(cfg_path), str(tmp_path / "run"), "", "2"],
+                          env=env, capture_output=True, text=True, timeout=600)
+
+
+def test_chain_fails_on_unfinished_instances(data, tmp_path):
+    """A normally terminated teacher loop with open jobs must not end in CHAIN DONE (#106 review)."""
+    r = _chain(data, tmp_path, config())
+    assert r.returncode != 0
+    assert "CHAIN DONE" not in r.stderr
+    assert "incomplete run" in r.stderr and "sum.abstractive" in r.stderr
+
+
+def test_chain_succeeds_when_complete_even_if_cells_are_short(data, tmp_path):
+    """Exhausting the pool (cells left short) is legitimate: every sampled instance has a record."""
+    cfg = config()
+    del cfg["tasks"]["sum.abstractive"]
+    cfg["tasks"]["seg.reorder"]["n"] = 100000                # far more than the test pool holds
+    r = _chain(data, tmp_path, cfg)
+    assert r.returncode == 0, r.stderr[-2000:]
+    assert "cells left short" in r.stderr and "CHAIN DONE" in r.stderr
 
 
 def test_line_passages_prefer_sentence_boundaries():

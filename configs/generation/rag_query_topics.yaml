@@ -1,0 +1,65 @@
+# Document-free query bundles (#35): ret.query_generate on the route document_free (topic_seed +
+# topic_bundle). A passage seeds requests for which it is one relevant result (discovery), the
+# document sought, named by its catalogue metadata (known_document), or both (mixed); the
+# query-only projections take these bundles as they take the factual ones. The bundles have no
+# evidence, so the evidence tasks are not configured here (they would skip them). Small smoke batch.
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   OPENROUTER_API_KEY="$key" uv run czech-gen sample / teacher-run --config configs/generation/rag_query_topics.yaml --out DIR
+#   uv run czech-gen sample / generate ...      # the projections (no teacher)
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run ...     # expansion and classification
+#   uv run czech-gen validate ...
+name: rag-query-topics
+mode: smoke                    # inexpensive smoke teacher: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 43
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  ret.query_generate:
+    n: 18
+    sampler: topic_seed
+    generator: topic_bundle
+    route: document_free
+    length_words: [60, 250]
+    parameters:
+      n_queries: 2
+      style: {choice: {question: 2, keywords: 1, mixed: 1}}
+      query_intent: {choice: {discovery: 1, known_document: 1, mixed: 1}}
+    mixture: {by: source, weights: {wikisource: 1, semant: 1, psp: 1, wikipedia: 1}}
+  ret.query_rewrite:
+    n: 12
+    from_task: ret.query_generate
+    sampler: rewrite_from_bundle
+    generator: rewrite_from_bundle
+    parameters: {goal: {choice: {retrieval_keywords: 1, clarity: 1, resolve_context: 2, to_czech: 1}}}
+    unchanged_share: 0.12
+  ret.query_clarify:
+    n: 10
+    from_task: ret.query_generate
+    sampler: clarify_from_bundle
+    generator: clarify_from_bundle
+    clear_share: 0.4
+  ret.query_expansion:
+    n: 8
+    from_task: ret.query_generate
+    sampler: expansion_from_bundle
+    generator: expansion_teacher
+    parameters:
+      expansion_type: {choice: {synonyms: 1, related_entities: 1, historical_vocabulary: 1}}
+      max_items: 5
+  ret.query_classify:
+    n: 12
+    from_task: ret.query_generate
+    sampler: classify_from_bundle
+    generator: classify_teacher
+    parameters:
+      dimension: {choice: {intent: 3, specificity: 1}}
+      multi_label: false
+      taxonomy: default

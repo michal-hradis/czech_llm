@@ -90,6 +90,15 @@ def load_exclusions(cfg: dict) -> Exclusions:
     return Exclusions.load(cfg["exclusions"])
 
 
+
+def from_tasks(spec: dict) -> list[str]:
+    """The upstream tasks of a derived spec: `from_task` is one task id or a list of them (e.g.
+    an evidence decision over grounded answers and multi-passage answers alike)."""
+    up = spec.get("from_task")
+    if up is None:
+        return []
+    return [up] if isinstance(up, str) else list(up)
+
 class Run:
     def __init__(self, cfg: dict, pool: SourcePool, cat: catmod.Catalogue | None = None, samplers=None,
                  generators=None):
@@ -114,10 +123,11 @@ class Run:
         for tid, spec in self.specs.items():
             if spec.get("sampler") not in self.samplers:
                 raise ValueError(f"{tid}: unknown sampler {spec.get('sampler')!r}")
-            up = spec.get("from_task")
-            if up is not None:
-                if up not in self.specs or list(self.specs).index(up) > list(self.specs).index(tid):
+            ups = from_tasks(spec)
+            for up in ups:
+                if up not in self.specs or list(self.specs).index(up) >= list(self.specs).index(tid):
                     raise ValueError(f"{tid}: from_task {up!r} must be a task listed before it")
+            if ups:
                 if not hasattr(self.samplers[spec["sampler"]], "make_derived"):
                     raise ValueError(f"{tid}: sampler {spec['sampler']!r} cannot derive instances from records")
             check = getattr(self.samplers[spec["sampler"]], "check_spec", None)
@@ -249,8 +259,9 @@ class Run:
         task = self.cat.task(tid)
         mixture = spec.get("mixture")
         want = quotas(spec["n"], mixture)
+        ups = from_tasks(spec)
         up = sorted((r for r in store.records().values()
-                     if r["task_id"] == spec["from_task"] and r["validation"]["status"] == "accepted"),
+                     if r["task_id"] in ups and r["validation"]["status"] == "accepted"),
                     key=lambda r: ctx.u(tid, "order", r["record_id"]))
         stored = [i for i in store.instances() if i["task_id"] == tid]
         have = {i["instance_id"] for i in stored}
@@ -458,6 +469,17 @@ class Run:
         return {"rounds": rounds, "progress": self.teacher_progress(store)}
 
 
+def unfinished(store_root: str | Path) -> dict[str, int]:
+    """Sampled instances without a terminal record (accepted, rejected or skipped), per task: open
+    teacher jobs (teacher-run stopped at max_rounds or without new answers), or a step that did not
+    run. Completion is about sampled instances only: a mixture cell the sampler left short (pool or
+    parent records exhausted) is not unfinished."""
+    from .store import read_instances, read_records
+    have = {r["instance_id"] for r in read_records(store_root).values()}
+    return dict(sorted(Counter(i["task_id"] for i in read_instances(store_root)
+                               if i["instance_id"] not in have).items()))
+
+
 def status(store_root: str | Path) -> dict:
     from .store import read_instances, read_records
     insts = read_instances(store_root)
@@ -467,4 +489,6 @@ def status(store_root: str | Path) -> dict:
         by_task.setdefault(i["task_id"], Counter())["instances"] += 1
     for r in recs.values():
         by_task.setdefault(r["task_id"], Counter())[r["validation"]["status"]] += 1
+    for t, n in unfinished(store_root).items():
+        by_task[t]["unfinished"] = n
     return {t: dict(c) for t, c in sorted(by_task.items())}

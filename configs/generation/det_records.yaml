@@ -1,0 +1,26 @@
+# Lossless format conversion of catalogue records (#28, docs/generation_deterministic.md): real
+# catalogue metadata of Wikisource works, Kramerius (semANT) items and parliamentary records (PSP)
+# rendered in one format as the input and converted to another. No teacher is involved, so the run
+# is a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_records.yaml --out data/generation/det-28-records
+#   uv run czech-gen generate --config configs/generation/det_records.yaml --out data/generation/det-28-records
+#   uv run czech-gen validate --config configs/generation/det_records.yaml --out data/generation/det-28-records
+name: det-records
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 28
+tasks:
+  gen.format_convert:
+    n: 100
+    route: catalogue_metadata
+    sampler: catalogue_records
+    generator: catalogue_records
+    parameters:
+      from_format: {choice: {text: 2, bullets: 2, markdown_table: 2, json: 1, key_value_lines: 2, flat_cells: 1,
+                             aligned_columns: 1}}
+      to_format: {choice: {markdown_table: 3, json: 2}}
+      type_normalization: {choice: {none: 6, numbers: 1, dates: 1}}
+    mixture: {by: source, weights: {wikisource: 3, semant: 2, psp: 1}}

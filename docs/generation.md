@@ -231,7 +231,7 @@ OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrou
     --out data/generation/smoke/teacher/runs/r1
 uv run czech-infer export data/generation/smoke/teacher/runs/r1 --requests ... --out answers.jsonl
 uv run czech-gen teacher-collect  --config ... --out data/generation/smoke answers.jsonl
-uv run czech-gen validate         --config ... --out data/generation/smoke
+uv run czech-gen validate         --config ... --out data/generation/smoke [--complete]
 uv run czech-gen status data/generation/smoke
 uv run czech-gen report data/generation/smoke --out data/generation/smoke-report   # docs/pilot.md
 ```
@@ -255,6 +255,12 @@ uv run czech-gen report data/generation/smoke --out data/generation/smoke-report
   Derived tasks (`from_task`) draw on their parent's records, so a passage can still recur across
   runs. With `passages_per_document: k` a task takes up to k disjoint spans of a document, and a
   continuation then skips the continued runs' spans rather than their documents (docs/production.md).
+* **Completion.** `czech-gen validate --complete` also fails if a sampled instance has no terminal
+  record (accepted, rejected or skipped). This happens when `teacher-run` ends normally with open
+  jobs (at `max_rounds`, or with no new answers; it then warns) or when a step did not run.
+  `czech-gen status` lists such instances as `unfinished`. Cells the sampler left short (pool or
+  parent records exhausted) are not unfinished: only sampled instances count.
+  `scripts/gen_chain.sh` ends with `validate --complete`.
 * **Source rules.** `source_rules: [wikipedia_body]` cuts Wikipedia footer sections from the pool's
   documents (fingerprinted; the documents keep the hash of their full text). `czech-gen sample
   --n-scale f` samples a fraction of every task's n into the same run (docs/production.md).

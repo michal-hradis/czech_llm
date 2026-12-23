@@ -1,7 +1,7 @@
 """Correction tasks with known targets (#22).
 
 The target is always a text the dataset already holds: the clean original of a deterministic
-corruption (diacritics, layout, spelling, punctuation, synthetic OCR noise), or the manual
+corruption (diacritics, layout, spelling, letter case, punctuation, synthetic OCR noise), or the manual
 transcription of a real OCR page aligned to it. Corruptions are recorded transforms of the source
 span (seed and settings), so the input is recomputed by validation.
 
@@ -29,7 +29,7 @@ from ..interfaces import LocalGenerator, Reject
 from ..pool import ExcludedDocument
 from ..schema import make_instance, sha16, source_ref
 from ..transforms import apply as apply_transform
-from ..transforms import remove_punctuation_t
+from ..transforms import recase_char, recase_t, remove_punctuation_t
 from .common import (ALIGN_TOOL, DetSampler, RestoreOriginal, apply_edits, blocks_window, changed_word_ratio,
                      char_edits, check_text_edit, clean_kind, configured_values, main_text, seed_of)
 
@@ -295,6 +295,133 @@ class SpellingTarget(LocalGenerator):
             p.append(f"{len(target['edits'])} edits, n_errors={rec['parameters'].get('n_errors')}")
         allowed = ERROR_GROUPS[rec["parameters"]["error_types"]]
         p += [f"edit type {e['type']} outside error_types" for e in target["edits"] if e["type"] not in allowed]
+        return p
+
+
+# ----------------------------------------------------------------------------- capitalization
+
+CASE_MODES = ("lowercase", "uppercase", "sentence_start", "names", "mixed", "none")
+_LETTERS = re.compile(r"[^\W\d_]+")
+
+
+def case_fold(text: str) -> str:
+    """The text with every letter that lower-cases to one letter lower-cased: input and target of
+    a case restoration agree on it (punctuation, whitespace, digits and diacritics included)."""
+    return "".join(c.lower() if len(c.lower()) == 1 else c for c in text)
+
+
+def _recased(w: str, how: str) -> str:
+    if how == "lower":
+        return "".join(recase_char(c, False) for c in w)
+    if how == "upper":
+        return "".join(recase_char(c, True) for c in w)
+    if how == "first_lower":
+        return recase_char(w[0], False) + w[1:]
+    return recase_char(w[0], True) + "".join(recase_char(c, False) for c in w[1:])     # capitalize
+
+
+def case_edits(text: str, mode: str, rng) -> list[list]:
+    """Word case corruptions [start, end, recased, "capitalization"] of a partial mode, chosen
+    from the observed letters of the source (no claim of complete name recognition):
+    sentence_start  the capital letter of every sentence (or line) start lower-cased
+    names           every capitalized or upper-case word inside a sentence lower-cased (proper
+                    names, geographical names, acronyms, and whatever else the source capitalizes)
+    mixed           a seeded 15-40 % of the words get wrong or missing case: capitals dropped,
+                    lower-case words capitalized or upper-cased, acronyms lower-cased"""
+    share = 0.15 + 0.25 * rng.random()
+    out = []
+    for m in _LETTERS.finditer(text):
+        w, s = m.group(), m.start()
+        initial = _sentence_initial(text, s)
+        new = None
+        if mode == "sentence_start":
+            if initial and w[0].isupper():
+                new = _recased(w, "first_lower")
+        elif mode == "names":
+            if not initial and w[0].isupper():
+                new = _recased(w, "lower")
+        elif mode == "mixed":
+            if rng.random() >= share:
+                continue
+            if w.isupper() and len(w) > 1:
+                new = _recased(w, rng.choice(["lower", "capitalize"]))
+            elif w[0].isupper() and (len(w) == 1 or w[1:].islower()):
+                new = _recased(w, "lower")
+            elif w.islower():
+                new = _recased(w, "upper" if len(w) > 1 and rng.random() < 0.2 else "capitalize")
+        else:
+            raise ValueError(f"no partial case mode {mode!r}")
+        if new is not None and new != w:
+            out.append([s, m.end(), new, "capitalization"])
+    return out
+
+
+class CaseCorruption(DetSampler):
+    """corr.capitalization_restore: a clean passage (contemporary edited text or a historical
+    transcription, with its own capitalization) whose letter case is corrupted and nothing else:
+    lower-cased or upper-cased as a whole (transform recase), or partially (recorded word
+    replacements: sentence starts, capitalized words inside sentences, a random share of the
+    words); corruption none leaves it unchanged. Passages that are mostly upper case (headings,
+    lists of acronyms) are skipped."""
+    name = "case_corruption"
+    version = "1"
+    SUPPORTED = {"corruption": CASE_MODES}
+
+    def make(self, ctx, task, spec, doc, stratum):
+        if clean_kind(doc) is None:
+            return None
+        span = _passage(doc, ctx.u(task["id"], "pos", doc["id"]), spec)
+        if span is None:
+            return None
+        raw = doc["text"][span[0]:span[1]]
+        letters = [c for c in raw if c.isalpha()]
+        if not looks_clean(raw) or not any(c.isupper() for c in letters) or \
+                sum(c.islower() for c in letters) < 0.7 * len(letters):
+            return None
+        params = self.params(ctx, task, spec, doc)
+        mode = params["corruption"]
+        if mode == "none":
+            return _instance(ctx, task, spec, doc, stratum, span, params, sampler=self)
+        if mode in ("lowercase", "uppercase"):
+            name, tp = "recase", {"mode": "lower" if mode == "lowercase" else "upper"}
+        else:
+            seed = seed_of(ctx, task["id"], "case", doc["id"])
+            name, tp = "replace_spans", {"edits": case_edits(raw, mode, random.Random(seed)),
+                                         "recipe": {"rule": f"{self.name}-{self.version}", "mode": mode, "seed": seed}}
+        text = apply_transform(name, raw, tp)
+        if text == raw:
+            return None
+        return _instance(ctx, task, spec, doc, stratum, span, params, text=text, sampler=self,
+                         derived=[{"field": "text", "kind": "transform", "transform": name, "params": tp}])
+
+
+class RestoreCase(LocalGenerator):
+    """The original text; one capitalization edit per word whose case differs (offsets are the
+    same in input and target: only the case of letters changes)."""
+    name = "restore_case"
+    version = "1"
+    method = "deterministic"
+
+    def target(self, instance):
+        original = main_text(self.pool, instance)
+        inp = instance["input"]["text"]
+        if len(inp) != len(original) or case_fold(inp) != case_fold(original):
+            raise Reject("the input differs from the source in more than letter case")
+        edits = [{"original": m.group(), "replacement": original[m.start():m.end()], "start": m.start(),
+                  "end": m.end(), "type": "capitalization"}
+                 for m in _LETTERS.finditer(inp) if original[m.start():m.end()] != m.group()]
+        return {"text": original, "edits": edits}
+
+    def validate(self, rec, target):
+        inp = rec["input"]["text"]
+        p = check_text_edit(inp, target, {"capitalization"})
+        if len(target["text"]) != len(inp) or case_fold(target["text"]) != case_fold(inp):
+            p.append("input and target differ in more than letter case")
+        mode = rec["parameters"].get("corruption")
+        if (mode == "none") != (not target["edits"]):
+            p.append(f"corruption {mode}, but {len(target['edits'])} edits")
+        if mode in ("lowercase", "uppercase") and inp != recase_t(target["text"], mode[:5]):
+            p.append(f"the input is not the target in {mode}")
         return p
 
 
@@ -630,11 +757,12 @@ class OcrReference(LocalGenerator):
         return p
 
 
-SAMPLERS = [StripDiacritics(), LayoutReflow(), SpellingNoise(), PunctuationStrip(), OcrPassages()]
-GENERATORS = [RestoreDiacritics, RestoreLayout, SpellingTarget, RestorePunctuation, OcrReference]
+SAMPLERS = [StripDiacritics(), LayoutReflow(), SpellingNoise(), CaseCorruption(), PunctuationStrip(), OcrPassages()]
+GENERATORS = [RestoreDiacritics, RestoreLayout, SpellingTarget, RestoreCase, RestorePunctuation, OcrReference]
 TASKS = {"corr.diacritics_restore": ("strip_diacritics", "restore_diacritics"),
          "corr.whitespace_hyphenation": ("layout_reflow", "restore_layout"),
          "corr.spelling_correct": ("spelling_noise", "spelling_inverse"),
+         "corr.capitalization_restore": ("case_corruption", "restore_case"),
          "corr.punctuation_restore": ("punctuation_strip", "restore_punctuation"),
          "corr.ocr_correct": ("ocr_passages", "ocr_reference"),
          "corr.ocr_flag": ("ocr_passages", "ocr_reference")}

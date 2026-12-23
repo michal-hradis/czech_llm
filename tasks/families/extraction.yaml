@@ -241,7 +241,7 @@ tasks:
         Distractor relations of the same entities (a different person's birthplace) are kept.
     parameters:
       - {name: mode, values: [attributes_of_entity, relations_between_entities]}
-      - {name: relation_set, values: "2-8 relation names from a pool (narozen_v, zemřel_v, datum_narození, funkce, člen_organizace, sídlo, zakladatel, vlastník, příbuzný) or user-defined"}
+      - {name: relation_set, values: [narozen_v, zemřel_v, datum_narození, datum_úmrtí, funkce, člen_organizace, sídlo, zakladatel, vlastník, příbuzný], description: "2-8 relation names of the pool (a subset, drawn per example); user-defined relations are a later extension"}
     canonical_target:
       type: records
       notes: "Fields: subjekt (verbatim), vztah (enum = relation_set), objekt (verbatim). Arguments are span-anchored; a relation whose argument is only implied (pro-drop subject) uses the nearest explicit mention of the entity."
@@ -268,6 +268,8 @@ tasks:
     instructions:
       - {text: "Z textu vypiš všechny vztahy typu {relation_set} mezi osobami, místy a organizacemi. Obě strany vztahu uveď v přesném tvaru z textu.", style: explicit_output}
       - {text: "Co se z textu dozvíme o osobě {entity}? Uveď datum a místo narození a povolání, pokud jsou zmíněny.", style: user_request}
+      - {text: "Vypiš z textu vztahy, ve kterých vystupuje {entity}.", style: terse}
+      - {text: "Najdi v textu vztahy mezi entitami a každý zapiš jako trojici subjekt, vztah, objekt.", style: descriptive}
     examples:
       - input:
           text: "Bedřich Smetana se narodil 2. března 1824 v Litomyšli. Jeho otec František Smetana byl sládkem v místním pivovaru."
@@ -308,7 +310,7 @@ tasks:
         Multi-document inputs combine 2-3 passages from the same split, sometimes reporting the
         same event (to test merging) or a similar event at another date (distractor).
     parameters:
-      - {name: fields, values: "subset of [udalost, datum, misto, ucastnici, vysledek, citace]", default: "[udalost, datum, misto, citace]"}
+      - {name: fields, values: [udalost, datum, misto, ucastnici, vysledek, citace], default: [udalost, datum, misto, citace], description: "the requested fields (a subset with udalost)"}
       - {name: event_filter, values: [none, type, topic]}
       - {name: n_documents, values: "1-3"}
     canonical_target:
@@ -347,9 +349,11 @@ tasks:
       - {text: "Vypiš z textu všechny události. U každé uveď stručný popis, datum, místo a doslovnou citaci věty, která o ní informuje. Chybějící údaj uveď jako null.", style: explicit_output}
       - {text: "Jaké události se v obci podle této kroniky staly? U každé napiš, kdy a kde se odehrála.", style: user_request}
       - {text: "Najdi v textu všechny zmínky o volbách a pro každou uveď datum, místo, zúčastněné a výsledek.", style: descriptive, heldout: true}
+      - {text: "Vypiš z textu události.", style: terse}
+      - {text: "Projdi text a zapiš každou událost, o které informuje, jako samostatný záznam.", style: descriptive}
     examples:
       - input: {text: "Dne 3. září 1891 zahájena byla v Táboře hospodářská výstava, kterou uspořádal místní hospodářský spolek. O týden později navštívil výstavu místodržitel."}
-        parameters: {fields: "[udalost, datum, misto, ucastnici, citace]", event_filter: none, n_documents: 1}
+        parameters: {fields: [udalost, datum, misto, ucastnici, citace], event_filter: none, n_documents: 1}
         target:
           fields:
             udalost: {type: str}
@@ -425,6 +429,8 @@ tasks:
     instructions:
       - {text: "Označ v textu všechny zmínky o osobě {entity}, včetně zájmen a opisných označení.", style: descriptive}
       - {text: "Vyznač všechna místa, kde text mluví o {entity}. Text jinak neměň.", style: terse, representation: inline_tags}
+      - {text: "Najdi v textu všechny zmínky o {entity}.", style: terse}
+      - {text: "Seskup zmínky o osobách a organizacích v textu podle toho, ke komu se vztahují.", style: descriptive}
     examples:
       - input:
           text: "Karel Čapek se narodil v Malých Svatoňovicích. Spisovatel později žil v Praze, kde Čapek napsal většinu svých her. Jeho bratr Josef byl malíř."
@@ -466,7 +472,9 @@ tasks:
         Inputs are cut from the start of the document; a share is cut from a later page with only
         a running head (partial metadata).
     parameters:
-      - {name: fields, values: "subset of [nazev, autor, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]"}
+      - name: fields
+        values: [nazev, autor, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]
+        description: the requested fields, a non-empty subset (a list)
       - {name: noise, values: [transcription, ocr]}
     canonical_target:
       type: records
@@ -504,9 +512,11 @@ tasks:
       - {text: "Zjisti z textu název, vydavatele, ročník, číslo, datum a místo vydání. Údaj, který v textu není, uveď jako null.", style: explicit_output}
       - {text: "Z čeho tahle stránka pochází? Vypiš název periodika a datum vydání, pokud jsou uvedeny.", style: user_request}
       - {text: "Vypiš metadata dokumentu, která jsou uvedena přímo v textu.", style: terse, heldout: true}
+      - {text: "Z úvodu dokumentu vypiš tyto údaje: {columns}. Hodnoty uveď tak, jak jsou v textu.", style: explicit_output}
+      - {text: "Najdi v textu metadata dokumentu – {columns}.", style: terse}
     examples:
       - input: {text: "NÁRODNÍ LISTY.\nRočník XXV. V Praze, v neděli 11. ledna 1885. Číslo 11.\nVydavatel a nakladatel Julius Grégr."}
-        parameters: {fields: "[nazev, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]", noise: transcription}
+        parameters: {fields: [nazev, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu], noise: transcription}
         target:
           fields:
             nazev: {type: str, verbatim: true}
@@ -728,6 +738,7 @@ tasks:
     instructions:
       - {text: "Vypiš z textu všechny přímé i nepřímé citace a ke každé uveď, kdo je pronesl. Citace uváděj v přesném znění.", style: descriptive}
       - {text: "Kdo v článku co řekl? Uveď jen výroky, které text někomu připisuje.", style: user_request}
+      - {text: "Vypiš z textu citace.", style: terse}
     examples:
       - input: {text: "Ministr financí uvedl: „Rozpočet letos nebude schodkový.“ Opozice naopak tvrdí, že vláda podceňuje výdaje na zdravotnictví."}
         parameters: {quote_type: both, with_speaker: true}
@@ -863,6 +874,7 @@ tasks:
       - {text: "Z inzerátů vypiš záznamy s poli {columns}. Hodnoty opiš přesně z textu, chybějící údaj uveď jako null.", style: explicit_output}
       - {text: "Vytáhni z textu údaje podle tohoto schématu: {schema}. Nic si nedomýšlej.", style: descriptive}
       - {text: "Udělej mi z toho tabulku se sloupci {columns}.", style: user_request, heldout: true, representation: markdown_table}
+      - {text: "Najdi v textu všechny záznamy odpovídající tomuto schématu a vyplň je: {schema}", style: explicit_output}
     examples:
       - input:
           text: "Prodá se mlýn v Bechyni za 4000 zl. Dále se pronajme byt o 2 pokojích v Táboře; bližší v administraci listu."
@@ -914,7 +926,7 @@ tasks:
         ult. = ultimo), Roman-numeral months (3. IV. 1921). CNEC t* annotations give gold spans
         for contemporary sentences.
     parameters:
-      - {name: types, values: "subset of [datum, čas, doba_trvání, období, opakování]", default: "[datum]"}
+      - {name: types, values: [datum, čas, doba_trvání, období, opakování], default: [datum], description: "the requested types (a non-empty subset; the label set of the target)"}
       - {name: resolve_relative, values: [true, false], default: true, description: "true only when reference_date is given"}
     canonical_target:
       type: spans
@@ -933,7 +945,11 @@ tasks:
         historical and genitive forms, Roman numerals, relative expressions, feast days from a
         calendar list) + teacher for misses. Values: the deterministic normalizer computes the
         value from the span and reference_date; teacher values are used only where the normalizer
-        returns nothing, and then judge-checked.
+        returns nothing, and then judge-checked. Deterministic route (#28, czech_gen/det/numeric.py):
+        a clean passage screened for any number, date or time word receives template sentences with
+        expressions of known value (full and partial dates, years, periods, times, durations, weekly
+        repetition, relative day/year words) and numeric distractors; spans and values come from
+        the same explicit grammar and must equal the recorded ones.
       resources: [cnec, teacher_llm, judge_llm, temporal_normalizer]
     validation:
       evaluation: {approach: [silver]}
@@ -947,6 +963,9 @@ tasks:
     instructions:
       - {text: "Najdi v textu všechny časové údaje a ke každému uveď jeho hodnotu ve tvaru RRRR-MM-DD. Text dokumentu je ze dne {reference_date}.", style: explicit_output}
       - {text: "Vypiš všechna data, která se v textu objevují, v přesném znění.", style: terse}
+      - {text: "Najdi v textu časové údaje a urči jejich typ.", style: terse}
+      - {text: "Vyhledej v textu všechny časové údaje požadovaných typů. Každý uveď v přesném znění, v jakém se v textu vyskytuje.", style: descriptive}
+      - {text: "Projdi text a vypiš z něj časové údaje: data, časy, doby trvání, období nebo pravidelná opakování, podle zadání níže.", style: descriptive}
     examples:
       - input:
           text: "Schůze se konala předevčírem a příští zasedání svoláno bude na 2. února."
@@ -1042,3 +1061,177 @@ tasks:
       script, which matches the construction; other equally short scripts can exist (a block
       moved past its neighbour can be described as the neighbour moving).
     related: [sem.version_diff, corr.duplicate_remove, tr.align]
+
+  - id: ext.lexical_match
+    name: Vyhledání přesných shod a ohraničených úseků
+    purpose: Find exactly specified strings in a text and return the matching occurrences, the sentences or paragraphs that contain them (also by a Boolean condition or word proximity), the unit a verbatim excerpt comes from, or the spans between named delimiters, verbatim and in text order. Matching follows an explicitly stated rule (exact form, any string, ignoring case, ignoring case and diacritics); nothing is inferred about meaning, direct speech or speakers.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage of 40-350 words"}
+      - {name: command, description: "the Czech request, derived in code from the plan; part of the instruction"}
+      - {name: plan, description: "the machine-readable search plan (JSON) the request and the target follow from; never shown to the student"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical]
+      select: {text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [40, 350]
+      notes: >-
+        Clean passages (contemporary edited text, historical transcriptions). Terms are words
+        (3+ letters) or two-word phrases of the passage; exact_string terms are 3-4 letters
+        beginning a longer word (so whole-word matching would count fewer); ignore_case terms
+        prefer words that also occur in another case, ignore_case_diacritics terms are words with
+        diacritics given without them. Excerpts are 5-12 consecutive words of one line. Empty
+        answers use a word of the same document absent from the passage, a case variant only a
+        looser reading would match, an excerpt from elsewhere in the document, a condition no
+        unit satisfies or a delimiter that does not occur. any_form requests (route ud_gold) use
+        1-3 UD sentences: the term is a noun, adjective or verb lemma of the manual annotation;
+        the answer is every token with that UD lemma (UD lemmas do not separate senses); passages
+        where its tokens differ in part of speech or include a negative, graded or suppletive form
+        are not used; empty requests take a lemma of another sentence of the document.
+    parameters:
+      - {name: operation, values: [occurrences, context, quote_source, boolean, proximity, delimited], default: occurrences, description: "occurrences = the matches themselves; context = the sentences or paragraphs containing the term (each once); quote_source = the unit a verbatim excerpt comes from; boolean = units containing A and B / A or B / A but not B; proximity = sentences in which A and B stand at most `distance` other words apart; delimited = the text between the named delimiters"}
+      - {name: matching, values: [exact_word, exact_string, ignore_case, ignore_case_diacritics, any_form], default: exact_word, description: "the matching rule the request states: exact_word = the exact form as a whole word (case and diacritics count); exact_string = the exact string anywhere, also inside a longer word; ignore_case = the exact form as a whole word in any letter case; ignore_case_diacritics = a whole word equal up to case and diacritics (other word forms never match); any_form = every token whose annotated (UD) lemma is the given base form, any letter case; words of another lemma (derived words) do not match and nothing is promised about sense (route ud_gold only, occurrences and sentence context). Not a parameter of quote_source (exact excerpt) or delimited"}
+      - {name: occurrence, values: [all, first, second, third, last], default: all, description: "occurrences: which match; context: all, first or last (the unit of that occurrence)"}
+      - {name: unit, values: [sentence, paragraph], default: sentence, description: "context, quote_source and boolean only"}
+      - {name: condition, values: [and, or, and_not], default: and, description: "boolean only"}
+      - {name: distance, values: [1, 2, 3, 5], default: 3, description: "proximity only: the most words standing between the two terms (words are runs of letters or digits)"}
+      - {name: delimiter, values: [quotes, guillemets, parentheses, brackets], description: "delimited only: „ “, » «, ( ) or [ ]"}
+      - {name: include_delimiters, values: [true, false], default: false, description: "delimited only: whether a span includes its delimiters"}
+      - {name: result, values: [nonempty, empty], default: nonempty, description: "empty = nothing satisfies the request"}
+    canonical_target:
+      type: spans
+      label_set: [shoda]
+      notes: "Verbatim spans with offsets in text order, every one labelled shoda (the tag of inline_tags). Units are sentences or paragraphs of prose passages with unambiguous sentence boundaries (czech_gen.det.commands.sentences); a unit is listed once even with several matches. Delimited spans that nest, cross a line, are empty or unbalanced are not generated."
+    representations:
+      default: span_list
+      supported: [span_list, inline_tags, json_records, marked_source]
+    generation:
+      method: deterministic
+      description: A plan is sampled in code; the Czech request and the answer spans are both derived from it (czech_gen.det.lexical, #28). Matching, units, proximity and delimiters are computed in code; validation recomputes the request and the spans.
+      resources: [dataset_contemporary, dataset_historical]
+      routes:
+        ud_gold:
+          method: annotation
+          description: >-
+            matching any_form (#35): every form of a lemma, or the sentences containing them,
+            from the manual lemmas of the UD Czech treebanks (czech_gen.det.ud_extract). The
+            answer is recomputed from the treebank; tool-silver lemmas (UDPipe, MorphoDiTa) wait
+            for #52.
+          select: {requires: [ud_annotation]}
+          length_words: [5, 60]
+          resources: [ud_czech]
+          validation: ["recomputed from the UD lemmas of the source span", "no negative, graded or suppletive form of the lemma in the passage", "one part of speech for the lemma's tokens in the passage"]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [recomputed from the plan, the command is the one the plan gives, result fits the answer, spans are the input at their offsets]
+      format: [representation checks, lines are substrings of the source]
+      metric: [span-level exact match, exact match of the whole answer]
+    edge_cases:
+      description: "Nothing matches (the term or delimiter does not occur, only a looser reading would match, an excerpt from elsewhere, an unsatisfied condition): Žádné / [] / the unchanged text."
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "{command}", style: terse}
+      - {text: "{command} Úseky opiš přesně tak, jak jsou v textu, nic neopravuj.", style: explicit_output}
+      - {text: "Potřebuju v textu něco dohledat. {command}", style: user_request}
+      - {text: "Prohledej text podle tohoto zadání: {command} Nic nevykládej, drž se jen pravidla shody ze zadání.", style: descriptive}
+      - {text: "Projdi text a udělej tohle: {command}", style: user_request, heldout: true}
+    examples:
+      - input:
+          text: "Obec leží u Labe. V obci je škola. Obecní úřad sídlí na návsi."
+          command: "Najdi v textu všechny výskyty „obec“. Hledej tento tvar jako samostatné slovo bez ohledu na velká a malá písmena (diakritiku rozlišuj)."
+          plan: '{"matching": "ignore_case", "occurrence": "all", "op": "occurrences", "term": "obec", "v": 1}'
+        parameters: {operation: occurrences, matching: ignore_case, occurrence: all, result: nonempty}
+        target:
+          spans:
+            - {text: "Obec", label: shoda}
+          label_set: [shoda]
+        representation: inline_tags
+        output: "<shoda>Obec</shoda> leží u Labe. V obci je škola. Obecní úřad sídlí na návsi."
+      - input:
+          text: "Schůze se konala v pondělí (17. května). Předseda (Jan Novák) ji zahájil."
+          command: "Vypiš doslova všechny úseky textu v kulatých závorkách ( ), bez samotných závorek."
+          plan: '{"delimiter": "parentheses", "include": false, "op": "delimited", "v": 0}'
+        parameters: {operation: delimited, delimiter: parentheses, include_delimiters: false, result: nonempty}
+        target:
+          spans:
+            - {text: "17. května", label: shoda}
+            - {text: "Jan Novák", label: shoda}
+          label_set: [shoda]
+        representation: span_list
+        output: "17. května\nJan Novák"
+    limitations: >-
+      Literal matching, plus every form of a lemma only on UD text (route ud_gold); no regular
+      expressions or semantic
+      relevance (ret.relevant_span_highlight). Delimited spans are typographic units, not
+      claims about direct speech or speakers (ext.quotations). Units need prose passages with
+      unambiguous sentence boundaries; nested or multi-line delimited spans are not generated.
+    related: [ret.relevant_span_highlight, ext.quotations, rw.selective_edit]
+
+  - id: ext.language_spans
+    name: Vyznačení úseků v jiném jazyce
+    purpose: Find the passages of a Czech text that are written in another language and label each with its language, verbatim and in text order; the Czech text around them is not marked.
+    priority: 3
+    feasibility: high
+    inputs:
+      - {name: text, description: "a Czech passage of 3-7 sentences with 0-2 inserted runs of 1-2 sentences in another language"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm]
+      select: {text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [25, 300]
+      notes: >-
+        Synthetic insertion (#14): the foreign sentences are accepted teacher translations of
+        other Czech passages (tr.translate cs-en, cs-de, cs-sk), so their language is known by
+        construction; a run must also read as that language, not as Czech, by a stop-word
+        profile. The base passage comes from another document of the same split, period, genre
+        and text origin, so the inserted sentences never translate their neighbours. semANT
+        language tags are per document and are not used as span labels.
+    parameters:
+      - {name: n_runs, values: [0, 1, 2], default: 1, description: "the number of inserted foreign runs; 0 = a Czech passage, the answer is empty"}
+      - {name: language, values: [en, de, sk], description: "the language of the inserted runs (one per passage); the label set always lists all three"}
+    canonical_target:
+      type: spans
+      label_set: [angličtina, němčina, slovenština]
+      notes: "The inserted runs, each a whole run of 1-2 sentences, labelled with its language; Czech is the base and is never a span."
+    representations:
+      default: span_list
+      supported: [span_list, json_records, inline_tags]
+    generation:
+      method: hybrid
+      description: >-
+        Teacher translations (tr.translate, from_task) inserted in code at sentence boundaries of
+        a Czech passage of another document; the spans and labels follow from the recorded
+        insertions (czech_gen.det.mixed_language). The foreign wording is the teacher's (silver),
+        the spans and labels are exact.
+      resources: [teacher_llm]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [recomputed from the recorded insertions, every run reads as its language, the rest reads as Czech, n_runs runs that do not touch]
+      format: [representation checks, lines are substrings of the source]
+      metric: [span-level exact match, label accuracy]
+    edge_cases:
+      description: "A Czech passage without foreign text (n_runs 0): Žádné / [] / the unchanged text."
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Najdi v textu úseky, které nejsou česky, a u každého uveď jazyk.", style: terse}
+      - {text: "Text je převážně český, ale mohou v něm být věty v jiném jazyce. Vypiš je přesně tak, jak jsou v textu, a urči jejich jazyk.", style: descriptive}
+      - {text: "V tomhle textu se míchají jazyky. Které části nejsou v češtině a v jakém jsou jazyce?", style: user_request}
+      - {text: "Označ všechny cizojazyčné úseky textu a urči jejich jazyk; české části neoznačuj.", style: explicit_output}
+    examples:
+      - input:
+          text: "Obecní rada se sešla v pondělí. The council discussed the repair of the bridge. Starosta navrhl, aby práce začaly v létě."
+        parameters: {n_runs: 1, language: en}
+        target:
+          spans:
+            - {text: "The council discussed the repair of the bridge.", label: angličtina}
+          label_set: [angličtina, němčina, slovenština]
+        representation: span_list
+        output: "angličtina: The council discussed the repair of the bridge."
+    limitations: >-
+      Synthetic: whole foreign sentences inserted into Czech text, one foreign language per
+      passage, English, German and Slovak only; no word- or phrase-level switching, no Latin or
+      Polish (no reliable check), no real mixed documents (#14 keeps them for validated sources).
+    related: [ext.lexical_match, tr.translate]

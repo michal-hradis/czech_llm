@@ -253,11 +253,14 @@ tasks:
       - {name: text_b, description: version B (passage)}
     sources:
       resources: [dataset_contemporary, dataset_historical, wikipedia_markup, teacher_llm, judge_llm, align_tool]
-      select: {genre: [news, encyclopedic, periodical, administrative]}
+      select: {genre: [news, encyclopedic, periodical, administrative, nonfiction, fiction]}
       unit: passage
       length_words: [30, 250]
       notes: >-
-        Version B is a teacher paraphrase of A (validated as meaning-preserving) into which 0-4
+        Implemented route (#36, czech_gen/evaluation/injected.py): A is a period passage and B its
+        accepted hist.modernize rewrite (a meaning-preserving teacher rewrite, so fiction and
+        nonfiction passages qualify too) with 0-4 injected number, date, negation, modality,
+        added-sentence or omitted-sentence changes. Version B is a teacher paraphrase of A (validated as meaning-preserving) into which 0-4
         minimal factual edits are injected (numbers, dates, names, places, negation, temporal order,
         modality/certainty), so the differences are known. Real versions: OCR vs. transcription
         pairs are NOT used (they differ in errors, not facts); near-duplicate news reports in the
@@ -364,6 +367,7 @@ tasks:
     instructions:
       - {text: "Vypiš informace, které obsahují oba texty.", style: terse}
       - {text: "Které skutečnosti uvádí pouze první text a druhý je nezmiňuje? Každou napiš jako krátkou větu.", style: descriptive}
+      - {text: "Které skutečnosti uvádí jen druhý text a první o nich mlčí? Každou napiš jako krátkou větu.", style: descriptive}
     examples:
       - input:
           text_a: "Firma otevřela v Olomouci nový závod, ve kterém najde práci 300 lidí. Výroba začne v lednu."

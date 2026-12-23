@@ -46,7 +46,7 @@ tasks:
       notes: "Edits are character-level, aligned to the OCR input; edit types: substitution, insertion, deletion, split, merge."
     representations:
       default: corrected_text
-      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans]
+      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans, inline_edit_markup]
     generation:
       method: hybrid
       description: >-
@@ -305,7 +305,7 @@ tasks:
       notes: "Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography."
     representations:
       default: corrected_text
-      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans]
+      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans, inline_edit_markup]
     generation:
       method: deterministic
       description: Corrupt clean text with typed error rules; the target is the clean text and the edits are the inverse of the corruption. AKCES-GEC edits of spelling type are used as is.
@@ -341,6 +341,80 @@ tasks:
     limitations: Agreement errors such as "malé lvíčata" are on the border between spelling and grammar (Czech school tradition counts them as pravopis); the edit type records which rule applied.
     related: [corr.grammar_correct, corr.diacritics_restore]
 
+  - id: corr.capitalization_restore
+    name: Obnovení velkých a malých písmen
+    purpose: Restore the original upper and lower case of a passage whose case is missing or wrong (all lower case, all upper case, sentence starts, names, random words), changing only the case of letters.
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage of 10-250 words with corrupted letter case; punctuation, whitespace, diacritics and digits are those of the original"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical]
+      select: {text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [10, 250]
+      notes: >-
+        Clean passages (contemporary edited text, historical transcriptions with their own
+        period capitalization, which is kept, not modernized). Corruption lowercase / uppercase
+        recases the whole passage; sentence_start lower-cases the capital of every sentence or
+        line start; names lower-cases every capitalized or upper-case word inside a sentence
+        (proper and geographical names, acronyms: the letters the source shows, not a named-entity
+        claim); mixed gives a random 15-40 % of the words missing or wrong case. Letters whose
+        other case is not a single letter folding back to them (ß, ſ) are never recased. Unlike
+        corr.spelling_correct (error_types capitalization: a few sparse case errors among other
+        misspellings) the corruption is systematic at passage scale, and unlike
+        corr.punctuation_restore (punctuation_and_case) the punctuation is given and stays.
+    parameters:
+      - {name: corruption, values: [lowercase, uppercase, sentence_start, names, mixed, none], default: lowercase}
+    canonical_target:
+      type: text_edit
+      notes: "Case changes only: one edit (type capitalization) per word whose case differs; input and target have the same length and the same case-folded text."
+    representations:
+      default: corrected_text
+      supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, inline_edit_markup]
+    generation:
+      method: deterministic
+      description: The case corruption is a recorded transform of a clean source span (whole-text recase, or word replacements with their seed); the target is the source span and the edits invert the corruption (czech_gen.det.correction, #57).
+      resources: [dataset_contemporary, dataset_historical]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [the target is the source span, input and target are equal up to letter case (same length, punctuation, whitespace, diacritics, digits)]
+      format: [representation checks]
+      metric: [exact match, word-level case accuracy, precision/recall of case edits]
+    edge_cases:
+      description: "Correct input (corruption none): unchanged / BEZ ZMĚN. Capitalization that context does not decide (a lower-cased word that can be a name or a common noun, honorific capitals, period-specific capitals of a historical text) follows the source, which is a conventional reference, not the only valid answer."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Oprav velká a malá písmena. Nic jiného neměň.", style: terse}
+      - {text: "V textu jsou špatně použita velká a malá písmena. Oprav je a měň jen velikost písmen, ne slova, interpunkci ani mezery. Pokud je text v pořádku, napiš BEZ ZMĚN.", style: explicit_output}
+      - {text: "Obnov v textu správná velká písmena na začátcích vět, ve vlastních jménech, zeměpisných názvech a zkratkách a malá písmena všude jinde. Slova, interpunkci ani mezery neměň.", style: descriptive}
+      - {text: "Tenhle text mi přišel celý malými písmeny. Můžeš v něm doplnit velká písmena tam, kam patří? Jinak ho prosím neměň.", style: user_request}
+      - {text: "Text je napsaný celý velkými písmeny. Přepiš ho s obvyklými velkými a malými písmeny a nic dalšího neměň.", style: user_request}
+      - {text: "Uprav velikost písmen v textu tak, aby odpovídala jeho pravopisu; všechno ostatní ponech beze změny.", style: descriptive, heldout: true}
+    examples:
+      - input: {text: "v roce 1918 vzniklo československo. tomáš garrigue masaryk se stal jeho prezidentem."}
+        parameters: {corruption: lowercase}
+        target:
+          text: "V roce 1918 vzniklo Československo. Tomáš Garrigue Masaryk se stal jeho prezidentem."
+          edits: [{original: "v", replacement: "V"}, {original: "československo", replacement: "Československo"}, {original: "tomáš", replacement: "Tomáš"}, {original: "garrigue", replacement: "Garrigue"}, {original: "masaryk", replacement: "Masaryk"}]
+        representation: corrected_text
+        output: "V roce 1918 vzniklo Československo. Tomáš Garrigue Masaryk se stal jeho prezidentem."
+      - input: {text: "Sídlo firmy je V brně, pobočky má v ostravě a od roku 2019 i V Praze. Firma je členem hk čr."}
+        parameters: {corruption: mixed}
+        target:
+          text: "Sídlo firmy je v Brně, pobočky má v Ostravě a od roku 2019 i v Praze. Firma je členem HK ČR."
+          edits: [{original: "V", replacement: "v"}, {original: "brně", replacement: "Brně"}, {original: "ostravě", replacement: "Ostravě"}, {original: "V", replacement: "v", occurrence: 1}, {original: "hk", replacement: "HK"}, {original: "čr", replacement: "ČR"}]
+        representation: edit_list
+        output: "V → v\nbrně → Brně\nostravě → Ostravě\nV → v\nhk → HK\nčr → ČR"
+      - input: {text: "Schůze se uskuteční ve středu od 17 hodin v zasedací místnosti."}
+        parameters: {corruption: none}
+        target: {text: "Schůze se uskuteční ve středu od 17 hodin v zasedací místnosti.", edits: []}
+        representation: unchanged_marker
+        output: "BEZ ZMĚN"
+    limitations: "Corruptions are synthetic; whole-text upper case removes every case cue, so names and acronyms are recovered from knowledge and context only. Partial modes use the source's own letters (capitalized words inside sentences), not named-entity annotation, so a capitalized word after an abbreviation can count as a sentence start. Historical sources keep their period capitalization, which may differ from current rules."
+    related: [corr.spelling_correct, corr.punctuation_restore]
+
   - id: corr.diacritics_restore
     name: Doplnění diakritiky
     purpose: Restore missing Czech diacritics (text typed without háčky and čárky).
@@ -361,7 +435,7 @@ tasks:
       notes: Word-level edits; the target is the original text.
     representations:
       default: corrected_text
-      supported: [corrected_text, unchanged_marker, edit_list, inline_corrections]
+      supported: [corrected_text, unchanged_marker, edit_list, inline_corrections, inline_edit_markup]
     generation:
       method: deterministic
       description: Strip diacritics (NFD, drop combining marks) from clean text; the original is the target.
@@ -409,7 +483,7 @@ tasks:
       notes: Insertions of punctuation and case changes only.
     representations:
       default: corrected_text
-      supported: [corrected_text, edit_list]
+      supported: [corrected_text, edit_list, inline_edit_markup]
     generation:
       method: deterministic
       description: Remove punctuation in scope (and lowercase) from edited text; the original is the target. Source texts are filtered for punctuation quality (e.g. Wikipedia, news, UD).
@@ -458,7 +532,7 @@ tasks:
       type: text_edit
     representations:
       default: corrected_text
-      supported: [corrected_text, edit_list, inline_corrections]
+      supported: [corrected_text, edit_list, inline_corrections, inline_edit_markup]
     generation:
       method: deterministic
       description: Apply layout corruption to clean text; the clean text (with paragraphs) is the target.
@@ -511,7 +585,16 @@ tasks:
       supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans]
     generation:
       method: hybrid
-      description: Real annotations where available; synthetic morphological corruption (deterministic inverse) for clean text; teacher correction for native web text, validated by a judge for minimality and meaning preservation.
+      description: >-
+        Real annotations where available; synthetic morphological corruption (deterministic inverse)
+        for clean text; teacher correction for native web text, validated by a judge for minimality
+        and meaning preservation. Implemented (#34): the synthetic route on UD Czech sentences
+        without MorfFlex (czech_gen/det/grammar.py). An error replaces a word by another form of
+        its lemma attested in the treebank file, differing in the feature the error is about:
+        adjective/determiner agreement with the following noun (case, number), noun case after a
+        preposition, finite verb number, past participle gender/number; a form that is ever a
+        reading of the original features is not used. Edits are typed MORPH (and SPELL for the
+        optional misspellings with also_spelling); 15 % of the inputs are left correct.
       resources: [akces_gec, morfflex, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [reference, silver], notes: "GECCC references; silver (validated teacher) references for native web text"}
@@ -569,7 +652,7 @@ tasks:
     representations:
       default: corrected_text
       default_by: {parameter: return, values: {removed_lines: removed_list}}
-      supported: [corrected_text, unchanged_marker, removed_list, edit_json, flagged_spans]
+      supported: [corrected_text, unchanged_marker, removed_list, edit_json, flagged_spans, inline_edit_markup]
     generation:
       method: hybrid
       description: Deterministic for injected artifacts (czech_gen.det.documents, #28); the target is the column without the inserted lines and markers. For real pages, repeated running heads are detected across consecutive pages heuristically and confirmed by a teacher; ambiguous pages are dropped (not implemented yet).
@@ -636,7 +719,7 @@ tasks:
       notes: "Deletions only: each repeated unit - a block of 1-2 column lines, a sentence or a paragraph - is one edit of type duplicate that deletes its second copy (with the line break or space that joins it). The first copy is kept."
     representations:
       default: corrected_text
-      supported: [corrected_text, unchanged_marker, removed_list, edit_json, flagged_spans]
+      supported: [corrected_text, unchanged_marker, removed_list, edit_json, flagged_spans, inline_edit_markup]
     generation:
       method: deterministic
       description: The repetition is a recorded transform of a clean source span (czech_gen.det.documents, #28); the target is the source (or its column) and the edits delete the inserted copies.
@@ -696,7 +779,13 @@ tasks:
       supported: [corrected_text, edit_list, edit_json]
     generation:
       method: hybrid
-      description: Candidate expansions from the abbreviation list; the teacher chooses the sense and inflected form; edits outside abbreviation spans are rejected. Contemporary text can be produced in reverse (abbreviate full forms deterministically).
+      description: >-
+        Candidate expansions from the abbreviation list; the teacher chooses the sense and inflected
+        form; edits outside abbreviation spans are rejected. Contemporary text can be produced in
+        reverse (abbreviate full forms deterministically). Implemented (#34): the reverse route for
+        contemporary text with an explicit table of 24 common abbreviations
+        (czech_gen/det/abbreviations.py), scope all and inflect true; the original is the target.
+        The teacher route for historical text is not implemented.
       resources: [abbreviation_list, teacher_llm, morfflex]
     validation:
       evaluation: {approach: [silver]}
@@ -743,7 +832,13 @@ tasks:
       supported: [corrected_text, edit_list, edit_json]
     generation:
       method: hybrid
-      description: Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value.
+      description: >-
+        Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value.
+        Deterministic route (#28, czech_gen/det/numeric.py): a clean passage screened for any number, date or time word receives
+        template sentences with dates, counts, amounts and measures of known value in a source form (iso_date: non-ISO full dates;
+        digits: numbers and written-out days in words; words: numbers in digits, 1-9999 with fixed agreement only) plus
+        distractors of other types; edits cover only the number part (the whole date for ISO). written_out_for_speech is not
+        generated, nor words with dates.
       resources: [morfflex, teacher_llm]
     validation:
       evaluation: {approach: [silver], notes: "values parsed and compared automatically"}
@@ -757,6 +852,10 @@ tasks:
     instructions:
       - {text: "Převeď všechna data v textu do formátu RRRR-MM-DD. Jinak text neměň.", style: explicit_output}
       - {text: "Přepiš číslovky v textu slovy tak, aby se text dal plynule přečíst nahlas.", style: descriptive}
+      - {text: "Čísla zapsaná slovy přepiš číslicemi (bez mezer mezi řády, např. 2500). Jinak text neměň.", style: explicit_output}
+      - {text: "Čísla zapsaná číslicemi přepiš slovy ve tvaru, který odpovídá větě (např. „25 korun“ → „dvacet pět korun“, ne „pětadvacet“). Zbytek textu ponech beze změny.", style: descriptive}
+      - {text: "Sjednoť zápis dat: každé úplné datum přepiš do tvaru RRRR-MM-DD, nic jiného neměň.", style: terse}
+      - {text: "Nahraď číslovky vyjádřené slovy číslicemi (bez mezer mezi řády); ostatní text zůstane stejný.", style: terse}
     examples:
       - input: {text: "Schůze se konala 12. března 1868 a trvala do 3 hodin odpoledne."}
         parameters: {target_form: iso_date, expression_types: dates}
@@ -839,7 +938,7 @@ tasks:
       notes: Word-internal letter edits only (orthographic), no lexical substitutions; edit type graph/digraph/quantity/capitalization/word_separation.
     representations:
       default: corrected_text
-      supported: [corrected_text, edit_list, inline_corrections]
+      supported: [corrected_text, edit_list, inline_corrections, inline_edit_markup]
     generation:
       method: hybrid
       description: Deterministic transliteration rules + teacher repair; target accepted only if every edit is orthographic (same word, letter-level change consistent with a rule class).
@@ -947,7 +1046,13 @@ tasks:
         lines: {line_template: "{vyraz}: {vyznam}"}
     generation:
       method: hybrid
-      description: Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present.
+      description: >-
+        Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency
+        contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in
+        context; glosses checked against Wiktionary senses where present. Implemented (#34),
+        without Wiktionary and judge: find_and_explain by the teacher (expressions anchored
+        verbatim by code, glosses at most 12 words; czech_gen/teacher_ext/archaism.py).
+        given_expressions is not generated yet.
       resources: [wiktionary_cs, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver, judge], notes: "expression recall against silver list automatic; glosses by judge"}

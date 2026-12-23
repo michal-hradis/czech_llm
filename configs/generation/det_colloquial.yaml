@@ -1,0 +1,27 @@
+# rw.register_transfer, standard_from_colloquial (#34): common colloquial forms (obecná čeština)
+# injected by rules into standard UD Czech sentences, chosen by the treebank's UPOS, lemma and
+# features; the original standard text is the target. Deterministic, no teacher.
+# docs/generation_deterministic.md.
+#
+#   uv run czech-gen sample   --config configs/generation/det_colloquial.yaml --out DIR
+#   uv run czech-gen generate --config configs/generation/det_colloquial.yaml --out DIR
+#   uv run czech-gen validate --config configs/generation/det_colloquial.yaml --out DIR
+name: det-colloquial
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 342
+
+tasks:
+  rw.register_transfer:
+    n: 80
+    route: colloquial_injection
+    sampler: colloquial_forms
+    generator: standard_original
+    length_words: [5, 120]
+    sentences: [1, 4]
+    unchanged_share: 0.08
+    parameters:
+      target_register: standard_from_colloquial
+      keep_vocabulary: true

@@ -3,6 +3,9 @@
 # their question or (underspecified_share) the bundle's underspecified form of it; the teacher sees
 # the query and passages and decides: odpovědět, hledat dál (with a follow-up query) or doptat se
 # (with a concrete question). No label comes from the construction. Small smoke batch.
+# Since the second #35 evidence PR also: a follow-up with the earlier user message as a conversation
+# (history_share; the follow-up query must be standalone), and sem.multi_passage_qa records with
+# their combined question, which the passages may answer only in part (from_task is a list).
 #
 #   key="$(cat ~/.config/czech_llm/openrouter.key)"
 #   three rounds of: OPENROUTER_API_KEY="$key" uv run czech-gen sample / teacher-run
@@ -13,7 +16,7 @@ mode: smoke                    # inexpensive smoke teacher: never production dat
 dataset_version: v0.2
 exclusions: benchmark/bench-0.2/exclusions.json
 splits: [train]
-seed: 38
+seed: 39
 
 teachers:
   gemma-or:
@@ -26,7 +29,7 @@ tasks:
     sampler: generic_text
     generator: query_bundle
     length_words: [80, 250]
-    parameters: {n_queries: 2, style: question}
+    parameters: {n_queries: {choice: {2: 3, 3: 1}}, style: question}
     mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 2}}
   ret.grounded_answer:
     n: 30
@@ -35,11 +38,22 @@ tasks:
     generator: grounded_answer_teacher
     parameters: {n_passages: {choice: {2: 1, 3: 2, 4: 1}}, answer_type: short_free}
     unanswerable_share: 0.3
+    same_entity_share: 0.3
     length_words: [50, 200]
     retrieval_docs: 4000
+  sem.multi_passage_qa:
+    n: 12
+    from_task: ret.query_generate
+    sampler: multi_passage_from_bundle
+    generator: grounded_answer_teacher
+    parameters: {n_passages: {choice: {3: 1, 4: 1}}, reasoning: aggregation}
+    insufficient_share: 0.4
+    length_words: [50, 250]
+    retrieval_docs: 4000
   ret.evidence_sufficiency:
-    n: 30
-    from_task: ret.grounded_answer
+    n: 36
+    from_task: [ret.grounded_answer, sem.multi_passage_qa]
     sampler: sufficiency_teacher_input
     generator: sufficiency_teacher
-    underspecified_share: 0.4
+    underspecified_share: 0.3
+    history_share: 0.3

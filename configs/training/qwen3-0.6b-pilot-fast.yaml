@@ -1,0 +1,31 @@
+# Full-parameter SFT of Qwen3-0.6B-Base on the pilot export: optimized path (#62, docs/training.md).
+# Same data, 64 random examples per step, loss and optimizer as qwen3-0.6b-pilot.yaml (the reference).
+# One RTX PRO 6000 (96 GB). Needs a Python with headers (uv-managed) and `kernels`.
+#
+# 1 GPU:   CZECH_CORPUS_DATA=... CUDA_VISIBLE_DEVICES=7 czech-train train configs/training/qwen3-0.6b-pilot-fast.yaml
+# N GPUs:  torchrun --nproc-per-node N -m czech_train.cli train ... with per_device_train_batch_size x
+#          accumulation x N = 64 (2 GPUs: --set training.gradient_accumulation_steps=1)
+name: qwen3-0.6b-pilot-fast
+seed: 0
+model:
+  name: Qwen/Qwen3-0.6B-Base
+  revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+  attn_implementation: flash_attention_2
+  compile_layers: true    # ~15 s at the start
+data:
+  train: ["${CZECH_CORPUS_DATA}/generation/pilot-export/train.jsonl"]
+  val_fraction: 0.01
+  max_length: 4096
+  chat_template_kwargs: {enable_thinking: false}
+  packing: true           # needs flash_attention_2; sampling strategy and padding do not apply
+training:
+  learning_rate: 2.0e-5
+  num_train_epochs: 2
+  per_device_train_batch_size: 32
+  per_device_eval_batch_size: 8
+  gradient_accumulation_steps: 2
+  eval_steps: 250
+  save_steps: 500
+clearml:
+  project: czech_llm/students
+  tags: [pilot, qwen3-0.6b]

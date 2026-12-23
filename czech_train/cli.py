@@ -1,4 +1,4 @@
-"""czech-train: prepare (tokenise + batch plan), train, export.
+"""czech-train: prepare (tokenise + batch plan), train, bench (throughput and memory), export.
 
 Single GPU:  CUDA_VISIBLE_DEVICES=1 czech-train train configs/training/qwen3-0.6b-pilot.yaml
 DDP:         CUDA_VISIBLE_DEVICES=1,3,5,6 torchrun --nproc_per_node 4 -m czech_train.cli train CONFIG
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 
 
 def _config(args):
@@ -36,6 +37,12 @@ def cmd_train(args) -> None:
     train(_config(args), resume=args.resume, allow_config_change=args.allow_config_change)
 
 
+def cmd_bench(args) -> None:
+    from .bench import bench
+
+    bench(_config(args), steps=args.steps, warmup=args.warmup, memory_gib=args.memory_gib)
+
+
 def cmd_export(args) -> None:
     from .train import export_checkpoint
 
@@ -43,6 +50,8 @@ def cmd_export(args) -> None:
 
 
 def main(argv=None) -> None:
+    # Micro-batch shapes vary; without this the allocator reserves far more than it uses.
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     ap = argparse.ArgumentParser(prog="czech-train", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -64,6 +73,13 @@ def main(argv=None) -> None:
     p.add_argument("--allow-config-change", action="store_true",
                    help="resume although the config or the batch layout (world size, samples per step) changed")
     p.set_defaults(func=cmd_train)
+
+    p = sub.add_parser("bench", help="measure training throughput and memory (torchrun for DDP)")
+    with_config(p)
+    p.add_argument("--steps", type=int, default=60, help="measured optimizer steps")
+    p.add_argument("--warmup", type=int, default=15, help="steps before measuring (compilation, allocator)")
+    p.add_argument("--memory-gib", type=float, default=None, help="cap the GPU memory to emulate a smaller card")
+    p.set_defaults(func=cmd_bench)
 
     p = sub.add_parser("export", help="export a Trainer checkpoint as a BF16 HF model for inference")
     p.add_argument("checkpoint")

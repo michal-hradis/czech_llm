@@ -313,7 +313,7 @@ tasks:
         relevant candidate.
     parameters:
       - {name: n_candidates, values: "3-8"}
-      - {name: length, values: "1-4 sentences or <= N words"}
+      - {name: max_sentences, values: "1-4", default: 3, description: "the summary has at most this many sentences"}
       - {name: show_selection, values: [false, true], default: false, description: "true: the instruction also asks for the ids of the used passages (rendered from the component target)"}
     canonical_target:
       type: text
@@ -331,7 +331,14 @@ tasks:
         Step 1: relevance labels for each candidate from ret.relevance_classify (teacher with
         two-prompt agreement; the seed passage is relevant by construction). Step 2: the teacher
         summarizes only the passages labelled relevant, without seeing the distractors (so leakage
-        is impossible by construction), with the query as focus.
+        is impossible by construction), with the query as focus. Implemented route (#35,
+        retrieve_summarize_from_relevance + retrieve_summarize_teacher): the query and candidates
+        of an accepted graded ret.relevance_classify record (one grading prompt, no second-prompt
+        agreement yet); the selection is the candidates graded relevantní; with nothing selected
+        the target is the fixed empty answer without a request; in a share of the instances the
+        relevantní and částečně relevantní candidates are left out (the empty items). Checked:
+        max_sentences and no number or capitalized word found only in non-selected candidates.
+        No judge yet; show_selection=true is not generated.
       resources: [retriever, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver, judge], notes: "passage selection against silver labels; summary by judge"}
@@ -352,7 +359,7 @@ tasks:
             A: "Nová budova kolínské nemocnice byla slavnostně otevřena 4. června. Má 120 lůžek a moderní operační sály."
             B: "V Kolíně byla v pondělí otevřena nová sportovní hala pro dva tisíce diváků."
             C: "Provoz v nové nemocnici zahájí nejprve interní oddělení, chirurgie se do budovy přestěhuje na podzim."
-        parameters: {n_candidates: 3, length: "2 sentences", show_selection: false}
+        parameters: {n_candidates: 3, max_sentences: 2, show_selection: false}
         target:
           text: "Nová budova nemocnice v Kolíně byla otevřena 4. června a má 120 lůžek a moderní operační sály. Jako první v ní začne fungovat interní oddělení, chirurgie se přestěhuje na podzim."
           components:

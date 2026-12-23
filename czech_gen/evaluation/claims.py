@@ -333,7 +333,7 @@ class ClaimsToVerify(Sampler):
     kind (claim_kind), the annotated passage and n_passages - 1 retrieved distractor passages
     (BM25 on the claim) of other split components, in a seeded order."""
     name = "claims_to_verify"
-    version = "1"
+    version = "2"          # 2: construction evidence offsets relative to the passage (were shifted)
 
     def __init__(self):
         self._index = {}
@@ -378,8 +378,8 @@ class ClaimsToVerify(Sampler):
         main = f"passages.{ids[0]}"
         derived = [_generated(rec, "claim", [main], construction=params["claim_kind"], change=hyp["change"],
                               label_from=spec.get("label_from", DEFAULT_LABEL_FROM),
-                              evidence={"source_id": ids[0], "start": hyp["ev_start"] - span[0],
-                                        "end": hyp["ev_end"] - span[0]},
+                              evidence={"source_id": ids[0], "start": hyp["ev_start"],     # offsets in the
+                                        "end": hyp["ev_end"]},                          # passage (ids[0])
                               **({"original": hyp["original"]} if "original" in hyp else {}))]
         return make_instance(task_id=task["id"], parameters=params, input=inp, sources=sources, sampler=self.info(),
                              seed=ctx.seed, strata={**stratum, "from_record": rec["record_id"]}, derived=derived)

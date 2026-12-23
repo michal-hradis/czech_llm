@@ -495,3 +495,40 @@ def test_composed_ranking_and_correction_prompts_are_consistent(cat, presenter, 
                 assert "odpověz, že" not in user
             if rec["task_id"] == "ret.relevant_span_highlight" and m["rendering"].startswith("json"):
                 assert "null" in user
+
+
+# Parameters that decide whether the target is empty (the number of things to find or change,
+# or the drawn result itself). An empty-answer clause conditioned on them would be shown only
+# when the answer is empty, giving the label away; condition it on the operation or design instead.
+_OUTCOME_KEYS = {"result", "n_targets", "n_matches", "n_edits", "n_mentions", "n_errors", "n_claims"}
+
+
+def test_empty_clause_does_not_depend_on_the_outcome():
+    import yaml
+    spec = yaml.safe_load((Path(__file__).resolve().parents[1] / "tasks/presentation/tasks.yaml").read_text())
+    tasks = spec.get("tasks", spec)
+    leaks = {tid: sorted(set(t["empty"]) & _OUTCOME_KEYS) for tid, t in tasks.items()
+             if isinstance(t, dict) and isinstance(t.get("empty"), dict) and set(t["empty"]) & _OUTCOME_KEYS}
+    assert not leaks, leaks
+
+
+def test_coreference_type_note_follows_the_mode(presenter, records):
+    """given_entity labels every mention "zmínka"; only cluster mode uses E1, E2, … (#90 review)."""
+    rec = by_task(records, "ext.coreference", mode="given_entity")[0]
+    clusters = copy.deepcopy(rec)
+    clusters["parameters"]["mode"] = "clusters"
+    clusters["input"].pop("entity", None)
+    for s in clusters["target"]["spans"]:
+        s["label"] = "E1"
+    clusters["target"]["label_set"] = ["E1"]
+    for r, want, other in ((rec, '"zmínka"', "E1, E2"), (clusters, "E1, E2", '"zmínka"')):
+        seen = 0
+        for seed in range(40):
+            for rendering in ("json_records", "json_offsets"):
+                ex = presenter.example(r, seed=seed, epoch=0, rendering=rendering)
+                if ex is None:
+                    continue
+                prompt = ex["messages"][0]["content"]
+                assert other not in prompt, (rendering, prompt)
+                seen += want in prompt
+        assert seen, r["parameters"]["mode"]

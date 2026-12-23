@@ -1,0 +1,80 @@
+# Teacher generators of #34, priority 2 rewriting: rw.paraphrase, rw.simplify, rw.register_transfer
+# (teacher registers), rw.speech_perspective, and rw.expand_notes by reverse construction from the
+# atomic claims of a passage (ext.atomic_claims, #36: the claims are the notes, the passage is the
+# target; no further call). A smoke run (mode: smoke): Gemma 4 31B IT (Apache 2.0) through
+# OpenRouter, thinking off; production runs use the teacher chosen in #8.
+# standard_from_colloquial is deterministic: configs/generation/det_colloquial.yaml.
+# docs/teacher_generation_ext.md.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/teacher_ext_rewriting.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_ext_rewriting.yaml --out DIR
+#   uv run czech-gen sample   ...     # rw.expand_notes from the accepted claim annotations
+#   uv run czech-gen generate ...
+#   uv run czech-gen validate --config configs/generation/teacher_ext_rewriting.yaml --out DIR
+name: teacher-ext-rewriting
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 341
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  rw.paraphrase:
+    n: 12
+    sampler: rewrite_passage
+    generator: paraphrase_teacher
+    length_words: [15, 150]
+    keep_share: 0.25
+    parameters:
+      degree: {choice: {strong: 2, light: 1}}
+      keep_sentence_count: {choice: {false: 3, true: 1}}
+  rw.simplify:
+    n: 12
+    sampler: rewrite_passage
+    generator: simplify_teacher
+    length_words: [40, 220]
+    parameters:
+      audience: {choice: {general_public: 2, children_10_12: 1, non_native_b1: 1, plain_language_official: 1}}
+      terms: {choice: {explain: 3, replace: 1, keep: 1}}
+      may_split_sentences: {choice: {true: 4, false: 1}}
+  rw.register_transfer:
+    n: 10
+    sampler: rewrite_passage
+    generator: register_teacher
+    length_words: [15, 150]
+    parameters:
+      target_register: {choice: {formal: 2, informal: 2, journalistic: 1, scientific: 1, administrative: 1}}
+      keep_vocabulary: false
+  rw.speech_perspective:
+    n: 14
+    sampler: rewrite_passage
+    generator: perspective_teacher
+    length_words: [15, 120]
+    absent_share: 0.0
+    parameters:
+      transformation: {choice: {direct_to_indirect: 2, indirect_to_direct: 2, first_to_third_person: 1, ty_to_vy: 1,
+                                vy_to_ty: 1, active_to_passive: 1, passive_to_active: 1}}
+  # the claims are the notes of rw.expand_notes; all explicit claims, of every kind
+  ext.atomic_claims:
+    n: 30
+    sampler: generic_text
+    generator: claims_teacher
+    length_words: [40, 150]
+    select: {genre: [news, periodical, encyclopedic, administrative], period: ["1990-2009", "2010+"]}
+    parameters:
+      include_inferred: false
+      structure: claims
+      claim_types: all
+  rw.expand_notes:
+    n: 20
+    from_task: ext.atomic_claims
+    sampler: notes_from_claims
+    generator: expand_notes_original
+    parameters:
+      ordered: {choice: {true: 2, false: 1}}

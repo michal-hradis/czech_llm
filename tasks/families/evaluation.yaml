@@ -240,3 +240,169 @@ tasks:
       stylistic requirements (audience, style of queries) are always met in the data. The correct
       answer's compliance is assumed, which is silver for teacher records.
     related: [eval.response_errors, eval.refine]
+
+  - id: eval.claim_coverage
+    name: Pokrytí referenčních tvrzení v textu
+    purpose: Given a list of reference claims and a text (a summary, an answer, a report), decide for each claim whether the text states it, leaves it out, or contradicts it.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: claims, description: "2-9 labelled reference claims, each a standalone Czech sentence"}
+      - {name: response, description: "a short text (2-9 sentences) that states some of the claims, possibly other information, and possibly the opposite of a claim"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm]
+      select: {genre: [news, periodical, encyclopedic]}
+      unit: passage
+      length_words: [30, 200]
+      notes: >-
+        Built from a claim annotation of a real passage (ext.atomic_claims). The text is a teacher
+        verbalization (gen.data_to_text, route claims) of a chosen subset of its claims, possibly
+        with an unstated claim and a contradicting edit of another claim; the reference claims are
+        the verbalized claims, 0-3 left out and the edited claims. The labels are known from the
+        construction (which claim each sentence states).
+    parameters:
+      - {name: n_missing, values: 0-3, description: "number of reference claims the text leaves out; not stated"}
+      - {name: n_contradicted, values: 0-1, description: "number of reference claims the text contradicts; not stated"}
+    canonical_target:
+      type: labels
+      label_set: [obsaženo, chybí, v rozporu]
+      notes: >-
+        One label per claim (per_item). obsaženo: the text states the claim, in any wording; chybí:
+        the text does not state it (other information in the text does not matter); v rozporu: the
+        text states something incompatible with it.
+    representations:
+      default: per_item_lines
+      supported: [per_item_lines, json]
+    generation:
+      method: teacher
+      description: >-
+        Projection of a gen.data_to_text record of the claims route: the teacher wrote one sentence
+        per given fact and said which fact each sentence states; numbers and dates are checked by
+        code. The labels follow from the plan of the verbalized facts (claims, an unstated claim,
+        a contradicting edit) and from the claims left out. No extra call.
+      resources: [teacher_llm]
+    validation:
+      evaluation:
+        approach: [silver]
+        notes: the claims and the text are a teacher's; the labels are known by construction
+      target:
+        - every reference claim labelled once
+        - obsaženo exactly for the verbalized claims, v rozporu for the edited ones, chybí for the left-out ones
+      format: [every claim id labelled once, labels in the set]
+      metric: [per-claim accuracy, macro-F1 over the three labels, recall of chybí]
+    edge_cases:
+      description: "A text that states every claim (no chybí), and a text that contradicts a claim."
+      share: 0.2
+    benchmark:
+      initial: false
+    instructions:
+      - text: "U každého tvrzení urči, zda ho text obsahuje, zda v textu chybí, nebo zda je s textem v rozporu."
+        style: descriptive
+      - text: "Které z těchto bodů text pokrývá?"
+        style: terse
+      - text: "Projdi ty body a řekni mi u každého, jestli ho v tom textu najdu."
+        style: user_request
+      - text: "Ke každému tvrzení napiš „obsaženo“, „chybí“, nebo „v rozporu“ podle toho, jak ho text podává. Jiné informace v textu nehodnoť."
+        style: explicit_output
+        heldout: true
+    examples:
+      - input:
+          claims:
+            t1: "Továrna v Olomouci zaměstná 300 lidí."
+            t2: "Výroba v továrně začne v lednu."
+            t3: "Investice dosáhla dvou miliard korun."
+          response: "V Olomouci vyroste nová továrna. Práci v ní najde 300 lidí. Výrobu chce firma zahájit v březnu."
+        parameters: {n_missing: 1, n_contradicted: 1}
+        target:
+          per_item: {t1: [obsaženo], t2: [v rozporu], t3: [chybí]}
+          label_set: [obsaženo, chybí, v rozporu]
+        representation: per_item_lines
+        output: "t1: obsaženo\nt2: v rozporu\nt3: chybí"
+    limitations: >-
+      Claims of one passage can overlap, so a left-out claim may still follow from a stated one;
+      the construction then labels it chybí. The verbalization is checked for numbers and dates
+      only, not by a judge.
+    related: [sum.faithfulness_check, eval.citation_check, ext.atomic_claims, sem.shared_unique]
+
+  - id: eval.citation_check
+    name: Kontrola citací a nepodložených tvrzení
+    purpose: Given source passages and the sentences of a response, each citing one source, decide for each sentence whether its cited source supports it, another source supports it instead, a source contradicts it, or no source supports it (an unsupported, hallucinated statement).
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: sentences, description: "2-9 numbered response sentences, each ending with the label of the source it cites"}
+      - {name: passages, description: "2 labelled source passages (A, B)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm, retriever]
+      select: {genre: [news, periodical, encyclopedic]}
+      unit: passage
+      length_words: [30, 200]
+      notes: >-
+        As eval.claim_coverage: the sentences are a teacher verbalization of claims of the main
+        passage, of an unstated claim and of a contradicting edit. The other source is a passage
+        of another document and split component (a random passage of the selection, not a
+        retrieval neighbour, so that it bears on none of the sentences). Each sentence cites the
+        main passage, or the other one for a deliberately wrong citation.
+    parameters:
+      - {name: n_errors, values: 0-4, description: "number of sentences that are not doloženo; not stated"}
+    canonical_target:
+      type: labels
+      label_set: [doloženo, jiný zdroj, v rozporu, nepodloženo]
+      notes: >-
+        One label per sentence (per_item), judged against all sources. doloženo: the cited source
+        states it; jiný zdroj: the cited source does not, another source does; v rozporu: a source
+        states something incompatible with it; nepodloženo: no source states it or anything
+        incompatible with it.
+    representations:
+      default: per_item_lines
+      supported: [per_item_lines, json]
+    generation:
+      method: teacher
+      description: >-
+        Projection of a gen.data_to_text record of the claims route (no extra call): the labels
+        follow from which fact each sentence states (a claim of the main passage, an unstated
+        claim, a contradicting edit) and from the citation the sampler gives it.
+      resources: [teacher_llm, retriever]
+    validation:
+      evaluation:
+        approach: [silver]
+        notes: the sentences are a teacher's; the labels are known by construction
+      target:
+        - every sentence labelled once
+        - the labels follow the plan and the citations
+      format: [every sentence id labelled once, labels in the set]
+      metric: [per-sentence accuracy, macro-F1, recall of nepodloženo and v rozporu]
+    edge_cases:
+      description: "A response whose sentences are all correctly cited (all doloženo)."
+      share: 0.2
+    benchmark:
+      initial: false
+    instructions:
+      - text: "Zkontroluj citace v odpovědi. U každé věty urči, zda ji citovaný zdroj dokládá, zda ji dokládá jiný zdroj, zda je se zdroji v rozporu, nebo zda ji žádný zdroj nepodkládá."
+        style: descriptive
+      - text: "Sedí citace u jednotlivých vět?"
+        style: terse
+      - text: "Mrkni, jestli ty věty opravdu stojí na zdrojích, na které odkazují, a co si odpověď vymyslela."
+        style: user_request
+        heldout: true
+    examples:
+      - input:
+          sentences:
+            "1": "Most přes Labe otevřeli v červnu 1902. [A]"
+            "2": "Most se stavěl tři roky. [A]"
+            "3": "Knihovna sídlí ve škole od roku 1925. [A]"
+            "4": "Most navrhl architekt Josef Fanta. [B]"
+          passages:
+            A: "Nový most přes Labe byl otevřen 14. června 1902. Stavba trvala dva roky."
+            B: "Obecní knihovna se roku 1925 přestěhovala do budovy školy."
+        parameters: {n_errors: 3}
+        target:
+          per_item: {"1": [doloženo], "2": [v rozporu], "3": [jiný zdroj], "4": [nepodloženo]}
+          label_set: [doloženo, jiný zdroj, v rozporu, nepodloženo]
+        representation: per_item_lines
+        output: "1: doloženo\n2: v rozporu\n3: jiný zdroj\n4: nepodloženo"
+    limitations: >-
+      Only the composition's own facts occur: the other source is unrelated, so a wrong citation is
+      easy to see, and a sentence never mixes a supported and an unsupported fact. The verbalization
+      is checked for numbers and dates only, not by a judge.
+    related: [eval.claim_coverage, sem.claim_verify, ret.grounded_answer, sum.faithfulness_check]

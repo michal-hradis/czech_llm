@@ -1,0 +1,36 @@
+# Forward and inverse lemmatization from one annotation (#59, part 1: UD gold): morph.lemmatize on
+# UD passages of several lengths (contiguous sentences of one document), and morph.text_restore
+# derived from its accepted records (the same passage and token annotation, no second
+# annotation). A representative batch on dataset v0.2 train with the definitive bench-0.2
+# exclusions; no teacher, so a production run. docs/generation_deterministic.md.
+#
+#   uv run czech-gen sample   --config configs/generation/det_morph_inverse.yaml --out data/generation/det-59-inverse
+#   uv run czech-gen generate --config ... --out ...      # forward records
+#   uv run czech-gen sample   --config ... --out ...      # inverse instances from them
+#   uv run czech-gen generate --config ... --out ...
+#   uv run czech-gen validate --config ... --out ...
+name: det-morph-inverse
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 59
+tasks:
+  morph.lemmatize:
+    n: 60
+    sampler: ud_sentences
+    generator: ud_annotation
+    length_words: [5, 500]
+    length_bins: {"5-30": 2, "30-120": 2, "120-500": 1}   # contiguous sentences of one document
+    parameters:
+      mode: {choice: {all_words: 2, selected: 1}}
+      lemma_convention: ud
+  morph.text_restore:
+    n: 50                              # at most one per forward record (independent of its n)
+    from_task: morph.lemmatize
+    sampler: text_restore_from_lemmas
+    generator: restore_from_lemmas
+    unchanged_share: 0.1               # selected words that are their own lemma (no change)
+    parameters:
+      mode: {choice: {all_words: 2, selected: 2}}
+      features: {choice: {none: 2, given: 1}}

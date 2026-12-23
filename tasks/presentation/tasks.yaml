@@ -65,6 +65,7 @@ tasks:
         unchanged_marker: {return: [clean_text]}
         removed_list: {return: [removed_lines]}
         edit_json: {return: [removed_lines]}
+        inline_edit_markup: {return: [clean_text]}
       exclude: {flagged_spans: "its clauses speak of errors; an artifact line would be marked with its line break"}
     input: [{field: text, kind: text}]
 
@@ -90,6 +91,8 @@ tasks:
     unstated: {noise_level: the input shows it, input_kind: provenance of the target}
     renderings:
       exclude: {flagged_spans: the cores ask to correct; flagging without correcting is corr.ocr_flag}
+      require:          # joining lines would mark every line break as replaced, an invisible edit
+        inline_edit_markup: {keep_line_breaks: [true]}
     input: [{field: text, kind: text}]
 
   corr.ocr_select:
@@ -119,6 +122,32 @@ tasks:
     stated: []
     input: [{field: text, kind: text}]
 
+  corr.grammar_correct:
+    empty: true
+    partition: {}
+    stated:
+      - param: also_spelling
+        when: {also_spelling: [true]}
+        text: ["Oprav i pravopisné chyby.", "Opravuj gramatické i pravopisné chyby.", "Oprav také překlepy a pravopis."]
+      - param: also_spelling
+        when: {also_spelling: [false]}
+        text: ["Opravuj jen gramatiku, pravopis neřeš.", "Oprav pouze gramatické chyby."]
+    unstated: {error_source: how the errors arose does not change what is corrected}
+    supported: {error_source: [synthetic]}
+    renderings:
+      exclude: {flagged_spans: the cores ask to correct; flagging without correcting is another task}
+    input: [{field: text, kind: text}]
+
+  corr.abbreviation_expand:
+    empty: true
+    partition: {}
+    stated:
+      - param: inflect
+        text: ["Plné znění uveď ve tvaru, který vyžaduje věta.", "Rozepsané slovo vždy vyskloňuj podle kontextu.", ""]
+    unstated: {}
+    supported: {scope: [all], inflect: [true]}
+    input: [{field: text, kind: text}]
+
   corr.spelling_correct:
     empty: true
     partition: {}
@@ -128,6 +157,47 @@ tasks:
       exclude: {flagged_spans: the cores ask to correct; flagging without correcting is corr.ocr_flag}
     input: [{field: text, kind: text}]
 
+  corr.capitalization_restore:
+    empty: true
+    partition: {}
+    stated: []
+    unstated: {corruption: the input shows it; every core asks to restore the case and change nothing else}
+    renderings:
+      require:          # an upper-cased passage changes every word: shown as the corrected text
+        edit_list: {corruption: [lowercase, sentence_start, names, mixed, none]}
+        edit_json: {corruption: [lowercase, sentence_start, names, mixed, none]}
+        inline_corrections: {corruption: [lowercase, sentence_start, names, mixed, none]}
+        inline_edit_markup: {corruption: [lowercase, sentence_start, names, mixed, none]}
+    input: [{field: text, kind: text}]
+
+  corr.numeric_normalize:
+    empty: true
+    partition: {target_form: [iso_date, digits, words]}
+    stated:
+      - param: expression_types
+        when: {expression_types: [numbers]}
+        text: ["Týká se to jen počtů (např. návrhů, knih nebo stromů), ne peněžních částek, měr ani dat.",
+               "Převáděj jen čísla vyjadřující počet věcí; částky, jednotky a data ponech, jak jsou."]
+      - param: expression_types
+        when: {expression_types: [currency]}
+        text: ["Převáděj jen peněžní částky; ostatní čísla ponech, jak jsou.",
+               "Týká se to pouze částek v penězích (koruny, zlaté, eura, dolary)."]
+      - param: expression_types
+        when: {expression_types: [units]}
+        text: ["Převáděj jen údaje s jednotkami (délka, hmotnost, objem, plocha, procenta); ostatní čísla ponech.",
+               "Týká se to pouze měr a procent; počty, částky a data neměň."]
+      - param: expression_types
+        when: {expression_types: [dates], target_form: [digits]}
+        text: ["Týká se to jen dat; den zapiš jako „12.“, zbytek data ponech. Ostatní čísla neměň.",
+               "Převáděj pouze data (den slovy -> „12.“); počty, částky a jednotky ponech."]
+      - param: expression_types
+        when: {expression_types: [all]}
+        text: ["Týká se to všech počtů, částek, měr i dat (den data zapiš jako „12.“).",
+               "Převeď všechny takové údaje: počty, peníze, jednotky i dny v datech (jako „12.“)."]
+    unstated: {expression_types: "iso_date: the core says dates (the only generated combination)"}
+    supported: {target_form: [iso_date, digits, words]}
+    input: [{field: text, kind: text}]
+
   corr.whitespace_hyphenation:
     empty: true
     partition: {operations: [dehyphenate, join_lines, word_boundaries, all]}
@@ -135,6 +205,9 @@ tasks:
       - param: keep_paragraphs
         when: {keep_paragraphs: [true], operations: [join_lines, all]}
         text: ["Hranice odstavců zachovej.", "Odstavce oddělené prázdným řádkem ponech.", "Členění na odstavce neměň."]
+    renderings:
+      require:          # a joined line would be marked as a replaced line break, an invisible edit
+        inline_edit_markup: {operations: [dehyphenate, word_boundaries]}
     input: [{field: text, kind: text}]
 
   # ------------------------------------------------------------------ generation
@@ -152,6 +225,53 @@ tasks:
         text: ["Vrať celý text s doplněnými místy, jinak ho neměň.", "Vypiš celý text, ve kterém značky nahradíš doplněným textem; ostatní text ponech beze změny."]
     unstated: {n_gaps: the input shows the markers}
     input: [{field: text, kind: text}]
+
+  gen.format_convert:
+    partition: {}
+    stated:
+      - param: type_normalization
+        when: {type_normalization: [none]}
+        text: ["Hodnoty opiš přesně tak, jak jsou uvedeny, nic nevynechávej ani nepřidávej.", "Obsah neměň: každý údaj převezmi doslova a žádný nevynech ani nepřidej."]
+      - param: type_normalization
+        when: {type_normalization: [numbers]}
+        text: ["Číselné údaje (rok, číslo schůze) zapiš jako čísla JSON, ne jako řetězce; ostatní hodnoty opiš doslova.", "Roky a čísla uveď jako čísla bez uvozovek, ostatní údaje převezmi beze změny."]
+      - param: type_normalization
+        when: {type_normalization: [dates]}
+        text: ["Data převeď do tvaru RRRR-MM-DD (např. 1900-04-03); ostatní hodnoty opiš doslova.", "Datum zapiš ve formátu ISO RRRR-MM-DD, ostatní údaje převezmi beze změny."]
+      # a flattened table: how it was flattened is stated (the student reconstructs the table)
+      - param: from_format
+        when: {from_format: [flat_cells]}
+        text: ["Tabulka se při převodu do textu rozpadla: nejdřív jsou názvy sloupců ({columns}), potom obsah buněk po řádcích tabulky, každá buňka na samostatném řádku. Prázdná buňka je označena „–“.", "Text vznikl rozložením tabulky se sloupci {columns}: na prvních řádcích jsou jejich záhlaví, za nimi buňky řádek po řádku, jedna buňka na řádek; „–“ znamená prázdnou buňku."]
+      - param: from_format
+        when: {from_format: [aligned_columns]}
+        text: ["Tabulka je zapsaná jako prostý text: první řádek je záhlaví a sloupce jsou od sebe oddělené alespoň dvěma mezerami. „–“ znamená prázdnou buňku, ve výsledku ji uveď jako chybějící údaj.", "Jde o tabulku vytaženou z dokumentu jako prostý text, se sloupci zarovnanými mezerami (mezi sloupci jsou nejméně dvě mezery, první řádek je záhlaví). Prázdné buňky jsou označené „–“."]
+    unstated: {from_format: "the input shows it (except the flattened tables, stated above)"}
+    renderings:
+      require:
+        markdown_table: {to_format: [markdown_table]}
+        json: {to_format: [json]}
+      exclude: {json_object: "several records", prose: "the fixed sentence template cannot be stated to the student"}
+    supported: {to_format: [markdown_table, json]}
+    input: [{field: data, kind: text}]
+
+  gen.record_operations:
+    # by operation, never by the actual result: every filtering command may select nothing
+    empty: {operation: [filter, filter_sort, filter_project_sort, filter_group_count, filter_in, filter_text,
+                        filter_bool, filter_bool_project]}
+    partition: {operation: [filter, sort, project, group_count, join, filter_sort, filter_project_sort,
+                            project_deduplicate, filter_group_count, filter_in, filter_text, filter_bool, sort_multi,
+                            group_multi, group_aggregate, deduplicate, deduplicate_key, join_multi,
+                            filter_bool_project, deduplicate_key_sort]}
+    unstated: {operation: "the command (input) states it", from_format: the input shows it,
+               result: "the records show it; there may be none"}
+    renderings:
+      require:
+        markdown_table: {to_format: [markdown_table]}
+        json: {to_format: [json]}
+    supported: {to_format: [markdown_table, json]}
+    input_placeholders: [command]
+    core_placeholders: [[command]]        # a core quotes the command
+    input: [{field: data, kind: text}]
 
   # ------------------------------------------------------------------ classification
   cls.period_estimate:
@@ -190,6 +310,31 @@ tasks:
         lemmatized_text: {mode: [all_words]}
         selected_answer: {_selected: [1]}
       options: [{set: {field: lemma}}]
+
+  morph.text_restore:
+    partition: {mode: [all_words, selected]}
+    stated:
+      - param: mode
+        when: {mode: [selected]}
+        text: ["Uprav jen slova v hranatých závorkách (závorky odstraň); zbytek textu ponech přesně tak, jak je.",
+               "Změň pouze slova v hranatých závorkách a závorky vynech; ostatní text opiš beze změny.",
+               "Ostatní slova nech, jak jsou; tvar doplň jen u slov v hranatých závorkách a závorky smaž."]
+      - param: mode
+        when: {mode: [all_words]}
+        text: ["Pořadí slov a interpunkci zachovej, nic nepřidávej ani nevynechávej.",
+               "Slova nepřehazuj, nepřidávej ani nevynechávej a interpunkci ponech.",
+               "Zachovej pořadí slov i interpunkci; začátky vět piš s velkým písmenem."]
+      - param: features
+        when: {features: [given]}
+        text: ["U slov v závorkách jsou za svislou čarou uvedeny mluvnické kategorie, které má mít výsledný tvar.",
+               "Za svislou čarou je u slova uvedeno, v jakém tvaru má být (pád, číslo, čas, …); údaje do výsledku nepiš.",
+               "Údaje za svislou čarou (pád, číslo, osoba, čas, …) určují požadovaný tvar slova; v odpovědi je vynech."]
+    unstated: {n_selected: the brackets show it, lemma_convention: the input lemmas show it, period: the input shows it}
+    input: [{field: text, kind: text}]
+    renderings:
+      # all_words rewrites every word: an edit list would repeat the whole passage (and is
+      # ambiguous when one lemma is restored to different forms); the full text is the answer
+      require: {edit_list: {mode: [selected]}}
 
   morph.pos_tag:
     partition: {mode: [all_words, selected]}
@@ -252,6 +397,70 @@ tasks:
         - when: {unit: [line]}
           set: {joiner: "\n"}
 
+  ext.temporal_expressions:
+    empty: true
+    fill: {span_noun: časový údaj, span_noun_pl: časové údaje,
+           typ_note: '; každý objekt má navíc klíč "hodnota" s normalizovanou hodnotou (datum RRRR-MM-DD, neúplné datum RRRR-MM nebo RRRR, čas T14:30, doba trvání P3D, P2W, P5M, P1Y, PT4H nebo PT30M, období 1880/1889, opakování XXXX-WXX-3 pro každou středu), nebo null, když hodnotu nelze určit',
+           typ_value: 'typ údaje, "hodnota": normalizovaná hodnota (datum RRRR-MM-DD nebo RRRR-MM nebo RRRR, čas T14:30, doba trvání P3D/P2W/P5M/P1Y/PT4H/PT30M, období 1880/1889, opakování XXXX-WXX-3) nebo null'}
+    partition: {}
+    stated:
+      - param: types
+        text: ["Hledej jen tyto typy údajů: {types}.", "Zajímají mě pouze tyto typy: {types}; ostatní vynech.",
+               "Typy údajů: {types}."]
+      - param: resolve_relative
+        when: {resolve_relative: [true]}
+        text: ["Text dokumentu je ze dne {reference_date}; relativní údaje (např. „včera“) vztahuj k tomuto dni.",
+               "Dokument pochází ze dne {reference_date}.", "Datum dokumentu: {reference_date}."]
+      - param: resolve_relative
+        when: {resolve_relative: [false]}
+        text: ["Datum dokumentu není známo.", ""]
+    input_placeholders: [reference_date]
+    input: [{field: text, kind: text}]
+
+  ext.lexical_match:
+    empty: true          # the same clause whatever the result, so it does not give the answer away
+    fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: '; "typ" je vždy "shoda"', typ_value: '"shoda"',
+           tag_examples: "<shoda>…</shoda>"}
+    partition: {}
+    stated: []
+    unstated: {operation: "the command (input) states the request", matching: "the command (input) states it",
+               occurrence: "the command (input) states it", unit: "the command (input) states it",
+               condition: "the command (input) states it", distance: "the command (input) states it",
+               delimiter: "the command (input) states it", include_delimiters: "the command (input) states it",
+               result: "the text shows it; there may be nothing"}
+    renderings:
+      require:          # a list of occurrences repeats the term: they are marked in the text; the other requests ask to list
+        span_list: {operation: [context, quote_source, boolean, proximity, delimited]}
+        json_records: {operation: [context, quote_source, boolean, proximity, delimited]}
+        inline_tags: {operation: [occurrences]}
+    input_placeholders: [command]
+    core_placeholders: [[command]]
+    input: [{field: text, kind: text}]
+
+  ext.language_spans:
+    empty: true          # n_runs 0 gives an empty answer; the clause is drawn whatever the answer
+    fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: "; typ je jazyk úseku", typ_value: jazyk,
+           tag_examples: "<angličtina>…</angličtina>, <němčina>…</němčina> nebo <slovenština>…</slovenština>",
+           types: "angličtina, němčina, slovenština"}
+    partition: {}
+    stated:
+      # the label set, never the language of this passage
+      - param: language
+        text: ["Jazyky, které rozlišuješ: angličtina, němčina, slovenština.", "Jako jazyk uveď angličtina, němčina nebo slovenština.", "Cizí jazyk pojmenuj jedním z těchto názvů: angličtina, němčina, slovenština."]
+    unstated: {n_runs: "the text shows it; there may be none"}
+    input: [{field: text, kind: text}]
+
+  morph.word_extract:
+    empty: true          # the same clause whatever the result, so it does not give the answer away
+    fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: '; "typ" je vždy "slovo"', typ_value: '"slovo"',
+           tag_examples: "<slovo>…</slovo>"}
+    partition: {}
+    stated: []
+    unstated: {criterion: "the command (input) states the criterion", result: "the text shows it; there may be nothing"}
+    input_placeholders: [command]
+    core_placeholders: [[command]]
+    input: [{field: text, kind: text}]
+
   ext.text_diff:
     empty: true
     partition: {unit: [word, sentence]}
@@ -296,6 +505,74 @@ tasks:
     input: [{field: sentence, kind: sentence}, {field: text, kind: text}]
     fixed_ids: true
 
+  seg.unit_align:
+    partition: {}
+    stated:
+      - param: segmentation
+        when: {segmentation: [resegmented, lines]}
+        text: ["Jeden úsek může odpovídat i několika úsekům druhé verze.", "Verze jsou rozdělené jinak, takže jeden úsek může odpovídat více úsekům."]
+      - param: allow_unaligned
+        when: {allow_unaligned: [true]}
+        text: ["Některý úsek nemusí mít v druhé verzi protějšek.", "Úsek, který v druhé verzi chybí nebo do textu nepatří, uveď bez protějšku."]
+    unstated: {noise: the input shows it, reordered: the input shows it, n_units: the input shows it,
+               unit: the input shows it}
+    input: [{field: left, kind: version_a}, {field: right, kind: version_b}]
+    fixed_ids: true
+
+  seg.continuation_select:
+    empty: {may_be_none: [true]}
+    partition: {}
+    stated:
+      - param: may_be_none
+        when: {may_be_none: [true]}
+        text: ["Je možné, že původní pokračování mezi možnostmi není.", "Původní pokračování mezi nabídnutými pasážemi být nemusí."]
+    unstated: {n_candidates: the input shows it, distractors: provenance of the candidates, unit: the input shows it}
+    input: [{field: text, kind: text}, {field: candidates, kind: options}]
+    shuffle: true
+
+  seg.topic_segment:
+    partition: {titles: [none, generated, original]}
+    param_placeholders: [n_sections]
+    stated:
+      - param: n_segments
+        when: {n_segments: [given]}
+        text: ["Počet částí: {n_sections}.", "Text má být rozdělen přesně na tolik částí: {n_sections}."]
+    unstated:
+      paragraph_breaks: the input shows it
+      n_sections: stated only for n_segments=given
+    renderings:
+      require:
+        titled_segments: {titles: [generated, original]}
+        blank_line_separated: {titles: [none]}
+        separator_tag: {titles: [none]}
+        numbered_segments: {titles: [none]}
+      exclude: {first_words: "prefixes of the segments; no format clause"}
+    input: [{field: text, kind: text}]
+
+  seg.section_type:
+    partition: {}
+    input_placeholders: [label_set]
+    stated:
+      - param: label_set
+        text: ["Typy úseků: {label_set}.", "Použij tyto typy: {label_set}."]
+      - param: other
+        note: jiné for a block that fits none of the types
+        text: ["Úsek, který neodpovídá žádnému typu, označ „jiné“.", "Když žádný typ nesedí, napiš „jiné“."]
+    unstated: {label_set_kind: the label set shows it}
+    supported: {multi_label: [false]}
+    renderings:
+      exclude: {label_list: "one label per block, keyed by its identifier"}
+    input: [{field: blocks, kind: items}]
+
+  seg.article_split:
+    partition: {}
+    stated: []
+    supported: {page_kind: [synthetic], titles: [none]}
+    unstated: {include_ads: "synthetic pages have no advertisements; the instruction need not mention them"}
+    renderings:
+      exclude: {first_words: "prefixes of the segments; no format clause"}
+    input: [{field: text, kind: text}]
+
   seg.split:
     partition: {unit: [sentence, paragraph]}
     stated: []
@@ -324,17 +601,55 @@ tasks:
     input: [{field: text, kind: text}]
 
   # ------------------------------------------------------------------ summarization / rewriting / translation
+  rw.anonymize:
+    empty: true
+    partition: {}
+    stated:
+      - param: mode
+        when: {mode: [placeholder]}
+        text: ["Každý takový údaj nahraď značkou jeho druhu s pořadovým číslem ({labels} atd.). Čísluj zvlášť pro každý druh v pořadí prvního výskytu; stejný údaj dostane při každém dalším výskytu stejné číslo. Jména osob a všechny ostatní údaje ponech beze změny.",
+               "Místo každého údaje napiš značku s druhem údaje a pořadovým číslem, např. {labels}. Každý druh má vlastní číslování podle pořadí prvního výskytu a opakovaný stejný údaj má vždy stejné číslo. Jména osob ani jiné údaje neměň.",
+               "Použij značky {labels}, …: čísluj je zvlášť pro každý druh údaje v pořadí prvního výskytu a stejnému údaji dej při opakování stejné číslo. Jména osob a ostatní údaje zůstanou, jak jsou."]
+      - param: mode
+        when: {mode: [marker]}
+        text: ["Každý takový údaj nahraď značkou [ANONYMIZOVÁNO]. Jména osob a všechny ostatní údaje ponech beze změny.",
+               "Místo každého z nich napiš [ANONYMIZOVÁNO]; jména osob ani jiné údaje neměň.",
+               "Na jejich místo dej značku [ANONYMIZOVÁNO]. Jména osob a ostatní údaje zůstanou, jak jsou."]
+      - param: mode
+        when: {mode: [mask]}
+        text: ["V každém takovém údaji nahraď každé písmeno a číslici znakem X; mezery, tečky, čárky, lomítka, pomlčky a zavináče ponech. Jména osob a všechny ostatní údaje ponech beze změny.",
+               "Údaje zamaskuj: každé písmeno a každou číslici přepiš na X, ostatní znaky nech na místě. Jména osob ani jiné údaje neměň.",
+               "Každý znak těchto údajů, který je písmenem nebo číslicí, nahraď velkým X; interpunkci a mezery zachovej. Jména osob a ostatní údaje zůstanou, jak jsou."]
+    unstated: {n_targets: "the text shows it; there may be none", types: "the core's {what} placeholder names them"}
+    supported: {mode: [placeholder, marker, mask]}
+    input_placeholders: [what, labels]
+    core_placeholders: [what]               # a core names the requested types
+    input: [{field: text, kind: text}]
+
   rw.selective_edit:
-    empty: {n_matches: [0]}
-    partition: {operation: [replace, remove, redact, remove_sentence]}
+    empty: true
+    partition: {operation: [replace, remove, redact, remove_sentence, case, wrap, remove_chars, replace_chars,
+                            remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup, compound]}
     stated:
       - param: matching
+        when: {matching: [exact_word], operation: [replace, remove, redact, remove_sentence]}
         text: ["Hledej přesně tento tvar jako celé slovo a rozlišuj velká a malá písmena.",
                "Počítá se jen přesná shoda celých slov včetně velkých a malých písmen; jiné tvary nebo výskyty uvnitř delších slov se nepočítají.",
                "Jde jen o přesně tento řetězec jako samostatné slovo (s ohledem na velká a malá písmena)."]
+      - param: matching
+        when: {matching: [exact_string], operation: [replace, remove, redact, remove_sentence]}
+        text: ["Hledej přesně tento řetězec znaků kdekoli, i uvnitř delších slov, a rozlišuj velká a malá písmena.",
+               "Počítá se každý výskyt těchto znaků, i jako část jiného slova, ale jen se stejnými velkými a malými písmeny.",
+               "Jde o přesně tento řetězec, i když je součástí delšího slova (velká a malá písmena se rozlišují)."]
       - param: occurrence
         when: {occurrence: [first], operation: [replace, remove, redact]}
         text: ["Uprav jen první výskyt.", "Týká se to pouze prvního výskytu.", "Změň jen jeho první výskyt, další nech."]
+      - param: occurrence
+        when: {occurrence: [second], operation: [replace, remove, redact]}
+        text: ["Uprav jen druhý výskyt.", "Týká se to pouze druhého výskytu.", "Změň jen jeho druhý výskyt, ostatní nech."]
+      - param: occurrence
+        when: {occurrence: [third], operation: [replace, remove, redact]}
+        text: ["Uprav jen třetí výskyt.", "Týká se to pouze třetího výskytu.", "Změň jen jeho třetí výskyt, ostatní nech."]
       - param: occurrence
         when: {occurrence: [last], operation: [replace, remove, redact]}
         text: ["Uprav jen poslední výskyt.", "Týká se to pouze posledního výskytu.", "Změň jen jeho poslední výskyt, předchozí nech."]
@@ -345,14 +660,36 @@ tasks:
         when: {occurrence: [first], operation: [remove_sentence]}
         text: ["Odstraň jen větu s jeho prvním výskytem.", "Týká se to jen věty, ve které se vyskytuje poprvé."]
       - param: occurrence
+        when: {occurrence: [second], operation: [remove_sentence]}
+        text: ["Odstraň jen větu s jeho druhým výskytem.", "Týká se to jen věty, ve které se vyskytuje podruhé."]
+      - param: occurrence
+        when: {occurrence: [third], operation: [remove_sentence]}
+        text: ["Odstraň jen větu s jeho třetím výskytem.", "Týká se to jen věty, ve které se vyskytuje potřetí."]
+      - param: occurrence
         when: {occurrence: [last], operation: [remove_sentence]}
         text: ["Odstraň jen větu s jeho posledním výskytem.", "Týká se to jen věty, ve které se vyskytuje naposledy."]
       - param: occurrence
         when: {occurrence: [all], operation: [remove_sentence]}
         text: ["Odstraň všechny takové věty.", "Platí to pro každou větu, ve které se vyskytuje.", ""]
-    unstated: {n_matches: "the text shows it; there may be none"}
-    input_placeholders: [pattern, replacement]
-    core_placeholders: [pattern]
+    unstated: {n_matches: "the text shows it; there may be none",
+               n_commands: "the command (input) states the commands", sequencing: "the command (input) states it"}
+    input_placeholders: [pattern, replacement, command]
+    core_placeholders: [[pattern, command]]        # a core quotes the pattern or the command
+    input: [{field: text, kind: text}]
+
+  rw.apply_inline_edits:
+    empty: true
+    unstated: {n_edits: "the text shows the tags; there may be none"}
+    input: [{field: text, kind: text}]
+
+  rw.entity_replace:
+    empty: true
+    partition: {}
+    unstated: {n_mentions: "the text shows it; there may be none", mention_style: "the text shows it",
+               gender: "the names show it"}
+    supported: {gender: [male, female], mention_style: [full_name, full_and_surname]}
+    input_placeholders: [old, new, old_acc, new_acc]
+    core_placeholders: [[old, old_acc]]        # a core names the person (nominative or accusative)
     input: [{field: text, kind: text}]
 
   sum.abstractive:
@@ -426,6 +763,22 @@ tasks:
     supported: {mode: [timeline, arguments, thesis]}
     input: [{field: text, kind: text}]
 
+  hist.archaism_explain:
+    empty: true
+    partition: {}
+    stated:
+      - param: _fields
+        note: the fields of a record are part of the output specification
+        text:
+          - "Ke každému výrazu uveď jako „vyznam“ jeho stručný význam v dnešní češtině (nejvýše 12 slov) a výraz opiš přesně, jak je v textu."
+          - "U každého výrazu napiš krátké vysvětlení v současné češtině; výraz ponech v podobě z textu."
+      - param: max_items
+        text: ["Uveď nejvýše {max_items} výrazů.", "Vyber nanejvýš {max_items} nejdůležitější."]
+    unstated: {}
+    supported: {mode: [find_and_explain]}
+    param_placeholders: [max_items]
+    input: [{field: text, kind: text}]
+
   hist.modernize:
     partition: {}
     stated:
@@ -474,6 +827,143 @@ tasks:
         text: ["Nepřidávej žádné nové informace.", "Nic si nevymýšlej.", "Nevkládej nic, co v textu není."]
     unstated: {incompatible: "a sampling rule (excluded combinations), not a value of the record"}
     input: [{field: text, kind: text}]
+
+  # #34 priority 2 rewriting (czech_gen/teacher_ext/rewrite.py, notes.py; det/colloquial.py)
+  rw.paraphrase:
+    partition: {}
+    input_placeholders: [keep]
+    stated:
+      - param: degree
+        when: {degree: [strong]}
+        text: ["Použij jiná slova i jinou větnou stavbu.", "Formulace i stavba vět se mají výrazně lišit od originálu.", "Text musí znít, jako by ho napsal někdo jiný."]
+      - param: degree
+        when: {degree: [light]}
+        text: ["Stačí mírné přeformulování, větná stavba může zůstat podobná.", "Změň hlavně slova, stavbu vět nemusíš měnit."]
+      - param: preserve
+        when: {preserve: {contains: names}}
+        text: ["Vlastní jména zachovej.", "Jména osob a míst neměň."]
+      - param: preserve
+        when: {preserve: {contains: numbers}}
+        text: ["Všechna čísla a data musí zůstat stejná.", "Čísla a data neměň."]
+      - param: preserve
+        when: {preserve: {contains: quotations}}
+        text: ["Citace v uvozovkách ponech doslovně.", "Text v uvozovkách neměň."]
+      - param: preserve
+        when: {preserve: {contains: terms}}
+        text: ["Výraz „{keep}“ ponech v přesném znění.", "Zachovej doslova: {keep}."]
+      - param: keep_sentence_count
+        when: {keep_sentence_count: [true]}
+        text: ["Počet vět zachovej.", "Výsledek má mít stejný počet vět jako originál."]
+    input: [{field: text, kind: text}]
+
+  rw.simplify:
+    partition: {}
+    stated:
+      - param: audience
+        when: {audience: [general_public]}
+        text: ["Piš pro běžného dospělého čtenáře bez odborných znalostí.", "Text má být srozumitelný i laikovi."]
+      - param: audience
+        when: {audience: [children_10_12]}
+        text: ["Piš pro děti ve věku 10 až 12 let.", "Text má porozumět dítě kolem jedenácti let."]
+      - param: audience
+        when: {audience: [non_native_b1]}
+        text: ["Piš pro cizince, který umí česky na úrovni B1.", "Text musí zvládnout přečíst nerodilý mluvčí se středně pokročilou češtinou."]
+      - param: audience
+        when: {audience: [plain_language_official]}
+        text: ["Jde o úřední text: převeď ho do srozumitelné, jasné češtiny pro občany.", "Úřednický jazyk nahraď jasným a srozumitelným vyjádřením."]
+      - param: terms
+        when: {terms: [explain]}
+        text: ["Odborné pojmy krátce vysvětli.", "Když použiješ odborný pojem, stručně ho vysvětli."]
+      - param: terms
+        when: {terms: [replace]}
+        text: ["Odborné pojmy nahraď běžnými slovy.", "Místo odborných výrazů použij obyčejná slova."]
+      - param: terms
+        when: {terms: [keep]}
+        text: ["Odborné pojmy ponech, nevysvětluj je.", "Odborné termíny neměň."]
+      - param: may_split_sentences
+        when: {may_split_sentences: [false]}
+        text: ["Věty nerozděluj ani nespojuj.", "Počet a hranice vět zachovej."]
+      - param: may_split_sentences
+        when: {may_split_sentences: [true]}
+        text: ["Dlouhé věty můžeš rozdělit.", ""]
+    input: [{field: text, kind: text}]
+
+  rw.register_transfer:
+    empty: true
+    partition: {}
+    stated:
+      - param: target_register
+        when: {target_register: [formal]}
+        text: ["Přepiš ho do formálního, zdvořilého stylu.", "Cílový styl: formální."]
+      - param: target_register
+        when: {target_register: [informal]}
+        text: ["Přepiš ho do neformálního, přátelského stylu.", "Cílový styl: hovorový, jako ve zprávě známému."]
+      - param: target_register
+        when: {target_register: [journalistic]}
+        text: ["Přepiš ho do stylu novinové zprávy.", "Cílový styl: zpravodajský."]
+      - param: target_register
+        when: {target_register: [scientific]}
+        text: ["Přepiš ho odborným stylem.", "Cílový styl: odborný."]
+      - param: target_register
+        when: {target_register: [administrative]}
+        text: ["Přepiš ho úředním stylem.", "Cílový styl: administrativní, jako v úředním dokumentu."]
+      - param: target_register
+        when: {target_register: [standard_from_colloquial]}
+        text: ["Převeď ho z obecné češtiny do spisovné.", "Nespisovné tvary nahraď spisovnými."]
+      - param: keep_vocabulary
+        when: {keep_vocabulary: [true]}
+        text: ["Měň jen nespisovné tvary slov, slovní zásobu ponech.", "Oprav jen tvary, slova a slovosled neměň."]
+    input: [{field: text, kind: text}]
+
+  rw.speech_perspective:
+    empty: true
+    partition: {}
+    param_placeholders: [referent]
+    stated:
+      - param: transformation
+        when: {transformation: [direct_to_indirect]}
+        text: ["Převeď přímou řeč na nepřímou.", "Přímou řeč přepiš jako nepřímou."]
+      - param: transformation
+        when: {transformation: [indirect_to_direct]}
+        text: ["Převeď nepřímou řeč na přímou (v uvozovkách).", "Nepřímou řeč přepiš jako přímou."]
+      - param: transformation
+        when: {transformation: [first_to_third_person]}
+        text: ["Převyprávěj text ve třetí osobě, vypravěč je „{referent}“.", "Místo první osoby piš ve třetí osobě o osobě „{referent}“."]
+      - param: transformation
+        when: {transformation: [ty_to_vy]}
+        text: ["Místo tykání použij vykání.", "Adresátovi vykej, ne tykej."]
+      - param: transformation
+        when: {transformation: [vy_to_ty]}
+        text: ["Místo vykání použij tykání.", "Adresátovi tykej, ne vykej."]
+      - param: transformation
+        when: {transformation: [active_to_passive]}
+        text: ["Činný rod převeď na trpný.", "Věty v činném rodě přepiš do trpného rodu."]
+      - param: transformation
+        when: {transformation: [passive_to_active]}
+        text: ["Trpný rod převeď na činný.", "Věty v trpném rodě přepiš do činného rodu."]
+    unstated: {referent: "named in the first_to_third_person clause"}
+    supported: {transformation: [direct_to_indirect, indirect_to_direct, first_to_third_person, ty_to_vy, vy_to_ty, active_to_passive, passive_to_active]}
+    input: [{field: text, kind: text}]
+
+  rw.expand_notes:
+    partition: {}
+    param_placeholders: [max_sentences]
+    stated:
+      - param: ordered
+        when: {ordered: [false]}
+        text: ["Poznámky nejsou seřazené: text uspořádej logicky.", "Pořadí poznámek neodpovídá pořadí v textu."]
+      - param: target_style
+        when: {target_style: [news]}
+        text: ["Piš stylem novinové zprávy.", "Styl: zpravodajský."]
+      - param: target_style
+        when: {target_style: [report]}
+        text: ["Piš stylem věcné zprávy.", "Styl: úřední zpráva."]
+      - param: target_style
+        when: {target_style: [encyclopedic]}
+        text: ["Piš stylem encyklopedického hesla.", "Styl: encyklopedický."]
+      - param: max_sentences
+        text: ["Počet vět: nejvýše {max_sentences}.", "Nejvyšší povolený počet vět: {max_sentences}."]
+    input: [{field: notes, kind: notes}]
 
   ext.keyphrases:
     fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: '; "typ" je vždy null', typ_value: "null"}
@@ -531,6 +1021,110 @@ tasks:
       require: {label_only: {label_mode: [single]}, label_list: {label_mode: [multi]}}
     input: [{field: text, kind: text}]
 
+  gen.data_to_text:
+    # two routes (the record's generator, `_generator`): data_to_text_teacher verbalizes a catalogue
+    # record (any input format, one sentence or 2-4 sentences, fields may be missing);
+    # facts_verbalizer (#36, route claims) writes one sentence per fact of a fact list, so its
+    # paragraph has as many sentences as facts and nothing is missing
+    partition: {length: [one_sentence, short_paragraph]}
+    stated:
+      - param: length
+        when: {length: [one_sentence]}
+        text: ["Napiš jedinou větu.", "Stačí jedna věta."]
+      - param: length
+        when: {length: [short_paragraph], _generator: [data_to_text_teacher]}
+        text: ["Napiš krátký odstavec o dvou až čtyřech větách.", "Text má mít dvě až čtyři věty."]
+      - param: length
+        when: {length: [short_paragraph], _generator: [facts_verbalizer]}
+        text: ["Napiš krátký odstavec.", "Stačí krátký odstavec.", ""]
+      - param: style
+        when: {style: [encyclopedic]}
+        text: ["Piš stylem encyklopedického hesla.", "Ať to zní jako heslo v encyklopedii.", "Text ať zní jako heslo v encyklopedii."]
+      - param: style
+        when: {style: [news]}
+        text: ["Napiš to jako krátkou novinovou zprávu.", "Piš zpravodajským stylem.", "Piš jako krátkou zprávu."]
+      - param: style
+        when: {style: [neutral]}
+        text: ["Piš věcně.", ""]
+      - param: missing
+        when: {_generator: [data_to_text_teacher]}
+        note: a field shown as "–" or null has no value and is not mentioned
+        text: ["Údaje označené pomlčkou nebo null vynech.", "Co v záznamu chybí (pomlčka, null), vůbec nezmiňuj."]
+      - param: only_data
+        note: only the data's information; every value expressed
+        text: ["Použij všechny údaje a nic nepřidávej.", "Uveď všechno ze záznamu a nic dalšího."]
+    unstated: {input_format: the input shows it}
+    input: [{field: data, kind: data}]
+
+  gen.question_for_answer:
+    partition: {mode: [question, multiple_choice]}
+    input_placeholders: [answer]
+    param_placeholders: [n_distractors]
+    stated:
+      - param: answer
+        text: ["Správná odpověď je „{answer}“.", "Odpovědí má být „{answer}“."]
+      - param: mode
+        when: {mode: [multiple_choice]}
+        text: ["Připoj i nesprávné možnosti odpovědi.", "Jde o otázku s výběrem z možností."]
+      - param: n_distractors
+        when: {mode: [multiple_choice]}
+        text: ["Nesprávných možností má být {n_distractors}; musí být stejného druhu jako odpověď a v textu se nesmí objevit.", "Uveď {n_distractors} věrohodné, ale nesprávné možnosti stejného druhu, které v textu nejsou."]
+      - param: paraphrased
+        when: {paraphrased: [true]}
+        text: ["Otázku formuluj vlastními slovy, nepřebírej formulace z textu.", "Neopisuj větu z textu, zeptej se jinými slovy."]
+      - param: specific
+        note: the question must exclude other candidates of the passage
+        text: ["Otázka musí jednoznačně mířit na tuto odpověď a odpověď v ní nesmí být.", "Odpověď do otázky nepiš; otázka musí mít v textu jen tuto odpověď."]
+    unstated: {question_type: "follows from the answer: a date or year is asked with kdy, a number with kolik"}
+    renderings:
+      require: {lines: {mode: [question]}}
+    input: [{field: text, kind: text}]
+
+  cls.genre_register:
+    partition: {dimension: [genre, document_type, register]}
+    stated:
+      - param: label_set
+        text: ["Vyber z možností: {label_set}.", "Možnosti: {label_set}.", "Na výběr máš: {label_set}."]
+      - param: other
+        note: jiné when no label applies (it is the last label of the set)
+        text: ["Pokud žádná možnost neodpovídá, napiš „jiné“.", "Když se nehodí žádná, odpověz „jiné“."]
+    unstated: {label_source: provenance (metadata or teacher), label_names: the label set shows them}
+    supported: {dimension: [genre, document_type, register]}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: text, kind: text}]
+
+  cls.sentiment_stance:
+    partition: {dimension: [sentiment, emotion, rhetorical_intent]}
+    stated:
+      - param: label_set
+        text: ["Vyber jednu z možností: {label_set}.", "Možnosti: {label_set}.", "Odpověz jedním z označení: {label_set}."]
+    unstated: {granularity: the stated label set shows it}
+    supported: {dimension: [sentiment, emotion, rhetorical_intent], granularity: [3_way, with_mixed]}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: text, kind: text}]
+
+  cls.text_type:
+    partition: {multi_label: [true, false]}
+    stated:
+      - param: label_set
+        text: ["Možné typy: {label_set}.", "Použij tato označení: {label_set}."]
+      - param: multi_label
+        when: {multi_label: [true]}
+        text: ["Pasáž může mít i více označení (např. citovaný názor).", "Jedna pasáž může patřit k více typům."]
+      - param: multi_label
+        when: {multi_label: [false]}
+        text: ["Každé pasáži přiřaď právě jeden typ.", "U každé pasáže uveď jen jeden, převažující typ."]
+      - param: other
+        note: jiné for a passage of none of the types
+        text: ["Pasáž, která není žádným z typů, označ „jiné“.", "Co nesedí na žádný typ, označ jako „jiné“."]
+    unstated: {n_items: the input shows it}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason,
+                label_only: the target is per paragraph (a single paragraph too)}
+    input: [{field: items, kind: items}]
+
   cls.custom_categories:
     partition: {multi_label: [true, false]}
     input_placeholders: [categories]
@@ -571,6 +1165,54 @@ tasks:
     input: [{field: text, kind: text}]
     core_placeholders: [to_lang]
 
+  tr.constrained_translate:
+    partition: {constraint: [markup, layout_lines, translate_only_marked, keep_quotations_original]}
+    stated:
+      - param: direction
+        text: ["Překládej {to_lang}.", "Cílový jazyk překladu: {to_lang_name}."]
+      - param: constraint
+        when: {constraint: [markup]}
+        text: ["Značky HTML ponech beze změny, ve stejném pořadí a kolem odpovídajících slov.", "Zachovej všechny značky <b> a <i> a obal jimi přeložená slova, která odpovídají označeným."]
+      - param: constraint
+        when: {constraint: [layout_lines]}
+        text: ["Zachovej stejný počet řádků i prázdné řádky; každý řádek přelož zvlášť.", "Řádky nespojuj ani nerozděluj: překlad má mít stejné řádky jako originál."]
+      - param: constraint
+        when: {constraint: [translate_only_marked]}
+        text: ["Přelož jen větu v uvozovkách „…“; zbytek textu ponech beze změny i s uvozovkami.", "Přelož pouze část mezi uvozovkami „ a “, ostatní text opiš přesně."]
+      - param: constraint
+        when: {constraint: [keep_quotations_original]}
+        text: ["Citace v uvozovkách „…“ nepřekládej, ponech je v původním znění.", "Text v uvozovkách „…“ opiš beze změny, přelož jen zbytek."]
+    supported: {direction: [cs-en, cs-de]}
+    input: [{field: text, kind: text}]
+
+  tr.crosslingual_summary:
+    partition: {length: [one_sentence, "2-3_sentences", max_80_words]}
+    stated:
+      - param: length
+        when: {length: [one_sentence]}
+        text: ["Shrnutí napiš jednou větou.", "Vejdi se do jedné věty."]
+      - param: length
+        when: {length: ["2-3_sentences"]}
+        text: ["Shrnutí napiš ve dvou až třech větách.", "Stačí dvě tři věty."]
+      - param: length
+        when: {length: [max_80_words]}
+        text: ["Shrnutí smí mít nejvýše 80 slov.", "Napiš nejvýše 80 slov."]
+    unstated: {source_language: the input shows it}
+    supported: {mode: [summary]}
+    input: [{field: text, kind: text}]
+
+  tr.align:
+    partition: {}
+    stated:
+      - param: allow_unaligned
+        when: {allow_unaligned: [true]}
+        text: ["Některá věta nemusí mít v druhém textu protějšek.", "Ne každá věta musí mít v druhém textu protějšek."]
+    unstated: {language_pair: the input shows it, n_sentences: the input shows it}
+    renderings:
+      exclude: {side_by_side: "needs the texts of both sides (not determined by the pairs)"}
+    input: [{field: left, kind: source_sentences}, {field: right, kind: translated_sentences}]
+    fixed_ids: true
+
   # ------------------------------------------------------------------ retrieval
   ret.query_generate:
     partition: {}
@@ -589,6 +1231,9 @@ tasks:
       - param: lexical_overlap
         when: {lexical_overlap: [avoid]}
         text: ["Nepoužívej slova z textu, jen vlastní jména jsou povolena.", "Formuluj je vlastními slovy, bez výrazů z textu (kromě jmen)."]
+    # document-free bundles (route document_free) are intermediate annotations: the instruction asks
+    # for queries the passage answers, and known-document requests use metadata the student never sees
+    supported: {query_intent: [factual]}
     input: [{field: text, kind: text}]
 
   # ---- query understanding (#35): query-only inputs, the source passage is never shown
@@ -608,9 +1253,8 @@ tasks:
     input: [{field: query, kind: query}]
 
   ret.query_decompose:
-    partition: {}
+    partition: {mode: [subqueries, need_facets]}
     stated: []
-    supported: {mode: [subqueries]}
     input: [{field: query, kind: query}]
 
   ret.query_classify:
@@ -692,12 +1336,16 @@ tasks:
     partition: {}
     stated: []
     unstated: {n_passages: the input shows it}
-    input: [{field: query, kind: query}, {field: passages, kind: passages}]
+    input: [{field: context, kind: history}, {field: query, kind: query}, {field: passages, kind: passages}]
 
   ret.search_request:
     partition: {}
     stated: []
-    unstated: {form: the input shows it, n_filters: the model must decide it}
+    unstated: {form: the input shows it, n_filters: the model must decide it, shape: the schema states it,
+               variant: the input shows it, schema_format: the input shows it}
+    renderings:
+      require:          # a list-shaped schema (as_list target: no json_object) asks for a list of requests
+        json: {shape: [list]}
     input: [{field: schema, kind: schema}, {field: context, kind: history}, {field: query, kind: query}]
 
   ret.relevance_classify:
@@ -713,6 +1361,19 @@ tasks:
     supported: {criteria: [none]}             # user_defined criteria would have to be stated
     renderings:
       exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
+    shuffle: true
+
+  ret.crosslingual_relevance:
+    partition: {}
+    stated:
+      - param: label_set
+        when: {label_set: [graded]}
+        text: ["Hodnocení: relevantní, částečně relevantní, nebo nerelevantní.", "Použij stupně relevantní / částečně relevantní / nerelevantní."]
+      - param: label_set
+        when: {label_set: [binary]}
+        text: ["Hodnocení: relevantní, nebo nerelevantní.", "Použij jen „relevantní“ a „nerelevantní“."]
+    unstated: {n_candidates: the input shows it, query_language: the input shows it}
     input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
     shuffle: true
 
@@ -764,6 +1425,182 @@ tasks:
         text: ["Kde to jde, uveď i subjekt, vztah a objekt tvrzení; jinak napiš null.", "Pokud tvrzení vyjadřuje vztah dvou věcí, rozepiš ho i na subjekt, vztah a objekt (jinak null)."]
     input: [{field: text, kind: text}]
 
+  ext.custom_entities:
+    empty: true
+    fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: " (typ je název kategorie)", typ_value: název kategorie}
+    partition: {}
+    input_placeholders: [categories]
+    stated:
+      - param: categories
+        text: ["Kategorie: {categories}.", "Hledej výrazy těchto kategorií: {categories}.", "Zajímají mě tyto kategorie: {categories}."]
+      - param: verbatim
+        note: mentions in their exact source form
+        text: ["Výrazy opiš přesně v tom tvaru, v jakém jsou v textu.", "Každý výraz uveď doslova, jak stojí v textu.", ""]
+      - param: allow_nested
+        when: {allow_nested: [true]}
+        text: ["Výraz uvnitř jiného výrazu uveď také, patří-li do jiné kategorie."]
+    unstated: {n_categories: the categories show it, category_source: the categories show it, exclusion: the categories state it}
+    supported: {category_source: [open_category, role_constraint], allow_nested: [false]}
+    input: [{field: text, kind: text}]
+
+  ext.relations:
+    empty: true
+    partition: {mode: [relations_between_entities, attributes_of_entity]}
+    input_placeholders: [relation_set, entity]
+    stated:
+      - param: relation_set
+        text: ["Typy vztahů: {relation_set}.", "Hledej tyto vztahy: {relation_set}.", "Zajímají mě vztahy {relation_set}."]
+      - param: entity
+        when: {mode: [attributes_of_entity]}
+        text: ["Uveď jen vztahy, jejichž subjektem je {entity}.", "Zajímá mě pouze {entity}: vypiš vztahy, kde je subjektem.", "Subjektem každého vztahu musí být {entity}."]
+      - param: verbatim
+        note: subject and object verbatim
+        text: ["Subjekt i objekt opiš přesně v tom tvaru, v jakém jsou v textu.", "Obě strany vztahu uveď doslova z textu.", "Subjekt a objekt převezmi z textu beze změny tvaru."]
+      - param: explicit_only
+        note: only stated relations
+        text: ["Uváděj jen vztahy, které text výslovně uvádí.", "Nic nedomýšlej, jen to, co v textu stojí.", ""]
+    supported: {mode: [relations_between_entities, attributes_of_entity]}
+    renderings:
+      exclude: {prose: "no fixed prose template"}
+    input: [{field: text, kind: text}]
+
+  ext.events:
+    empty: true
+    partition: {}
+    input_placeholders: [event_filter]
+    stated:
+      - param: event_filter
+        when: {event_filter: [type, topic]}
+        text: ["Uveď jen události tohoto druhu: {event_filter}.", "Zajímají mě pouze události typu „{event_filter}“.", "Vypiš jen události, které spadají pod „{event_filter}“."]
+      - param: udalost
+        note: the description field
+        text: ["Klíč udalost obsahuje stručný popis události (nejvýše 12 slov, bez data a místa).", "Do pole udalost napiš krátký popis události vlastními slovy (do 12 slov)."]
+      - param: datum
+        note: the datum field, when requested
+        when: {fields: {contains: datum}}
+        text: ["Datum uveď ve tvaru RRRR, RRRR-MM nebo RRRR-MM-DD jen s tou přesností, jakou text uvádí; relativní datum nebo datum bez roku zapiš jako null.", "Do pole datum zapiš datum ve formátu ISO (RRRR, RRRR-MM nebo RRRR-MM-DD) s přesností podle textu; chybí-li rok nebo jde o relativní údaj, uveď null."]
+      - param: misto
+        note: the misto field, when requested
+        when: {fields: {contains: misto}}
+        text: ["Místo opiš z citace v přesném tvaru; není-li v ní uvedeno, napiš null.", "Pole misto vyplň jen místem uvedeným přímo v citaci (doslova), jinak null."]
+      - param: ucastnici
+        note: the ucastnici field, when requested
+        when: {fields: {contains: ucastnici}}
+        text: ["Účastníky uveď jako seznam výrazů opsaných z textu.", "V poli ucastnici je seznam zúčastněných osob a institucí v přesném znění z textu."]
+      - param: vysledek
+        note: the vysledek field, when requested
+        when: {fields: {contains: vysledek}}
+        text: ["Výsledek popiš několika slovy, nebo uveď null, když ho text neuvádí.", "Do pole vysledek napiš stručně výsledek události, případně null."]
+      - param: citace
+        note: the citace field, when requested
+        when: {fields: {contains: citace}}
+        text: ["Jako citaci doslova opiš větu nebo její část, která o události informuje.", "Pole citace obsahuje přesný úryvek textu, ze kterého událost plyne."]
+    unstated: {fields: the format clause names the keys, n_documents: one passage}
+    supported: {event_filter: [none, type, topic], n_documents: [1]}
+    renderings:
+      exclude: {prose: "no fixed prose template", lines: "list-valued participants have no line template"}
+    input: [{field: text, kind: text}]
+
+  ext.coreference:
+    empty: true
+    fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: " (typ je označení entity E1, E2, …)", typ_value: označení entity}
+    fill_when:                       # given_entity labels every mention "zmínka", not E1, E2, …
+      - when: {mode: [given_entity]}
+        set: {typ_note: '; "typ" je vždy "zmínka"', typ_value: '"zmínka"'}
+    partition: {mode: [given_entity, clusters]}
+    input_placeholders: [entity]
+    stated:
+      - param: entity
+        when: {mode: [given_entity]}
+        text: ["Hledané označení: {entity}.", "Jde o zmínky o {entity}.", "Entita: {entity}."]
+      - param: include_pronouns
+        when: {include_pronouns: [true]}
+        text: ["Počítej i zájmena (on, jeho, jí); zvratná zájmena (se, svůj) ne.", "Zahrň i osobní a přivlastňovací zájmena, ne však zvratná."]
+      - param: include_pronouns
+        when: {include_pronouns: [false]}
+        text: ["Zájmena vynech.", "Zájmena neuváděj, jen jména a označení."]
+      - param: include_descriptions
+        when: {include_descriptions: [true]}
+        text: ["Počítej i opisná označení (např. „spisovatel“, „ministerstvo“).", "Zahrň i opisy jako „spisovatel“ nebo „ministerstvo“."]
+      - param: include_descriptions
+        when: {include_descriptions: [false]}
+        text: ["Opisná označení jako „spisovatel“ neuváděj.", "Uváděj jen jména, ne opisy."]
+      - param: clusters
+        note: the cluster convention
+        when: {mode: [clusters]}
+        text: ["Každé osobě nebo organizaci zmíněné aspoň dvakrát přiděl označení E1, E2, … v pořadí první zmínky.", "Entity zmíněné nejméně dvakrát označ E1, E2, … podle toho, která je v textu zmíněna dřív."]
+      - param: maximal
+        note: one whole mention, no nesting
+        text: ["Každou zmínku uveď celou a přesně v tvaru z textu.", "Zmínky opisuj doslova, vždy celé."]
+    supported: {mode: [given_entity, clusters]}
+    input: [{field: text, kind: text}]
+
+  ext.quotations:
+    empty: true
+    partition: {}
+    stated:
+      - param: quote_type
+        when: {quote_type: [direct]}
+        text: ["Uváděj jen přímé citace (slova v uvozovkách).", "Zajímají mě pouze přímé citace."]
+      - param: quote_type
+        when: {quote_type: [indirect]}
+        text: ["Uváděj jen nepřímé citace (reprodukovanou řeč, např. „tvrdí, že …“); obsah uveď bez spojky „že“.", "Zajímají mě jen nepřímé citace; citaci uveď bez úvodního „že“."]
+      - param: quote_type
+        when: {quote_type: [both]}
+        text: ["Uváděj přímé i nepřímé citace; u nepřímé uveď jen obsah bez spojky „že“.", "Zahrň citace přímé i nepřímé (nepřímé bez úvodního „že“)."]
+      - param: with_speaker
+        when: {with_speaker: [true]}
+        text: ["U každé citace uveď mluvčího tak, jak ho text označuje (v téže nebo předchozí větě), jinak null.", "Mluvčího opiš z textu; když ho text u citace neuvádí, napiš null."]
+      - param: titles
+        note: quoted titles and terms are not quotations
+        text: ["Názvy a termíny v uvozovkách nejsou citace.", "Uvozovky kolem názvu díla nebo pojmu citaci neoznačují.", ""]
+      - param: typ
+        note: the type field
+        text: ["Typ citace uveď jako „přímá“, nebo „nepřímá“.", "U každé citace napiš typ: přímá, nebo nepřímá."]
+    supported: {quote_type: [direct, indirect, both], with_speaker: [true, false]}
+    renderings:
+      exclude: {lines: "no line template for the optional speaker"}
+    input: [{field: text, kind: text}]
+
+  ext.schema_records:
+    empty: true
+    partition: {verbatim_policy: [verbatim, normalized]}
+    input_placeholders: [schema]
+    stated:
+      - param: verbatim_policy
+        when: {verbatim_policy: [verbatim]}
+        text: ["Hodnoty opiš přesně tak, jak jsou v textu (i data a čísla).", "Všechny hodnoty přepiš z textu doslova, ve stejném tvaru.", "Údaje opisuj z textu beze změn."]
+      - param: verbatim_policy
+        when: {verbatim_policy: [normalized]}
+        text: ["Data uveď ve tvaru RRRR-MM-DD, čísla jako čísla a místa v 1. pádě; ostatní hodnoty opiš přesně z textu.", "Datum převeď na RRRR-MM-DD, číslo zapiš číslicemi a místo v 1. pádě, zbytek opiš doslova."]
+      - param: missing
+        note: a missing value is null
+        text: ["Chybějící údaj uveď jako null.", "Když text údaj neuvádí, napiš null.", "Nic si nedomýšlej; co v textu není, je null."]
+    unstated: {n_fields: the schema lists the fields, schema_style: the schema is shown in its style}
+    supported: {schema_style: [field_list, json_schema, table_header], verbatim_policy: [verbatim, normalized]}
+    renderings:
+      exclude: {lines: "null values have no line template"}
+    input: [{field: text, kind: text}]
+
+  ext.metadata:
+    empty: false
+    partition: {}
+    stated:
+      - param: datum
+        note: the datum field is a year
+        when: {fields: {contains: datum}}
+        text: ["Datum uveď jako rok (RRRR).", "U data stačí rok vydání ve tvaru RRRR."]
+      - param: misto
+        note: the misto field is in the nominative
+        when: {fields: {contains: misto}}
+        text: ["Místo uveď v 1. pádě.", "Místo vydání napiš v základním tvaru (1. pád)."]
+      - param: verbatim
+        note: names copied as written
+        text: ["Název, autora a vydavatele opiš přesně tak, jak jsou v textu, i s případnými chybami.", "Jména a názvy přepiš doslova z textu.", ""]
+    unstated: {fields: "the instruction names them (columns)", noise: the text shows it}
+    supported: {noise: [transcription, ocr]}
+    input: [{field: text, kind: text}]
+
   ext.statements:
     empty: true
     fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: "", typ_value: kategorie}
@@ -780,6 +1617,20 @@ tasks:
         text: ["Vypisuj celé věty.", "Úseky jsou celé věty.", ""]
     supported: {statement_type: [fact, opinion], granularity: [sentence], max_items: [none]}
     input: [{field: text, kind: text}]
+
+  sem.shared_unique:
+    empty: true
+    partition: {mode: [shared, unique_to_b]}
+    stated:
+      - param: mode
+        when: {mode: [shared]}
+        text: ["Vypiš informace, které obsahují oba texty.", "Uveď skutečnosti, které uvádějí oba texty."]
+      - param: mode
+        when: {mode: [unique_to_b]}
+        text: ["Vypiš informace, které uvádí jen druhý text.", "Uveď skutečnosti, o kterých mluví pouze druhý text."]
+    unstated: {n_passages: the input shows it}
+    supported: {mode: [shared, unique_to_b], n_passages: [2]}
+    input: [{field: text_a, kind: text_a}, {field: text_b, kind: text_b}]
 
   sem.claim_verify:
     partition: {}
@@ -817,6 +1668,54 @@ tasks:
            line_template: "„typ: …; uryvek: …; spravne: …“ (údaj bez hodnoty vynech)"}
     input: [{field: request, kind: request}, {field: response, kind: response}]
 
+  # injected factual errors in teacher outputs (#36, czech_gen/evaluation/injected.py)
+  sum.faithfulness_check:
+    empty: true
+    partition: {}
+    stated:
+      - param: check_omissions
+        when: {check_omissions: [true]}
+        text:
+          - "Uveď i důležité informace textu, které shrnutí vynechává (typ vynecháno, jako „uryvek“ null)."
+          - "Vypiš také podstatné informace, které ve shrnutí chybějí, jako typ vynecháno."
+      - param: check_omissions
+        when: {check_omissions: [false]}
+        text:
+          - "Informace, které shrnutí vynechává, neuváděj."
+          - "Vynechané informace nehledej, jde jen o to, co shrnutí uvádí."
+      - param: _typ
+        note: the error types and fields are part of the output specification
+        text:
+          - "Typ chyby je zkresleno (shrnutí uvádí jinak než text), přidáno (text to neuvádí) nebo vynecháno. Jako „uryvek“ uveď přesné znění ze shrnutí, jako „v_textu“ přesné znění z textu (není-li, null)."
+          - "U každé chyby uveď typ (zkresleno, přidáno, vynecháno), „uryvek“ – doslovné znění ze shrnutí – a „v_textu“ – doslovné znění odpovídajícího místa textu, nebo null."
+    unstated: {n_errors: the instruction asks for every error; there may be none}
+    fill: {json_keys: '"typ", "uryvek" a "v_textu"', columns: "typ, uryvek, v_textu",
+           line_template: "„typ: …; uryvek: …; v_textu: …“ (údaj bez hodnoty vynech)"}
+    input: [{field: text, kind: text}, {field: summary, kind: summary}]
+
+  sem.version_diff:
+    empty: true
+    partition: {}
+    stated:
+      - param: _fields
+        note: the field names are part of the output specification
+        text:
+          - "U každého rozdílu uveď „A“ – přesné znění ve verzi A – a „B“ – přesné znění ve verzi B; chybí-li údaj v jedné z verzí, je jeho hodnota null."
+          - "Pro každý rozdíl zapiš doslovné znění z verze A (A) a z verze B (B); co v jedné verzi chybí, uveď jako null."
+    unstated: {n_differences: the instruction asks for every difference; there may be none, kinds: metadata of the injected differences}
+    supported: {compare: [versions]}
+    fill: {json_keys: '"A" a "B"', columns: "A, B", line_template: "„A: …; B: …“ (údaj bez hodnoty vynech)"}
+    input: [{field: text_a, kind: text_va}, {field: text_b, kind: text_vb}]
+
+  tr.error_detect:
+    empty: true
+    partition: {}
+    stated: []
+    unstated: {n_errors: the instruction asks to correct every error; there may be none, error_types: the kinds of errors injected; the instruction asks to correct every meaning error}
+    renderings:
+      exclude: {flagged_spans: the cores ask to correct; flagging alone is not this task}
+    input: [{field: source, kind: translation_source}, {field: text, kind: translation}]
+
   eval.refine:
     partition: {feedback: [given, none]}
     stated:
@@ -826,6 +1725,27 @@ tasks:
     unstated: {n_errors: the number of errors is what the model finds, source_task: metadata}
     input: [{field: request, kind: request}, {field: response, kind: response}, {field: feedback, kind: feedback}]
 
+  eval.claim_coverage:
+    partition: {}
+    stated:
+      - param: _labels
+        note: the label names are part of the output specification
+        text: ["Hodnocení: {label_set}.", "U každého tvrzení použij „obsaženo“, „chybí“, nebo „v rozporu“."]
+    unstated: {n_missing: the number of missing claims is what the model finds, n_contradicted: what the model finds}
+    input: [{field: claims, kind: claims}, {field: response, kind: response}]
+    shuffle: true
+
+  eval.citation_check:
+    partition: {}
+    stated:
+      - param: _labels
+        note: the label names are part of the output specification
+        text: ["Hodnocení: {label_set}.", "U každé věty použij „doloženo“, „jiný zdroj“, „v rozporu“, nebo „nepodloženo“."]
+    unstated: {n_errors: the number of errors is what the model finds}
+    input: [{field: passages, kind: passages}, {field: sentences, kind: sentences}]   # sources first in the prompt
+    items_field: sentences          # the labels are per sentence
+    fixed_ids: true
+
   eval.instruction_compliance:
     partition: {}
     stated:
@@ -834,6 +1754,22 @@ tasks:
         text: ["Hodnocení: {label_set}.", "U každého požadavku použij „splněno“, nebo „nesplněno“."]
     unstated: {n_violations: the number of violations is what the model finds, source_task: metadata}
     input: [{field: request, kind: request}, {field: response, kind: response}, {field: requirements, kind: requirements}]
+
+  comp.retrieve_summarize:
+    partition: {}
+    stated:
+      - param: max_sentences
+        text: ["Počet vět: nejvýše {max_sentences}.", "Shrň to nejvýše v tolika větách: {max_sentences}."]
+      # The empty answer, stated in every instruction (never conditioned on the outcome, #89).
+      # text.plain has no empty clause, so it is a clause of show_selection, which is always
+      # false in the generated data (`supported`).
+      - param: show_selection
+        text: ["Pokud se dotazu žádná pasáž netýká, napiš jen „Žádná z pasáží se dotazu netýká.“", "Když k dotazu není žádná pasáž, odpověz „Žádná z pasáží se dotazu netýká.“"]
+    unstated: {n_candidates: the input shows it}
+    supported: {show_selection: [false]}         # the id line is not generated yet
+    input_placeholders: [query]
+    input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
+    shuffle: true
 
   sum.focused:
     partition: {}

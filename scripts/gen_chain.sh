@@ -9,11 +9,16 @@
 # N_SCALE (optional, 0-1) samples a batch of every task's n (czech-gen sample --n-scale); ROUNDS
 # is the depth of the from_task chain plus one (default 3). A config without teacher tasks makes
 # teacher-run a no-op.
+#
+# Success (CHAIN DONE) requires every step to succeed and the final `validate --complete`: every
+# sampled instance has a terminal record. Cells the sampler left short (pool or parent records
+# exhausted) are not failures. CZECH_GEN overrides the czech-gen command (tests).
 set -euo pipefail   # a failed step stops the chain (no CHAIN DONE)
 cfg=$1; out=$2; scale=${3:-}; rounds=${4:-3}
 cd "$(dirname "$0")/.."
 gen=(uv run czech-gen)
 [[ -x .venv/bin/czech-gen ]] && gen=(.venv/bin/czech-gen)
+[[ -n "${CZECH_GEN:-}" ]] && read -r -a gen <<< "$CZECH_GEN"
 for i in $(seq 1 "$rounds"); do
     echo "== round $i" >&2
     if [[ -n "$scale" ]]; then "${gen[@]}" sample --config "$cfg" --out "$out" --n-scale "$scale"
@@ -22,5 +27,5 @@ for i in $(seq 1 "$rounds"); do
     "${gen[@]}" teacher-run --config "$cfg" --out "$out"
 done
 "${gen[@]}" generate --config "$cfg" --out "$out"
-"${gen[@]}" validate --config "$cfg" --out "$out"
+"${gen[@]}" validate --config "$cfg" --out "$out" --complete
 echo "CHAIN DONE" >&2

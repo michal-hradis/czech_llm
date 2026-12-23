@@ -1,0 +1,34 @@
+# Dates, times and numbers of known value (#28, docs/generation_deterministic.md): a
+# representative batch on dataset v0.2 train with the definitive bench-0.2 exclusions. No teacher
+# is involved, so the run is a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_numeric.yaml --out data/generation/det-28-numeric
+#   uv run czech-gen generate --config configs/generation/det_numeric.yaml --out data/generation/det-28-numeric
+#   uv run czech-gen validate --config configs/generation/det_numeric.yaml --out data/generation/det-28-numeric
+name: det-numeric
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 28
+tasks:
+  corr.numeric_normalize:
+    n: 60
+    sampler: numeric_normalize_passages
+    generator: numeric_normalize
+    length_words: [10, 200]
+    synthetic_share: 0.35        # of contemporary documents tried: filler background (complete annotation)
+    parameters:
+      # an incompatible drawn pair is drawn again from the configured compatible pairs
+      target_form: {choice: {iso_date: 2, digits: 3, words: 2}}
+      expression_types: {choice: {dates: 2, numbers: 2, currency: 1, units: 1, all: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
+  ext.temporal_expressions:
+    n: 60
+    sampler: temporal_passages
+    generator: temporal_spans
+    length_words: [10, 300]
+    synthetic_share: 0.35
+    parameters:
+      resolve_relative: {choice: {true: 2, false: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}

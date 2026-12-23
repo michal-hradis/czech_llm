@@ -123,7 +123,8 @@ On top of that:
     labelled konkrétní.
 - **Settings that are refused when the run is set up:**
   - query_expansion `inflected_forms` (needs MorfFlex);
-  - query_decompose `need_facets`;
+  - query_decompose `need_facets` with `decompose_from_bundle` (it has its own teacher route,
+    `facets_teacher`, below);
   - a configured query_rewrite `query_language`: it follows the goal.
 
 There is no retriever rank gate and no judge, as #33 asks.
@@ -215,7 +216,37 @@ rejected by the Latin-script check added after this run; they are diagnostics fo
 - Queries come only from passages, so every bundle starts from a narrowly answerable need.
   Document-free topic/discovery, known-document and mixed-intent needs are a follow-up.
 - Topic is not a classification dimension (cls.topic covers it).
-- inflected_forms expansion and need_facets decomposition are not generated.
+- inflected_forms expansion is not generated (needs MorfFlex or a complete paradigm source;
+  UD gold attests too few full paradigms, vocatives especially). need_facets decomposition has
+  its own route (below).
+
+### Facets of an information need (`facets_teacher`, follow-up)
+
+`ret.query_decompose` with `mode: need_facets` (`czech_gen/rag/facets.py`, run config
+`configs/generation/rag_facets.yaml`). The input is a bundle's combined question (weight 3),
+one of its queries (2) or its verbose form (1); a simple query is a control whose answer has one
+facet. The teacher sees only the query and lists the facts a complete answer must contain: 1–6
+short Czech noun phrases (2–10 words), each understandable alone, one fact each (a comparison
+needs each compared value), ordered so that a fact needed to find another comes first. The
+target is an ordered text list (silver).
+
+- **Gates (retry):** 1–6 distinct facets of 2–10 words; no question ("?" or a leading question
+  word) and no sentence (final ".").
+- **Diagnostics:** fewer facets than the bundle's queries for a combined question, more than one
+  for a simple query, a pronoun or demonstrative ("tehdy", "v tomto roce"), words not in the pool
+  lexicon.
+- **Presentation:** `mode` is a partition: the subquery seeds are used only for subqueries, the
+  "Jaké dílčí informace…" seed and a new explicit seed only for need_facets.
+
+**Smoke run (2026-12-23).** `data/generation/rag-facets-35`, Gemma 4 31B IT through
+OpenRouter: 35 bundle and 35 facet requests (with retries); 28 of 30 bundles and 27 of 28 facet
+records accepted; `czech-gen validate` no problems. Sample:
+`data/generation/rag-facets-35/sample.md`. Most facets read well ("chemický vzorec bilirubinu",
+"průběh Gmelinovy reakce s bilirubinem"); some are clumsy nominalizations ("časnost chození
+Berchty po domech", "místo nacházení továren") and one misreads its question ("výdaje Hedbavy
+na kouzelný stav" for "Co Hedbava utkala"), and facets keep the query's own vague references
+("v tomto roce"). The facets are silver without a judge; a second-teacher comparison or a
+sampled review should precede production use.
 
 ## Query expansion: teacher comparison and the corpus-informed route
 
@@ -296,6 +327,87 @@ passages that share only a common word, so half of the lists are empty, and the 
 copies loosely related terms ("Palné střelné zbraně" from an encyclopedia list for a Karadžić
 query; "Mařka" for Marka). Attestation proves that a form occurs in the collection, not that it
 means the query term; the relation remains the teacher's (sample review, no judge).
+
+## Document-free query bundles (`topics.py`, route `document_free`)
+
+Run config: `configs/generation/rag_query_topics.yaml`.
+
+### What the bundles are
+
+Every `query_bundle` query asks for a fact its passage states. Real search needs are broader, so
+`topic_bundle` (ret.query_generate, parameter `query_intent`) uses the passage only as a seed. It
+writes requests of three intents:
+
+- **discovery:** an exploratory request about the passage's topic (an overview, materials, a
+  period, people, places). The passage would be one relevant result among many.
+- **known_document:** the user looks for this document and names it by what its catalogue says
+  (title, author, year, kind, place, publisher, PSP sitting). `topic_seed` gives the teacher
+  only real metadata: `czech_gen.det.records.catalogue_row` for Wikisource, semANT/Kramerius and
+  PSP, or the title of a Wikipedia article. Documents without metadata are not sampled for this
+  intent or for mixed.
+- **mixed:** two needs in one request: the document and a fact or topic in it, or a topic with a
+  constraint (a period, a place, a kind of document).
+
+### Variants and checks
+
+- **Variants.** Every request gets the query-only variants of `query_bundle`: keywords, verbose,
+  english, context/followup and underspecified/clarification. The broad form is left out
+  (these requests are broad already).
+- **Rejections.**
+  - A bundle needs `n_queries` distinct one-line requests, and none may refer to the passage.
+  - A known_document request must name a catalogue value, checked by stem: a title word, the
+    author's surname or the PSP designation, generic words such as "schůze" or "číslo"
+    excepted. In a mixed bundle at least one request must do so.
+- **Dropped follow-up pairs.** The context/followup pair is left out, with a note, when a name of
+  the request (a capitalized word that does not start it) appears in neither part. Such a
+  conversation would not mean the request (an early smoke had "Zajímám se o postavy z české
+  literatury." + "Kdo to byl?" for "Kdo byl Emil Šop…?").
+- **Target.** The target has `intents`, and no `evidence` and no `combined` question.
+
+### Where the bundles go
+
+- **Query-only projections.** ret.query_rewrite, ret.query_clarify, ret.query_classify and
+  ret.query_expansion take these bundles as they take factual ones.
+- **Evidence tasks.** They need `evidence` and skip these bundles: grounded answers,
+  multi-passage questions, sufficiency, focused summaries, titles, cross-lingual relevance.
+- **Not presented as ret.query_generate.** Presentation sets `supported: {query_intent:
+  [factual]}`. The student instruction asks for queries the passage answers, and known-document
+  requests use metadata the student never sees.
+- **The factual generators refuse other intents.** `query_teacher` and `query_bundle` refuse any
+  configured `query_intent` other than factual.
+
+### Smoke run (2026-12-23)
+
+`/mnt/maia/czech_llm_data/generation/rag-query-topics-35b`, Gemma 4 31B over OpenRouter, three
+rounds.
+
+- **Records.**
+  - 16 bundles were accepted at the first attempt: discovery 10, mixed 4, known_document 2.
+  - Derived records: ret.query_rewrite 12, ret.query_clarify 10, ret.query_classify 12 and
+    ret.query_expansion 8, all accepted. `czech-gen validate`: no problems.
+- **Follow-up pairs.** 22 of the 32 requests kept a context/followup pair.
+- **Spend.** About $0.013. The earlier iteration rag-query-topics-35a, before the follow-up
+  check, cost about $0.014.
+- **What the samples show.**
+  - Discovery requests are mostly real topic requests ("materiály k sociální péči o legionáře a
+    jejich rodiny", "Kina v Jaroměři a jejich programy v 30. letech 20. století"). Some drift to
+    a single fact ("Jaké jsou různé disciplíny mistrovství ČR v orientačním běhu?").
+  - Known-document requests name the title or the author ("ČSD Hradec Králové propagační
+    měsíčník 1934"). Wikipedia known-document requests tend to add "Wikipedie" because the
+    metadata names the source.
+  - Mixed requests over Wikipedia often end with "v jakém zdroji to najdu", which is unnatural.
+  - ret.query_classify, which does not know the intent, labelled discovery requests mostly
+    `tematický přehled` (4 of 5 on the intent dimension).
+
+### Limitations
+
+- **The intent is not judged.** It is the instruction's; a discovery request can ask for one
+  fact. ret.query_classify annotates the intent independently, but there is no agreement check
+  yet.
+- **Few known-document needs.** Known-document and mixed needs exist only for documents with a
+  catalogue record or a Wikipedia title. In the smoke run, 2 of 16 bundles were known_document.
+- **Follow-ups can still drop information.** The follow-up check covers names only; a
+  follow-up can still lose a period or a constraint the context does not give.
 
 ## Structured search requests (`ret.search_request`, new)
 
@@ -423,18 +535,81 @@ nejstaršího". A degenerate bound "do roku 2026" (the current year) still occur
 
 ### Limitations
 
-- **Constraints.** Only dates, document type, language, sorting by date and a limit. There are
-  no author, title, place or subject-field filters, no OR or NOT, and no multiple requests (for
-  example comparing two periods).
-- **Schemas.** A schema always has the fields a request needs. Refusing or flagging a
-  constraint the schema cannot express ("only Slovak documents" with no language field) is not
-  generated yet; such a case needs an explicit refusal target.
+- **Constraints.** The bundle route (`search_request_from_bundle`) has only dates, document
+  type, language, sorting by date and a limit. Author, title-word and place filters, OR and
+  NOT, several requests and unsupported constraints come from the extended route below.
 - **Teacher silver.** The search terms are the teacher's. Exact match is too strict for them, so
   evaluation should use token F1 or retrieval with the terms.
-- **Schema descriptions.** The schemas are Czech prose descriptions of JSON. JSON Schema and
-  OpenAPI-style definitions are not generated.
 - **Document type.** It comes from the document's genre (news → noviny, encyclopedic →
   encyklopedie…), which is coarse for periodicals and books.
+
+### Extended requests (`search_request_ext`, follow-up of #35)
+
+The same task, `ret.search_request`, from the same search bundles, with an **extension** of the
+bundle's constraint spec drawn per record (`czech_gen/rag/search_ext.py`, run config
+`configs/generation/rag_search_ext.yaml`). The parameter `variant` names it:
+
+- **metadata:** an author (`eq`), a word of the title (`contains`, a word of the topic terms) or
+  a place of publication (`eq`). Authors and places come from short fixed lists of real
+  catalogue values (Wikisource authors, Kramerius places of publication). They are the user's
+  wishes, not facts about the bundle's passage. An author is drawn only if the request's period
+  can contain one of their editions (the earliest year of their works in the v0.2 catalogue).
+- **boolean:** document types joined by OR (`in` with a list, in the order of the request; one
+  of them the document's own type), or an excluded document type or language (`neq`). The
+  passage still matches the request.
+- **multi:** two periods searched separately ("porovnej období 1880–1890 a 1905–1920"): two
+  requests with the same terms and shared constraints, one per period; the bundle's date
+  constraint and sorting are replaced.
+- **unsupported:** a constraint the schema has no field for. The request leaves it out and the
+  request's list of unsupported constraints names its kind from the schema's fixed list (rok
+  vydání, typ dokumentu, jazyk, autor, název, místo vydání). The constraint is the bundle's own
+  document type or language (the **teacher's request is kept** and only the schema lacks the
+  field) or an added author or place.
+
+Except for unsupported constraints of the bundle's own spec, the student sees a **fixed Czech
+template** of the whole spec with the teacher's topic terms (as the template route above), so
+the semantics of every constraint is known. The two-turn conversation form gives the topic
+first and the constraints second.
+
+**Schemas** of this route are list-shaped (`shape: list`): the response is a JSON list of
+requests, one or one per period. Every request has a fifth key for the unsupported constraints
+(`nepodporovano` / `unsupported` / `nelze`), an empty list by default. The extra operators are
+`in`, `neq`/`!=` and `contains`/`~`. The schema is given in one of three formats
+(`schema_format`): the Czech description, a JSON Schema (an array of request objects, with the
+filterable fields under `x-pole`) or an OpenAPI fragment (`POST /search`, the request body
+schema and the fields as comments). The schema offers the fields the spec uses (minus the
+unsupported one), sometimes unused ones, and distractor fields.
+
+**Configuration.** `variant`, `schema_format` and `form` are taken as configured: a fixed value
+or a weighted `choice`, drawn per record (`variant` uniform and the format drawn with the schema
+when unset; `form` defaults to the catalogue's). A value this sampler cannot produce (e.g.
+`variant: basic`, which is the template route of `search_request`) stops the run with a clear
+error instead of being replaced. Two-period requests keep the configured form too.
+
+The target is a records target with `as_list: true`: `records.json_object` cannot render it
+(even with one request), and it is shown as `records.json`. Validation recomputes the input
+from the bundle and the recorded extension, and checks the requests against the schema
+(`ext_problems`): keys, fields, operators, value types, enum values, `in` lists of at least two
+values, ISO dates, the unsupported kinds, and that no unsupported constraint has a field.
+
+**Smoke run (2026-12-23).** `data/generation/rag-search-35-ext`, Gemma 4 31B IT through
+OpenRouter for the bundles (48 requests with retries, about $0.02): 31 of 36 bundles accepted
+(5 rejected for an evidence quote not copied exactly), 31 extended requests accepted, all
+presentable. Variants: metadata 13, boolean 8, multi 7, unsupported 3 (all three on bundles
+without a document type or language, so all templated); schema formats: JSON Schema 13,
+OpenAPI 10, prose 8. `czech-gen validate`: no problems. Readable sample:
+`data/generation/rag-search-35-ext/sample.md`.
+
+Limitations of the extended route:
+
+- the requests are templates: the teacher writes only the topic terms, so the wording of the
+  new constraints is not varied beyond two forms each;
+- filter values are drawn independently of the topic, so an author and a topic often do not
+  belong together ("Jiří Wolker", encyclopedia articles on a footballer); the mapping is still
+  exact;
+- OR joins only document types, NOT excludes one document type or language, and several
+  requests only compare two periods;
+- read-only SQL over synthetic databases is left for later.
 
 ## Tasks over retrieved passages
 
@@ -458,6 +633,16 @@ is never retried towards an expected answerability.
 - One bundle question (question-style queries only).
 - 2–4 passages: the own passage and negatives, or, in `unanswerable_share` of the instances
   (0.2 in the smoke config), negatives only (construction `removed_source`).
+- **Same-entity negatives** (sampler version 3): when the own passage is removed
+  (`same_entity_removed`, default on) and in `same_entity_share` of the other instances, the
+  first negative is a passage among the BM25 top 60 for the question (then for the name alone)
+  that mentions a name of the question,
+  preferring one with a year that the question's evidence does not have
+  (`same_entity_other_date`, else `same_entity`). This is the catalogue's "same entity, other
+  event or date" distractor: a plausible but wrong answer is available. When no such passage is
+  found the negatives are ordinary BM25 ones. Every negative's kind is recorded in
+  `strata.negative_kinds` (same_entity_other_date, same_entity, bm25, random), so the pilot can
+  compare answer quality by distractor kind.
 
 **Target (`grounded_answer_teacher`).** The teacher answers only from the numbered passages,
 with an exact quote per piece of evidence, or answers null. The record stores each quote as the
@@ -556,6 +741,23 @@ Validation recomputes the input and target from the grounded and bundle records.
 derived task may now read the run's records: a sampler with `needs_records = True` gets
 `records` before `make_derived`. This is a two-line change to `run.py`.
 
+**Conversations and partial evidence** (sampler version 2, prompt sufficiency-3; the second
+evidence PR of #35):
+- **Conversation** (`history_share`): the bundle's follow-up ("A kdy se to stalo?") with the
+  earlier user message it refers to as the input `context` (shown as the conversation, input
+  kind `history`). The prompt says to read the query as the conversation makes it (a pronoun
+  resolved by the earlier message is not a reason to ask) and that a follow-up query must be
+  standalone: names, places and dates instead of "on", "tam", "tehdy". A follow-up query that
+  keeps such a word is a diagnostic note.
+- **Partial evidence** (`from_task: [ret.grounded_answer, sem.multi_passage_qa]`): a
+  multi-passage record's combined question with its passages, all parts present (`complete`)
+  or one left out (`missing_part`). The prompt already asks for a follow-up query aimed at the
+  part the passages leave open, so a partly answered combined question is `hledat dál` with a
+  query for the rest. Which part is missing is not given to the teacher; the construction is
+  a diagnostic, as everywhere here.
+- `from_task` may now name several upstream tasks (`run.from_tasks`); derived instances are
+  drawn from their accepted records in one seeded order.
+
 ### Presentation
 
 - Passages are a new input kind `passages` (Pasáže / Nalezené pasáže / Výsledky vyhledávání /
@@ -612,16 +814,89 @@ facts, not reasoning that links them).
 
 - **No judge.** Answers, their support and answerability are the teacher's (silver); the
   construction is only a diagnostic.
-- **Negatives.** Hard negatives come from BM25. A negative "about the same entity with another
-  date" (the catalogue's design) is not constructed deliberately.
+- **Negatives.** Hard negatives come from BM25. Same-entity negatives (below) are a lexical
+  heuristic: the name is the last capitalized word of the question that does not start it, and
+  a passage mentions it when a capitalized word starts with its stem (the word without its last
+  two letters, or with a mobile e dropped: Čapek → Čapk-). Namesakes and other entities with
+  the same stem count as the same entity.
+  They are also rare in small runs. In the smoke run rag-sufficiency-35d (index of 4000
+  documents), about 14 grounded instances asked for one and only 2 got one, none of them with
+  another date. Most names occur in no other indexed passage; a larger `retrieval_docs`
+  raises the yield.
 - **Multi-passage reasoning.** Only aggregation, and the parts come from one document. Bridge
   and comparison questions over linked documents are not generated.
 - **Evidence sufficiency:**
-  - There are no partial cases (answer part, search for the rest) and no conversation history.
-  - The follow-up query is the question's own words, not a query aimed at the missing
-    information, and it is not checked by retrieval.
+  - Partial cases and conversations come only from the teacher route; the projection route
+    still has neither.
+  - The projection's follow-up query is the question's own words, not a query aimed at the
+    missing information; the teacher's follow-up query is not checked by retrieval.
   - `doptat se` comes only from the teacher route; the ambiguity is the bundle's
     underspecified forms, not word senses.
+
+## Selection over retrieved candidates (`selection.py`)
+
+Run config: `configs/generation/rag_selection.yaml`.
+
+### `comp.retrieve_summarize`
+
+- **Input.** `retrieve_summarize_from_relevance` takes the query and candidates of an accepted
+  ret.relevance_classify record with graded labels (criteria none).
+- **Selection.** The selection is the candidates graded relevantní. When there are none, the
+  target is the fixed empty answer „Žádná z pasáží se dotazu netýká.“ and no request is sent.
+- **Empty items.** In `empty_share` of the instances (default 0.1) the relevantní and
+  částečně relevantní candidates are left out. Such an instance needs at least 3 remaining
+  candidates (construction `no_relevant`, otherwise `all`).
+- **Summary.** `retrieve_summarize_teacher` shows the teacher only the selected passages, so the
+  distractors cannot leak by construction. The parameter `max_sentences` (1–4, default 3)
+  limits the length.
+- **Checks.** The summary is one paragraph of plain text with at most `max_sentences` sentences.
+  An ordinal or Roman numeral with a full stop ("4.", "IV.") does not end a sentence. The
+  summary must not name the passages. A number or capitalized word that occurs only in
+  non-selected candidates is a rejection (leakage). The stored selection must match the
+  graded labels.
+- **Not generated yet.** `show_selection=true` (the id line) is not generated; presentation
+  supports only false. There is no judge for faithfulness or coverage.
+- **Presentation.** The empty answer is stated in every instruction, as a `stated` clause of
+  `show_selection`. It never depends on the outcome (#89), because text.plain has no empty
+  clause.
+
+### `ret.crosslingual_relevance` (route `translated_query`)
+
+- **Why a separate route.** The catalogue's default route uses WMT parallel documents, which
+  are benchmark-only. The training route is a ret.query_generate bundle.
+- **Input.** The query is the bundle's English variant, which is the bundle teacher's
+  translation of a Czech question.
+- **Candidates.** The bundle passage is the own passage. The rest are BM25 negatives retrieved
+  with the Czech question, none containing its evidence quote, in a seeded order.
+- **Grades.** `crosslingual_grades` is ret.relevance_classify's per-candidate grading, given
+  for the Czech question. The labels therefore never depend on a translation of the query.
+  The own passage graded below relevantní is a note, not a rejection.
+- **Limits.** Only `query_language=en` is generated (bundles have no German variant). Czech
+  queries over foreign passages and a judge on the English query are left for later.
+
+### Smoke run (2026-12-23)
+
+`/mnt/maia/czech_llm_data/generation/rag-selection-35a`, Gemma 4 31B over OpenRouter, four
+sample and teacher rounds.
+
+| Task | Records | Teacher requests |
+|---|---|---|
+| ret.query_generate | 15 accepted, 1 rejected | 19 |
+| ret.relevance_classify | 8 accepted | 35 |
+| comp.retrieve_summarize | 6 accepted | 5 |
+| ret.crosslingual_relevance | 8 accepted | 22 |
+
+- **Spend.** About $0.022 in total. `czech-gen validate`: no problems.
+- **Retrieve-summarize.**
+  - Two of the 8 relevance records gave no instance. In one, the best candidate was only
+    částečně relevantní: it is not a selection, and outside the empty share such a record is
+    skipped. In the other, the empty draw would have left 2 candidates.
+  - One instance is `no_relevant`, with the fixed answer.
+  - The others have one selected passage each. Their summaries restate it within the limit;
+    one repeats an OCR passage's wording ("Rok má 4 hlavních počasí").
+- **Cross-lingual.** All 8 own passages were graded relevantní and all BM25 negatives
+  nerelevantní. The BM25 negatives are easy; same-entity negatives (as in
+  ret.grounded_answer) would make them harder.
 
 ## Query-focused output over a passage
 

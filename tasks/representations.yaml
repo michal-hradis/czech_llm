@@ -113,6 +113,17 @@ target_types:
         requires: [edits]
         empty_output: "<the source text unchanged>"
         checks: [tags_balanced, stripping_tags_gives_target, puv_attributes_match_source]
+      inline_edit_markup:
+        description: >-
+          The source with every edit marked inline (#56, czech_tasks/inline_edits.py):
+          <delete>…</delete>, <insert>…</insert>, <replace new="…">…</replace>,
+          <uppercase>…</uppercase>, <lowercase>…</lowercase>; not nested, exact content, the rest
+          of the text unchanged. An addition or removal around unchanged text is two inserts or
+          deletes around it.
+        format_clause: 'Nevypisuj upravený text: vrať původní text a každou úpravu v něm vyznač značkou <delete>…</delete> (smazat), <insert>…</insert> (vložit), <replace new="nové">původní</replace> (nahradit), <uppercase>…</uppercase> nebo <lowercase>…</lowercase> (velká / malá písmena). V hodnotě new zapiš & jako &amp;, " jako &quot;, < jako &lt; a > jako &gt;. Jinak text neměň.'
+        requires: [edits]
+        empty_output: "<the source text unchanged>"
+        checks: [edit_markup_parses, reverting_gives_source]
       removed_list:
         description: >-
           Deletion-only edits (artifact or duplicate removal): one line per removed part, its
@@ -559,7 +570,7 @@ example_target_shorthand:
   ranking: "{ranked: [id], grades?: {id: int}}"
   item_selection: "{selected: [id], position?: int}"
   segmentation: "{segments: [verbatim segment text], titles?: [str], labels?: [str]}"
-  records: "{fields: {name: {type, verbatim?, enum?, label?}}, records: [{name: value}]}   # label = column heading in tables"
+  records: "{fields: {name: {type, verbatim?, enum?, label?}}, records: [{name: value}], as_list?: bool}   # label = column heading in tables; as_list: a list even with one record (no json_object)"
   grounded_answer: "{answerable: bool, answer: str|null, answer_is_span: bool, evidence: [{text: str, source_id?: str}]}"
   alignment: "{pairs: [[left_id|null, right_id|null]]}"
   verdict: "{verdict: str, label_set: [str], evidence: [{text: str, source_id?: str, occurrence?: int}]}"

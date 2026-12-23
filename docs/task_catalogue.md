@@ -4,27 +4,27 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**113 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**125 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
-| [morphology](#morphology) | 10 | 5 | 4 |
-| [correction](#correction) | 17 | 8 | 9 |
-| [extraction](#extraction) | 13 | 6 | 5 |
+| [morphology](#morphology) | 12 | 5 | 4 |
+| [correction](#correction) | 18 | 8 | 9 |
+| [extraction](#extraction) | 15 | 6 | 5 |
 | [retrieval](#retrieval) | 14 | 6 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
-| [discourse](#discourse) | 10 | 3 | 3 |
-| [rewriting](#rewriting) | 8 | 2 | 1 |
+| [discourse](#discourse) | 12 | 5 | 3 |
+| [rewriting](#rewriting) | 10 | 2 | 1 |
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 7 | 3 | 2 |
 | [translation](#translation) | 5 | 1 | 1 |
-| [generation](#generation) | 6 | 0 | 0 |
+| [generation](#generation) | 7 | 0 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
-| [evaluation](#evaluation) | 3 | 2 | 0 |
+| [evaluation](#evaluation) | 5 | 4 | 0 |
 
-Generation method: annotation 5, deterministic 24, hybrid 70, teacher 13, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 32, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
-Canonical target types: `alignment` 1, `grounded_answer` 2, `item_selection` 4, `labels` 17, `ordering` 1, `ranking` 1, `records` 21, `segmentation` 3, `spans` 10, `text` 21, `text_edit` 18, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 7, deterministic 30, hybrid 72, teacher 15, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 42, reference+judge 10, reference+silver 8, silver 40, silver+judge 9.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 13, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -92,8 +92,10 @@ A teacher is used only where the task needs contextual rewriting or a gloss (agr
 | id | name | P | target | method | benchmark |
 |---|---|---|---|---|---|
 | [`morph.lemmatize`](#morphlemmatize--lematizace) | Lematizace | 1 | `token_annotation` | annotation | ✓ |
+| [`morph.text_restore`](#morphtext_restore--obnovení-textu-ze-základních-tvarů) | Obnovení textu ze základních tvarů | 2 | `text_edit` | annotation |  |
 | [`morph.pos_tag`](#morphpos_tag--určení-slovních-druhů) | Určení slovních druhů | 2 | `token_annotation` | annotation |  |
 | [`morph.feature_identify`](#morphfeature_identify--určení-mluvnických-kategorií) | Určení mluvnických kategorií | 1 | `token_annotation` | annotation |  |
+| [`morph.word_extract`](#morphword_extract--vyhledání-slov-podle-slovního-druhu-kategorie-nebo-závislosti) | Vyhledání slov podle slovního druhu, kategorie nebo závislosti | 2 | `spans` | annotation |  |
 | [`morph.inflect`](#morphinflect--skloňování-a-časování) | Skloňování a časování | 1 | `records` | tool | ✓ |
 | [`morph.agreement_transform`](#morphagreement_transform--převod-osoby-čísla-rodu-nebo-času-se-zachováním-shody) | Převod osoby, čísla, rodu nebo času se zachováním shody | 1 | `text` | hybrid | ✓ |
 | [`morph.syntax_constituents`](#morphsyntax_constituents--určení-větných-členů-a-vět) | Určení větných členů a vět | 2 | `spans` | annotation |  |
@@ -109,8 +111,8 @@ Give the base form (lemma) of every word of a passage or of selected words in co
 | | |
 |---|---|
 | Priority / feasibility | P1 / high |
-| Inputs | `text`: sentence or short passage, 5-120 words; `words`: optional: the words to lemmatize (selected mode), each identified by its form and, if repeated, its occurrence |
-| Sources | resources: `ud_czech`, `dataset_contemporary`, `dataset_historical`, `udpipe`, `morfflex`; select: requires: ud_annotation; unit: sentence; length: 5–120 words. Contemporary and CAC (1970s-80s) inputs are whole UD sentences or 2-4 consecutive sentences of one UD document, so the target is manual annotation. Historical inputs (1850-1944 transcriptions and corrected OCR from dataset_historical) are tagged with UDPipe; only sentences in which every selected word gets a lemma that MorfFlex confirms for that form (form-lemma pair exists, the tag agrees) are kept. In selected mode, sample hard words: suppletive and irregular forms (lidé -> člověk, šel -> jít, lepší -> dobrý), homographic forms with several possible lemmas (ženu -> žena / hnát, stát, mít/míti), reflexive verbs, negated forms (nepřišel -> přijít), and period forms (býti, jest, kteréž). |
+| Inputs | `text`: sentence or passage, 5-500 words (longer passages are contiguous sentences of one document); `words`: optional: the words to lemmatize (selected mode), each identified by its form and, if repeated, its occurrence |
+| Sources | resources: `ud_czech`, `dataset_contemporary`, `dataset_historical`, `udpipe`, `morfflex`; select: requires: ud_annotation; unit: sentence; length: 5–500 words. Contemporary and CAC (1970s-80s) inputs are whole UD sentences or 2-4 consecutive sentences of one UD document, so the target is manual annotation; longer passages (configurable length bins, e.g. 5-30, 30-120, 120-500 words) are contiguous sentences of one UD document in source order, paragraph breaks kept (#59). Historical inputs (1850-1944 transcriptions and corrected OCR from dataset_historical) are tagged with UDPipe; only sentences in which every selected word gets a lemma that MorfFlex confirms for that form (form-lemma pair exists, the tag agrees) are kept. In selected mode, sample hard words: suppletive and irregular forms (lidé -> člověk, šel -> jít, lepší -> dobrý), homographic forms with several possible lemmas (ženu -> žena / hnát, stát, mít/míti), reflexive verbs, negated forms (nepřišel -> přijít), and period forms (býti, jest, kteréž). |
 | Canonical target | `token_annotation` – Tokens with lemma (and UPOS). Lemmas are written in lexicon case: lowercase except proper nouns; the lemmatized_text rendering does NOT restore sentence- initial capitals. Negation and degree are removed (nejlepší -> dobrý, nepřišel -> přijít) as in UD. Multiword tokens split in UD (abych = aby + bych, naň = na + něj) are kept as one surface word whose lemma is the lemma of its first part plus the rest ("aby být"); sentences with such tokens are excluded from the all_words lemmatized_text rendering. |
 | Representations | **lemmatized_text** (default), word_slash, table, tsv, json_tokens, selected_answer |
 | Generation | **annotation** – UD lemmas converted to the lemma convention (UD and MorfFlex lemma suffixes such as "_^(...)" stripped). Historical text: UDPipe lemma accepted only when MorfFlex lists the form under that lemma and the UDPipe tag is compatible; the dictionary convention maps period lemmas to modern ones with a small list (býti -> být, jest -> být, kterýž -> který). |
@@ -171,6 +173,65 @@ Output:
 **Limitations:** UD lemmatizes passive participles to the verb (vystavěna -> vystavět) and removes negation, which differs from some dictionaries; the instruction seeds describe the convention only in general terms, so the dictionary convention is the default. UDPipe accuracy on pre-1900 orthography (w, au, g/j) is low; such text is lemmatized after hist.orthography_normalize or excluded. PDT and FicTree annotations are CC BY-NC-SA (tracked per example).
 
 Related: `morph.pos_tag`, `morph.feature_identify`, `morph.inflect`
+
+### `morph.text_restore` – Obnovení textu ze základních tvarů
+
+Turn words given in their base form (lemma) back into the grammatical forms that make a fluent Czech text, keeping word order and punctuation; the inverse of lemmatization.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: a passage (5-500 words) with all words replaced by their lemmas, or with 1-6 bracketed lemmas [lemma] in otherwise original text; with features given, a lemma carries the features of the form, [lemma \| 4. pád, množné číslo] |
+| Sources | resources: `ud_czech`, `dataset_contemporary`; select: requires: ud_annotation; unit: sentence; length: 5–500 words. Derived from accepted morph.lemmatize records of the same run (from_task): the same passage and the same token annotation, no second annotation. The input is the passage with lemmas written over the token spans (punctuation, whitespace, paragraph breaks and order kept); the original passage is the target. Default route: UD gold lemmas and features. Route teacher_silver: the teacher lemmas of #23 on contemporary and historical general-corpus text (no features, no OCR). Tool silver lemmas (#52) are a later route. |
+| Canonical target | `text_edit` – The target text is the original passage; one edit per written lemma (its input span, with brackets and features, -> the original form). Sentence-initial capitals are restored as part of the forms. Lemmatization loses information (number, tense, negation, degree), so in all_words mode the original is one plausible reconstruction, not the only one. |
+| Representations | **corrected_text** (default), edit_list |
+| Generation | **annotation** – A deterministic projection of the forward record's annotation: lemmas (and, from the UD treebank of the same sentences, features) written over the token spans with the replace_spans transform; the target is the source span. The record names the forward record and its annotation route and quality (gold for UD). |
+| Route `teacher_silver` | **annotation** – The same projection of an accepted teacher-route morph.lemmatize record (#23): silver lemmas of general-corpus passages, contemporary text and historical transcriptions (the historical route of the task). The teacher gives no features, so only features=none; OCR passages are not used, because the target would be the OCR text with its errors. Records are silver and name the forward record and its model. |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `mode` (all_words, selected) – all_words = every word is a lemma; selected = 1-6 words are bracketed lemmas [lemma], the rest of the text is original and stays unchanged; `n_selected` (1-6) – number of bracketed words in selected mode; `features` (none, given) – given = each bracketed lemma carries the inflectional features of its form (case, number, gender, person, tense, mood, verb form, passive, degree, negation; no case for prepositions) from the same annotation; in all_words mode the words that have such features are bracketed; `lemma_convention` (ud, dictionary) – the lemma convention of the forward record (UD lemmas: no negation, no comparison, reflexive 'se' separate); `period` (contemporary, historical)
+
+**Validation:** target – the input is the original with exactly the recorded lemma replacements; text outside the bracketed words is unchanged; every edit restores one word. Format – the output keeps the words; their order and the punctuation of the input. Metric – word accuracy against the original; exact match of selected words; separate scores per mode and features.
+
+**Empty / no-change cases:** In selected mode some bracketed words are their own lemma (prepositions, adverbs, nominative singular nouns): the answer is the word itself without the brackets. (share 0.1)
+
+**Instruction seeds:**
+
+- „Převeď slova v základním tvaru do správných mluvnických tvarů tak, aby vznikl přirozený český text. Zachovej pořadí slov.“ *(terse)*
+- „Text je zapsán pouze v základních (slovníkových) tvarech slov. Doplň u každého slova správný tvar – pád, číslo, rod, osobu, čas – tak, aby věty dávaly smysl. Slova nepřidávej, nevynechávej ani nepřehazuj, interpunkci ponech a začátky vět napiš s velkým písmenem.“ *(descriptive)*
+- „Slova v hranatých závorkách jsou v základním tvaru. Nahraď každé z nich tvarem, který do věty patří, a závorky odstraň. Zbytek textu opiš beze změny.“ *(explicit_output)*
+- „Mám text, kde jsou všechna slova jen v základním tvaru. Můžeš z něj udělat normální českou větu?“ *(user_request, held out)*
+- „Doplň správné tvary slov v hranatých závorkách, aby text dával smysl.“ *(user_request)*
+
+**Example 1** (representation `corrected_text`; mode: all_words; features: none; lemma_convention: ud; period: contemporary):
+
+```text
+malý dítě si hrát s nový hračka.
+```
+
+Output:
+
+```text
+Malé děti si hrály s novými hračkami.
+```
+
+**Example 2** (representation `edit_list`; mode: selected; n_selected: 2; features: given; lemma_convention: ud; period: contemporary):
+
+```text
+Malé děti si [hrát | množné číslo, rod ženský, čas minulý, příčestí] s [nový] hračkami.
+```
+
+Output:
+
+```text
+[hrát | množné číslo, rod ženský, čas minulý, příčestí] → hrály
+[nový] → novými
+```
+
+**Limitations:** Lemmas are lossy: in all_words mode another grammatical reconstruction can be as good as the original (number, tense, negation and degree are not recoverable from lemmas alone); exact match with the original is a diagnostic. UD lemmatizes passive participles to the verb and removes negation and degree, which the features variant restores. Part 1 uses contemporary UD gold only (multiword tokens such as abych are excluded, as in morph.lemmatize); silver routes follow #52.
+
+Related: `morph.lemmatize`, `morph.inflect`, `morph.agreement_transform`
 
 ### `morph.pos_tag` – Určení slovních druhů
 
@@ -296,6 +357,73 @@ Output:
 **Limitations:** School grammar assigns person to past-tense l-participles (odevzdali = 3. osoba) and treats tense of perfective present forms as future, while UD annotates them differently; Person and Tense of such forms are therefore requested only when the instruction states the convention, otherwise they are not sampled. Gender/animacy of plural participles follows UD.
 
 Related: `morph.pos_tag`, `morph.inflect`, `morph.lemmatize`
+
+### `morph.word_extract` – Vyhledání slov podle slovního druhu, kategorie nebo závislosti
+
+List the words of a passage that match one criterion of the UD annotation - a part of speech, a part of speech with one feature value, or a dependency relation - verbatim and in text order, under the UD conventions the request states.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: 1-3 sentences, 5-60 words; `command`: the Czech request, derived in code from the plan; part of the instruction; `plan`: the machine-readable criterion (JSON) the request and the target follow from; never shown to the student |
+| Sources | resources: `ud_czech`, `dataset_contemporary`; select: requires: ud_annotation; unit: sentence; length: 5–60 words. 1-3 consecutive UD sentences without multiword tokens (manual UPOS, features and dependencies). A feature request is used only where every word of that part of speech has a single value of the feature (no "Masc,Neut", no dual) and no word is foreign (X, Foreign=Yes); a relation request only in sentences without the unspecified relations dep and orphan, and only where no selected word heads a multiword name or expression (flat, fixed, compound), whose UD head is its first word alone, or is coordinated with a verb. |
+| Canonical target | `spans` – One span per matching token (one UD word), verbatim with offsets, in text order, labelled slovo; repeated forms are listed at each occurrence. |
+| Representations | **span_list** (default), inline_tags, json_records, marked_source |
+| Generation | **annotation** – A criterion is sampled in code among those the passage decides unambiguously; the Czech request names the UD label (and says that UD, not school analysis, decides) and spells out the UD conventions that differ from school grammar, and the answer is the tokens of the manual UD annotation that match it (czech_gen.det.ud_extract, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `criterion` (upos, feature, deprel) – upos = all words of one UD part of speech (NOUN, PROPN, ADJ, VERB, ADV, ADP, NUM, CCONJ, SCONJ); feature = a part of speech with one feature value (noun or adjective case, noun number or gender with animacy, adjective degree, negative or infinitive full verbs); deprel = the head words of one UD relation (nsubj incl. nsubj:pass, obj, amod, advmod), coordinated non-verbal members (conj) included. Each request names the UD label and states the UD conventions that differ from school grammar (VERB includes modals, passive participles are ADJ, obj is not every předmět, advmod includes some particles); it does not claim the label equals the school category; `result` (nonempty, empty) – empty = no word of the passage matches
+
+**Validation:** target – recomputed from the treebank annotation of the source span; the command is the one the plan gives; result fits the answer. Format – representation checks; lines are substrings of the source. Metric – span-level F1; exact match of the whole answer.
+
+**Empty / no-change cases:** No word matches (no adverb, no subject in a pro-drop sentence, no noun in the instrumental): Žádné / [] / the unchanged text. (share 0.15)
+
+**Instruction seeds:**
+
+- „{command}“ *(terse)*
+- „{command} Nic dalšího nevypisuj.“ *(explicit_output)*
+- „Potřebuju z textu vytáhnout určitá slova. {command}“ *(user_request)*
+- „Projdi text slovo po slovu a vyber slova podle tohoto zadání: {command}“ *(descriptive)*
+- „Rozeber text podle zadání: {command}“ *(user_request, held out)*
+
+**Example 1** (representation `span_list`; criterion: upos; result: nonempty):
+
+```text
+{
+ "text": "Starý mlynář prodal mlýn sousední obci.",
+ "command": "Vypiš z textu všechna podstatná jména podle značení slovních druhů Universal Dependencies (UD NOUN). Pozor: vlastní jména (PROPN) se nepočítají, obecná jména uvnitř názvů ano („republika“ v „Česká republika“). Slova opiš přesně, každé tolikrát, kolikrát se v textu vyskytuje.",
+ "plan": "{\"by\": \"upos\", \"upos\": \"NOUN\", \"v\": 0}"
+}
+```
+
+Output:
+
+```text
+mlynář
+mlýn
+obci
+```
+
+**Example 2** (representation `inline_tags`; criterion: deprel; result: nonempty):
+
+```text
+{
+ "text": "Starý mlynář prodal mlýn sousední obci.",
+ "command": "Najdi v textu všechna slova ve vztahu obj, tedy předměty, které UD značí jako přímé (většinou ve 4. pádě; ostatní předměty mají v UD vztah iobj nebo obl:arg a nepočítají se). Vztahy určuj podle závislostní anotace Universal Dependencies (UD), ne podle školního rozboru. Uveď jen řídící slovo každého členu, jak ho určuje UD, ne celou skupinu slov (u „pět lidí“ je to „lidí“); u několikanásobného členu řídící slovo každé jeho části. Slova opiš přesně v pořadí, v jakém jsou v textu.",
+ "plan": "{\"by\": \"deprel\", \"deprel\": \"obj\", \"v\": 1}"
+}
+```
+
+Output:
+
+```text
+Starý mlynář prodal <slovo>mlýn</slovo> sousední obci.
+```
+
+**Limitations:** Only the manual UD annotation (contemporary text); no historical text or tool-silver annotation (#52). The labels are UD categories stated as such, not school syntax: morph.syntax_constituents (school constituents) is not generated here because its UD mapping is unreliable for předmět (obl:arg), přívlastek and the compound predicate (modal + infinitive is xcomp in UD) and needs non-nested clause subtrees.
+
+Related: `morph.pos_tag`, `morph.feature_identify`, `ext.lexical_match`, `morph.syntax_constituents`
 
 ### `morph.inflect` – Skloňování a časování
 
@@ -847,6 +975,7 @@ agreed marker), and instructions always name the kind of correction requested.
 | [`corr.ocr_select`](#corrocr_select--výběr-nejlepší-varianty-ocr) | Výběr nejlepší varianty OCR | 2 | `item_selection` | deterministic |  |
 | [`corr.ocr_consolidate`](#corrocr_consolidate--sloučení-variant-ocr-do-správného-textu) | Sloučení variant OCR do správného textu | 2 | `text` | deterministic |  |
 | [`corr.spelling_correct`](#corrspelling_correct--oprava-překlepů-a-pravopisu) | Oprava překlepů a pravopisu | 1 | `text_edit` | deterministic | ✓ |
+| [`corr.capitalization_restore`](#corrcapitalization_restore--obnovení-velkých-a-malých-písmen) | Obnovení velkých a malých písmen | 2 | `text_edit` | deterministic |  |
 | [`corr.diacritics_restore`](#corrdiacritics_restore--doplnění-diakritiky) | Doplnění diakritiky | 1 | `text_edit` | deterministic | ✓ |
 | [`corr.punctuation_restore`](#corrpunctuation_restore--doplnění-interpunkce) | Doplnění interpunkce | 2 | `text_edit` | deterministic |  |
 | [`corr.whitespace_hyphenation`](#corrwhitespace_hyphenation--oprava-mezer-dělení-slov-a-zalomení-řádků) | Oprava mezer, dělení slov a zalomení řádků | 1 | `text_edit` | deterministic | ✓ |
@@ -870,7 +999,7 @@ Correct OCR recognition errors in historical print without touching the period o
 | Inputs | `text`: OCR passage (or synthetically corrupted clean passage), 30-400 words, original line breaks kept |
 | Sources | resources: `dataset_ocr`, `dataset_historical`, `ocr_noise_model`, `align_tool`; select: period: pre1800, 1800-1849, 1850-1899, 1900-1944, 1945-1989; text_origin: ocr, ocr_corrected, transcription; unit: passage; length: 30–400 words. Three input kinds, tracked in the example metadata: (a) real OCR aligned to a manual transcription of the same page (#2 ocr_pair; the reference is the transcription after removing differences that are not OCR errors); (b) clean transcriptions corrupted by the ocr_noise_model (realistic confusions: ſ/f, rn/m, li/h, c/e, diacritics loss, broken hyphenation); (c) real uncorrected OCR with a teacher target, accepted only after validation. (a) and (b) are preferred; (c) is capped at 30 % of the task. |
 | Canonical target | `text_edit` – Edits are character-level, aligned to the OCR input; edit types: substitution, insertion, deletion, split, merge. |
-| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans |
+| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans, inline_edit_markup |
 | Generation | **hybrid** – Deterministic for (a) and (b): the target is the clean text and edits come from the character alignment (align_tool). For (c) a teacher corrects; its output is aligned back to the input and rejected if any edit is not explainable as an OCR confusion (edit distance per word > 2, word reordering, inserted words, changed orthography such as "jest"->"je"). |
 | Route `teacher` | **teacher** – (c) Real uncorrected OCR (semANT pages without a transcription) with a teacher target, #34. The teacher lists the misread words of numbered lines with their corrections; code anchors them and builds the edits on the OCR input, layout kept and nothing added. Recognition-error heuristics (more than 2 character edits, edition spelling, a lexicon word form) are diagnostic flags; an explicit conservative subset (ocr_teacher_conservative) rejects them. Silver: the record has input_kind teacher and names the route and the model; unchanged passages are not verified negatives. Optional: not in the initial production mix (synthetic noise and aligned real OCR are the main sources); at most a small inspected conservative subset. |
 | Evaluation | reference |
@@ -1072,7 +1201,7 @@ Correct misspellings and typos in contemporary Czech (i/y, s/z prefixes, mě/mn�
 | Inputs | `text`: contemporary passage |
 | Sources | resources: `dataset_contemporary`, `akces_gec`, `align_tool`; select: period: 1990-2009, 2010+; text_origin: born_digital, transcription; unit: passage; length: 5–200 words. Synthetic: clean edited text (Wikipedia, news) corrupted with a rule-based model of typical Czech spelling errors (i/y after obojetné souhlásky, vyjmenovaná slova, mě/mně, s-/z-, bje/bě, ú/ů, capitalization, keyboard typos, doubled/missing letters). Real: the spelling subset of AKCES-GEC/GECCC edits. Discussion texts (BUT-LCC idnes_comments) are good real inputs but need a teacher target. |
 | Canonical target | `text_edit` – Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography. |
-| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans |
+| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans, inline_edit_markup |
 | Generation | **deterministic** – Corrupt clean text with typed error rules; the target is the clean text and the edits are the inverse of the corruption. AKCES-GEC edits of spelling type are used as is. |
 | Evaluation | reference |
 | Benchmark candidate | yes (contemporary) |
@@ -1119,6 +1248,81 @@ BEZ ZMĚN
 
 Related: `corr.grammar_correct`, `corr.diacritics_restore`
 
+### `corr.capitalization_restore` – Obnovení velkých a malých písmen
+
+Restore the original upper and lower case of a passage whose case is missing or wrong (all lower case, all upper case, sentence starts, names, random words), changing only the case of letters.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: passage of 10-250 words with corrupted letter case; punctuation, whitespace, diacritics and digits are those of the original |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 10–250 words. Clean passages (contemporary edited text, historical transcriptions with their own period capitalization, which is kept, not modernized). Corruption lowercase / uppercase recases the whole passage; sentence_start lower-cases the capital of every sentence or line start; names lower-cases every capitalized or upper-case word inside a sentence (proper and geographical names, acronyms: the letters the source shows, not a named-entity claim); mixed gives a random 15-40 % of the words missing or wrong case. Letters whose other case is not a single letter folding back to them (ß, ſ) are never recased. Unlike corr.spelling_correct (error_types capitalization: a few sparse case errors among other misspellings) the corruption is systematic at passage scale, and unlike corr.punctuation_restore (punctuation_and_case) the punctuation is given and stays. |
+| Canonical target | `text_edit` – Case changes only: one edit (type capitalization) per word whose case differs; input and target have the same length and the same case-folded text. |
+| Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, inline_edit_markup |
+| Generation | **deterministic** – The case corruption is a recorded transform of a clean source span (whole-text recase, or word replacements with their seed); the target is the source span and the edits invert the corruption (czech_gen.det.correction, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `corruption` (lowercase, uppercase, sentence_start, names, mixed, none)
+
+**Validation:** target – the target is the source span; input and target are equal up to letter case (same length; punctuation; whitespace; diacritics; digits). Format – representation checks. Metric – exact match; word-level case accuracy; precision/recall of case edits.
+
+**Empty / no-change cases:** Correct input (corruption none): unchanged / BEZ ZMĚN. Capitalization that context does not decide (a lower-cased word that can be a name or a common noun, honorific capitals, period-specific capitals of a historical text) follows the source, which is a conventional reference, not the only valid answer. (share 0.1)
+
+**Instruction seeds:**
+
+- „Oprav velká a malá písmena. Nic jiného neměň.“ *(terse)*
+- „V textu jsou špatně použita velká a malá písmena. Oprav je a měň jen velikost písmen, ne slova, interpunkci ani mezery. Pokud je text v pořádku, napiš BEZ ZMĚN.“ *(explicit_output)*
+- „Obnov v textu správná velká písmena na začátcích vět, ve vlastních jménech, zeměpisných názvech a zkratkách a malá písmena všude jinde. Slova, interpunkci ani mezery neměň.“ *(descriptive)*
+- „Tenhle text mi přišel celý malými písmeny. Můžeš v něm doplnit velká písmena tam, kam patří? Jinak ho prosím neměň.“ *(user_request)*
+- „Text je napsaný celý velkými písmeny. Přepiš ho s obvyklými velkými a malými písmeny a nic dalšího neměň.“ *(user_request)*
+- „Uprav velikost písmen v textu tak, aby odpovídala jeho pravopisu; všechno ostatní ponech beze změny.“ *(descriptive, held out)*
+
+**Example 1** (representation `corrected_text`; corruption: lowercase):
+
+```text
+v roce 1918 vzniklo československo. tomáš garrigue masaryk se stal jeho prezidentem.
+```
+
+Output:
+
+```text
+V roce 1918 vzniklo Československo. Tomáš Garrigue Masaryk se stal jeho prezidentem.
+```
+
+**Example 2** (representation `edit_list`; corruption: mixed):
+
+```text
+Sídlo firmy je V brně, pobočky má v ostravě a od roku 2019 i V Praze. Firma je členem hk čr.
+```
+
+Output:
+
+```text
+V → v
+brně → Brně
+ostravě → Ostravě
+V → v
+hk → HK
+čr → ČR
+```
+
+**Example 3** (representation `unchanged_marker`; corruption: none):
+
+```text
+Schůze se uskuteční ve středu od 17 hodin v zasedací místnosti.
+```
+
+Output:
+
+```text
+BEZ ZMĚN
+```
+
+**Limitations:** Corruptions are synthetic; whole-text upper case removes every case cue, so names and acronyms are recovered from knowledge and context only. Partial modes use the source's own letters (capitalized words inside sentences), not named-entity annotation, so a capitalized word after an abbreviation can count as a sentence start. Historical sources keep their period capitalization, which may differ from current rules.
+
+Related: `corr.spelling_correct`, `corr.punctuation_restore`
+
 ### `corr.diacritics_restore` – Doplnění diakritiky
 
 Restore missing Czech diacritics (text typed without háčky and čárky).
@@ -1129,7 +1333,7 @@ Restore missing Czech diacritics (text typed without háčky and čárky).
 | Inputs | `text`: passage stripped of diacritics fully or partially |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 5–300 words |
 | Canonical target | `text_edit` – Word-level edits; the target is the original text. |
-| Representations | **corrected_text** (default), unchanged_marker, edit_list, inline_corrections |
+| Representations | **corrected_text** (default), unchanged_marker, edit_list, inline_corrections, inline_edit_markup |
 | Generation | **deterministic** – Strip diacritics (NFD, drop combining marks) from clean text; the original is the target. |
 | Evaluation | reference |
 | Benchmark candidate | yes (contemporary, historical) |
@@ -1172,7 +1376,7 @@ Restore commas, sentence-final punctuation and capitalization in text without pu
 | Inputs | `text`: passage with punctuation removed and lowercased (fully or only commas) |
 | Sources | resources: `dataset_contemporary`; select: period: 1990-2009, 2010+; text_origin: born_digital, transcription; unit: passage; length: 10–250 words |
 | Canonical target | `text_edit` – Insertions of punctuation and case changes only. |
-| Representations | **corrected_text** (default), edit_list |
+| Representations | **corrected_text** (default), edit_list, inline_edit_markup |
 | Generation | **deterministic** – Remove punctuation in scope (and lowercase) from edited text; the original is the target. Source texts are filtered for punctuation quality (e.g. Wikipedia, news, UD). |
 | Evaluation | reference |
 | Benchmark candidate | no |
@@ -1214,7 +1418,7 @@ Restore word boundaries (merged/split words), remove line-break hyphenation and 
 | Inputs | `text`: passage with layout line breaks |
 | Sources | resources: `dataset_ocr`, `dataset_historical`, `dataset_contemporary`; select: text_origin: ocr, transcription, born_digital; unit: passage; length: 20–300 words. Synthetic: re-flow clean text into narrow columns with hyphenation (Czech hyphenation patterns), drop/insert spaces at OCR-typical places. Real: OCR text whose transcription is known. Real hyphens ("česko-slovenský") must survive. |
 | Canonical target | `text_edit` |
-| Representations | **corrected_text** (default), edit_list, inline_corrections |
+| Representations | **corrected_text** (default), edit_list, inline_corrections, inline_edit_markup |
 | Generation | **deterministic** – Apply layout corruption to clean text; the clean text (with paragraphs) is the target. |
 | Evaluation | reference |
 | Benchmark candidate | yes (ocr) |
@@ -1261,7 +1465,7 @@ Correct grammatical errors (agreement, case government, verb forms, word forms) 
 | Sources | resources: `akces_gec`, `dataset_contemporary`, `teacher_llm`; select: period: 1990-2009, 2010+; unit: passage; length: 5–150 words. AKCES-GEC/GECCC provide real errors with references (NC licence). Synthetic errors on clean text use morphology (morfflex) to swap case/number/gender forms in agreement chains. |
 | Canonical target | `text_edit` – Edit types follow GECCC (e.g. MORPH, SPELL, PUNCT, WO, LEX); minimal edits. |
 | Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans |
-| Generation | **hybrid** – Real annotations where available; synthetic morphological corruption (deterministic inverse) for clean text; teacher correction for native web text, validated by a judge for minimality and meaning preservation. |
+| Generation | **hybrid** – Real annotations where available; synthetic morphological corruption (deterministic inverse) for clean text; teacher correction for native web text, validated by a judge for minimality and meaning preservation. Implemented (#34): the synthetic route on UD Czech sentences without MorfFlex (czech_gen/det/grammar.py). An error replaces a word by another form of its lemma attested in the treebank file, differing in the feature the error is about: adjective/determiner agreement with the following noun (case, number), noun case after a preposition, finite verb number, past participle gender/number; a form that is ever a reading of the original features is not used. Edits are typed MORPH (and SPELL for the optional misspellings with also_spelling); 15 % of the inputs are left correct. |
 | Evaluation | reference, silver – GECCC references; silver (validated teacher) references for native web text |
 | Benchmark candidate | yes (contemporary) |
 
@@ -1303,7 +1507,7 @@ Remove running heads, page numbers, footers, catchwords, column headers and othe
 | Inputs | `text`: text spanning 2-4 consecutive printed pages as OCR serializes them (a reflowed clean passage with injected page furniture |
 | Sources | resources: `dataset_ocr`, `dataset_historical`, `dataset_contemporary`; select: text_origin: ocr, transcription, born_digital; unit: multi_page; length: 150–900 words. Synthetic route (#28): a clean passage (contemporary edited text or a historical transcription, never real OCR, whose own furniture is not annotated) is laid out as a printed column of 40-72 characters with Czech line-end hyphenation, broken into pages of 8-16 lines, and realistic page furniture is inserted at the breaks: running heads (author or title of the work, alternating verso/recto), page numbers in one consistent style (— 24 —, [24], 24.), page headers combining both, catchwords (historical prints) and footnote markers glued to words. Real OCR pages from semANT where running heads repeat across consecutive pages are a later teacher-confirmed route. |
 | Canonical target | `text_edit` – Deletions only: a whole inserted line together with its line break, or a footnote marker glued to a word. Edit types: running_head, page_number, page_header (number and head on one line), catchword, footnote_marker. The line structure of the text (including words hyphenated across a page break) is kept. |
-| Representations | **corrected_text** (default), unchanged_marker, removed_list, edit_json, flagged_spans |
+| Representations | **corrected_text** (default), unchanged_marker, removed_list, edit_json, flagged_spans, inline_edit_markup |
 | Generation | **hybrid** – Deterministic for injected artifacts (czech_gen.det.documents, |
 | Evaluation | reference, silver – reference for injected artifacts, silver for real pages |
 | Benchmark candidate | yes (ocr, applications) |
@@ -1369,7 +1573,7 @@ Remove text that was accidentally repeated (a line, sentence or paragraph copied
 | Inputs | `text`: passage of 60-500 words; lines of a printed column, running text or paragraphs, with 0-2 repeated units |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 60–500 words. Clean passages (contemporary edited text, historical transcriptions). unit=line lays the passage out as a printed column (40-72 characters, Czech hyphenation) and repeats 1-2 consecutive lines inside a paragraph right after themselves, as OCR serialization does; unit=sentence repeats a sentence right after itself; unit=paragraph repeats a whole paragraph. A share of passages has no repetition (n_duplicates=0). |
 | Canonical target | `text_edit` – Deletions only: each repeated unit - a block of 1-2 column lines, a sentence or a paragraph - is one edit of type duplicate that deletes its second copy (with the line break or space that joins it). The first copy is kept. |
-| Representations | **corrected_text** (default), unchanged_marker, removed_list, edit_json, flagged_spans |
+| Representations | **corrected_text** (default), unchanged_marker, removed_list, edit_json, flagged_spans, inline_edit_markup |
 | Generation | **deterministic** – The repetition is a recorded transform of a clean source span (czech_gen.det.documents, |
 | Evaluation | reference |
 | Benchmark candidate | no |
@@ -1426,7 +1630,7 @@ Expand abbreviations in context, in the correct grammatical form (e.g. "v r. 192
 | Sources | resources: `dataset_historical`, `dataset_contemporary`, `abbreviation_list`, `teacher_llm`; unit: passage; length: 10–200 words. Select passages with at least one abbreviation from the list; historical administrative text (psp.cz) is rich in them. |
 | Canonical target | `text_edit` – Edits are exactly the abbreviation spans. |
 | Representations | **corrected_text** (default), edit_list, edit_json |
-| Generation | **hybrid** – Candidate expansions from the abbreviation list; the teacher chooses the sense and inflected form; edits outside abbreviation spans are rejected. Contemporary text can be produced in reverse (abbreviate full forms deterministically). |
+| Generation | **hybrid** – Candidate expansions from the abbreviation list; the teacher chooses the sense and inflected form; edits outside abbreviation spans are rejected. Contemporary text can be produced in reverse (abbreviate full forms deterministically). Implemented (#34): the reverse route for contemporary text with an explicit table of 24 common abbreviations (czech_gen/det/abbreviations.py), scope all and inflect true; the original is the target. The teacher route for historical text is not implemented. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
@@ -1470,7 +1674,7 @@ Normalize dates, numbers, currencies and units to a requested form (ISO date, di
 | Sources | resources: `dataset_historical`, `dataset_contemporary`, `teacher_llm`; unit: passage; length: 10–200 words |
 | Canonical target | `text_edit` – Each edit replaces one expression; edits carry attrs with the normalized value (e.g. date=1868-03-12). |
 | Representations | **corrected_text** (default), edit_list, edit_json |
-| Generation | **hybrid** – Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value. |
+| Generation | **hybrid** – Rule-based grammar for dates and numbers in Czech (both directions; digits->words is deterministic with morfflex inflection); teacher for irregular historical expressions ("o sv. Janě", "zl. r. č."), validated by parsing the normalized value. Deterministic route (#28, czech_gen/det/numeric.py): a clean passage screened for any number, date or time word receives template sentences with dates, counts, amounts and measures of known value in a source form (iso_date: non-ISO full dates; digits: numbers and written-out days in words; words: numbers in digits, 1-9999 with fixed agreement only) plus distractors of other types; edits cover only the number part (the whole date for ISO). written_out_for_speech is not generated, nor words with dates. |
 | Evaluation | silver – values parsed and compared automatically |
 | Benchmark candidate | no |
 
@@ -1484,6 +1688,10 @@ Normalize dates, numbers, currencies and units to a requested form (ISO date, di
 
 - „Převeď všechna data v textu do formátu RRRR-MM-DD. Jinak text neměň.“ *(explicit_output)*
 - „Přepiš číslovky v textu slovy tak, aby se text dal plynule přečíst nahlas.“ *(descriptive)*
+- „Čísla zapsaná slovy přepiš číslicemi (bez mezer mezi řády, např. 2500). Jinak text neměň.“ *(explicit_output)*
+- „Čísla zapsaná číslicemi přepiš slovy ve tvaru, který odpovídá větě (např. „25 korun“ → „dvacet pět korun“, ne „pětadvacet“). Zbytek textu ponech beze změny.“ *(descriptive)*
+- „Sjednoť zápis dat: každé úplné datum přepiš do tvaru RRRR-MM-DD, nic jiného neměň.“ *(terse)*
+- „Nahraď číslovky vyjádřené slovy číslicemi (bez mezer mezi řády); ostatní text zůstane stejný.“ *(terse)*
 
 **Example 1** (representation `corrected_text`; target_form: iso_date; expression_types: dates):
 
@@ -1553,7 +1761,7 @@ Map historical spelling to current Czech orthography word by word, keeping perio
 | Inputs | `text`: passage in pre-1849 (bratrský / early) or 19th-century orthography |
 | Sources | resources: `dataset_historical`, `teacher_llm`, `align_tool`; select: period: pre1800, 1800-1849, 1850-1899; text_origin: transcription, ocr_corrected, ocr; unit: passage; length: 20–300 words. Rule-based transliteration (bratrský pravopis -> modern: w->v, au->ou, g->j, j->í, y->j in onsets, ſ->s, ß->ss, ie->í where regular) produces candidate targets; a teacher fixes rule failures; disagreements between rules and teacher go to manual review in the pilot. Wikisource sometimes provides modernized editions (variants.normalized when available). |
 | Canonical target | `text_edit` – Word-internal letter edits only (orthographic), no lexical substitutions; edit type graph/digraph/quantity/capitalization/word_separation. |
-| Representations | **corrected_text** (default), edit_list, inline_corrections |
+| Representations | **corrected_text** (default), edit_list, inline_corrections, inline_edit_markup |
 | Generation | **hybrid** – Deterministic transliteration rules + teacher repair; target accepted only if every edit is orthographic (same word, letter-level change consistent with a rule class). |
 | Evaluation | silver |
 | Benchmark candidate | yes (historical) |
@@ -1642,7 +1850,7 @@ Identify archaic words/expressions in a historical passage and explain their mea
 | Sources | resources: `dataset_historical`, `wiktionary_cs`, `teacher_llm`; select: period: pre1800, 1800-1849, 1850-1899, 1900-1944; unit: passage; length: 20–200 words |
 | Canonical target | `records` – Fields: vyraz (verbatim span), vyznam (short contemporary gloss); vyraz is span-anchored. |
 | Representations | **lines** (default), json, markdown_table |
-| Generation | **hybrid** – Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present. |
+| Generation | **hybrid** – Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present. Implemented (#34), without Wiktionary and judge: find_and_explain by the teacher (expressions anchored verbatim by code, glosses at most 12 words; czech_gen/teacher_ext/archaism.py). given_expressions is not generated yet. |
 | Evaluation | silver, judge – expression recall against silver list automatic; glosses by judge |
 | Benchmark candidate | yes (historical) |
 
@@ -1718,6 +1926,8 @@ Extracting information that is present in the source, in the source's exact word
 | [`ext.schema_records`](#extschema_records--extrakce-záznamů-podle-zadaného-schématu) | Extrakce záznamů podle zadaného schématu | 1 | `records` | teacher | ✓ |
 | [`ext.temporal_expressions`](#exttemporal_expressions--extrakce-a-normalizace-časových-údajů) | Extrakce a normalizace časových údajů | 2 | `spans` | hybrid |  |
 | [`ext.text_diff`](#exttext_diff--přesné-porovnání-dvou-znění-textu) | Přesné porovnání dvou znění textu | 2 | `text_edit` | deterministic |  |
+| [`ext.lexical_match`](#extlexical_match--vyhledání-přesných-shod-a-ohraničených-úseků) | Vyhledání přesných shod a ohraničených úseků | 2 | `spans` | deterministic |  |
+| [`ext.language_spans`](#extlanguage_spans--vyznačení-úseků-v-jiném-jazyce) | Vyznačení úseků v jiném jazyce | 3 | `spans` | hybrid |  |
 
 ### `ext.ner` – Rozpoznávání pojmenovaných entit
 
@@ -1867,7 +2077,7 @@ Extract attributes of a given entity (birth date, place, function, owner, ...) o
 | Evaluation | silver |
 | Benchmark candidate | no |
 
-**Parameters:** `mode` (attributes_of_entity, relations_between_entities); `relation_set` (2-8 relation names from a pool (narozen_v, zemřel_v, datum_narození, funkce, člen_organizace, sídlo, zakladatel, vlastník, příbuzný) or user-defined)
+**Parameters:** `mode` (attributes_of_entity, relations_between_entities); `relation_set` (narozen_v, zemřel_v, datum_narození, datum_úmrtí, funkce, člen_organizace, sídlo, zakladatel, vlastník, příbuzný) – 2-8 relation names of the pool (a subset, drawn per example); user-defined relations are a later extension
 
 **Validation:** target – arguments are substrings of the source; relation in relation_set; argument types compatible with relation signature (NameTag); judge confirms each triple is stated (not inferred) in the text. Format – schema valid; verbatim fields in source. Metric – triple-level precision/recall/F1 (exact arguments); relaxed F1 (argument overlap).
 
@@ -1877,6 +2087,8 @@ Extract attributes of a given entity (birth date, place, function, owner, ...) o
 
 - „Z textu vypiš všechny vztahy typu {relation_set} mezi osobami, místy a organizacemi. Obě strany vztahu uveď v přesném tvaru z textu.“ *(explicit_output)*
 - „Co se z textu dozvíme o osobě {entity}? Uveď datum a místo narození a povolání, pokud jsou zmíněny.“ *(user_request)*
+- „Vypiš z textu vztahy, ve kterých vystupuje {entity}.“ *(terse)*
+- „Najdi v textu vztahy mezi entitami a každý zapiš jako trojici subjekt, vztah, objekt.“ *(descriptive)*
 
 **Example 1** (representation `markdown_table`; mode: relations_between_entities):
 
@@ -1917,7 +2129,7 @@ Extract events with their date, location, participants and outcome, each anchore
 | Evaluation | silver, judge – events and fields against silver records; the free-text description by judge |
 | Benchmark candidate | yes (historical, applications) |
 
-**Parameters:** `fields` (subset of [udalost, datum, misto, ucastnici, vysledek, citace]); `event_filter` (none, type, topic); `n_documents` (1-3)
+**Parameters:** `fields` (udalost, datum, misto, ucastnici, vysledek, citace) – the requested fields (a subset with udalost); `event_filter` (none, type, topic); `n_documents` (1-3)
 
 **Validation:** target – verbatim fields are substrings; citace contains the date and place expressions used; date agrees with the deterministic normalizer; participants overlap NameTag entities or noun phrases; judge checks completeness and that udalost is supported by citace. Format – schema valid; verbatim fields in source. Metric – event-level F1 (match by citation overlap); field accuracy (date exact; place exact; participants F1); judge score for udalost.
 
@@ -1928,8 +2140,10 @@ Extract events with their date, location, participants and outcome, each anchore
 - „Vypiš z textu všechny události. U každé uveď stručný popis, datum, místo a doslovnou citaci věty, která o ní informuje. Chybějící údaj uveď jako null.“ *(explicit_output)*
 - „Jaké události se v obci podle této kroniky staly? U každé napiš, kdy a kde se odehrála.“ *(user_request)*
 - „Najdi v textu všechny zmínky o volbách a pro každou uveď datum, místo, zúčastněné a výsledek.“ *(descriptive, held out)*
+- „Vypiš z textu události.“ *(terse)*
+- „Projdi text a zapiš každou událost, o které informuje, jako samostatný záznam.“ *(descriptive)*
 
-**Example 1** (representation `json`; fields: [udalost, datum, misto, ucastnici, citace]; event_filter: none; n_documents: 1):
+**Example 1** (representation `json`; fields: udalost, datum, misto, ucastnici, citace; event_filter: none; n_documents: 1):
 
 ```text
 Dne 3. září 1891 zahájena byla v Táboře hospodářská výstava, kterou uspořádal místní hospodářský spolek. O týden později navštívil výstavu místodržitel.
@@ -1970,6 +2184,8 @@ Find all mentions of a given entity in a document (names, shortened names, descr
 
 - „Označ v textu všechny zmínky o osobě {entity}, včetně zájmen a opisných označení.“ *(descriptive)*
 - „Vyznač všechna místa, kde text mluví o {entity}. Text jinak neměň.“ *(terse)*
+- „Najdi v textu všechny zmínky o {entity}.“ *(terse)*
+- „Seskup zmínky o osobách a organizacích v textu podle toho, ke komu se vztahují.“ *(descriptive)*
 
 **Example 1** (representation `json_offsets`; mode: given_entity; include_pronouns: True; include_descriptions: True):
 
@@ -2005,7 +2221,7 @@ Extract document metadata visible in the text (title, author, publisher, volume/
 | Evaluation | silver |
 | Benchmark candidate | yes (ocr, applications) |
 
-**Parameters:** `fields` (subset of [nazev, autor, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]); `noise` (transcription, ocr)
+**Parameters:** `fields` (nazev, autor, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu) – the requested fields, a non-empty subset (a list); `noise` (transcription, ocr)
 
 **Validation:** target – verbatim fields are substrings; datum consistent with source metadata year; no value for a field not visible in the text; judge check of teacher-filled fields. Format – JSON parses; all requested keys present; null for missing. Metric – field-level exact match; normalized match (case/whitespace); null accuracy (no hallucinated values).
 
@@ -2016,8 +2232,10 @@ Extract document metadata visible in the text (title, author, publisher, volume/
 - „Zjisti z textu název, vydavatele, ročník, číslo, datum a místo vydání. Údaj, který v textu není, uveď jako null.“ *(explicit_output)*
 - „Z čeho tahle stránka pochází? Vypiš název periodika a datum vydání, pokud jsou uvedeny.“ *(user_request)*
 - „Vypiš metadata dokumentu, která jsou uvedena přímo v textu.“ *(terse, held out)*
+- „Z úvodu dokumentu vypiš tyto údaje: {columns}. Hodnoty uveď tak, jak jsou v textu.“ *(explicit_output)*
+- „Najdi v textu metadata dokumentu – {columns}.“ *(terse)*
 
-**Example 1** (representation `json_object`; fields: [nazev, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]; noise: transcription):
+**Example 1** (representation `json_object`; fields: nazev, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu; noise: transcription):
 
 ```text
 NÁRODNÍ LISTY.
@@ -2160,6 +2378,7 @@ Extract direct and indirect quotations together with their speakers, in the exac
 
 - „Vypiš z textu všechny přímé i nepřímé citace a ke každé uveď, kdo je pronesl. Citace uváděj v přesném znění.“ *(descriptive)*
 - „Kdo v článku co řekl? Uveď jen výroky, které text někomu připisuje.“ *(user_request)*
+- „Vypiš z textu citace.“ *(terse)*
 
 **Example 1** (representation `json`; quote_type: both; with_speaker: True):
 
@@ -2247,6 +2466,7 @@ Fill records following a JSON schema or table header supplied in the instruction
 - „Z inzerátů vypiš záznamy s poli {columns}. Hodnoty opiš přesně z textu, chybějící údaj uveď jako null.“ *(explicit_output)*
 - „Vytáhni z textu údaje podle tohoto schématu: {schema}. Nic si nedomýšlej.“ *(descriptive)*
 - „Udělej mi z toho tabulku se sloupci {columns}.“ *(user_request, held out)*
+- „Najdi v textu všechny záznamy odpovídající tomuto schématu a vyplň je: {schema}“ *(explicit_output)*
 
 **Example 1** (representation `markdown_table`; n_fields: 4; schema_style: field_list; verbatim_policy: verbatim):
 
@@ -2296,11 +2516,11 @@ Find dates and temporal expressions (absolute, relative, durations, periods, his
 | Sources | resources: `dataset_historical`, `dataset_contemporary`, `dataset_ocr`, `cnec`, `teacher_llm`, `judge_llm`; select: genre: news, periodical, administrative, encyclopedic, nonfiction; text_origin: born_digital, transcription, ocr_corrected, ocr; requires: date; unit: passage; length: 10–300 words. Date-dense passages: news (relative dates: včera, minulý týden), parliamentary records, chronicles, historical datings (o sv. Janě, léta Páně 1620, 3. t. m. = tohoto měsíce, ult. = ultimo), Roman-numeral months (3. IV. 1921). CNEC t* annotations give gold spans for contemporary sentences. |
 | Canonical target | `spans` – attrs.hodnota is a TIMEX3-like normalized value: ISO date/partial date (1918-10-28, 1885-01, 1620), time (T14:00), duration (P3D), period (1880/1889), set (každou středu -> XXXX-WXX-3); "null" when the expression cannot be normalized (e.g. "kdysi"). |
 | Representations | **json_records** (default), json_offsets, span_list, inline_tags |
-| Generation | **hybrid** – Spans: CNEC gold (contemporary) or rule-based Czech date grammar (month names incl. historical and genitive forms, Roman numerals, relative expressions, feast days from a calendar list) + teacher for misses. Values: the deterministic normalizer computes the value from the span and reference_date; teacher values are used only where the normalizer returns nothing, and then judge-checked. |
+| Generation | **hybrid** – Spans: CNEC gold (contemporary) or rule-based Czech date grammar (month names incl. historical and genitive forms, Roman numerals, relative expressions, feast days from a calendar list) + teacher for misses. Values: the deterministic normalizer computes the value from the span and reference_date; teacher values are used only where the normalizer returns nothing, and then judge-checked. Deterministic route (#28, czech_gen/det/numeric.py): a clean passage screened for any number, date or time word receives template sentences with expressions of known value (full and partial dates, years, periods, times, durations, weekly repetition, relative day/year words) and numeric distractors; spans and values come from the same explicit grammar and must equal the recorded ones. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
-**Parameters:** `types` (subset of [datum, čas, doba_trvání, období, opakování]); `resolve_relative` (True, False) – true only when reference_date is given
+**Parameters:** `types` (datum, čas, doba_trvání, období, opakování) – the requested types (a non-empty subset; the label set of the target); `resolve_relative` (True, False) – true only when reference_date is given
 
 **Validation:** target – spans are substrings at their offsets; normalizer and teacher agree on value (or judge); values are valid TIMEX-like strings; relative values only with reference_date. Format – representation checks; hodnota parses. Metric – span F1; value accuracy on matched spans.
 
@@ -2310,6 +2530,9 @@ Find dates and temporal expressions (absolute, relative, durations, periods, his
 
 - „Najdi v textu všechny časové údaje a ke každému uveď jeho hodnotu ve tvaru RRRR-MM-DD. Text dokumentu je ze dne {reference_date}.“ *(explicit_output)*
 - „Vypiš všechna data, která se v textu objevují, v přesném znění.“ *(terse)*
+- „Najdi v textu časové údaje a urči jejich typ.“ *(terse)*
+- „Vyhledej v textu všechny časové údaje požadovaných typů. Každý uveď v přesném znění, v jakém se v textu vyskytuje.“ *(descriptive)*
+- „Projdi text a vypiš z něj časové údaje: data, časy, doby trvání, období nebo pravidelná opakování, podle zadání níže.“ *(descriptive)*
 
 **Example 1** (representation `json_records`; types: [datum]; resolve_relative: True):
 
@@ -2393,6 +2616,117 @@ Output:
 **Limitations:** The changes are mechanical: inserted words and sentences come from elsewhere in the document, so a revised sentence may be ungrammatical or incoherent; the task is about exact differences, not about plausible revisions (factual changes between real versions are sem.version_diff). Only one unit size per record; character-level changes (typos), changes of whitespace and punctuation-only changes are not generated. The reference is the difflib script, which matches the construction; other equally short scripts can exist (a block moved past its neighbour can be described as the neighbour moving).
 
 Related: `sem.version_diff`, `corr.duplicate_remove`, `tr.align`
+
+### `ext.lexical_match` – Vyhledání přesných shod a ohraničených úseků
+
+Find exactly specified strings in a text and return the matching occurrences, the sentences or paragraphs that contain them (also by a Boolean condition or word proximity), the unit a verbatim excerpt comes from, or the spans between named delimiters, verbatim and in text order. Matching follows an explicitly stated rule (exact form, any string, ignoring case, ignoring case and diacritics); nothing is inferred about meaning, direct speech or speakers.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: passage of 40-350 words; `command`: the Czech request, derived in code from the plan; part of the instruction; `plan`: the machine-readable search plan (JSON) the request and the target follow from; never shown to the student |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–350 words. Clean passages (contemporary edited text, historical transcriptions). Terms are words (3+ letters) or two-word phrases of the passage; exact_string terms are 3-4 letters beginning a longer word (so whole-word matching would count fewer); ignore_case terms prefer words that also occur in another case, ignore_case_diacritics terms are words with diacritics given without them. Excerpts are 5-12 consecutive words of one line. Empty answers use a word of the same document absent from the passage, a case variant only a looser reading would match, an excerpt from elsewhere in the document, a condition no unit satisfies or a delimiter that does not occur. any_form requests (route ud_gold) use 1-3 UD sentences: the term is a noun, adjective or verb lemma of the manual annotation; the answer is every token with that UD lemma (UD lemmas do not separate senses); passages where its tokens differ in part of speech or include a negative, graded or suppletive form are not used; empty requests take a lemma of another sentence of the document. |
+| Canonical target | `spans` – Verbatim spans with offsets in text order, every one labelled shoda (the tag of inline_tags). Units are sentences or paragraphs of prose passages with unambiguous sentence boundaries (czech_gen.det.commands.sentences); a unit is listed once even with several matches. Delimited spans that nest, cross a line, are empty or unbalanced are not generated. |
+| Representations | **span_list** (default), inline_tags, json_records, marked_source |
+| Generation | **deterministic** – A plan is sampled in code; the Czech request and the answer spans are both derived from it (czech_gen.det.lexical, |
+| Route `ud_gold` | **annotation** – matching any_form (#35): every form of a lemma, or the sentences containing them, from the manual lemmas of the UD Czech treebanks (czech_gen.det.ud_extract). The answer is recomputed from the treebank; tool-silver lemmas (UDPipe, MorphoDiTa) wait for #52. |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `operation` (occurrences, context, quote_source, boolean, proximity, delimited) – occurrences = the matches themselves; context = the sentences or paragraphs containing the term (each once); quote_source = the unit a verbatim excerpt comes from; boolean = units containing A and B / A or B / A but not B; proximity = sentences in which A and B stand at most `distance` other words apart; delimited = the text between the named delimiters; `matching` (exact_word, exact_string, ignore_case, ignore_case_diacritics, any_form) – the matching rule the request states: exact_word = the exact form as a whole word (case and diacritics count); exact_string = the exact string anywhere, also inside a longer word; ignore_case = the exact form as a whole word in any letter case; ignore_case_diacritics = a whole word equal up to case and diacritics (other word forms never match); any_form = every token whose annotated (UD) lemma is the given base form, any letter case; words of another lemma (derived words) do not match and nothing is promised about sense (route ud_gold only, occurrences and sentence context). Not a parameter of quote_source (exact excerpt) or delimited; `occurrence` (all, first, second, third, last) – occurrences: which match; context: all, first or last (the unit of that occurrence); `unit` (sentence, paragraph) – context, quote_source and boolean only; `condition` (and, or, and_not) – boolean only; `distance` (1, 2, 3, 5) – proximity only: the most words standing between the two terms (words are runs of letters or digits); `delimiter` (quotes, guillemets, parentheses, brackets) – delimited only: „ “, » «, ( ) or [ ]; `include_delimiters` (True, False) – delimited only: whether a span includes its delimiters; `result` (nonempty, empty) – empty = nothing satisfies the request
+
+**Validation:** target – recomputed from the plan; the command is the one the plan gives; result fits the answer; spans are the input at their offsets. Format – representation checks; lines are substrings of the source. Metric – span-level exact match; exact match of the whole answer.
+
+**Empty / no-change cases:** Nothing matches (the term or delimiter does not occur, only a looser reading would match, an excerpt from elsewhere, an unsatisfied condition): Žádné / [] / the unchanged text. (share 0.15)
+
+**Instruction seeds:**
+
+- „{command}“ *(terse)*
+- „{command} Úseky opiš přesně tak, jak jsou v textu, nic neopravuj.“ *(explicit_output)*
+- „Potřebuju v textu něco dohledat. {command}“ *(user_request)*
+- „Prohledej text podle tohoto zadání: {command} Nic nevykládej, drž se jen pravidla shody ze zadání.“ *(descriptive)*
+- „Projdi text a udělej tohle: {command}“ *(user_request, held out)*
+
+**Example 1** (representation `inline_tags`; operation: occurrences; matching: ignore_case; occurrence: all; result: nonempty):
+
+```text
+{
+ "text": "Obec leží u Labe. V obci je škola. Obecní úřad sídlí na návsi.",
+ "command": "Najdi v textu všechny výskyty „obec“. Hledej tento tvar jako samostatné slovo bez ohledu na velká a malá písmena (diakritiku rozlišuj).",
+ "plan": "{\"matching\": \"ignore_case\", \"occurrence\": \"all\", \"op\": \"occurrences\", \"term\": \"obec\", \"v\": 1}"
+}
+```
+
+Output:
+
+```text
+<shoda>Obec</shoda> leží u Labe. V obci je škola. Obecní úřad sídlí na návsi.
+```
+
+**Example 2** (representation `span_list`; operation: delimited; delimiter: parentheses; include_delimiters: False; result: nonempty):
+
+```text
+{
+ "text": "Schůze se konala v pondělí (17. května). Předseda (Jan Novák) ji zahájil.",
+ "command": "Vypiš doslova všechny úseky textu v kulatých závorkách ( ), bez samotných závorek.",
+ "plan": "{\"delimiter\": \"parentheses\", \"include\": false, \"op\": \"delimited\", \"v\": 0}"
+}
+```
+
+Output:
+
+```text
+17. května
+Jan Novák
+```
+
+**Limitations:** Literal matching, plus every form of a lemma only on UD text (route ud_gold); no regular expressions or semantic relevance (ret.relevant_span_highlight). Delimited spans are typographic units, not claims about direct speech or speakers (ext.quotations). Units need prose passages with unambiguous sentence boundaries; nested or multi-line delimited spans are not generated.
+
+Related: `ret.relevant_span_highlight`, `ext.quotations`, `rw.selective_edit`
+
+### `ext.language_spans` – Vyznačení úseků v jiném jazyce
+
+Find the passages of a Czech text that are written in another language and label each with its language, verbatim and in text order; the Czech text around them is not marked.
+
+| | |
+|---|---|
+| Priority / feasibility | P3 / high |
+| Inputs | `text`: a Czech passage of 3-7 sentences with 0-2 inserted runs of 1-2 sentences in another language |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `teacher_llm`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 25–300 words. Synthetic insertion (#14): the foreign sentences are accepted teacher translations of other Czech passages (tr.translate cs-en, cs-de, cs-sk), so their language is known by construction; a run must also read as that language, not as Czech, by a stop-word profile. The base passage comes from another document of the same split, period, genre and text origin, so the inserted sentences never translate their neighbours. semANT language tags are per document and are not used as span labels. |
+| Canonical target | `spans` – The inserted runs, each a whole run of 1-2 sentences, labelled with its language; Czech is the base and is never a span. |
+| Representations | **span_list** (default), json_records, inline_tags |
+| Generation | **hybrid** – Teacher translations (tr.translate, from_task) inserted in code at sentence boundaries of a Czech passage of another document; the spans and labels follow from the recorded insertions (czech_gen.det.mixed_language). The foreign wording is the teacher's (silver), the spans and labels are exact. |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `n_runs` (0, 1, 2) – the number of inserted foreign runs; 0 = a Czech passage, the answer is empty; `language` (en, de, sk) – the language of the inserted runs (one per passage); the label set always lists all three
+
+**Validation:** target – recomputed from the recorded insertions; every run reads as its language; the rest reads as Czech; n_runs runs that do not touch. Format – representation checks; lines are substrings of the source. Metric – span-level exact match; label accuracy.
+
+**Empty / no-change cases:** A Czech passage without foreign text (n_runs 0): Žádné / [] / the unchanged text. (share 0.15)
+
+**Instruction seeds:**
+
+- „Najdi v textu úseky, které nejsou česky, a u každého uveď jazyk.“ *(terse)*
+- „Text je převážně český, ale mohou v něm být věty v jiném jazyce. Vypiš je přesně tak, jak jsou v textu, a urči jejich jazyk.“ *(descriptive)*
+- „V tomhle textu se míchají jazyky. Které části nejsou v češtině a v jakém jsou jazyce?“ *(user_request)*
+- „Označ všechny cizojazyčné úseky textu a urči jejich jazyk; české části neoznačuj.“ *(explicit_output)*
+
+**Example 1** (representation `span_list`; n_runs: 1; language: en):
+
+```text
+Obecní rada se sešla v pondělí. The council discussed the repair of the bridge. Starosta navrhl, aby práce začaly v létě.
+```
+
+Output:
+
+```text
+angličtina: The council discussed the repair of the bridge.
+```
+
+**Limitations:** Synthetic: whole foreign sentences inserted into Czech text, one foreign language per passage, English, German and Slovak only; no word- or phrase-level switching, no Latin or Polish (no reliable check), no real mixed documents (#14 keeps them for validated sources).
+
+Related: `ext.lexical_match`, `tr.translate`
 
 ## retrieval
 
@@ -2727,7 +3061,7 @@ Decompose a complex query into independent subqueries, or list the facets of the
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `teacher_llm`, `judge_llm`; unit: query. Complex queries are built from 2-3 simple queries of ret.query_generate over related documents (same entity, two time points, comparison of two entities), combined by a teacher; the simple queries are then a reference decomposition. Simple queries are mixed in as controls. |
 | Canonical target | `text_list` – Ordered by the order in which the facts are needed (dependencies first). A simple query decomposes into itself. |
 | Representations | **numbered** (default), bullets, json_array |
-| Generation | **hybrid** – Reference decomposition known by construction (the combined simple queries); a teacher normalizes it so that each subquery is self-contained (no pronouns), judged for completeness and non-redundancy. Implemented route (#35, query_bundle): the simple queries are self-contained queries of one passage and the teacher combines them into one question; mode need_facets is not generated. |
+| Generation | **hybrid** – Reference decomposition known by construction (the combined simple queries); a teacher normalizes it so that each subquery is self-contained (no pronouns), judged for completeness and non-redundancy. Implemented route (#35, query_bundle): the simple queries are self-contained queries of one passage and the teacher combines them into one question. Mode need_facets (facets_teacher): the teacher lists the facts an answer must contain, as short noun phrases ordered by need, for a bundle's combined question or one of its queries (a simple query has one facet); the bundle queries are a reference count (diagnostic only). |
 | Evaluation | judge – plus automatic retrieval check of subqueries |
 | Benchmark candidate | no |
 
@@ -2742,6 +3076,7 @@ Decompose a complex query into independent subqueries, or list the facets of the
 - „Rozlož dotaz na jednodušší dílčí dotazy, které lze vyhledat samostatně.“ *(terse)*
 - „Jaké dílčí informace je potřeba zjistit, abychom mohli na tuto otázku odpovědět? Vypiš je jako seznam.“ *(descriptive)*
 - „Pokud dotaz obsahuje více otázek, rozděl ho na samostatné dotazy, z nichž každý je srozumitelný sám o sobě. Jednoduchý dotaz ponech, jak je.“ *(descriptive)*
+- „Vypiš fakta, která musí obsahovat úplná odpověď na tento dotaz. Každé pojmenuj krátkým jmenným spojením, ne otázkou, a seřaď je podle toho, co je potřeba zjistit dřív.“ *(explicit_output)*
 
 **Example 1** (representation `numbered`; mode: subqueries):
 
@@ -2771,6 +3106,22 @@ Output:
 
 ```text
 1. Kdy zemřel Josef Jungmann?
+```
+
+**Example 3** (representation `numbered`; mode: need_facets):
+
+```text
+{
+ "query": "Kdo byl prvním starostou Zlína po vzniku Československa a jak se do roku 1938 změnil počet obyvatel města?"
+}
+```
+
+Output:
+
+```text
+1. první starosta Zlína po vzniku Československa
+2. počet obyvatel Zlína v roce 1918
+3. počet obyvatel Zlína v roce 1938
 ```
 
 **Limitations:** Decompositions are not unique (e.g. a comparison can be one or two subqueries); the metric is judge-based coverage rather than exact match.
@@ -2922,13 +3273,13 @@ From a user's query or a short conversation and a supplied search API schema, co
 | Priority / feasibility | P1 / high |
 | Inputs | `query`: the user's request in natural Czech (or the last message of a conversation); `context`: optional: the preceding user message of the conversation (gives the topic); `schema`: the search API: request keys, filter syntax, operators, the filterable fields with their types and allowed values (Czech description) |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `teacher_llm`; unit: query. Reverse generation from search bundles (ret.query_generate, generator search_bundle): a constraint spec (year, year range or bound containing the document's year, its document type, language, sort order, limit, or none) is drawn from the reliable metadata of a v0.2 document, and the teacher writes the topic's search terms and a natural request (and a two-message conversation) that states exactly these constraints. The schema is drawn per record: key and field names (Czech, English, short), a year or an ISO date field, operator symbols or words, Czech or code enum values, distractor fields. The passage is a generation context only, never shown. |
-| Canonical target | `records` – One record with the schema's four keys: search terms (str), filters (list of {field, op, value} in the schema's field order: date, document type, language), sort ({field, order} or null) and limit (int or null). Year fields take integers, date fields ISO dates: a range of years on a date field is >= YYYY-01-01 and <= YYYY-12-31; "after 1918" is > 1918-12-31 (> 1918 on a year field), "before 1938" is < 1938-01-01. Unstated constraints are absent (empty filters, null sort and limit); distractor fields are never used. |
-| Representations | **json_object** (default) |
-| Generation | **hybrid** – Filters, sort and limit are deterministic: the constraint spec mapped to the record's schema. The search terms are the teacher's (silver). The teacher's request is checked mechanically to state every year and the limit of the spec and no other year. |
+| Canonical target | `records` – List-shaped schemas (shape list): one record per request (two for two periods), each with the schema's five keys: the four below and the list of the user's constraints the schema cannot express, named from the schema's fixed list (rok vydání, typ dokumentu, jazyk, autor, název, místo vydání), else empty. Their filters add author (eq), a title word (contains), place of publication (eq), document types joined by OR (in, a list in the order of the request) and an excluded doc type or language (neq), in the field order date, doc type, language, author, title, place. Object-shaped schemas: one record with the schema's four keys: search terms (str), filters (list of {field, op, value} in the schema's field order: date, document type, language), sort ({field, order} or null) and limit (int or null). Year fields take integers, date fields ISO dates: a range of years on a date field is >= YYYY-01-01 and <= YYYY-12-31; "after 1918" is > 1918-12-31 (> 1918 on a year field), "before 1938" is < 1938-01-01. Unstated constraints are absent (empty filters, null sort and limit); distractor fields are never used. |
+| Representations | **json_object** (default), json |
+| Generation | **hybrid** – Filters, sort and limit are deterministic: the constraint spec mapped to the record's schema. The extended route (search_request_ext) adds a per-record extension to a bundle's spec and shows a fixed Czech template of the whole spec (the teacher's own request when only the schema changes, for an unsupported doc type or language). The search terms are the teacher's (silver). The teacher's request is checked mechanically to state every year and the limit of the spec and no other year. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
-**Parameters:** `form` (query, history) – a single request, or a conversation whose last message completes the request; `n_filters` (0-6) – number of filter predicates of the target (a year range is two); follows from the request
+**Parameters:** `form` (query, history) – a single request, or a conversation whose last message completes the request; `n_filters` (0-10) – number of filter predicates of the target, over all its requests (a year range is two); follows from the request; `shape` (object, list) – the schema's response: one request object, or a list of requests (one, or several when the user asks for separate searches); `variant` (basic, metadata, boolean, multi, unsupported) – the constraints: date, type, language, sort and limit (basic); plus author, title word or place of publication (metadata); doc types joined by OR or a doc type or language excluded (boolean); two periods searched separately (multi); a constraint the schema has no field for (unsupported); `schema_format` (prose, json_schema, openapi) – how the schema is given: a Czech description, a JSON Schema, or an OpenAPI fragment
 
 **Validation:** target – only schema keys and fields; operators and enum values of the schema; dates normalized to the field type; filters recomputed from the constraint spec. Format – json_parse; schema_valid. Metric – exact match of filters; sort and limit; token F1 of the search terms; execution equivalence on synthetic records (later).
 
@@ -2955,7 +3306,7 @@ Output:
 {"query": "elektrifikace železnic Praha", "filters": [{"field": "year", "op": "gte", "value": 1918}, {"field": "year", "op": "lte", "value": 1938}, {"field": "type", "op": "eq", "value": "newspaper"}, {"field": "lang", "op": "eq", "value": "cs"}], "sort": null, "limit": null}
 ```
 
-**Limitations:** Constraints are limited to dates, document type, language, sort by date and a result limit; author, title or place filters, Boolean OR/NOT and several requests (e.g. comparing periods) are not generated, and read-only SQL over synthetic databases is left for later. Schemas always contain the fields a request needs, so refusing a constraint the schema cannot express is not trained. Search terms are teacher silver; document type, language and sort wording in the request are checked by instruction only.
+**Limitations:** Author, title-word and place filters, OR/NOT and two-period requests are fixed Czech templates (the teacher writes only the topic terms for them), and their filter values are user wishes drawn from short lists of real catalogue values, not facts about the passage. OR joins only document types, NOT only one doc type or language; several requests only compare two periods. Read-only SQL over synthetic databases is left for later. Schemas always contain the fields a request needs, so refusing a constraint the schema cannot express is not trained. Search terms are teacher silver; document type, language and sort wording in the request are checked by instruction only.
 
 Related: `ret.query_classify`, `ret.query_rewrite`, `ret.query_decompose`
 
@@ -2966,11 +3317,11 @@ Decide the next step of a search assistant from a user's question and the passag
 | | |
 |---|---|
 | Priority / feasibility | P2 / medium |
-| Inputs | `query`: the user's question; `passages`: 1-5 labelled passages retrieved for it (possibly OCR) |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `teacher_llm`, `retriever`; unit: query. Projections of ret.grounded_answer records (query bundle questions with their own passage and BM25 negatives, or negatives only): answer when the teacher answered from the passages, search more when it did not. Ask-the-user cases come from a teacher route that decides from the shown query (the question or its underspecified form) and passages. |
+| Inputs | `query`: the user's question; `context`: optional: the user's earlier message the query continues (a conversation); `passages`: 1-5 labelled passages retrieved for it (possibly OCR) |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `teacher_llm`, `retriever`; unit: query. Projections of ret.grounded_answer records (query bundle questions with their own passage and BM25 negatives, or negatives only): answer when the teacher answered from the passages, search more when it did not. Ask-the-user cases come from a teacher route that decides from the shown query (the question, its underspecified form, a follow-up with the earlier message, or a multi-passage combined question that may be answered only in part) and passages. |
 | Canonical target | `records` – One record {rozhodnuti, dotaz, otazka}: rozhodnuti is odpovědět, hledat dál or doptat se; dotaz is the follow-up search query (hledat dál only, else null); otazka is the question to the user (doptat se only, else null). The answer itself is not part of the target (ret.grounded_answer gives it). |
 | Representations | **json_object** (default) |
-| Generation | **hybrid** – Implemented route (#35, sufficiency_from_grounded): odpovědět / hledat dál follow the grounded-answer teacher's answer or null on the same question and passages; the follow-up query of hledat dál is the question's own content words. No new teacher call. Teacher route (#35, sufficiency_teacher_input + sufficiency_teacher): the grounded record's passages with its question or the bundle's underspecified form; the teacher decides among the three actions from the shown query and passages (silver), with a follow-up query or a concrete clarifying question; no label from the construction. |
+| Generation | **hybrid** – Implemented route (#35, sufficiency_from_grounded): odpovědět / hledat dál follow the grounded-answer teacher's answer or null on the same question and passages; the follow-up query of hledat dál is the question's own content words. No new teacher call. Teacher route (#35, sufficiency_teacher_input + sufficiency_teacher): the grounded record's passages with its question, the bundle's underspecified form, or the bundle's follow-up with the earlier message as a conversation (the follow-up query must be standalone); also sem.multi_passage_qa records with their combined question, which the passages may answer only in part (a follow-up query aimed at the missing part). The teacher decides among the three actions from the shown input (silver), with a follow-up query or a concrete clarifying question; no label from the construction. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
@@ -3020,10 +3371,11 @@ Generate realistic search queries that the given passage answers, including para
 | Canonical target | `text_list` – Unordered list of queries; every query must be answerable from the passage alone and specific enough to prefer it over other documents of the split. |
 | Representations | **bullets** (default), numbered, json_array |
 | Generation | **teacher** – Teacher generates natural queries grounded in the source under the requested style and lexical overlap variant. For allowed overlap, permit exact phrases, names, and short or long queries. Retrieval success, answerability and overlap are pilot quality diagnostics. |
+| Route `document_free` | **teacher** – Query bundles not tied to an answering passage (#35, topic_seed + topic_bundle): the passage seeds requests for which it is one relevant result among many (discovery: an overview, materials, a period), the document sought (known_document: named by its catalogue metadata from czech_gen.det.records or a Wikipedia title, given to the teacher; nothing invented) or both (mixed). Every request gets the query-only variants of query_bundle (keywords, verbose, english, context/followup, underspecified/clarification) and no evidence, so the query-only projections (ret.query_rewrite, ret.query_clarify, ret.query_classify, ret.query_expansion) use these bundles and the evidence tasks skip them. Checks: n distinct one-line requests not referring to the passage; known_document requests name a catalogue value (a title word or the author's surname, by stem), mixed at least one. |
 | Evaluation | judge – plus automatic retrieval success and lexical overlap |
 | Benchmark candidate | yes (applications) |
 
-**Parameters:** `n_queries` (1-5); `style` (keywords, question, mixed); `lexical_overlap` (allowed, avoid) – avoid = no content lemma of the passage (names excepted unless stated) may be used
+**Parameters:** `n_queries` (1-5); `style` (keywords, question, mixed); `lexical_overlap` (allowed, avoid) – avoid = no content lemma of the passage (names excepted unless stated) may be used; `query_intent` (factual, discovery, known_document, mixed) – absent = factual (the passage answers the query). discovery, known_document and mixed are document-free needs of the route document_free; such records are intermediate annotations (not presented as ret.query_generate)
 
 **Validation:** target – requested query count; non-empty, distinct queries; requested style and lexical overlap variant in the prompt; semantic quality assessed on a pilot sample. Format – representation checks; count == n_queries. Metric – judge answerability and naturalness; retrieval success rate of the generated queries; lexical overlap rate.
 
@@ -3197,7 +3549,7 @@ Answer a query using only the supplied evidence passages, give the shortest supp
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `retriever`, `teacher_llm`, `judge_llm`, `sqad`; select: genre: news, periodical, administrative, encyclopedic, nonfiction; text_origin: ocr, ocr_corrected, transcription, born_digital; unit: passage; length: 20–200 words. Question generated from one passage (gen.question_for_answer / ret.query_generate with a known answer span); the other passages are retriever hard negatives from the same split. Unanswerable items (15 %) remove the answering passage and keep a hard negative that mentions the same entity with another event or date, or the same event at another place, so that a plausible but wrong answer is available. SQAD is a reference for question style and a possible benchmark comparison only. |
 | Canonical target | `grounded_answer` – Evidence is the shortest span (clause or sentence) that supports the answer, with source_id of the passage. The answer is never taken from outside knowledge even if the passages are wrong. |
 | Representations | **answer_only** (default), answer_with_quote, evidence_only, json |
-| Generation | **hybrid** – Answer span known by construction; the teacher shortens the evidence to the minimal supporting span and, for short_free, phrases the answer; a judge (without the source document id) checks that the answer follows from the evidence and that no other passage gives a conflicting answer. Unanswerable by construction, confirmed by the judge. Implemented route (#35, grounded_from_bundle + grounded_answer_teacher): the question is a query bundle's question, the passages its own passage and BM25 hard negatives from other components (or negatives only, 15 %); the teacher answers with exact quotes located in the named passages, or null; answerability is the teacher's judgment from the presented passages (silver), the construction only a diagnostic. No judge yet. |
+| Generation | **hybrid** – Answer span known by construction; the teacher shortens the evidence to the minimal supporting span and, for short_free, phrases the answer; a judge (without the source document id) checks that the answer follows from the evidence and that no other passage gives a conflicting answer. Unanswerable by construction, confirmed by the judge. Implemented route (#35, grounded_from_bundle + grounded_answer_teacher): the question is a query bundle's question, the passages its own passage and BM25 hard negatives from other components (or negatives only, 15 %); the teacher answers with exact quotes located in the named passages, or null; answerability is the teacher's judgment from the presented passages (silver), the construction only a diagnostic. When the own passage is removed (and in a configured share of the other instances) the first negative is a passage that mentions a name of the question (same_entity), preferring one with another year than the question's evidence (same_entity_other_date): a lexical heuristic, recorded per passage in strata.negative_kinds. No judge yet. |
 | Evaluation | silver |
 | Benchmark candidate | yes (applications, historical, ocr) |
 
@@ -3266,6 +3618,7 @@ Judge the relevance of Czech passages to an English or German query, or of Engli
 | Canonical target | `labels` – Labels are always given in Czech, whatever the query language. |
 | Representations | **per_item_lines** (default), label_only, json |
 | Generation | **hybrid** – Positive known by alignment; labels of retrieved negatives from a teacher on the translated query and confirmed by a judge on the original query. |
+| Route `translated_query` | **teacher** – Training route (#35; WMT stays benchmark-only): the English variant of a ret.query_generate bundle (a teacher translation of the Czech query) over the bundle passage and BM25 negatives retrieved by the Czech query; the teacher grades every candidate against the Czech query (crosslingual_from_bundle + crosslingual_grades). The own passage graded below relevantní is noted, not rejected. Only query_language=en; no judge yet. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
@@ -3563,7 +3916,7 @@ List only the factual differences between two versions of a text (edited version
 |---|---|
 | Priority / feasibility | P1 / medium |
 | Inputs | `text_a`: version A (passage); `text_b`: version B (passage) |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`, `judge_llm`, `align_tool`; select: genre: news, encyclopedic, periodical, administrative; unit: passage; length: 30–250 words. Version B is a teacher paraphrase of A (validated as meaning-preserving) into which 0-4 minimal factual edits are injected (numbers, dates, names, places, negation, temporal order, modality/certainty), so the differences are known. Real versions: OCR vs. transcription pairs are NOT used (they differ in errors, not facts); near-duplicate news reports in the same split and Wikipedia revisions are a teacher-labelled supplement. |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`, `judge_llm`, `align_tool`; select: genre: news, encyclopedic, periodical, administrative, nonfiction, fiction; unit: passage; length: 30–250 words. Implemented route (#36, czech_gen/evaluation/injected.py): A is a period passage and B its accepted hist.modernize rewrite (a meaning-preserving teacher rewrite, so fiction and nonfiction passages qualify too) with 0-4 injected number, date, negation, modality, added-sentence or omitted-sentence changes. Version B is a teacher paraphrase of A (validated as meaning-preserving) into which 0-4 minimal factual edits are injected (numbers, dates, names, places, negation, temporal order, modality/certainty), so the differences are known. Real versions: OCR vs. transcription pairs are NOT used (they differ in errors, not facts); near-duplicate news reports in the same split and Wikipedia revisions are a teacher-labelled supplement. |
 | Canonical target | `records` – Fields A and B: the verbatim wording of the difference in each version (null when the fact is present only in one version). Paraphrastic differences without a change of facts are not differences. Ordered by position in A. |
 | Representations | **lines** (default), json, markdown_table |
 | Generation | **hybrid** – Differences known from the injected edits (aligned with align_tool to get the verbatim spans in both versions); a judge confirms the paraphrase carries no other factual change. Teacher labels for real version pairs, cross-checked by a second judge. |
@@ -3642,6 +3995,7 @@ Given two (or more) passages about the same subject, list the information they s
 
 - „Vypiš informace, které obsahují oba texty.“ *(terse)*
 - „Které skutečnosti uvádí pouze první text a druhý je nezmiňuje? Každou napiš jako krátkou větu.“ *(descriptive)*
+- „Které skutečnosti uvádí jen druhý text a první o nich mlčí? Každou napiš jako krátkou větu.“ *(descriptive)*
 
 **Example 1** (representation `bullets`; mode: shared; n_passages: 2):
 
@@ -3893,6 +4247,8 @@ Recovering the structure of a text: where sentences, paragraphs, topical section
 | [`seg.discourse_relation`](#segdiscourse_relation--určení-vztahu-mezi-dvěma-úseky-textu) | Určení vztahu mezi dvěma úseky textu | 2 | `labels` | hybrid |  |
 | [`seg.structure_restore`](#segstructure_restore--obnovení-struktury-dokumentu-z-plochého-textu) | Obnovení struktury dokumentu z plochého textu | 2 | `text_edit` | deterministic |  |
 | [`seg.discontinuity`](#segdiscontinuity--nalezení-porušené-návaznosti-textu) | Nalezení porušené návaznosti textu | 2 | `spans` | deterministic |  |
+| [`seg.unit_align`](#segunit_align--spárování-úseků-dvou-verzí-téhož-textu) | Spárování úseků dvou verzí téhož textu | 1 | `alignment` | deterministic |  |
+| [`seg.continuation_select`](#segcontinuation_select--výběr-původního-pokračování-textu) | Výběr původního pokračování textu | 1 | `item_selection` | deterministic |  |
 
 ### `seg.split` – Rozdělení textu na věty a odstavce
 
@@ -3971,14 +4327,14 @@ Divide a text into topically coherent sections without changing its wording and 
 |---|---|
 | Priority / feasibility | P1 / medium |
 | Inputs | `text`: text of 2-6 sections whose headings and section breaks were removed (paragraph breaks may be kept or removed), 100-1200 words |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`, `judge_llm`; select: period: 1800-1849, 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+; text_origin: born_digital, transcription, ocr_corrected; requires: headings; unit: multi_paragraph; length: 100–1200 words. Natural structure: consecutive sections of Wikipedia articles and Wikisource works (chapters, numbered sections of regional histories, chronicles, statutes) with their headings removed; the original section breaks are the target and the original headings the extracted titles. Hard variants: sections of the same article whose topics are close (e.g. "Historie" vs. "Školství" of one village), and paragraph breaks removed so that the boundary must be found inside running text. Synthetic multi-document variant: 2-4 passages of different documents of the same genre and period concatenated (boundaries known), used for at most 25 % of the task and never in the benchmark. Historical benchmark items come from Wikisource / semANT-transcribed texts of 1800-1944. |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`, `judge_llm`; select: period: 1800-1849, 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+; text_origin: born_digital, transcription, ocr_corrected; requires: headings; unit: multi_paragraph; length: 100–1200 words. Natural structure: consecutive sections of Wikipedia articles and Wikisource works (chapters, numbered sections of regional histories, chronicles, statutes) with their headings removed; the original section breaks are the target and the original headings the extracted titles. Hard variants: sections of the same article whose topics are close (e.g. "Historie" vs. "Školství" of one village), and paragraph breaks removed so that the boundary must be found inside running text. Synthetic multi-document variant: 2-4 passages of different documents of the same genre and period concatenated (boundaries known), used for at most 25 % of the task and never in the benchmark. Historical benchmark items come from Wikisource / semANT-transcribed texts of 1800-1944. Implemented (#34, czech_gen/det/sections.py): Wikisource pages whose wikitext marks the headings (#28 line map); Wikipedia headings are unmarked plain lines in dataset v0.2, so Wikipedia documents feed only the synthetic multi-document variant (titles none or generated), whose share the run's source mixture sets. |
 | Canonical target | `segmentation` – unit=topic. Boundaries from the source structure; titles from the source headings (original) or from the teacher (generated). |
 | Representations | **titled_segments** (default), blank_line_separated, separator_tag, numbered_segments, json_segments, first_words |
 | Generation | **hybrid** – Boundaries are deterministic (removed section breaks). For titles=generated the teacher writes one short heading per given section (it never chooses the boundaries); for titles=original the source headings are used directly. Sections whose heading is non-topical ("Odkazy", "Reference", "Poznámky", numbered chapters without a title) are dropped before building the input. |
 | Evaluation | reference, judge – boundaries against natural section breaks; titles by judge |
 | Benchmark candidate | yes (historical) – Benchmark items use only natural section breaks of real documents (no concatenated documents); boundaries judged ambiguous by two annotators or the judge are removed from scoring rather than forced. |
 
-**Parameters:** `titles` (none, generated, original) – original = the removed source headings are the reference titles (not available for the synthetic multi-document variant); generated = any short fitting heading; `n_segments` (given, free) – given = the instruction states the number of sections; `paragraph_breaks` (kept, removed)
+**Parameters:** `titles` (none, generated, original) – original = the removed source headings are the reference titles (not available for the synthetic multi-document variant); generated = any short fitting heading; `n_segments` (given, free) – given = the instruction states the number of sections; `paragraph_breaks` (kept, removed) – kept = one paragraph a line; removed = the whole text on one line; `n_sections` (1-6) – the number of sections of the input (set by the generator; stated in the instruction when n_segments=given)
 
 **Validation:** target – segments concatenate to the input; every section >= 2 sentences; generated titles <= 8 words and judged faithful to their section; judge confirms that adjacent sections differ in topic (otherwise the pair is merged or dropped). Format – concatenation_gives_source; titles_present. Metric – boundary F1 with a one-sentence tolerance; WindowDiff / Pk; judge score of titles (fit to the section; brevity); ROUGE-L against original headings for titles=original.
 
@@ -4032,7 +4388,7 @@ Split the OCR text of a newspaper or magazine page into independent articles, no
 |---|---|
 | Priority / feasibility | P1 / medium |
 | Inputs | `text`: OCR text of one page or column sequence of a periodical (reading order as produced by the OCR / layout analysis), 100-1500 words |
-| Sources | resources: `dataset_ocr`, `dataset_historical`, `teacher_llm`, `judge_llm`; select: genre: news, periodical; period: 1850-1899, 1900-1944, 1945-1989; text_origin: ocr, ocr_corrected; requires: multi_article; unit: page; length: 100–1500 words. Real pages: semANT periodical pages (multi_article flag). Where the export provides article or region grouping from layout analysis, it is the reference after a consistency check; otherwise a teacher proposes boundaries and only pages where the boundaries fall at typographic cues (headline lines, "—" separators, rubric names such as "Z Chrudimě.", "Různé zprávy.") and the judge agrees are kept. Synthetic pages: 2-6 single-article OCR documents (or paragraphs of different articles from the same periodical and decade) concatenated in reading order with realistic separators; boundaries are exact. Short news items ("Zprávy místní") are deliberately frequent because their boundaries are the hardest. Truncated first and last fragments (continuations) are kept as segments. |
+| Sources | resources: `dataset_ocr`, `dataset_historical`, `teacher_llm`, `judge_llm`; select: genre: news, periodical; period: 1850-1899, 1900-1944, 1945-1989; text_origin: ocr, ocr_corrected; requires: multi_article; unit: page; length: 100–1500 words. Real pages: semANT periodical pages (multi_article flag). Where the export provides article or region grouping from layout analysis, it is the reference after a consistency check; otherwise a teacher proposes boundaries and only pages where the boundaries fall at typographic cues (headline lines, "—" separators, rubric names such as "Z Chrudimě.", "Různé zprávy.") and the judge agrees are kept. Synthetic pages: 2-6 single-article OCR documents (or paragraphs of different articles from the same periodical and decade) concatenated in reading order with realistic separators; boundaries are exact. Short news items ("Zprávy místní") are deliberately frequent because their boundaries are the hardest. Truncated first and last fragments (continuations) are kept as segments. Implemented (#34, czech_gen/det/sections.py): synthetic pages only (page_kind=synthetic, titles=none): OCR line runs of 2-6 different semANT periodical documents of the same period, genre and text origin. semANT documents in dataset v0.2 are line excerpts without article grouping, so real pages and the teacher route are not generated. |
 | Canonical target | `segmentation` – unit=article. titles (verbatim headline or null) when titles=existing; labels optional (zpráva, inzerát, pokračování) for reuse by seg.section_type. |
 | Representations | **blank_line_separated** (default), separator_tag, numbered_segments, json_segments, first_words |
 | Generation | **hybrid** – Deterministic for synthetic pages and for pages with layout-analysis article grouping; teacher boundaries otherwise, accepted only when they coincide with typographic cues and the judge agrees. |
@@ -4114,7 +4470,7 @@ Assign a functional type (heading, introduction, body, conclusion, caption, list
 |---|---|
 | Priority / feasibility | P2 / medium |
 | Inputs | `blocks`: 3-12 consecutive blocks (paragraphs, lines or layout regions) of one document, numbered in document order; `label_set`: the section types to use, with short definitions when they are not self-explanatory (always includes jiné) |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `wikipedia_markup`, `teacher_llm`, `judge_llm`; select: genre: encyclopedic, news, periodical, administrative, scientific, nonfiction; unit: document_excerpt; length: 60–800 words. Types derivable from markup: Wikipedia lead (úvod), section headings (nadpis), list items (seznam), image captions (popisek), references (poznámka / odkaz). psp.cz records: speaker lines, agenda headings, voting results. semANT pages: region types from the layout analysis when exported (headline, caption, advertisement, footnote), else teacher labels. Conclusions and introductions of non-Wikipedia text and advertisements on real pages need a teacher. Label sets vary per example (subset of a pool of about 15 types, in different wordings) so that the model reads the definitions. |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `wikipedia_markup`, `teacher_llm`, `judge_llm`; select: genre: encyclopedic, news, periodical, administrative, scientific, nonfiction; unit: document_excerpt; length: 60–800 words. Types derivable from markup: Wikipedia lead (úvod), section headings (nadpis), list items (seznam), image captions (popisek), references (poznámka / odkaz). psp.cz records: speaker lines, agenda headings, voting results. semANT pages: region types from the layout analysis when exported (headline, caption, advertisement, footnote), else teacher labels. Conclusions and introductions of non-Wikipedia text and advertisements on real pages need a teacher. Label sets vary per example (subset of a pool of about 15 types, in different wordings) so that the model reads the definitions. Implemented (#34, czech_gen/det/sections.py): Wikisource blocks whose markup type is known (heading, list item, paragraph), with distractor types from the pool and a present type sometimes left out of the set (its blocks become jiné); no teacher labels yet. |
 | Canonical target | `labels` – per_item keyed by block id; label_set given in the input. Ids are the block numbers (document order). |
 | Representations | **per_item_lines** (default), json, label_list |
 | Generation | **hybrid** – Deterministic from markup / layout region types where available; teacher otherwise, kept only when two teacher runs with different prompts agree and the judge confirms. |
@@ -4572,6 +4928,157 @@ okresního výboru. Stavbu provede mistr
 
 Related: `seg.reorder`, `seg.insertion_point`, `corr.duplicate_remove`, `corr.artifact_cleanup`
 
+### `seg.unit_align` – Spárování úseků dvou verzí téhož textu
+
+Align the units of two versions of the same text that are divided differently (sentences merged or split, printed lines), corrupted (OCR noise, missing diacritics) or partly reordered, including 1:n and n:m correspondences, units without a counterpart and units added from another text.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `left`: version 1: 3-8 consecutive sentences of one paragraph, or 3-5 consecutive paragraphs (unit = paragraph), labelled 1, 2, 3 ...; `right`: version 2: the same text as units labelled A, B, C ... (at most 20), divided, corrupted and ordered as the parameters say, possibly with units left out or added from another document |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `sentence_splitter`, `ocr_noise_model`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 20–400 words. Version 1 is the sentences of one paragraph of clean text. Every unit of version 2 is a source span of the same document (or, for an added unit, a sentence of another document of the same split, period, genre and text origin, from another component), with the noise as a recorded transform. Two units correspond when their source spans overlap; this is an origin label, not a judgement of meaning. A plain copy (same segmentation, no noise, order or unaligned units) is not generated. Monolingual: tr.align is the cross-lingual task. At paragraph level (#14) version 1 is 3-5 one-line paragraphs of 12-120 words; version 2 merges or splits them at sentence ends, or cuts the text into page-like chunks of 40-90 words that ignore paragraph ends; an added unit is a paragraph (a chunk) of another document. |
+| Canonical target | `alignment` – pairs [left id, right id] of overlapping units, in left id order then right id order; [left id, null] for a sentence of version 1 that version 2 leaves out; [null, right id] (at the end) for a unit added from another text. A unit spanning several units of the other version occurs in several pairs. |
+| Representations | **pair_lines** (default), json_pairs |
+| Generation | **deterministic** – Choose a run of sentences, derive version 2 as recorded source spans (resegmentation, line layout, deletions, insertions from a distractor document, moves) with a recorded noise transform per unit; the alignment is recomputed from the spans (czech_gen.det.alignment). |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `segmentation` (same, resegmented, lines) – same = the sentences of version 1; resegmented = some sentences merged with the next one (2:1) or split after a comma, semicolon, colon or dash (1:2); lines = printed lines of 35-70 characters that ignore sentence ends (n:m); `noise` (none, ocr, diacritics) – a corruption of every unit of version 2: OCR confusions (character error rate 2-7 %) or diacritics removed from all or 60 % of the words; `reordered` (False, True) – one or two units of version 2 are moved; `allow_unaligned` (True, False) – 0-2 units of version 2 left out and 0-2 units of another text added (both may be 0); the instruction says that a unit may have no counterpart; `n_units` (3-8) – the number of units (sentences or paragraphs) of version 1; `unit` (sentence, paragraph) – the units of version 1; with paragraph, segmentation lines means page-like chunks of 40-90 words cut at sentence ends that ignore paragraph ends
+
+**Validation:** target – every unit of both versions occurs in the pairs; units of another document are never aligned; the pairs recomputed from the source spans are the stored ones. Format – ids_from_candidates. Metric – pair F1; exact match of the alignment; unaligned-unit precision and recall.
+
+**Empty / no-change cases:** allow_unaligned=true with nothing left out or added: every unit has a counterpart. With line units a line that holds only the last word of a sentence still aligns with that sentence. (share 0.3)
+
+**Instruction seeds:**
+
+- „Spáruj úseky první verze s úseky druhé verze, které obsahují stejný text.“ *(terse)*
+- „Obě verze obsahují tentýž text, jen jinak rozdělený na úseky a místy poškozený přepisem. Urči, které úseky si odpovídají; jeden úsek může odpovídat i několika úsekům druhé verze.“ *(descriptive)*
+- „Mám dvě verze stejného textu, každou rozdělenou jinak. Pomůžeš mi zjistit, který kus odpovídá kterému?“ *(user_request)*
+
+**Example 1** (representation `pair_lines`; segmentation: resegmented; noise: none; reordered: False; allow_unaligned: False; n_units: 3):
+
+```text
+{
+ "left": {
+  "1": "Obecní rada se sešla v pondělí večer.",
+  "2": "Projednala opravu mostu přes potok, který poškodila jarní povodeň.",
+  "3": "Starosta navrhl, aby práce začaly ještě v létě."
+ },
+ "right": {
+  "A": "Obecní rada se sešla v pondělí večer. Projednala opravu mostu přes potok,",
+  "B": "který poškodila jarní povodeň.",
+  "C": "Starosta navrhl, aby práce začaly ještě v létě."
+ }
+}
+```
+
+Output:
+
+```text
+1 = A
+2 = A
+2 = B
+3 = C
+```
+
+**Example 2** (representation `pair_lines`; segmentation: same; noise: diacritics; reordered: True; allow_unaligned: True; n_units: 3):
+
+```text
+{
+ "left": {
+  "1": "Vlak přijel do stanice se zpožděním.",
+  "2": "Cestující se rozběhli k autobusům.",
+  "3": "Poslední spoj odjel krátce po desáté."
+ },
+ "right": {
+  "A": "Poslední spoj odjel krátce po desáté.",
+  "B": "Vlak prijel do stanice se zpozdenim.",
+  "C": "Na náměstí se konal trh s ovocem."
+ }
+}
+```
+
+Output:
+
+```text
+1 = B
+2 = -
+3 = A
+- = C
+```
+
+**Limitations:** Correspondence is defined by shared source text, so a merged or line unit aligns with every sentence it touches, even by one word; semantic paraphrase alignment and real OCR or edition alignment (#14) are not covered. Noise is synthetic. Added units come from documents of the same kind but are not chosen to be topically close.
+
+Related: `tr.align`, `seg.reorder`, `seg.split`, `ext.text_diff`, `corr.ocr_correct`
+
+### `seg.continuation_select` – Výběr původního pokračování textu
+
+Given the beginning of a passage and several candidate continuations, identify the one that follows it in the original text (or report that none does).
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `text`: 2-5 consecutive sentences of one paragraph, or 1-2 consecutive paragraphs (unit = paragraph) (the context); `candidates`: 2-5 candidate continuations with ids, each 1-2 sentences (one paragraph), of similar length |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `sentence_splitter`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 30–500 words. The original continuation is the next 1-2 sentences of the same paragraph. Distractors have the same number of sentences and 0.6-1.6 times its word count and start with a capital letter; they come from other documents of the same split, period, genre and text origin (another component each) and/or from other places of the same document (never the sentence right before the context or right after the continuation). The label says which candidate continues the source; it does not claim that no other candidate could plausibly continue the context. At paragraph level (#14) the context is 1-2 one-line paragraphs and every candidate a whole paragraph. Hard distractors (similar_documents) are runs of 40 other documents of the same strata ranked by BM25 against the context, one per document; the similarity only picks them, it is not a label. |
+| Canonical target | `item_selection` – selected = [id of the original continuation] or [] when it is not among the candidates. |
+| Representations | **ids** (default), json_ids, quoted_items |
+| Generation | **deterministic** – Choose a run of sentences, split it into context and continuation, add length-matched distractor runs and shuffle; the target is the candidate whose span starts right after the context in the same document (czech_gen.det.alignment). |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `n_candidates` (2-5); `distractors` (other_documents, same_document, mixed, similar_documents) – where the other candidates come from; same-document distractors share the topic and style and are harder; similar_documents = other documents' runs most similar to the context (BM25); `unit` (sentences, paragraph) – the context and the candidates are sentences (1-2 per candidate) or whole paragraphs; `may_be_none` (True, False) – the instruction says that the original continuation may be missing
+
+**Validation:** target – at most one candidate continues the context in the source; the selection agrees with the candidates' source roles and is recomputed from the spans. Format – ids_from_candidates. Metric – accuracy; false-alarm rate when the continuation is missing.
+
+**Empty / no-change cases:** Continuation missing (may_be_none=true): empty selection, output Žádný / []. A same-document distractor may read as a plausible continuation; the answer is still the source's own. (share 0.15)
+
+**Instruction seeds:**
+
+- „Která z možností je původním pokračováním textu? Odpověz jejím identifikátorem.“ *(explicit_output)*
+- „Za textem jsou nabídnuté pasáže. Urči, která z nich v původním textu bezprostředně následuje.“ *(descriptive)*
+- „Vyber pokračování, které v původním textu následuje.“ *(terse)*
+
+**Example 1** (representation `ids`; n_candidates: 3; distractors: other_documents; may_be_none: True):
+
+```text
+{
+ "text": "V sobotu ráno vyrazila výprava z Turnova. Cesta vedla přes Hrubou Skálu k Valdštejnu.",
+ "candidates": {
+  "A": "Akcie automobilky během týdne posílily o tři procenta.",
+  "B": "Na hradě se výletníci zastavili na oběd a prohlédli si kapli.",
+  "C": "Recept doporučuje těsto nechat přes noc odpočinout."
+ }
+}
+```
+
+Output:
+
+```text
+B
+```
+
+**Example 2** (representation `ids`; n_candidates: 2; distractors: other_documents; may_be_none: True):
+
+```text
+{
+ "text": "Zastupitelstvo schválilo rozpočet na příští rok. Největší položkou je oprava školy.",
+ "candidates": {
+  "1": "Jarní tání zvedlo hladinu řeky o metr.",
+  "2": "Kapela vydala nové album po pěti letech."
+ }
+}
+```
+
+Output:
+
+```text
+Žádný
+```
+
+**Limitations:** The label is the source's continuation; with same-document distractors another candidate can also be coherent, which teaches attention to precise links (connectives, references, tense) but leaves some items hard to decide. Distractors are not chosen to be topically close across documents (no retriever).
+
+Related: `seg.insertion_point`, `seg.intruder`, `seg.reorder`, `gen.infill`
+
 ## rewriting
 
 **Rewriting and transformation.**
@@ -4598,6 +5105,8 @@ Rewriting a passage while changing exactly one requested property (wording, leng
 | [`rw.speech_perspective`](#rwspeech_perspective--změna-přímé-a-nepřímé-řeči-a-perspektivy) | Změna přímé a nepřímé řeči a perspektivy | 2 | `text` | hybrid |  |
 | [`rw.anonymize`](#rwanonymize--anonymizace-vybraných-údajů) | Anonymizace vybraných údajů | 1 | `text_edit` | hybrid |  |
 | [`rw.selective_edit`](#rwselective_edit--cílená-úprava-zadaného-řetězce) | Cílená úprava zadaného řetězce | 2 | `text_edit` | deterministic |  |
+| [`rw.apply_inline_edits`](#rwapply_inline_edits--provedení-úprav-vyznačených-přímo-v-textu) | Provedení úprav vyznačených přímo v textu | 2 | `text_edit` | deterministic |  |
+| [`rw.entity_replace`](#rwentity_replace--přejmenování-osoby-se-skloňováním) | Přejmenování osoby se skloňováním | 2 | `text_edit` | deterministic |  |
 
 ### `rw.paraphrase` – Parafráze se zachováním smyslu
 
@@ -4771,6 +5280,7 @@ Simplify vocabulary and syntax for a stated audience or reading level, explainin
 - „Přepiš text tak, aby mu porozuměl běžný čtenář bez odborných znalostí. Odborné pojmy stručně vysvětli, fakta neměň.“ *(descriptive)*
 - „Zjednoduš text pro děti ve věku 10 až 12 let.“ *(terse)*
 - „Převeď tento úřední text do srozumitelné češtiny. Odpověz pouze objektem JSON ve tvaru {"text": "..."}.“ *(explicit_output)*
+- „Zjednoduš text tak, aby mu cílový čtenář snadno porozuměl. Fakta neměň a nic nevynechávej.“ *(descriptive)*
 
 **Example 1** (representation `json_wrapper`; audience: plain_language_official; terms: replace; may_split_sentences: True):
 
@@ -4799,7 +5309,8 @@ Rewrite text into a requested register (formal, informal, journalistic, scientif
 | Sources | resources: `dataset_contemporary`, `morfflex`, `teacher_llm`, `judge_llm`; select: period: 1990-2009, 2010+; genre: spoken, web, news, administrative, scientific, fiction; text_origin: born_digital, transcription; unit: passage; length: 5–200 words. colloquial->standard: real colloquial input from discussions (BUT-LCC idnes_comments), fiction dialogue and spoken UD/PDTSC text with a teacher target, plus a deterministic variant: standard text corrupted by obecná čeština rules (-ý -> -ej, -é- -> -ý-, protetické v- before o-, "jsem" -> "sem", -ými -> -ejma) whose original is the target. Other directions: source passages of the opposite register (discussion posts -> formal; news -> scientific/administrative etc.). |
 | Canonical target | `text` – Each target register is a separate target. The deterministic colloquial variant also has an alignment, but the task keeps text as its target (minimal edit lists belong to correction tasks). |
 | Representations | **plain** (default), json_wrapper |
-| Generation | **hybrid** – Deterministic for injected colloquial forms (the standard original is the target). Teacher for real colloquial input and for all other register pairs, validated as below. |
+| Generation | **hybrid** – Deterministic for injected colloquial forms (the standard original is the target). Teacher for real colloquial input and for all other register pairs, validated as below. Implemented (#34): the teacher route for formal / informal / journalistic / scientific / administrative (czech_gen/teacher_ext/rewrite.py; digit groups kept, length ratio, no judge) and the colloquial_injection route below. |
+| Route `colloquial_injection` | **deterministic** – standard_from_colloquial (#34): common colloquial forms (obecná čeština: -ej / -ýho / -ejma adjective endings, instrumental plural -ama, sem / sme / ste, the protetic v-, bejt, mlíko) are written into 1-4 standard sentences of the UD Czech treebanks, chosen by the manual UPOS, lemma and features; the original sentence is the target (keep_vocabulary true, only the injected forms differ). A share is already standard and stays unchanged (czech_gen/det/colloquial.py). |
 | Evaluation | reference, judge – reference for the deterministic colloquial->standard variant |
 | Benchmark candidate | no |
 
@@ -4814,6 +5325,7 @@ Rewrite text into a requested register (formal, informal, journalistic, scientif
 - „Přepiš text do spisovné češtiny. Obsah ani slovní zásobu zbytečně neměň.“ *(descriptive)*
 - „Přepiš tuto zprávu do formálního stylu vhodného pro úřední korespondenci.“ *(descriptive)*
 - „Přepiš text odborným stylem.“ *(terse)*
+- „Přepiš následující text v požadovaném stylu a jeho obsah zachovej.“ *(descriptive)*
 
 **Example 1** (representation `plain`; target_register: standard_from_colloquial; keep_vocabulary: False):
 
@@ -4869,6 +5381,8 @@ Change exactly one property of a text - direct <-> indirect speech, narrator per
 - „Převeď přímou řeč v textu na nepřímou. Jinak text neměň.“ *(descriptive)*
 - „Přepiš text tak, aby oslovoval adresáta vykáním místo tykání.“ *(terse)*
 - „Převyprávěj text ve třetí osobě, vypravěčkou je {referent}. Styl a slovní zásobu zachovej.“ *(descriptive)*
+- „Proveď v textu požadovanou změnu a všechno ostatní ponech beze změny.“ *(descriptive)*
+- „Převyprávěj text ve třetí osobě: místo „já“ piš o vypravěči jako o osobě „{referent}“. Styl a slovní zásobu zachovej.“ *(descriptive)*
 
 **Example 1** (representation `plain`; transformation: direct_to_indirect):
 
@@ -4905,15 +5419,15 @@ Redact or pseudonymize only the requested types of personal information (persons
 | | |
 |---|---|
 | Priority / feasibility | P1 / high |
-| Inputs | `text`: passage with personal information (administrative records, news, letters, discussions), 10-300 words |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `cnec`, `nametag`, `morfflex`, `teacher_llm`, `judge_llm`; select: genre: administrative, news, periodical, spoken, web; text_origin: born_digital, transcription, ocr_corrected, ocr; unit: passage; length: 10–300 words. Spans come from CNEC annotation (persons, addresses, dates) or nametag pre-annotation checked by a teacher, plus regular expressions for e-mails, phone numbers and rodná čísla. Synthetic personal data (fake phone numbers, e-mails) may be inserted into real text to cover rare types. Sampling deliberately includes distractors: entity types that are NOT requested (places, institutions, public figures when only private persons are requested) must stay. Historical records (psp.cz, periodicals) are included; names of long-dead persons are anonymized only because the instruction says so. |
+| Inputs | `text`: passage with personal information (administrative records, news, letters, discussions), 10-300 words; `what`: the requested types in Czech (accusative), part of the instruction; `labels`: mode=placeholder: the first placeholder of each requested type ([TELEFON 1], …), part of the instruction |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `cnec`, `nametag`, `morfflex`, `teacher_llm`, `judge_llm`; select: genre: administrative, news, periodical, spoken, web; text_origin: born_digital, transcription, ocr_corrected, ocr; unit: passage; length: 10–300 words. Spans come from CNEC annotation (persons, addresses, dates) or nametag pre-annotation checked by a teacher, plus regular expressions for e-mails, phone numbers and rodná čísla. Synthetic personal data (fake phone numbers, e-mails) may be inserted into real text to cover rare types. Sampling deliberately includes distractors: entity types that are NOT requested (places, institutions, public figures when only private persons are requested) must stay. Historical records (psp.cz, periodicals) are included; names of long-dead persons are anonymized only because the instruction says so. Deterministic routes (#28, czech_gen/det/anonymize.py): synthetic phone numbers, e-mails (reserved example domains), birth dates, rodná čísla and ID card numbers, bank accounts (both failing their checks) and postal addresses are inserted in short carrier sentences or contact blocks, together with identifiers of the non-requested types and never-requested distractors (other dates, case reference numbers), either into fully synthetic notices, letters and minutes (complete annotation, including empty records) or into clean contemporary passages that hold no identifier-like string of their own (a heuristic screen). |
 | Canonical target | `text_edit` – Edits are exactly the redacted spans (whole entity mentions, including inflected repetitions); replacement is the placeholder or the inflected pseudonym. Edit type = the information type. Coreferent mentions get the same placeholder number. |
 | Representations | **corrected_text** (default), edit_list, edit_json |
-| Generation | **hybrid** – Spans from annotation / regex (deterministic); a teacher resolves which mentions corefer and rejects spans that are not of the requested type. Placeholders are assigned deterministically in order of first mention; pseudonyms are drawn from name lists and inflected with morfflex to the case/number of the original mention. |
+| Generation | **hybrid** – Spans from annotation / regex (deterministic); a teacher resolves which mentions corefer and rejects spans that are not of the requested type. Placeholders are assigned deterministically in order of first mention; pseudonyms are drawn from name lists and inflected with morfflex to the case/number of the original mention. Deterministic route (#28): synthetic identifiers inserted at recorded positions; the target replaces exactly the identifiers of the requested types (modes placeholder, marker, mask). |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
-**Parameters:** `types` (persons, addresses, birth_dates, phone_numbers, emails, id_numbers, institutions, all_personal) – requested types (subset); everything else is kept; `mode` (placeholder, pseudonym) – placeholder = [OSOBA 1], [ADRESA 1] ... (same entity -> same number); pseudonym = consistent fictitious values, inflected to the original case
+**Parameters:** `types` (persons, addresses, birth_dates, phone_numbers, emails, id_numbers, bank_accounts, institutions, all_personal) – requested types (subset); everything else is kept. id_numbers = rodná čísla and personal document numbers; `mode` (placeholder, marker, mask, pseudonym) – placeholder = [OSOBA 1], [ADRESA 1] ... (same entity -> same number); marker = the fixed marker [ANONYMIZOVÁNO]; mask = every letter and digit of the value replaced by X, other characters kept; pseudonym = consistent fictitious values, inflected to the original case; `n_targets` (0-8) – mentions of the requested types in the text (0: nothing to anonymize, the text stays as it is)
 
 **Validation:** target – applying the edits to the input gives the target; nothing outside the edited spans changes; no remaining mention of a requested type (nametag + regex on the target; for pseudonyms, the original surnames do not occur in any form); placeholders consistent (same entity -> same id), pseudonyms consistent and grammatically agreeing. Format – output equals the input outside redacted spans (diff check); representation checks. Metric – redaction recall per type (leaks); precision (over-redaction of non-requested types); exact match of the output.
 
@@ -4924,6 +5438,10 @@ Redact or pseudonymize only the requested types of personal information (persons
 - „Anonymizuj text: jména osob nahraď značkami [OSOBA 1], [OSOBA 2] atd. Místa ani instituce neměň.“ *(explicit_output)*
 - „Odstraň z textu telefonní čísla a e-mailové adresy, nic jiného neměň.“ *(terse)*
 - „Potřebuji tento zápis zveřejnit. Nahraď v něm jména soukromých osob smyšlenými jmény ve správném tvaru.“ *(user_request)*
+- „Anonymizuj v textu {what}. Nic jiného neměň.“ *(explicit_output)*
+- „Skryj v následujícím textu {what}; ostatní údaje i text ponech beze změny.“ *(descriptive)*
+- „Potřebuju tenhle text zveřejnit bez osobních údajů. Jde mi o {what}, zbytek nech, jak je.“ *(user_request)*
+- „Anonymizace: {what}.“ *(terse)*
 
 **Example 1** (representation `corrected_text`; types: persons; mode: placeholder):
 
@@ -4956,24 +5474,24 @@ Related: `ext.ner`, `ext.custom_entities`, `ext.coreference`
 
 ### `rw.selective_edit` – Cílená úprava zadaného řetězce
 
-Apply an exactly specified edit (replace, remove, redact, or remove the sentences containing a given string) to all, the first or the last occurrence of a named string, leaving everything else unchanged.
+Apply exactly specified edits and leave everything else unchanged. Pattern operations replace, remove or redact a named string, or remove the sentences containing it, for all, the first, the second, the third or the last occurrence. Commands (#55) change the letter case of selected spans, wrap them in delimiters, remove or replace digits or punctuation, remove, swap, move or duplicate a sentence or paragraph by position, number paragraphs or regroup sentences into paragraphs, and combine 2-3 such commands (independently or step by step).
 
 | | |
 |---|---|
 | Priority / feasibility | P2 / high |
-| Inputs | `text`: passage of 40-300 words; `pattern`: the exact string to act on: a word, a phrase of 2-3 words or a two-word name, matched case-sensitively as whole words; `replacement`: operation=replace only: the string to put in its place |
+| Inputs | `text`: passage of 40-300 words; `pattern`: the exact string to act on: a word, a phrase of 2-3 words or a two-word name, matched case-sensitively as whole words; `replacement`: operation=replace only: the string to put in its place; `command`: commands (#55): the Czech command, derived in code from the plan; part of the instruction; `plan`: commands (#55): the machine-readable edit plan (JSON) the command and the target follow from; never shown to the student |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–300 words. Clean passages (contemporary edited text, historical transcriptions). The pattern is a word (2+ letters), a phrase of 2-3 words or a two-word name (both words capitalized) of the passage with exactly n_matches exact whole-word occurrences. Distractors are preferred in half of the draws: the pattern also occurs in another letter case, inside a longer word, or in another form. For n_matches=0 the pattern is a word of the same document absent from the passage, or a case variant of a passage word (only a looser reading would match). Replacement strings are arbitrary literal strings of the same document (a word, a phrase of the same length, another name for a name): the edit is mechanical, not a meaningful substitution. |
-| Canonical target | `text_edit` – Edits typed by the operation. Removals separated only by spaces are merged; a removal takes the space that joins it (the following one, or the preceding one before punctuation or a line end); a removal that empties a paragraph takes the paragraph with its blank line. |
-| Representations | **corrected_text** (default), unchanged_marker |
-| Generation | **deterministic** – The matches are found in code (exact, case-sensitive, whole words) and the operation applied to the selected ones (czech_gen.det.selective, |
+| Canonical target | `text_edit` – Edits typed by the operation (a sequential compound command: edits of the character alignment between the input and the result, type compound). Removals separated only by spaces are merged; a removal takes the space that joins it (the following one, or the preceding one before punctuation or a line end); a removal that empties a paragraph takes the paragraph with its blank line. Removing characters deletes only them, except that a whitespace-separated word left empty is removed with its space. Moved or duplicated sentences are joined by one space, paragraphs by a blank line; a numbered paragraph starts with "1. " or "1) ". |
+| Representations | **corrected_text** (default), unchanged_marker, inline_edit_markup |
+| Generation | **deterministic** – The matches are found in code (exact, case-sensitive, whole words or any string) and the operation applied to the selected ones (czech_gen.det.selective, |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `operation` (replace, remove, redact, remove_sentence) – redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete the sentence containing each selected occurrence (only in prose paragraphs: one line ending like a sentence); `occurrence` (all, first, last) – first / last: the first or last occurrence of the pattern (for remove_sentence, the sentence containing it); `matching` (exact_word) – the matching rule the instruction states: the exact form, case-sensitive, whole words only; `n_matches` (0-4) – occurrences of the pattern in the passage
+**Parameters:** `operation` (replace, remove, redact, remove_sentence, case, wrap, remove_chars, replace_chars, remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup, compound) – pattern operations: redact = replace with the marker [...] (U+2026 inside brackets); remove_sentence = delete the sentence containing each selected occurrence (only in prose paragraphs: one line ending like a sentence). Commands (#55), stated by the input command: case (upper / lower / capitalize each word of a pattern, a sentence, a paragraph or the whole text), wrap (a pattern or a unit in quotes, parentheses, brackets or asterisks), remove_chars (digits, punctuation, commas, quotation marks, parentheses), replace_chars (digits by #, typographic quotes by ", dashes by -), remove_unit / swap_units / move_unit (to the start or the end) / duplicate_unit (a sentence or paragraph by position), number_paragraphs, regroup (paragraphs of 2 or 3 sentences), compound (2-3 commands); `occurrence` (all, first, second, third, last) – which occurrence of the pattern (for remove_sentence, the sentence containing it); not a parameter of a command without a pattern; `matching` (exact_word, exact_string) – the matching rule the instruction states, both case-sensitive: exact_word = the exact form as a whole word; exact_string = the exact string anywhere, also inside a longer word; `n_matches` (0-4) – occurrences of the pattern in the passage; for a command without a pattern, 1 when it changes the text and 0 when there is nothing to do (an absent character class, a position past the end); not a parameter of compound; `n_commands` (2-3) – compound only: the number of commands; `sequencing` (independent, sequential) – compound only: independent = every command refers to the original text (positions and occurrences counted there; the edits do not overlap); sequential = each applies to the result of the previous one
 
-**Validation:** target – recomputed from the pattern and parameters; the pattern has exactly n_matches exact whole-word occurrences. Format – representation checks. Metric – exact match.
+**Validation:** target – recomputed from the pattern and parameters or from the plan; the pattern has exactly n_matches occurrences under the matching rule; the command is the one the plan gives. Format – representation checks. Metric – exact match.
 
-**Empty / no-change cases:** The pattern does not occur (n_matches=0): the text unchanged / BEZ ZMĚN. (share 0.1)
+**Empty / no-change cases:** Nothing to do (n_matches=0): the pattern or the character class does not occur, or the position is past the end of the text (the command then says to leave the text unchanged): the text unchanged / BEZ ZMĚN. (share 0.1)
 
 **Instruction seeds:**
 
@@ -4985,6 +5503,12 @@ Apply an exactly specified edit (replace, remove, redact, or remove the sentence
 - „Než text pošlu dál, potřebuju v něm skrýt „{pattern}“ – dej místo toho […] a jinak nic neměň.“ *(user_request)*
 - „Odstraň z textu větu, ve které je výraz „{pattern}“. Ostatní věty ponech přesně tak, jak jsou.“ *(explicit_output)*
 - „Vyhoď z textu věty s výrazem „{pattern}“, nic jiného neměň.“ *(user_request)*
+- „{command} Ostatní text ponech přesně tak, jak je.“ *(explicit_output)*
+- „Uprav text podle tohoto pokynu: {command} Nic jiného neměň.“ *(descriptive)*
+- „Potřebuju v textu jednu úpravu. {command} Zbytek nech beze změny.“ *(user_request)*
+- „{command}“ *(terse)*
+- „Proveď v textu tyto úpravy. {command} Všechno ostatní zůstane beze změny.“ *(explicit_output)*
+- „Potřebuju v textu udělat několik změn. {command} Jinak text neměň.“ *(user_request)*
 
 **Example 1** (representation `corrected_text`; operation: replace; occurrence: all; n_matches: 2):
 
@@ -5017,9 +5541,123 @@ Output:
 BEZ ZMĚN
 ```
 
-**Limitations:** Only the exact-word matching mode is generated (no case-insensitive or substring variants). Removing a word can leave a sentence ungrammatical or starting in lower case: the task is the exact operation, not a fluent rewrite. Patterns are words, phrases and names only (no regular expressions, character classes, or numbers).
+**Example 3** (representation `corrected_text`; operation: compound; n_commands: 2; sequencing: independent):
 
-Related: `rw.anonymize`, `corr.artifact_cleanup`, `ext.text_diff`
+```text
+{
+ "text": "Obec leží u Labe. Má školu. Je stará.",
+ "command": "Odstraň první větu. Napiš poslední větu velkými písmeny. Pořadí vět a odstavců i výskyty počítej vždy v původním textu.",
+ "plan": "{\"commands\": [{\"index\": 1, \"op\": \"remove_unit\", \"unit\": \"sentence\", \"v\": 0}, {\"mode\": \"upper\", \"op\": \"case\", \"select\": {\"index\": -1, \"unit\": \"sentence\"}, \"v\": 0}], \"op\": \"compound\", \"sequencing\": \"independent\", \"v\": 0}"
+}
+```
+
+Output:
+
+```text
+Má školu. JE STARÁ.
+```
+
+**Limitations:** Matching is case-sensitive (exact word or exact string); no case-insensitive mode, regular expressions or numbers as patterns. Removing a word can leave a sentence ungrammatical or starting in lower case: the task is the exact operation, not a fluent rewrite. Positional commands use sentences and paragraphs of prose passages with unambiguous sentence boundaries only (no words, lines or sections by position); positions go up to the tenth and the last / last but one. Compound commands combine different operations; independent ones never overlap, sequential ones are not required to depend on their order.
+
+Related: `rw.anonymize`, `corr.artifact_cleanup`, `ext.text_diff`, `rw.apply_inline_edits`
+
+### `rw.apply_inline_edits` – Provedení úprav vyznačených přímo v textu
+
+Apply edits marked inline in the text (delete, insert, replace, upper or lower case) with an explicit tag convention and return the clean edited text, leaving everything outside the tags unchanged (#56). The input modality differs from rw.selective_edit, where the edit is a separate command.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: passage of 30-300 words with inline edit tags: <delete>…</delete>, <insert>…</insert>, <replace new="…">…</replace>, <uppercase>…</uppercase>, <lowercase>…</lowercase> (czech_tasks/inline_edits.py) |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 30–300 words. Clean passages (contemporary edited text, historical transcriptions) without any tag string of the convention. The tags are placed in code on words and phrases of 1-3 words: a deletion takes the space that joins it, an insertion is a word or phrase of the same document with its space, a replacement is another word of the document, a case change affects 1-3 words. Adjacent tags, empty tags and attribute values with escaped quotation marks occur by configurable shares. |
+| Canonical target | `text_edit` – Edits of the marked input: each tag (with its content) replaced by its result: nothing (delete, or an empty tag), the inserted text, the new value, the content in upper or lower case. Edit types are the tag names. Text outside the tags is unchanged. |
+| Representations | **corrected_text** (default), unchanged_marker |
+| Generation | **deterministic** – Tags are placed on the passage in code (a recorded replace_spans transform of the source span); the target applies them (czech_gen.det.inline, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `n_edits` (0-6) – tags in the text, empty ones included (n_edits=0: no markup, the text stays as it is)
+
+**Validation:** target – recomputed from the source span and the recorded tags; applying the markup to the input gives the target; reverting it gives the source span. Format – representation checks. Metric – exact match.
+
+**Empty / no-change cases:** No tags (n_edits=0): the text unchanged / BEZ ZMĚN. Empty tags (<insert></insert>, <delete></delete>) change nothing but disappear. (share 0.1)
+
+**Instruction seeds:**
+
+- „Text obsahuje vyznačené úpravy: <delete>…</delete> smaž, <insert>…</insert> vlož, <replace new="X">…</replace> nahraď textem X, <uppercase>…</uppercase> převeď na velká písmena a <lowercase>…</lowercase> na malá. V hodnotě new znamená &amp; znak &, &quot; uvozovky ", &lt; znak < a &gt; znak >. Proveď úpravy a značky odstraň; mezery uvnitř značek patří k úpravě a mimo značky nic neměň.“ *(descriptive)*
+- „Proveď v textu všechny úpravy zapsané značkami (<delete> smazat, <insert> vložit, <replace new="…"> nahradit hodnotou new, <uppercase> a <lowercase> změnit velikost písmen). Zbytek textu ponech přesně tak, jak je.“ *(explicit_output)*
+- „V textu jsou značky úprav. Uplatni je: obsah <delete> zmizí, obsah <insert> se vloží, <replace new="…"> se nahradí hodnotou new, <uppercase> a <lowercase> změní velikost písmen. Text mimo značky se nemění.“ *(explicit_output)*
+- „Do textu jsem zapsal úpravy jako značky <delete>, <insert>, <replace new="…">, <uppercase> a <lowercase>. Můžeš je provést a poslat mi čistý text bez značek?“ *(user_request)*
+- „Proveď úpravy vyznačené značkami <delete>, <insert>, <replace new="…">, <uppercase> a <lowercase>.“ *(terse)*
+
+**Example 1** (representation `corrected_text`; n_edits: 3):
+
+```text
+Večer přijel vlakem do <delete>malého </delete>města u řeky. Ráno navštívil <replace new="Brno">Prahu</replace> a odpoledne se vrátil domů. <uppercase>pozor</uppercase>, vlak jede.
+```
+
+Output:
+
+```text
+Večer přijel vlakem do města u řeky. Ráno navštívil Brno a odpoledne se vrátil domů. POZOR, vlak jede.
+```
+
+**Limitations:** One flat tag convention: no nesting, no overlapping tags, no other attributes or entities than &amp;, &quot;, &lt; and &gt; in new. Tags act on words and phrases of 1-3 words within a line; the edits are mechanical (an inserted or replacing word is any word of the document). A text that contains a tag string literally is not used. The opposite direction (marking the edits of a command in the original text) is the inline_edit_markup representation of rw.selective_edit.
+
+Related: `rw.selective_edit`, `corr.ocr_correct`, `ext.text_diff`
+
+### `rw.entity_replace` – Přejmenování osoby se skloňováním
+
+Replace every mention of one specified person by a specified new name of the same gender, in the grammatical case of each mention, and leave everything else (other people included) unchanged (#58). Unlike rw.selective_edit, the old name occurs in several inflected forms and the new one must be inflected to match; unlike rw.anonymize, the user names one entity and its replacement.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / medium |
+| Inputs | `text`: passage of 10-300 words mentioning the person (or, for n_mentions=0, only other people); `old`: the person to rename: first name and surname in the nominative (part of the instruction); `new`: the new name in the nominative, same gender (part of the instruction); `old_acc`: the person to rename in the accusative (part of the instruction); `new_acc`: the new name in the accusative (part of the instruction) |
+| Sources | resources: `dataset_contemporary`, `morfflex`, `teacher_llm`; select: genre: news, administrative, periodical, web; text_origin: born_digital, transcription; unit: passage; length: 10–300 words. Deterministic route (czech_gen/det/rename.py): sentences built from case-diverse templates (all seven cases, prepositions, agreeing verbs, titles and addresses) about the target person and 0-3 distractor people (another person, the same first name, a family member of the other gender with the same surname, a similar surname, the same surname with another first name), with names from an explicit declension table of regular Czech first names and surnames. The sentences form a short synthetic passage with neutral fillers, or are inserted at sentence ends of a clean contemporary passage that holds no surname of the table. Real natural text has two more routes: UD gold proper nouns (route ud_gold) and a teacher locating the mentions in general-corpus text (route teacher); in both the new name is inflected by code from the same table. |
+| Canonical target | `text_edit` – One edit per mention of the person: a full-name mention becomes the new full name, a surname mention the new surname, in the same case. Titles (pan, paní) and the rest of the text are not edited. Edit type entity_replace, with the case. In the dative and locative of a male full name the first name takes -u (Janu Novákovi). |
+| Representations | **corrected_text** (default), unchanged_marker, inline_edit_markup |
+| Generation | **deterministic** – Mentions are generated at recorded positions with their case and form; the target replaces those of the person by the new name's form of the same case (czech_gen.det.rename, |
+| Route `ud_gold` | **annotation** – Real passages of the UD Czech treebanks (consecutive sentences of one document, text unchanged). Mentions are read from the manual annotation: a full mention is exactly two adjacent PROPN tokens NameType=Giv + NameType=Sur of one singular case, a surname mention a lone NameType=Sur token with the person's lemma and gender; the case is the UD Case feature. Only unambiguous, complete references are used (the given name never alone, no longer name chain, no other person with the surname, no word derived from the surname). A no-match share renames a table person who does not occur. The new name is inflected from the explicit table (czech_gen.det.rename_ud). |
+| Route `teacher` | **teacher** – Clean general-corpus passages naming a person in the nominative with a first name of the table. The teacher lists the person's mentions (verbatim, occurrence, full name or surname, case); code inflects the new name from the table and applies the edits. Passages with other mention kinds (first name alone, initials, possessives) give no record. Silver (czech_gen.teacher_ext.rename). |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `n_mentions` (0-6) – mentions of the person (0: only other people occur, the text stays as it is); `mention_style` (full_name, full_and_surname) – full_name = every mention is the full name; full_and_surname = after a first full mention, a mention can be a title and the surname (pan Novák, s paní Novákovou) or an address („Pane Nováku, …“), only when no other person of the text has that surname; `gender` (male, female) – gender of the person and of the new name (the same: only the name forms change)
+
+**Validation:** target – recomputed from the recorded mentions and the declension table; every mention is the declared form of its person; no surname of the table outside the recorded mentions; the old full name does not survive; distractor mentions unchanged. Format – representation checks. Metric – exact match.
+
+**Empty / no-change cases:** The person is not mentioned (n_mentions=0), while people with the same first name, surname or a similar surname may be: the text unchanged / BEZ ZMĚN. (share 0.1)
+
+**Instruction seeds:**
+
+- „Přejmenuj v textu {old_acc} na {new_acc}. Zachovej správné pády a zbytek textu nech beze změny.“ *(explicit_output)*
+- „V textu nahraď osobu jménem „{old}“ jménem „{new}“. Nové jméno skloňuj stejně jako původní a nic jiného neměň.“ *(descriptive)*
+- „Potřebuju v tom textu místo {old_acc} mít {new_acc}. Dej nové jméno vždy do správného tvaru, jinak nic neupravuj.“ *(user_request)*
+- „{old} → {new}: přejmenuj ve všech tvarech, zbytek ponech.“ *(terse)*
+- „Nahraď ve všech tvarech osobu „{old}“ osobou „{new}“; ostatní osoby i text ponech.“ *(explicit_output, held out)*
+
+**Example 1** (representation `corrected_text`; n_mentions: 3; mention_style: full_name; gender: male):
+
+```text
+{
+ "text": "Jan Novák přišel na schůzi. S Janem Novákem se pak setkal starosta. Jan Novák předal starostovi dopis.",
+ "old": "Jan Novák",
+ "new": "Petr Svoboda",
+ "old_acc": "Jana Nováka",
+ "new_acc": "Petra Svobodu"
+}
+```
+
+Output:
+
+```text
+Petr Svoboda přišel na schůzi. S Petrem Svobodou se pak setkal starosta. Petr Svoboda předal starostovi dopis.
+```
+
+**Limitations:** Person names only, same gender and number (no agreement changes outside the name), regular paradigms of a small explicit name table (the new name always; in the deterministic route also the old one); no aliases, pronoun coreference or first-name-only mentions. The UD route needs unambiguous references and a nominative mention for a woman; the teacher route's mention identity and surname cases are silver. The deterministic passages are template sentences (inserted into real text or with fillers), so the inserted sentences are not about the passage's topic. Dative and locative of male first names follow the -u convention before a surname.
+
+Related: `rw.selective_edit`, `rw.anonymize`, `ext.coreference`
 
 ## summarization
 
@@ -5397,7 +6035,7 @@ Given a source and a summary of it, list information the summary distorts, adds 
 |---|---|
 | Priority / feasibility | P1 / high |
 | Inputs | `text`: source passage, 50-800 words; `summary`: summary to check, 1-6 sentences |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `morfflex`, `nametag`, `teacher_llm`, `judge_llm`; select: genre: news, periodical, encyclopedic, administrative, nonfiction; text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 50–800 words. Faithful summaries come from validated sum.abstractive targets (or Wikipedia leads that passed the faithfulness judge). Errors are injected deterministically: entity swap with an entity of the same type from the source or the same split, number/date change, negation flip (morfflex), role swap (agent/patient), added unsupported clause (from another document of the same topic), and removal of a key sentence (for check_omissions=true). Unmodified summaries form the negative (faithful) class. |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `morfflex`, `nametag`, `teacher_llm`, `judge_llm`; select: genre: news, periodical, encyclopedic, administrative, nonfiction; text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 50–800 words. Implemented route (#36, czech_gen/evaluation/injected.py): accepted sum.abstractive targets with injected number/date changes, negation flips (a verb table), a sentence of another document's summary and, with check_omissions, a removed summary sentence (quoted by its best-matching source sentence); no grammar smoothing, no entity or role swaps yet. Faithful summaries come from validated sum.abstractive targets (or Wikipedia leads that passed the faithfulness judge). Errors are injected deterministically: entity swap with an entity of the same type from the source or the same split, number/date change, negation flip (morfflex), role swap (agent/patient), added unsupported clause (from another document of the same topic), and removal of a key sentence (for check_omissions=true). Unmodified summaries form the negative (faithful) class. |
 | Canonical target | `records` – Fields: typ (zkresleno \| přidáno \| vynecháno), uryvek (verbatim span of the summary; null for vynecháno), v_textu (what the source says - verbatim span of the source for zkresleno and vynecháno, null for přidáno). Records in summary order, omissions last. |
 | Representations | **json** (default), markdown_table, lines |
 | Generation | **hybrid** – Errors are known from the injection (deterministic target); a teacher only smooths the corrupted summary's grammar (agreement after a swap), and a judge confirms each injected error really changes meaning and that no other error exists. |
@@ -5552,7 +6190,7 @@ Classify a text by genre / document type, register (formal, colloquial, technica
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `teacher_llm`, `judge_llm`; select: genre: news, periodical, fiction, nonfiction, scientific, administrative, spoken, encyclopedic, web; unit: passage; length: 30–400 words. Genre labels come from the #2 `genre` field, which is reliable where it is fixed per source or sub-source (psp.cz = administrative; Wikipedia = encyclopedic; UD FicTree = fiction; BUT-LCC discussions = spoken with meta.subgenre=discussion; news media parts = news; Wikisource genre from its categories). Documents with genre "other" or with a genre inferred only heuristically are not used for metadata labels. To prevent source shortcuts each label is sampled from at least two sources and periods where the dataset offers them (e.g. fiction from Wikisource and FicTree; administrative from psp.cz and semANT official gazettes), and OCR is balanced across labels. Register and difficulty need a teacher; difficulty also uses readability features (sentence length, word frequency) as a check. |
 | Canonical target | `labels` – Genre metadata maps to Czech labels: news=zpravodajství, periodical=časopisecký text, fiction=beletrie, nonfiction=naučná literatura, scientific=odborný text, administrative=úřední a parlamentní text, spoken=mluvený projev nebo diskuse, encyclopedic=encyklopedické heslo, web=webový text. |
 | Representations | **label_only** (default), json, label_with_reason |
-| Generation | **hybrid** – dimension=genre: deterministic from metadata (mapping above), with label sets that contain 4-8 genres including the gold one. document_type (dopis, zápis ze schůze, inzerát, recenze, návod, zákon, kázání, …), register and difficulty: teacher labels with two runs that must agree, plus the readability check for difficulty (a "snadný" label is rejected for texts with very long sentences or rare vocabulary). |
+| Generation | **hybrid** – dimension=genre: deterministic from metadata (mapping above). The label set is drawn independently of the gold genre (a fixed menu of mutually non-confusable genres, sometimes with one left out, plus jiné); the answer is the gold genre, or jiné when the gold genre is left out and not confusable with an offered one. document_type (dopis, zápis ze schůze, inzerát, recenze, návod, zákon, kázání, …), register and difficulty: teacher labels with two runs that must agree, plus the readability check for difficulty (a "snadný" label is rejected for texts with very long sentences or rare vocabulary). |
 | Evaluation | reference, silver – metadata labels where reliable |
 | Benchmark candidate | no |
 
@@ -5566,6 +6204,13 @@ Classify a text by genre / document type, register (formal, colloquial, technica
 
 - „Urči, o jaký druh textu jde. Vyber z možností: {label_set}.“ *(terse)*
 - „Posuď styl textu – zda je spisovný a neutrální, odborný, úřední, nebo hovorový. Odpověz jedním z uvedených označení.“ *(descriptive)*
+- „Urči žánr textu.“ *(terse)*
+- „Do jakého žánru tento text patří? Vyber jednu z nabízených možností.“ *(descriptive)*
+- „Z jakého druhu textu tenhle úryvek asi pochází?“ *(user_request)*
+- „Jakým funkčním stylem je text napsán?“ *(terse)*
+- „Posuď, jakým stylem je text napsaný, a vyber odpovídající označení.“ *(descriptive)*
+- „O jaký druh dokumentu jde?“ *(terse)*
+- „Mám tenhle úryvek. Poznáš, z jakého druhu dokumentu pochází?“ *(user_request)*
 
 **Example 1** (representation `label_only`; dimension: genre; label_source: metadata; label_names: czech_default):
 
@@ -5626,6 +6271,12 @@ Classify sentiment (positive / negative / neutral / mixed), emotion, the author'
 
 - „Jaké hodnocení vyjadřuje tato recenze? Odpověz jedním slovem: pozitivní, negativní, neutrální, nebo smíšený.“ *(explicit_output)*
 - „Urči, jaký postoj zaujímá autor textu k tématu „{target}“: je pro, proti, neutrální, nebo to z textu nelze určit?“ *(descriptive)*
+- „Jaké hodnocení vyjadřuje autor textu?“ *(terse)*
+- „Urči, zda text vyznívá pozitivně, negativně, nebo neutrálně.“ *(descriptive)*
+- „Jak tenhle text vyznívá – jaké hodnocení v něm autor dává najevo?“ *(user_request)*
+- „Jakou emoci text převážně vyjadřuje?“ *(terse)*
+- „Co chce autor textem hlavně dosáhnout?“ *(terse)*
+- „Urči hlavní komunikační záměr autora textu.“ *(descriptive)*
 
 **Example 1** (representation `label_only`; dimension: sentiment; granularity: with_mixed):
 
@@ -5688,6 +6339,10 @@ Distinguish factual reporting, opinion, advertising, quotation and other text ty
 
 - „U každé pasáže urči, zda jde o zprávu, názor, reklamu, nebo citaci. Pokud nic z toho nesedí, napiš „jiné“.“ *(descriptive)*
 - „Je tento text zpravodajství, nebo vyjádření názoru?“ *(terse)*
+- „Urči u každé pasáže, o jaký typ textu jde.“ *(descriptive)*
+- „Jaký typ textu je každý z odstavců?“ *(terse)*
+- „Mám pár úryvků z novin. Ke každému mi napiš, o jaký typ textu jde.“ *(user_request)*
+- „Urči, o jaký typ textu jde.“ *(terse)*
 
 **Example 1** (representation `per_item_lines`; n_items: 4; multi_label: False):
 
@@ -5928,7 +6583,7 @@ Automatic checks shared by the family: output language id; numbers and dates pre
 |---|---|---|---|---|---|
 | [`tr.translate`](#trtranslate--překlad-textu) | Překlad textu | 1 | `text` | hybrid | ✓ |
 | [`tr.constrained_translate`](#trconstrained_translate--překlad-s-omezeními-terminologie-formát-vybrané-části) | Překlad s omezeními (terminologie, formát, vybrané části) | 2 | `text` | hybrid |  |
-| [`tr.error_detect`](#trerror_detect--odhalení-a-oprava-chyb-v-překladu) | Odhalení a oprava chyb v překladu | 2 | `text_edit` | deterministic |  |
+| [`tr.error_detect`](#trerror_detect--odhalení-a-oprava-chyb-v-překladu) | Odhalení a oprava chyb v překladu | 2 | `text_edit` | hybrid |  |
 | [`tr.align`](#tralign--zarovnání-vět-v-paralelních-textech) | Zarovnání vět v paralelních textech | 3 | `alignment` | deterministic |  |
 | [`tr.crosslingual_summary`](#trcrosslingual_summary--shrnutí-cizojazyčného-textu-česky) | Shrnutí cizojazyčného textu česky | 2 | `text` | hybrid |  |
 
@@ -5996,7 +6651,7 @@ Translate while obeying explicit constraints - a terminology glossary, preserved
 |---|---|
 | Priority / feasibility | P2 / medium |
 | Inputs | `text`: passage, 1-15 sentences; may contain markup (<b>, lists, table rows) or mixed-language parts; `glossary`: optional dictionary source term -> required target term (1-5 entries) |
-| Sources | resources: `czeng`, `dataset_contemporary`, `align_tool`, `morfflex`, `teacher_llm`, `judge_llm`; select: period: 1990-2009, 2010+; genre: administrative, scientific, news, encyclopedic, web; unit: passage; length: 5–300 words. Glossaries are derived from the reference so that the reference satisfies them: terms are word-aligned (align_tool) source/target phrase pairs of CzEng references, preferring technical terms and cases where the reference uses a non-default translation (e.g. "council" -> "zastupitelstvo" rather than "rada"). Markup variants inject tags into parallel pairs at word-aligned positions. Partial translation: passages with a foreign quotation inside Czech text, or bilingual documents where only one marked part is to be translated. |
+| Sources | resources: `czeng`, `dataset_contemporary`, `align_tool`, `morfflex`, `teacher_llm`, `judge_llm`; select: period: 1990-2009, 2010+; genre: administrative, scientific, news, encyclopedic, web; unit: passage; length: 5–300 words. Glossaries are derived from the reference so that the reference satisfies them: terms are word-aligned (align_tool) source/target phrase pairs of CzEng references, preferring technical terms and cases where the reference uses a non-default translation (e.g. "council" -> "zastupitelstvo" rather than "rada"). Markup variants inject tags into parallel pairs at word-aligned positions. Partial translation: passages with a foreign quotation inside Czech text, or bilingual documents where only one marked part is to be translated. Implemented (#34, czech_gen/teacher_ext/translation.py): cs -> en / de teacher translations of contemporary Czech passages; tags injected at word boundaries of the Czech side (markup), verbatim line runs (layout_lines), one sentence marked with „…“ (translate_only_marked, assembled in code) and quotations kept through placeholders (keep_quotations_original). Glossary constraints (CzEng + aligner) and X -> cs are not generated. |
 | Canonical target | `text` – Glossary terms appear in the grammatical form required by the sentence (inflected on the Czech side). |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Constraint-from-reference: CzEng references with glossary/markup derived from the alignment (deterministic); teacher translation for translate_only_marked and when the pivot is used, checked as below. |
@@ -6014,6 +6669,9 @@ Translate while obeying explicit constraints - a terminology glossary, preserved
 - „Přelož text do češtiny a pro uvedené termíny použij výhradně překlady z glosáře (pokud se v textu vyskytnou), ve správném tvaru.“ *(explicit_output)*
 - „Přelož text do češtiny. Značky HTML ponech beze změny a na stejných místech.“ *(descriptive)*
 - „Přelož jen část v uvozovkách, zbytek textu neměň.“ *(terse)*
+- „Přelož text a dodrž přitom požadavky na jeho podobu.“ *(descriptive)*
+- „Přelož tento text do angličtiny; jeho forma musí zůstat zachovaná.“ *(terse)*
+- „Potřebuju tenhle text v němčině, ale forma musí zůstat přesně taková, jak píšu níže.“ *(user_request)*
 
 **Example 1** (representation `plain`; constraint: glossary; direction: en-cs):
 
@@ -6060,10 +6718,10 @@ Find and correct meaning errors in a translation into Czech (wrong numbers, name
 |---|---|
 | Priority / feasibility | P2 / high |
 | Inputs | `source`: source passage in English or German, 1-8 sentences; `text`: Czech translation to check (possibly correct) |
-| Sources | resources: `czeng`, `dataset_contemporary`, `morfflex`, `nametag`, `align_tool`, `teacher_llm`, `judge_llm`; select: period: 1990-2009, 2010+; genre: news, encyclopedic, administrative, web; unit: passage; length: 10–200 words. Correct translations are CzEng references (training) and WMT references (benchmark only, under the tr.translate benchmark slice rules). Errors are injected into the Czech side: number/date change, named-entity swap (same type, from the passage or the split), negation flip (morfflex), antonym or wrong word sense (teacher, constrained to one word), omission of a clause, false friend substitution from a list (e.g. "eventually" -> "eventuálně"). Fluency is restored by morphological agreement fixes only. |
+| Sources | resources: `czeng`, `dataset_contemporary`, `morfflex`, `nametag`, `align_tool`, `teacher_llm`, `judge_llm`; select: period: 1990-2009, 2010+; genre: news, encyclopedic, administrative, web; unit: passage; length: 10–200 words. Implemented route (#36, czech_gen/evaluation/injected.py; CzEng is not available and WMT is benchmark-only): back-translation. An accepted tr.translate record (cs-en, cs-de) gives the source (the teacher's translation) and the reference (the original Czech passage), into which number, negation and omission errors are injected. Planned: correct translations are CzEng references (training) and WMT references (benchmark only, under the tr.translate benchmark slice rules). Errors are injected into the Czech side: number/date change, named-entity swap (same type, from the passage or the split), negation flip (morfflex), antonym or wrong word sense (teacher, constrained to one word), omission of a clause, false friend substitution from a list (e.g. "eventually" -> "eventuálně"). Fluency is restored by morphological agreement fixes only. |
 | Canonical target | `text_edit` – The target is the correct Czech translation; edits (relative to the checked translation) are the inverse of the injected corruptions, typed by error type. Omissions are insertions anchored to the preceding word. |
 | Representations | **unchanged_marker** (default), corrected_text, edit_list, edit_json, inline_corrections, flagged_spans |
-| Generation | **deterministic** – Corrupt the reference translation; the reference is the target and the edits are the inverse of the corruption. A judge filters corruptions that do not change meaning. |
+| Generation | **hybrid** – Corrupt the reference translation; the reference is the target and the edits are the inverse of the corruption. A judge filters corruptions that do not change meaning. |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
@@ -6121,7 +6779,7 @@ Align sentences (or clauses) of a Czech text and its translation, including 1:n 
 |---|---|
 | Priority / feasibility | P3 / high |
 | Inputs | `left`: sentences of document A labelled 1, 2, 3 ... (one language); `right`: sentences of document B labelled A, B, C ... (the other language) |
-| Sources | resources: `wmt`, `czeng`, `dataset_contemporary`, `align_tool`, `sentence_splitter`, `teacher_llm`; select: period: 1990-2009, 2010+; requires: parallel_en; unit: document; length: 30–400 words. WMT documents are sentence-aligned 1:1 (benchmark only). Training: CzEng sentence pairs grouped into pseudo-documents, and the Czech-original pivot (teacher translation of Czech documents, sentence-aligned by construction). Harder cases are made deterministically: merging two adjacent target sentences (1:2), splitting one sentence at a clause boundary, dropping a sentence on one side (unaligned), adding a caption/credit line on one side, and shuffling within a small window (n:m crossing alignments are rare and kept rare). |
+| Sources | resources: `wmt`, `czeng`, `dataset_contemporary`, `align_tool`, `sentence_splitter`, `teacher_llm`; select: period: 1990-2009, 2010+; unit: document; length: 30–400 words. WMT documents are sentence-aligned 1:1 (benchmark only). Training: CzEng sentence pairs grouped into pseudo-documents, and the Czech-original pivot (teacher translation of Czech documents, sentence-aligned by construction). Harder cases are made deterministically: merging two adjacent target sentences (1:2), splitting one sentence at a clause boundary, dropping a sentence on one side (unaligned), adding a caption/credit line on one side, and shuffling within a small window (n:m crossing alignments are rare and kept rare). Implemented (#34, czech_gen/teacher_ext/translation.py): the pivot only. Czech sentences one a line are translated by the teacher (tr.translate, preserve=structure), so line k translates sentence k; then merges, clause splits, left-out units and one swap of neighbours. The parallel_en requirement applies to WMT (benchmark) documents only. No added caption lines; CzEng is not available. |
 | Canonical target | `alignment` – pairs sorted by left id then right id; unaligned items appear as [id, null] / [null, id]; rendering pair_lines uses '1 = A' and '-' for the missing side. |
 | Representations | **pair_lines** (default), json_pairs, side_by_side |
 | Generation | **deterministic** – Known alignment of the parallel source plus the deterministic merge/split/drop operations; vecalign/bleualign (align_tool) only checks real document pairs. |
@@ -6200,7 +6858,7 @@ Summarize a foreign-language (English, German, Slovak, Polish) text, or extract 
 |---|---|
 | Priority / feasibility | P2 / medium |
 | Inputs | `text`: foreign-language passage or document, 50-800 words; `focus`: optional aspect / question (focused variant) |
-| Sources | resources: `dataset_contemporary`, `wmt`, `czeng`, `teacher_llm`, `judge_llm`, `nametag`; select: period: 1990-2009, 2010+; genre: news, encyclopedic, administrative, nonfiction, web; unit: passage; length: 50–800 words. Training: Czech-original pivot - a Czech document is summarized in Czech (validated like sum.abstractive) and translated into X by the teacher (back-translation check); the model sees the foreign version and must produce the Czech summary. Benchmark: WMT documents in en/de (non-Czech original), with the Czech reference translation given to the teacher and judge so that the summary is checked against human Czech. |
+| Sources | resources: `dataset_contemporary`, `wmt`, `czeng`, `teacher_llm`, `judge_llm`, `nametag`; select: period: 1990-2009, 2010+; genre: news, encyclopedic, administrative, nonfiction, web; unit: passage; length: 50–800 words. Training: Czech-original pivot - a Czech document is summarized in Czech (validated like sum.abstractive) and translated into X by the teacher (back-translation check); the model sees the foreign version and must produce the Czech summary. Benchmark: WMT documents in en/de (non-Czech original), with the Czech reference translation given to the teacher and judge so that the summary is checked against human Czech. Implemented (#34, czech_gen/teacher_ext/translation.py): the foreign input is an accepted cs -> en / de tr.translate record (sentence lines joined into paragraphs); the teacher summarizes the Czech original in Czech. mode=summary only (focused_points needs a focus and an absent-focus control, not generated yet); no back-translation check or judge. |
 | Canonical target | `text` – Contemporary Czech; names in Czech exonyms where established (München -> Mnichov), otherwise original spelling; numbers by value. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Czech-side summary (teacher + judge) of a Czech original or of the Czech reference translation; foreign input from the pivot or the human parallel side. |
@@ -6217,6 +6875,8 @@ Summarize a foreign-language (English, German, Slovak, Polish) text, or extract 
 
 - „Shrň tento anglický článek česky v nejvýše 80 slovech.“ *(descriptive)*
 - „Přečti německý text a česky stručně uveď, co se v něm píše o {focus}.“ *(user_request)*
+- „Shrň tento cizojazyčný text česky.“ *(terse)*
+- „Nerozumím tomuhle textu. Můžeš mi česky shrnout, o čem je?“ *(user_request)*
 
 **Example 1** (representation `plain`; source_language: en; length: one_sentence; mode: summary):
 
@@ -6251,6 +6911,7 @@ Generation that is tightly constrained by the input: filling gaps in real text, 
 | [`gen.definition_examples`](#gendefinition_examples--příklady-a-protipříklady-k-definici) | Příklady a protipříklady k definici | 3 | `text_list` | hybrid |  |
 | [`gen.minimal_pairs`](#genminimal_pairs--minimální-dvojice) | Minimální dvojice | 2 | `records` | hybrid |  |
 | [`gen.format_convert`](#genformat_convert--převod-mezi-textem-seznamem-tabulkou-a-záznamy) | Převod mezi textem, seznamem, tabulkou a záznamy | 2 | `records` | hybrid |  |
+| [`gen.record_operations`](#genrecord_operations--operace-se-záznamy-výběr-řazení-seskupení-spojení) | Operace se záznamy (výběr, řazení, seskupení, spojení) | 2 | `records` | deterministic |  |
 
 ### `gen.infill` – Doplnění vynechaného textu
 
@@ -6333,6 +6994,9 @@ Write a question that a given passage answers with a given answer span; optional
 - „Napiš otázku, na kterou text odpovídá výrazem „{answer}“.“ *(terse)*
 - „Vytvoř k textu testovou otázku s jednou správnou odpovědí „{answer}“ a třemi věrohodnými, ale nesprávnými možnostmi.“ *(descriptive)*
 - „Formuluj otázku k zadané odpovědi vlastními slovy, nepřebírej formulace z textu.“ *(descriptive)*
+- „Polož k textu otázku, jejíž odpovědí je „{answer}“.“ *(terse)*
+- „Vytvoř k textu otázku s výběrem odpovědí. Správná odpověď je „{answer}“.“ *(descriptive)*
+- „Potřebuju k tomuhle textu otázku, na kterou se odpoví „{answer}“.“ *(user_request)*
 
 **Example 1** (representation `lines`; mode: question; question_type: kdo; paraphrased: False):
 
@@ -6380,6 +7044,7 @@ Write fluent Czech text from a list of facts or a structured record, using all a
 | Canonical target | `text` – Every non-null value is expressed (inflected forms allowed); nothing else is asserted. Null values are not mentioned. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **teacher** – Teacher verbalizes the record. Automatic checks: every value is expressed (string match after lemmatization with MorfFlex; dates and numbers by value), no numbers, dates or named entities absent from the record (NER/number extraction on the output); a judge checks for added claims and fluency. The Wikipedia lead sentence is not used as the target because it contains information outside the infobox. |
+| Route `claims` | **teacher** – #36: the facts are claims of a claim annotation of a real passage (ext.atomic_claims): a subset of its explicit claims, possibly an unstated claim and a contradicting edit of another claim (input_format fact_list, shuffled). The teacher writes one sentence per fact and says which fact each sentence states; code checks that every fact is used once and that each sentence keeps exactly the numbers of its fact. The sentence-to-fact map is kept in the target for eval.claim_coverage, eval.citation_check and sem.shared_unique. |
 | Evaluation | judge – plus automatic fact recall |
 | Benchmark candidate | no |
 
@@ -6394,6 +7059,8 @@ Write fluent Czech text from a list of facts or a structured record, using all a
 - „Napiš z uvedených údajů krátký souvislý text. Nepřidávej žádné další informace.“ *(descriptive)*
 - „Převeď záznam do jedné věty.“ *(terse)*
 - „Z těchto poznámek mi napiš odstavec do kroniky obce. Použij jen to, co je v nich.“ *(user_request)*
+- „Vytvoř z údajů souvislý text. Použij všechny a nic nepřidávej.“ *(descriptive)*
+- „Udělej mi z tohohle záznamu text, ať to není jen seznam.“ *(user_request)*
 
 **Example 1** (representation `plain`; input_format: key_value_lines; length: short_paragraph; style: encyclopedic):
 
@@ -6581,10 +7248,11 @@ Convert the same information losslessly between running text, lists, tables and 
 | Canonical target | `records` – The records themselves; input and output are renderings of the same records. Field values are verbatim from the input except for requested type normalization. |
 | Representations | **markdown_table** (default), json, json_object, lines, prose |
 | Generation | **hybrid** – Structured -> structured: deterministic (parse the input rendering, render the target). Text -> structured: the teacher extracts records; accepted only if every value is a verbatim substring of the text and, conversely, every enumerated item of the text (separated by commas/semicolons/conjunctions) is covered. Structured -> prose uses the fixed prose templates (deterministic). |
+| Route `catalogue_metadata` | **deterministic** – Real catalogue metadata of the dataset's documents as known records (#28): Wikisource works (název, autor, rok, žánr, překladatel), Kramerius items of semANT (název, druh, místo vydání, vydavatel, rok; historical catalogue spelling kept) and parliamentary stenographic records of PSP (označení, schůze, den, datum). 2-8 records of one catalogue with a subset of its fields; missing values (no author, no place) stay null. The input is the records in from_format, the target the records themselves; the flattened-table formats (flat_cells, aligned_columns) give table reconstruction; the generator recomputes both from the documents (czech_gen/det/records.py). |
 | Evaluation | reference – the input data is the reference |
 | Benchmark candidate | no |
 
-**Parameters:** `from_format` (text, bullets, markdown_table, json, key_value_lines); `to_format` (markdown_table, json, lines, prose) – must differ from from_format; `type_normalization` (none, numbers, dates) – numbers = '1 045' -> 1045 in JSON; stated in the instruction
+**Parameters:** `from_format` (text, bullets, markdown_table, json, key_value_lines, flat_cells, aligned_columns) – flat_cells / aligned_columns = a table flattened by text extraction or OCR (table reconstruction): one cell per line, header first, or space-padded columns; `to_format` (markdown_table, json, lines, prose) – must differ from from_format; `type_normalization` (none, numbers, dates) – numbers = '1 045' -> 1045 in JSON; stated in the instruction
 
 **Validation:** target – verbatim values in the input; item count equals the enumeration; round-trip: rendering the target back to the input format reproduces the input (structured inputs). Format – table/JSON parse; required columns/keys present; null for missing values. Metric – record-level exact match; cell accuracy.
 
@@ -6595,6 +7263,10 @@ Convert the same information losslessly between running text, lists, tables and 
 - „Převeď údaje do tabulky se sloupci {columns}.“ *(terse)*
 - „Přepiš tabulku do formátu JSON. Nic nevynechávej ani nepřidávej; chybějící údaje uveď jako null.“ *(explicit_output)*
 - „Mám tady výčet v textu, potřebuji z něj udělat přehlednou tabulku. Zachovej jména přesně tak, jak jsou napsaná.“ *(user_request)*
+- „Převeď následující záznamy do jiného formátu.“ *(terse)*
+- „Tady jsou záznamy z katalogu. Potřebuji je v jiné podobě, obsah ale musí zůstat stejný.“ *(user_request)*
+- „Přepiš uvedené údaje do požadovaného formátu; každý záznam převeď celý a ve stejném pořadí.“ *(explicit_output)*
+- „Převeď data z jednoho zápisu do jiného beze ztráty informací.“ *(descriptive, held out)*
 
 **Example 1** (representation `markdown_table`; from_format: text; to_format: markdown_table; type_normalization: none):
 
@@ -6633,6 +7305,77 @@ Output:
 **Limitations:** Verbatim values keep their inflected form from the text ("předsedou"); converting them to the nominative (předseda) is a different, explicitly requested operation (morph.lemmatize / morph.inflect composition) and is not part of this task. Selecting only some records is ext.schema_records.
 
 Related: `ext.schema_records`, `gen.data_to_text`, `seg.structure_restore`
+
+### `gen.record_operations` – Operace se záznamy (výběr, řazení, seskupení, spojení)
+
+Apply an explicitly stated operation to structured records: filter by a value or a condition, keep chosen fields, sort, remove duplicates, count per value, join two tables by a key, or an explicit combination of these; including metadata-constrained selection (works of one author, items printed in one place, sittings before a date).
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `data`: 4-16 records as bullets, a markdown table, JSON or key-value blocks; for a join two tables A and B; `command`: the Czech operation, derived in code from the plan; part of the instruction; `plan`: the machine-readable operation plan (JSON) the command and the target follow from; never shown to the student |
+| Sources | resources: `dataset_historical`, `dataset_ocr`; unit: multi_document; length: 10–400 words. Real catalogue metadata of the dataset's documents (the records of gen.format_convert, czech_gen/det/records.py): Wikisource works, Kramerius items of semANT and PSP stenographic records, with their missing values. Records of one catalogue, one per work or sitting. The synthetic route draws library holdings (kód, název, autor, rok, pobočka, výtisky, cena, datum) and reader ratings in code, with duplicates and repeated keys on purpose. |
+| Canonical target | `records` – The records the operation yields, values verbatim from the input (a count is an integer); missing values stay null. Fields: those of the input, the projected ones in their order, the grouped field and počet, or A's fields followed by the joined B fields. |
+| Representations | **markdown_table** (default), json |
+| Generation | **deterministic** – A plan (operation, field, value or threshold, direction, join type) is sampled in code from the shown records; the Czech command and the target both follow from it; there is no natural-language parser (czech_gen/det/record_ops.py). The synthetic route draws the records themselves in code (czech_gen/det/record_synth.py). |
+| Route `catalogue_metadata` | **deterministic** – 4-10 catalogue records of one source (gen.format_convert's records); a join shows two tables sharing the title or designation as a unique key, B with only some of A's records (in another order) and 1-2 others. Filters select a strict non-empty subset, or nothing for result=empty; deduplication and grouping need repeated values. |
+| Route `synthetic_records` | **deterministic** – 5-16 synthetic library holdings drawn in code (czech_gen/det/record_synth.py): fictitious titles, authors, branches and readers, a few distinct years, missing values, exact duplicates and a kód repeated with other values; for join_multi a holdings table A and a reader-ratings table B keyed by kód or by the pair název + autor, with repeated key values. The rows are stored in the hidden plan; the sampled document is only the anchor (none of its text or metadata is used). |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `operation` (filter, sort, project, group_count, join, filter_sort, filter_project_sort, project_deduplicate, filter_group_count, filter_in, filter_text, filter_bool, sort_multi, group_multi, group_aggregate, deduplicate, deduplicate_key, join_multi, filter_bool_project, deduplicate_key_sort) – filter = an exact text value, a present or missing value, or a number / sitting date less than, greater than or in a closed range (records without the value never match); sort = by a number or a date, ascending or descending, ties in input order, records without the value last; project = the listed fields in the listed order; deduplicate (after project) = records equal in every shown field once, at the first occurrence; group_count = records per value of a field, in order of first occurrence, records without the value as one group with a missing value; join = tables A and B by the key field, left (every A record) or inner (records in both), in A's order; combinations apply in the stated order. #75: filter_in = the value is one of a list; filter_text = a case-sensitive substring or whole word of a text field; filter_bool = two conditions with AND, OR or AND NOT, or one negated condition (a condition on a missing value is false, its negation true); sort_multi = two numeric or date keys with their directions (synthetic route), ties in input order, a missing value after the present ones at its level; group_multi = count per pair of values; group_aggregate = sum / minimum / maximum of a numeric field per value (missing values ignored, a group without any value gets a missing value); deduplicate = exact duplicate records once, first occurrence (synthetic route); deduplicate_key = one record per value of 1-2 key fields, the first or the last occurrence, in input order, records without a key value kept; join_multi = A and B by one or two key fields that need not be unique, one record per matching pair (A's order, then B's), left or inner, a missing key never matches (synthetic route); filter_bool_project and deduplicate_key_sort combine them; `from_format` (bullets, markdown_table, json, key_value_lines) – join: markdown_table or json; `to_format` (markdown_table, json); `result` (nonempty, empty) – empty = a filter nothing satisfies (only operations that start with a filter)
+
+**Validation:** target – the target recomputed from the plan; verbatim values in the input. Format – table/JSON parse; the fields in the stated order; null for missing values. Metric – record-level exact match; order exact match.
+
+**Empty / no-change cases:** No record satisfies the filter: [] / Žádné. A field without a value stays null, never filled in. (share 0.1)
+
+**Instruction seeds:**
+
+- „{command}“ *(terse)*
+- „Proveď se záznamy tuto operaci: {command} Hodnoty opiš přesně tak, jak jsou uvedeny.“ *(explicit_output)*
+- „Potřebuji z těchto katalogových záznamů něco vytáhnout. {command}“ *(user_request)*
+- „Zpracuj uvedené záznamy podle pokynu. {command} Nic nepřidávej a hodnoty neměň.“ *(explicit_output)*
+- „Upravte seznam záznamů takto: {command}“ *(descriptive, held out)*
+
+**Example 1** (representation `markdown_table`; operation: filter_sort; from_format: markdown_table; to_format: markdown_table; result: nonempty):
+
+```text
+{
+ "data": "| název | autor | rok |\n| --- | --- | --- |\n| Máj | Karel Hynek Mácha | 1836 |\n| Babička | Božena Němcová | 1855 |\n| Kytice | Karel Jaromír Erben | 1853 |\n| Povídky malostranské | Jan Neruda | 1878 |",
+ "command": "Nejprve: vyber jen záznamy, u nichž je rok větší než 1840; záznamy bez tohoto údaje nevyhovují. Potom: seřaď záznamy podle údaje rok vzestupně (od nejmenšího); při shodě zachovej původní pořadí a záznamy bez této hodnoty dej na konec.",
+ "plan": "{\"keys\": [\"název\", \"autor\", \"rok\"], \"steps\": [{\"op\": \"filter\", \"field\": \"rok\", \"cmp\": \"gt\", \"lo\": 1840}, {\"op\": \"sort\", \"field\": \"rok\", \"desc\": false}]}"
+}
+```
+
+Output:
+
+```text
+| název | autor | rok |
+| --- | --- | --- |
+| Kytice | Karel Jaromír Erben | 1853 |
+| Babička | Božena Němcová | 1855 |
+| Povídky malostranské | Jan Neruda | 1878 |
+```
+
+**Example 2** (representation `json`; operation: group_count; from_format: json; to_format: json; result: nonempty):
+
+```text
+{
+ "data": "[{\"název\": \"Máj\", \"žánr\": \"beletrie\"}, {\"název\": \"O vodě\", \"žánr\": \"naučná literatura\"}, {\"název\": \"Kytice\", \"žánr\": \"beletrie\"}, {\"název\": \"Pražská jména\", \"žánr\": null}]",
+ "command": "Spočítej, kolik záznamů má jednotlivé hodnoty údaje žánr: pro každou hodnotu uveď záznam s údaji žánr a počet. Hodnoty uveď v pořadí, v jakém se poprvé objevují; záznamy bez údaje žánr započítej jako jednu skupinu s chybějící hodnotou.",
+ "plan": "{\"keys\": [\"název\", \"žánr\"], \"steps\": [{\"op\": \"group_count\", \"field\": \"žánr\"}]}"
+}
+```
+
+Output:
+
+```text
+[{"žánr": "beletrie", "počet": 2}, {"žánr": "naučná literatura", "počet": 1}, {"žánr": null, "počet": 1}]
+```
+
+**Limitations:** Text fields are compared by exact equality, membership in a list, or a case-sensitive substring / whole word, and are not sorted: Czech alphabetical order (ch after h) is not stated to the student and differs from code-point order. Aggregates are computed only over numeric fields where they make sense (no sum of years). Numbers and dates are compared as values (the PSP date by its ISO form). Selecting records by a semantic condition from running text is a different task (comp.filter_sort_extract, ext.schema_records); this task is exact operations on given records.
+
+Related: `gen.format_convert`, `ext.schema_records`, `comp.filter_sort_extract`
 
 ## composite
 
@@ -6823,11 +7566,11 @@ Given a query and several candidate passages, select the relevant ones and summa
 | Inputs | `query`: short search query or information need; `candidates`: 3-8 labelled passages (A, B, ...), 40-200 words each, shuffled |
 | Canonical target | `text` – The summary text. The ret.relevance_classify component target (selected ids, graded labels) is stored with the item; with show_selection=true the output is rendered as the id line "Použité pasáže: A, C" followed by the summary (deterministic from the stored selection). Empty answer when nothing is relevant: "Žádná z pasáží se dotazu netýká." |
 | Representations | **plain** (default), json_wrapper |
-| Generation | **hybrid** – Step 1: relevance labels for each candidate from ret.relevance_classify (teacher with two-prompt agreement; the seed passage is relevant by construction). Step 2: the teacher summarizes only the passages labelled relevant, without seeing the distractors (so leakage is impossible by construction), with the query as focus. |
+| Generation | **hybrid** – Step 1: relevance labels for each candidate from ret.relevance_classify (teacher with two-prompt agreement; the seed passage is relevant by construction). Step 2: the teacher summarizes only the passages labelled relevant, without seeing the distractors (so leakage is impossible by construction), with the query as focus. Implemented route (#35, retrieve_summarize_from_relevance + retrieve_summarize_teacher): the query and candidates of an accepted graded ret.relevance_classify record (one grading prompt, no second-prompt agreement yet); the selection is the candidates graded relevantní; with nothing selected the target is the fixed empty answer without a request; in a share of the instances the relevantní and částečně relevantní candidates are left out (the empty items). Checked: max_sentences and no number or capitalized word found only in non-selected candidates. No judge yet; show_selection=true is not generated. |
 | Evaluation | silver, judge – passage selection against silver labels; summary by judge |
 | Benchmark candidate | no |
 
-**Parameters:** `n_candidates` (3-8); `length` (1-4 sentences or <= N words); `show_selection` (False, True) – true: the instruction also asks for the ids of the used passages (rendered from the component target)
+**Parameters:** `n_candidates` (3-8); `max_sentences` (1-4) – the summary has at most this many sentences; `show_selection` (False, True) – true: the instruction also asks for the ids of the used passages (rendered from the component target)
 
 **Validation:** target – component relevance labels valid; summary contains no names/numbers/dates that occur only in non-selected passages (string check); judge for faithfulness and query focus; length constraint. Format – non-empty plain text or the fixed empty answer. Metric – selection F1 (when show_selection); judge faithfulness and coverage of the relevant passages; distractor-leakage rate.
 
@@ -6838,7 +7581,7 @@ Given a query and several candidate passages, select the relevant ones and summa
 - „Vyber z pasáží ty, které se týkají dotazu, a shrň je nejvýše ve třech větách. Ostatní pasáže ignoruj.“ *(descriptive)*
 - „Dotaz: {query}. Shrň jen to, co k němu říkají relevantní pasáže. Pokud žádná relevantní není, napiš „Žádná z pasáží se dotazu netýká.““ *(explicit_output)*
 
-**Example 1** (representation `plain`; n_candidates: 3; length: 2 sentences; show_selection: False):
+**Example 1** (representation `plain`; n_candidates: 3; max_sentences: 2; show_selection: False):
 
 ```text
 {
@@ -6939,6 +7682,8 @@ Shared rules:
 | [`eval.response_errors`](#evalresponse_errors--nalezení-chyb-v-odpovědi) | Nalezení chyb v odpovědi | 1 | `records` | deterministic |  |
 | [`eval.refine`](#evalrefine--oprava-odpovědi-podle-zadání) | Oprava odpovědi podle zadání | 1 | `text` | deterministic |  |
 | [`eval.instruction_compliance`](#evalinstruction_compliance--kontrola-dodržení-pokynů-zadání) | Kontrola dodržení pokynů zadání | 2 | `labels` | deterministic |  |
+| [`eval.claim_coverage`](#evalclaim_coverage--pokrytí-referenčních-tvrzení-v-textu) | Pokrytí referenčních tvrzení v textu | 1 | `labels` | teacher |  |
+| [`eval.citation_check`](#evalcitation_check--kontrola-citací-a-nepodložených-tvrzení) | Kontrola citací a nepodložených tvrzení | 1 | `labels` | teacher |  |
 
 ### `eval.response_errors` – Nalezení chyb v odpovědi
 
@@ -7101,3 +7846,113 @@ q2: splněno
 **Limitations:** Only requirements the presenter composes are covered, and only some can be broken deterministically (format, empty answer, count, summary length, line breaks); topical or stylistic requirements (audience, style of queries) are always met in the data. The correct answer's compliance is assumed, which is silver for teacher records.
 
 Related: `eval.response_errors`, `eval.refine`
+
+### `eval.claim_coverage` – Pokrytí referenčních tvrzení v textu
+
+Given a list of reference claims and a text (a summary, an answer, a report), decide for each claim whether the text states it, leaves it out, or contradicts it.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / medium |
+| Inputs | `claims`: 2-9 labelled reference claims, each a standalone Czech sentence; `response`: a short text (2-9 sentences) that states some of the claims, possibly other information, and possibly the opposite of a claim |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `teacher_llm`; select: genre: news, periodical, encyclopedic; unit: passage; length: 30–200 words. Built from a claim annotation of a real passage (ext.atomic_claims). The text is a teacher verbalization (gen.data_to_text, route claims) of a chosen subset of its claims, possibly with an unstated claim and a contradicting edit of another claim; the reference claims are the verbalized claims, 0-3 left out and the edited claims. The labels are known from the construction (which claim each sentence states). |
+| Canonical target | `labels` – One label per claim (per_item). obsaženo: the text states the claim, in any wording; chybí: the text does not state it (other information in the text does not matter); v rozporu: the text states something incompatible with it. |
+| Representations | **per_item_lines** (default), json |
+| Generation | **teacher** – Projection of a gen.data_to_text record of the claims route: the teacher wrote one sentence per given fact and said which fact each sentence states; numbers and dates are checked by code. The labels follow from the plan of the verbalized facts (claims, an unstated claim, a contradicting edit) and from the claims left out. No extra call. |
+| Evaluation | silver – the claims and the text are a teacher's; the labels are known by construction |
+| Benchmark candidate | no |
+
+**Parameters:** `n_missing` (0-3) – number of reference claims the text leaves out; not stated; `n_contradicted` (0-1) – number of reference claims the text contradicts; not stated
+
+**Validation:** target – every reference claim labelled once; obsaženo exactly for the verbalized claims, v rozporu for the edited ones, chybí for the left-out ones. Format – every claim id labelled once; labels in the set. Metric – per-claim accuracy; macro-F1 over the three labels; recall of chybí.
+
+**Empty / no-change cases:** A text that states every claim (no chybí), and a text that contradicts a claim. (share 0.2)
+
+**Instruction seeds:**
+
+- „U každého tvrzení urči, zda ho text obsahuje, zda v textu chybí, nebo zda je s textem v rozporu.“ *(descriptive)*
+- „Které z těchto bodů text pokrývá?“ *(terse)*
+- „Projdi ty body a řekni mi u každého, jestli ho v tom textu najdu.“ *(user_request)*
+- „Ke každému tvrzení napiš „obsaženo“, „chybí“, nebo „v rozporu“ podle toho, jak ho text podává. Jiné informace v textu nehodnoť.“ *(explicit_output, held out)*
+
+**Example 1** (representation `per_item_lines`; n_missing: 1; n_contradicted: 1):
+
+```text
+{
+ "claims": {
+  "t1": "Továrna v Olomouci zaměstná 300 lidí.",
+  "t2": "Výroba v továrně začne v lednu.",
+  "t3": "Investice dosáhla dvou miliard korun."
+ },
+ "response": "V Olomouci vyroste nová továrna. Práci v ní najde 300 lidí. Výrobu chce firma zahájit v březnu."
+}
+```
+
+Output:
+
+```text
+t1: obsaženo
+t2: v rozporu
+t3: chybí
+```
+
+**Limitations:** Claims of one passage can overlap, so a left-out claim may still follow from a stated one; the construction then labels it chybí. The verbalization is checked for numbers and dates only, not by a judge.
+
+Related: `sum.faithfulness_check`, `eval.citation_check`, `ext.atomic_claims`, `sem.shared_unique`
+
+### `eval.citation_check` – Kontrola citací a nepodložených tvrzení
+
+Given source passages and the sentences of a response, each citing one source, decide for each sentence whether its cited source supports it, another source supports it instead, a source contradicts it, or no source supports it (an unsupported, hallucinated statement).
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / medium |
+| Inputs | `sentences`: 2-9 numbered response sentences, each ending with the label of the source it cites; `passages`: 2 labelled source passages (A, B) |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `teacher_llm`, `retriever`; select: genre: news, periodical, encyclopedic; unit: passage; length: 30–200 words. As eval.claim_coverage: the sentences are a teacher verbalization of claims of the main passage, of an unstated claim and of a contradicting edit. The other source is a passage of another document and split component (a random passage of the selection, not a retrieval neighbour, so that it bears on none of the sentences). Each sentence cites the main passage, or the other one for a deliberately wrong citation. |
+| Canonical target | `labels` – One label per sentence (per_item), judged against all sources. doloženo: the cited source states it; jiný zdroj: the cited source does not, another source does; v rozporu: a source states something incompatible with it; nepodloženo: no source states it or anything incompatible with it. |
+| Representations | **per_item_lines** (default), json |
+| Generation | **teacher** – Projection of a gen.data_to_text record of the claims route (no extra call): the labels follow from which fact each sentence states (a claim of the main passage, an unstated claim, a contradicting edit) and from the citation the sampler gives it. |
+| Evaluation | silver – the sentences are a teacher's; the labels are known by construction |
+| Benchmark candidate | no |
+
+**Parameters:** `n_errors` (0-4) – number of sentences that are not doloženo; not stated
+
+**Validation:** target – every sentence labelled once; the labels follow the plan and the citations. Format – every sentence id labelled once; labels in the set. Metric – per-sentence accuracy; macro-F1; recall of nepodloženo and v rozporu.
+
+**Empty / no-change cases:** A response whose sentences are all correctly cited (all doloženo). (share 0.2)
+
+**Instruction seeds:**
+
+- „Zkontroluj citace v odpovědi. U každé věty urči, zda ji citovaný zdroj dokládá, zda ji dokládá jiný zdroj, zda je se zdroji v rozporu, nebo zda ji žádný zdroj nepodkládá.“ *(descriptive)*
+- „Sedí citace u jednotlivých vět?“ *(terse)*
+- „Mrkni, jestli ty věty opravdu stojí na zdrojích, na které odkazují, a co si odpověď vymyslela.“ *(user_request, held out)*
+
+**Example 1** (representation `per_item_lines`; n_errors: 3):
+
+```text
+{
+ "sentences": {
+  "1": "Most přes Labe otevřeli v červnu 1902. [A]",
+  "2": "Most se stavěl tři roky. [A]",
+  "3": "Knihovna sídlí ve škole od roku 1925. [A]",
+  "4": "Most navrhl architekt Josef Fanta. [B]"
+ },
+ "passages": {
+  "A": "Nový most přes Labe byl otevřen 14. června 1902. Stavba trvala dva roky.",
+  "B": "Obecní knihovna se roku 1925 přestěhovala do budovy školy."
+ }
+}
+```
+
+Output:
+
+```text
+1: doloženo
+2: v rozporu
+3: jiný zdroj
+4: nepodloženo
+```
+
+**Limitations:** Only the composition's own facts occur: the other source is unrelated, so a wrong citation is easy to see, and a sentence never mixes a supported and an unsupported fact. The verbalization is checked for numbers and dates only, not by a judge.
+
+Related: `eval.claim_coverage`, `sem.claim_verify`, `ret.grounded_answer`, `sum.faithfulness_check`

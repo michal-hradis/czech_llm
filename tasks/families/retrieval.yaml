@@ -389,7 +389,10 @@ tasks:
         normalizes it so that each subquery is self-contained (no pronouns), judged for
         completeness and non-redundancy. Implemented route (#35, query_bundle): the simple
         queries are self-contained queries of one passage and the teacher combines them into
-        one question; mode need_facets is not generated.
+        one question. Mode need_facets (facets_teacher): the teacher lists the facts an answer
+        must contain, as short noun phrases ordered by need, for a bundle's combined question or
+        one of its queries (a simple query has one facet); the bundle queries are a reference
+        count (diagnostic only).
       resources: [teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [judge], notes: "plus automatic retrieval check of subqueries"}
@@ -404,6 +407,7 @@ tasks:
       - {text: "Rozlož dotaz na jednodušší dílčí dotazy, které lze vyhledat samostatně.", style: terse}
       - {text: "Jaké dílčí informace je potřeba zjistit, abychom mohli na tuto otázku odpovědět? Vypiš je jako seznam.", style: descriptive}
       - {text: "Pokud dotaz obsahuje více otázek, rozděl ho na samostatné dotazy, z nichž každý je srozumitelný sám o sobě. Jednoduchý dotaz ponech, jak je.", style: descriptive}
+      - {text: "Vypiš fakta, která musí obsahovat úplná odpověď na tento dotaz. Každé pojmenuj krátkým jmenným spojením, ne otázkou, a seřaď je podle toho, co je potřeba zjistit dřív.", style: explicit_output}
     examples:
       - input: {query: "Kdo byl prvním starostou Zlína po vzniku Československa a jak se do roku 1938 změnil počet obyvatel města?"}
         parameters: {mode: subqueries}
@@ -415,6 +419,11 @@ tasks:
         target: {items: ["Kdy zemřel Josef Jungmann?"]}
         representation: numbered
         output: "1. Kdy zemřel Josef Jungmann?"
+      - input: {query: "Kdo byl prvním starostou Zlína po vzniku Československa a jak se do roku 1938 změnil počet obyvatel města?"}
+        parameters: {mode: need_facets}
+        target: {items: ["první starosta Zlína po vzniku Československa", "počet obyvatel Zlína v roce 1918", "počet obyvatel Zlína v roce 1938"], ordered: true}
+        representation: numbered
+        output: "1. první starosta Zlína po vzniku Československa\n2. počet obyvatel Zlína v roce 1918\n3. počet obyvatel Zlína v roce 1938"
     limitations: Decompositions are not unique (e.g. a comparison can be one or two subqueries); the metric is judge-based coverage rather than exact match.
     related: [ret.query_rewrite, sem.multi_passage_qa]
 
@@ -589,11 +598,21 @@ tasks:
         a generation context only, never shown.
     parameters:
       - {name: form, values: [query, history], default: query, description: "a single request, or a conversation whose last message completes the request"}
-      - {name: n_filters, values: "0-6", description: "number of filter predicates of the target (a year range is two); follows from the request"}
+      - {name: n_filters, values: "0-10", description: "number of filter predicates of the target, over all its requests (a year range is two); follows from the request"}
+      - {name: shape, values: [object, list], default: object, description: "the schema's response: one request object, or a list of requests (one, or several when the user asks for separate searches)"}
+      - {name: variant, values: [basic, metadata, boolean, multi, unsupported], default: basic, description: "the constraints: date, type, language, sort and limit (basic); plus author, title word or place of publication (metadata); doc types joined by OR or a doc type or language excluded (boolean); two periods searched separately (multi); a constraint the schema has no field for (unsupported)"}
+      - {name: schema_format, values: [prose, json_schema, openapi], default: prose, description: "how the schema is given: a Czech description, a JSON Schema, or an OpenAPI fragment"}
     canonical_target:
       type: records
       notes: >-
-        One record with the schema's four keys: search terms (str), filters (list of {field, op,
+        List-shaped schemas (shape list): one record per request (two for two periods), each
+        with the schema's five keys: the four below and the list of the user's constraints the
+        schema cannot express, named from the schema's fixed list (rok vydání, typ dokumentu,
+        jazyk, autor, název, místo vydání), else empty. Their filters add author (eq), a title
+        word (contains), place of publication (eq), document types joined by OR (in, a list in
+        the order of the request) and an excluded doc type or language (neq), in the field
+        order date, doc type, language, author, title, place.
+        Object-shaped schemas: one record with the schema's four keys: search terms (str), filters (list of {field, op,
         value} in the schema's field order: date, document type, language), sort ({field, order}
         or null) and limit (int or null). Year fields take integers, date fields ISO dates: a
         range of years on a date field is >= YYYY-01-01 and <= YYYY-12-31; "after 1918" is >
@@ -601,12 +620,14 @@ tasks:
         are absent (empty filters, null sort and limit); distractor fields are never used.
     representations:
       default: json_object
-      supported: [json_object]
+      supported: [json_object, json]
     generation:
       method: hybrid
       description: >-
         Filters, sort and limit are deterministic: the constraint spec mapped to the record's
-        schema. The search terms are the teacher's (silver). The teacher's request is checked
+        schema. The extended route (search_request_ext) adds a per-record extension to a
+        bundle's spec and shows a fixed Czech template of the whole spec (the teacher's own
+        request when only the schema changes, for an unsupported doc type or language). The search terms are the teacher's (silver). The teacher's request is checked
         mechanically to state every year and the limit of the spec and no other year.
       resources: [teacher_llm]
     validation:
@@ -635,9 +656,11 @@ tasks:
         representation: json_object
         output: '{"query": "elektrifikace železnic Praha", "filters": [{"field": "year", "op": "gte", "value": 1918}, {"field": "year", "op": "lte", "value": 1938}, {"field": "type", "op": "eq", "value": "newspaper"}, {"field": "lang", "op": "eq", "value": "cs"}], "sort": null, "limit": null}'
     limitations: >-
-      Constraints are limited to dates, document type, language, sort by date and a result
-      limit; author, title or place filters, Boolean OR/NOT and several requests (e.g. comparing
-      periods) are not generated, and read-only SQL over synthetic databases is left for later.
+      Author, title-word and place filters, OR/NOT and two-period requests are fixed Czech
+      templates (the teacher writes only the topic terms for them), and their filter values are
+      user wishes drawn from short lists of real catalogue values, not facts about the passage.
+      OR joins only document types, NOT only one doc type or language; several requests only
+      compare two periods. Read-only SQL over synthetic databases is left for later.
       Schemas always contain the fields a request needs, so refusing a constraint the schema
       cannot express is not trained. Search terms are teacher silver; document type, language
       and sort wording in the request are checked by instruction only.
@@ -650,6 +673,7 @@ tasks:
     feasibility: medium
     inputs:
       - {name: query, description: "the user's question"}
+      - {name: context, description: "optional: the user's earlier message the query continues (a conversation)"}
       - {name: passages, description: "1-5 labelled passages retrieved for it (possibly OCR)"}
     sources:
       resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, retriever]
@@ -658,7 +682,9 @@ tasks:
         Projections of ret.grounded_answer records (query bundle questions with their own
         passage and BM25 negatives, or negatives only): answer when the teacher answered from
         the passages, search more when it did not. Ask-the-user cases come from a teacher route that
-        decides from the shown query (the question or its underspecified form) and passages.
+        decides from the shown query (the question, its underspecified form, a follow-up with the
+        earlier message, or a multi-passage combined question that may be answered only in part)
+        and passages.
     parameters:
       - {name: n_passages, values: "1-5", default: 3}
     canonical_target:
@@ -678,9 +704,12 @@ tasks:
         grounded-answer teacher's answer or null on the same question and passages; the
         follow-up query of hledat dál is the question's own content words. No new teacher call.
         Teacher route (#35, sufficiency_teacher_input + sufficiency_teacher): the grounded
-        record's passages with its question or the bundle's underspecified form; the teacher
-        decides among the three actions from the shown query and passages (silver), with a
-        follow-up query or a concrete clarifying question; no label from the construction.
+        record's passages with its question, the bundle's underspecified form, or the bundle's
+        follow-up with the earlier message as a conversation (the follow-up query must be
+        standalone); also sem.multi_passage_qa records with their combined question, which the
+        passages may answer only in part (a follow-up query aimed at the missing part). The
+        teacher decides among the three actions from the shown input (silver), with a follow-up
+        query or a concrete clarifying question; no label from the construction.
       resources: [teacher_llm, retriever]
     validation:
       evaluation: {approach: [silver]}
@@ -735,6 +764,7 @@ tasks:
       - {name: n_queries, values: "1-5", default: 3}
       - {name: style, values: [keywords, question, mixed], default: mixed}
       - {name: lexical_overlap, values: [allowed, avoid], default: allowed, description: "avoid = no content lemma of the passage (names excepted unless stated) may be used"}
+      - {name: query_intent, values: [factual, discovery, known_document, mixed], description: "absent = factual (the passage answers the query). discovery, known_document and mixed are document-free needs of the route document_free; such records are intermediate annotations (not presented as ret.query_generate)"}
     canonical_target:
       type: text_list
       notes: Unordered list of queries; every query must be answerable from the passage alone and specific enough to prefer it over other documents of the split.
@@ -748,6 +778,24 @@ tasks:
         lexical overlap variant. For allowed overlap, permit exact phrases, names, and short or
         long queries. Retrieval success, answerability and overlap are pilot quality diagnostics.
       resources: [teacher_llm, judge_llm, retriever, udpipe]
+      routes:
+        document_free:
+          method: teacher
+          description: >-
+            Query bundles not tied to an answering passage (#35, topic_seed + topic_bundle): the
+            passage seeds requests for which it is one relevant result among many (discovery:
+            an overview, materials, a period), the document sought (known_document: named by
+            its catalogue metadata from czech_gen.det.records or a Wikipedia title, given to
+            the teacher; nothing invented) or both (mixed). Every request gets the query-only
+            variants of query_bundle (keywords, verbose, english, context/followup,
+            underspecified/clarification) and no evidence, so the query-only projections
+            (ret.query_rewrite, ret.query_clarify, ret.query_classify, ret.query_expansion) use
+            these bundles and the evidence tasks skip them. Checks: n distinct one-line
+            requests not referring to the passage; known_document requests name a catalogue
+            value (a title word or the author's surname, by stem), mixed at least one.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          resources: [dataset_contemporary, dataset_historical, teacher_llm]
+          validation: ["n distinct one-line requests, none referring to the passage", "known_document: every request names a catalogue value; mixed: at least one does", "variants as query_bundle's"]
     validation:
       evaluation: {approach: [judge], notes: "plus automatic retrieval success and lexical overlap"}
       target: ["requested query count","non-empty, distinct queries","requested style and lexical overlap variant in the prompt; semantic quality assessed on a pilot sample"]
@@ -963,7 +1011,11 @@ tasks:
         query bundle's question, the passages its own passage and BM25 hard negatives from other
         components (or negatives only, 15 %); the teacher answers with exact quotes located in
         the named passages, or null; answerability is the teacher's judgment from the presented
-        passages (silver), the construction only a diagnostic. No judge yet.
+        passages (silver), the construction only a diagnostic. When the own passage is removed
+        (and in a configured share of the other instances) the first negative is a passage
+        that mentions a name of the question (same_entity), preferring one with another year
+        than the question's evidence (same_entity_other_date): a lexical heuristic, recorded
+        per passage in strata.negative_kinds. No judge yet.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
       evaluation: {approach: [silver]}
@@ -1044,8 +1096,24 @@ tasks:
       supported: [per_item_lines, label_only, json]
     generation:
       method: hybrid
-      description: Positive known by alignment; labels of retrieved negatives from a teacher on the translated query and confirmed by a judge on the original query.
+      description: >-
+        Positive known by alignment; labels of retrieved negatives from a teacher on the translated
+        query and confirmed by a judge on the original query.
       resources: [retriever, teacher_llm, judge_llm]
+      routes:
+        translated_query:
+          method: teacher
+          description: >-
+            Training route (#35; WMT stays benchmark-only): the English variant of a
+            ret.query_generate bundle (a teacher translation of the Czech query) over the bundle
+            passage and BM25 negatives retrieved by the Czech query; the teacher grades every
+            candidate against the Czech query (crosslingual_from_bundle + crosslingual_grades).
+            The own passage graded below relevantní is noted, not rejected. Only
+            query_language=en; no judge yet.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          length_words: [15, 250]
+          resources: [dataset_contemporary, dataset_historical, retriever, teacher_llm]
+          validation: ["every candidate graded once, against the Czech query", "own passage below relevantní noted"]
     validation:
       evaluation: {approach: [silver]}
       target: [aligned paragraph labelled relevantní, teacher/judge agreement on negatives]

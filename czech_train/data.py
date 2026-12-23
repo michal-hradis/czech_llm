@@ -3,8 +3,8 @@
 An example is the export's ``messages``; the last message is the assistant target. It is encoded the
 way inference sees it: the prompt is the chat template applied to the earlier messages with the
 generation prompt (``add_generation_prompt=True``), the response is what the template appends for the
-assistant message, cut after the end-of-response token. Prompt and response are tokenised separately
-and concatenated, so the training prompt is token-for-token the prompt the served model gets. Loss is
+assistant message, cut at its end token and closed with the end-of-response token (the model's EOS). The prompt is tokenised
+on its own and the response as its continuation, so the training prompt is token-for-token the prompt the served model gets. Loss is
 on the response tokens only, the end token included; anything the template adds after the end token
 (a newline) is not part of the example.
 
@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-CACHE_VERSION = 2
+CACHE_VERSION = 4
 TRAIN, VALIDATION = 0, 1
 IGNORE = -100
 
@@ -55,18 +55,53 @@ def pinned(revision: str) -> str | None:
     return None if revision == "local" else revision
 
 
-def load_tokenizer(name: str, revision: str | None):
+def load_tokenizer(name: str, revision: str | None, chat_template: str | None = None):
     from transformers import AutoTokenizer
 
     kwargs = {} if Path(name).is_dir() else {"revision": revision}
     tok = AutoTokenizer.from_pretrained(name, **kwargs)
+    if chat_template:
+        path = Path(chat_template)
+        tok.chat_template = (path if path.is_absolute() else Path(__file__).resolve().parent.parent / path).read_text()
     if not tok.chat_template:
-        raise ValueError(f"{name} has no chat template; set one in the tokenizer before training")
+        raise ValueError(f"{name} has no chat template; set data.chat_template")
     return tok
 
 
+def save_tokenizer(tok, model: dict, out: Path) -> None:
+    """Save the tokenizer for inference with the original files of ``model`` ({name, revision}) and the
+    chat template of ``tok``. ``save_pretrained`` alone can change the tokenisation (EuroLLM)."""
+    from huggingface_hub import hf_hub_download
+    from huggingface_hub.errors import EntryNotFoundError
+    from transformers import AutoTokenizer
+
+    tok.save_pretrained(out)
+    for name in ("tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "tokenizer.model"):
+        if model["revision"] == "local":
+            source = Path(model["name"]) / name
+        else:
+            try:
+                source = Path(hf_hub_download(model["name"], name, revision=model["revision"]))
+            except EntryNotFoundError:
+                continue
+        if source.exists():
+            shutil.copyfile(source, out / name)
+    (out / "chat_template.jinja").write_text(tok.chat_template)
+    probe = tok.apply_chat_template([{"role": "user", "content": "Příliš žluťoučký\nkůň, 1945."}], tokenize=False,
+                                    add_generation_prompt=True)
+    saved = AutoTokenizer.from_pretrained(out)
+    if (saved.chat_template != tok.chat_template
+            or saved(probe, add_special_tokens=False)["input_ids"] != tok(probe, add_special_tokens=False)["input_ids"]):
+        raise RuntimeError(f"the tokenizer saved to {out} does not tokenise like the one used for training")
+
+
 def detect_end_token(tok, template_kwargs: dict, configured: str | None = None) -> int:
-    """The end-of-response token id: configured, or the last special token after a probe response."""
+    """The end-of-response token id: the tokenizer's EOS (``eos``), a given token, or (None) the last
+    special token the template puts after a probe response."""
+    if configured == "eos":
+        if tok.eos_token_id is None:
+            raise ValueError("the tokenizer has no EOS token; set data.end_token")
+        return tok.eos_token_id
     if configured:
         ids = tok.convert_tokens_to_ids([configured])
         if ids[0] is None or ids[0] == tok.unk_token_id:
@@ -100,23 +135,43 @@ def tokenizer_fingerprint(tok, template_kwargs: dict, end_id: int) -> dict:
 # Encoding
 
 
-def encode(messages: list[dict], tok, template_kwargs: dict, end_id: int) -> tuple[list[int], int]:
-    """Return (input_ids, prompt_length) for one conversation; raise EncodeError if unusable."""
+def control_strings(tok) -> tuple[str, ...]:
+    """Strings the tokenizer turns into control tokens: special tokens and those of the chat template."""
+    return tuple(sorted(t.content for t in tok.added_tokens_decoder.values()
+                        if len(t.content) > 1 and (t.special or t.content in (tok.chat_template or ""))))
+
+
+def encode(messages: list[dict], tok, template_kwargs: dict, end_id: int,
+           template_end: int | None = None, control: tuple[str, ...] = ()) -> tuple[list[int], int]:
+    """Return (input_ids, prompt_length) for one conversation; raise EncodeError if unusable.
+
+    The response is cut at ``template_end``, the template's end token (default: ``end_id``), and ends
+    with ``end_id`` instead. A text containing one of the ``control`` strings is refused: it would be read
+    as chat structure or as the end of the answer."""
+    template_end = end_id if template_end is None else template_end
     if not messages or messages[-1].get("role") != "assistant":
         raise EncodeError("no_assistant_target")
     # An empty string is a legitimate answer (nothing to extract, nothing to change: #24) and is
     # trained as the end token alone; a missing or non-string content is a broken example.
     if not isinstance(messages[-1].get("content"), str):
         raise EncodeError("invalid_target", "the assistant content is missing or not a string")
+    if any(c in str(m.get("content")) for m in messages for c in control):
+        raise EncodeError("control_token_in_text")
     prompt = tok.apply_chat_template(messages[:-1], tokenize=False, add_generation_prompt=True, **template_kwargs)
     full = tok.apply_chat_template(messages, tokenize=False, **template_kwargs)
     if not full.startswith(prompt):
         raise EncodeError("template_prefix", "the rendered conversation does not start with the prompt")
     prompt_ids = tok(prompt, add_special_tokens=False)["input_ids"]
-    response_ids = tok(full[len(prompt):], add_special_tokens=False)["input_ids"]
-    if end_id not in response_ids:
+    # In context, as the model continues the prompt: SentencePiece-style tokenizers (EuroLLM) would start a
+    # separately tokenised response with a spurious space. Separately only if a token spans the border.
+    response_ids = tok(full, add_special_tokens=False)["input_ids"]
+    if response_ids[:len(prompt_ids)] == prompt_ids:
+        response_ids = response_ids[len(prompt_ids):]
+    else:
+        response_ids = tok(full[len(prompt):], add_special_tokens=False)["input_ids"]
+    if template_end not in response_ids:
         raise EncodeError("no_end_token")
-    response_ids = response_ids[: response_ids.index(end_id) + 1]
+    response_ids = response_ids[: response_ids.index(template_end)] + [end_id]
     return prompt_ids + response_ids, len(prompt_ids)
 
 
@@ -193,16 +248,18 @@ def cache_key(cfg: dict, revision: str, tok_fp: dict) -> tuple[str, dict]:
 _WORKER: dict = {}
 
 
-def _init_worker(name, revision, template_kwargs, end_id):
+def _init_worker(name, revision, chat_template, template_kwargs, end_id, template_end):
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
-    _WORKER.update(tok=load_tokenizer(name, revision), kw=template_kwargs, end=end_id)
+    tok = load_tokenizer(name, revision, chat_template)
+    _WORKER.update(tok=tok, kw=template_kwargs, end=end_id, template_end=template_end, control=control_strings(tok))
 
 
 def _encode_chunk(rows: list[dict]) -> list:
     out = []
     for messages in rows:
         try:
-            out.append(encode(messages, _WORKER["tok"], _WORKER["kw"], _WORKER["end"]))
+            out.append(encode(messages, _WORKER["tok"], _WORKER["kw"], _WORKER["end"], _WORKER["template_end"],
+                              _WORKER["control"]))
         except EncodeError as e:
             out.append(e.reason)
     return out
@@ -253,9 +310,11 @@ def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
     """Tokenise the configured exports into the cache (if not already there); return its directory."""
     name, rev_req = cfg["model"]["name"], cfg["model"]["revision"]
     revision = resolve_revision(name, rev_req)
-    tok = load_tokenizer(name, pinned(revision))
+    template = cfg["data"].get("chat_template")
+    tok = load_tokenizer(name, pinned(revision), template)
     kw = dict(cfg["data"]["chat_template_kwargs"] or {})
     end_id = detect_end_token(tok, kw, cfg["data"]["end_token"])
+    template_end = detect_end_token(tok, kw)
     tok_fp = tokenizer_fingerprint(tok, kw, end_id)
     key, spec = cache_key(cfg, revision, tok_fp)
     root = Path(cfg["cache_root"])
@@ -280,10 +339,10 @@ def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
         import multiprocessing as mp
 
         with ProcessPoolExecutor(num_proc, mp_context=mp.get_context("spawn"), initializer=_init_worker,
-                                 initargs=(name, pinned(revision), kw, end_id)) as pool:
+                                 initargs=(name, pinned(revision), template, kw, end_id, template_end)) as pool:
             encoded = [x for part in pool.map(_encode_chunk, chunks) for x in part]
     else:
-        _WORKER.update(tok=tok, kw=kw, end=end_id)
+        _WORKER.update(tok=tok, kw=kw, end=end_id, template_end=template_end, control=control_strings(tok))
         encoded = [x for part in map(_encode_chunk, chunks) for x in part]
 
     max_length = int(data["max_length"])
@@ -400,15 +459,65 @@ class Collator:
         return {"input_ids": ids, "attention_mask": mask, "labels": labels}
 
 
-def plan_statistics(batches, lengths: list[int]) -> dict:
+class PackedCollator:
+    """Concatenates a micro-batch into one row without padding.
+
+    ``position_ids`` restart at every example; FlashAttention gets the example boundaries directly
+    (``cu_seq_lens_*``), other implementations derive a block mask from the positions. The first token
+    of an example is never a target, so no example predicts the next one."""
+
+    def __call__(self, features: list[dict]) -> dict:
+        import torch
+
+        lengths = [len(f["input_ids"]) for f in features]
+        labels = [t for f in features for t in [IGNORE, *f["labels"][1:]]]
+        bounds = torch.tensor([0, *np.cumsum(lengths).tolist()], dtype=torch.int32)
+        return {
+            "input_ids": torch.tensor([[t for f in features for t in f["input_ids"]]], dtype=torch.long),
+            "labels": torch.tensor([labels], dtype=torch.long),
+            "position_ids": torch.cat([torch.arange(n) for n in lengths])[None],
+            "cu_seq_lens_q": bounds, "cu_seq_lens_k": bounds,
+            "max_length_q": max(lengths), "max_length_k": max(lengths),
+            # The same boundaries for the convolutions of hybrid models (Qwen3.5).
+            "seq_idx": torch.repeat_interleave(torch.arange(len(lengths), dtype=torch.int32),
+                                               torch.tensor(lengths))[None],
+            # With a cache (the models' default) transformers does not build the block mask, and SDPA
+            # would silently attend across examples.
+            "use_cache": False,
+        }
+
+
+class SupervisedLogits:
+    """Wraps a collator: logits only where the next token is a target (``logits_to_keep`` mask), with
+    the matching flat ``shift_labels``. The Trainer counts the step's targets from ``shift_labels``."""
+
+    def __init__(self, collator):
+        self.collator = collator
+
+    def __call__(self, features: list[dict]) -> dict:
+        import torch
+
+        batch = self.collator(features)
+        shifted = torch.nn.functional.pad(batch["labels"], (0, 1), value=IGNORE)[:, 1:]
+        keep = shifted != IGNORE
+        return {**batch, "logits_to_keep": keep, "shift_labels": shifted[keep]}
+
+
+def make_collator(cfg: dict, pad_id: int):
+    collator = PackedCollator() if cfg["data"]["packing"] else Collator(pad_id)
+    return SupervisedLogits(collator) if cfg["model"]["supervised_logits_only"] else collator
+
+
+def plan_statistics(batches, lengths: list[int], packed: bool = False) -> dict:
     """Padding statistics of a planned epoch: micro-batches as lists of example indices."""
     real = padded = worst = 0
     count = 0
     for batch in batches:
         n = [lengths[i] for i in batch]
+        size = sum(n) if packed else max(n) * len(n)
         real += sum(n)
-        padded += max(n) * len(n)
-        worst = max(worst, max(n) * len(n))
+        padded += size
+        worst = max(worst, size)
         count += 1
     return {"micro_batches": count, "real_tokens": real, "padded_tokens": padded,
             "padding_efficiency": real / padded if padded else 1.0, "max_padded_tokens": worst}

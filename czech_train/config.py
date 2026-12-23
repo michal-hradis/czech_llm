@@ -31,6 +31,10 @@ DEFAULTS: dict = {
         # transformers >= 5 swaps in Hub kernels (e.g. Liger RMSNorm via Triton) unless told not to.
         # Off for the reference path; kernels are an explicit option measured in #62.
         "use_kernels": False,
+        # Project only the supervised positions onto the vocabulary (same loss, far fewer logits).
+        "supervised_logits_only": True,
+        # torch.compile each decoder layer (dynamic shapes): fused element-wise ops, less memory.
+        "compile_layers": False,
     },
     "data": {
         # Export files (#24, `czech-gen export`): chat `messages`, the last one the assistant target.
@@ -44,9 +48,18 @@ DEFAULTS: dict = {
         # Passed to `apply_chat_template` for training and must be used at inference as well
         # (recorded in the export). Qwen3: {enable_thinking: false} for direct answers.
         "chat_template_kwargs": {},
-        # End-of-response token: null = the last special token the template puts after the
-        # response (e.g. <|im_end|>). Trained on, and made a stop token in the export.
-        "end_token": None,
+        # Jinja file for base models whose tokenizer has no chat template (relative paths: from the
+        # repository root), e.g. configs/training/templates/chatml.jinja. Saved with the export.
+        "chat_template": None,
+        # Token that ends every answer: trained on, and the stop token of the export. "eos" = the
+        # tokenizer's own EOS, which a base model already knows as the end of a text; null = the last
+        # special token of the chat template (e.g. <|im_end|>, untrained in base models); or a token.
+        "end_token": "eos",
+        # Padding-free micro-batches: whole examples concatenated, attention kept within each example.
+        # Every optimizer step is per_device_train_batch_size x accumulation x GPUs random examples,
+        # split into micro-batches of nearly equal token counts; `training.train_sampling_strategy`
+        # is not used. Needs `model.attn_implementation: flash_attention_2` to be fast.
+        "packing": False,
         # Fail before training if a planned micro-batch would exceed this many padded tokens.
         "max_tokens_per_device": None,
     },

@@ -1,0 +1,27 @@
+# corr.abbreviation_expand, reverse route (#34): common full forms of a clean contemporary passage
+# (například, a tak dále, roku + number, 300 korun, ...) are abbreviated by an explicit table and
+# the original passage is the target; every edit is one abbreviation span. Deterministic.
+# docs/generation_deterministic.md.
+#
+#   uv run czech-gen sample   --config configs/generation/det_abbreviations.yaml --out DIR
+#   uv run czech-gen generate --config configs/generation/det_abbreviations.yaml --out DIR
+#   uv run czech-gen validate --config configs/generation/det_abbreviations.yaml --out DIR
+name: det-abbreviations
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 345
+
+tasks:
+  corr.abbreviation_expand:
+    n: 80
+    sampler: abbreviate_full_forms
+    generator: expand_abbreviations
+    select: {period: [1990-2009, 2010+]}
+    length_words: [10, 200]
+    max_abbreviations: 6
+    unchanged_keep: 0.04
+    parameters:
+      scope: all
+      inflect: true

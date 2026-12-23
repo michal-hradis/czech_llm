@@ -12,6 +12,16 @@
 version: 1
 
 seeds:
+  cls.genre_register:
+    0: {when: {dimension: [genre, document_type]}, states: [label_set]}
+    1: {exclude: "names a fixed four-label register set; generated register sets are shuffled, may have six labels and end with jiné"}
+    2: {when: {dimension: [genre]}}
+    3: {when: {dimension: [genre]}}
+    4: {when: {dimension: [genre]}}
+    5: {when: {dimension: [register]}}
+    6: {when: {dimension: [register]}}
+    7: {when: {dimension: [document_type]}}
+    8: {when: {dimension: [document_type]}}
   cls.period_estimate:
     0: {states: [label_set]}
     1: {when: {years_masked: [true]}, states: [years_masked], renderings: [label_only], format: own}
@@ -21,10 +31,21 @@ seeds:
     3: {when: {return: [clean_text]}}
     4: {when: {return: [clean_text], artifact_types: [running_head, page_number]}}
     5: {when: {return: [removed_lines]}}
+  corr.capitalization_restore:
+    1: {renderings: [unchanged_marker], format: own}
+    3: {when: {corruption: [lowercase]}}
+    4: {when: {corruption: [uppercase]}}
   corr.duplicate_remove:
     1: {when: {unit: [line]}}
     2: {when: {unit: [sentence]}}
     3: {when: {unit: [paragraph]}}
+  corr.numeric_normalize:
+    0: {when: {target_form: [iso_date], expression_types: [dates]}, states: [expression_types]}
+    1: {exclude: "written_out_for_speech, not generated"}
+    2: {when: {target_form: [digits]}}
+    3: {when: {target_form: [words]}}
+    4: {when: {target_form: [iso_date], expression_types: [dates]}, states: [expression_types]}
+    5: {when: {target_form: [digits]}}
   corr.ocr_correct:
     0: {when: {keep_line_breaks: [true]}, states: [keep_line_breaks]}
     1: {when: {keep_line_breaks: [true]}, states: [keep_line_breaks]}
@@ -38,6 +59,22 @@ seeds:
   corr.whitespace_hyphenation:
     0: {when: {operations: [join_lines], keep_paragraphs: [true]}, states: [keep_paragraphs]}
     1: {when: {operations: [word_boundaries]}}
+  cls.sentiment_stance:
+    0: {exclude: "speaks of a review and names a fixed label set; the passages are discussions, news and speeches"}
+    1: {exclude: "stance towards a target, not generated"}
+    2: {when: {dimension: [sentiment]}}
+    3: {when: {dimension: [sentiment], granularity: [3_way]}, states: [label_set]}
+    4: {when: {dimension: [sentiment]}}
+    5: {when: {dimension: [emotion]}}
+    6: {when: {dimension: [rhetorical_intent]}}
+    7: {when: {dimension: [rhetorical_intent]}}
+  cls.text_type:
+    0: {exclude: "lists the four basic types; generated label sets may add more"}
+    1: {exclude: "a binary news / opinion set, not generated"}
+    2: {when: {n_items: [2, 3, 4, 5, 6, 7, 8]}}
+    3: {when: {n_items: [2, 3, 4, 5, 6, 7, 8]}}
+    4: {when: {n_items: [2, 3, 4, 5, 6, 7, 8]}}
+    5: {when: {n_items: [1]}}
   cls.topic:
     0: {when: {label_mode: [single]}, states: [label_set, label_mode, other]}
     1: {when: {label_mode: [multi]}, states: [label_mode]}
@@ -53,6 +90,21 @@ seeds:
     0: {when: {label_set: [all]}, states: [label_set]}
     1: {exclude: "names two fixed types (a subset the record may not have)"}
     2: {exclude: "names one fixed type"}
+  gen.data_to_text:
+    0: {when: {length: [short_paragraph]}, states: [length]}
+    1: {when: {length: [one_sentence]}, states: [length]}
+    2: {exclude: "a village chronicle from notes; the records are books and periodicals"}
+  gen.question_for_answer:
+    0: {when: {mode: [question]}, states: [answer]}
+    1: {when: {mode: [multiple_choice], n_distractors: [3]}, states: [answer, mode, n_distractors]}
+    2: {when: {paraphrased: [true]}, states: [paraphrased]}
+    3: {when: {mode: [question]}, states: [answer]}
+    4: {when: {mode: [multiple_choice]}, states: [answer, mode]}
+    5: {when: {mode: [question]}, states: [answer]}
+  gen.format_convert:
+    0: {renderings: [markdown_table]}
+    1: {when: {from_format: [markdown_table], type_normalization: [none]}, states: [type_normalization], renderings: [json]}
+    2: {when: {from_format: [text], type_normalization: [none]}, states: [type_normalization], renderings: [markdown_table]}
   gen.infill:
     0: {when: {gap_unit: [word, phrase], n_gaps: [1], output_scope: [gap_only]}, states: [output_scope]}
     1: {when: {gap_unit: [sentence], n_gaps: [1], output_scope: [gap_only]}, states: [output_scope]}
@@ -71,10 +123,35 @@ seeds:
     0: {when: {mode: [all_words]}}
     1: {when: {mode: [selected]}}
     2: {when: {mode: [all_words]}}
+  morph.text_restore:
+    0: {when: {mode: [all_words]}, states: [mode]}
+    1: {when: {mode: [all_words]}, states: [mode]}
+    2: {when: {mode: [selected]}, states: [mode]}
+    4: {when: {mode: [selected]}}
   morph.pos_tag:
     0: {when: {mode: [all_words]}}
     1: {when: {mode: [all_words], tag_names: [upos_codes], include_punctuation: [false]}, states: [tag_names, include_punctuation], renderings: [word_slash], format: own}
     2: {when: {mode: [selected]}}
+  hist.archaism_explain:
+    1: {when: {mode: [given_expressions]}}
+  rw.paraphrase:
+    2: {when: {preserve: {contains: terms}}}
+  rw.simplify:
+    0: {when: {audience: [general_public], terms: [explain]}, states: [audience, terms]}
+    1: {when: {audience: [children_10_12]}, states: [audience]}
+    2: {when: {audience: [plain_language_official]}, states: [audience], renderings: [json_wrapper], format: own}
+  rw.register_transfer:
+    0: {when: {target_register: [standard_from_colloquial]}, states: [target_register, keep_vocabulary]}
+    1: {when: {target_register: [formal]}, states: [target_register]}
+    2: {when: {target_register: [scientific]}, states: [target_register]}
+  rw.speech_perspective:
+    0: {when: {transformation: [direct_to_indirect]}, states: [transformation]}
+    1: {when: {transformation: [ty_to_vy]}, states: [transformation]}
+    2: {exclude: "\"vypravěčkou\" presupposes a female narrator; seed 4 is the neutral wording"}
+    4: {when: {transformation: [first_to_third_person]}, states: [transformation]}
+  rw.expand_notes:
+    1: {when: {ordered: [false]}, states: [ordered]}
+    2: {when: {target_style: [news]}, states: [target_style]}
   rw.shorten:
     0: {when: {keep: [[main_message, dates, persons]]}, states: [max_words, keep, no_new_information]}
     1: {states: [max_words]}
@@ -91,7 +168,10 @@ seeds:
     1: {when: {multi_label: [false], dimension: [intent, answer_type], taxonomy: [default]}}
     2: {when: {multi_label: [false]}}
   ret.query_decompose:
-    1: {exclude: "describes the need_facets mode (not generated)"}
+    0: {when: {mode: [subqueries]}}
+    1: {when: {mode: [need_facets]}}
+    2: {when: {mode: [subqueries]}}
+    3: {when: {mode: [need_facets]}}
   ret.query_expansion:
     0: {when: {expansion_type: [historical_vocabulary]}}
     1: {exclude: "inflected_forms (not generated); names the query in the instruction"}
@@ -105,6 +185,9 @@ seeds:
     3: {when: {goal: [to_czech]}}
     4: {when: {goal: [clarity]}}
     5: {when: {goal: [retrieval_keywords]}}
+  ret.crosslingual_relevance:
+    0: {when: {query_language: [en]}}
+    1: {when: {query_language: [en]}, renderings: [per_item_lines]}
   ret.relevance_classify:
     0: {when: {_single: [false], label_set: [graded]}, states: [label_set]}
     1: {when: {_single: [true]}}
@@ -119,6 +202,13 @@ seeds:
   seg.insertion_point:
     0: {when: {unit: [sentence]}, renderings: [ids], format: own}
     1: {when: {unit: [sentence]}}
+  ext.temporal_expressions:
+    0: {when: {types: [[datum]], resolve_relative: [true]}, states: [resolve_relative], renderings: [json_records, json_offsets]}
+    1: {when: {types: [[datum]]}, states: [types], renderings: [span_list]}
+  sum.faithfulness_check:
+    1: {when: {check_omissions: [true]}}
+  tr.error_detect:
+    1: {renderings: [edit_list]}
   ext.text_diff:
     2: {when: {unit: [word]}}
     3: {when: {unit: [sentence]}}
@@ -131,6 +221,12 @@ seeds:
     5: {when: {operation: [redact]}}
     6: {when: {operation: [remove_sentence]}}
     7: {when: {operation: [remove_sentence]}}
+    8: {when: {operation: [case, wrap, remove_chars, replace_chars, remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup]}}
+    9: {when: {operation: [case, wrap, remove_chars, replace_chars, remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup]}}
+    10: {when: {operation: [case, wrap, remove_chars, replace_chars, remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup]}}
+    11: {when: {operation: [case, wrap, remove_chars, replace_chars, remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup]}}
+    12: {when: {operation: [compound]}}
+    13: {when: {operation: [compound]}}
   seg.structure_restore:
     0: {when: {elements: [all]}}
     1: {when: {elements: [all]}}
@@ -147,10 +243,23 @@ seeds:
     3: {when: {defect_types: [all]}}
     4: {when: {defect_types: [gap]}}
     5: {when: {defect_types: [swap]}}
+  seg.continuation_select:
+    0: {renderings: [ids]}
+  seg.unit_align:
+    1: {when: {segmentation: [resegmented, lines], noise: [ocr, diacritics]}, states: [segmentation]}
+    2: {when: {segmentation: [resegmented, lines]}}
   seg.intruder:
     0: {when: {unit: [sentence], may_be_none: [true]}, states: [may_be_none], renderings: [ids], format: own}
   seg.reorder:
     0: {when: {unit: [sentence]}}
+  seg.topic_segment:
+    0: {when: {titles: [generated, original]}}
+    1: {when: {titles: [none]}}
+  seg.section_type:
+    0: {states: [other]}
+    1: {states: [label_set]}
+  seg.article_split:
+    0: {when: {page_kind: [synthetic]}}
   seg.split:
     0: {when: {unit: [sentence]}}
     1: {when: {unit: [paragraph]}}
@@ -174,10 +283,46 @@ seeds:
     0: {when: {direction: [en-cs, de-cs, sk-cs, pl-cs], preserve: {contains: structure}}, states: [direction, preserve]}
     1: {when: {direction: [cs-en]}, states: [direction]}
     2: {when: {direction: [de-cs], style: [literal]}, states: [direction, style]}
+  tr.constrained_translate:
+    0: {exclude: "glossary, not generated"}
+    1: {exclude: "into Czech; only cs -> en / de is generated"}
+    2: {when: {constraint: [translate_only_marked]}, states: [constraint]}
+    4: {when: {direction: [cs-en]}, states: [direction]}
+    5: {when: {direction: [cs-de]}, states: [direction]}
+  tr.crosslingual_summary:
+    0: {when: {source_language: [en], length: [max_80_words]}, states: [length]}
+    1: {exclude: "focused_points, not generated"}
+  tr.align:
+    0: {renderings: [pair_lines], format: own, states: [allow_unaligned]}
   eval.response_errors:
     3: {states: [_error_types]}
   eval.refine:
     2: {when: {feedback: [given]}, states: [feedback]}
+  ext.coreference:
+    0: {when: {mode: [given_entity], include_pronouns: [true], include_descriptions: [true]}, states: [entity, include_pronouns, include_descriptions]}
+    1: {when: {mode: [given_entity]}, states: [entity], renderings: [inline_tags]}
+    2: {when: {mode: [given_entity]}, states: [entity]}
+    3: {when: {mode: [clusters]}}
+  ext.custom_entities:
+    0: {exclude: "names one fixed category (organizers of an exhibition)"}
+    1: {states: [categories, verbatim]}
+    2: {states: [categories]}
+  ext.events:
+    0: {when: {fields: [udalost, datum, misto, citace], event_filter: [none]}, states: [udalost, citace], renderings: [json]}
+    1: {exclude: "names a chronicle and a municipality"}
+  ext.quotations:
+    0: {when: {quote_type: [both], with_speaker: [true]}, states: [quote_type]}
+    1: {when: {quote_type: [both], with_speaker: [true]}}
+  ext.schema_records:
+    0: {exclude: "names advertisements and lists the columns: the schema here is drawn per passage"}
+  ext.metadata:
+    0: {exclude: "lists all fields with null: only fields visible in the text are generated"}
+    1: {exclude: "asks only for the periodical title and date"}
+  ext.relations:
+    0: {when: {mode: [relations_between_entities]}, states: [relation_set, verbatim]}
+    1: {exclude: "fixes the requested attributes"}
+    2: {when: {mode: [attributes_of_entity]}, states: [entity]}
+    3: {when: {mode: [relations_between_entities]}}
   ext.statements:
     0: {when: {statement_type: [opinion]}, states: [statement_type]}
     1: {exclude: "main_claim, not generated"}
@@ -185,6 +330,10 @@ seeds:
     3: {when: {statement_type: [fact]}, states: [statement_type]}
   sem.claim_verify:
     0: {states: [_verdicts], renderings: [verdict_with_evidence], format: own}
+  sem.shared_unique:
+    0: {when: {mode: [shared]}, states: [mode]}
+    1: {exclude: "unique_to_a, not generated (the claim annotation is not exhaustive)"}
+    2: {when: {mode: [unique_to_b]}, states: [mode]}
   sem.nli:
     2: {states: [_labels], renderings: [label_only], format: own}
   eval.instruction_compliance:
@@ -192,5 +341,8 @@ seeds:
   sem.multi_passage_qa:
     1: {renderings: [answer_with_quote]}
 
+  comp.retrieve_summarize:
+    0: {when: {max_sentences: [3]}, states: [max_sentences]}
+    1: {states: [show_selection], renderings: [plain], format: own}   # its wording gives the empty answer
   sum.focused:
     0: {when: {n_points: [1, 2, 3, 5]}, states: [n_points]}

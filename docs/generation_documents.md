@@ -20,6 +20,8 @@ This page grows with each #28 PR. Implemented so far:
 | Document structure | `seg.structure_restore` |
 | Text versions | `ext.text_diff` (new) |
 | Selective edits | `rw.selective_edit` (new) |
+| Edit commands (#55) | `rw.selective_edit`: literal, positional and compound commands |
+| Inline edit markup (#56) | `rw.apply_inline_edits` (new); the `inline_edit_markup` representation of `rw.selective_edit` |
 
 ## Page furniture, duplicated text and discontinuities
 
@@ -481,11 +483,270 @@ accepted, and validation finds no problems (after the review fixes). 132 documen
 
 ### Limitations
 
-- **One matching mode.** Only exact whole-word matching is generated; case-insensitive or
-  substring modes would be explicit variants.
+- **Case-sensitive matching only.** Exact whole words, and since #55 exact strings anywhere
+  (`matching: exact_string`); no case-insensitive mode.
 - **Mechanical replacements.** They are arbitrary strings of the document (e.g. "byla" →
   "černými"). A removal can leave a sentence ungrammatical or starting in lower case.
 - **Under-represented cases.** `remove_sentence` is rarer than configured, because it needs
   prose paragraphs. Occurrence 3–4 is rare.
 - **Not covered:** regular-expression or character-class patterns, numbers, extraction and
   reordering. These belong to the lexical-match work of P2.
+
+## Literal, positional and compound edit commands (#55)
+
+Code: `czech_gen/det/commands.py` (plans, edits and Czech wording) and the sampler and generator
+of `czech_gen/det/selective.py`. Run config: `configs/generation/det_commands.yaml`.
+
+**The task.** These commands extend `rw.selective_edit`; they are not new task IDs. For each
+record, a small plan (one JSON dict) is sampled in code. Both the Czech command and the edited
+text are derived from it, so no natural-language command is ever parsed. The record stores:
+- the plan, as input field `plan` (never shown to the student);
+- the command, as input field `command`, which fills the `{command}` placeholder of the core.
+
+Validation recomputes the target and checks that the stored command is the plan's.
+
+| `operation` | Example command | Selection |
+|---|---|---|
+| `case` | „Napiš druhou větu velkými písmeny.“ | a pattern, a sentence or paragraph, or the whole text; `upper`, `lower`, `capitalize_words` |
+| `wrap` | „Dej každý výskyt „X“ (…) do hranatých závorek.“ | a pattern, a sentence or a paragraph; quotes, parentheses, brackets, asterisks |
+| `remove_chars` | „Odstraň z textu všechny číslice. Slovo, ze kterého nic nezbude, vynech i s mezerou.“ | digits, punctuation (Unicode P*), commas, quotation marks, parentheses |
+| `replace_chars` | „Nahraď každou číslici znakem #.“ | digits → `#`, typographic quotes → `"`, dashes – — → `-` |
+| `remove_unit` | „Odstraň druhou větu.“ | a sentence or paragraph by position |
+| `swap_units` | „Prohoď první a poslední odstavec.“ | two positions |
+| `move_unit` | „Přesuň předposlední větu na začátek textu.“ | to the start or the end of the text |
+| `duplicate_unit` | „Zopakuj třetí větu: napiš ji ještě jednou hned za ni.“ | |
+| `number_paragraphs` | „Očísluj odstavce: … („1. “, „2. “ …).“ | `1. ` or `1) ` |
+| `regroup` | „Přeskup text do odstavců po třech větách (…).“ | 2 or 3 sentences per paragraph |
+| `compound` | 2–3 commands of different operations | `sequencing`: `independent` or `sequential` |
+
+**Pattern operations.** The four pattern operations (`replace`, `remove`, `redact`,
+`remove_sentence`) also gained two options:
+- `matching: exact_string`: the exact string anywhere, also inside a longer word. Patterns are
+  3–4 letters that begin a longer word and occur inside one, so whole-word matching would count
+  fewer. A part of a word is removed without the spaces around it.
+- `occurrence: second | third`: the occurrence must exist; there are at least that many.
+
+In compound commands the pattern operations are worded in code, with the matching rule in
+parentheses.
+
+**Definitions the commands state or the code fixes.**
+- **Positions.** Positions count from 1 up to the tenth, plus "the last" and "the last but one".
+  - Units are sentences and paragraphs of prose passages only: every paragraph is a single line
+    that ends like a sentence.
+  - Sentence boundaries must be unambiguous. The splitter's sentences cover each paragraph, each
+    starts with a capital letter, and no sentence contains another likely boundary such as
+    "J. Novák".
+  - Words, lines and sections by position are not generated.
+- **Nothing to do (`n_matches: 0`).** The pattern or character class is absent, or the position
+  is past the end of the text. A positional command then adds a clause: „Pokud text tolik vět
+  nemá, nech ho beze změny.“
+  - To avoid giving the answer away, that clause also appears on a share of commands that do
+    apply (`guard_share`, 0.25), but never inside a compound command.
+  - For a command without a pattern, `n_matches` is 1 (it changes the text) or 0. `occurrence`
+    and `matching` are then not parameters of the record.
+- **Whitespace.**
+  - Removals follow the policy of the pattern operations above.
+  - Removing characters deletes only those characters, except that a whitespace-separated word
+    left empty is removed together with its space. The command says so.
+  - Moved and duplicated sentences are joined by one space, paragraphs by a blank line.
+  - Regrouping replaces the whitespace between sentences: a space inside a paragraph, a blank
+    line between paragraphs.
+- **`capitalize_words`.** The first letter of each whitespace-separated word, after any leading
+  punctuation, is uppercased; the other letters stay as they are. It is used for sentences,
+  paragraphs and the whole text only, never for a pattern, which may be part of a word.
+- **Compound, `independent`.**
+  - Every command refers to the original text, including positions and occurrences, and the
+    command says so.
+  - The commands' edits may neither overlap nor touch. A sentence that is both changed and
+    copied would be ambiguous.
+  - The target's edits are the commands' edits.
+- **Compound, `sequential`.**
+  - The commands are numbered steps. Each step applies to the result of the previous ones, and
+    positions are counted there.
+  - Each step is sampled on the intermediate text and must change it.
+  - The target's edits come from the character alignment of the input and the result (type
+    `compound`).
+  - The order is not required to matter.
+- **Wording.** Each command has 2–3 phrasings, chosen by the plan's `v`. They are wrapped in
+  seed cores such as "{command} Ostatní text ponech přesně tak, jak je." (a terse core is the
+  command alone). Compound commands have their own cores ("Proveď v textu tyto úpravy.").
+
+**Sampling.** The spec options `units`, `selectors`, `case_modes`, `delims`, `chars`,
+`regroup_sizes`, `guard_share`, `string_share` and `compound_ops` weight the choices. They are
+mixtures, not validity rules. A command operation may try up to three passages of a document to
+find a prose one.
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is stored in `data/generation/det-55-commands`, with readable examples in
+`sample_commands.md`. All 150 records are accepted and validation finds no problems; 298
+documents were tried.
+
+| | |
+|---|---|
+| Operation | case 29, compound 25, wrap 15, remove_chars 12, replace_chars 11, remove 11, swap_units 10, move_unit 9, replace 6, remove_unit 6, regroup 5, duplicate_unit 5, number_paragraphs 3, remove_sentence 2, redact 1 |
+| Compound | sequential 17 (2 commands: 14, 3 commands: 3), independent 8 (7 / 1) |
+| Commands, counting the parts of compound ones | 179: a pattern 77, a sentence by position 46, characters 30, the whole text 12, a paragraph by position 6, regroup 5, number_paragraphs 3 |
+| Nothing to do | 16 (5 of them a position past the end) |
+| Pattern matching: exact_word / exact_string | 24 / 20; occurrence second 4 |
+| Period: historical / contemporary | 75 / 75 |
+
+### Limitations
+
+- **Uneven realized mixture.** An operation that cannot act on a document's passages gives no
+  record for that document, so the realized mixture leans towards operations that apply to any
+  text.
+  - Positional commands need prose with clear sentence boundaries; about half of the passages
+    qualify.
+  - Paragraph commands and `number_paragraphs` need several prose paragraphs, about 12% of the
+    passages.
+  - `independent` compound commands are rejected more often than `sequential` ones, because
+    their edits must not touch.
+  - The batch weights (`compound` 1.5, the rest 0.5–2) were set with this in mind; a production
+    run should check the realized counts.
+- **Mechanical results.** Commands are exact operations, not fluent edits: "obc" → "malý" turns
+  "Zobchodovalo" into "Zmalýhodovalo", and removing digits can leave ". května". Changing the
+  letter case of the whole text, or capitalizing every word, gives long unnatural outputs.
+- **Ambiguity is avoided, not resolved.** Plans whose meaning would be unclear are not sampled:
+  - positions in non-prose text;
+  - touching edits of independent commands;
+  - moving a unit to where it already is;
+  - a capitalized-word mode for word fragments.
+- **Not covered.** Case-insensitive matching, regular expressions, word, line or character
+  positions, and nested selections ("the second word of the third sentence").
+
+## Inline edit markup (#56)
+
+Code:
+- `czech_tasks/inline_edits.py`: the convention, with parse, apply, revert and marking.
+- `czech_gen/det/inline.py`: the sampler and generator.
+- The `inline_edit_markup` rendering in `czech_tasks/render.py` and its check in
+  `czech_tasks/checks.py`.
+
+Run config: `configs/generation/det_inline.yaml`.
+
+**The convention.** One flat set of tags, neither nested nor overlapping:
+
+| Tag | Meaning |
+|---|---|
+| `<delete>text</delete>` | delete the text |
+| `<insert>text</insert>` | insert the text here |
+| `<replace new="nové">text</replace>` | replace the text by `nové` |
+| `<uppercase>text</uppercase>`, `<lowercase>text</lowercase>` | change the letter case |
+
+- **Exact content.** Spaces inside a tag belong to the edit, and nothing outside the tags
+  changes.
+- **Escaping.** In `new`, `&` is written `&amp;`, `"` `&quot;`, `<` `&lt;` and `>` `&gt;`; a raw
+  `<` or `>` there is an error. Only these four entities are read; everything else, and all tag
+  content, is literal.
+- **Only these exact tags are markup.** A `<` or a foreign tag such as `<b>` is ordinary text. A
+  text that contains one of the convention's tag strings literally is not used, because its
+  markup would be ambiguous.
+- **Applying** the markup gives the edited text. **Reverting** it gives the original: the marked
+  content is kept and the inserts are dropped.
+
+**Two directions.**
+
+1. **Applying inline instructions: `rw.apply_inline_edits`** (new task ID, because the input
+   contract differs: the instructions are inside the text). The sampler places `n_edits` (0–6)
+   tags in code on a clean passage, on words and phrases of 1–3 words within a line:
+   - a deletion takes the space that joins it, so the result has no doubled space;
+   - an insertion is a word of the same document with a following space, before a word;
+   - a replacement is another word of the document;
+   - a case change has something to change.
+
+   Spec options set the shares of:
+   - empty tags (`<insert></insert>`, `<delete></delete>`; `empty_share`);
+   - a tag right after the previous one (`adjacent_share`);
+   - replacement values in straight quotes, escaped as `&quot;` (`literal_share`).
+
+   The marked input is a recorded `replace_spans` transform of the source span. The target is
+   `text_edit` of the marked input: each tag is replaced by its result. Validation recomputes
+   the target and checks two things: applying the markup gives the target, and reverting it
+   gives the source span. `n_edits: 0` has no markup and expects the text unchanged.
+2. **Marking a command's edits: the `inline_edit_markup` representation of
+   `rw.selective_edit`.** This is a representation, not a new task. The canonical edits are
+   rendered as tags:
+   - an insertion → `<insert>`;
+   - a deletion → `<delete>`;
+   - an edit that only changes the case → `<uppercase>` / `<lowercase>` on the letters that
+     change (`praha` → `<uppercase>p</uppercase>raha`);
+   - an edit that only changes spaces, hyphens or punctuation → just that change
+     (`zdestál` → `zde<insert> </insert>stál`, `pro-⏎blém` → `pro<delete>-⏎</delete>blém`);
+   - text added around unchanged text (wrapping) → two inserts around it;
+   - text removed around it (quotes, parentheses) → two deletes around it;
+   - anything else → `<replace>`, with punctuation and spaces shared at either end left
+     outside the tag (`pritelem,“` → `<replace new="přítelem">pritelem</replace>,“`).
+
+   The format clause states the convention. The check parses the markup and requires that
+   reverting it gives the source exactly.
+3. **Marking corrections: the `inline_edit_markup` representation of the correction tasks**
+   (follow-up to #56). The same rendering, format clauses and check, offered by
+   `corr.ocr_correct`, `corr.spelling_correct`, `corr.capitalization_restore`,
+   `corr.diacritics_restore`, `corr.punctuation_restore`, `corr.whitespace_hyphenation`,
+   `corr.artifact_cleanup`, `corr.duplicate_remove` and `hist.orthography_normalize`, next to
+   their `inline_corrections` (`<opr puv>`) representation. It is not offered where nearly
+   every edit would be an invisible whitespace change or the whole text:
+   - `corr.ocr_correct` with `keep_line_breaks: false` and `corr.whitespace_hyphenation` with
+     `join_lines` / `all` (every joined line would be a replaced line break);
+   - `corr.capitalization_restore` with `corruption: uppercase` (every word is marked);
+   - `corr.artifact_cleanup` with `return: removed_lines` (the answer is the removed lines).
+
+   Not enabled: tasks without a generator yet (`corr.grammar_correct`, `tr.error_detect`,
+   `corr.abbreviation_expand`, `corr.numeric_normalize`, `corr.asr_cleanup`, `rw.anonymize`;
+   add it with their generators); `morph.text_restore` (the edits replace bracketed
+   `[lemma | features]` notes, so the markup would mostly repeat the notes);
+   `seg.structure_restore` (line-break and blank-line edits only); `ext.text_diff` (its own
+   change lists, with moves); `corr.ocr_flag` (flagging without correcting);
+   `rw.apply_inline_edits` (its input is the markup).
+
+### Batch on v0.2 (2026-12-22)
+
+The batch is stored in `data/generation/det-56-inline`, with readable examples in
+`sample_apply_inline.md` and `sample_selective_markup.md`. All 80 `rw.apply_inline_edits` records
+are accepted, and validation finds no problems.
+
+| | |
+|---|---|
+| Tags per record: 0 / 1 / 2 / 3 / 4 / 5 / 6 | 8 / 10 / 12 / 24 / 14 / 9 / 3 |
+| Tags: delete / insert / replace / uppercase / lowercase | 67 / 61 / 53 / 28 / 16 |
+| Empty tags / quoted replacement values / adjacent tag pairs | 6 / 8 / 11 |
+| Period: historical / contemporary | 40 / 40 |
+
+All 150 `rw.selective_edit` records of the #55 batch render as `inline_edit_markup`. Each
+rendering round-trips: reverting it gives the input and applying it gives the target. Every
+operation has presentable examples.
+
+### Correction tasks on existing batches (2026-12-22)
+
+Accepted records of the earlier batches (`det-22`, `det-28`, `det-57`, and
+`teacher-ext-rewrite-7` for `hist.orthography_normalize`), rendered as `inline_edit_markup`.
+Every record round-trips: reverting gives the input and applying gives the target. Samples and
+counts are in `data/generation/det-56-markup-corrections`.
+
+| Task | Records | Presented with markup | Tags |
+|---|---|---|---|
+| corr.ocr_correct | 34 | 34 | replace 147, delete 51, insert 22 |
+| corr.spelling_correct | 39 | 39 | replace 56, uppercase 12, lowercase 11 |
+| corr.capitalization_restore | 120 | 115 | uppercase 1045, lowercase 664 |
+| corr.diacritics_restore | 60 | 60 | replace 1399 |
+| corr.punctuation_restore | 30 | 30 | insert 216, uppercase 161, replace 60 |
+| corr.whitespace_hyphenation | 40 | 7 | replace 309, delete 116, insert 17 |
+| corr.artifact_cleanup | 40 | 31 | delete 154 |
+| corr.duplicate_remove | 30 | 30 | delete 26 |
+| hist.orthography_normalize | 11 | 11 | replace 119, delete 1 |
+
+The replaced tags of `corr.whitespace_hyphenation` are almost all joined lines (`join_lines`,
+`all`), for which the markup is not offered.
+
+### Limitations
+
+- **One flat convention.** No nesting, no overlapping tags, no other attributes or entities.
+- **Mechanical instructions.** Inserted and replacing words are any words of the document.
+  Tags act within a line on 1–3 words; there are no sentence-level tags in the apply direction.
+- **Coarse marking.** The marking direction marks the canonical edits as they are, so a
+  sequential compound command (edits from the character alignment, widened to whole words)
+  gives coarser `<replace>` tags than its steps. Word-level correction edits (diacritics,
+  spelling) are marked as whole words, not letters.
+- **Free text.** No evaluation-time parser beyond the format check: `czech_bench` scoring of
+  marked outputs is not part of the frozen benchmark.

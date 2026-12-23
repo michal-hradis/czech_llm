@@ -34,6 +34,22 @@ labels:
   history: {labels: [Předchozí konverzace, Kontext rozhovoru, Předchozí zpráva uživatele], tag: kontext}
   schema: {labels: [Schéma vyhledávání, Popis vyhledávacího rozhraní, Rozhraní vyhledávače], tag: schema}
   passages: {labels: [Pasáže, Nalezené pasáže, Výsledky vyhledávání, Zdroje], tag: pasaze}
+  options: {labels: [Možná pokračování, Možnosti, Varianty pokračování], tag: moznosti}
+  version_a: {labels: [První verze, Verze 1, Text 1], tag: verze1}
+  version_b: {labels: [Druhá verze, Verze 2, Text 2], tag: verze2}
+  data: {labels: [Údaje, Fakta, Podklady], tag: udaje}
+  claims: {labels: [Tvrzení, Referenční tvrzení, Body ke kontrole], tag: tvrzeni}
+  sentences: {labels: [Věty odpovědi, Odpověď po větách, Věty], tag: vety}
+  text_a: {labels: [Text A, První text, Text 1], tag: text_a}
+  text_b: {labels: [Text B, Druhý text, Text 2], tag: text_b}
+  source_sentences: {labels: [Český text, Originál, Věty originálu], tag: original}
+  translated_sentences: {labels: [Překlad, Přeložený text, Věty překladu], tag: preklad}
+  summary: {labels: [Shrnutí, Shrnutí ke kontrole, Kontrolované shrnutí], tag: shrnuti}
+  text_va: {labels: [Verze A, Text A], tag: verze_a}
+  text_vb: {labels: [Verze B, Text B], tag: verze_b}
+  translation_source: {labels: [Originál, Výchozí text, Zdrojový text], tag: original}
+  translation: {labels: [Překlad, Překlad ke kontrole, Český překlad], tag: preklad}
+  notes: {labels: [Poznámky, Body, Podklady], tag: poznamky}
 
 # displayed identifiers of items and candidates: the scheme is drawn per example, the canonical
 # ids of the record never change (czech_gen/present/ids.py)

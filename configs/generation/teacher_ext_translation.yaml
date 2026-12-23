@@ -1,0 +1,60 @@
+# Translation of #34 on Czech originals: constrained translation (cs -> en / de, constraints
+# checked in code) and the Czech-original pivot: tr.translate of sentence lines (one sentence a
+# line), from which tr.align (deterministic) and tr.crosslingual_summary (teacher summary of the
+# Czech original) are derived. WMT is benchmark-only and CzEng is not available, so every foreign
+# text is a teacher translation (Gemma 4 31B IT, Apache 2.0, through OpenRouter, thinking off).
+# A smoke run (mode: smoke) on dataset v0.2 train with the bench-0.2 exclusions.
+# docs/teacher_generation_ext.md.
+#
+#   uv run czech-gen sample --config configs/generation/teacher_ext_translation.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config ... --out DIR --tasks tr.translate tr.constrained_translate
+#   uv run czech-gen sample --config ... --out DIR          (the derived tasks, from the accepted translations)
+#   uv run czech-gen generate --config ... --out DIR        (tr.align)
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config ... --out DIR --tasks tr.crosslingual_summary
+name: teacher-ext-translation
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  tr.translate:
+    n: 40
+    sampler: sentence_lines
+    generator: translate
+    length_words: [60, 300]
+    n_sentences: [4, 15]
+    parameters:
+      direction: {choice: {cs-en: 3, cs-de: 1}}
+    mixture: {by: source, weights: {wikipedia: 3, butlcc: 1}}
+  tr.constrained_translate:
+    n: 40
+    sampler: constrained_passage
+    generator: constrained_translate_teacher
+    length_words: [20, 250]
+    parameters:
+      # keep_quotations_original fits about 6 % of the documents, the others most: weighted up
+      constraint: {choice: {markup: 1, layout_lines: 1, translate_only_marked: 1, keep_quotations_original: 3}}
+      direction: {choice: {cs-en: 3, cs-de: 1}}
+  tr.align:
+    n: 40
+    from_task: tr.translate
+    sampler: pivot_align
+    generator: pivot_alignment
+    parameters:
+      allow_unaligned: {choice: {true: 3, false: 1}}
+  tr.crosslingual_summary:
+    n: 40
+    from_task: tr.translate
+    sampler: pivot_summary
+    generator: crosslingual_summary_teacher
+    length_words: [50, 800]
+    parameters:
+      length: {choice: {one_sentence: 1, "2-3_sentences": 1, max_80_words: 1}}
