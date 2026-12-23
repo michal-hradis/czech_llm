@@ -930,7 +930,11 @@ tasks:
   ret.search_request:
     partition: {}
     stated: []
-    unstated: {form: the input shows it, n_filters: the model must decide it}
+    unstated: {form: the input shows it, n_filters: the model must decide it, shape: the schema states it,
+               variant: the input shows it, schema_format: the input shows it}
+    renderings:
+      require:          # a list-shaped schema (as_list target: no json_object) asks for a list of requests
+        json: {shape: [list]}
     input: [{field: schema, kind: schema}, {field: context, kind: history}, {field: query, kind: query}]
 
   ret.relevance_classify:

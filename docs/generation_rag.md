@@ -423,18 +423,75 @@ nejstaršího". A degenerate bound "do roku 2026" (the current year) still occur
 
 ### Limitations
 
-- **Constraints.** Only dates, document type, language, sorting by date and a limit. There are
-  no author, title, place or subject-field filters, no OR or NOT, and no multiple requests (for
-  example comparing two periods).
-- **Schemas.** A schema always has the fields a request needs. Refusing or flagging a
-  constraint the schema cannot express ("only Slovak documents" with no language field) is not
-  generated yet; such a case needs an explicit refusal target.
+- **Constraints.** The bundle route (`search_request_from_bundle`) has only dates, document
+  type, language, sorting by date and a limit. Author, title-word and place filters, OR and
+  NOT, several requests and unsupported constraints come from the extended route below.
 - **Teacher silver.** The search terms are the teacher's. Exact match is too strict for them, so
   evaluation should use token F1 or retrieval with the terms.
-- **Schema descriptions.** The schemas are Czech prose descriptions of JSON. JSON Schema and
-  OpenAPI-style definitions are not generated.
 - **Document type.** It comes from the document's genre (news → noviny, encyclopedic →
   encyklopedie…), which is coarse for periodicals and books.
+
+### Extended requests (`search_request_ext`, follow-up of #35)
+
+The same task, `ret.search_request`, from the same search bundles, with an **extension** of the
+bundle's constraint spec drawn per record (`czech_gen/rag/search_ext.py`, run config
+`configs/generation/rag_search_ext.yaml`). The parameter `variant` names it:
+
+- **metadata:** an author (`eq`), a word of the title (`contains`, a word of the topic terms) or
+  a place of publication (`eq`). Authors and places come from short fixed lists of real
+  catalogue values (Wikisource authors, Kramerius places of publication). They are the user's
+  wishes, not facts about the bundle's passage. An author is drawn only if the request's period
+  can contain one of their editions (the earliest year of their works in the v0.2 catalogue).
+- **boolean:** document types joined by OR (`in` with a list, in the order of the request; one
+  of them the document's own type), or an excluded document type or language (`neq`). The
+  passage still matches the request.
+- **multi:** two periods searched separately ("porovnej období 1880–1890 a 1905–1920"): two
+  requests with the same terms and shared constraints, one per period; the bundle's date
+  constraint and sorting are replaced.
+- **unsupported:** a constraint the schema has no field for. The request leaves it out and the
+  request's list of unsupported constraints names its kind from the schema's fixed list (rok
+  vydání, typ dokumentu, jazyk, autor, název, místo vydání). The constraint is the bundle's own
+  document type or language (the **teacher's request is kept** and only the schema lacks the
+  field) or an added author or place.
+
+Except for unsupported constraints of the bundle's own spec, the student sees a **fixed Czech
+template** of the whole spec with the teacher's topic terms (as the template route above), so
+the semantics of every constraint is known. The two-turn conversation form gives the topic
+first and the constraints second.
+
+**Schemas** of this route are list-shaped (`shape: list`): the response is a JSON list of
+requests, one or one per period. Every request has a fifth key for the unsupported constraints
+(`nepodporovano` / `unsupported` / `nelze`), an empty list by default. The extra operators are
+`in`, `neq`/`!=` and `contains`/`~`. The schema is given in one of three formats
+(`schema_format`): the Czech description, a JSON Schema (an array of request objects, with the
+filterable fields under `x-pole`) or an OpenAPI fragment (`POST /search`, the request body
+schema and the fields as comments). The schema offers the fields the spec uses (minus the
+unsupported one), sometimes unused ones, and distractor fields.
+
+The target is a records target with `as_list: true`: `records.json_object` cannot render it
+(even with one request), and it is shown as `records.json`. Validation recomputes the input
+from the bundle and the recorded extension, and checks the requests against the schema
+(`ext_problems`): keys, fields, operators, value types, enum values, `in` lists of at least two
+values, ISO dates, the unsupported kinds, and that no unsupported constraint has a field.
+
+**Smoke run (2026-12-23).** `data/generation/rag-search-35-ext`, Gemma 4 31B IT through
+OpenRouter for the bundles (48 requests with retries, about $0.02): 31 of 36 bundles accepted
+(5 rejected for an evidence quote not copied exactly), 31 extended requests accepted, all
+presentable. Variants: metadata 13, boolean 8, multi 7, unsupported 3 (all three on bundles
+without a document type or language, so all templated); schema formats: JSON Schema 13,
+OpenAPI 10, prose 8. `czech-gen validate`: no problems. Readable sample:
+`data/generation/rag-search-35-ext/sample.md`.
+
+Limitations of the extended route:
+
+- the requests are templates: the teacher writes only the topic terms, so the wording of the
+  new constraints is not varied beyond two forms each;
+- filter values are drawn independently of the topic, so an author and a topic often do not
+  belong together ("Jiří Wolker", encyclopedia articles on a footballer); the mapping is still
+  exact;
+- OR joins only document types, NOT excludes one document type or language, and several
+  requests only compare two periods;
+- read-only SQL over synthetic databases is left for later.
 
 ## Tasks over retrieved passages
 
