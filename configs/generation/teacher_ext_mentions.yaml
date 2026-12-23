@@ -1,0 +1,43 @@
+# Teacher generators of #34, extraction part 2: mentions of an entity (coreference, silver) and
+# quotations with speakers, on dataset v0.2 train with the definitive bench-0.2 exclusions. A
+# smoke run (mode: smoke): Gemma 4 31B IT (Apache 2.0) through OpenRouter, thinking off.
+# docs/teacher_generation_ext.md.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/teacher_ext_mentions.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_ext_mentions.yaml --out DIR
+name: teacher-ext-mentions
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  ext.coreference:
+    n: 20
+    sampler: coref_passage
+    generator: coref_teacher
+    length_words: [40, 300]
+    min_mentions: 3                  # the entity's surname stem occurs at least three times
+    absent_share: 0.08               # a similar entity the text does not mention: an empty answer
+    parameters:
+      mode: {choice: {given_entity: 3, clusters: 1}}
+      include_pronouns: {choice: {true: 3, false: 1}}
+      include_descriptions: {choice: {true: 3, false: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
+  ext.quotations:
+    n: 20
+    sampler: quotation_passage
+    generator: quotation_teacher
+    length_words: [30, 350]
+    plain_share: 0.05                # a passage without quotation marks or a reporting verb (negatives)
+    parameters:
+      quote_type: {choice: {both: 3, direct: 1, indirect: 1}}
+      with_speaker: {choice: {true: 3, false: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}

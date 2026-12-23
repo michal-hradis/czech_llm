@@ -429,6 +429,8 @@ tasks:
     instructions:
       - {text: "Označ v textu všechny zmínky o osobě {entity}, včetně zájmen a opisných označení.", style: descriptive}
       - {text: "Vyznač všechna místa, kde text mluví o {entity}. Text jinak neměň.", style: terse, representation: inline_tags}
+      - {text: "Najdi v textu všechny zmínky o {entity}.", style: terse}
+      - {text: "Seskup zmínky o osobách a organizacích v textu podle toho, ke komu se vztahují.", style: descriptive}
     examples:
       - input:
           text: "Karel Čapek se narodil v Malých Svatoňovicích. Spisovatel později žil v Praze, kde Čapek napsal většinu svých her. Jeho bratr Josef byl malíř."
@@ -732,6 +734,7 @@ tasks:
     instructions:
       - {text: "Vypiš z textu všechny přímé i nepřímé citace a ke každé uveď, kdo je pronesl. Citace uváděj v přesném znění.", style: descriptive}
       - {text: "Kdo v článku co řekl? Uveď jen výroky, které text někomu připisuje.", style: user_request}
+      - {text: "Vypiš z textu citace.", style: terse}
     examples:
       - input: {text: "Ministr financí uvedl: „Rozpočet letos nebude schodkový.“ Opozice naopak tvrdí, že vláda podceňuje výdaje na zdravotnictví."}
         parameters: {quote_type: both, with_speaker: true}

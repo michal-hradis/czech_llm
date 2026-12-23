@@ -39,6 +39,8 @@ diagnostics and limitations.
 | `ext.custom_entities` | `custom_entities_passage` → `custom_entities_teacher` | spans labelled with 1-4 given categories (open categories or role constraints, drawn from an inventory), anchored by code; the teacher's rejected candidates are kept as hard negatives. |
 | `ext.relations` | `relations_passage` → `relations_teacher` | records (subjekt, vztah, objekt) for a drawn relation set; both arguments verbatim, in text order. |
 | `ext.events` | `events_passage` → `events_teacher` | records of the requested fields (udalost, datum, misto, ucastnici, vysledek, citace); verbatim citation, place and date checked in code. |
+| `ext.coreference` | `coref_passage` → `coref_teacher` | spans (silver): every mention of a given entity (`zmínka`), or clusters E1, E2, ... of entities mentioned at least twice; offsets in code, maximal mention wins. |
+| `ext.quotations` | `quotation_passage` → `quotation_teacher` | records (citace, mluvci, typ). Direct quotations are found between quotation marks in code; the teacher decides speech vs. title and the speaker, and lists indirect quotations. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
 
@@ -581,6 +583,84 @@ Fixed while reading the development runs:
 decisions are the teacher's (a co-author counted as a negative), and some relation records are
 thin (`Blanket` – datum_narození – `21. února`).
 
+### Mentions and quotations (`ext.coreference`, `ext.quotations`)
+
+Config `configs/generation/teacher_ext_mentions.yaml`, code `czech_gen/teacher_ext/mentions.py`.
+One teacher call per record; no judge pass.
+
+**Coreference (`ext.coreference`, silver).**
+- **Sampling:** a passage qualifies when a name of two or three capitalized words
+  (`candidate_entities`) is referred to at least `min_mentions` (3) times by capitalized words
+  with the stem of its last word (`Čapek`, `Čapka`). Salutations and titles (`Drahá`, `Svatý`,
+  `Na`) do not open an entity. In mode `given_entity` the most frequent such name is the input
+  entity, in the form it has in the text (possibly inflected). When its first word is a common
+  first name, `absent_share` (8 %) of the records ask for another first name with the same
+  surname, which the text does not mention: the expected answer is empty.
+- **The teacher** lists the mentions (or clusters of mentions) by numbered sentence; offsets are
+  computed by `anchor_located`, nested mentions are dropped (the maximal mention wins), clusters
+  are numbered by first mention in code. A cluster left with one mention is dropped.
+- **Checks:** reflexive pronouns and frequent verb forms (the teacher marking a dropped
+  subject) are rejected; with `include_pronouns: false` no personal or possessive pronoun form;
+  with `include_descriptions: false` every mention is a pronoun or contains a name (a capitalized
+  word not only at a sentence start).
+- **Not available:** PDT-C gold chains and NameTag/UDPipe candidates.
+
+**Quotations (`ext.quotations`).**
+- **Sampling:** passages with quotation marks or a reporting verb (řekl, uvedl, tvrdí, podle,
+  ...); a passage with neither is kept with probability `plain_share` (5 %).
+- **Direct quotations** are the spans between matching marks („…“, »…«, "…"), found in code
+  (marks and edge whitespace excluded, never across a blank line). The prompt lists them as
+  Q1, Q2, ...; the teacher decides for each whether it is speech or a quoted title or term, and
+  gives the speaker.
+- **Indirect quotations** come from the teacher: the content clause, verbatim, without `že`,
+  anchored in its sentence; it may not lie inside quotation marks.
+- **Speaker:** a verbatim mention in the quotation's sentence or the one before, outside
+  quotations; a speaker named farther away becomes null (the catalogue convention), with a note.
+- Records are in text order; `with_speaker: false` drops the field, `quote_type` limits the types.
+- **Not handled:** dialogue dashes of fiction.
+
+**Presentation.** Both tasks have `tasks/presentation/tasks.yaml` entries. Coreference states
+the entity, the pronoun and description choices and the cluster convention; quotations state
+the requested types and the speaker convention. New catalogue seeds: two for
+`ext.coreference` (one for clusters) and one for `ext.quotations`.
+
+## Smoke run of mentions and quotations (2026-12-23)
+
+| | |
+|---|---|
+| Config | `configs/generation/teacher_ext_mentions.yaml`, mode `smoke` |
+| Teacher | Gemma 4 31B |
+| Stored in | `data/generation/teacher-ext-mentions/run2` (`ext.quotations`, v2), `run3` (`ext.coreference` v2, 20 records) and `run4` (v3, the first 8 of them again) |
+| Validation | `czech-gen validate` finds no problems |
+| Presentation | every accepted record is exported (`--allow-smoke`) |
+| Sample | `data/generation/teacher-ext-mentions/sample_part2.md` |
+
+| Task | Accepted | Rejected | Content |
+|---|---|---|---|
+| ext.coreference (run3) | 20 | 0 | 18 given_entity, 2 clusters; 1-12 mentions per record |
+| ext.quotations (run2) | 19 | 1 (a quoted span left undecided, three attempts) | 14 non-empty; direct, indirect, speakers |
+
+All four runs cost about $0.03.
+
+### What the sample shows
+
+Fixed while reading run1:
+- **Quoted spans with `quote_type: indirect`** were reported as direct by the teacher and
+  rejected; the prompt now tells it to leave them, and they are never indirect quotations.
+- **A speaker named two sentences before** the quotation was rejected; it becomes null now.
+- **Verbs as mentions:** for a dropped subject the teacher listed `byl`, `stal`, `pořídil`
+  (run3). The prompt forbids verbs and frequent verb forms are rejected (v3, run4); rarer verbs
+  can pass.
+- **Salutations as entities** (`Drahá Isabello`).
+
+**Remaining.**
+- The entity is given in its text form, often inflected (`Janu Žižkovi`, `Černou Horou`).
+- Some passages mention the entity once (the stem also matches a derived word: `Žižkov`).
+- Cluster mode merges different entities of one kind (`Národním divadle`, `Dejvického
+  divadla`).
+- Quoted terms are sometimes taken as speech (`„politickém detoxu“` of a named politician).
+- Quotation v3 only trims whitespace inside the marks (one run2 record has a leading space).
+
 ## Limitations
 
 - **The teacher's judgment is unchecked:**
@@ -617,6 +697,12 @@ thin (`Blanket` – datum_narození – `21. února`).
     checked;
   - categories, relation sets and event filters come from small fixed inventories in the code;
   - the entity of `attributes_of_entity` is found by a rough capitalized-name pattern.
+- **Mentions and quotations:**
+  - coreference is silver: no PDT-C gold, no judge; the entity is the most frequent capitalized
+    name, in its text form; recall is not checked;
+  - pronouns and verbs are checked against closed lists of forms;
+  - quotations: dialogue dashes are not recognized; speech vs. title and indirect-quotation
+    boundaries are the teacher's.
 - **Not generated yet:**
   - `hist.orthography_normalize` with UDPipe or MorfFlex checks (the catalogue's "lemma
     unchanged");
