@@ -2,8 +2,11 @@
 
 * cls.period_estimate: the label is the bucket of the document's year.
 * cls.genre_register, dimension genre: the label is the document's genre, from sources where the
-  genre is fixed per source or sub-source (see GENRE_SOURCES); label sets of 4-7 labels with the
-  gold one, never another label easily confused with it (CONFUSABLE), and "jiné".
+  genre is fixed per source or sub-source (see GENRE_SOURCES). The label set is one of the fixed
+  MENUS (genres no two of which are easily confused, CONFUSABLE), sometimes with one genre left
+  out, and "jiné"; it is drawn without looking at the gold genre, so the offered labels carry no
+  information about the answer. The answer is the gold genre if offered, "jiné" if the gold genre
+  is left out and not confusable with any offered one; otherwise the passage is not used.
 
 cls.period_estimate details:
 
@@ -146,6 +149,40 @@ CONFUSABLE = {frozenset(x) for x in (("news", "periodical"), ("news", "web"), ("
                                       ("nonfiction", "periodical"))}
 
 
+
+
+def _menus() -> list[tuple[str, ...]]:
+    """The maximal sets of genres no two of which are confusable, in a fixed order."""
+    from itertools import combinations
+    gs = list(GENRE_LABELS)
+    ok = [set(c) for k in range(1, len(gs) + 1) for c in combinations(gs, k)
+          if not any(frozenset(p) in CONFUSABLE for p in combinations(c, 2))]
+    return sorted(tuple(g for g in gs if g in s) for s in ok if not any(s < t for t in ok))
+
+
+MENUS = _menus()
+MENU_DROP_SHARE = 1 / 3            # share of label sets with one genre of the menu left out
+
+
+def genre_menu(rng) -> list[str]:
+    """A label set drawn independently of the gold genre: a menu, sometimes with one genre left
+    out (which makes "jiné" the answer if the left-out genre is the gold one)."""
+    menu = list(rng.choice(MENUS))
+    if rng.random() < MENU_DROP_SHARE:
+        menu.pop(rng.randrange(len(menu)))
+    return menu
+
+
+def genre_answer(gold: str, offered: list[str]) -> str | None:
+    """The gold genre if offered, OTHER_GENRE if it is not offered and not confusable with any
+    offered genre, else None (the passage cannot be labelled with this set)."""
+    if gold in offered:
+        return gold
+    if any(frozenset((g, gold)) in CONFUSABLE for g in offered):
+        return None
+    return OTHER_GENRE
+
+
 def genre_of(doc: dict) -> str | None:
     """The document's genre if it is a reliable label (GENRE_SOURCES), else None."""
     g = doc.get("genre")
@@ -187,9 +224,10 @@ def genre_name(genre: str, names: str, k: int) -> str:
 
 
 class GenrePassage(Sampler):
-    """A passage of a document with a reliable genre (genre_of) and a label set: the gold genre,
-    3-5 random genres not confusable with it, and "jiné" last; label names in the catalogue's
-    wording or paraphrased (one alternative wording per record, the same for every label)."""
+    """A passage of a document with a reliable genre (genre_of) and a label set drawn without
+    looking at the gold genre (genre_menu), shuffled, and "jiné" last; label names in the
+    catalogue's wording or paraphrased (one alternative wording per record, the same for every
+    label). Passages whose genre the set cannot label (genre_answer) are not used."""
     name = "genre_passage"
     version = "1"
 
@@ -205,9 +243,9 @@ class GenrePassage(Sampler):
             return None
         text = doc["text"][span[0]:span[1]]
         rng = ctx.rng(task["id"], "labels", doc["id"])
-        others = [g for g in GENRE_LABELS if g != gold and frozenset((g, gold)) not in CONFUSABLE]
-        rng.shuffle(others)
-        chosen = [gold] + others[:rng.randint(3, min(5, len(others)))]
+        chosen = genre_menu(rng)
+        if genre_answer(gold, chosen) is None:
+            return None
         rng.shuffle(chosen)
         k = rng.randrange(6)
         names = [genre_name(g, params.get("label_names", "czech_default"), k) for g in chosen] + [OTHER_GENRE]
@@ -232,10 +270,14 @@ class MetadataGenre(LocalGenerator):
         if gold is None:
             raise Reject("the document's genre is not a reliable label")
         names = [x.strip() for x in instance["input"]["label_set"].split(",")]
-        wanted = {GENRE_LABELS[gold][0], *GENRE_LABELS[gold][1]}
-        hit = [n for n in names if n in wanted]
-        if len(hit) != 1:
-            raise Reject("the label set does not contain the document's genre exactly once")
+        by_name = {n: g for g, (d, alts) in GENRE_LABELS.items() for n in (d, *alts)}
+        offered = [by_name.get(n) for n in names[:-1]]
+        if None in offered or len(set(offered)) != len(offered):
+            raise Reject("the label set is not a set of distinct genres")
+        answer = genre_answer(gold, offered)
+        if answer is None:
+            raise Reject("the document's genre is left out but confusable with an offered one")
+        hit = [OTHER_GENRE] if answer == OTHER_GENRE else [names[offered.index(gold)]]
         return {"labels": hit, "label_set": names, "multi_label": False, "per_item": None}
 
     def validate(self, rec, target):
@@ -243,16 +285,22 @@ class MetadataGenre(LocalGenerator):
         names = [x.strip() for x in rec["input"]["label_set"].split(",")]
         if target["label_set"] != names or names[-1] != OTHER_GENRE:
             p.append("the label set is not the given one ending with jiné")
-        if len(target["labels"]) != 1 or target["labels"][0] not in names[:-1]:
-            p.append("not exactly one genre label from the set")
+        if len(target["labels"]) != 1 or target["labels"][0] not in names:
+            p.append("not exactly one label from the set")
         doc = self.pool.get(rec["sources"][0]["doc_id"])
         by_name = {n: g for g, (d, alts) in GENRE_LABELS.items() for n in (d, *alts)}
         shown = [by_name.get(n) for n in names[:-1]]
         if None in shown:
             p.append("a label outside the genre inventory")
+        if any(frozenset((a, b)) in CONFUSABLE for i, a in enumerate(shown) for b in shown[i + 1:]):
+            p.append("two confusable genres are offered")
+        if not any(set(shown) <= set(m) for m in MENUS):
+            p.append("the label set is not drawn from a menu")
         gold = genre_of(doc)
-        if any(g and g != gold and frozenset((g, gold)) in CONFUSABLE for g in shown):
-            p.append("a label confusable with the gold genre is offered")
+        if target["labels"] and target["labels"][0] in names[:-1] and by_name.get(target["labels"][0]) != gold:
+            p.append("the label is not the document's genre")
+        if target["labels"] == [OTHER_GENRE] and genre_answer(gold, shown) != OTHER_GENRE:
+            p.append("jiné although the genre is offered or confusable with an offered one")
         return p
 
 

@@ -1,7 +1,7 @@
 # Genre classification from metadata (#34, docs/generation_deterministic.md): cls.genre_register,
 # dimension genre. Only sources whose genre is fixed per source or sub-source give labels
-# (czech_gen/det/classification.py GENRE_SOURCES); label sets never offer a genre easily confused
-# with the gold one. No teacher is involved, so the run is a production run.
+# (czech_gen/det/classification.py GENRE_SOURCES); label sets are fixed menus of genres not easily
+# confused with each other, drawn without looking at the gold genre (MENUS). No teacher is involved, so the run is a production run.
 #
 #   uv run czech-gen sample   --config configs/generation/det_genre.yaml --out data/generation/det-34-genre
 #   uv run czech-gen generate --config configs/generation/det_genre.yaml --out data/generation/det-34-genre
