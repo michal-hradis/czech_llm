@@ -377,7 +377,7 @@ class Presenter:
             if labelled:
                 f["tag_examples"] = ", ".join(f"<{x}>…</{x}>" for x in tgt["label_set"])
         if ttype == "segmentation":
-            f["json_keys"] = '"text"'
+            f["json_keys"] = '"nadpis" a "text"' if tgt.get("titles") else '"text"'
         for k in self._tspec(rec).get("input_placeholders") or []:      # given texts named in cores
             if isinstance(inp.get(k), str):
                 f[k] = inp[k]

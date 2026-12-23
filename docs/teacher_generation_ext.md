@@ -36,6 +36,7 @@ diagnostics and limitations.
 | `sum.extractive` | `sentence_run` → `extractive_teacher` | item_selection of `k` sentence ids. The teacher writes a reference summary; code selects the sentences (a greedy ROUGE-2 + chrF oracle). |
 | `sum.title` | `title_passage` → `title_teacher` | text: a title or annotation (all five kinds are generated). Gates on length, form, digits and script. |
 | `sum.structured` | `structured_passage` → `structured_teacher` | text_list. Timelines are built and sorted in code from the teacher's (date as written, normalized date, event) triples. |
+| `seg.topic_segment` (titles=generated) | `topic_sections` → `topic_titles_teacher` | segmentation of known sections (removed Wikisource headings or a synthetic multi-document page, see [generation_deterministic.md](generation_deterministic.md#document-segmentation-34)); the teacher writes one heading per section. titles none / original need no request. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
 
@@ -334,6 +335,19 @@ and the event.
 **Presentation.** Seeds cover timeline, arguments and thesis. `key_facts` is generated, but it
 has no core until pools exist. The extractive seed that said "Odpověz jejich čísly" now says
 "označeními", since sentence ids can be letters or codes.
+
+### Section headings (`seg.topic_segment`, titles=generated)
+
+`czech_gen/teacher_ext/topics.py`. The sections are fixed before the request; the prompt lists
+them numbered and asks for exactly one heading per section (JSON `{"headings": [...]}`), so the
+teacher never chooses a boundary. Gates: the count, 1–8 words, one line, no final period, not all
+capitals, no letters of another script, all distinct. Validation re-derives the sections from the
+recorded spans. The catalogue's judge (heading fits its section, adjacent sections differ in
+topic) is not run.
+
+Smoke run (`teacher-34-segments`, Gemma 4 31B, 2026-12-23): 16 requests in the final run (30 in a
+first run before the route fix), all accepted; titles generated 16 (6 synthetic pages, 10
+Wikisource), original 17, none 6.
 
 ## Smoke run (2026-12-22)
 

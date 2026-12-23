@@ -185,6 +185,14 @@ seeds:
     0: {when: {unit: [sentence], may_be_none: [true]}, states: [may_be_none], renderings: [ids], format: own}
   seg.reorder:
     0: {when: {unit: [sentence]}}
+  seg.topic_segment:
+    0: {when: {titles: [generated, original]}}
+    1: {when: {titles: [none]}}
+  seg.section_type:
+    0: {states: [other]}
+    1: {states: [label_set]}
+  seg.article_split:
+    0: {when: {page_kind: [synthetic]}}
   seg.split:
     0: {when: {unit: [sentence]}}
     1: {when: {unit: [paragraph]}}

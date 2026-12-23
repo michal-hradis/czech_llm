@@ -6,15 +6,16 @@
 * keywords.py     ext.keyphrases (verbatim, ranked), sum.keywords_generate (generated keywords, topic labels)
 * classify.py     cls.topic (label set with a keyword hint), cls.custom_categories (per-paragraph labels)
 * summaries.py    sum.extractive (oracle against a teacher reference), sum.title, sum.structured
+* topics.py       seg.topic_segment headings for known sections (titles=generated)
 
 See docs/teacher_generation_ext.md for what each generator checks and its limits.
 """
 
 from __future__ import annotations
 
-from . import classify, keywords, ocr, orthography, shorten, summaries
+from . import classify, keywords, ocr, orthography, shorten, summaries, topics
 
-MODULES = (ocr, orthography, shorten, keywords, classify, summaries)
+MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}
