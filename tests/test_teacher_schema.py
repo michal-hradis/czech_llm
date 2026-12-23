@@ -66,6 +66,8 @@ def test_schema_checks():
         with pytest.raises(Reject, match=msg):
             st.parse(norm, json.dumps({"records": [{**good, **bad}]}, ensure_ascii=False))
     assert st.parse(inst, '{"records": []}')["records"] == []
+    with pytest.raises(Reject, match="missing"):                 # a missing list is not an empty answer
+        st.parse(inst, '{"zaznamy": []}')
 
 
 def test_schema_rendering():

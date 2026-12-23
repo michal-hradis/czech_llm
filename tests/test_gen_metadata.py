@@ -69,3 +69,11 @@ def test_metadata_records(meta_pool, tmp_path):
         assert r["parameters"]["noise"] == ("ocr" if r["sources"][0]["doc_id"].startswith("semant") else "transcription")
         assert check_record(r, meta_pool, CAT, run.generators[TID], run.expected_provenance()) == []
         assert pres.supported(r) and pres.example(r, seed=0, epoch=0) is not None
+
+
+def test_metadata_prefix_never_exceeds_the_length_cap(meta_pool, tmp_path):
+    """Values near the cap: the prefix stops at length_words[1], not at n_last + 5 (#92 review)."""
+    _, _, _, recs = run_tasks(meta_pool, tmp_path, task(TID, 8, length_words=[20, 22], min_fields=2))
+    acc = accepted(recs, TID)
+    assert acc
+    assert all(len(r["input"]["text"].split()) <= 22 for r in acc)

@@ -148,8 +148,8 @@ class MetadataStart(DetSampler):
         last = max(sp[1] for _, sp in found.values())
         n_last = len(words(text[:last]))
         rng = ctx.rng(task["id"], "cut", doc["id"])
-        n = rng.randint(max(lo, n_last + 5), max(lo, n_last + 5, min(hi, len(spans))))
-        n = min(n, len(spans))
+        up = min(hi, len(spans))                 # never past the configured length
+        n = rng.randint(min(max(lo, n_last + 5), up), up)
         cut = spans[n - 1]
         if cut < last:
             return None

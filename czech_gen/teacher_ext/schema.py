@@ -215,7 +215,9 @@ class SchemaTeacher(TeacherGenerator):
         text, p = inst["input"]["text"], inst["parameters"]
         norm = p.get("verbatim_policy", "verbatim") == "normalized"
         fields = schema_fields(inst)
-        recs = d.get("records", [])
+        if "records" not in d:    # a missing list is a broken reply, not a no-answer example
+            raise Reject('"records" is missing (use [] when the text holds no such record)')
+        recs = d["records"]
         if not isinstance(recs, list) or not all(isinstance(r, dict) for r in recs):
             raise Reject('"records" must be a list of objects')
         problems, out = [], []
