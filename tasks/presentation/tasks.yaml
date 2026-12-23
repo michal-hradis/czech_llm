@@ -437,6 +437,17 @@ tasks:
     unstated: {n_runs: "the text shows it; there may be none"}
     input: [{field: text, kind: text}]
 
+  morph.word_extract:
+    empty: true          # the same clause whatever the result, so it does not give the answer away
+    fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: '; "typ" je vždy "slovo"', typ_value: '"slovo"',
+           tag_examples: "<slovo>…</slovo>"}
+    partition: {}
+    stated: []
+    unstated: {criterion: "the command (input) states the criterion", result: "the text shows it; there may be nothing"}
+    input_placeholders: [command]
+    core_placeholders: [[command]]
+    input: [{field: text, kind: text}]
+
   ext.text_diff:
     empty: true
     partition: {unit: [word, sentence]}

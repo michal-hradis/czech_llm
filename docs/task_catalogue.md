@@ -4,11 +4,11 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**124 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**125 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
-| [morphology](#morphology) | 11 | 5 | 4 |
+| [morphology](#morphology) | 12 | 5 | 4 |
 | [correction](#correction) | 18 | 8 | 9 |
 | [extraction](#extraction) | 15 | 6 | 5 |
 | [retrieval](#retrieval) | 14 | 6 | 5 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 5 | 4 | 0 |
 
-Generation method: annotation 6, deterministic 30, hybrid 72, teacher 15, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 41, reference+judge 10, reference+silver 8, silver 40, silver+judge 9.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 12, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 7, deterministic 30, hybrid 72, teacher 15, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 42, reference+judge 10, reference+silver 8, silver 40, silver+judge 9.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 13, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -95,6 +95,7 @@ A teacher is used only where the task needs contextual rewriting or a gloss (agr
 | [`morph.text_restore`](#morphtext_restore--obnovení-textu-ze-základních-tvarů) | Obnovení textu ze základních tvarů | 2 | `text_edit` | annotation |  |
 | [`morph.pos_tag`](#morphpos_tag--určení-slovních-druhů) | Určení slovních druhů | 2 | `token_annotation` | annotation |  |
 | [`morph.feature_identify`](#morphfeature_identify--určení-mluvnických-kategorií) | Určení mluvnických kategorií | 1 | `token_annotation` | annotation |  |
+| [`morph.word_extract`](#morphword_extract--vyhledání-slov-podle-slovního-druhu-kategorie-nebo-závislosti) | Vyhledání slov podle slovního druhu, kategorie nebo závislosti | 2 | `spans` | annotation |  |
 | [`morph.inflect`](#morphinflect--skloňování-a-časování) | Skloňování a časování | 1 | `records` | tool | ✓ |
 | [`morph.agreement_transform`](#morphagreement_transform--převod-osoby-čísla-rodu-nebo-času-se-zachováním-shody) | Převod osoby, čísla, rodu nebo času se zachováním shody | 1 | `text` | hybrid | ✓ |
 | [`morph.syntax_constituents`](#morphsyntax_constituents--určení-větných-členů-a-vět) | Určení větných členů a vět | 2 | `spans` | annotation |  |
@@ -356,6 +357,73 @@ Output:
 **Limitations:** School grammar assigns person to past-tense l-participles (odevzdali = 3. osoba) and treats tense of perfective present forms as future, while UD annotates them differently; Person and Tense of such forms are therefore requested only when the instruction states the convention, otherwise they are not sampled. Gender/animacy of plural participles follows UD.
 
 Related: `morph.pos_tag`, `morph.inflect`, `morph.lemmatize`
+
+### `morph.word_extract` – Vyhledání slov podle slovního druhu, kategorie nebo závislosti
+
+List the words of a passage that match one criterion of the UD annotation - a part of speech, a part of speech with one feature value, or a dependency relation - verbatim and in text order, under the UD conventions the request states.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: 1-3 sentences, 5-60 words; `command`: the Czech request, derived in code from the plan; part of the instruction; `plan`: the machine-readable criterion (JSON) the request and the target follow from; never shown to the student |
+| Sources | resources: `ud_czech`, `dataset_contemporary`; select: requires: ud_annotation; unit: sentence; length: 5–60 words. 1-3 consecutive UD sentences without multiword tokens (manual UPOS, features and dependencies). A feature request is used only where every word of that part of speech has a single value of the feature (no "Masc,Neut", no dual) and no word is foreign (X, Foreign=Yes); a relation request only in sentences without the unspecified relations dep and orphan, and only where no selected word heads a multiword name or expression (flat, fixed, compound), whose UD head is its first word alone, or is coordinated with a verb. |
+| Canonical target | `spans` – One span per matching token (one UD word), verbatim with offsets, in text order, labelled slovo; repeated forms are listed at each occurrence. |
+| Representations | **span_list** (default), inline_tags, json_records, marked_source |
+| Generation | **annotation** – A criterion is sampled in code among those the passage decides unambiguously; the Czech request names the UD label (and says that UD, not school analysis, decides) and spells out the UD conventions that differ from school grammar, and the answer is the tokens of the manual UD annotation that match it (czech_gen.det.ud_extract, |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `criterion` (upos, feature, deprel) – upos = all words of one UD part of speech (NOUN, PROPN, ADJ, VERB, ADV, ADP, NUM, CCONJ, SCONJ); feature = a part of speech with one feature value (noun or adjective case, noun number or gender with animacy, adjective degree, negative or infinitive full verbs); deprel = the head words of one UD relation (nsubj incl. nsubj:pass, obj, amod, advmod), coordinated non-verbal members (conj) included. Each request names the UD label and states the UD conventions that differ from school grammar (VERB includes modals, passive participles are ADJ, obj is not every předmět, advmod includes some particles); it does not claim the label equals the school category; `result` (nonempty, empty) – empty = no word of the passage matches
+
+**Validation:** target – recomputed from the treebank annotation of the source span; the command is the one the plan gives; result fits the answer. Format – representation checks; lines are substrings of the source. Metric – span-level F1; exact match of the whole answer.
+
+**Empty / no-change cases:** No word matches (no adverb, no subject in a pro-drop sentence, no noun in the instrumental): Žádné / [] / the unchanged text. (share 0.15)
+
+**Instruction seeds:**
+
+- „{command}“ *(terse)*
+- „{command} Nic dalšího nevypisuj.“ *(explicit_output)*
+- „Potřebuju z textu vytáhnout určitá slova. {command}“ *(user_request)*
+- „Projdi text slovo po slovu a vyber slova podle tohoto zadání: {command}“ *(descriptive)*
+- „Rozeber text podle zadání: {command}“ *(user_request, held out)*
+
+**Example 1** (representation `span_list`; criterion: upos; result: nonempty):
+
+```text
+{
+ "text": "Starý mlynář prodal mlýn sousední obci.",
+ "command": "Vypiš z textu všechna podstatná jména podle značení slovních druhů Universal Dependencies (UD NOUN). Pozor: vlastní jména (PROPN) se nepočítají, obecná jména uvnitř názvů ano („republika“ v „Česká republika“). Slova opiš přesně, každé tolikrát, kolikrát se v textu vyskytuje.",
+ "plan": "{\"by\": \"upos\", \"upos\": \"NOUN\", \"v\": 0}"
+}
+```
+
+Output:
+
+```text
+mlynář
+mlýn
+obci
+```
+
+**Example 2** (representation `inline_tags`; criterion: deprel; result: nonempty):
+
+```text
+{
+ "text": "Starý mlynář prodal mlýn sousední obci.",
+ "command": "Najdi v textu všechna slova ve vztahu obj, tedy předměty, které UD značí jako přímé (většinou ve 4. pádě; ostatní předměty mají v UD vztah iobj nebo obl:arg a nepočítají se). Vztahy určuj podle závislostní anotace Universal Dependencies (UD), ne podle školního rozboru. Uveď jen řídící slovo každého členu, jak ho určuje UD, ne celou skupinu slov (u „pět lidí“ je to „lidí“); u několikanásobného členu řídící slovo každé jeho části. Slova opiš přesně v pořadí, v jakém jsou v textu.",
+ "plan": "{\"by\": \"deprel\", \"deprel\": \"obj\", \"v\": 1}"
+}
+```
+
+Output:
+
+```text
+Starý mlynář prodal <slovo>mlýn</slovo> sousední obci.
+```
+
+**Limitations:** Only the manual UD annotation (contemporary text); no historical text or tool-silver annotation (#52). The labels are UD categories stated as such, not school syntax: morph.syntax_constituents (school constituents) is not generated here because its UD mapping is unreliable for předmět (obl:arg), přívlastek and the compound predicate (modal + infinitive is xcomp in UD) and needs non-nested clause subtrees.
+
+Related: `morph.pos_tag`, `morph.feature_identify`, `ext.lexical_match`, `morph.syntax_constituents`
 
 ### `morph.inflect` – Skloňování a časování
 
@@ -2547,14 +2615,15 @@ Find exactly specified strings in a text and return the matching occurrences, th
 |---|---|
 | Priority / feasibility | P2 / high |
 | Inputs | `text`: passage of 40-350 words; `command`: the Czech request, derived in code from the plan; part of the instruction; `plan`: the machine-readable search plan (JSON) the request and the target follow from; never shown to the student |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–350 words. Clean passages (contemporary edited text, historical transcriptions). Terms are words (3+ letters) or two-word phrases of the passage; exact_string terms are 3-4 letters beginning a longer word (so whole-word matching would count fewer); ignore_case terms prefer words that also occur in another case, ignore_case_diacritics terms are words with diacritics given without them. Excerpts are 5-12 consecutive words of one line. Empty answers use a word of the same document absent from the passage, a case variant only a looser reading would match, an excerpt from elsewhere in the document, a condition no unit satisfies or a delimiter that does not occur. |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`; select: text_origin: born_digital, transcription; unit: passage; length: 40–350 words. Clean passages (contemporary edited text, historical transcriptions). Terms are words (3+ letters) or two-word phrases of the passage; exact_string terms are 3-4 letters beginning a longer word (so whole-word matching would count fewer); ignore_case terms prefer words that also occur in another case, ignore_case_diacritics terms are words with diacritics given without them. Excerpts are 5-12 consecutive words of one line. Empty answers use a word of the same document absent from the passage, a case variant only a looser reading would match, an excerpt from elsewhere in the document, a condition no unit satisfies or a delimiter that does not occur. any_form requests (route ud_gold) use 1-3 UD sentences: the term is a noun, adjective or verb lemma of the manual annotation; the answer is every token with that UD lemma (UD lemmas do not separate senses); passages where its tokens differ in part of speech or include a negative, graded or suppletive form are not used; empty requests take a lemma of another sentence of the document. |
 | Canonical target | `spans` – Verbatim spans with offsets in text order, every one labelled shoda (the tag of inline_tags). Units are sentences or paragraphs of prose passages with unambiguous sentence boundaries (czech_gen.det.commands.sentences); a unit is listed once even with several matches. Delimited spans that nest, cross a line, are empty or unbalanced are not generated. |
 | Representations | **span_list** (default), inline_tags, json_records, marked_source |
 | Generation | **deterministic** – A plan is sampled in code; the Czech request and the answer spans are both derived from it (czech_gen.det.lexical, |
+| Route `ud_gold` | **annotation** – matching any_form (#35): every form of a lemma, or the sentences containing them, from the manual lemmas of the UD Czech treebanks (czech_gen.det.ud_extract). The answer is recomputed from the treebank; tool-silver lemmas (UDPipe, MorphoDiTa) wait for #52. |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `operation` (occurrences, context, quote_source, boolean, proximity, delimited) – occurrences = the matches themselves; context = the sentences or paragraphs containing the term (each once); quote_source = the unit a verbatim excerpt comes from; boolean = units containing A and B / A or B / A but not B; proximity = sentences in which A and B stand at most `distance` other words apart; delimited = the text between the named delimiters; `matching` (exact_word, exact_string, ignore_case, ignore_case_diacritics) – the matching rule the request states: exact_word = the exact form as a whole word (case and diacritics count); exact_string = the exact string anywhere, also inside a longer word; ignore_case = the exact form as a whole word in any letter case; ignore_case_diacritics = a whole word equal up to case and diacritics (other word forms never match). Not a parameter of quote_source (exact excerpt) or delimited; `occurrence` (all, first, second, third, last) – occurrences: which match; context: all, first or last (the unit of that occurrence); `unit` (sentence, paragraph) – context, quote_source and boolean only; `condition` (and, or, and_not) – boolean only; `distance` (1, 2, 3, 5) – proximity only: the most words standing between the two terms (words are runs of letters or digits); `delimiter` (quotes, guillemets, parentheses, brackets) – delimited only: „ “, » «, ( ) or [ ]; `include_delimiters` (True, False) – delimited only: whether a span includes its delimiters; `result` (nonempty, empty) – empty = nothing satisfies the request
+**Parameters:** `operation` (occurrences, context, quote_source, boolean, proximity, delimited) – occurrences = the matches themselves; context = the sentences or paragraphs containing the term (each once); quote_source = the unit a verbatim excerpt comes from; boolean = units containing A and B / A or B / A but not B; proximity = sentences in which A and B stand at most `distance` other words apart; delimited = the text between the named delimiters; `matching` (exact_word, exact_string, ignore_case, ignore_case_diacritics, any_form) – the matching rule the request states: exact_word = the exact form as a whole word (case and diacritics count); exact_string = the exact string anywhere, also inside a longer word; ignore_case = the exact form as a whole word in any letter case; ignore_case_diacritics = a whole word equal up to case and diacritics (other word forms never match); any_form = every token whose annotated (UD) lemma is the given base form, any letter case; words of another lemma (derived words) do not match and nothing is promised about sense (route ud_gold only, occurrences and sentence context). Not a parameter of quote_source (exact excerpt) or delimited; `occurrence` (all, first, second, third, last) – occurrences: which match; context: all, first or last (the unit of that occurrence); `unit` (sentence, paragraph) – context, quote_source and boolean only; `condition` (and, or, and_not) – boolean only; `distance` (1, 2, 3, 5) – proximity only: the most words standing between the two terms (words are runs of letters or digits); `delimiter` (quotes, guillemets, parentheses, brackets) – delimited only: „ “, » «, ( ) or [ ]; `include_delimiters` (True, False) – delimited only: whether a span includes its delimiters; `result` (nonempty, empty) – empty = nothing satisfies the request
 
 **Validation:** target – recomputed from the plan; the command is the one the plan gives; result fits the answer; spans are the input at their offsets. Format – representation checks; lines are substrings of the source. Metric – span-level exact match; exact match of the whole answer.
 
@@ -2565,7 +2634,7 @@ Find exactly specified strings in a text and return the matching occurrences, th
 - „{command}“ *(terse)*
 - „{command} Úseky opiš přesně tak, jak jsou v textu, nic neopravuj.“ *(explicit_output)*
 - „Potřebuju v textu něco dohledat. {command}“ *(user_request)*
-- „Prohledej text podle tohoto zadání: {command} Nic nevykládej, jde jen o přesnou shodu.“ *(descriptive)*
+- „Prohledej text podle tohoto zadání: {command} Nic nevykládej, drž se jen pravidla shody ze zadání.“ *(descriptive)*
 - „Projdi text a udělej tohle: {command}“ *(user_request, held out)*
 
 **Example 1** (representation `inline_tags`; operation: occurrences; matching: ignore_case; occurrence: all; result: nonempty):
@@ -2601,7 +2670,7 @@ Output:
 Jan Novák
 ```
 
-**Limitations:** Only literal matching: no inflection-aware search, regular expressions or semantic relevance (ret.relevant_span_highlight). Delimited spans are typographic units, not claims about direct speech or speakers (ext.quotations). Units need prose passages with unambiguous sentence boundaries; nested or multi-line delimited spans are not generated.
+**Limitations:** Literal matching, plus every form of a lemma only on UD text (route ud_gold); no regular expressions or semantic relevance (ret.relevant_span_highlight). Delimited spans are typographic units, not claims about direct speech or speakers (ext.quotations). Units need prose passages with unambiguous sentence boundaries; nested or multi-line delimited spans are not generated.
 
 Related: `ret.relevant_span_highlight`, `ext.quotations`, `rw.selective_edit`
 
