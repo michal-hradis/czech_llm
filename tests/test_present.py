@@ -340,6 +340,96 @@ def test_ner_subset_projection(cat, presenter, records):
     assert True in seen
 
 
+def test_relevance_single_and_pairwise_rerank_projections(cat, presenter, records):
+    """#65: single-passage relevance and pairwise reranking (cores of those cells were never
+    eligible) as exact projections of graded multi-passage records."""
+    rel = by_task(records, "ret.relevance_classify")[0]
+    for k in range(10):
+        p = exp.project_single(rel, random.Random(k))
+        (pick, labels), = p["target"]["per_item"].items()
+        assert labels == rel["target"]["per_item"][pick] and list(p["input"]["candidates"]) == [pick]
+        assert p["parameters"]["n_candidates"] == 1
+        assert {s["field"] for s in p["sources"] if s["role"] == "candidate"} == {f"candidates.{pick}"}
+        assert presenter.values(p)["_single"] is True
+        assert presenter.example(p) is not None
+    rr = copy.deepcopy(by_task(records, "ret.rerank", mode="listwise")[0])
+    ids = list(rr["input"]["candidates"])
+    rr["target"]["grades"] = {i: g for i, g in zip(ids, [2, 1] + [0] * (len(ids) - 2))}
+    rr["target"]["ranked"] = ids
+    for k in range(10):
+        p = exp.project_pairwise(rr, random.Random(k))
+        a, b = p["target"]["ranked"]
+        assert rr["target"]["grades"][a] > rr["target"]["grades"][b] and rr["target"]["grades"][a] > 0
+        assert set(p["input"]["candidates"]) == {a, b} and p["parameters"]["mode"] == "pairwise"
+        ex = presenter.example(p)
+        assert ex is not None and ex["meta"]["core"]["id"] in {c["id"] for c in presenter.eligible_cores(p, ex["meta"]["rendering"])}
+    rr["target"]["grades"] = {i: 0 for i in ids}
+    assert exp.project_pairwise(rr, random.Random(0)) is None
+
+
+def test_multi_label_json_shape_shows_a_list(presenter, records):
+    """#65: with label_mode multi the JSON clause shows a list, as the answer is one."""
+    for rec in by_task(records, "cls.topic"):
+        for epoch in range(30):
+            ex = presenter.example(rec, epoch=epoch, rendering="json")
+            if ex is None:
+                continue
+            user, answer = ex["messages"][0]["content"], json.loads(ex["messages"][1]["content"])
+            if rec["target"]["multi_label"]:
+                assert '{"kategorie": ["…"]}' in user and isinstance(answer["kategorie"], list)
+            else:
+                assert '{"kategorie": "…"}' in user and isinstance(answer["kategorie"], str)
+
+
+def test_verbalized_contradictions_stay_out_of_training():
+    rec = {"task_id": "gen.data_to_text", "strata": {"plan": {"facts": [{"origin": "kept"}, {"origin": "contradiction"}]}}}
+    assert exp.content_problem(rec, ["contradicted_facts"]) == "contradicted_facts"
+    assert exp.content_problem(rec, []) is None
+    rec["strata"]["plan"]["facts"].pop()
+    assert exp.content_problem(rec, ["contradicted_facts"]) is None
+    assert exp.content_problem({"task_id": "eval.claim_coverage", "strata": {}}, ["contradicted_facts"]) is None
+
+
+def test_one_form_of_address_per_instruction(presenter, records):
+    """#65: the clauses follow the core's register (formal core, formal clauses and vice versa);
+    no example mixes them."""
+    from czech_gen.present.register import register
+    seen = Counter()
+    for rec in records:
+        for epoch in range(6):
+            ex = presenter.example(rec, seed=3, epoch=epoch, private=True)
+            if ex is None:
+                continue
+            core = next(c for c in presenter.cores(rec["task_id"]) if c["id"] == ex["meta"]["core"]["id"])
+            instr = ex["_instruction"]
+            r = register(instr)
+            assert r != "mixed", (rec["task_id"], instr)
+            if register(core["text"]) != "neutral":
+                assert r == register(core["text"]) == ex["meta"]["register"]
+            seen[r] += 1
+    assert seen["formal"] and seen["informal"] and seen["neutral"]
+
+
+def test_every_clause_converts_to_both_registers():
+    """The clause templates are converted with a closed table: every one converts completely
+    (no informal word left in the formal form) and back to its original."""
+    import yaml
+    from czech_gen.present.compose import PRESENTATION_DIR
+    from czech_gen.present.register import markers, match, register
+    fm = yaml.safe_load((PRESENTATION_DIR / "formats.yaml").read_text(encoding="utf-8"))["renderings"]
+    ts = yaml.safe_load((PRESENTATION_DIR / "tasks.yaml").read_text(encoding="utf-8"))["tasks"]
+    clauses = [c for v in fm.values() for c in (v.get("clauses") or []) + (v.get("empty") or [])]
+    clauses += [c for v in ts.values() for st in v.get("stated") or [] for c in st["text"]]
+    assert len(clauses) > 500
+    for c in clauses:
+        assert register(c) != "mixed", c
+        f = match(c, "formal")
+        assert not markers(f)[1], f
+        assert match(f, "informal") == c
+    assert match("Bez oprav odpověz „Žádné“.", "formal") == "Bez oprav odpovězte „Žádné“."
+    assert match("Pokud text nepotřebuje opravu, napiš „BEZ ZMĚN“.", "formal").endswith("napište „BEZ ZMĚN“.")
+
+
 def test_empty_answers_are_explicit(cat, presenter, records):
     rec = copy.deepcopy(by_task(records, "ext.ner")[0])
     rec["target"]["spans"] = []

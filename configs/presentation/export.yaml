@@ -4,6 +4,8 @@ presentations: 1             # presentations per record (epochs of the rendering
 require:                     # provenance of exported records (smoke/fixture records only with --allow-smoke)
   dataset_version: v0.2
   benchmark_version: bench-0.2
+exclude: [contradicted_facts]   # content rules (export.content_problem): verbalized fact lists with a
+                                # deliberately false claim stay out of training (#108)
 demonstrations: false        # with_demonstration style (a worked example from another record of the export: same
                              # task, stated parameters and rendering, another source component; never for an
                              # instruction naming input-specific words, types or items). Off for the first
@@ -14,3 +16,5 @@ projections:                 # exact projections of existing annotations (no tea
   morph.lemmatize: {share: 0.5, max_words: 3}    # all_words -> selected (1..max_words words)
   morph.pos_tag: {share: 0.5}                    # all_words -> selected (one word)
   ext.ner: {share: 0.5, max_types: 3}            # all -> subset of the entity types
+  ret.relevance_classify: {share: 0.25}          # several passages -> one passage and its grade (#65)
+  ret.rerank: {share: 0.25}                      # listwise -> two passages of different grades (#65)

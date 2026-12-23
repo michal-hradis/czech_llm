@@ -92,6 +92,18 @@ For a record, seed and epoch, every choice is `stable_unit(seed, record_id, epoc
      and it has no held-out mark.
 5. **Instruction.** The parts are joined in this order: core, stated clauses, format clause,
    empty-answer clause.
+   * **One form of address** (#65, `czech_gen/present/register.py`). The clause templates are
+     written informally (second person singular). They are put into the core's register: a
+     formal core (`Seřaďte…`) gets formal clauses (`Zopakujte…`), an informal core keeps them. A
+     neutral core (no second-person verb, e.g. `Text bez diakritiky:`) takes the register of its
+     first addressed clause. The conversion is a closed table of the verbs and pronouns that
+     occur in the clause templates (`CLAUSE_VERBS`, inverted for formal → informal), not a
+     rewriter of arbitrary Czech. Quoted strings, placeholders, tags and ALL-CAPS markers are
+     left alone, and a word after a preposition is not a verb (`Bez oprav`). A test converts
+     every clause template both ways and back. The wording `fill_values` writes into clauses
+     (`label_clause`, `line_template`) follows the register too. The example's
+     `meta["register"]` records it, and `Presenter.fill_addressed` recomputes a clause text in it
+     (used by `eval.instruction_compliance` to find the requirements verbatim).
    * The empty-answer clause is added when the task allows an empty or unchanged answer.
    * A seed whose wording specifies its own output (`format: own`) gets neither clause.
    * In terse and user-request styles, half of the plain-text renderings leave the format
@@ -264,10 +276,19 @@ records:
 | task | projection | target |
 |---|---|---|
 | `morph.lemmatize`, `morph.pos_tag` | `all_words` → `selected` | the same tokens, with 1–3 selected words (POS: one word). Only words whose form occurs once in the text are used, so naming the word identifies it. |
+| `ret.relevance_classify` | several → single (#65) | one graded passage of a multi-passage record (`n_candidates: 1`), relevant in half of the draws when the record has both kinds; records with criteria are not projected. Single-passage cores were otherwise never eligible. |
+| `ret.rerank` | listwise → pairwise (#65) | two passages with different grades, the more relevant (grade > 0) first; only from complete listwise rankings (`cutoff: none`) with at least three graded passages. Pairwise cores were otherwise never eligible. |
 | `ext.ner` | `all` → `subset` | only from annotations with nested entities (`allow_nested: true`): without them an entity inside a wider one of another type is not annotated, and a subset without the wider type would miss it. The spans of 1–3 of the types. Present types are preferred; 20% are drawn from all types, which can give an empty answer. |
 
-A projected record gets the id `<record_id>~selected` / `~subset` and `generation.projection =
-{from, rule}`.
+A projected record gets the id `<record_id>~selected` / `~subset` (`~single`, `~pairwise`) and
+`generation.projection = {from, rule}`. Each projection applies to the configured `share` of the
+eligible records.
+
+**Content rules** (`exclude` in the export config, `export.content_problem`). Accepted records
+that should not be training targets are left out and counted under `not_exported`:
+`contradicted_facts` drops `gen.data_to_text` records (route claims, #36) whose fact list
+contains the deliberately contradicted claim made for `eval.claim_coverage`. The text would
+state a false fact about a real entity. The coverage records are kept.
 
 **No semantic filter at export.** Records come in validated by generation. The export enforces
 only format, identifier and grounding constraints, through the renderer and the catalogue's
@@ -290,6 +311,10 @@ to `tasks/presentation/tasks.yaml` needs fixture records: `scripts/make_present_
 * POS `tag_names` and `include_punctuation`, unsupported values, selected-word lemmatization,
   NER subset projections;
 * empty and unchanged answers ("Žádné", "BEZ ZMĚN"), insertion markers;
+* one form of address per instruction (the clauses follow a formal or informal core; every clause
+  template converts both ways), the `cls.topic` multi-label JSON clause showing a list;
+* the relevance several → single and rerank listwise → pairwise projections, the
+  contradicted-facts content rule;
 * demonstrations from other components, never for input-specific instructions;
 * a reproducible export that takes production records only by default;
 * pool checks, deduplication, judge parsing and the committed pools' targets.
@@ -297,8 +322,13 @@ to `tasks/presentation/tasks.yaml` needs fixture records: `scripts/make_present_
 ## Limitations
 
 * Only 23 tasks have generated pools. The other 83 presented tasks are shown with their
-  catalogue seeds alone (mostly 2–5 seeds, minus the held-out one), so their wording varies little
-  (follow-up #65).
+  catalogue seeds alone (mostly 2–5 seeds, minus the held-out one), so their wording varies little.
+  In the production export a single core gives over half of the examples of 31 tasks
+  (`rw.shorten`: 99%, as its other seed needs a `keep` value the data rarely has). This is a
+  pool gap, not a composition restriction; see [production.md](production.md#presentation).
+* Core concentration within a pooled task follows the style shares: the style is drawn first,
+  so a style with few compatible cores gives each of them a large share
+  (`corr.whitespace_hyphenation`: 3 descriptive cores at ~10% each).
 * Only Czech instructions are composed. The catalogue's 5% English instructions are not yet
   supported.
 * `school_10` POS tagging, user-defined relevance criteria, and `relevant_only` / `top_k`
