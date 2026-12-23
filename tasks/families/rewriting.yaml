@@ -274,6 +274,7 @@ tasks:
       - {text: "Přepiš text tak, aby mu porozuměl běžný čtenář bez odborných znalostí. Odborné pojmy stručně vysvětli, fakta neměň.", style: descriptive}
       - {text: "Zjednoduš text pro děti ve věku 10 až 12 let.", style: terse}
       - {text: "Převeď tento úřední text do srozumitelné češtiny. Odpověz pouze objektem JSON ve tvaru {\"text\": \"...\"}.", style: explicit_output, representation: json_wrapper}
+      - {style: descriptive, text: "Zjednoduš text tak, aby mu cílový čtenář snadno porozuměl. Fakta neměň a nic nevynechávej."}
     examples:
       - input: {text: "Žadatel je povinen předložit doklad o úhradě správního poplatku nejpozději v den podání žádosti, jinak řízení nebude zahájeno."}
         parameters: {audience: plain_language_official, terms: replace, may_split_sentences: true}
@@ -319,7 +320,24 @@ tasks:
       description: >-
         Deterministic for injected colloquial forms (the standard original is the target). Teacher
         for real colloquial input and for all other register pairs, validated as below.
+        Implemented (#34): the teacher route for formal / informal / journalistic / scientific /
+        administrative (czech_gen/teacher_ext/rewrite.py; digit groups kept, length ratio, no
+        judge) and the colloquial_injection route below.
       resources: [morfflex, teacher_llm, judge_llm]
+      routes:
+        colloquial_injection:
+          method: deterministic
+          description: >-
+            standard_from_colloquial (#34): common colloquial forms (obecná čeština: -ej / -ýho /
+            -ejma adjective endings, instrumental plural -ama, sem / sme / ste, the protetic v-,
+            bejt, mlíko) are written into 1-4 standard sentences of the UD Czech treebanks, chosen
+            by the manual UPOS, lemma and features; the original sentence is the target
+            (keep_vocabulary true, only the injected forms differ). A share is already standard
+            and stays unchanged (czech_gen/det/colloquial.py).
+          select: {requires: [ud_annotation]}
+          length_words: [5, 120]
+          resources: [ud_czech]
+          validation: ["input recomputed from the recorded replacements; target = the treebank span; changed words = injected forms"]
     validation:
       evaluation: {approach: [reference, judge], notes: "reference for the deterministic colloquial->standard variant"}
       target:
@@ -336,6 +354,7 @@ tasks:
       - {text: "Přepiš text do spisovné češtiny. Obsah ani slovní zásobu zbytečně neměň.", style: descriptive}
       - {text: "Přepiš tuto zprávu do formálního stylu vhodného pro úřední korespondenci.", style: descriptive}
       - {text: "Přepiš text odborným stylem.", style: terse}
+      - {style: descriptive, text: "Přepiš následující text v požadovaném stylu a jeho obsah zachovej."}
     examples:
       - input: {text: "Včera sme byli v tom novým kině a ten film byl fakt dobrej."}
         parameters: {target_register: standard_from_colloquial, keep_vocabulary: false}
@@ -405,6 +424,8 @@ tasks:
       - {text: "Převeď přímou řeč v textu na nepřímou. Jinak text neměň.", style: descriptive}
       - {text: "Přepiš text tak, aby oslovoval adresáta vykáním místo tykání.", style: terse}
       - {text: "Převyprávěj text ve třetí osobě, vypravěčkou je {referent}. Styl a slovní zásobu zachovej.", style: descriptive}
+      - {style: descriptive, text: "Proveď v textu požadovanou změnu a všechno ostatní ponech beze změny."}
+      - {style: descriptive, text: "Převyprávěj text ve třetí osobě: místo „já“ piš o vypravěči jako o osobě „{referent}“. Styl a slovní zásobu zachovej."}
     examples:
       - input: {text: "Starosta prohlásil: „Most opravíme do konce roku.“"}
         parameters: {transformation: direct_to_indirect}

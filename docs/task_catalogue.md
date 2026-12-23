@@ -5135,6 +5135,7 @@ Simplify vocabulary and syntax for a stated audience or reading level, explainin
 - „Přepiš text tak, aby mu porozuměl běžný čtenář bez odborných znalostí. Odborné pojmy stručně vysvětli, fakta neměň.“ *(descriptive)*
 - „Zjednoduš text pro děti ve věku 10 až 12 let.“ *(terse)*
 - „Převeď tento úřední text do srozumitelné češtiny. Odpověz pouze objektem JSON ve tvaru {"text": "..."}.“ *(explicit_output)*
+- „Zjednoduš text tak, aby mu cílový čtenář snadno porozuměl. Fakta neměň a nic nevynechávej.“ *(descriptive)*
 
 **Example 1** (representation `json_wrapper`; audience: plain_language_official; terms: replace; may_split_sentences: True):
 
@@ -5163,7 +5164,8 @@ Rewrite text into a requested register (formal, informal, journalistic, scientif
 | Sources | resources: `dataset_contemporary`, `morfflex`, `teacher_llm`, `judge_llm`; select: period: 1990-2009, 2010+; genre: spoken, web, news, administrative, scientific, fiction; text_origin: born_digital, transcription; unit: passage; length: 5–200 words. colloquial->standard: real colloquial input from discussions (BUT-LCC idnes_comments), fiction dialogue and spoken UD/PDTSC text with a teacher target, plus a deterministic variant: standard text corrupted by obecná čeština rules (-ý -> -ej, -é- -> -ý-, protetické v- before o-, "jsem" -> "sem", -ými -> -ejma) whose original is the target. Other directions: source passages of the opposite register (discussion posts -> formal; news -> scientific/administrative etc.). |
 | Canonical target | `text` – Each target register is a separate target. The deterministic colloquial variant also has an alignment, but the task keeps text as its target (minimal edit lists belong to correction tasks). |
 | Representations | **plain** (default), json_wrapper |
-| Generation | **hybrid** – Deterministic for injected colloquial forms (the standard original is the target). Teacher for real colloquial input and for all other register pairs, validated as below. |
+| Generation | **hybrid** – Deterministic for injected colloquial forms (the standard original is the target). Teacher for real colloquial input and for all other register pairs, validated as below. Implemented (#34): the teacher route for formal / informal / journalistic / scientific / administrative (czech_gen/teacher_ext/rewrite.py; digit groups kept, length ratio, no judge) and the colloquial_injection route below. |
+| Route `colloquial_injection` | **deterministic** – standard_from_colloquial (#34): common colloquial forms (obecná čeština: -ej / -ýho / -ejma adjective endings, instrumental plural -ama, sem / sme / ste, the protetic v-, bejt, mlíko) are written into 1-4 standard sentences of the UD Czech treebanks, chosen by the manual UPOS, lemma and features; the original sentence is the target (keep_vocabulary true, only the injected forms differ). A share is already standard and stays unchanged (czech_gen/det/colloquial.py). |
 | Evaluation | reference, judge – reference for the deterministic colloquial->standard variant |
 | Benchmark candidate | no |
 
@@ -5178,6 +5180,7 @@ Rewrite text into a requested register (formal, informal, journalistic, scientif
 - „Přepiš text do spisovné češtiny. Obsah ani slovní zásobu zbytečně neměň.“ *(descriptive)*
 - „Přepiš tuto zprávu do formálního stylu vhodného pro úřední korespondenci.“ *(descriptive)*
 - „Přepiš text odborným stylem.“ *(terse)*
+- „Přepiš následující text v požadovaném stylu a jeho obsah zachovej.“ *(descriptive)*
 
 **Example 1** (representation `plain`; target_register: standard_from_colloquial; keep_vocabulary: False):
 
@@ -5233,6 +5236,8 @@ Change exactly one property of a text - direct <-> indirect speech, narrator per
 - „Převeď přímou řeč v textu na nepřímou. Jinak text neměň.“ *(descriptive)*
 - „Přepiš text tak, aby oslovoval adresáta vykáním místo tykání.“ *(terse)*
 - „Převyprávěj text ve třetí osobě, vypravěčkou je {referent}. Styl a slovní zásobu zachovej.“ *(descriptive)*
+- „Proveď v textu požadovanou změnu a všechno ostatní ponech beze změny.“ *(descriptive)*
+- „Převyprávěj text ve třetí osobě: místo „já“ piš o vypravěči jako o osobě „{referent}“. Styl a slovní zásobu zachovej.“ *(descriptive)*
 
 **Example 1** (representation `plain`; transformation: direct_to_indirect):
 

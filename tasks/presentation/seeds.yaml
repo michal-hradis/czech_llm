@@ -95,6 +95,24 @@ seeds:
     0: {when: {mode: [all_words]}}
     1: {when: {mode: [all_words], tag_names: [upos_codes], include_punctuation: [false]}, states: [tag_names, include_punctuation], renderings: [word_slash], format: own}
     2: {when: {mode: [selected]}}
+  rw.paraphrase:
+    2: {when: {preserve: {contains: terms}}}
+  rw.simplify:
+    0: {when: {audience: [general_public], terms: [explain]}, states: [audience, terms]}
+    1: {when: {audience: [children_10_12]}, states: [audience]}
+    2: {when: {audience: [plain_language_official]}, states: [audience], renderings: [json_wrapper], format: own}
+  rw.register_transfer:
+    0: {when: {target_register: [standard_from_colloquial]}, states: [target_register, keep_vocabulary]}
+    1: {when: {target_register: [formal]}, states: [target_register]}
+    2: {when: {target_register: [scientific]}, states: [target_register]}
+  rw.speech_perspective:
+    0: {when: {transformation: [direct_to_indirect]}, states: [transformation]}
+    1: {when: {transformation: [ty_to_vy]}, states: [transformation]}
+    2: {exclude: "\"vypravěčkou\" presupposes a female narrator; seed 4 is the neutral wording"}
+    4: {when: {transformation: [first_to_third_person]}, states: [transformation]}
+  rw.expand_notes:
+    1: {when: {ordered: [false]}, states: [ordered]}
+    2: {when: {target_style: [news]}, states: [target_style]}
   rw.shorten:
     0: {when: {keep: [[main_message, dates, persons]]}, states: [max_words, keep, no_new_information]}
     1: {states: [max_words]}

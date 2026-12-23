@@ -36,6 +36,11 @@ diagnostics and limitations.
 | `sum.extractive` | `sentence_run` → `extractive_teacher` | item_selection of `k` sentence ids. The teacher writes a reference summary; code selects the sentences (a greedy ROUGE-2 + chrF oracle). |
 | `sum.title` | `title_passage` → `title_teacher` | text: a title or annotation (all five kinds are generated). Gates on length, form, digits and script. |
 | `sum.structured` | `structured_passage` → `structured_teacher` | text_list. Timelines are built and sorted in code from the teacher's (date as written, normalized date, event) triples. |
+| `rw.paraphrase` | `rewrite_passage` → `paraphrase_teacher` | text. Digit groups kept and none added; the `keep` expression and quotations verbatim; length ratio 0.75–1.35; a copy check (chrF ≤ 0.75 strong / 0.9 light, kept items left out). |
+| `rw.simplify` | `rewrite_passage` → `simplify_teacher` | text for the audience. Digit groups kept and none added; length ratio 0.6–1.8; shorter mean sentence length when splitting is allowed. |
+| `rw.register_transfer` (teacher registers) | `rewrite_passage` → `register_teacher` | text in formal / informal / journalistic / scientific / administrative register. Digit groups kept, length ratio 0.5–2.0. `standard_from_colloquial` is the deterministic route `colloquial_injection` ([generation_deterministic.md](generation_deterministic.md)). |
+| `rw.speech_perspective` | `rewrite_passage` → `perspective_teacher` | text with one property changed. At least 60 % of the words kept in order (50 % for a narrator change); direct → indirect loses its quotation marks; ty → vy leaves no 2nd person singular forms. |
+| `rw.expand_notes` (`from_task: ext.atomic_claims`) | `notes_from_claims` → `expand_notes_original` | The original passage, verbatim; the notes are the explicit claims of the passage's accepted claim annotation (#36). No further call. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
 
@@ -335,6 +340,63 @@ and the event.
 has no core until pools exist. The extractive seed that said "Odpověz jejich čísly" now says
 "označeními", since sentence ids can be letters or codes.
 
+### Rewriting (`rw.paraphrase`, `rw.simplify`, `rw.register_transfer`, `rw.speech_perspective`)
+
+`czech_gen/teacher_ext/rewrite.py`, run config `configs/generation/teacher_ext_rewriting.yaml`.
+One sampler, `rewrite_passage`, takes a verbatim passage of running text (not mostly short lines)
+and sets the parameters that depend on it:
+
+- `rw.paraphrase`: `preserve` lists the kinds of items the passage has (names = capitalized words
+  inside sentences, numbers, quotations in quotation marks). With probability `keep_share` one
+  expression of the passage that occurs once (a multiword name or a short quotation) becomes the
+  `keep` input and `preserve` gains `terms`.
+- `rw.speech_perspective`: the transformation is drawn among the configured ones whose surface
+  cue the passage has: quotation marks (direct → indirect), a verb of saying with "že" and no
+  quotation (indirect → direct), first-person forms with a gendered past tense (first → third
+  person; `referent` is a name or "vypravěč / vypravěčka" of that gender), 2nd person singular
+  forms (ty → vy), capitalized polite forms (vy → ty), past-tense verbs without a passive (active →
+  passive), a passive participle with být (passive → active). `third_to_first_person` is not
+  generated (the passage would have to name the new narrator).
+  A cue is a sampling intention: the teacher returns the text unchanged when the construction is
+  absent, and an unchanged answer is accepted with a note.
+
+The teacher's semantic decisions (meaning kept, register reached, audience fit) are trusted. The
+gates are the mechanical ones listed in the table, plus letters of another script or outside the
+Czech alphabet that the input does not have (a Turkish "ı" in a Czech paraphrase). Names checked
+by a 4-letter stem and language id are diagnostics.
+
+**Not done.** No judge, readability model or tagger check (the catalogue's judge and udpipe
+checks): meaning equivalence, register and audience fit are the teacher's. `terms` = keep /
+replace is stated but not checked (the input lists no terms). Real colloquial input and the
+syntax of spoken Czech are not covered.
+
+### Notes expansion (`rw.expand_notes`, reverse construction)
+
+`czech_gen/teacher_ext/notes.py`. The catalogue's main route is reverse construction: notes from a
+paragraph, the paragraph as the target. The notes are the explicit claims of an accepted
+`ext.atomic_claims` record (#36, `claims_teacher`), which decomposes the passage into standalone
+claims covering all its informative content; the target is the passage itself, verbatim, so it
+is human text and needs no further call. The derived instance names the claims record as the
+generator of its `notes` input; the passage is its context source.
+
+A passage is used only when the claims plausibly cover it:
+
+- 3–10 explicit claims of every kind (`claim_types: all`; inferred claims are left out because the
+  passage does not state them);
+- every sentence of the passage states at least one claim;
+- every digit group of the passage occurs in the notes;
+- the passage is contemporary (claims are written in contemporary Czech) and one paragraph of
+  2–8 sentences and 30–150 words.
+
+`ordered` = false shuffles the notes (seeded by the run and the claims record, so validation
+recomputes it). `max_sentences` is the passage's sentence count and `target_style` follows the
+source genre (news / periodical → news, encyclopedic → encyclopedic, administrative → report, else
+neutral).
+
+**Limitations.** The notes are full claim sentences, not terse fragments or abbreviations. A
+claim the teacher missed leaves a detail of the target that the notes do not state; the coverage
+checks reduce this but cannot exclude it. About 30–40 % of claim records pass the checks.
+
 ## Smoke run (2026-12-22)
 
 | | |
@@ -480,6 +542,26 @@ Each of these problems was found while reading the development runs and is now f
 
 **Remaining.** Annotations still contain teacher typos (`vraždvdu`, `přímlskem`) and a stray
 Polish word (`udziałem`); no gate catches those.
+
+## Smoke run of rewriting (2026-12-23)
+
+`configs/generation/teacher_ext_rewriting.yaml` on v0.2 train, Gemma 4 31B IT through
+OpenRouter (Apache 2.0), thinking off. Records and a readable sample are in
+`data/generation/teacher-34-rewriting/` (`sample.md`).
+
+| Task | Accepted | Rejected |
+|---|---|---|
+| `rw.paraphrase` | 9 | 3 (2 too close to the original, 1 sentence count) |
+| `rw.simplify` | 12 | 0 |
+| `rw.register_transfer` (teacher) | 10 | 0 |
+| `rw.speech_perspective` | 13 | 1 (Cyrillic letters) |
+| `ext.atomic_claims` (upstream) | 27 | 3 |
+| `rw.expand_notes` | 9 (from 27 claim records) | – |
+
+All accepted records validate and are presented. Observed: Gemma occasionally writes a word in
+another script or language (Cyrillic, Turkish letters); the script gate retries it. The first
+run's copy check counted names and numbers, which a strong paraphrase must keep; it now leaves
+them out (`_without_kept`), and the three rejections above predate that change.
 
 ## Limitations
 
