@@ -88,6 +88,11 @@ def _gender(t: dict) -> str | None:
     return {"Masc": "male", "Fem": "female"}.get(g)
 
 
+def person_key(key: tuple) -> tuple:
+    """Sort key of a person key (given lemma, surname lemma, gender); the gender may be None."""
+    return (key[0], key[1], key[2] or "")
+
+
 def _case(*ts: dict) -> str | None:
     cs = {(t.get("feats") or {}).get("Case") for t in ts}
     nums = {(t.get("feats") or {}).get("Number") for t in ts}
@@ -208,7 +213,7 @@ class UdPersonMentions(DetSampler):
     def _make(self, ctx, task, spec, doc, stratum, span, toks, rng, no_match):
         text = doc["text"][span[0]:span[1]]
         a = analyze(toks, text)
-        people = sorted(a["full"])
+        people = sorted(a["full"], key=person_key)
         if no_match:
             if not people:
                 return None                      # the other named people are the distractors

@@ -164,3 +164,9 @@ def test_teacher_answers_are_checked():
         gen.parse(T_INST, answer(("Petr Smrž", 2, "full", "nom")))
     with pytest.raises(Skip):                                                    # a possessive cannot be renamed
         gen.parse(T_INST, answer(("Smržův", 1, "other", "nom")))
+
+
+def test_person_order_tolerates_unknown_gender():
+    people = [("Jan", "Novák", None), ("Jan", "Novák", "male"), ("Eva", "Nová", "female")]
+    assert sorted(people, key=ru.person_key)[0] == ("Eva", "Nová", "female")
+    assert sorted(people, key=ru.person_key)[1:] == [("Jan", "Novák", None), ("Jan", "Novák", "male")]
