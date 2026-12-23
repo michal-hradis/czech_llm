@@ -36,6 +36,7 @@ diagnostics and limitations.
 | `sum.extractive` | `sentence_run` → `extractive_teacher` | item_selection of `k` sentence ids. The teacher writes a reference summary; code selects the sentences (a greedy ROUGE-2 + chrF oracle). |
 | `sum.title` | `title_passage` → `title_teacher` | text: a title or annotation (all five kinds are generated). Gates on length, form, digits and script. |
 | `sum.structured` | `structured_passage` → `structured_teacher` | text_list. Timelines are built and sorted in code from the teacher's (date as written, normalized date, event) triples. |
+| `rw.entity_replace` (route `teacher`, #58) | `person_passage` → `rename_teacher` | text_edit: the teacher lists the person's mentions (verbatim, occurrence, full name or surname, case); code inflects the new name from the explicit table and applies the edits. See "Renaming a person" below. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
 
@@ -334,6 +335,36 @@ and the event.
 **Presentation.** Seeds cover timeline, arguments and thesis. `key_facts` is generated, but it
 has no core until pools exist. The extractive seed that said "Odpověz jejich čísly" now says
 "označeními", since sentence ids can be letters or codes.
+
+### Renaming a person (`rw.entity_replace`, route `teacher`)
+
+`czech_gen/teacher_ext/rename.py`, config `configs/generation/teacher_entity_rename.yaml`.
+
+- **Sampling.** A clean born-digital passage names a person in the nominative with one of the
+  24 first names of the declension table of `det/rename.py`, followed by a surname. A woman's
+  surname must end in -á, because "Petra Nováka" is a man in the genitive. The name must not
+  be part of a longer capitalized chain. With `min_stem_count` (default 2) the surname's stem
+  occurs at least twice, which favours inflected mentions. The new name is drawn from the
+  table, same gender, not occurring in the passage. The person as written and the new name
+  are part of the instruction before the teacher is asked.
+- **Teacher.** It only locates the mentions: each verbatim with its occurrence, kind (`full`,
+  `surname` or `other`) and case. Code inflects the new name in that case from the table and
+  applies the edits.
+- **Checks.**
+  - every mention is found at its occurrence, with no overlaps, 1–6 mentions;
+  - a full mention is a form of the first name fitting the case (the table form, or -ovi in the
+    dative and locative of a man's name), followed by a word with the surname's stem;
+  - a surname mention is one word with the stem;
+  - every word of the passage starting with the stem is inside a mention, so no mention and no
+    possessive is left behind;
+  - the instruction's nominative full name is among the mentions;
+  - a vocalizable preposition (s/se, z/ze, k/ke, v/ve) keeps its form with the new name.
+
+  A mention of kind `other` (first name alone, initials, a possessive) cannot be renamed
+  here: the passage gives no record (skip).
+- **Limits.** Mention identity and the cases of surname mentions are silver; surname forms
+  are checked by stem only. Most news passages name a person once or twice, mostly in the
+  nominative.
 
 ## Smoke run (2026-12-22)
 

@@ -1,0 +1,23 @@
+# Renaming a specified person in real UD text (#58, route ud_gold; czech_gen/det/rename_ud.py):
+# consecutive sentences of one UD Czech document that name a person; the mentions and their
+# cases come from the manual annotation (PROPN NameType Giv/Sur, Case), the new name from the
+# explicit declension table. A no-match share renames a person who does not occur. Dataset v0.2
+# train, definitive bench-0.2 exclusions; no teacher, so a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_entity_rename_ud.yaml --out data/generation/det-58-rename/ud
+#   uv run czech-gen generate --config ... --out ...
+#   uv run czech-gen validate --config ... --out ...
+name: det-entity-rename-ud
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 58
+tasks:
+  rw.entity_replace:
+    n: 100
+    route: ud_gold
+    sampler: ud_person_mentions
+    generator: ud_rename_target
+    length_words: [15, 250]
+    no_match_share: 0.1        # rename a table person who does not occur (n_mentions 0)

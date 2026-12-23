@@ -1,0 +1,31 @@
+# Renaming a specified person in natural text with a teacher (#58, route teacher;
+# czech_gen/teacher_ext/rename.py): clean born-digital passages naming a person whose first name
+# is in the declension table; the teacher lists the person's mentions with their cases, code
+# inflects the new name from the table and applies the edits. Silver records.
+#
+#   uv run czech-gen sample      --config configs/generation/teacher_entity_rename.yaml --out DIR
+#   uv run czech-gen teacher-run --config ... --out DIR
+#   uv run czech-gen validate    --config ... --out DIR
+name: teacher-entity-rename-smoke
+mode: smoke                    # temporary teacher endpoint: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 58
+
+teachers:
+  gemma-31b-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 8
+teacher: {profile: gemma-31b-or, max_attempts: 2}
+
+tasks:
+  rw.entity_replace:
+    n: 30
+    route: teacher
+    sampler: person_passage
+    generator: rename_teacher
+    unit: passage
+    length_words: [30, 250]
+    min_stem_count: 2          # the surname's stem occurs at least twice (inflected mentions)
+    mixture: {by: genre, weights: {news: 2, web: 1, encyclopedic: 1}}

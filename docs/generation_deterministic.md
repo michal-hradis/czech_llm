@@ -339,8 +339,41 @@ occurs outside the recorded mentions, also in the real background of the inserti
   with another first name (then the target is always named in full).
 - **Limits.** Person names of one gender and number only (no agreement changes), a small name
   table, no aliases, pronoun coreference or first-name-only mentions; template sentences are not
-  about the passage's topic. Real natural text, where a teacher (or UD gold proper nouns)
-  locates the mentions and the replacement is inflected (#52), is a later route.
+  about the passage's topic.
+- **Real text, route `ud_gold`** (`czech_gen/det/rename_ud.py`, config
+  `configs/generation/det_entity_rename_ud.yaml`). Passages are consecutive sentences of one UD
+  document, the text unchanged, and the mentions are read from the manual annotation:
+  - a full mention is exactly two adjacent PROPN tokens, NameType=Giv then NameType=Sur, of one
+    singular case;
+  - a surname mention is a lone NameType=Sur token with the person's lemma and gender, used only
+    when no other person of the passage has that surname and gender;
+  - the case is the UD Case feature.
+
+  A passage is used only when the reference is unambiguous and complete: the given name never
+  alone, no name inside a longer chain (Jan Amos Komenský), no word derived from the surname
+  (a possessive would keep the old name), 1–6 mentions. Among up to six candidate windows of a
+  document, the one with the most mentions is taken.
+
+  The instruction's nominative is the passage's nominative full mention, or for a man the UD
+  lemmas. UD lemmatizes women's surnames to the male form, so a woman needs a nominative
+  mention. `old_acc` is given only when the passage has an accusative full mention; otherwise
+  the cores naming the person in the nominative are used.
+
+  `no_match_share` (default 0.1) asks to rename a person of the table who does not occur, in a
+  passage with other named people. The new name comes from the table, and the vocalization
+  guard covers s/se, z/ze, k/ke and v/ve. Validation re-derives the mentions from the treebank.
+- **Natural text, route `teacher`:** see docs/teacher_generation_ext.md. The teacher locates
+  the mentions and their cases; code inflects the new name.
+
+Smoke runs (2026-12-23, v0.2 train):
+- **`ud_gold`** (`data/generation/det-58-rename/ud`): 100 records, all accepted. Mentions per
+  record: 0 (13), 1 (74), 2 (12), 3 (1). 8 records have surname mentions. Cases: nom 72, gen 13,
+  ins 8, acc 4, dat 3, loc 1. 81 men, 19 women. Sample: `data/generation/det-58-rename/ud/sample.md`.
+- **`teacher`** (Gemma 4 31B on OpenRouter, `data/generation/det-58-rename/teacher` and
+  `teacher-v2`): 31 + 9 instances, 29 + 7 accepted. One skip, a mention of another kind
+  ("Ondrej Gizman"). One rejection: overlapping mentions, and "Harbour" taken for the surname
+  stem. Mostly one or two nominative mentions; `min_stem_count` raises the share of inflected
+  ones. Sample: `data/generation/det-58-rename/teacher/sample.md`.
 
 ## Unit alignment and continuation (#28)
 
