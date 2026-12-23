@@ -341,6 +341,9 @@ seeds:
   sem.multi_passage_qa:
     1: {renderings: [answer_with_quote]}
 
+  comp.classify_then_extract:
+    0: {exclude: "names one category (kultura) and one entity type (osoba); generated categories and types vary"}
+    1: {when: {entity_types: [[organizace]]}, states: [categories, entity_types]}
   comp.retrieve_summarize:
     0: {when: {max_sentences: [3]}, states: [max_sentences]}
     1: {states: [show_selection], renderings: [plain], format: own}   # its wording gives the empty answer

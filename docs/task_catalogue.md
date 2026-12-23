@@ -7622,7 +7622,7 @@ Classify several passages under user-defined categories and extract entities onl
 | Inputs | `passages`: 3-6 numbered passages, 20-150 words each; `categories`: 2-5 user categories with short definitions (incl. 'jiné'); `target_category`: the category whose passages are used for extraction |
 | Canonical target | `spans` – Spans with source_id = passage id. Derivation: cls.custom_categories labels per passage; filter passages with target_category; keep the ext.ner spans of those passages restricted to entity_types. Deterministic given both component targets. |
 | Representations | **span_list** (default), grouped, json_records, json_offsets |
-| Generation | **hybrid** – Classification: teacher with two-prompt agreement (+ judge on disagreement) under the given definitions; ext.ner spans as in ext.ner (gold CNEC sentences or validated silver). Filtering and projection are deterministic. |
+| Generation | **hybrid** – Classification: teacher with two-prompt agreement (+ judge on disagreement) under the given definitions; ext.ner spans as in ext.ner (gold CNEC sentences or validated silver). Filtering and projection are deterministic. Implemented route (#107, classify_extract_from_ner + classify_extract_teacher): the passages are accepted label_set=all ext.ner records of the run (the upstream record and 2-5 partner records of other documents and components), so the entity spans are reused, not annotated again; records with nested annotation give 1-3 requested types (outermost spans among them), records with outermost spans only the full type set. Categories are topics hinted by the passages plus random ones (2-4, with names, definitions or definitions with exclusions); the target category is hinted by the upstream passage, or in empty_share of the instances hinted by none. One teacher call labels every passage (the cls.custom_categories prompt and checks, multi-label), without seeing the target category; the spans are then filtered by the labels and the requested types in code. Silver: one classification prompt, no judge; report_classification=true is not generated. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
@@ -7636,6 +7636,10 @@ Classify several passages under user-defined categories and extract entities onl
 
 - „Urči, které pasáže se týkají kultury (umění, divadlo, film, literatura), a jen z nich vypiš jména osob v přesném tvaru z textu.“ *(descriptive)*
 - „Roztřiď pasáže do kategorií {categories} a z pasáží v kategorii {target_category} vypiš všechny organizace. Pokud v ní žádná pasáž není, napiš „Žádné“.“ *(explicit_output)*
+- „Urči, které pasáže patří do kategorie „{target_category}“, a jen z nich vypiš požadované pojmenované entity v přesném tvaru z textu.“ *(descriptive)*
+- „Zařaď pasáže do uvedených kategorií. Z pasáží v kategorii „{target_category}“ vypiš všechny entity požadovaných typů přesně tak, jak jsou napsány; ostatní pasáže ignoruj.“ *(explicit_output)*
+- „Jen z pasáží v kategorii „{target_category}“ vypiš entity zadaných typů.“ *(terse)*
+- „Potřebuji z těchto textů vybrat ty, které spadají do kategorie „{target_category}“, a vypsat z nich jména podle zadaných typů.“ *(user_request)*
 
 **Example 1** (representation `span_list`; entity_types: [osoba]; n_passages: 3; report_classification: False):
 

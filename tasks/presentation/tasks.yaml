@@ -1771,6 +1771,31 @@ tasks:
     input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
     shuffle: true
 
+  comp.classify_then_extract:
+    empty: true          # the same clause whatever the result (no passage in the category, or no entity)
+    fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: '; každý objekt má navíc klíč "zdroj" s označením pasáže',
+           typ_value: 'kategorie entity, "zdroj": označení pasáže'}
+    partition: {}
+    input_placeholders: [categories, target_category]
+    core_placeholders: [target_category]
+    stated:
+      - param: categories
+        text: ["Kategorie: {categories}.", "Použij tyto kategorie: {categories}.", "Možné kategorie pasáží: {categories}."]
+      - param: other
+        note: membership by what the passage is about (the categories teacher's rule)
+        text: ["Pasáž patří do kategorie, jen když je o ní; pouhá zmínka nestačí.", "O zařazení rozhoduje, čeho se pasáž týká, ne jednotlivé zmínky.", ""]
+      - param: entity_types
+        text: ["Hledej jen tyto typy: {types}.", "Vypisuj jen entity typu {types}.", "Zajímají mě pouze tyto kategorie entit: {types}."]
+      - param: nesting
+        note: outermost spans among the requested types
+        text: ["Když je jeden hledaný výraz součástí jiného hledaného výrazu, uveď jen ten delší.", "U vnořených entit uveď jen tu nejširší.", ""]
+    unstated: {n_passages: the input shows it}
+    supported: {report_classification: [false]}   # the passage ids in the answer are not generated
+    renderings:
+      exclude: {json_offsets: "the spans come from several passages (offsets need one source text)"}
+    input: [{field: passages, kind: texts}]
+    shuffle: true
+
   sum.focused:
     partition: {}
     stated:
