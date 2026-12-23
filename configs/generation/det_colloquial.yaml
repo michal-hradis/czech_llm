@@ -21,7 +21,7 @@ tasks:
     generator: standard_original
     length_words: [5, 120]
     sentences: [1, 4]
-    unchanged_share: 0.07
+    unchanged_share: 0.08
     parameters:
       target_register: standard_from_colloquial
       keep_vocabulary: true

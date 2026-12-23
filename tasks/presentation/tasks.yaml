@@ -122,6 +122,32 @@ tasks:
     stated: []
     input: [{field: text, kind: text}]
 
+  corr.grammar_correct:
+    empty: true
+    partition: {}
+    stated:
+      - param: also_spelling
+        when: {also_spelling: [true]}
+        text: ["Oprav i pravopisné chyby.", "Opravuj gramatické i pravopisné chyby.", "Oprav také překlepy a pravopis."]
+      - param: also_spelling
+        when: {also_spelling: [false]}
+        text: ["Opravuj jen gramatiku, pravopis neřeš.", "Oprav pouze gramatické chyby."]
+    unstated: {error_source: how the errors arose does not change what is corrected}
+    supported: {error_source: [synthetic]}
+    renderings:
+      exclude: {flagged_spans: the cores ask to correct; flagging without correcting is another task}
+    input: [{field: text, kind: text}]
+
+  corr.abbreviation_expand:
+    empty: true
+    partition: {}
+    stated:
+      - param: inflect
+        text: ["Plné znění uveď ve tvaru, který vyžaduje věta.", "Rozepsané slovo vždy vyskloňuj podle kontextu.", ""]
+    unstated: {}
+    supported: {scope: [all], inflect: [true]}
+    input: [{field: text, kind: text}]
+
   corr.spelling_correct:
     empty: true
     partition: {}
@@ -657,6 +683,22 @@ tasks:
         note: arguments are ordered as in the text
         text: ["Řaď je tak, jak jdou v textu.", "Zachovej pořadí, v jakém je autor uvádí."]
     supported: {mode: [timeline, arguments, thesis]}
+    input: [{field: text, kind: text}]
+
+  hist.archaism_explain:
+    empty: true
+    partition: {}
+    stated:
+      - param: _fields
+        note: the fields of a record are part of the output specification
+        text:
+          - "Ke každému výrazu uveď jako „vyznam“ jeho stručný význam v dnešní češtině (nejvýše 12 slov) a výraz opiš přesně, jak je v textu."
+          - "U každého výrazu napiš krátké vysvětlení v současné češtině; výraz ponech v podobě z textu."
+      - param: max_items
+        text: ["Uveď nejvýše {max_items} výrazů.", "Vyber nanejvýš {max_items} nejdůležitější."]
+    unstated: {}
+    supported: {mode: [find_and_explain]}
+    param_placeholders: [max_items]
     input: [{field: text, kind: text}]
 
   hist.modernize:

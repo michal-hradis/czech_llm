@@ -1396,7 +1396,7 @@ Correct grammatical errors (agreement, case government, verb forms, word forms) 
 | Sources | resources: `akces_gec`, `dataset_contemporary`, `teacher_llm`; select: period: 1990-2009, 2010+; unit: passage; length: 5–150 words. AKCES-GEC/GECCC provide real errors with references (NC licence). Synthetic errors on clean text use morphology (morfflex) to swap case/number/gender forms in agreement chains. |
 | Canonical target | `text_edit` – Edit types follow GECCC (e.g. MORPH, SPELL, PUNCT, WO, LEX); minimal edits. |
 | Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans |
-| Generation | **hybrid** – Real annotations where available; synthetic morphological corruption (deterministic inverse) for clean text; teacher correction for native web text, validated by a judge for minimality and meaning preservation. |
+| Generation | **hybrid** – Real annotations where available; synthetic morphological corruption (deterministic inverse) for clean text; teacher correction for native web text, validated by a judge for minimality and meaning preservation. Implemented (#34): the synthetic route on UD Czech sentences without MorfFlex (czech_gen/det/grammar.py). An error replaces a word by another form of its lemma attested in the treebank file, differing in the feature the error is about: adjective/determiner agreement with the following noun (case, number), noun case after a preposition, finite verb number, past participle gender/number; a form that is ever a reading of the original features is not used. Edits are typed MORPH (and SPELL for the optional misspellings with also_spelling); 15 % of the inputs are left correct. |
 | Evaluation | reference, silver – GECCC references; silver (validated teacher) references for native web text |
 | Benchmark candidate | yes (contemporary) |
 
@@ -1561,7 +1561,7 @@ Expand abbreviations in context, in the correct grammatical form (e.g. "v r. 192
 | Sources | resources: `dataset_historical`, `dataset_contemporary`, `abbreviation_list`, `teacher_llm`; unit: passage; length: 10–200 words. Select passages with at least one abbreviation from the list; historical administrative text (psp.cz) is rich in them. |
 | Canonical target | `text_edit` – Edits are exactly the abbreviation spans. |
 | Representations | **corrected_text** (default), edit_list, edit_json |
-| Generation | **hybrid** – Candidate expansions from the abbreviation list; the teacher chooses the sense and inflected form; edits outside abbreviation spans are rejected. Contemporary text can be produced in reverse (abbreviate full forms deterministically). |
+| Generation | **hybrid** – Candidate expansions from the abbreviation list; the teacher chooses the sense and inflected form; edits outside abbreviation spans are rejected. Contemporary text can be produced in reverse (abbreviate full forms deterministically). Implemented (#34): the reverse route for contemporary text with an explicit table of 24 common abbreviations (czech_gen/det/abbreviations.py), scope all and inflect true; the original is the target. The teacher route for historical text is not implemented. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
@@ -1781,7 +1781,7 @@ Identify archaic words/expressions in a historical passage and explain their mea
 | Sources | resources: `dataset_historical`, `wiktionary_cs`, `teacher_llm`; select: period: pre1800, 1800-1849, 1850-1899, 1900-1944; unit: passage; length: 20–200 words |
 | Canonical target | `records` – Fields: vyraz (verbatim span), vyznam (short contemporary gloss); vyraz is span-anchored. |
 | Representations | **lines** (default), json, markdown_table |
-| Generation | **hybrid** – Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present. |
+| Generation | **hybrid** – Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present. Implemented (#34), without Wiktionary and judge: find_and_explain by the teacher (expressions anchored verbatim by code, glosses at most 12 words; czech_gen/teacher_ext/archaism.py). given_expressions is not generated yet. |
 | Evaluation | silver, judge – expression recall against silver list automatic; glosses by judge |
 | Benchmark candidate | yes (historical) |
 

@@ -8,15 +8,16 @@
 * summaries.py    sum.extractive (oracle against a teacher reference), sum.title, sum.structured
 * rewrite.py      rw.paraphrase, rw.simplify, rw.register_transfer (teacher registers), rw.speech_perspective
 * notes.py        rw.expand_notes from the atomic claims of a passage (the passage is the target)
+* archaism.py     hist.archaism_explain (find and explain; given expressions as a projection)
 
 See docs/teacher_generation_ext.md for what each generator checks and its limits.
 """
 
 from __future__ import annotations
 
-from . import classify, keywords, notes, ocr, orthography, rewrite, shorten, summaries
+from . import archaism, classify, keywords, notes, ocr, orthography, rewrite, shorten, summaries
 
-MODULES = (ocr, orthography, shorten, keywords, classify, summaries, rewrite, notes)
+MODULES = (ocr, orthography, shorten, keywords, classify, summaries, rewrite, notes, archaism)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

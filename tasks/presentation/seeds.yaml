@@ -95,6 +95,8 @@ seeds:
     0: {when: {mode: [all_words]}}
     1: {when: {mode: [all_words], tag_names: [upos_codes], include_punctuation: [false]}, states: [tag_names, include_punctuation], renderings: [word_slash], format: own}
     2: {when: {mode: [selected]}}
+  hist.archaism_explain:
+    1: {when: {mode: [given_expressions]}}
   rw.paraphrase:
     2: {when: {preserve: {contains: terms}}}
   rw.simplify:
