@@ -29,6 +29,7 @@ Task-specific samplers and local generators, by family:
 * record_synth.py    synthetic holdings for gen.record_operations (#75)
 * rename.py          renaming a specified person with Czech inflection (#58)
 * sections.py        topic segmentation, block types and synthetic newspaper pages (#34)
+* syntax.py          school sentence constituents and clauses from UD dependencies (#28)
 * ud_extract.py      words by UD part of speech, feature or relation (#28) and search for every
                      form of a lemma (#35), from the UD Czech treebanks
 * metadata.py        document metadata visible in the text, from the catalogue record (#34)
@@ -46,13 +47,13 @@ from __future__ import annotations
 from . import (abbreviations, alignment, anonymize, classification, colloquial, correction, documents,
                grammar, hypotheses, infill, inline, lemma_restore, lexical, metadata, mixed_language,
                morph_tool, morphology, numeric, record_ops, record_synth, records, rename, rename_ud, sections,
-               segmentation, selective, structure, ud_extract, versions)
+               segmentation, selective, structure, syntax, ud_extract, versions)
 from .common import rechecked
 
 MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses,
            structure, versions, selective, inline, numeric, records, record_ops, anonymize, rename, alignment,
            lexical, mixed_language, sections, ud_extract, metadata, record_synth, rename_ud, colloquial,
-           grammar, abbreviations, morph_tool)
+           grammar, abbreviations, morph_tool, syntax)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it

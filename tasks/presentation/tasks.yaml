@@ -461,6 +461,19 @@ tasks:
     core_placeholders: [[command]]
     input: [{field: text, kind: text}]
 
+  morph.syntax_constituents:
+    empty: true          # the same clause whatever the result, so it does not give the answer away
+    fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: '; "typ" je název větného členu nebo druhu věty z požadavku',
+           typ_value: 'název členu nebo věty, např. "podmět"'}
+    partition: {}
+    stated: []
+    unstated: {constituents: "the command (input) states them", extent: "the command (input) states it"}
+    renderings:
+      exclude: {inline_tags: "most labels (příslovečné určení, hlavní věta, vedlejší věta) are not valid tag names"}
+    input_placeholders: [command]
+    core_placeholders: [[command]]
+    input: [{field: text, kind: text}]
+
   ext.text_diff:
     empty: true
     partition: {unit: [word, sentence]}

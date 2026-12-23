@@ -59,6 +59,7 @@ twice, or `scripts/gen_chain.sh`; `det_mixed_language.yaml` also runs a teacher.
 | `morph.lemmatize` | `ud_sentences` → `ud_annotation` | 1–3 UD sentences, with the treebank lemmas anchored to the input. Selected words are verbatim token spans. With `length_bins`, longer contiguous passages of one document (#59). | mode all_words / selected; lemma_convention ud / dictionary |
 | `morph.text_restore` | `text_restore_from_lemmas` → `restore_from_lemmas` | Derived from accepted `morph.lemmatize` records (`from_task`): the same passage with lemmas written over the words; the target is the original. See [inverse lemmatization](#inverse-lemmatization-59). | mode all_words / selected; n_selected 1–6; features none / given |
 | `morph.word_extract` | `ud_word_passages` → `ud_word_spans` | 1–3 UD sentences and a criterion of the manual annotation sampled in code (see [Words by UD annotation](#words-by-ud-annotation-and-every-form-of-a-lemma-28-35)): a part of speech, a part of speech with one feature value, or the head words of a dependency relation. The target is the matching tokens, verbatim with offsets, label `slovo`. Run config `configs/generation/det_ud_extract.yaml`. | criterion upos / feature / deprel; result nonempty / empty |
+| `morph.syntax_constituents` | `ud_syntax_sentences` → `ud_syntax_spans` | One UD sentence and a plan sampled in code (see [School constituents and clauses](#school-constituents-and-clauses-28)): 1–3 members (podmět, přísudek, předmět, příslovečné určení, přívlastek) of a simple sentence, or the main and/or subordinate clauses of a sentence of at least two clauses. The Czech request (`command`) states the conventions of the answer. The target is spans of the sentence labelled with the requested names, recomputed from the manual dependencies. Run config `configs/generation/det_syntax.yaml`. | constituents (sampled); extent full_phrase / head_word |
 | `morph.pos_tag` | `ud_sentences` → `ud_annotation` | UD UPOS, as above. In selected mode, categorially ambiguous words. | mode; tag_names; tagset_scope (rendering) |
 | `morph.feature_identify` | `ud_sentences` → `ud_annotation` | One word with 1–3 requested UD features, or "all". Forms that the treebank annotates with several feature sets are preferred. | features; n_words 1 |
 | `morph.lemmatize`, `morph.pos_tag`, `morph.feature_identify` (route `tool_silver`) | `tool_sentences` → `tool_annotation` | The same tasks on general-corpus passages (contemporary, historical, OCR) from one stored UDPipe annotation; silver. See [Tool-silver morphology](#tool-silver-morphology-52). Config `configs/generation/morph_tool.yaml`. | as above; period contemporary / historical; lemma_convention dictionary |
@@ -688,10 +689,62 @@ the answer.
   never depends on those UD lemma conventions. Sentence units must agree with the prose splitter.
   Tool-silver lemmas (UDPipe, MorphoDiTa) wait for #52.
 - **Limits.** Contemporary UD text only; most lemma searches find one or two forms. School
-  constituents (`morph.syntax_constituents`) are not generated: the catalogue's mapping is
-  unreliable for předmět (obl:arg is only partly annotated), přívlastek and the compound
-  predicate (modal + infinitive is xcomp in UD), and clauses need non-nested, non-coordinated
-  subtrees.
+  constituents are generated separately (next section).
+
+## School constituents and clauses (#28)
+
+`morph.syntax_constituents` (`czech_gen/det/syntax.py`) maps the manual UD dependencies of one
+sentence to Czech school analysis. As for `morph.word_extract`, a JSON plan (`plan`, never shown)
+gives the Czech request (`command`) and the answer, and validation recomputes the answer from the
+treebank. The request names the constituents and states every convention the answer depends on;
+sentences whose analysis the mapping does not decide are skipped, never labelled.
+
+- **Members, simple sentences only** (one clause; the root a verbal predicate or a nominal
+  predicate with a copula; no coordinated predicates):
+  - podmět = nsubj, nsubj:pass; předmět = obj, iobj, obl:arg; příslovečné určení = obl and
+    advmod (not particles: PART, advmod:emph); přívlastek = amod, nmod, det, nummod and a
+    non-finite acl. Coordinated members belong to the first member's label.
+  - přísudek = the root with aux, aux:pass, cop, expl:pv, expl:pass; a modal or phase verb
+    (moci, muset, chtít, mít, smět, umět, začít, přestat …) with its infinitive. One span per
+    contiguous piece ("nebude | spěchat"). Other xcomp (doplněk) are skipped.
+  - full_phrase: the member's subtree with its preposition, dependents and coordinated members,
+    without edge punctuation or edge particles ("také na syna" → "na syna"); a span inside
+    another of the same label is not listed. head_word: the head word of each member and of
+    each coordinated member, without the preposition.
+  - obl:arg is annotated in every treebank we use (UD 2.x from PDT-C: CAC 10.9k obl:arg vs
+    26.8k obl, FicTree 4.9k vs 9.8k, PDT 79k vs 169k), so předmět vs příslovečné určení follows
+    the treebank's valency decision; the request defines předmět as a required complement.
+- **Clauses:** heads of advcl, ccomp, csubj, acl:relcl and finite acl are subordinate; a verb
+  coordinated with a clause head is a clause of its own only with its own subject or
+  conjunction (otherwise a multiple predicate, one clause, as the request says). A clause is its
+  words minus embedded clauses, without separating commas; the subordinating conjunction or
+  relative word belongs to it, a coordinating conjunction to the clause it introduces. Requests
+  with an answer use sentences of at least two clauses; the empty request asks a simple
+  sentence for its subordinate clauses.
+- **Skipped:** sentences with quotation marks or a colon (direct speech is ccomp in UD) or an
+  abbreviation (Abbr=Yes: its period is a token of its own), a
+  subordinate clause without a conjunction or a relative / interrogative word (reported speech
+  without quotation marks: "…, nastal čas uvažovat o prodeji, říká"), appos,
+  dep, orphan, parataxis, obl:agent (a předmět in school grammar), transgressives (advcl:pred,
+  non-finite advcl such as "než nemít souseda"), numeral heads (nummod:gov, det:numgov: "pět
+  lidí"), copulas with an adverbial, numeral or prepositional predicate ("tady je", "školáků je
+  málo", "jsem v záhadě"), prepositional nmod of a
+  nominal predicate (UD attaches clause adverbials there: "jsou ve skutečnosti příspěvky"), a
+  requested span that is not contiguous (a main clause interrupted by a relative clause), and
+  for head_word a head of a multiword name (flat, fixed, compound).
+- **Yield:** of the 18,929 PDT-C dev sentences of 4-40 words, 22 % are usable for members (the
+  main losses: quotation marks or a colon 12 %, abbreviations 10 %, coordinated predicates 9 %,
+  relative and other clauses 18 %, adverbial copulas 6 %) and 61 % for subordinate clauses.
+- **Smoke** (`det_syntax.yaml`, 200 records, v0.2 train, 8,317 eligible UD documents): 339
+  documents tried, 139 without a usable sentence; 200 accepted, 0 rejected; 150 member and 50
+  clause requests (30 head_word), 27 empty answers; sampling took 32 s; 200 exported examples (grouped, span_list,
+  json_records; inline_tags is excluded because most labels are not valid tag names). A
+  reading of 40 random records found the answers consistent with school analysis except where
+  the treebank's attachment differs from it (a locative attached to a noun object: "má sídlo v
+  Duncanu" gives the předmět "sídlo v Duncanu").
+- **Not done:** a tool_silver route over the UDPipe annotation (#52): the catalogue requires two
+  parsers to agree and one UDPipe model is installed; historical text (no treebank);
+  doplněk, přístavek and several-clause member analysis.
 ## Document metadata (#34)
 
 `ext.metadata` (`czech_gen/det/metadata.py`) takes its reference values from the document's own
@@ -800,9 +853,7 @@ Each of the following is a known gap. For each one, the sampler refuses a config
 doesn't make, rather than mislabelling it.
 
 - **Catalogue tasks without a generator** (no config in `configs/generation/`): morph.inflect,
-  morph.agreement_transform, lex.derivation and morph.syntax_constituents need MorfFlex, DeriNet
-  or a reliable UD-to-school-constituent mapping (see
-  [Words by UD annotation](#words-by-ud-annotation-and-every-form-of-a-lemma-28-35));
+  morph.agreement_transform and lex.derivation need MorfFlex or DeriNet;
   corr.asr_cleanup needs spoken-style source text. Teacher-side tasks that use deterministic
   parts (cls.topic, tr.align, tr.error_detect, discourse labels) are in the teacher and
   evaluation docs.
