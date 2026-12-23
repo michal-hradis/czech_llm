@@ -1,6 +1,8 @@
-# qwen3-0.6b-pilot-fast.yaml with smaller micro-batches for one 24 GB GPU (RTX 4090, A5500); #62.
-# Training steps benchmarked on an RTX PRO 6000 with the process capped at 22.5 GiB; not verified on a real 24 GB card.
-# N GPUs: per_device_train_batch_size x accumulation x N = 64 (4 GPUs: gradient_accumulation_steps=2).
+# qwen3-0.6b-pilot-fast.yaml for one 24 GB GPU (RTX 4090, A5500); #62, docs/training.md "24 GB GPUs".
+# Same data, 64 examples per step, loss and optimizer; activations and logits trimmed to fit.
+# Verified end to end on an RTX 4090 with PyTorch capped at 17.5 GiB (the card shared with other processes):
+#   CUDA_VISIBLE_DEVICES=0 czech-train train configs/training/qwen3-0.6b-pilot-24gb.yaml --memory-gib 17.5
+# N GPUs: per_device_train_batch_size x accumulation x N = 64 (4 GPUs: gradient_accumulation_steps=1).
 name: qwen3-0.6b-pilot-24gb
 seed: 0
 model:
@@ -8,6 +10,8 @@ model:
   revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
   attn_implementation: flash_attention_2
   compile_layers: true    # ~15 s at the start
+  activation_memory_budget: 0.3   # recompute cheap ops in the backward: -55% activations, -13% speed
+  loss_chunk_tokens: 1024         # logits never exist for a whole micro-batch
 data:
   train: ["${CZECH_CORPUS_DATA}/generation/pilot-export/train.jsonl"]
   val_fraction: 0.01
@@ -17,9 +21,9 @@ data:
 training:
   learning_rate: 2.0e-5
   num_train_epochs: 2
-  per_device_train_batch_size: 8
-  per_device_eval_batch_size: 4
-  gradient_accumulation_steps: 8
+  per_device_train_batch_size: 16   # micro-batches of ~8k tokens: fewer, larger ones keep the GPU busy
+  per_device_eval_batch_size: 8
+  gradient_accumulation_steps: 4
   eval_steps: 250
   save_steps: 500
 clearml:

@@ -24,6 +24,9 @@ uv run czech-train prepare configs/training/qwen3-0.6b-pilot-fast.yaml [--world-
 # 3. Train on one GPU (optimized path, 64 examples per step; pick an idle GPU).
 CUDA_VISIBLE_DEVICES=0 uv run czech-train train configs/training/qwen3-0.6b-pilot-fast.yaml
 
+# 3a. One 24 GB GPU (RTX 4090, A5500); --memory-gib caps PyTorch's memory on a card shared with other processes.
+CUDA_VISIBLE_DEVICES=0 uv run czech-train train configs/training/qwen3-0.6b-pilot-24gb.yaml --memory-gib 17.5
+
 # 3b. DDP: keep per-device batch x accumulation x GPUs = 64 (here 32 x 1 x 2).
 CUDA_VISIBLE_DEVICES=0,1 uv run torchrun --nproc-per-node 2 -m czech_train.cli train \
     configs/training/qwen3-0.6b-pilot-fast.yaml --set training.gradient_accumulation_steps=1
@@ -85,8 +88,8 @@ then lack their primary scores. `vllm_local.yaml` sends
 | command | does | options |
 |---|---|---|
 | `prepare CONFIG` | tokenise into the cache, print statistics and the batch plan | `--world-size N`, `--num-proc N`, `--set` |
-| `train CONFIG` | train, checkpoint, export `final/` (launch with `torchrun` for DDP) | `--resume`, `--allow-config-change`, `--set` |
-| `bench CONFIG` | training throughput and peak memory, no checkpoints or eval | `--steps` (60), `--warmup` (15), `--memory-gib` (cap to emulate a smaller card), `--set` |
+| `train CONFIG` | train, checkpoint, export `final/` (launch with `torchrun` for DDP) | `--resume`, `--allow-config-change`, `--memory-gib` (cap PyTorch's memory per process, for a shared GPU), `--set` |
+| `bench CONFIG` | training throughput and peak memory, no checkpoints or eval | `--steps` (60), `--warmup` (15), `--memory-gib` (cap: a shared or emulated smaller card), `--set` |
 | `export CHECKPOINT` | BF16 HF model for inference | `--out DIR` (required) |
 
 `bench` writes `$CZECH_CORPUS_DATA/training/bench/<name>/bench.json` and refuses an existing one,
@@ -95,12 +98,12 @@ one epoch.
 
 ### Presets (`configs/training/`)
 
-All give 64 examples per optimizer step on one RTX PRO 6000 (96 GB) and pin the model revision.
+All give 64 examples per optimizer step and pin the model revision; all but `-24gb` are for one RTX PRO 6000 (96 GB).
 
 | preset | path | micro-batch × accumulation |
 |---|---|---|
 | `qwen3-0.6b-pilot-fast` | optimized | 32 × 2 |
-| `qwen3-0.6b-pilot-24gb` | optimized, for 24 GB cards (not verified on one, see [Known limits](#known-limits)) | 8 × 8 |
+| `qwen3-0.6b-pilot-24gb` | optimized + activation budget + chunked loss, for 24 GB cards (verified on an RTX 4090, [24 GB GPUs](#24-gb-gpus)) | 16 × 4 |
 | `qwen3-0.6b-pilot` | reference (padded, SDPA) | 4 × 16 |
 | `qwen3-1.7b-pilot`, `qwen3-4b-pilot`, `eurollm-1.7b-pilot` | optimized | 16 × 4, 4 × 16, 16 × 4 |
 | `qwen3.5-2b-pilot` | padded `batch_rebalance` + compiled layers ([Models](#models)) | 8 × 8 |
@@ -115,10 +118,10 @@ Unknown sections, and unknown keys in `model`, `data` and `clearml`, are errors.
 | `name` | run name: the run directory and the ClearML task name (required) |
 | `seed` | model/Trainer seed, data order and the validation split (0) |
 | `output_root`, `cache_root` | `${CZECH_CORPUS_DATA}/training/runs`, `.../training/cache` |
-| `model` | `name` (Hub id or local directory), `revision` (`main`; resolved to a commit and recorded), `attn_implementation` (`sdpa`), `dtype` of the weights (`float32`), `use_kernels` (`false`), `supervised_logits_only` (`true`), `compile_layers` (`false`) |
+| `model` | `name` (Hub id or local directory), `revision` (`main`; resolved to a commit and recorded), `attn_implementation` (`sdpa`), `dtype` of the weights (`float32`), `use_kernels` (`false`), `supervised_logits_only` (`true`), `loss_chunk_tokens` (null), `compile_layers` (`false`), `activation_memory_budget` (null; see [24 GB GPUs](#24-gb-gpus)) |
 | `data` | `train` and `validation` export files, `val_fraction` (0.01), `max_length` (4096), `chat_template_kwargs`, `chat_template` (Jinja file, for models without one), `end_token` (`eos`), `packing` (`false`), `max_tokens_per_device` (null) |
 | `training` | passed unchanged to `transformers.TrainingArguments`, so any Trainer option works |
-| `clearml` | `enabled`, `project`, `tags`, `offline` (null = offline when there are no credentials) |
+| `clearml` | `enabled`, `project`, `tags`, `offline` (null = offline when there are no credentials or the server does not answer) |
 
 * `training.output_dir`, `seed`, `run_name` and `resume_from_checkpoint` are set by the runner and
   refused in the config.
@@ -253,7 +256,7 @@ supervised tokens; it does not cover evaluation, checkpoints or export.
 | packing + FlashAttention (16 × 4) | 30.1k | 7.3k | 57.7 | 1.11 s | 38.5 GiB | 98% | 27 min |
 | **+ compiled layers (32 × 2)**: `-fast` preset | **46.5k** | 11.3k | 89.0 | 0.72 s | 47.9 GiB | 99% | **17 min** |
 | same, 64 × 1 | 45.0k | 11.0k | 86.1 | 0.74 s | 83.4 GiB | 99% | 18 min |
-| same, 8 × 8, capped at 22.5 GiB: `-24gb` preset | 40.8k | 9.9k | 78.1 | 0.82 s | 19.8 GiB | 86% | 20 min |
+| same, 8 × 8, capped at 22.5 GiB (the first 24 GB preset) | 40.8k | 9.9k | 78.1 | 0.82 s | 19.8 GiB | 86% | 20 min |
 | reference, 2 GPUs (4 × 8 × 2) | 31.5k | 7.7k | 60.5 | 1.06 s | 68.8 GiB | 86% | 26 min |
 | **optimized, 2 GPUs (32 × 1 × 2)** | **81.8k** | 19.9k | 156.6 | 0.41 s | 52.4 GiB | 99% | **10 min** |
 
@@ -281,7 +284,100 @@ each). Resuming the optimized run from step 30 gave weights within 1e-4 of the u
   extra dependency. Its fused cross-entropy was slower (21–29k tokens/s) and saved 3–6 GiB on top
   of supervised-only logits.
 * *FlashAttention 3:* the prebuilt kernel does not support Blackwell GPUs.
-* *Activation checkpointing:* not needed for 24 GB. *Unsloth:* not tested.
+* *Activation checkpointing* (`training.gradient_checkpointing`): halves the speed on an RTX 4090
+  ([24 GB GPUs](#24-gb-gpus)). *Unsloth:* not tested.
+
+### 24 GB GPUs
+
+`qwen3-0.6b-pilot-24gb.yaml`: the optimized path with the same data, 64 examples per step, loss and optimizer, plus
+two memory options:
+* `model.activation_memory_budget: 0.3`: `torch.compile` keeps 30% of each layer's activations for the backward pass
+  and recomputes the rest, mostly the FP32 norms and element-wise products. Fused into the compiled kernels, the
+  recomputation is cheap.
+* `model.loss_chunk_tokens: 1024`: the loss over the supervised positions is computed in chunks of 1,024 under
+  activation checkpointing, so at most 1,024 × 151,936 logits exist at a time, also in the backward pass. The CPU
+  tests check that loss and gradients equal those of the unchunked path. Only for Qwen3 (refused for other
+  architectures): it replaces the model's own forward from the decoder output on, which is equivalent only
+  where that is just the output projection and the standard loss, not e.g. Gemma's logit soft-capping.
+
+**Measured** on an RTX 4090 (450 W) with `czech-train bench`, 100 steps after 15 warm-up steps, PyTorch capped
+at 17.5 GiB (`--memory-gib`): the card was shared, and the process had to stay below 19 GB with about 5 GB free
+for others. *Process* is the largest `nvidia-smi` reading of the process, CUDA context included. Data: the
+local part of the pilot regenerated on this machine (see *Data* below), 48k examples:
+
+| configuration (examples × accumulation) | tokens/s | response tokens/s | examples/s | step | peak allocated | process | GPU util. | power | pilot epoch |
+|---|---|---|---|---|---|---|---|---|---|
+| first 24 GB preset (8 × 8) | out of memory (1.5 GiB of logits) | | | | | | | | |
+| same, 4 × 16 | 16.3k | 5.5k | 34.8 | 1.84 s | 15.4 GiB | 16.5 GiB | 67% | 304 W | 50 min |
+| + budget 0.3 + chunked loss, 8 × 8 | 20.1k | 6.8k | 42.9 | 1.49 s | 13.8 GiB | 15.0 GiB | 90% | 393 W | 40 min |
+| **+ budget 0.3 + chunked loss, 16 × 4: preset** | **22.8k** | 7.8k | 48.7 | 1.31 s | 16.3 GiB | 17.6 GiB | 98% | 427 W | **36 min** |
+| budget 0.3 without chunked loss, 16 × 4 | out of memory (2.4 GiB of logits) | | | | | | | | |
+
+*Pilot epoch* is the pilot export's 48.7M tokens at the measured rate. The production export, roughly 480M tokens (above), would take about **5.9 h per epoch**. The PRO 6000 `-fast` preset is 2.0× faster.
+
+**End to end** with the preset and `--memory-gib 17.5`:
+* 120 steps with validation at 0, 40, 60 (after the resume), 80 and 120. The eval loss went 0.459 → 0.163 → 0.148 → 0.138 → 0.132.
+* SIGTERM after checkpoint 60, `--resume` from it, then the final export.
+* Peak 16.3 GiB allocated and 17.6 GiB for the process, including validation and saving checkpoints.
+* ClearML reported offline because the server answered with HTTP 502 (see [ClearML](#clearml)).
+* Validation of 467 examples takes 3.3 s.
+* A checkpoint (6.7 GB: FP32 weights and optimizer state) takes about 8 s to save.
+* Compilation and warm-up take 27–35 s.
+
+**Why it is slower than on the RTX PRO 6000:**
+* *CPU overhead.* The machine has a Ryzen 5 2600X, and a micro-batch costs about 100 ms of CPU time (Python,
+  autograd, kernel launches) whatever its size. The profile of a 2k-token micro-batch: 165 ms CPU, 96 ms GPU.
+  * Forward and backward of one micro-batch: 107 ms at 1k tokens, 108 ms at 2k and 142 ms at 4k.
+  * Small micro-batches therefore leave the GPU idle: 4 × 16 reached 67% utilisation, 2 × 32 8.6k tokens/s at 45%.
+  * Fewer, larger micro-batches are what makes the preset fast. The cap on the allocator caused no slowdown:
+    `alloc_retries` stayed at 0–2.
+* *Memory.* A token costs about 1.75 MB of activations with FP32 weights under BF16 autocast. Static memory is
+  8.9 GiB: FP32 weights 2.2 GiB, gradients 2.2 GiB, AdamW state 4.4 GiB. The bf16 weight copies of autocast add
+  1.1 GiB during the step.
+
+**Memory options measured** on single 4k-token micro-batches (forward and backward, without optimizer state). The
+budget 0.3 more than halves the activations for 13% more time per token:
+
+| option | peak | time | tokens/s |
+|---|---|---|---|
+| compiled layers | 11.5 GiB | 138 ms | 30.7k |
+| + `activation_memory_budget` 0.5 | 8.5 GiB | 154 ms | 27.5k |
+| + `activation_memory_budget` 0.3 (0.1 the same) | 7.8 GiB | 159 ms | 26.8k |
+| + `activation_memory_budget` 0.0 | 7.9 GiB | 163 ms | 26.1k |
+| gradient checkpointing, compiled or not | 6.2 GiB | 267 ms | 15.9k |
+| + chunked loss, 8k tokens | 6.8 GiB | 566 ms | 14.8k |
+
+The chunked loss does not change the peak of a single 4k micro-batch, where activations dominate. In whole steps,
+the largest micro-batches hold up to 3,300 supervised tokens, and their logits would no longer fit; see
+*budget 0.3 without chunked loss* above. Gradient checkpointing works with compiled layers, but it disables
+their benefit and adds a full recomputation, so it is no faster than the 4 × 16 setting that needs neither option.
+
+**Headroom.** A stress run with 18 × 4 (72 examples per step, micro-batches up to 10.6k tokens, more than the
+pilot's at 16 × 4) peaked at 16.7 GiB allocated and 17.8 GiB for the process: it ran at 23.1k tokens/s within the cap.
+
+**Data.** The pilot export (#8) lives on the PRO 6000 machine, which this one could not reach. The 24 GB
+measurements therefore use the local part of the pilot (`pilot_local.yaml` and `pilot2_local.yaml`), regenerated
+here with the same configs and seed, without the teacher part:
+
+| | local export | pilot export |
+|---|---|---|
+| examples | 48,656 | 95,368 |
+| tokens | 22.7M | 48.7M |
+| mean length | 472 | about 520 |
+| longest | 2,977 | about 3,550 |
+| response tokens | 34% | 24% |
+
+* Lengths are close, so the token counts per micro-batch are comparable.
+* Its larger share of response tokens makes it the harder case for the logits.
+* The stress run covers the pilot's somewhat larger micro-batches.
+
+Packing balances the token counts of micro-batches, so for memory the micro-batch size in tokens matters more than
+the longest example.
+
+**Presets:**
+* *A dedicated 24 GB card:* the preset runs as is. The cap is only needed when other processes share the GPU.
+* *A shared card with less than 17.5 GiB:* use 8 × 8 (`--set training.per_device_train_batch_size=8 --set
+  training.gradient_accumulation_steps=8`). It peaked at 15.0 GiB for the process and is 12% slower.
 
 ## Models
 
@@ -341,7 +437,8 @@ texts are never committed or uploaded.
 | `run.json` | config hash, model commit, end token and template kwargs, cache key and data statistics (with the split's source counts), batch plan, git commit, versions, GPUs, start/finish, final metrics, resume count |
 | `checkpoints/checkpoint-N/` | resumable Trainer state (FP32 weights, optimizer, scheduler, RNG, tokenizer); `save_total_limit` kept |
 | `final/` | the inference export |
-| `clearml_task_id` | so a resumed run continues the same ClearML task |
+| `clearml_task_id` | the online ClearML task, so a resumed run continues it |
+| `clearml_task_id.offline` | offline sessions of the run (one per start without a server), to import into that task later |
 
 **Export** (`final/`, or `czech-train export` for a checkpoint):
 * a BF16 HF model with the chat template and the base model's *original* tokenizer files
@@ -370,10 +467,16 @@ answer stopped by itself and all prompt tokens were identical to those of traini
 * **SIGTERM.** Online, ClearML's own handler swallowed the signal and training continued. The
   tracker replaces it with a handler that closes the task (at most 30 s) and then terminates.
 * **Offline mode.** The session is stored under `~/.clearml/cache/offline/`; upload it later with
-  `clearml-task --import-offline-session <zip>`.
+  `clearml-task --import-offline-session <zip>`. A run also reports offline, with a warning, when
+  the configured API server does not answer its ping within 10 s. Such a resume leaves
+  `clearml_task_id` unchanged and lists its session in `clearml_task_id.offline`, so the next online
+  resume continues the original task; importing the offline sessions into it stays manual
+  (`Task.import_offline_session`).
 * **Stalls.** The offline `close()` once stalled after a finished run; it is capped at 300 s with a
-  warning, and outputs are written before it. One online run stalled inside `Task.init` (not
-  reproduced); a watchdog writes all thread stacks to the log after 120 s.
+  warning, and outputs are written before it. `Task.init` hangs while the server fails: the
+  client retries without a time limit, as it did with HTTP 502 on 2026-12-23, the likely cause of an
+  earlier unreproduced stall. Hence the ping above; should `Task.init` hang anyway, a watchdog writes
+  all thread stacks to the log after 120 s.
 
 ## Tests and verified runs
 
@@ -398,8 +501,7 @@ Current throughput is in [Optimized path](#optimized-path).
 
 ## Known limits
 
-* The 24 GB preset has run only on an RTX PRO 6000 capped at 22.5 GiB, not on an RTX 4090 or A5500
-  (#62). Under the cap, 40 steps with evaluation, checkpoints and a resume passed, but the allocator
-  reserved up to 22.1 GiB: little headroom, and expect lower speed on a real card.
+* The 24 GB preset is verified on an RTX 4090 with the local part of the pilot, not the full pilot
+  export ([24 GB GPUs](#24-gb-gpus)); not measured on an A5500 (same memory, slower).
 * The optimized path was measured with DDP on 2 GPUs only; the 4-GPU runs used the reference path.
 * No training run on the production export yet.
