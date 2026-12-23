@@ -21,9 +21,14 @@ dev = ["pytest>=8"]
 train = [
     "accelerate>=1.10",
     "clearml>=1.16",
+    "huggingface-hub>=2.4",     # imported directly (revision resolution, downloads)
+    "kernels>=0.19",            # flash_attention_2 (Hub kernel) of the presets, and use_kernels
+    "numpy>=1.26",
     "torch>=2.9",
     "transformers>=5",
 ]
+# The Qwen3.5 preset's recurrent layers (gated delta net); with --extra train
+train-qwen35 = ["flash-linear-attention>=0.6"]
 
 [project.scripts]
 czech-corpus = "czech_corpus.cli:main"

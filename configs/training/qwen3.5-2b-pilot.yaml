@@ -1,6 +1,6 @@
 # Full-parameter SFT of Qwen3.5-2B-Base on the pilot export; one RTX PRO 6000 (96 GB). Measurements: docs/training.md, Models.
 # Padded batches: its recurrent layers need `causal-conv1d` (built against torch's CUDA version) to keep packed
-# examples apart. Needs `flash-linear-attention`: uv pip install flash-linear-attention
+# examples apart. Needs `flash-linear-attention`: uv sync --extra train --extra train-qwen35
 name: qwen3.5-2b-pilot
 seed: 0
 model:

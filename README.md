@@ -128,7 +128,7 @@ under a new version name. It then needs its own benchmark version and exclusions
 scripts/download_public.sh                       # small public inputs (~1.1 GB)
 uv run czech-corpus prepare wikipedia wikisource ud wmt
 uv run czech-corpus prepare psp --set cache_only=false     # the default replays only an existing page cache
-uv run czech-corpus prepare semant --set input_dir=$CZECH_CORPUS_DATA/raw/semant   # relative paths resolve against the repo
+uv run czech-corpus prepare semant                         # the internal sample, in $CZECH_CORPUS_DATA/raw/semant
 HF_TOKEN=... uv run czech-corpus prepare butlcc            # gated, streamed selectively
 uv run czech-corpus build --version v0.3                   # never an existing version
 ```

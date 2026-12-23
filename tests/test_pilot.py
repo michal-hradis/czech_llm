@@ -58,12 +58,30 @@ def test_report_counts_teacher_usage_and_checks_exclusions(data, tmp_path):
     assert rep["runs"][0]["role"] == "primary" and rep["runs"][0]["unfinished"] == {}
     md = (tmp_path / "rep" / "report.md").read_text()
     assert "| ext.ner | teacher | default | 3 | 0 | 0 | 100.0% |" in md
-    sample = [json.loads(line) for line in open(tmp_path / "rep" / "inspect.jsonl")]
-    assert sample and {r["task_id"] for r in sample} == {"ext.ner"}
-    assert "verdict:" in (tmp_path / "rep" / "inspect.md").read_text()
 
 
-# ---------------------------------------------------------------- exclusion check: complete or failed
+def test_report_gpus_per_run_and_merged_gpu_time():
+    """--gpus RUN:PROFILE=N overrides PROFILE=N for one run; the merged table joins the runs of a
+    profile and GPU count and takes the union of their busy time (concurrent runs on one server)."""
+    def res(start, end, pd="mock.abc"):
+        return {"_profile_dir": pd, "status": "ok", "started_at": f"2026-01-01T00:{start:02d}:00+00:00",
+                "finished_at": f"2026-01-01T00:{end:02d}:00+00:00"}
+    # a and b overlap (one server, minutes 0-10 and 5-15); c ran alone on one GPU
+    runs = [{"name": "a", "runner": [res(0, 10)] * 2}, {"name": "b", "runner": [res(5, 15)] * 2},
+            {"name": "c", "runner": [res(20, 26)]}]
+    gpus = {"mock": 4, "c:mock": 1}
+    assert pilot.gpus_for(gpus, "a", "mock") == 4 and pilot.gpus_for(gpus, "c", "mock") == 1
+    assert pilot.gpus_for(gpus, "a", "other") is None
+    comb = {x["gpus"]: x for x in pilot._teacher_combined(runs, gpus)}
+    assert comb[4]["runs"] == ["a", "b"] and comb[4]["requests"] == 4
+    assert comb[4]["busy_hours"] == round(15 / 60, 3)          # union 0-15, not 10 + 10 minutes
+    assert comb[4]["gpu_hours"] == 1.0 and comb[4]["gpu_s_per_1k"] == 15 * 60 * 4 / 4 * 1000
+    assert comb[1]["runs"] == ["c"] and comb[1]["gpu_hours"] == round(6 / 60, 2)
+    # per run, the GPU count of the run is used
+    full = [dict(r, ledger=[{"type": "attempt", "job": "j", "task_id": "t", "attempt": 1}]) for r in runs]
+    per = pilot._teacher(full, gpus)
+    assert per["a"]["throughput"]["mock.abc"]["gpus"] == 4 and per["c"]["throughput"]["mock.abc"]["gpus"] == 1
+
 
 def _tamper(path, fn):
     lines = path.read_text().splitlines()

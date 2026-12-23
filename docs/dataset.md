@@ -55,16 +55,15 @@ cell is too thin for the task catalogue.
 scripts/download_public.sh                       # Wikipedia, Wikisource, UD, WMT (~1.1 GB raw)
 uv run czech-corpus prepare wikipedia wikisource ud wmt
 uv run czech-corpus prepare psp --set cache_only=false   # polite crawl, ~1-3 h, cached in raw/psp/http_cache
-uv run czech-corpus prepare semant --set input_dir=$CZECH_CORPUS_DATA/raw/semant
+uv run czech-corpus prepare semant                # the internal sample in raw/semant
 HF_TOKEN=... uv run czech-corpus prepare butlcc  # gated on Hugging Face, streamed selectively
 uv run czech-corpus build --version vX.Y
 uv run czech-corpus stats $CZECH_CORPUS_DATA/dataset/vX.Y   # recompute statistics only
 ```
 
 * All data paths are under `$CZECH_CORPUS_DATA` (default: `data/` in the repository, a directory
-  or a symlink to large storage; never committed). Exception: the semANT `input_dir` in
-  `configs/sources.yaml` is resolved against the repository root, hence the `--set` above when
-  the data lives elsewhere.
+  or a symlink to large storage; never committed). Relative input paths in
+  `configs/sources.yaml` (semANT `input_dir`) are relative to it too.
 * `prepare` runs one adapter (`czech_corpus/sources/<source>.py`) and writes
   `sources/<source>.jsonl.gz` plus `<source>.manifest.json` (config, document count, git commit,
   time). `--set key=value` overrides one key of the source's config section.

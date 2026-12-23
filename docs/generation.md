@@ -102,7 +102,7 @@ Tests need no data (synthetic corpus in `tests/gen_corpus.py`): `uv run pytest t
 | `export --runs DIR... --out D [--config] [--allow-smoke]` | training messages of accepted records ([instructions.md](instructions.md)) |
 | `render --runs DIR... --record ID [--epochs N] [--seed S]` | the presentations of one record |
 | `pools generate\|judge\|build --out DIR` | build the instruction core pools ([instructions.md](instructions.md)) |
-| `report DIR... [--comparison DIR...] [--export D] --out R [--gpus P=N...] [--per-cell N]` | dataset report and inspection samples; exits 1 on an exclusion violation ([pilot.md](pilot.md)) |
+| `report DIR... [--comparison DIR...] [--export D] --out R [--gpus [RUN:]P=N...] [--per-cell N]` | dataset report and inspection samples; exits 1 on an exclusion violation ([pilot.md](pilot.md)) |
 | `morph-agreement --config C --out DIR` | teacher-route morphology vs. UD gold on the same sentences ([pilot.md](pilot.md)) |
 
 ## Task-family docs

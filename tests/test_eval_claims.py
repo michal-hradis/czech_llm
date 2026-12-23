@@ -257,3 +257,14 @@ def test_statement_sentences_are_unmixed():
                       {"type": "assumption", "explicit": True, "start": 21, "end": 30}]}
     assert statement_sentences(ann, "fact") == [(11, 20)]
     assert statement_sentences(ann, "opinion") == [(0, 10)]
+
+
+def test_verifier_descriptions_follow_label_from_and_keep_provenance():
+    """The coverage text describes the default label_from (verifier labels), not agreement only;
+    the descriptions are not part of the generator identity, so versions stay unchanged."""
+    from czech_gen.evaluation import claims
+    assert claims.DEFAULT_LABEL_FROM == "verifier"
+    for g, version, prompt in ((claims.ClaimVerifier, "2", "verify-2"), (claims.NliVerifier, "2", "nli-2")):
+        text = " ".join(g.checks)
+        assert "label_from verifier (default)" in text and "label_from agreement" in text
+        assert (g.version, g.prompt_version) == (version, prompt)

@@ -624,3 +624,18 @@ def test_two_ranks_give_the_step_and_eval_loss_of_one(tmp_path, tiny_model, pack
     for k in base:
         torch.testing.assert_close(weights[1][k], weights[0][k], rtol=1e-4, atol=1e-6)
     assert len(evals[0]) >= 1 and evals[1] == pytest.approx(evals[0], rel=1e-5)
+
+
+def test_chat_template_resolves_from_the_working_directory(tmp_path, monkeypatch):
+    """Outside an editable install the package is not in the checkout: a relative template path is
+    found in the working directory first, then next to the package; absolute paths stay."""
+    from czech_train.data import resolve_template
+    rel = "configs/training/templates/chatml.jinja"
+    assert resolve_template(rel).read_text() == (Path(__file__).parent.parent / rel).read_text()
+    (tmp_path / "t").mkdir()
+    (tmp_path / "t" / "x.jinja").write_text("{{ messages }}")
+    monkeypatch.chdir(tmp_path)
+    assert resolve_template("t/x.jinja") == tmp_path / "t" / "x.jinja"
+    assert resolve_template(tmp_path / "t" / "x.jinja") == tmp_path / "t" / "x.jinja"
+    with pytest.raises(FileNotFoundError, match="missing.jinja"):
+        resolve_template("missing.jinja")

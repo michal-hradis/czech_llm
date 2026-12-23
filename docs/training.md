@@ -15,7 +15,7 @@ compiled layers), which is the one to use ([Optimized path](#optimized-path)).
 ```bash
 # 1. Environment: torch.compile needs a Python with headers (Python.h); a uv-managed Python has them.
 uv venv --managed-python --python 3.13
-uv sync --extra train --extra dev        # torch, transformers, accelerate, clearml (+ pytest)
+uv sync --extra train --extra dev        # torch, transformers, accelerate, clearml, kernels (+ pytest)
 export CZECH_CORPUS_DATA=/path/to/czech_llm_data
 
 # 2. Tokenise into the cache, print statistics and the batch plan (optional: train does it too).
@@ -302,8 +302,9 @@ tokens than Qwen3, and Qwen3.5 18% fewer. The same factor applies at inference. 
 are roughly 10× the pilot epoch (above).
 
 **Qwen3.5** has recurrent layers (gated delta net with a short convolution) in 18 of its 24 layers.
-Without `flash-linear-attention` (`uv pip install flash-linear-attention`; not in the `train`
-extra) they are very slow. To pack, they also need `causal-conv1d` built against torch's CUDA
+Without `flash-linear-attention` (`uv sync --extra train --extra train-qwen35`) they fall back
+to a reference implementation: a clean-install bench took 8 min of warm-up instead of 30 s and a
+60 % longer epoch. To pack, they also need `causal-conv1d` built against torch's CUDA
 version (13.2 at the time of writing), which needs a matching CUDA toolkit to build. The preset therefore uses padded `batch_rebalance` batches
 (padding efficiency 0.88), which are safe because the layers only look back. Compilation takes
 about 3 min.
@@ -393,6 +394,11 @@ uninterrupted run; resume refusals; per-token loss normalisation; two ranks = on
 - a 1-GPU and a 4-GPU DDP smoke run of the reference preset on the pilot export;
 - resuming the DDP run from step 20 reproduced the later losses to about 1e-4;
 - an online ClearML run, SIGTERMed and resumed, reported without an iteration offset.
+
+**Clean install (2026-12-23):** a fresh Python 3.12 environment with a non-editable
+`pip install '.[train,dev]'` passes `tests/test_train.py`. `czech-train bench` (2 warm-up and
+3 measured steps on one RTX PRO 6000) runs every preset in `configs/training/`. The Qwen3.5
+preset also needs `--extra train-qwen35`.
 
 Current throughput is in [Optimized path](#optimized-path).
 
