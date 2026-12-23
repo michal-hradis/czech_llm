@@ -8,6 +8,9 @@
                  the construction label) and ext.statements (a projection)
 * second.py      a second, different verifier for sem.claim_verify and sem.nli: re-verifies
                  accepted records of an earlier run, keeps those both models agree on
+* verbalized.py  claim subsets verbalized by a teacher (gen.data_to_text, route claims) and the
+                 tasks projected from them: eval.claim_coverage, eval.citation_check,
+                 sem.shared_unique
 * compliance.py  eval.instruction_compliance: the requirement clauses of a presented request
                  (stated, format, empty) and a response that breaks 0-2 of them
 
@@ -16,9 +19,9 @@ The shared perturbation primitives are in czech_gen/perturb.py. See docs/generat
 
 from __future__ import annotations
 
-from . import claims, compliance, responses, second
+from . import claims, compliance, responses, second, verbalized
 
-MODULES = (responses, claims, compliance, second)
+MODULES = (responses, claims, compliance, second, verbalized)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

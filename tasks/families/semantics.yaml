@@ -364,6 +364,7 @@ tasks:
     instructions:
       - {text: "Vypiš informace, které obsahují oba texty.", style: terse}
       - {text: "Které skutečnosti uvádí pouze první text a druhý je nezmiňuje? Každou napiš jako krátkou větu.", style: descriptive}
+      - {text: "Které skutečnosti uvádí jen druhý text a první o nich mlčí? Každou napiš jako krátkou větu.", style: descriptive}
     examples:
       - input:
           text_a: "Firma otevřela v Olomouci nový závod, ve kterém najde práci 300 lidí. Výroba začne v lednu."

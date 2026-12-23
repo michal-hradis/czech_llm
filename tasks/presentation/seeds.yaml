@@ -219,6 +219,12 @@ seeds:
     3: {when: {statement_type: [fact]}, states: [statement_type]}
   sem.claim_verify:
     0: {states: [_verdicts], renderings: [verdict_with_evidence], format: own}
+  sem.shared_unique:
+    0: {when: {mode: [shared]}, states: [mode]}
+    1: {exclude: "unique_to_a, not generated (the claim annotation is not exhaustive)"}
+    2: {when: {mode: [unique_to_b]}, states: [mode]}
+  gen.data_to_text:
+    1: {when: {length: [one_sentence]}, states: [length]}
   sem.nli:
     2: {states: [_labels], renderings: [label_only], format: own}
   eval.instruction_compliance:

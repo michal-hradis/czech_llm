@@ -33,7 +33,8 @@ from czech_tasks.render import NotDetermined, _field_name, _json_key, render
 from .ids import IdView, remap_target
 
 PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
-ITEM_KINDS = ("items", "candidates", "requirements", "passages", "options", "version_a", "version_b")
+ITEM_KINDS = ("items", "candidates", "requirements", "passages", "options", "version_a", "version_b", "claims",
+              "sentences")
 LANG_TO = {"cs": "do češtiny", "en": "do angličtiny", "de": "do němčiny", "sk": "do slovenštiny", "pl": "do polštiny"}
 LANG_FROM = {"cs": "z češtiny", "en": "z angličtiny", "de": "z němčiny", "sk": "ze slovenštiny", "pl": "z polštiny"}
 LENGTH_GEN = {"one_sentence": "jedné věty", "2-3_sentences": "dvou až tří vět", "max_50_words": "nejvýše 50 slov",
@@ -171,7 +172,12 @@ class Presenter:
         return self.spec.tasks[rec["task_id"]]
 
     def _items_field(self, rec: dict) -> str | None:
-        for f in self.spec.tasks.get(rec["task_id"], {}).get("input", []):
+        """The labelled items the target refers to: the task's `items_field`, else its first input
+        of an item kind (a task with two, e.g. sources and the sentences that cite them, names it)."""
+        spec = self.spec.tasks.get(rec["task_id"], {})
+        if spec.get("items_field"):
+            return spec["items_field"]
+        for f in spec.get("input", []):
             if f["kind"] in ITEM_KINDS:
                 return f["field"]
         return None
@@ -341,8 +347,9 @@ class Presenter:
             f["unit_name"], f["unit_acc"] = UNIT[p["unit"]]
         opts = self.render_options(rec, rendering)
         view = shown["view"]
-        if view is not None:
-            ids = list(view.to_canonical)
+        fixed = (shown["input"].get(shown["items_field"]) if view is None and shown["items_field"] else None)
+        if view is not None or isinstance(fixed, dict):
+            ids = list(view.to_canonical) if view is not None else list(fixed)      # fixed_ids: as shown
             ex = random.Random(stable_hash(rec["record_id"], "example")).sample(ids, min(3, len(ids)))
             f["example"] = ", ".join(ex)          # independent of the answer
             f["example_id"] = ids[0]
