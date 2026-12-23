@@ -12,6 +12,9 @@
     czech-gen coverage                                  supported generators, their checks and limitations
     czech-gen report DIR ... [--comparison DIR ...] [--export D] --out REPORT   analysis, exclusion check, inspection samples
     czech-gen morph-agreement --config C --out DIR     teacher-route morphology on UD sentences vs. the gold
+    czech-gen tool-agreement  --config C --out DIR     UDPipe on the sampled UD sentences vs. the gold (#52)
+    czech-gen annotate        --config C [--workers N] [--refresh]  fill the tool annotation store of the tool_silver
+                                                        routes in advance (#52; sampling annotates on demand)
     czech-gen pools generate|judge|build --config C --out DIR    instruction core pools (#24)
     czech-gen export          --runs DIR ... --out D   training messages of accepted records (#24)
     czech-gen render          --runs DIR ... --record ID [--epochs N]   one record's presentations
@@ -173,6 +176,43 @@ def cmd_morph_agreement(args) -> None:
     _print(rep)
 
 
+def cmd_annotate(args) -> None:
+    from .det.morph_tool import prefill_documents
+    from .det.tool_annotation import annotate_docs, store_of
+    run = _run(args)
+    plan = prefill_documents(run, args.factor, args.max_docs)
+    if not plan:
+        print("no task of the config uses a tool_silver route with an annotation store", file=sys.stderr)
+        sys.exit(1)
+
+    def progress(k, n, st):
+        print(f"{k}/{n} documents, {st.get('tokens', 0)} tokens", file=sys.stderr)
+
+    rep = {}
+    for store_path, (conf, docs) in plan.items():
+        store = store_of(conf)
+        if args.refresh:      # also every stored document of the pool whose text changed since
+            planned = {d["id"] for d in docs}
+            docs = docs + [d for i in store.doc_ids() if i not in planned and i in run.pool
+                           for d in [run.pool.get(i)] if store.changed(d)]
+        rep[str(store_path)] = {"store": str(store.root), "identity": store.identity(), "planned_documents": len(docs),
+                                **annotate_docs(store, docs, args.workers, progress, refresh=args.refresh)}
+        rep[str(store_path)]["documents_in_store"] = len(store)
+    _print(rep)
+
+
+def cmd_tool_agreement(args) -> None:
+    from .det.morph_eval import tool_agreement
+    from .det.tool_annotation import DEFAULT_MODEL, Udpipe
+    from .store import read_instances
+    run = _run(args)
+    tool = Udpipe(args.model or DEFAULT_MODEL, parse=False)
+    rep = tool_agreement(list(read_instances(args.out)), run.pool, tool, harmonized=not args.raw)
+    name = "tool_agreement_raw.json" if args.raw else "tool_agreement.json"
+    Path(args.out, name).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    _print(rep)
+
+
 def cmd_pools(args) -> None:
     from .present import pools
     cfg = pools.load_config(args.config)
@@ -259,6 +299,21 @@ def main(argv=None) -> None:
     p.add_argument("--config", required=True)
     p.add_argument("--out", required=True, help="run directory of pilot_morph_check.yaml")
     p.set_defaults(fn=cmd_morph_agreement)
+    p = sub.add_parser("tool-agreement", help="UDPipe on the sampled UD instances vs. the gold (#52)")
+    p.add_argument("--config", required=True)
+    p.add_argument("--out", required=True, help="run directory with sampled UD instances (pilot_morph_check.yaml)")
+    p.add_argument("--model", help="UDPipe model (default: the tool route's)")
+    p.add_argument("--raw", action="store_true", help="the tool's features as given (UD 2.5), not harmonized")
+    p.set_defaults(fn=cmd_tool_agreement)
+    p = sub.add_parser("annotate", help="fill the tool annotation store of the tool_silver routes (#52)")
+    p.add_argument("--config", required=True)
+    p.add_argument("--workers", type=int, default=1, help="annotation processes (each loads the model, ~0.3 GB)")
+    p.add_argument("--factor", type=float, default=3.0,
+                   help="per task, documents to annotate per wanted instance of a mixture cell (in sampling order)")
+    p.add_argument("--max-docs", type=int, default=None, help="at most this many documents per store")
+    p.add_argument("--refresh", action="store_true",
+                   help="annotate again the stored documents whose text changed (otherwise an error)")
+    p.set_defaults(fn=cmd_annotate)
     p = sub.add_parser("coverage")
     p.set_defaults(fn=cmd_coverage)
     p = sub.add_parser("pools", help="instruction core pools (#24)")

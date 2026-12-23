@@ -230,6 +230,20 @@ tokens (`pilot_morph_check.yaml`, `czech-gen morph-agreement`, bf16).
 Both routes are kept (decision above). #52 covers the prompt conventions, a dedicated tool and
 a corrected metric.
 
+**Corrected feature metric (#52).** `morph-agreement` now matches the selected word by its
+span. For `features: all` it reports the exact match of the whole set and the micro
+precision/recall/F1 of (feature, value) pairs (`features_all`), so a spurious feature counts as
+an error. `feature_accuracy` covers explicitly requested features only. `acceptance` gives the
+share of accepted records; the accuracies are conditional on acceptance. The numbers above use
+the earlier metric.
+
+**Tool route (#52).** The UDPipe tool route on the same sentences (`czech-gen tool-agreement`)
+reaches:
+- UPOS 95 %, lemma 96–98 % and requested features 96–99 %;
+- 100 % exact-offset token coverage on these UD instances (not a corpus yield).
+
+See [generation_deterministic.md](generation_deterministic.md#tool-silver-morphology-52).
+
 ### Presentation of the export (#24)
 
 The export renders each record once (`presentations_per_record` 1). Instruction diversity is

@@ -1091,7 +1091,7 @@ tasks:
         are not used; empty requests take a lemma of another sentence of the document.
     parameters:
       - {name: operation, values: [occurrences, context, quote_source, boolean, proximity, delimited], default: occurrences, description: "occurrences = the matches themselves; context = the sentences or paragraphs containing the term (each once); quote_source = the unit a verbatim excerpt comes from; boolean = units containing A and B / A or B / A but not B; proximity = sentences in which A and B stand at most `distance` other words apart; delimited = the text between the named delimiters"}
-      - {name: matching, values: [exact_word, exact_string, ignore_case, ignore_case_diacritics, any_form], default: exact_word, description: "the matching rule the request states: exact_word = the exact form as a whole word (case and diacritics count); exact_string = the exact string anywhere, also inside a longer word; ignore_case = the exact form as a whole word in any letter case; ignore_case_diacritics = a whole word equal up to case and diacritics (other word forms never match); any_form = every token whose annotated (UD) lemma is the given base form, any letter case; words of another lemma (derived words) do not match and nothing is promised about sense (route ud_gold only, occurrences and sentence context). Not a parameter of quote_source (exact excerpt) or delimited"}
+      - {name: matching, values: [exact_word, exact_string, ignore_case, ignore_case_diacritics, any_form], default: exact_word, description: "the matching rule the request states: exact_word = the exact form as a whole word (case and diacritics count); exact_string = the exact string anywhere, also inside a longer word; ignore_case = the exact form as a whole word in any letter case; ignore_case_diacritics = a whole word equal up to case and diacritics (other word forms never match); any_form = every token whose annotated (UD) lemma is the given base form, any letter case; words of another lemma (derived words) do not match and nothing is promised about sense (routes ud_gold and tool_silver only, occurrences and sentence context). Not a parameter of quote_source (exact excerpt) or delimited"}
       - {name: occurrence, values: [all, first, second, third, last], default: all, description: "occurrences: which match; context: all, first or last (the unit of that occurrence)"}
       - {name: unit, values: [sentence, paragraph], default: sentence, description: "context, quote_source and boolean only"}
       - {name: condition, values: [and, or, and_not], default: and, description: "boolean only"}
@@ -1116,12 +1116,21 @@ tasks:
           description: >-
             matching any_form (#35): every form of a lemma, or the sentences containing them,
             from the manual lemmas of the UD Czech treebanks (czech_gen.det.ud_extract). The
-            answer is recomputed from the treebank; tool-silver lemmas (UDPipe, MorphoDiTa) wait
-            for #52.
+            answer is recomputed from the treebank; tool-silver lemmas: route tool_silver (#52).
           select: {requires: [ud_annotation]}
           length_words: [5, 60]
           resources: [ud_czech]
           validation: ["recomputed from the UD lemmas of the source span", "no negative, graded or suppletive form of the lemma in the passage", "one part of speech for the lemma's tokens in the passage"]
+        tool_silver:
+          method: annotation
+          description: >-
+            matching any_form over the stored UDPipe lemmas of general-corpus passages (#52,
+            czech_gen.det.morph_tool): the same plans and checks as ud_gold, silver lemmas of
+            contemporary, historical and OCR text; the record names the tool and the model.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          length_words: [5, 60]
+          resources: [dataset_contemporary, dataset_historical, dataset_ocr, udpipe]
+          validation: ["recomputed from the stored tool lemmas of the source span", "no negative, graded or suppletive form of the lemma in the passage", "one part of speech for the lemma's tokens in the passage"]
     validation:
       evaluation: {approach: [reference]}
       target: [recomputed from the plan, the command is the one the plan gives, result fits the answer, spans are the input at their offsets]
