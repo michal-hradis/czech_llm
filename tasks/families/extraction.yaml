@@ -1139,3 +1139,70 @@ tasks:
       claims about direct speech or speakers (ext.quotations). Units need prose passages with
       unambiguous sentence boundaries; nested or multi-line delimited spans are not generated.
     related: [ret.relevant_span_highlight, ext.quotations, rw.selective_edit]
+
+  - id: ext.language_spans
+    name: Vyznačení úseků v jiném jazyce
+    purpose: Find the passages of a Czech text that are written in another language and label each with its language, verbatim and in text order; the Czech text around them is not marked.
+    priority: 3
+    feasibility: high
+    inputs:
+      - {name: text, description: "a Czech passage of 3-7 sentences with 0-2 inserted runs of 1-2 sentences in another language"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm]
+      select: {text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: passage
+      length_words: [25, 300]
+      notes: >-
+        Synthetic insertion (#14): the foreign sentences are accepted teacher translations of
+        other Czech passages (tr.translate cs-en, cs-de, cs-sk), so their language is known by
+        construction; a run must also read as that language, not as Czech, by a stop-word
+        profile. The base passage comes from another document of the same split, period, genre
+        and text origin, so the inserted sentences never translate their neighbours. semANT
+        language tags are per document and are not used as span labels.
+    parameters:
+      - {name: n_runs, values: [0, 1, 2], default: 1, description: "the number of inserted foreign runs; 0 = a Czech passage, the answer is empty"}
+      - {name: language, values: [en, de, sk], description: "the language of the inserted runs (one per passage); the label set always lists all three"}
+    canonical_target:
+      type: spans
+      label_set: [angličtina, němčina, slovenština]
+      notes: "The inserted runs, each a whole run of 1-2 sentences, labelled with its language; Czech is the base and is never a span."
+    representations:
+      default: span_list
+      supported: [span_list, json_records, inline_tags]
+    generation:
+      method: hybrid
+      description: >-
+        Teacher translations (tr.translate, from_task) inserted in code at sentence boundaries of
+        a Czech passage of another document; the spans and labels follow from the recorded
+        insertions (czech_gen.det.mixed_language). The foreign wording is the teacher's (silver),
+        the spans and labels are exact.
+      resources: [teacher_llm]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [recomputed from the recorded insertions, every run reads as its language, the rest reads as Czech, n_runs runs that do not touch]
+      format: [representation checks, lines are substrings of the source]
+      metric: [span-level exact match, label accuracy]
+    edge_cases:
+      description: "A Czech passage without foreign text (n_runs 0): Žádné / [] / the unchanged text."
+      share: 0.15
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Najdi v textu úseky, které nejsou česky, a u každého uveď jazyk.", style: terse}
+      - {text: "Text je převážně český, ale mohou v něm být věty v jiném jazyce. Vypiš je přesně tak, jak jsou v textu, a urči jejich jazyk.", style: descriptive}
+      - {text: "V tomhle textu se míchají jazyky. Které části nejsou v češtině a v jakém jsou jazyce?", style: user_request}
+      - {text: "Označ všechny cizojazyčné úseky textu a urči jejich jazyk; české části neoznačuj.", style: explicit_output}
+    examples:
+      - input:
+          text: "Obecní rada se sešla v pondělí. The council discussed the repair of the bridge. Starosta navrhl, aby práce začaly v létě."
+        parameters: {n_runs: 1, language: en}
+        target:
+          spans:
+            - {text: "The council discussed the repair of the bridge.", label: angličtina}
+          label_set: [angličtina, němčina, slovenština]
+        representation: span_list
+        output: "angličtina: The council discussed the repair of the bridge."
+    limitations: >-
+      Synthetic: whole foreign sentences inserted into Czech text, one foreign language per
+      passage, English, German and Slovak only; no word- or phrase-level switching, no Latin or
+      Polish (no reliable check), no real mixed documents (#14 keeps them for validated sources).
+    related: [ext.lexical_match, tr.translate]
