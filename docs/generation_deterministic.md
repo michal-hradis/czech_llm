@@ -28,6 +28,13 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out $
 Derived configs (`det_morph_inverse.yaml`, `det_mixed_language.yaml`) need sample and generate
 twice, or `scripts/gen_chain.sh`; `det_mixed_language.yaml` also runs a teacher.
 
+Production: the routes of the first production dataset are in `prod_local.yaml`
+([production.md](production.md)). The second one (#108) adds capitalization, grammar, numeric,
+temporal, abbreviation, lexical, UD-extraction, metadata, record, anonymization, inline-edit,
+command-edit, renaming, alignment, continuation, text-restoration, language-span, section-type
+and article-split routes (`prod2_local*.yaml`, `prod2_teacher.yaml`;
+[production2.md](production2.md)).
+
 ## Supported tasks
 
 | Task | Sampler → generator | Input and target | Configurations generated |

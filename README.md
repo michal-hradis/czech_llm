@@ -32,8 +32,9 @@ inference runner ─► teacher selection ─► training-data generation ─►
 6. **Training-data generation:** sampling under the exclusions, then canonical records made by
    deterministic generators, treebank annotation and teacher models. The records are validated,
    given provenance and rendered into chat examples. The production export has about 905k
-   examples ([docs/production.md](docs/production.md)). A corrected re-rendering (#65) precedes
-   substantive student training.
+   examples ([docs/production.md](docs/production.md)); its corrected re-rendering (#65) has 918k.
+   A second production dataset over the newly merged tasks adds 486k
+   ([docs/production2.md](docs/production2.md)); the combined export has 1.40M.
 7. **Student training:** full-parameter SFT of small causal LMs on an export, on one GPU or with
    DDP.
 
@@ -74,7 +75,7 @@ Teacher steps need a model server. vLLM runs from its own virtual environment
 | add or change a task's training data | [docs/generation.md](docs/generation.md) (the pipeline's entry point), then the task-family doc below |
 | evaluate a model | [docs/benchmark.md](docs/benchmark.md), [docs/inference.md](docs/inference.md) |
 | train a student | [docs/training.md](docs/training.md) |
-| know what the current dataset contains | [docs/production.md](docs/production.md) |
+| know what the current dataset contains | [docs/production.md](docs/production.md), [docs/production2.md](docs/production2.md) |
 
 ## Repository map
 
@@ -176,6 +177,7 @@ In pipeline order. GitHub issue numbers point to the design discussion.
 | [generation_evaluation.md](docs/generation_evaluation.md) | evaluation tasks: flawed responses, refinement, instruction compliance, atomic claims, verification, NLI |
 | [pilot.md](docs/pilot.md) | the pilot dataset (~95k examples): findings, and the `czech-gen report` analysis tool |
 | [production.md](docs/production.md) | the production dataset (~905k examples): mixture, quality check, counts, cost, reproduction |
+| [production2.md](docs/production2.md) | the second production dataset (#108, ~486k examples of the newly merged tasks) and the combined export |
 
 **Student training** (`czech-train`)
 

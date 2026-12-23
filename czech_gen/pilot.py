@@ -392,7 +392,7 @@ def _dataset_size(runs: list[dict], comparison: list[dict], export: dict | None)
                          "projected_records": proj, "projection_examples": shown,
                          "canonical": (export.get("records") or 0) - proj if proj is not None else None,
                          "presentations_per_record": pres,
-                         "not_exported": export.get("not_exported"), "skipped": export.get("skipped"),
+                         "not_exported": export.get("not_exported"), "skipped": export.get("skipped") or dict((export.get("counts") or {}).get("skipped") or {}),
                          "sha256": export.get("sha256")}
     return out
 

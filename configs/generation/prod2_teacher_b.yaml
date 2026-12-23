@@ -1,0 +1,36 @@
+# Additional production dataset (#108): the teacher route of rw.entity_replace (prod2_local has its
+# synthetic route). Teacher and endpoint as prod2_teacher.
+# Commands (docs/production2.md): scripts/gen_chain.sh configs/generation/prod2_teacher_b.yaml $G/prod2-teacher-b "" 1
+# n is the number of instances; a short pool gives fewer (the sampler reports cells left short).
+
+name: prod2-teacher-b
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits:
+- train
+seed: 108
+source_rules:
+- wikipedia_body
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 384
+teacher:
+  profile: gemma-31b-fp8
+  max_attempts: 3
+
+tasks:
+  # from teacher_entity_rename.yaml; route teacher
+  rw.entity_replace:
+    n: 4000
+    route: teacher
+    sampler: person_passage
+    generator: rename_teacher
+    unit: passage
+    length_words: [30, 250]
+    min_stem_count: 2
+    mixture:
+      by: genre
+      weights: {news: 2, web: 1, encyclopedic: 1}
+    passages_per_document: 2

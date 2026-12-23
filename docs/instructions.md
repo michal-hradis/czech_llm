@@ -284,11 +284,22 @@ A projected record gets the id `<record_id>~selected` / `~subset` (`~single`, `~
 `generation.projection = {from, rule}`. Each projection applies to the configured `share` of the
 eligible records.
 
-**Content rules** (`exclude` in the export config, `export.content_problem`). Accepted records
-that should not be training targets are left out and counted under `not_exported`:
-`contradicted_facts` drops `gen.data_to_text` records (route claims, #36) whose fact list
-contains the deliberately contradicted claim made for `eval.claim_coverage`. The text would
-state a false fact about a real entity. The coverage records are kept.
+**Content rules** (`exclude` in the export config, `export.content_problem` and
+`export.accepted`). Accepted records that should not be training targets are left out, stay in
+their runs and are counted under `not_exported`:
+- `contradicted_facts` drops `gen.data_to_text` records (route claims, #36) whose fact list
+  contains the deliberately contradicted claim made for `eval.claim_coverage`. The text would
+  state a false fact about a real entity. The coverage records are kept.
+- `stale_highlight_instruction` drops response-evaluation records (`flawed_response`,
+  `compliance_response`) that embed a `ret.relevant_span_highlight` JSON instruction from before
+  the #7 fix. That instruction asked for `"typ": null` while the answer has `"relevantní"`
+  (390 records of prod-eval-r2).
+- `conflicting_sufficiency` compares records: `ret.evidence_sufficiency` records with the same
+  input and parameters but different decisions keep the original projection and drop the
+  teacher records (#108's route over #9 bundles; 110 in prod-export-v3).
+- Response-evaluation records whose upstream record was dropped by `contradicted_facts` or
+  `conflicting_sufficiency` are dropped too (`upstream_excluded`). The response samplers also
+  skip records that a content rule excludes, so new runs never take such an answer as correct.
 
 **No semantic filter at export.** Records come in validated by generation. The export enforces
 only format, identifier and grounding constraints, through the renderer and the catalogue's

@@ -1,0 +1,107 @@
+# Additional production dataset (#108): second local routes of tasks that prod2_local or
+# prod2_teacher already list (a task appears once per config): UD gold lexical matching and
+# person renaming, synthetic record operations, colloquial-to-standard rewriting (UD), metadata genre
+# labels, and text restoration from #9 teacher lemmas (projection). CPU only.
+# Commands (docs/production2.md): scripts/gen_chain.sh configs/generation/prod2_local_b.yaml $G/prod2-local-b "" 1
+# n is the number of instances; a short pool gives fewer (the sampler reports cells left short).
+
+name: prod2-local-b
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits:
+- train
+seed: 108
+source_rules:
+- wikipedia_body
+upstream_runs:
+- $CZECH_CORPUS_DATA/generation/prod-teacher
+
+tasks:
+  # from det_ud_extract.yaml; route ud_gold
+  ext.lexical_match:
+    n: 8000
+    route: ud_gold
+    sampler: ud_lexical_passages
+    generator: ud_lexical_spans
+    length_words: [12, 60]
+    parameters:
+      operation:
+        choice: {occurrences: 3, context: 1}
+      matching: any_form
+      occurrence:
+        choice: {all: 4, first: 1, second: 1, third: 0.5, last: 1}
+      unit: sentence
+      result:
+        choice: {nonempty: 6, empty: 1}
+    passages_per_document: 4
+  # from det_record_ops_synthetic.yaml; route synthetic_records
+  gen.record_operations:
+    n: 8000
+    route: synthetic_records
+    sampler: record_operations_synthetic
+    generator: record_operations_synthetic
+    parameters:
+      operation:
+        choice: {filter: 1, sort: 1, group_count: 1, filter_sort: 1, filter_in: 2, filter_text: 1, filter_bool: 3,
+          sort_multi: 3, group_multi: 2, group_aggregate: 3, deduplicate: 2, deduplicate_key: 3, join_multi: 5, filter_bool_project: 2,
+          deduplicate_key_sort: 2}
+      from_format:
+        choice: {bullets: 2, markdown_table: 3, json: 3, key_value_lines: 2}
+      to_format:
+        choice: {markdown_table: 3, json: 2}
+      result:
+        choice: {nonempty: 5, empty: 1}
+  # from det_entity_rename_ud.yaml; route ud_gold
+  rw.entity_replace:
+    n: 5000
+    route: ud_gold
+    sampler: ud_person_mentions
+    generator: ud_rename_target
+    length_words: [15, 250]
+    no_match_share: 0.1
+    passages_per_document: 2
+  # from det_colloquial.yaml; route colloquial_injection
+  rw.register_transfer:
+    n: 6000
+    route: colloquial_injection
+    sampler: colloquial_forms
+    generator: standard_original
+    length_words: [5, 120]
+    sentences: [1, 4]
+    unchanged_share: 0.08
+    parameters: {target_register: standard_from_colloquial, keep_vocabulary: true}
+    passages_per_document: 4
+  # from det_genre.yaml; metadata genre
+  cls.genre_register:
+    n: 8000
+    sampler: genre_passage
+    generator: metadata_genre
+    length_words: [30, 250]
+    parameters:
+      dimension: genre
+      label_source: metadata
+      label_names:
+        choice: {czech_default: 3, paraphrased: 1}
+    mixture:
+      by: genre
+      weights: {news: 2, periodical: 1, fiction: 2, nonfiction: 1, scientific: 1, administrative: 2, spoken: 2, encyclopedic: 2,
+        web: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_morph_inverse.yaml; route teacher_silver, from #9 teacher lemmas
+  morph.text_restore:
+    n: 5000
+    from_task: morph.lemmatize
+    route: teacher_silver
+    sampler: text_restore_from_lemmas
+    generator: restore_from_teacher_lemmas
+    unchanged_share: 0.1
+    parameters:
+      mode:
+        choice: {all_words: 1, selected: 2}
+      features: none
+    mixture:
+      by: period_group
+      weights: {contemporary: 1, historical: 1}
+    max_per_component: 1000

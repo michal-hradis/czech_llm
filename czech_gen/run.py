@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from collections import Counter
 from pathlib import Path
 
@@ -37,7 +38,7 @@ from .interfaces import LocalGenerator, Reject, Skip, TeacherGenerator
 from .pool import SourcePool, matches
 from .sample import SampleCtx, quotas, resolve_spec, sample_task, stratum_of
 from .schema import SCHEMA_VERSION, make_record, primary_source, sha16
-from .store import RunStore, StoreError, read_instances
+from .store import RunStore, StoreError, read_instances, read_records
 from .teacher import Ledger, TeacherJobs, load_profile, resolve_settings, run_requests, teacher_identity
 from .validate import check_instance, check_record
 
@@ -126,8 +127,12 @@ class Run:
                 raise ValueError(f"{tid}: unknown sampler {spec.get('sampler')!r}")
             ups = from_tasks(spec)
             for up in ups:
-                if up not in self.specs or list(self.specs).index(up) >= list(self.specs).index(tid):
-                    raise ValueError(f"{tid}: from_task {up!r} must be a task listed before it")
+                if up in self.specs:
+                    if list(self.specs).index(up) >= list(self.specs).index(tid):
+                        raise ValueError(f"{tid}: from_task {up!r} must be a task listed before it")
+                elif not cfg.get("upstream_runs"):
+                    raise ValueError(f"{tid}: from_task {up!r} must be a task listed before it, "
+                                     "or a task of the runs in upstream_runs")
             if ups:
                 if not hasattr(self.samplers[spec["sampler"]], "make_derived"):
                     raise ValueError(f"{tid}: sampler {spec['sampler']!r} cannot derive instances from records")
@@ -175,6 +180,7 @@ class Run:
             "samplers": {tid: self.samplers[s["sampler"]].info() for tid, s in self.specs.items()},
             "generators": {tid: g.generation() for tid, g in self.generators.items()},
             **({"continues": list(self.cfg["continues"])} if self.cfg.get("continues") else {}),
+            **({"upstream_runs": list(self.cfg["upstream_runs"])} if self.cfg.get("upstream_runs") else {}),
             **({"source_rules": self.source_rules} if self.source_rules else {}),
             **({"purpose": self.purpose} if self.purpose != "training" else {}),
         }
@@ -197,6 +203,50 @@ class Run:
 
     def open(self, out: str | Path, command: str) -> RunStore:
         return RunStore(out).open(self.fingerprint_parts(), self.cfg, command)
+
+    def upstream_records(self, store: RunStore) -> dict[str, dict]:
+        """Records that derived tasks (`from_task`) and projections may read: this run's records
+        and, with `upstream_runs: [run directory, ...]` (paths with environment variables, or
+        siblings of this run's directory), the accepted records of those runs, e.g. the claims,
+        translations or query bundles of an earlier production run, so that a new task projects
+        them without new inference. The upstream runs must share the dataset build, the
+        exclusions, the splits and the mode; they are read once per run object (they are
+        finished runs). This run's own records win on a shared id."""
+        return {**self.external_records(store.root), **store.records()}
+
+    def external_records(self, root: Path) -> dict[str, dict]:
+        """The accepted records of `upstream_runs` (none without it), for the run at `root`."""
+        dirs = self.cfg.get("upstream_runs")
+        if not dirs:
+            return {}
+        if getattr(self, "_upstream", None) is None:
+            mine = self.fingerprint_parts()
+            ext: dict[str, dict] = {}
+            for d in dirs:
+                up_root = self._run_root(root, d, "upstream_runs")
+                theirs = json.loads((up_root / "run.json").read_text(encoding="utf-8"))["fingerprint_parts"]
+                for k in ("dataset_version", "dataset_build_sha256", "exclusions_sha256", "mode", "splits"):
+                    if theirs.get(k) != mine.get(k):
+                        raise StoreError(f"upstream_runs: {up_root} has another {k} ({theirs.get(k)!r}, "
+                                         f"this run {mine.get(k)!r})")
+                if not (up_root / "records.jsonl").exists():
+                    # read_records would give nothing, which looks like an exhausted pool
+                    raise StoreError(f"upstream_runs: {up_root} has no records.jsonl (not generated yet?)")
+                for rid, rec in read_records(up_root).items():
+                    if rec["validation"]["status"] == "accepted":
+                        ext[rid] = rec
+            self._upstream = ext
+        return self._upstream
+
+    @staticmethod
+    def _run_root(root: Path, d: str, key: str) -> Path:
+        expanded = os.path.expandvars(str(d))
+        if "$" in expanded:
+            raise StoreError(f"{key}: {d!r} names an unset environment variable")
+        up = Path(expanded) if Path(expanded).is_absolute() else Path(root).parent / expanded
+        if not (up / "run.json").exists():
+            raise StoreError(f"{key}: {up} is not a run directory")
+        return up
 
     # ------------------------------------------------------------------ steps
     def continued_documents(self, store: RunStore) -> dict[str, dict[str, list]] | None:
@@ -264,7 +314,8 @@ class Run:
         mixture = spec.get("mixture")
         want = quotas(spec["n"], mixture)
         ups = from_tasks(spec)
-        up = sorted((r for r in store.records().values()
+        records = self.upstream_records(store)
+        up = sorted((r for r in records.values()
                      if r["task_id"] in ups and r["validation"]["status"] == "accepted"),
                     key=lambda r: ctx.u(tid, "order", r["record_id"]))
         stored = [i for i in store.instances() if i["task_id"] == tid]
@@ -277,7 +328,7 @@ class Run:
         if hasattr(sampler, "prepare"):          # e.g. a retrieval index over the pool
             sampler.prepare(ctx, task, spec)
         if getattr(sampler, "needs_records", False):  # e.g. variants of the record's own upstream
-            sampler.records = store.records()
+            sampler.records = records
         for rec in up:
             if all(filled[c] >= k for c, k in want.items()):
                 break
@@ -352,7 +403,7 @@ class Run:
         for tid, gen in self.generators.items():
             if not isinstance(gen, LocalGenerator):
                 continue
-            gen.records = store.records()          # projections read their upstream record
+            gen.records = self.upstream_records(store)   # projections read their upstream record
             with store.bulk():
                 report[tid] = self._generate_task(store, tid, gen, prov)
         return report
@@ -442,7 +493,7 @@ class Run:
             ledger = Ledger(store)
             by_profile: dict[str, list[dict]] = {}
             issued = {}
-            recs = store.records()
+            recs = self.upstream_records(store)
             for tid in self._teacher_tasks(tasks):
                 self.generators[tid].records = recs  # teachers whose checks read the upstream record
                 prof = self.teacher_settings[tid].get("profile")

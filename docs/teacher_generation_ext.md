@@ -18,6 +18,7 @@ and limitations; it is the authoritative short form of this document.
 ## Overview
 
 Status: **prod** = in `configs/generation/prod_teacher_ext.yaml` (see [production.md](production.md));
+**prod2** = in the second production dataset (#108, [production2.md](production2.md));
 **smoke** = only a smoke config (Gemma 4 31B through OpenRouter, `mode: smoke`); **opt-in** = kept
 out of production on purpose. All configs are in `configs/generation/`.
 
@@ -28,35 +29,35 @@ out of production on purpose. All configs are in `configs/generation/`.
 | `hist.orthography_normalize` | `orthography_passage` → `orthography_teacher_conservative` or `orthography_teacher` | text_edit of spelling changes | `teacher_ext_rewrite.yaml` | dropped after the 1 % check |
 | `hist.archaism_explain` (`find_and_explain`) | `generic_text` → `archaism_teacher` | records (vyraz, vyznam) | `teacher_ext_history.yaml` | opt-in |
 | `rw.shorten` | `shorten_passage` → `shorten_teacher` | text within `max_words` | `teacher_ext_rewrite.yaml` | prod |
-| `rw.paraphrase` | `rewrite_passage` → `paraphrase_teacher` | text | `teacher_ext_rewriting.yaml` | smoke |
-| `rw.simplify` | `rewrite_passage` → `simplify_teacher` | text | `teacher_ext_rewriting.yaml` | smoke |
-| `rw.register_transfer` (teacher registers) | `rewrite_passage` → `register_teacher` | text | `teacher_ext_rewriting.yaml` | smoke |
-| `rw.speech_perspective` | `rewrite_passage` → `perspective_teacher` | text | `teacher_ext_rewriting.yaml` | smoke |
+| `rw.paraphrase` | `rewrite_passage` → `paraphrase_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
+| `rw.simplify` | `rewrite_passage` → `simplify_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
+| `rw.register_transfer` (teacher registers) | `rewrite_passage` → `register_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
+| `rw.speech_perspective` | `rewrite_passage` → `perspective_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `rw.expand_notes` (`from_task: ext.atomic_claims`) | `notes_from_claims` → `expand_notes_original` | the original passage (no call) | `teacher_ext_rewriting.yaml` | smoke |
-| `rw.entity_replace` (route `teacher`, #58) | `person_passage` → `rename_teacher` | text_edit | `teacher_entity_rename.yaml` | smoke |
+| `rw.entity_replace` (route `teacher`, #58) | `person_passage` → `rename_teacher` | text_edit | `teacher_entity_rename.yaml` | prod2 (`prod2_teacher_b.yaml`) |
 | `ext.keyphrases` | `generic_text` → `keyphrase_teacher` | ranked verbatim spans | `teacher_ext_keywords.yaml` | prod |
 | `sum.keywords_generate` | `generic_text` → `keywords_teacher` | text_list | `teacher_ext_keywords.yaml` | prod |
 | `cls.topic` | `topic_passage` → `topic_teacher` | labels | `teacher_ext_keywords.yaml` | prod |
 | `cls.custom_categories` | `category_items` → `categories_teacher` | per-paragraph labels | `teacher_ext_keywords.yaml` | prod |
-| `cls.genre_register` (register, document_type) | `label_passage` → `genre_register_teacher` | label, two agreeing runs | `teacher_ext_labels.yaml` | smoke |
-| `cls.sentiment_stance` | `label_passage` → `sentiment_teacher` | label, two agreeing runs | `teacher_ext_labels.yaml` | smoke |
-| `cls.text_type` | `text_type_items` → `text_type_teacher` | per-paragraph labels, two agreeing runs | `teacher_ext_labels.yaml` | smoke |
+| `cls.genre_register` (register, document_type) | `label_passage` → `genre_register_teacher` | label, two agreeing runs | `teacher_ext_labels.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `cls.sentiment_stance` | `label_passage` → `sentiment_teacher` | label, two agreeing runs | `teacher_ext_labels.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
+| `cls.text_type` | `text_type_items` → `text_type_teacher` | per-paragraph labels, two agreeing runs | `teacher_ext_labels.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `sum.extractive` | `sentence_run` → `extractive_teacher` | item_selection (code oracle) | `teacher_ext_summaries.yaml` | prod |
 | `sum.title` | `title_passage` → `title_teacher` | text | `teacher_ext_summaries.yaml` | prod |
 | `sum.structured` | `structured_passage` → `structured_teacher` | text_list | `teacher_ext_summaries.yaml` | prod |
-| `ext.custom_entities` | `custom_entities_passage` → `custom_entities_teacher` | labelled spans | `teacher_ext_extract.yaml` | smoke |
-| `ext.relations` | `relations_passage` → `relations_teacher` | records (subjekt, vztah, objekt) | `teacher_ext_extract.yaml` | smoke |
-| `ext.events` | `events_passage` → `events_teacher` | event records | `teacher_ext_extract.yaml` | smoke |
-| `ext.coreference` | `coref_passage` → `coref_teacher` | spans or clusters (silver) | `teacher_ext_mentions.yaml` | smoke |
-| `ext.quotations` | `quotation_passage` → `quotation_teacher` | records (citace, mluvci, typ) | `teacher_ext_mentions.yaml` | smoke |
-| `ext.schema_records` | `schema_passage` → `schema_teacher` | records following a schema | `teacher_ext_schema.yaml` | smoke |
-| `gen.data_to_text` (catalogue records) | `data_record` → `data_to_text_teacher` | text | `teacher_ext_generate.yaml` | smoke |
-| `gen.question_for_answer` | `answer_passage` → `question_teacher` | record {otazka, odpoved, distraktory} | `teacher_ext_generate.yaml` | smoke |
-| `seg.topic_segment` (titles=generated) | `topic_sections` → `topic_titles_teacher` | segmentation with headings | `teacher_ext_segments.yaml` | smoke |
-| `tr.translate` (pivot input) | `sentence_lines` → `translate` (#23) | text, one sentence a line | `teacher_ext_translation.yaml` | smoke |
-| `tr.constrained_translate` (cs → en / de) | `constrained_passage` → `constrained_translate_teacher` | text | `teacher_ext_translation.yaml` | smoke |
-| `tr.align` (`from_task: tr.translate`) | `pivot_align` → `pivot_alignment` | alignment (no call) | `teacher_ext_translation.yaml` | smoke |
-| `tr.crosslingual_summary` (`from_task: tr.translate`) | `pivot_summary` → `crosslingual_summary_teacher` | text | `teacher_ext_translation.yaml` | smoke |
+| `ext.custom_entities` | `custom_entities_passage` → `custom_entities_teacher` | labelled spans | `teacher_ext_extract.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `ext.relations` | `relations_passage` → `relations_teacher` | records (subjekt, vztah, objekt) | `teacher_ext_extract.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `ext.events` | `events_passage` → `events_teacher` | event records | `teacher_ext_extract.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
+| `ext.coreference` | `coref_passage` → `coref_teacher` | spans or clusters (silver) | `teacher_ext_mentions.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `ext.quotations` | `quotation_passage` → `quotation_teacher` | records (citace, mluvci, typ) | `teacher_ext_mentions.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `ext.schema_records` | `schema_passage` → `schema_teacher` | records following a schema | `teacher_ext_schema.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `gen.data_to_text` (catalogue records) | `data_record` → `data_to_text_teacher` | text | `teacher_ext_generate.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `gen.question_for_answer` | `answer_passage` → `question_teacher` | record {otazka, odpoved, distraktory} | `teacher_ext_generate.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `seg.topic_segment` (titles=generated) | `topic_sections` → `topic_titles_teacher` | segmentation with headings | `teacher_ext_segments.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `tr.translate` (pivot input) | `sentence_lines` → `translate` (#23) | text, one sentence a line | `teacher_ext_translation.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `tr.constrained_translate` (cs → en / de) | `constrained_passage` → `constrained_translate_teacher` | text | `teacher_ext_translation.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
+| `tr.align` (`from_task: tr.translate`) | `pivot_align` → `pivot_alignment` | alignment (no call) | `teacher_ext_translation.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `tr.crosslingual_summary` (`from_task: tr.translate`) | `pivot_summary` → `crosslingual_summary_teacher` | text | `teacher_ext_translation.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `comp.classify_then_extract` (`from_task: ext.ner`) | `classify_extract_from_ner` → `classify_extract_teacher` | spans of the passages in a category (#107) | `comp_select.yaml` | smoke |
 | `comp.filter_sort_extract` (`from_task: ext.events`) | `filter_sort_from_events` → `filter_sort_teacher` | event records filtered by topic and year, sorted (#107) | `comp_select.yaml` | smoke |
 

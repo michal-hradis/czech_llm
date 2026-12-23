@@ -6,7 +6,8 @@ the pilot ([pilot.md](pilot.md), which also documents `czech-gen report` and the
 sample) to the planned scale with the generation pipeline ([generation.md](generation.md)), and adds the
 task families merged since then: OCR and further teacher tasks (#34), documents and structure (#28),
 retrieval and search (#35), and the evaluation and claim tasks (#36). To train on it, see
-[training.md](training.md).
+[training.md](training.md). The second production dataset (#108), over the tasks merged after
+this one, is in [production2.md](production2.md).
 
 **Result:** generated, validated and exported, together with the pilot's primary runs:
 - **905,235 exported training examples** from 879,236 canonical records and 25,999

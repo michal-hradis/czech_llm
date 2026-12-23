@@ -311,3 +311,10 @@ def test_export_size_separates_projected_records_from_rendered_examples():
     assert x["projected_records"] is None and x["canonical"] is None    # unknown, not records - examples
     x = pilot._dataset_size(runs, [], {**old, "config": {"presentations": 1}})["export"]
     assert (x["projected_records"], x["canonical"]) == (10, 5)
+
+
+def test_export_size_reports_skipped_records_from_the_manifest_counts():
+    runs = [{"records": [], "name": "r", "meta": {}}]
+    export = {"examples": 8, "records": 10, "projected_records": 0,
+              "counts": {"projection": {}, "skipped": {"ret.query_generate": 2}}}
+    assert pilot._dataset_size(runs, [], export)["export"]["skipped"] == {"ret.query_generate": 2}

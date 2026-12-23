@@ -132,8 +132,9 @@ def cmd_validate(args) -> None:
     bad: Counter = Counter()
     n = 0
     records = read_records(args.out)
+    visible = {**run.external_records(Path(args.out)), **records}   # with upstream_runs
     for gen in run.generators.values():
-        gen.records = records                   # projections recompute from their upstream record
+        gen.records = visible                   # projections recompute from their upstream record
     for rec in records.values():
         n += 1
         problems = check_record(rec, run.pool, run.cat, run.generators.get(rec["task_id"]),
