@@ -3,8 +3,8 @@
 A task spec (configs/generation/*.yaml, `tasks.<task_id>`):
 
     n: 200                         # instances wanted (raising it later extends the same sample)
-    sampler: generic_text          # registry name (fixtures.SAMPLERS)
-    generator: diacritics_strip    # registry name (fixtures.GENERATORS)
+    sampler: generic_text          # registry name (registry.py)
+    generator: diacritics_strip    # registry name (registry.py)
     select: {text_origin: [...], period: [...], genre: [...], source: [...], requires: [...]}
                                    # narrows the catalogue's sources.select; never widens it
     route: teacher                 # optional: a generation route of the task (catalogue

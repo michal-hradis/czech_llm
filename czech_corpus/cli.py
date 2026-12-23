@@ -1,8 +1,8 @@
 """Command line entry point.
 
     czech-corpus prepare wikipedia wikisource ...   # adapters -> data/sources/<name>.jsonl.gz
-    czech-corpus build --version v0.1               # filter, dedup, split, stats -> data/dataset/v0.1
-    czech-corpus stats data/dataset/v0.1            # recompute statistics
+    czech-corpus build --version v0.2               # filter, dedup, split, stats -> $CZECH_CORPUS_DATA/dataset/v0.2
+    czech-corpus stats $CZECH_CORPUS_DATA/dataset/v0.2   # recompute statistics
 """
 
 from __future__ import annotations

@@ -1,187 +1,258 @@
-# Training-data generation: sampling, canonical records, provenance (#21)
+# Training-data generation (`czech_gen`)
 
-`czech_gen` is the shared foundation of the generation pipeline (#7):
-* it samples task inputs from source dataset v0.2 under the benchmark exclusions of #4;
-* it stores the inputs as versioned instances;
-* it turns them into canonical records with a deterministic, annotation, tool or teacher
-  generator.
+`czech_gen` turns source dataset v0.2 into canonical training records. It samples task inputs
+from the corpus under the benchmark exclusions. It then computes each target with a
+deterministic, annotation or teacher generator, validates the record, and stores it in a
+resumable run directory. Student-facing prompts are rendered from the records at export time,
+so a new instruction wording or output format never needs another teacher call.
 
-Three sub-issues build on its interfaces:
-* deterministic and annotation targets (#22);
-* teacher targets with retries (#23);
-* instruction pools, identifier variants and the training export (#24, docs/instructions.md).
+This page is the entry point: concepts, a smoke run, the CLI, and the shared reference (schema,
+interfaces, sampling, runs). Task-specific generators are described in the
+[task-family docs](#task-family-docs).
 
-Student-facing renderings are never stored: they are rendered from the records. A different
-format therefore never needs another teacher call.
+## Pipeline and concepts
 
-The samplers and generators in `czech_gen/fixtures.py` are working examples of each kind, not the
-final task implementations:
+```
+dataset v0.2 ──► SourcePool ──► sampler ──► instance ──► generator ──► record ──► validate
+ (train split)   (exclusions)               (input +     (local or     (target +
+                                             provenance)  teacher)      provenance)
+                                                                            │
+                                         czech-gen export / render ◄────────┘ (docs/instructions.md)
+```
 
-| task | sampler | generator | kind |
-|---|---|---|---|
-| `corr.diacritics_restore` | `diacritics_passage`: a passage; the input is the passage with diacritics removed, a recorded transform | `diacritics_restore`: the original passage with word-level edits | deterministic |
-| `seg.reorder` | `sentence_items`: a run of 3–8 sentences of one paragraph as items with opaque ids, shown out of order | `document_order`: the ids in document order | deterministic |
-| `sum.abstractive` | `generic_text`: a passage | `summary_teacher`: a temporary prompt; the parsed answer is checked for length and language | teacher |
+| concept | meaning | code |
+|---|---|---|
+| pool | the train documents (validation only when configured) minus the benchmark exclusions; the only way any code reads the dataset | `pool.py`, `exclusions.py` |
+| mode | `production` or `smoke`, stated in every run config; smoke records cannot be exported for training without `--allow-smoke` | `run.py` |
+| task spec | one entry of a run config's `tasks:`: `n`, sampler, generator, selection, parameters, mixture | `sample.py` |
+| sampler | picks a span of an eligible document and builds an instance | `interfaces.Sampler` |
+| instance | a task input with the provenance of every input text; id = `<task>/<content hash>` | `schema.make_instance` |
+| generator | computes the target of an instance: `LocalGenerator` (deterministic, annotation, or a projection of other records) or `TeacherGenerator` (an LLM through the `czech-infer` runner) | `interfaces.py` |
+| route | one of a task's catalogue generation routes (e.g. UD gold vs. teacher annotation); a generator implements one route | catalogue `generation.routes` |
+| derived task | a spec with `from_task`: its instances are built from accepted records of an earlier task in the same config | `run.py` |
+| record | instance + target + generation metadata + validation status (`accepted`, `rejected`, `skipped`) | `schema.make_record` |
+| run directory | `run.json`, `instances.jsonl`, `records.jsonl`, `teacher/`; one configuration (fingerprint) per directory, every step resumable | `store.py` |
+| registry | the sampler and generator names a run config can use | `registry.py` |
+| presentation | instruction, stated parameters, output format and layout drawn per record and epoch; never stored in the record | `present/`, [instructions.md](instructions.md) |
+
+## Quickstart: smoke run
+
+Needs the dataset (`CZECH_CORPUS_DATA`; when unset, `data/` in the repository) and the
+bench-0.2 exclusion manifest (committed). `configs/generation/smoke.yaml` has two deterministic
+tasks and one teacher task, all with the example generators of `czech_gen/fixtures.py`.
+
+```bash
+OUT=$CZECH_CORPUS_DATA/generation/my-smoke
+uv run czech-gen sample   --config configs/generation/smoke.yaml --out $OUT   # 119 instances
+uv run czech-gen generate --config configs/generation/smoke.yaml --out $OUT   # 99 local records
+uv run czech-gen validate --config configs/generation/smoke.yaml --out $OUT
+uv run czech-gen status   $OUT          # sum.abstractive: 20 unfinished (teacher not run)
+uv run czech-gen render   --runs $OUT --record '<record_id from records.jsonl>' --epochs 2
+```
+
+The pool loads in seconds.
+
+**With a teacher.** Prefer a local model. The sampled texts include restricted sources (semANT,
+BUT-LCC), and sending them to a hosted service is subject to their terms (`license.redistribution`
+of every document; [sources.md](sources.md)).
+`configs/generation/teacher_smoke.yaml` uses the profile `configs/teachers/gemma-4-31b.nothink.yaml`
+(model `google/gemma-4-31B-it` at `http://127.0.0.1:8016/v1`). Serve exactly that model on that
+port in a separate terminal; vLLM runs from its own environment ([inference.md](inference.md)).
+
+```bash
+# terminal 1: the teacher server (stays in the foreground)
+GPUS=0 PORT=8016 MODEL=google/gemma-4-31B-it REVISION=842da3794eaa0b77d5f08bae87a17459d91ff475 \
+    VLLM=/path/to/vllm-venv/bin/vllm scripts/serve_vllm.sh --reasoning-parser gemma4
+
+# terminal 2: wait until the server answers, then run the whole config
+until curl -sf http://127.0.0.1:8016/v1/models >/dev/null; do sleep 10; done
+scripts/gen_chain.sh configs/generation/teacher_smoke.yaml $CZECH_CORPUS_DATA/generation/my-teacher-smoke
+```
+
+`scripts/gen_chain.sh CONFIG RUN_DIR [N_SCALE] [ROUNDS]` runs a config to completion. It
+repeats sample → generate → `teacher-run` (ROUNDS times, default 3), so that derived tasks
+(`from_task`, here relevance → rerank) are sampled once their upstream records exist. It then
+ends with `validate --complete` and stops at the first failed step. `teacher-run` alone only
+answers instances that were already sampled; it issues, sends, collects and retries in one step
+([teacher_generation.md](teacher_generation.md)). To use another port, pass
+`teacher-run --base-url` when running the steps by hand.
+
+A hosted endpoint (`configs/inference/openrouter_*.yaml`, `OPENROUTER_API_KEY`) works through
+the same runner, e.g. the manual path `teacher-requests` → `czech-infer run` →
+`teacher-collect`. Check the inputs' terms first, or restrict the task specs to sources whose
+terms allow it (`select: {source: [...]}`).
+
+Tests need no data (synthetic corpus in `tests/gen_corpus.py`): `uv run pytest tests/test_gen.py`.
+
+## CLI
+
+`czech-gen <subcommand>`; `--config C --out DIR` is a run config and a run directory.
+
+| subcommand | does |
+|---|---|
+| `sample --config C --out DIR [--n-scale F]` | sample instances (incremental; `--n-scale` takes a fraction of every task's `n`) |
+| `generate --config C --out DIR` | targets of the local generators (deterministic, annotation, projections) |
+| `teacher-run --config C --out DIR [--tasks ...] [--max-rounds 10] [--base-url U] [--concurrency N]` | issue, send through the runner, collect and retry teacher jobs |
+| `teacher-requests --config C --out DIR` | write pending teacher requests as a new immutable batch (manual path) |
+| `teacher-collect --config C --out DIR ANSWERS...` | records from `czech-infer` run directories or export files (manual path) |
+| `teacher-status --config C --out DIR` | open / accepted / rejected / skipped teacher jobs |
+| `validate --config C --out DIR [--complete]` | re-validate every record; `--complete` also fails on sampled instances without a terminal record |
+| `status DIR` | instances and record statuses per task, including `unfinished` |
+| `coverage` | every registered generator with version, method and, for teachers, prompt version, budget, checks and limitations |
+| `export --runs DIR... --out D [--config] [--allow-smoke]` | training messages of accepted records ([instructions.md](instructions.md)) |
+| `render --runs DIR... --record ID [--epochs N] [--seed S]` | the presentations of one record |
+| `pools generate\|judge\|build --out DIR` | build the instruction core pools ([instructions.md](instructions.md)) |
+| `report DIR... [--comparison DIR...] [--export D] --out R [--gpus P=N...] [--per-cell N]` | dataset report and inspection samples; exits 1 on an exclusion violation ([pilot.md](pilot.md)) |
+| `morph-agreement --config C --out DIR` | teacher-route morphology vs. UD gold on the same sentences ([pilot.md](pilot.md)) |
+
+## Task-family docs
+
+| doc | covers |
+|---|---|
+| [generation_deterministic.md](generation_deterministic.md) | corruption inversion, document structure, metadata and UD-annotation targets (`czech_gen/det/`) |
+| [generation_documents.md](generation_documents.md) | page/OCR layout, structure restoration, text versions, edit commands (`czech_gen/det/`) |
+| [teacher_generation.md](teacher_generation.md) | teacher machinery (prompts, answers, retries, ledger, teacher identity) and the first teacher tasks |
+| [teacher_generation_ext.md](teacher_generation_ext.md) | further teacher tasks (`czech_gen/teacher_ext/`) |
+| [generation_rag.md](generation_rag.md) | query understanding, search, retrieval evidence (`czech_gen/rag/`) |
+| [generation_evaluation.md](generation_evaluation.md) | evaluation, verification and refinement tasks (`czech_gen/evaluation/`, `perturb.py`) |
+| [instructions.md](instructions.md) | presentation, instruction pools and the training export (`czech_gen/present/`) |
+| [pilot.md](pilot.md), [production.md](production.md) | the generated datasets, their configs and reports |
+| [training.md](training.md) | student training on an export |
+
+`uv run czech-gen coverage` lists what is registered; `configs/generation/` holds one config
+per task group.
 
 ## Exclusions (fail closed)
 
-Every document goes through `SourcePool`. Main inputs, candidates, distractors, demonstrations
-and any other context all come from the pool, and nothing else reads the dataset.
+Every document, whatever its role (main input, candidate, distractor, demonstration, context),
+comes from `SourcePool`.
 
-* **What the pool reads.** It reads only the configured splits: `train` by default, and
-  `validation` only when asked for. The test split is never read, and asking for it is an error.
-* **What it excludes.** It applies `benchmark/bench-0.2/exclusions.json`:
-  * the test split;
-  * WMT in every split;
-  * the documents and split components the benchmark uses.
+* **Splits.** `splits: [train]` by default; `validation` only when configured. The test split
+  cannot be requested.
+* **Manifest.** `exclusions: benchmark/bench-0.2/exclusions.json` excludes the test split, WMT in
+  every split, and the documents and split components the benchmark uses. A document without
+  split or component information is excluded.
+* **Checks on load.** The manifest is refused unless its splits, sources, components and
+  documents are lists of non-empty strings, it excludes the test split and WMT, a `manifest.json`
+  sits next to it and agrees with it (benchmark and dataset version, every benchmark document
+  excluded, recorded counts), and the dataset's `build.json` hash matches the manifest's build.
+* **Mode.** A production run needs the manifest. A smoke run may instead use an explicit
+  `exclusions_fixture`. The mode is in the fingerprint and in every record's provenance.
+* **Second check.** Validation checks every source span of every record against the pool again.
 
-  A document without split or component information is excluded.
-* **What it checks.** The exclusion file is refused if any of these fails:
-  * its splits, sources, components and documents are lists of non-empty strings (a bare string
-    such as `"sources": "wmt"` is refused, also in a fixture);
-  * it excludes the test split and WMT;
-  * a `manifest.json` sits next to it;
-  * that manifest agrees with it: same benchmark and dataset version, every document of every
-    benchmark case excluded, and the document and component counts it records.
-
-  The pool also compares the dataset's `build.json` with the manifest's build hash; another
-  build is an error.
-* **Run mode.** Every run config states `mode: production` or `mode: smoke`.
-  * A production run needs the definitive manifest.
-  * A smoke run (a temporary teacher, tests) may use the manifest or an explicit
-    `exclusions_fixture`.
-  * The mode is part of the run fingerprint and of every record's provenance, so an export for
-    training can refuse smoke records (#24).
-* **Second check.** Validation checks every source span of every record against the pool again,
-  whatever its role. A sampler that bypassed the pool is caught.
-
-On v0.2 with the bench-0.2 manifest, 57,291 of the 57,624 train documents are available. The
-333 WMT documents in train are excluded. The benchmark's components all lie in the test split,
-which is not read.
+On v0.2 with bench-0.2, 57,291 of the 57,624 train documents are in the pool; the 333 WMT
+documents are excluded, and the benchmark's components are all in the test split.
 
 ## Instances and records (schema `gen-0.1`)
 
-The fields are documented in `czech_gen/schema.py`. The main rules:
+The fields are documented in `czech_gen/schema.py`.
 
 * **Input fields** use the task's input names from the catalogue (`text`, `items`, `query`,
-  `candidates`, ...), as in the catalogue examples.
-* **Every input text has a provenance.** This applies to texts at any depth of the input, such
-  as `candidates.k1` or `candidates.k1.text`. A text is one of four kinds:
-  * **extracted:** the exact span `doc.text[start:end]`, with the original OCR, line breaks and
-    hyphenation kept;
+  `candidates`, ...).
+* **Every input text has a provenance**, at any depth (`candidates.k1.text`). It is one of:
+  * **extracted:** exactly `doc.text[start:end]`, with OCR errors, line breaks and hyphenation;
   * **transformed:** a recorded deterministic transform of its span
-    (`derived: [{field, kind: "transform", transform, params}]`, e.g. `strip_diacritics` with its
-    seed);
-  * **generated:** for example a retrieval query, a question or a false claim
-    (`derived: [{field, kind: "generated", generator, generator_version, method, model,
-    prompt_sha256, request_sha256, from: [source fields]}]`). Its originating contexts are
-    source spans with role `context`, so the exclusions apply to them as well;
-  * **given:** a text that the task configuration sets, not any document, such as the label set
-    of cls.period_estimate (`derived: [{field, kind: "given", rule}]`).
+    (`derived: [{field, kind: "transform", transform, params}]`, e.g. `strip_diacritics` + seed);
+  * **generated:** e.g. a teacher-written query (`derived: [{field, kind: "generated", generator,
+    generator_version, method, model, prompt_sha256, request_sha256, from}]`); its originating
+    passages are sources with role `context`, so the exclusions apply to them;
+  * **given:** a text set by the task configuration, e.g. a label set
+    (`derived: [{field, kind: "given", rule}]`).
 
-  Validation recomputes extracted and transformed texts and checks the generator record of
-  generated ones. A text without a provenance is a problem, and so is a source span that explains
-  no input; the exception is a `reference` source, which the target generator reads (e.g. the
-  manual transcription of a real OCR page, #22).
-* **Sources.** `sources` lists every span used:
-  * the document and its split component, split, source, period, genre, text origin and
-    redistribution class;
-  * the role (`main`, `candidate`, `distractor`, `demonstration`, `context`, `reference`) and
-    the input field it fills;
-  * its character offsets;
-  * the hash of the document text.
-* **Stable ids.**
-  * `instance_id` = `<task>/<hash of the content>`;
-  * `record_id` = `<instance_id>@<hash of the generation key>`: generator, version, model,
-    settings fingerprint, prompt hash and tools.
+  Validation recomputes extracted and transformed texts. An input without provenance, or a
+  source span that explains no input, is a problem, except a `reference` source that only the
+  generator reads (e.g. a manual transcription of an OCR page).
+* **`sources`** lists every span: document id, split component, split, source, period, genre,
+  text origin, redistribution class, role (`main`, `candidate`, `distractor`, `demonstration`,
+  `context`, `reference`), the input field, offsets and the document-text hash.
+* **Ids.** `instance_id` = `<task>/<content hash>`; `record_id` = `<instance_id>@<hash of the
+  generation key>` (generator, version, model, settings fingerprint, prompt hash, tools).
+* **Item ids are opaque** (`k3f9a1c`) and carry no order; items are stored in a seeded order that
+  is never the original. Display ids (A, B, [1]) are a presentation choice.
+* **Target** follows the catalogue's target type (`tasks/representations.yaml`); offsets are
+  computed in code. Only accepted records have a target; a rejected record keeps its candidate
+  in `validation.candidate`.
+* **`validation.status`**: `accepted`, `rejected` (malformed or demonstrably wrong) or `skipped`
+  (not applicable), with the problems found.
+* **`generation`**: method, generator, version, route; for teachers model, provider, settings,
+  endpoint fingerprint, prompt version and hash, request hash(es), attempts, usage, notes.
+* **`provenance`**: run fingerprint, dataset version and build hash, splits, exclusion manifest
+  and hash, mode, git commit.
 
-  The same sample always gets the same id. A re-hashed edit is still caught, because the input no
-  longer matches its source.
-* **Canonical item ids are opaque** (`k3f9a1c`, from the document and span). They carry no order.
-  Items are shown in a seeded order that is never the original one. Display ids (A, B, [1], ...)
-  are a rendering (#24).
-* **Target.** It follows the catalogue's target-type schema (`tasks/representations.yaml`), with
-  offsets computed in code. Only accepted records have a `target`. A rejected record keeps its
-  candidate under `validation.candidate` for analysis.
-* **Status.** `validation.status` is `accepted`, `rejected` (malformed or demonstrably wrong) or
-  `skipped` (not applicable), with the problems found.
-* **Generation.** It records the method, generator and version, and for teachers the model,
-  provider, settings, config fingerprint, prompt version and hash, request hash and response
-  model.
-* **Provenance.** Each record carries:
-  * the run fingerprint;
-  * the dataset version and build hash, and the splits;
-  * the exclusion manifest and its hash;
-  * the mode and the git commit.
-
-Teacher requests are kept apart (`<run>/teacher/requests/`), and so are student-facing
-renderings.
+Teacher requests live under `<run>/teacher/`, not in the records.
 
 ## Validation
 
-`validate.check_instance` checks an instance:
-* the id is the hash of its content;
-* the task, parameter names and values, and input fields come from the catalogue;
-* every source is in the pool, and its text hash and offsets are valid;
-* every input text is its span or the recorded transform of it.
+`validate.check_instance`: the id is the content hash; task, parameters and input fields come
+from the catalogue; every source is in the pool with a valid text hash and offsets; every input
+text is its span or the recorded transform of it.
 
-`validate.check_record` checks a record:
-* its id matches its instance and generation key;
-* the source metadata it copies (split, component, source, period, genre, text origin,
-  redistribution) equals the document's;
-* its provenance matches the run that validates it: fingerprint, dataset build, mode and
-  exclusion manifest;
-* the status and target agree;
-* the generation method is one the catalogue allows for the task (a `hybrid` task allows any;
-  a `deterministic` task, only a deterministic one), or, for a record naming a route
-  (`generation.route`, catalogue `generation.routes`), that route's method; for a task with
-  routes, the primary document is eligible for the record's route (#23: a teacher annotation
-  never stands in for gold annotation);
+`validate.check_record` additionally checks:
+* the record id matches the instance and the generation key;
+* the copied source metadata equals the document's;
+* the provenance matches the validating run (fingerprint, build, mode, manifest);
+* status and target agree;
+* the method is one the catalogue allows for the task, or the method of the record's route; for
+  a task with routes, the primary document is eligible for that route (a teacher annotation
+  never claims the gold route);
 * a teacher record names its model;
-* the target renders in the task's default representation, or, if the default cannot express it
-  (a span across an OCR line break in a one-line list), in another supported representation;
-* that rendering passes the #3 format validator in the record's own input context. This catches
-  spans not in the source, a non-permutation and invalid JSON.
+* the target renders in the default representation (or, if the default cannot express it, in
+  another supported one) and that rendering passes the catalogue's format validator in the
+  record's input context.
 
-Generators add their own checks (`validate`). Examples: the edits reproduce the text; the summary
-length matches the parameter; the summary is not in another language.
+Each generator adds its own checks in `validate(record, target)`. Deterministic generators
+also recompute the target from the sources and compare (`det.common.rechecked`).
 
 ## Interfaces
 
 ```python
-class Sampler:                      # make(ctx, task, spec, doc, stratum) -> instance | None
-class LocalGenerator:               # target(instance) -> target; raise Reject / Skip; validate(record, target)
-class TeacherGenerator:             # prompt_template(); request(instance) or requests(instance) -> {part: request};
-                                    # parse / parse_part -> value; combine(instance, values) -> target;
-                                    # validate(record, target); feedback(problems) (#23)
-# every generator: SUPPORTED / REQUIRED_PARAMS (parameters it honours, checked by check_spec when
-# the run is set up), route (the catalogue route it implements), generation_for(instance)
+class Sampler:            # name, version; make(ctx, task, spec, doc, stratum) -> instance | None
+class LocalGenerator:     # name, version, method, tools; target(instance) -> target
+class TeacherGenerator:   # name, version, prompt_version, max_output_tokens, checks, diagnostics,
+                          # limitations; prompt_template(); request(instance) or
+                          # requests(instance) -> {part: request}; parse / parse_part -> value;
+                          # combine(instance, values) -> target; feedback(problems)
+# every generator: validate(record, target) -> [problems]; raise Reject / Skip;
+#   SUPPORTED (parameter -> values it generates) and REQUIRED_PARAMS, enforced by check_spec when
+#   the run is set up; route (None = the default route); generation_for(instance)
 ```
 
-* **Registry.** A run config names samplers and generators from `czech_gen/registry.py`: the
-  fixtures of this foundation plus the task implementations (#22: `czech_gen/det/`, see
-  [generation_deterministic.md](generation_deterministic.md); #23: `teacher_tasks.py`,
-  `morph_teacher.py`, see [teacher_generation.md](teacher_generation.md); #34: `teacher_ext/`, see
-  [teacher_generation_ext.md](teacher_generation_ext.md); #36: `evaluation/` and `perturb.py`, see
-  [generation_evaluation.md](generation_evaluation.md)).
-* **Samplers** get documents only from `ctx.pool`. They get positions and parameters from
-  `ctx.u(...)`, `ctx.rng(...)` and `ctx.parameters(task, spec, doc, **fixed)`. They build
-  instances with `schema.make_instance` and `schema.source_ref`, and spans with `units` (passage,
-  sentence run, document start, whole document).
-* **Teacher answers.** A teacher's answer is used only if it answers the issued request
-  (`request_sha256`) and comes from the job's teacher (model and endpoint fingerprint); an
-  answer to an older prompt or input is stale and ignored. Multi-part
-  requests, bounded retries (feedback, larger budget, resend), the attempt ledger and the runner
-  loop are described in [teacher_generation.md](teacher_generation.md) (#23).
-* **Rendering (#24).** `render.as_example(record)` turns a record into a catalogue example, so
-  `czech_tasks.render` and `czech_tasks.checks` apply unchanged. `render.render_target(record,
-  rendering)` renders it, `render.check_rendered(...)` validates an output, and
-  `render.applicable_renderings(record)` lists the renderings that can express the target.
+* **Samplers** read documents only from `ctx.pool`, draw positions and parameters with
+  `ctx.u(...)`, `ctx.rng(...)` and `ctx.parameters(task, spec, doc, **fixed)`, build spans with
+  `units` (passage, sentence run, document start, whole document) and instances with
+  `schema.make_instance` and `schema.source_ref`. `GenericSampler` (`generic_text`) takes one
+  verbatim unit as `text`. Deterministic samplers derive from `det.common.DetSampler`, which
+  refuses unsupported configured values instead of replacing them.
+* **Teacher answers** are used only if they answer the issued request (`request_sha256`) and come
+  from the job's teacher; see [teacher_generation.md](teacher_generation.md).
+* **Rendering** (`render.py`): `as_example(record)` makes a catalogue example so that
+  `czech_tasks.render` and `czech_tasks.checks` apply; `render_target`, `check_rendered` and
+  `applicable_renderings` build on it.
+
+## Adding a task generator
+
+1. **Catalogue.** The task must exist in `tasks/families/*.yaml` with its inputs, parameters,
+   target type, sources and generation method or routes ([tasks.md](tasks.md)).
+2. **Code.** Write a `Sampler` (or reuse `generic_text`) and a `LocalGenerator` or
+   `TeacherGenerator` in the matching package: `det/` (deterministic and annotation),
+   `teacher_ext/` (teacher), `rag/` (retrieval), `evaluation/`. Declare `SUPPORTED`,
+   `REQUIRED_PARAMS` and `route`. Bump `version` (and `prompt_version`) whenever outputs change:
+   versions are part of the run fingerprint, so an old run directory is then refused instead of
+   mixing old and new outputs.
+3. **Register.** Add the module's `SAMPLERS` and `GENERATORS` to its package's `MODULES` tuple
+   (`det/__init__.py` and `evaluation/__init__.py` also collect a `TASKS` table: task id →
+   (sampler, generator)). `registry.py` merges the packages and fails on duplicate names.
+4. **Config.** Add a run config in `configs/generation/` (`mode: smoke` while trying it).
+5. **Tests.** Add or extend a test file of the family (`tests/test_gen_*.py`,
+   `test_teacher_*.py`, `test_rag_*.py`, `test_eval_*.py`) on the synthetic corpus: sampling,
+   accepted targets, rejection of wrong targets, rendering. Teacher generators are tested with
+   mock answers (e.g. `tests/fixtures/gen/mock_teacher.yaml` in `test_teacher_gen.py`).
+6. **Presentation.** The task needs instruction cores to be exported ([instructions.md](instructions.md)).
+7. **Docs.** Describe the generator, its checks and limits in the task-family doc.
 
 ## Sampling
 
-A task spec in the run config: the selection narrows the catalogue's `sources.select` and never
-widens it.
+A task spec (full key list in the `czech_gen/sample.py` docstring):
 
 ```yaml
 tasks:
@@ -189,131 +260,70 @@ tasks:
     n: 60
     sampler: diacritics_passage
     generator: diacritics_restore
-    select: {text_origin: [transcription]}       # must lie inside the catalogue's selection
+    select: {text_origin: [transcription]}       # inside the catalogue's sources.select
     length_words: [20, 120]                      # inside the catalogue's sources.length_words
-    parameters: {removal: {choice: {full: 3, partial: 1}}}   # value, or a weighted choice per document
+    parameters: {removal: {choice: {full: 3, partial: 1}}}   # a value, or a weighted choice per document
     mixture: {by: period_group, weights: {historical: 1, "1945-1989": 1, contemporary: 1}}
-    max_per_component: 1
+    max_per_component: 1                         # default 1
+    passages_per_document: 1                     # default 1
+    # route: teacher                             # a catalogue route: its select/length_words apply
+    # from_task: ret.query_generate              # derived from accepted records of that task
 ```
 
-* **Eligibility.** It comes from the catalogue: the select lists, the document flags of
-  `requires` and the length range.
-  * **Error:** an unknown task, parameter or value; a selection outside the catalogue's; a task
-    whose catalogue names no dataset source.
-  * **Unit:** a task whose unit is not a single text (items, candidates, several documents) needs
-    its own sampler.
-* **Order and quotas.** Documents are taken in a seeded hash order. Each mixture cell gets the
-  quota `round(n · w / Σw)`. Cells without enough eligible documents are reported as `short`.
-* **Component cap.** Each split component offers only its first `max_per_component` documents
-  (default 1) of that order, whatever their cell. Every cell therefore takes a prefix of a fixed
-  candidate list.
-* **Primary source.** The cap counts the component of an instance's primary source: the sampled
-  document. That is its first source with role `main`, or, in an instance without one (retrieval:
-  candidate passages and the context of a generated query), its first source with role `context`.
-  Every instance must have a primary source, and a sampler whose primary source is not the
-  sampled document is an error.
-* **Determinism.** The same pool, seed and spec give the same instances. A larger `n` only adds
-  instances and never exceeds the cap, even when a component spans several cells. Extending a
-  run also checks the cap over the stored and new instances together.
-* **Passages.** A passage is a run of whole paragraph blocks with the requested word count. If
-  no block run fits (OCR or web text without blank lines), it is a run of lines inside one
-  block, preferably starting and ending at a sentence boundary. Passages are contiguous, so the
-  text stays locally coherent.
+* **Eligibility** comes from the catalogue: select lists, `requires` document flags, length
+  range. An unknown task, parameter or value, a selection wider than the catalogue's, or a task
+  without a dataset source is an error.
+* **Quotas.** Documents are taken in a seeded hash order; each mixture cell gets
+  `round(n · w / Σw)`. Cells without enough documents are reported as `short`.
+* **Component cap.** Each split component offers only its first `max_per_component` documents of
+  that order. The cap counts the instance's primary source: its first `main` source, or its first
+  `context` source if it has no `main` one.
+* **Determinism.** The same pool, seed and spec give the same instances; a larger `n` only adds
+  instances and keeps the cap (checked over stored and new instances together).
+* **Passages per document.** With `passages_per_document: k` the candidate list is gone through
+  k times; later passes take spans that do not overlap earlier ones of the same document and task.
+* **Passages** are contiguous runs of whole paragraph blocks of the requested length, or, when no
+  block run fits (OCR, web text), a run of lines in one block, preferably at sentence boundaries.
 
-## Runs: resumable, incremental, fingerprinted
+## Runs
 
-```bash
-uv run czech-gen sample           --config configs/generation/smoke.yaml --out data/generation/smoke
-uv run czech-gen generate         --config configs/generation/smoke.yaml --out data/generation/smoke
-uv run czech-gen teacher-requests --config configs/generation/smoke.yaml --out data/generation/smoke
-OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrouter_secondary.yaml \
-    --requests data/generation/smoke/teacher/requests/sum.abstractive.summary_teacher.batch-001.jsonl \
-    --out data/generation/smoke/teacher/runs/r1
-uv run czech-infer export data/generation/smoke/teacher/runs/r1 --requests ... --out answers.jsonl
-uv run czech-gen teacher-collect  --config ... --out data/generation/smoke answers.jsonl
-uv run czech-gen validate         --config ... --out data/generation/smoke [--complete]
-uv run czech-gen status data/generation/smoke
-uv run czech-gen report data/generation/smoke --out data/generation/smoke-report   # docs/pilot.md
-```
-
-* **One configuration per directory.** A run directory (`run.json`, `instances.jsonl`,
-  `records.jsonl`) belongs to one fingerprint. The fingerprint covers:
-  * the schema version, dataset version and build, and the splits;
-  * the exclusion manifest, the mode and the seed;
-  * the task specs, without `n`;
-  * the semantic part of each catalogue task (inputs, parameters, target, sources, generation;
-    not its instructions or examples);
-  * the sampler and generator versions.
-
-  Any other configuration is refused, with the parts that changed named. Use a new directory.
-* **Continuation runs.** A config can name earlier runs: `continues: [pilot-local]`, as sibling
-  directories or paths. For each task, its sampler then skips the documents those runs sampled.
-  The skipped documents still count towards the component cap. The listed runs must have the
-  same dataset build, exclusions, mode and splits, and the list is part of the fingerprint. With
-  the same specs and seed, a continuation adds exactly what a larger `n` would have added. Use
-  it when the configuration must change, e.g. another teacher, without reusing a document.
-  Derived tasks (`from_task`) draw on their parent's records, so a passage can still recur across
-  runs. With `passages_per_document: k` a task takes up to k disjoint spans of a document, and a
-  continuation then skips the continued runs' spans rather than their documents (docs/production.md).
-* **Completion.** `czech-gen validate --complete` also fails if a sampled instance has no terminal
-  record (accepted, rejected or skipped). This happens when `teacher-run` ends normally with open
-  jobs (at `max_rounds`, or with no new answers; it then warns) or when a step did not run.
-  `czech-gen status` lists such instances as `unfinished`. Cells the sampler left short (pool or
-  parent records exhausted) are not unfinished: only sampled instances count.
-  `scripts/gen_chain.sh` ends with `validate --complete`.
-* **Source rules.** `source_rules: [wikipedia_body]` cuts Wikipedia footer sections from the pool's
-  documents (fingerprinted; the documents keep the hash of their full text). `czech-gen sample
-  --n-scale f` samples a fraction of every task's n into the same run (docs/production.md).
-* **Report.** `czech-gen report RUN… [--comparison RUN…] [--export DIR] --out DIR [--gpus
-  profile=N…] [--per-cell N]` writes report.md/json and the inspection and comparison samples.
-  It exits 1 if a run violates the exclusions, or if a production run cannot be checked
-  completely (docs/pilot.md).
-* **Resuming.** Every step can be repeated. It continues where it stopped and adds only what is
-  missing. Lines are flushed as they are written, and an interrupted last line is cut off when
-  the next session opens the directory. A lock prevents two writing sessions.
-* **No silent duplicates.** An instance id stored with other content is an error: a sampler
-  changed without a version bump. A record id that already exists is an error, unless a retry
-  is explicit (`add_record(..., replace=True)`); then the latest record wins with
-  `attempt` counted up.
-* **Done.** An instance counts as done for a generator when it has a record of that generator,
-  version and prompt.
-* **Request batches.** Teacher requests are written as immutable numbered batches
-  (`teacher/requests/<task>.<generator>.batch-NNN.jsonl`). A later batch with only the pending
-  requests never overwrites an earlier one.
-
-## Smoke run (2026-12-21)
-
-The run used `configs/generation/smoke.yaml` (`mode: smoke`) on v0.2 train with the bench-0.2
-exclusions, in `data/generation/smoke-21d`. The earlier runs are renamed `*.superseded-smoke` and
-marked with a `SUPERSEDED.txt`. Two of them predate run modes, so their records say production;
-one used an older sampler version.
-
-* **Pool and sample:** 57,291 documents in the pool, loaded in 9 s with 1.1 GB of memory. 119
-  instances were sampled and every quota cell was filled.
-* **Deterministic targets:** 60 diacritics and 39 reorder records were accepted.
-* **Teacher target:** 20 summary requests went through the #5 runner (google/gemini-3.8-flash,
-  a temporary teacher, under $0.01). All 20 were accepted.
-* **Validation:** `validate` found no problems in the 119 records, including the record-id,
-  source-metadata and provenance checks. Every record carries `mode: smoke`.
-* **Fingerprint:** a sampler change refused the old run directory (`changed: ['samplers']`).
+* **Fingerprint.** A run directory belongs to one fingerprint: schema version, dataset version
+  and build, splits, exclusion manifest, mode, seed, task specs without `n`, the semantic part of
+  each catalogue task (not its instructions or examples), sampler and generator versions,
+  `continues` and `source_rules`. Another configuration is refused with the changed parts named;
+  use a new directory. Teacher profiles are not part of it (records are pinned to their teacher).
+* **Continuation runs.** `continues: [other-run]` (sibling directory or path) makes each task skip
+  the documents those runs sampled (with `passages_per_document > 1`: their spans), while still
+  counting them towards the cap. The runs must share build, exclusions, mode and splits. With the
+  same specs and seed this adds exactly what a larger `n` would. Derived tasks draw on their
+  parent's records, so a passage can recur across runs.
+* **Source rules.** `source_rules: [wikipedia_body]` cuts Wikipedia appendix sections (Odkazy,
+  Reference, ...) from the pool's documents; offsets and text hashes stay those of the full text.
+* **Batches.** `sample --n-scale f` samples `ceil(f · n)` of every task into the same run; a later
+  larger factor or the full config extends it ([production.md](production.md)).
+* **Resuming.** Every step can be repeated and adds only what is missing. Lines are flushed as
+  written; an interrupted last line is cut off on the next open. A lock prevents two writers.
+* **No silent duplicates.** An instance id stored with other content is an error (a sampler
+  changed without a version bump). An existing record id is an error unless the retry is
+  explicit (`add_record(..., replace=True)`); the latest record then wins with `attempt` counted up.
+* **Completion.** `validate --complete` fails if a sampled instance has no terminal record (e.g.
+  `teacher-run` stopped at `max_rounds` with open jobs); `status` lists them as `unfinished`.
+  Short cells are not unfinished.
+* **Request batches.** Teacher requests are immutable numbered files
+  (`teacher/requests/<task>.<generator>.batch-NNN.jsonl`).
 
 ## Fixtures
 
-`tests/fixtures/gen/` holds instances, records, teacher requests and every supported rendering of
-the three example tasks. They are made from a synthetic corpus of invented text
-(`tests/gen_corpus.py`) by `scripts/make_gen_fixtures.py`. `tests/test_gen.py` checks that they
-are reproducible.
+`tests/fixtures/gen/` holds instances, records, teacher requests and every supported rendering
+of the three example tasks of `czech_gen/fixtures.py`, made from invented text
+(`tests/gen_corpus.py`) by `scripts/make_gen_fixtures.py`; `tests/test_gen.py` checks they are
+reproducible. `mock_teacher.yaml` is the mock endpoint of the teacher tests.
 
 ## Limitations
 
-* **Document flags are approximations.** `headings` is "Wikipedia or Wikisource". `ocr_pair`
-  means a near-duplicate link and does not yet cover Kramerius uuid links. `multi_article` means
-  semANT periodicals.
-* **No reuse limit across tasks.** Reuse of a document is limited within a task
-  (`max_per_component`), not across tasks. A cross-task cap would make the samples depend on the
-  order of the tasks.
-* **Memory.** The pool holds the train split in memory (about 1.1 GB). A lazy text store can
-  replace it behind the same interface if the dataset grows.
-* **Fixture generators are examples.** The final task samplers and generators belong to #22 and
-  #23; the teacher adapters, prompts and retries of #23 are in `czech_gen/teacher_tasks.py`
-  (registered with the fixtures in `czech_gen/registry.py`).
+* **Document flags are approximations** (`pool.FLAGS`): `headings` means Wikipedia or Wikisource;
+  `ocr_pair` means an OCR document with a near-duplicate link (not Kramerius uuid links);
+  `multi_article` means semANT periodicals.
+* **No reuse limit across tasks.** `max_per_component` limits reuse within a task; a cross-task
+  cap would make samples depend on task order.
+* **Memory.** The pool holds the train split in memory (about 1.1 GB).
