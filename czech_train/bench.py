@@ -108,14 +108,12 @@ def bench(cfg: dict, *, steps: int = 60, warmup: int = 15, memory_gib: float | N
 
     from .data import load_tokenizer, pinned, resolve_revision
     from .tracking import Tracker
-    from .train import _git_commit, check_packing_isolation, load_model, make_trainer_class, plan, sampling_strategy
+    from .train import _git_commit, cap_gpu_memory, check_packing_isolation, load_model, make_trainer_class, plan, sampling_strategy
 
     state = PartialState()
     if not state.is_main_process:
         log = lambda *a, **k: None
-    if memory_gib:  # emulate a smaller card
-        total = torch.cuda.get_device_properties(torch.cuda.current_device()).total_memory
-        torch.cuda.set_per_process_memory_fraction(memory_gib * 2**30 / total)
+    cap_gpu_memory(memory_gib)  # a shared card, or emulating a smaller one
 
     out_dir = Path(cfg["output_root"]).parent / "bench" / cfg["name"]
     if (out_dir / "bench.json").exists():
@@ -186,6 +184,8 @@ def bench(cfg: dict, *, steps: int = 60, warmup: int = 15, memory_gib: float | N
         "examples_per_s": round(n["examples"] / seconds, 1), "step_ms": round(1000 * seconds / steps, 1),
         "padding_efficiency": round(n["tokens"] / n["padded_tokens"], 3),
         "peak_allocated_gib": round(peak, 1), "peak_reserved_gib": round(reserved, 1),
+        # Allocations that had to free cached blocks first (near the cap): each synchronises the GPU.
+        "alloc_retries": int(torch.cuda.memory_stats().get("num_alloc_retries", 0)),
         "gpu_utilization": util, "power_w": power,
         "warmup_seconds": round(marks[warmup] - marks["begin"], 1),
         "epoch_hours": round(sum(ds.lengths) / (n["tokens"] / seconds) / 3600, 3),

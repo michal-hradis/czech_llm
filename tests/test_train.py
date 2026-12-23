@@ -336,18 +336,19 @@ def test_packed_sampler_covers_balances_and_resumes():
     assert p["padding_efficiency"] == 1.0 and p["samples_per_step"] == 32
 
 
-@pytest.mark.parametrize("packing", [False, True])
-def test_optimized_batches_give_the_reference_loss_and_gradients(tmp_path, tiny_model, packing):
-    """Packing and supervised-only logits against padded full logits: same loss, same gradients, and
-    no influence of one packed example on another."""
+@pytest.mark.parametrize("packing,chunk", [(False, None), (True, None), (False, 7), (True, 7), (True, 10**6)])
+def test_optimized_batches_give_the_reference_loss_and_gradients(tmp_path, tiny_model, packing, chunk):
+    """Packing, supervised-only logits and the chunked loss against padded full logits: same loss, same
+    gradients, and no influence of one packed example on another."""
     from czech_train.train import load_model
 
     cfg = make_cfg(tmp_path, tiny_model, write_export(tmp_path / "t.jsonl"))
     ds = D.TokenizedDataset(D.build_cache(cfg, num_proc=1, log=lambda *a: None), D.TRAIN)
     features = [ds[i] for i in range(5)]
 
-    def run(supervised, packed):
+    def run(supervised, packed, chunk=None):
         cfg["model"]["supervised_logits_only"], cfg["data"]["packing"] = supervised, packed
+        cfg["model"]["loss_chunk_tokens"] = chunk
         model = load_model(cfg, "local")
         batch = D.make_collator(cfg, 0)(features)
         targets = batch["shift_labels"] if supervised else batch["labels"][:, 1:]
@@ -357,12 +358,31 @@ def test_optimized_batches_give_the_reference_loss_and_gradients(tmp_path, tiny_
         return n, loss.detach(), {k: p.grad for k, p in model.named_parameters()}
 
     n0, loss0, grads0 = run(False, False)
-    n1, loss1, grads1 = run(True, packing)
+    n1, loss1, grads1 = run(True, packing, chunk)
     assert n0 == n1 == sum(len(f["labels"]) - f["labels"].count(D.IGNORE) for f in features)
     torch.testing.assert_close(loss1, loss0, rtol=1e-5, atol=1e-6)
     assert grads0.keys() == grads1.keys()
     for k in grads0:
         torch.testing.assert_close(grads1[k], grads0[k], rtol=1e-3, atol=1e-6)
+
+
+def test_chunked_loss_without_a_count_and_for_generation(tmp_path, tiny_model):
+    """Without num_items_in_batch the chunked loss is the mean, as transformers' loss; a forward without
+    labels (generation) still returns logits; the option needs supervised-only logits."""
+    from czech_train.train import load_model
+
+    cfg = make_cfg(tmp_path, tiny_model, write_export(tmp_path / "t.jsonl"))
+    ds = D.TokenizedDataset(D.build_cache(cfg, num_proc=1, log=lambda *a: None), D.TRAIN)
+    batch = D.make_collator(cfg, 0)([ds[i] for i in range(3)])
+    reference = load_model(cfg, "local")(**batch).loss
+    cfg["model"]["loss_chunk_tokens"] = 5
+    model = load_model(cfg, "local")
+    torch.testing.assert_close(model(**batch).loss, reference, rtol=1e-5, atol=1e-6)
+    ids = batch["input_ids"][:1, :4]
+    assert model(input_ids=ids).logits.shape[-1] == model.config.vocab_size
+    cfg["model"]["supervised_logits_only"] = False
+    with pytest.raises(SystemExit, match="supervised_logits_only"):
+        load_model(cfg, "local")
 
 
 def test_bench_probes_both_extremes_over_all_epochs_and_refuses_reuse(tmp_path, tiny_model):
@@ -468,11 +488,53 @@ def test_clearml_task_never_uploads(tmp_path, monkeypatch):
     # Resumed online: the stored task, continued with iteration offset 0 (absolute steps).
     monkeypatch.setenv("CLEARML_API_ACCESS_KEY", "k")
     monkeypatch.setenv("CLEARML_API_SECRET_KEY", "s")
+    monkeypatch.setattr("czech_train.tracking.server_reachable", lambda timeout=10.0: True)
+    calls["offline"] = None
     Tracker.start(cfg, tmp_path, main_process=True, log=lambda *a: None)
+    assert calls["offline"] is None
     kw = calls["init"]
     assert kw["reuse_last_task_id"] == "abc"
     assert kw["continue_last_task"] == 0 and kw["continue_last_task"] is not False
     assert kw["output_uri"] is False
+
+
+def test_clearml_goes_offline_when_the_server_does_not_answer(tmp_path, monkeypatch):
+    """ClearML retries a failing server without limit, which stalled Task.init (HTTP 502)."""
+    calls = {}
+
+    class FakeTask:
+        TaskTypes = types.SimpleNamespace(training="training")
+        id = "abc"
+
+        @staticmethod
+        def set_offline(v):
+            calls["offline"] = v
+
+        @classmethod
+        def init(cls, **kw):
+            return cls()
+
+        def get_logger(self):
+            return None
+
+    monkeypatch.setitem(sys.modules, "clearml", types.SimpleNamespace(Task=FakeTask))
+    monkeypatch.setenv("CLEARML_API_ACCESS_KEY", "k")
+    monkeypatch.setenv("CLEARML_API_SECRET_KEY", "s")
+    monkeypatch.setattr("czech_train.tracking.server_reachable", lambda timeout=10.0: False)
+    from czech_train.tracking import Tracker
+
+    messages = []
+    cfg = {"name": "r", "clearml": {"enabled": True, "project": "p", "tags": []}}
+    assert Tracker.start(cfg, tmp_path, main_process=True, log=messages.append).enabled
+    assert calls["offline"] is True and any("does not answer" in m for m in messages)
+
+
+def test_server_reachable_is_false_without_a_server(monkeypatch):
+    from czech_train.tracking import server_reachable
+
+    monkeypatch.setitem(sys.modules, "clearml.backend_api", types.SimpleNamespace(
+        Session=types.SimpleNamespace(get_api_server_host=lambda: "http://127.0.0.1:9")))
+    assert server_reachable(timeout=2) is False
 
 
 # ---------------------------------------------------------------------------------------------------

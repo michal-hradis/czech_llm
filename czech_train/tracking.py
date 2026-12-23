@@ -3,7 +3,7 @@
 The task is created with ``output_uri=False`` (no artifact or model upload, whatever
 ``default_output_uri`` says in clearml.conf) and ``auto_connect_frameworks=False`` (no torch.save hooks,
 so checkpoints are not even registered). Nothing but dictionaries and numbers is sent. Without ClearML
-credentials the task runs in offline mode; ``clearml-task --import-offline-session`` can upload the
+credentials, or when the server does not answer its ping, the task runs in offline mode; ``clearml-task --import-offline-session`` can upload the
 session later.
 
 Only the main process reports. The ClearML task id is stored in the run directory so a resumed run
@@ -21,6 +21,20 @@ def credentials_configured() -> bool:
         return True
     conf = os.environ.get("CLEARML_CONFIG_FILE") or str(Path.home() / "clearml.conf")
     return Path(conf).exists()
+
+
+def server_reachable(timeout: float = 10.0) -> bool:
+    """Whether the configured ClearML API server answers its ping. ClearML itself retries an unreachable or
+    failing server (e.g. HTTP 502) without a time limit, which stalls Task.init."""
+    import urllib.request
+
+    try:
+        from clearml.backend_api import Session
+
+        with urllib.request.urlopen(f"{Session.get_api_server_host().rstrip('/')}/debug.ping", timeout=timeout) as r:
+            return r.status == 200
+    except Exception:
+        return False
 
 
 class Tracker:
@@ -41,12 +55,17 @@ class Tracker:
         offline = cc.get("offline")
         if offline is None:
             offline = not credentials_configured()
+            if not offline and not server_reachable():
+                log("warning: the ClearML server does not answer; reporting offline "
+                    "(upload later with clearml-task --import-offline-session)")
+                offline = True
         if offline:
             Task.set_offline(True)
         id_path = Path(run_dir) / id_file
         previous = id_path.read_text().strip() if id_path.exists() else None
         resume = bool(previous) and not offline
-        # Task.init once hung (online, not reproduced): leave the stacks in the log if it happens again.
+        # Task.init hangs while the server fails (seen with HTTP 502); the ping above catches that case.
+        # Should it hang anyway, leave the stacks in the log.
         import faulthandler
 
         faulthandler.dump_traceback_later(120, exit=False)
@@ -124,7 +143,7 @@ class Tracker:
 
 
 def memory_callback():
-    """Adds this rank's peak allocated CUDA memory (GiB) to every log; listed before the ClearML callback."""
+    """Adds this rank's peak allocated and reserved CUDA memory (GiB) to every log; listed before the ClearML callback."""
     from transformers import TrainerCallback
 
     class PeakMemory(TrainerCallback):
@@ -133,6 +152,7 @@ def memory_callback():
 
             if logs is not None and torch.cuda.is_available():
                 logs["peak_memory_gib"] = round(torch.cuda.max_memory_allocated() / 2**30, 2)
+                logs["peak_reserved_gib"] = round(torch.cuda.max_memory_reserved() / 2**30, 2)
 
     return PeakMemory()
 

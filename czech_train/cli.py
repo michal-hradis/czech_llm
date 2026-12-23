@@ -34,7 +34,8 @@ def cmd_prepare(args) -> None:
 def cmd_train(args) -> None:
     from .train import train
 
-    train(_config(args), resume=args.resume, allow_config_change=args.allow_config_change)
+    train(_config(args), resume=args.resume, allow_config_change=args.allow_config_change,
+          memory_gib=args.memory_gib)
 
 
 def cmd_bench(args) -> None:
@@ -72,13 +73,15 @@ def main(argv=None) -> None:
     p.add_argument("--resume", action="store_true", help="continue the run from its last checkpoint")
     p.add_argument("--allow-config-change", action="store_true",
                    help="resume although the config or the batch layout (world size, samples per step) changed")
+    p.add_argument("--memory-gib", type=float, default=None,
+                   help="cap PyTorch's GPU memory per process (a GPU shared with other processes)")
     p.set_defaults(func=cmd_train)
 
     p = sub.add_parser("bench", help="measure training throughput and memory (torchrun for DDP)")
     with_config(p)
     p.add_argument("--steps", type=int, default=60, help="measured optimizer steps")
     p.add_argument("--warmup", type=int, default=15, help="steps before measuring (compilation, allocator)")
-    p.add_argument("--memory-gib", type=float, default=None, help="cap the GPU memory to emulate a smaller card")
+    p.add_argument("--memory-gib", type=float, default=None, help="cap PyTorch's GPU memory per process (shared or emulated smaller card)")
     p.set_defaults(func=cmd_bench)
 
     p = sub.add_parser("export", help="export a Trainer checkpoint as a BF16 HF model for inference")

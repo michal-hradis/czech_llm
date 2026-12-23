@@ -33,8 +33,16 @@ DEFAULTS: dict = {
         "use_kernels": False,
         # Project only the supervised positions onto the vocabulary (same loss, far fewer logits).
         "supervised_logits_only": True,
+        # Cross-entropy over the supervised positions in chunks of this many tokens, each chunk's logits
+        # recomputed in the backward pass: the logits never exist for a whole micro-batch (24 GB GPUs).
+        # null = one projection per micro-batch. Needs supervised_logits_only.
+        "loss_chunk_tokens": None,
         # torch.compile each decoder layer (dynamic shapes): fused element-wise ops, less memory.
         "compile_layers": False,
+        # With compile_layers: the share of a layer's activations torch.compile may keep for the backward
+        # pass (torch._functorch.config.activation_memory_budget); it recomputes cheap operations such as
+        # the FP32 norms and element-wise products for the rest. null = keep all (PyTorch's default, 1.0).
+        "activation_memory_budget": None,
     },
     "data": {
         # Export files (#24, `czech-gen export`): chat `messages`, the last one the assistant target.

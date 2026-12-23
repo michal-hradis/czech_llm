@@ -229,7 +229,17 @@ def load_model(cfg: dict, revision: str):
     if m["supervised_logits_only"]:
         if "logits_to_keep" not in inspect.signature(model.forward).parameters:
             raise SystemExit(f"{type(model).__name__} has no logits_to_keep: set model.supervised_logits_only=false")
+        if m["loss_chunk_tokens"]:
+            chunked_loss(model, int(m["loss_chunk_tokens"]))
         _return_loss_only(model)
+    elif m["loss_chunk_tokens"]:
+        raise SystemExit("model.loss_chunk_tokens needs model.supervised_logits_only")
+    if m["activation_memory_budget"] is not None:
+        if not m["compile_layers"]:
+            raise SystemExit("model.activation_memory_budget needs model.compile_layers")
+        import torch._functorch.config
+
+        torch._functorch.config.activation_memory_budget = float(m["activation_memory_budget"])
     if m["compile_layers"]:
         # In place, so parameter names and checkpoints do not change. Layers share one compiled graph.
         for layer in model.get_decoder().layers:
@@ -260,6 +270,49 @@ def check_packing_isolation(model, collator, dataset, bf16: bool) -> None:
     if losses[0] != losses[1]:
         raise SystemExit(f"data.packing is not safe for {type(model).__name__} with this configuration: a packed "
                          f"example changes the loss of the next one ({losses[0]:.6f} vs {losses[1]:.6f})")
+
+
+def chunked_loss(model, chunk: int) -> None:
+    """Replace the loss of a training/evaluation forward (one with labels) by a chunked cross-entropy over
+    the supervised positions: each chunk of ``chunk`` positions is projected onto the vocabulary and its
+    summed loss computed under activation checkpointing, so only one chunk's logits exist at a time, in the
+    forward and in the backward pass. Same reduction as transformers' ForCausalLMLoss (FP32 logits, sum
+    divided by ``num_items_in_batch``, else the mean); costs one more projection of the supervised positions.
+    Forwards without labels (generation) are unchanged, and so are parameter names."""
+    import functools
+
+    import torch
+    from torch.utils.checkpoint import checkpoint
+    from transformers.modeling_outputs import CausalLMOutputWithPast
+    from transformers.modeling_utils import slice_logits_to_keep
+
+    forward, decoder, head = model.forward, model.get_decoder(), model.get_output_embeddings()
+
+    def chunk_loss(h, y):
+        return torch.nn.functional.cross_entropy(head(h).float(), y, ignore_index=-100, reduction="sum")
+
+    @functools.wraps(forward)
+    def chunked(*args, labels=None, shift_labels=None, logits_to_keep=0, num_items_in_batch=None, **kwargs):
+        if labels is None:
+            return forward(*args, logits_to_keep=logits_to_keep, **kwargs)
+        hidden = slice_logits_to_keep(decoder(*args, **kwargs).last_hidden_state, logits_to_keep)
+        if shift_labels is None:
+            shift_labels = torch.nn.functional.pad(labels, (0, 1), value=-100)[..., 1:]
+        hidden, targets = hidden.reshape(-1, hidden.shape[-1]), shift_labels.reshape(-1).to(hidden.device)
+        if hidden.shape[0] != targets.shape[0]:
+            raise ValueError(f"{hidden.shape[0]} kept positions but {targets.shape[0]} targets")
+        loss = sum(checkpoint(chunk_loss, hidden[i:i + chunk], targets[i:i + chunk], use_reentrant=False)
+                   for i in range(0, targets.shape[0], chunk))
+        if not torch.is_tensor(loss):  # no position kept
+            loss = hidden.sum() * 0.0
+        if num_items_in_batch is not None:
+            loss = loss / (num_items_in_batch.to(loss.device) if torch.is_tensor(num_items_in_batch)
+                           else num_items_in_batch)
+        else:
+            loss = loss / targets.ne(-100).sum().clamp(min=1)
+        return CausalLMOutputWithPast(loss=loss)
+
+    model.forward = chunked
 
 
 def _return_loss_only(model) -> None:
@@ -327,7 +380,21 @@ def check_resume_identity(previous: dict, current: dict, allow_change: bool) -> 
             for s in soft]
 
 
-def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False, log=print) -> Path:
+def cap_gpu_memory(memory_gib: float | None) -> None:
+    """Caps what PyTorch's allocator may take on this process's GPU, e.g. on a card shared with other
+    processes. An allocation beyond the cap raises an out-of-memory error instead of taking more. The CUDA
+    context (about 0.5 GiB) comes on top."""
+    import torch
+
+    if memory_gib:
+        total = torch.cuda.get_device_properties(torch.cuda.current_device()).total_memory
+        if memory_gib * 2**30 > total:
+            raise SystemExit(f"--memory-gib {memory_gib} exceeds the GPU's {total / 2**30:.1f} GiB")
+        torch.cuda.set_per_process_memory_fraction(memory_gib * 2**30 / total)
+
+
+def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False, memory_gib: float | None = None,
+          log=print) -> Path:
     import torch
     from accelerate import PartialState
     from transformers import TrainingArguments
@@ -338,6 +405,7 @@ def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False,
     state = PartialState()
     if not state.is_main_process:
         log = lambda *a, **k: None
+    cap_gpu_memory(memory_gib)
     run_dir = run_dir_for(cfg)
     _check_run_dir(cfg, run_dir, resume, allow_config_change)
     previous = json.loads((run_dir / RUN_FILE).read_text()) if resume and (run_dir / RUN_FILE).exists() else {}
@@ -388,6 +456,7 @@ def train(cfg: dict, *, resume: bool = False, allow_config_change: bool = False,
                      "python": platform.python_version()},
         "world_size": world,
         "gpus": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())],
+        "memory_limit_gib": memory_gib,
     }
     for warning in check_resume_identity(previous, meta, allow_config_change):
         log(warning)
