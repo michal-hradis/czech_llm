@@ -644,6 +644,10 @@ facts, not reasoning that links them).
   a passage mentions it when a capitalized word starts with its stem (the word without its last
   two letters, or with a mobile e dropped: Čapek → Čapk-). Namesakes and other entities with
   the same stem count as the same entity.
+  They are also rare in small runs. In the smoke run rag-sufficiency-35d (index of 4000
+  documents), about 14 grounded instances asked for one and only 2 got one, none of them with
+  another date. Most names occur in no other indexed passage; a larger `retrieval_docs`
+  raises the yield.
 - **Multi-passage reasoning.** Only aggregation, and the parts come from one document. Bridge
   and comparison questions over linked documents are not generated.
 - **Evidence sufficiency:**
