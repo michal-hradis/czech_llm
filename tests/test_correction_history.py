@@ -143,7 +143,7 @@ def test_grammar_route(gram_pool, tmp_path):
 # ----------------------------------------------------------------------------- abbreviations
 
 def test_abbreviation_rules():
-    t = "V roce 1920 a tak dále. V roce se nic nestalo. Například 15 minut, 300 korun, takzvané hody."
+    t = "V roce 2020 a tak dále. V roce se nic nestalo. Například 15 minut, 300 korun, takzvané hody."
     got = [(t[a:b], x) for a, b, x, _ in abbreviation_edits(t)]
     assert got == [("roce", "r."), ("a tak dále.", "atd."), ("Například", "Např."), ("minut", "min."),
                    ("korun", "Kč"), ("takzvané", "tzv.")]       # "V roce se": no number, kept
@@ -229,3 +229,22 @@ def test_records_validate(gram_pool, tmp_path):
     assert len(recs) == 2
     for r in recs.values():
         assert check_record(r, gram_pool, CAT, run.generators[r["task_id"]], run.expected_provenance()) == []
+
+
+def test_koruna_only_for_todays_czech_crown():
+    kc = lambda t: [x for _, _, x, _ in abbreviation_edits(t) if x == "Kč"]
+    assert kc("Lístek stojí 300 korun a platí den.") == ["Kč"]
+    assert kc("Lístek stál 300 korun švédských.") == []
+    assert kc("V roce 1950 stál lístek 300 korun.") == []
+    assert kc("Kurz byl 20 Kčs, lístek stál 300 korun.") == []
+    assert kc("V roce 2004 stál lístek 300 korun.") == ["Kč"]
+
+
+def test_archaism_explain_is_opt_in():
+    """hist.archaism_explain is not in any production config (opt-in until a sampled batch is good)."""
+    import yaml
+    from pathlib import Path
+    for f in sorted((Path(__file__).resolve().parents[1] / "configs/generation").glob("*.yaml")):
+        cfg = yaml.safe_load(f.read_text())
+        if isinstance(cfg, dict) and cfg.get("mode") == "production":
+            assert "hist.archaism_explain" not in (cfg.get("tasks") or {}), f.name

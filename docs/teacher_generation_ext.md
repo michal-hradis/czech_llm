@@ -409,6 +409,12 @@ or would misunderstand, and glosses each one in contemporary Czech as it is used
 The prompt names the passage's period. The code anchors each expression; offsets never come from
 the teacher. It orders the records by position and stores the spans with them.
 
+**Opt-in, not in the default mix.** With the tested teacher (Gemma 4 31B) some expressions are not
+archaic, or the gloss is invented or wrong; such records would teach wrong lexical knowledge, so the
+task stays out of large generation until a small sampled batch (a stronger teacher, or candidate
+filtering) is reasonably good. Its config keeps `mode: smoke`; a test fails if a production config
+lists the task.
+
 **Not done.**
 - `given_expressions` is not generated. Its expressions would come from accepted
   `find_and_explain` records of the same task. A run has one spec and one generator per task,

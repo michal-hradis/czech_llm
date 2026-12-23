@@ -1,3 +1,9 @@
+# OPT-IN ONLY: hist.archaism_explain is not part of the default generation mix. In the smoke run
+# Gemma 4 31B invented or misexplained some archaisms, which would teach wrong Czech lexical
+# knowledge; use it only after a small sampled batch with a stronger teacher (or candidate
+# filtering) is reasonably good. Keep `mode: smoke` here; tests/test_correction_history.py
+# fails if a production config lists the task.
+#
 # Teacher generator of #34, priority 2 history: hist.archaism_explain, find_and_explain by the
 # teacher on historical transcriptions (given_expressions is not generated). A smoke run (mode: smoke): Gemma 4 31B
 # IT (Apache 2.0) through OpenRouter, thinking off; production runs use the teacher chosen in #8.

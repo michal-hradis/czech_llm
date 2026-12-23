@@ -9,7 +9,9 @@ Each edit is exactly one abbreviation span; the target is the original text.
 A rule applies only where the abbreviation is a common, unambiguous way to write the words in
 contemporary Czech: an expression on its own (například -> např., a tak dále -> atd.) or a word
 before a number or a name (roku 1920 -> r. 1920, číslo 5 -> č. 5, svatého Václava -> sv. Václava),
-or a unit or amount word after a number (15 minut -> 15 min., 300 korun -> 300 Kč). A passage that
+or a unit or amount word after a number (15 minut -> 15 min., 300 korun -> 300 Kč; korun only where
+it is today's Czech crown: not before a foreign or historical crown adjective, and not in a
+passage with a year before 1993 or another crown). A passage that
 already contains an abbreviation of the table, or a lower-case word with a period followed by a
 lower-case word (some other abbreviation), is not used: the target must expand every
 abbreviation of the input. A passage gets at most `max_abbreviations` of them, at most two of one
@@ -62,6 +64,21 @@ MAX_SAME = 2             # at most two edits of one abbreviation (r. for roku / 
 _OTHER_ABBR = re.compile(r"(?<![\w.])[a-zá-ž]{1,5}\.\s+[a-zá-ž]")
 
 
+# "korun" is Kč only for the Czech crown of today: not before a foreign or historical crown
+# (švédských korun is not matched anyway, the number must precede; 300 korun švédských is) and not
+# in a passage that names a year before 1993 or another crown (Kčs, Slovak, Austrian, ...).
+_OTHER_CROWN = re.compile(r"\s+(?:švédsk|norsk|dánsk|islandsk|slovensk|rakousk|uhersk|česko|československ|"
+                          r"estonsk|zlat|stříbrn)", re.I)
+_NOT_TODAY = re.compile(r"Kčs|Sk\b|(?<!\d)(?:1[0-8]\d\d|19[0-8]\d|199[0-2])(?!\d)|"
+                        r"(?i:švédsk\w* kor|norsk\w* kor|dánsk\w* kor|slovensk\w* kor|rakousk\w* kor|"
+                        r"československ\w* kor|Rakousko-Uhersk|protektorát)")
+
+
+def _koruna_is_czech(text: str, end: int) -> bool:
+    """Whether a "korun" ending at `end` is safely today's Czech crown (Kč)."""
+    return not _OTHER_CROWN.match(text, end) and not _NOT_TODAY.search(text)
+
+
 def abbreviation_edits(text: str) -> list[list]:
     """[start, end, abbreviation, "abbreviation"] for every full form a rule applies to, in
     text order, without overlaps."""
@@ -72,6 +89,7 @@ def abbreviation_edits(text: str) -> list[list]:
             if abbr.endswith(".") and text[end:end + 1] == ".":
                 end += 1                        # "a tak dále." -> "atd.", not "atd.."
             out.append([m.start(), end, abbr, "abbreviation"])
+    out = [e for e in out if e[2] != "Kč" or _koruna_is_czech(text, e[1])]
     out.sort()
     keep = []
     for e in out:
