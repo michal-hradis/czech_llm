@@ -275,6 +275,11 @@ seeds:
     3: {states: [_error_types]}
   eval.refine:
     2: {when: {feedback: [given]}, states: [feedback]}
+  ext.coreference:
+    0: {when: {mode: [given_entity], include_pronouns: [true], include_descriptions: [true]}, states: [entity, include_pronouns, include_descriptions]}
+    1: {when: {mode: [given_entity]}, states: [entity], renderings: [inline_tags]}
+    2: {when: {mode: [given_entity]}, states: [entity]}
+    3: {when: {mode: [clusters]}}
   ext.custom_entities:
     0: {exclude: "names one fixed category (organizers of an exhibition)"}
     1: {states: [categories, verbatim]}
@@ -282,6 +287,9 @@ seeds:
   ext.events:
     0: {when: {fields: [udalost, datum, misto, citace], event_filter: [none]}, states: [udalost, citace], renderings: [json]}
     1: {exclude: "names a chronicle and a municipality"}
+  ext.quotations:
+    0: {when: {quote_type: [both], with_speaker: [true]}, states: [quote_type]}
+    1: {when: {quote_type: [both], with_speaker: [true]}}
   ext.relations:
     0: {when: {mode: [relations_between_entities]}, states: [relation_set, verbatim]}
     1: {exclude: "fixes the requested attributes"}
