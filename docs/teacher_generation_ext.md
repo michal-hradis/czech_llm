@@ -58,6 +58,7 @@ out of production on purpose. All configs are in `configs/generation/`.
 | `tr.align` (`from_task: tr.translate`) | `pivot_align` → `pivot_alignment` | alignment (no call) | `teacher_ext_translation.yaml` | smoke |
 | `tr.crosslingual_summary` (`from_task: tr.translate`) | `pivot_summary` → `crosslingual_summary_teacher` | text | `teacher_ext_translation.yaml` | smoke |
 | `comp.classify_then_extract` (`from_task: ext.ner`) | `classify_extract_from_ner` → `classify_extract_teacher` | spans of the passages in a category (#107) | `comp_select.yaml` | smoke |
+| `comp.filter_sort_extract` (`from_task: ext.events`) | `filter_sort_from_events` → `filter_sort_teacher` | event records filtered by topic and year, sorted (#107) | `comp_select.yaml` | smoke |
 
 `generic_text` and `topic_sections` are shared samplers (`interfaces.py`, `det/sections.py`);
 `translate` is the #23 generator. `ext.atomic_claims` (upstream of `rw.expand_notes`) is a #36
@@ -465,6 +466,44 @@ are held-out compositions (`tasks/variation.yaml`), never exported as training d
 - **Not generated:** `report_classification: true` (the passage ids in the answer); no second
   classification prompt or judge.
 
+### Filter, sort and quote events (`comp.filter_sort_extract`)
+
+- **Documents:** 2–4 (config `n_documents`) accepted `ext.events` records of the run with
+  `event_filter: none` and the `datum` and `citace` fields, `doc_words` long (default 30–300),
+  running text. Partners are taken from the upstream record's component (other passages of the
+  same periodical volume or chronicle) first, then from its source and period, then from any
+  document (`strata.grouping`). The upstream record needs a dated event and the documents
+  together at least two distinct years. Events, ISO dates, descriptions, places and citations
+  are the ext.events records'. A date is there only when its year is written in the reporting
+  sentence; relative dates ("téhož roku", "později") are undated.
+- **Year condition** (`date_condition`): `po roce A`, `před rokem A`, `v letech A až B`, with A and
+  B drawn from the dated events' years so that events fall on both sides. Thresholds are whole
+  years, so a date of month or year precision never straddles one; the catalogue's
+  whole-interval rule is satisfied trivially.
+- **Topic:** a topic of the `cls.custom_categories` inventory hinted (stem hits) by the dated
+  events inside the condition; instances without such a hint are not made. In `hint_share`
+  (0.85) the most hinted topic, else a random other one (mostly empty answers). Names only or
+  with a definition (`definitions`).
+- **One teacher call** decides for each dated event inside the condition whether it concerns the
+  topic. It sees each event's description and citation, never the documents or the other
+  fields. Filter, sort and projection are code: the on-topic events, by date (chronological or
+  reverse), fields from `field_sets` (`datum` and `citace` always; `popis`, `misto`, `dokument`).
+  `dokument` is the document id and is shown as the displayed id (`czech_gen.present.ids`
+  remaps record fields of type `id`).
+- **Ties and duplicates:** equal dates in one document keep the text order, and the instruction
+  says so. An instance is skipped after the call when selected events of different documents
+  have the same or overlapping dates (possibly one event reported twice; there is no semantic
+  deduplication), or when two dates overlap without being equal (1938 and 1938-03 have no
+  defined order).
+- **Empty answers:** the random topics, plus `hinted_empty_keep` (0.25) of the hinted ones that
+  end empty; the other hinted empty ones are skipped after the call.
+- **Held-out:** the catalogue's example of a reserved heldout_composition combination ("topic
+  filter + reverse chronological + dokument field") is never generated (a reverse-sorted instance
+  drops `dokument`, and validation rejects the combination). bench-0.2 has no composite cases.
+  The held-out seed is not used, as for every task.
+- **Not generated:** `undated: include_null`, relative-date resolution, merging duplicate reports,
+  a second topic prompt or a judge.
+
 ## Running
 
 The smoke configs use `configs/teachers/gemma-4-31b.openrouter.yaml` (needs `OPENROUTER_API_KEY`);
@@ -512,6 +551,12 @@ when reading the samples and not caught by any gate:
   ended empty, beyond `hinted_empty_keep`), none rejected; 6 accepted answers empty (19 %), 27 with
   a hard negative passage, on average 4.8 entities. The entity errors are the ext.ner teacher's
   (an initialism taken as an organization).
+- **Filter, sort and quote events** (`comp_select.yaml`, 300 ext.events passages of which 65 have a
+  dated event, 28 composite instances, $0.0013 for the topic calls and $0.069 for ext.events): 24
+  accepted, 4 skipped (hinted topics that ended empty), none rejected; 9 accepted answers empty,
+  1.2 events per answer on average. Few passages have a sentence with a written year, so the
+  composite uses about one ext.events record in ten as its upstream record; some topic
+  decisions are generous (a death of a teacher counted as školství).
 
 ## Limitations
 

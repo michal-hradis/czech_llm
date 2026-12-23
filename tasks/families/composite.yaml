@@ -70,6 +70,19 @@ tasks:
         event classification is a separate short call with the citation only, plus the judge on
         disagreement between two prompts). Steps 2, 4, 5 and 6 are deterministic; no teacher call
         produces the final list.
+        Implemented route (#107, filter_sort_from_events + filter_sort_teacher): the documents are
+        accepted ext.events records of the run (event_filter none, with datum and citace; the
+        upstream passage and 1-3 partners of the same component, else of the same source and
+        period); dates are their ISO dates (the year written in the reporting sentence; relative
+        dates are undated); the date condition is in whole years (po roce / před rokem / v letech
+        A až B), drawn from the events' years; one teacher call decides the topic of every dated
+        event inside the condition (description and citation only); filter, sort and projection
+        are code. Ties: equal dates in one document keep the text order; instances whose
+        selected events have the same or overlapping dates in different documents (possible
+        duplicates, deduplication deferred) or overlapping unequal dates are skipped. Not
+        generated: undated=include_null, relative-date resolution, duplicate merging,
+        reverse_chronological together with the dokument field (kept for heldout_composition).
+        Silver: one topic prompt, no judge.
       resources: [teacher_llm, judge_llm, temporal_normalizer]
     validation:
       evaluation: {approach: [silver]}
@@ -87,6 +100,10 @@ tasks:
       - {text: "Z následujících dokumentů vyber události související se vzděláváním, které se odehrály po roce 1935. Seřaď je chronologicky a u každé uveď datum, stručný popis a přesnou citaci z původního textu. Pokud datum nelze určit, událost vynech.", style: explicit_output}
       - {text: "Projdi tyto zápisy a najdi všechno, co se týká tématu „{topic}“ {date_condition}. Seřaď to podle data a ke každé události přidej doslovnou citaci.", style: user_request}
       - {text: "Vypiš chronologicky události týkající se tématu „{topic}“ {date_condition}, každou s datem a citací. Události bez data neuváděj.", style: descriptive, heldout: true}
+      - {text: "Z dokumentů vyber události, které se týkají tématu „{topic}“ a odehrály se {date_condition}.", style: descriptive}
+      - {text: "Události na téma „{topic}“ {date_condition}: vyber je z dokumentů a seřaď podle data od nejstarší.", style: terse}
+      - {text: "Najdi v dokumentech události k tématu „{topic}“, které se staly {date_condition}, a seřaď je od nejnovější po nejstarší.", style: explicit_output}
+      - {text: "Potřebuji z těchto zápisů vytáhnout události, které se týkají tématu „{topic}“ a staly se {date_condition}.", style: user_request}
     examples:
       - input:
           documents:
