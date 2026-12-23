@@ -1,0 +1,28 @@
+# Genre classification from metadata (#34, docs/generation_deterministic.md): cls.genre_register,
+# dimension genre. Only sources whose genre is fixed per source or sub-source give labels
+# (czech_gen/det/classification.py GENRE_SOURCES); label sets are fixed menus of genres not easily
+# confused with each other, drawn without looking at the gold genre (MENUS). No teacher is involved, so the run is a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_genre.yaml --out data/generation/det-34-genre
+#   uv run czech-gen generate --config configs/generation/det_genre.yaml --out data/generation/det-34-genre
+#   uv run czech-gen validate --config configs/generation/det_genre.yaml --out data/generation/det-34-genre
+name: det-genre
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+tasks:
+  cls.genre_register:
+    n: 120
+    sampler: genre_passage
+    generator: metadata_genre
+    length_words: [30, 250]
+    parameters:
+      dimension: genre
+      label_source: metadata
+      label_names: {choice: {czech_default: 3, paraphrased: 1}}
+    # every label from more than one source where the dataset offers it (news: BUT-LCC, UD,
+    # Wikisource; fiction: Wikisource, UD FicTree; administrative: psp.cz, Wikisource, UD)
+    mixture: {by: genre, weights: {news: 2, periodical: 1, fiction: 2, nonfiction: 1, scientific: 1,
+                                   administrative: 2, spoken: 2, encyclopedic: 2, web: 1}}

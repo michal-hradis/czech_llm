@@ -9,15 +9,17 @@
 * topics.py       seg.topic_segment headings for known sections (titles=generated)
 * translation.py  tr.constrained_translate, and the Czech-original pivot (tr.translate sentence lines ->
                   tr.align, tr.crosslingual_summary)
+* agreement.py    cls.genre_register (register, document type), cls.sentiment_stance, cls.text_type:
+                  two teacher runs that must agree
 
 See docs/teacher_generation_ext.md for what each generator checks and its limits.
 """
 
 from __future__ import annotations
 
-from . import classify, keywords, ocr, orthography, shorten, summaries, topics, translation
+from . import agreement, classify, keywords, ocr, orthography, shorten, summaries, topics, translation
 
-MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics, translation)
+MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics, translation, agreement)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

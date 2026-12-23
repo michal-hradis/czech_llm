@@ -33,6 +33,9 @@ diagnostics and limitations.
 | `sum.keywords_generate` | `generic_text` → `keywords_teacher` | text_list of `n` generated keywords or topic labels, in importance order. |
 | `cls.topic` | `topic_passage` → `topic_teacher` | labels from a drawn label set ending with `jiné`. The two label orders must agree. |
 | `cls.custom_categories` | `category_items` → `categories_teacher` | per-paragraph labels. Each paragraph is labelled on its own in three category orders, and a majority decides. |
+| `cls.genre_register` (dimension register, document_type) | `label_passage` → `register_teacher` | labels from the label set; two runs must agree (see "Labels from two agreeing runs"). Dimension genre is deterministic, from metadata (docs/generation_deterministic.md). |
+| `cls.sentiment_stance` (sentiment, emotion, rhetorical_intent) | `label_passage` → `sentiment_teacher` | labels from the dimension's catalogue label set; two runs must agree. |
+| `cls.text_type` | `text_type_items` → `text_type_teacher` | per-paragraph labels; two runs must agree on every paragraph. |
 | `sum.extractive` | `sentence_run` → `extractive_teacher` | item_selection of `k` sentence ids. The teacher writes a reference summary; code selects the sentences (a greedy ROUGE-2 + chrF oracle). |
 | `sum.title` | `title_passage` → `title_teacher` | text: a title or annotation (all five kinds are generated). Gates on length, form, digits and script. |
 | `sum.structured` | `structured_passage` → `structured_teacher` | text_list. Timelines are built and sorted in code from the teacher's (date as written, normalized date, event) triples. |
@@ -253,6 +256,33 @@ every paragraph labelled exactly once, labels from the set, single vs multi labe
 
 **Presentation.** The categories are given text and fill the cores' `{categories}`
 (`input_placeholders` in `tasks/presentation/tasks.yaml`).
+
+### Labels from two agreeing runs (`cls.genre_register`, `cls.sentiment_stance`, `cls.text_type`)
+
+Code: `czech_gen/teacher_ext/agreement.py`; run config `configs/generation/teacher_ext_labels.yaml`.
+
+**Inputs.** A clean passage (`label_span`: whole paragraphs, no heading-only first line, no
+Wikipedia apparatus or separator lines) and a label set:
+- **register:** Czech functional styles, either the catalogue's four (spisovný neutrální, odborný,
+  úřední, hovorový) or all six (plus publicistický, umělecký), shuffled, with `jiné` last.
+- **document_type:** 4–7 of 17 document types (dopis, zápis ze schůze, inzerát, recenze, zákon nebo
+  vyhláška, zpráva o události, komentář, báseň, projev, …) and `jiné`. In `hint_share` (0.7) of the
+  instances the types likely for the source genre are among them; the label still comes from the
+  teacher.
+- **sentiment / emotion / rhetorical_intent:** the catalogue's label set of the dimension (sentiment
+  with or without `smíšený` by `granularity`).
+- **text_type:** 1–5 consecutive paragraphs (10–150 words) of one news, periodical, web or discussion
+  document; zpráva, názor, reklama, citace, in `extra_share` (0.3) plus 1–2 of oznámení, úřední
+  vyhláška, výzva, and `jiné`.
+
+**Labelling.** Two independent requests per instance: the labels in the student's order with one
+wording, and in reversed order (`jiné` stays last) with another. The record is kept only when both
+give the same label (for text_type: the same labels for every paragraph); a disagreement rejects
+it. Gates: labels from the set, one label unless multi_label, `jiné` only alone, `citace` only for a
+paragraph at least 60 % inside quotation marks.
+
+**Not generated.** Stance towards a given target, 5-way sentiment, difficulty, the catalogue's judge
+for disagreements and the calibration on czech_sentiment (not available).
 
 ### Extractive summary (`sum.extractive`)
 
@@ -541,6 +571,24 @@ Each of these problems was found while reading the development runs and is now f
 
 **Remaining.** Annotations still contain teacher typos (`vraždvdu`, `přímlskem`) and a stray
 Polish word (`udziałem`); no gate catches those.
+
+## Smoke run of two-run label tasks (2026-12-23)
+
+`configs/generation/teacher_ext_labels.yaml`, Gemma 4 31B IT via OpenRouter, 57 instances, 114
+requests plus retries (under $0.02). Records and `sample.md` in `data/generation/teacher-34-labels/` (internal
+storage); a first batch before the passage filter is in `teacher-34-labels-v1/`.
+
+| Task | Accepted | Rejected (runs disagree) |
+|---|---|---|
+| cls.genre_register (register 11, document_type 5) | 16 | 2 |
+| cls.sentiment_stance | 14 | 5 |
+| cls.text_type (31 paragraphs) | 20 | 0 |
+
+What the sample shows: registers spread over all six styles; emotion is almost always `žádná`
+(5/5) on these sources, and sentiment mostly neutral or positive; text_type paragraphs are mostly
+zpráva, with `jiné` for semANT tables of contents and legal paragraphs (whose label set did not
+offer úřední vyhláška). Disagreements are the expected borderline pairs (spisovný neutrální /
+odborný, hněv / znechucení, smíšený / pozitivní).
 
 ## Limitations
 
