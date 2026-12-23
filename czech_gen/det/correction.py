@@ -506,6 +506,12 @@ def transcription_partner(pool, doc: dict) -> dict | None:
     return None
 
 
+def _clean_transcription(doc: dict) -> bool:
+    """A manual Wikisource transcription of any period, e.g. 1945-1989 (`synthetic_from:
+    transcription`, #9); the task's selection still restricts the periods."""
+    return doc["source"] == "wikisource" and doc["text_origin"] == "transcription"
+
+
 class OcrPassages(DetSampler):
     """corr.ocr_correct and corr.ocr_flag, both input kinds:
 
@@ -513,7 +519,9 @@ class OcrPassages(DetSampler):
       the pool; accepted only when aligned_target() explains every difference as an OCR error
       (or none: noise_level clean). The transcription span is a `reference` source.
     * synthetic: a clean historical transcription passage corrupted by the OCR noise model at
-      the noise_level of the spec (clean = unchanged).
+      the noise_level of the spec (clean = unchanged). With `synthetic_from: transcription` in
+      the spec, any Wikisource transcription the task selects (also 1945-1989) is used; combine
+      with passages_per_document for several passages of a long transcription.
 
     Which kind a document gives follows from the document: OCR text with a transcription ->
     aligned_real; a clean historical transcription -> synthetic; use a mixture by text_origin to
@@ -526,7 +534,7 @@ class OcrPassages(DetSampler):
         u = ctx.u(task["id"], "pos", doc["id"])
         if doc["text_origin"] == "ocr":
             return self._aligned(ctx, task, spec, doc, stratum, u)
-        if clean_kind(doc) == "historical":
+        if clean_kind(doc) == "historical" or (spec.get("synthetic_from") == "transcription" and _clean_transcription(doc)):
             return self._synthetic(ctx, task, spec, doc, stratum, u)
         return None
 

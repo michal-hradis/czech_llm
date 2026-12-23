@@ -103,6 +103,8 @@ via the #3 renderers.
   morphology on text without annotation), retries, teacher identity, resumable ledger
 * [docs/pilot.md](docs/pilot.md): the pilot dataset (#8): mixture, teachers, `czech-gen report`
   (coverage, rejections, teacher cost, independent exclusion check, inspection sample), results
+* [docs/production.md](docs/production.md): the production dataset (#9): mixture, the 1 % check and
+  its decisions, wanted vs accepted counts, teacher cost, reproduction (`scripts/gen_chain.sh`)
 * [docs/teacher_generation_ext.md](docs/teacher_generation_ext.md): more teacher-generated catalogue
   tasks (#34): real-OCR correction, orthography normalization, shortening
 * [docs/generation_evaluation.md](docs/generation_evaluation.md): evaluation and refinement tasks (#36):

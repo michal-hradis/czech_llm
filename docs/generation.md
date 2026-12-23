@@ -253,7 +253,11 @@ uv run czech-gen report data/generation/smoke --out data/generation/smoke-report
   the same specs and seed, a continuation adds exactly what a larger `n` would have added. Use
   it when the configuration must change, e.g. another teacher, without reusing a document.
   Derived tasks (`from_task`) draw on their parent's records, so a passage can still recur across
-  runs.
+  runs. With `passages_per_document: k` a task takes up to k disjoint spans of a document, and a
+  continuation then skips the continued runs' spans rather than their documents (docs/production.md).
+* **Source rules.** `source_rules: [wikipedia_body]` cuts Wikipedia footer sections from the pool's
+  documents (fingerprinted; the documents keep the hash of their full text). `czech-gen sample
+  --n-scale f` samples a fraction of every task's n into the same run (docs/production.md).
 * **Report.** `czech-gen report RUN… [--comparison RUN…] [--export DIR] --out DIR [--gpus
   profile=N…] [--per-cell N]` writes report.md/json and the inspection and comparison samples.
   It exits 1 if a run violates the exclusions, or if a production run cannot be checked

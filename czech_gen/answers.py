@@ -68,6 +68,16 @@ def _raw_decode_at(text: str, i: int):
         return None
 
 
+def _check_unicode(value: object) -> object:
+    """A JSON escape can decode to a lone surrogate (`"\\ud8b4"`), which is no text and cannot be
+    stored as UTF-8: such an answer is malformed (rejected, so the teacher retries)."""
+    try:
+        json.dumps(value, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        raise Reject("the answer contains an invalid Unicode escape") from None
+    return value
+
+
 def parse_json(output: str, kind: type = dict) -> tuple[object, list[str]]:
     """(value, notes). The whole answer is one JSON value of `kind`; otherwise one JSON value of
     that kind surrounded by prose (noted), else Reject."""
@@ -75,7 +85,7 @@ def parse_json(output: str, kind: type = dict) -> tuple[object, list[str]]:
     try:
         value = json.loads(text)
         if isinstance(value, kind):
-            return value, []
+            return _check_unicode(value), []
         raise Reject(f"the answer is JSON but not a {'JSON object' if kind is dict else 'JSON array'}")
     except json.JSONDecodeError:
         pass
@@ -96,7 +106,7 @@ def parse_json(output: str, kind: type = dict) -> tuple[object, list[str]]:
     if j >= 0 and _raw_decode_at(after, j) is not None:
         raise Reject("the answer contains more than one JSON value")
     rest = (text[:start] + after).strip()
-    return value, ([f"text around the JSON removed ({len(rest)} chars)"] if rest else [])
+    return _check_unicode(value), ([f"text around the JSON removed ({len(rest)} chars)"] if rest else [])
 
 
 LABEL_LINE = re.compile(r"^\s*(?:\*\*)?(shrnutí|souhrn|překlad|translation|summary|přepis|text|odpověď|answer|"

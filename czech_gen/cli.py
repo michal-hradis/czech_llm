@@ -42,7 +42,7 @@ def _print(obj) -> None:
 
 
 def cmd_sample(args) -> None:
-    run = _run(args)
+    run = Run.from_config(args.config, n_scale=args.n_scale)
     print(json.dumps(run.pool.provenance(), ensure_ascii=False), file=sys.stderr)
     store = run.open(args.out, "sample")
     rep = run.sample(store)
@@ -209,6 +209,10 @@ def main(argv=None) -> None:
         p = sub.add_parser(name)
         p.add_argument("--config", required=True)
         p.add_argument("--out", required=True, help="run directory")
+        if name == "sample":
+            p.add_argument("--n-scale", type=float, default=None,
+                           help="sample a batch: every task's n times this factor (0-1, rounded up); "
+                                "a later larger factor or the full config extends the same run")
         p.set_defaults(fn=fn)
     p = sub.add_parser("teacher-collect")
     p.add_argument("--config", required=True)

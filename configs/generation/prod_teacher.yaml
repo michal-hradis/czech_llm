@@ -1,0 +1,99 @@
+# Production dataset (#9), teacher part: the pilot's teacher tasks without the retrieval chain
+# (NER, summaries, modernization, translation, silver morphology). The new #34/#36 teacher tasks
+# are in prod_teacher_ext.yaml, the retrieval chain in prod_rag*.yaml. Teacher: the FP8 Gemma 4 31B with the #6/#32 serving
+# settings, one data-parallel endpoint for all production teacher runs (docs/production.md):
+#
+#   GPUS=1,3,5,6 DP=4 PORT=8016 MODEL=RedHatAI/gemma-4-31B-it-FP8-block MAX_LEN=16384 GPU_UTIL=0.92 \
+#       MAX_SEQS=256 REVISION=5f5219032b1eff7a928d54a3f89c363ec6d3f57e VLLM=../vllm-venv/bin/vllm \
+#       scripts/serve_vllm.sh --reasoning-parser gemma4 --limit-mm-per-prompt '{"image": 0, "video": 0}'
+#   D=$CZECH_CORPUS_DATA/generation/prod-teacher
+#   uv run czech-gen sample      --config configs/generation/prod_teacher.yaml --out $D [--n-scale 0.25]
+#   uv run czech-gen teacher-run --config configs/generation/prod_teacher.yaml --out $D
+#   uv run czech-gen generate    --config configs/generation/prod_teacher.yaml --out $D   # projections
+#   uv run czech-gen validate    --config configs/generation/prod_teacher.yaml --out $D
+#
+# Continues the pilot's teacher runs: no span is used twice for a task. n is new instances.
+name: prod-teacher
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 9
+continues: [pilot-teacher, pilot-teacher-2]
+source_rules: [wikipedia_body]
+
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 384
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+
+tasks:
+  # ---- extraction
+  ext.ner:
+    n: 40000
+    sampler: ner_passage
+    generator: ner_teacher
+    max_per_component: 3             # pages of one transcribed work are distinct passages
+    length_words: [40, 200]
+    passages_per_document: 2
+    parameters: {label_set: {choice: {all: 2, subset: 1}}, allow_nested: {choice: {false: 3, true: 1}}}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 2}}
+  # ---- summarization (born-digital and transcriptions preferred over OCR, #8)
+  sum.abstractive:
+    n: 30000
+    sampler: generic_text
+    generator: summary
+    max_per_component: 3             # pages of one transcribed work are distinct passages
+    length_words: [120, 500]
+    passages_per_document: 2
+    parameters: {length: {choice: {one_sentence: 1, 2-3_sentences: 1, max_50_words: 1}}}
+    mixture: {by: text_origin, weights: {born_digital: 3, transcription: 2, ocr: 1}}
+  # ---- historical (pool-limited: 1850-1944 transcriptions; 1800-1849 was exhausted in the pilot)
+  hist.modernize:
+    n: 6000
+    sampler: generic_text
+    generator: modernize
+    max_per_component: 3             # pages of one transcribed work are distinct passages
+    length_words: [40, 200]
+    passages_per_document: 3
+    parameters: {degree: {choice: {light: 2, full: 1}}}   # full rewriting changes rare words' meaning
+    mixture: {by: period, weights: {"1850-1899": 1, "1900-1944": 1}}
+  # ---- translation (contemporary sources, the catalogue's selection)
+  tr.translate:
+    n: 30000
+    sampler: generic_text
+    generator: translate
+    length_words: [30, 200]
+    passages_per_document: 2
+    # cs-sk is left out of this batch: in the pilot comparison and the 1 % check the teacher's Slovak
+    # had non-words and untranslated Czech (docs/production.md)
+    parameters: {direction: {choice: {cs-en: 3, cs-de: 1}}}
+  # ---- morphology, teacher route (silver; weighted below the UD gold of prod_local.yaml)
+  morph.lemmatize:
+    n: 10000
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [5, 40]
+    passages_per_document: 2
+    parameters: {mode: {choice: {all_words: 2, selected: 1}}, lemma_convention: {choice: {dictionary: 1, ud: 1}}}
+    mixture: {by: text_origin, weights: {born_digital: 1, transcription: 1, ocr: 1}}
+  morph.pos_tag:
+    n: 8000
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [5, 40]
+    passages_per_document: 2
+    parameters: {mode: {choice: {all_words: 1, selected: 1}}}
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
+  morph.feature_identify:
+    n: 8000
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [4, 30]
+    passages_per_document: 2
+    sentences: [1, 1]
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
