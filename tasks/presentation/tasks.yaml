@@ -1227,6 +1227,82 @@ tasks:
         text: ["Kde to jde, uveď i subjekt, vztah a objekt tvrzení; jinak napiš null.", "Pokud tvrzení vyjadřuje vztah dvou věcí, rozepiš ho i na subjekt, vztah a objekt (jinak null)."]
     input: [{field: text, kind: text}]
 
+  ext.custom_entities:
+    empty: true
+    fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: " (typ je název kategorie)", typ_value: název kategorie}
+    partition: {}
+    input_placeholders: [categories]
+    stated:
+      - param: categories
+        text: ["Kategorie: {categories}.", "Hledej výrazy těchto kategorií: {categories}.", "Zajímají mě tyto kategorie: {categories}."]
+      - param: verbatim
+        note: mentions in their exact source form
+        text: ["Výrazy opiš přesně v tom tvaru, v jakém jsou v textu.", "Každý výraz uveď doslova, jak stojí v textu.", ""]
+      - param: allow_nested
+        when: {allow_nested: [true]}
+        text: ["Výraz uvnitř jiného výrazu uveď také, patří-li do jiné kategorie."]
+    unstated: {n_categories: the categories show it, category_source: the categories show it, exclusion: the categories state it}
+    supported: {category_source: [open_category, role_constraint], allow_nested: [false]}
+    input: [{field: text, kind: text}]
+
+  ext.relations:
+    empty: true
+    partition: {mode: [relations_between_entities, attributes_of_entity]}
+    input_placeholders: [relation_set, entity]
+    stated:
+      - param: relation_set
+        text: ["Typy vztahů: {relation_set}.", "Hledej tyto vztahy: {relation_set}.", "Zajímají mě vztahy {relation_set}."]
+      - param: entity
+        when: {mode: [attributes_of_entity]}
+        text: ["Uveď jen vztahy, jejichž subjektem je {entity}.", "Zajímá mě pouze {entity}: vypiš vztahy, kde je subjektem.", "Subjektem každého vztahu musí být {entity}."]
+      - param: verbatim
+        note: subject and object verbatim
+        text: ["Subjekt i objekt opiš přesně v tom tvaru, v jakém jsou v textu.", "Obě strany vztahu uveď doslova z textu.", "Subjekt a objekt převezmi z textu beze změny tvaru."]
+      - param: explicit_only
+        note: only stated relations
+        text: ["Uváděj jen vztahy, které text výslovně uvádí.", "Nic nedomýšlej, jen to, co v textu stojí.", ""]
+    supported: {mode: [relations_between_entities, attributes_of_entity]}
+    renderings:
+      exclude: {prose: "no fixed prose template"}
+    input: [{field: text, kind: text}]
+
+  ext.events:
+    empty: true
+    partition: {}
+    input_placeholders: [event_filter]
+    stated:
+      - param: event_filter
+        when: {event_filter: [type, topic]}
+        text: ["Uveď jen události tohoto druhu: {event_filter}.", "Zajímají mě pouze události typu „{event_filter}“.", "Vypiš jen události, které spadají pod „{event_filter}“."]
+      - param: udalost
+        note: the description field
+        text: ["Klíč udalost obsahuje stručný popis události (nejvýše 12 slov, bez data a místa).", "Do pole udalost napiš krátký popis události vlastními slovy (do 12 slov)."]
+      - param: datum
+        note: the datum field, when requested
+        when: {fields: {contains: datum}}
+        text: ["Datum uveď ve tvaru RRRR, RRRR-MM nebo RRRR-MM-DD jen s tou přesností, jakou text uvádí; relativní datum nebo datum bez roku zapiš jako null.", "Do pole datum zapiš datum ve formátu ISO (RRRR, RRRR-MM nebo RRRR-MM-DD) s přesností podle textu; chybí-li rok nebo jde o relativní údaj, uveď null."]
+      - param: misto
+        note: the misto field, when requested
+        when: {fields: {contains: misto}}
+        text: ["Místo opiš z citace v přesném tvaru; není-li v ní uvedeno, napiš null.", "Pole misto vyplň jen místem uvedeným přímo v citaci (doslova), jinak null."]
+      - param: ucastnici
+        note: the ucastnici field, when requested
+        when: {fields: {contains: ucastnici}}
+        text: ["Účastníky uveď jako seznam výrazů opsaných z textu.", "V poli ucastnici je seznam zúčastněných osob a institucí v přesném znění z textu."]
+      - param: vysledek
+        note: the vysledek field, when requested
+        when: {fields: {contains: vysledek}}
+        text: ["Výsledek popiš několika slovy, nebo uveď null, když ho text neuvádí.", "Do pole vysledek napiš stručně výsledek události, případně null."]
+      - param: citace
+        note: the citace field, when requested
+        when: {fields: {contains: citace}}
+        text: ["Jako citaci doslova opiš větu nebo její část, která o události informuje.", "Pole citace obsahuje přesný úryvek textu, ze kterého událost plyne."]
+    unstated: {fields: the format clause names the keys, n_documents: one passage}
+    supported: {event_filter: [none, type, topic], n_documents: [1]}
+    renderings:
+      exclude: {prose: "no fixed prose template", lines: "list-valued participants have no line template"}
+    input: [{field: text, kind: text}]
+
   ext.statements:
     empty: true
     fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: "", typ_value: kategorie}
