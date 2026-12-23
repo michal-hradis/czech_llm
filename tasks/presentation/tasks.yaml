@@ -1074,8 +1074,11 @@ tasks:
     input: [{field: text, kind: text}]
 
   ext.coreference:
-    empty: {mode: [given_entity]}
+    empty: true
     fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: " (typ je označení entity E1, E2, …)", typ_value: označení entity}
+    fill_when:                       # given_entity labels every mention "zmínka", not E1, E2, …
+      - when: {mode: [given_entity]}
+        set: {typ_note: '; "typ" je vždy "zmínka"', typ_value: '"zmínka"'}
     partition: {mode: [given_entity, clusters]}
     input_placeholders: [entity]
     stated:
