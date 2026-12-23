@@ -72,3 +72,51 @@ Smoke (`heldout_ocr_extract.yaml`, OpenRouter Gemma 4 31B, 24 validation passage
 * `czech-gen export --allow-smoke` exported nothing and reported 21 held-out composition records
   and 24 held-out evaluation run records as not exported.
 * Samples (corpus text): `/mnt/maia/czech_llm_data/generation/heldout-ocr-smoke/samples.md`.
+
+## `comp.translate_extracted`
+
+| route | sampler → generator | target | config | status |
+| --- | --- | --- | --- | --- |
+| `teacher_items`, `cs_to_foreign`, en / de | `translate_items_from_extraction` → `translate_items_teacher` | records (puvodni, [typ], preklad) with spans in the input | `heldout_translate_extract.yaml` | held-out evaluation |
+
+* **Items.** Each item list comes from an accepted record of the same run (`from_task: [ext.ner,
+  ext.keyphrases]`), over its unchanged passage:
+  * `item_type: entities`: one or two of the ext.ner record's entity types (dates excluded; `label_set:
+    all`, outermost spans), named in Czech in the `item_type` input ("osoby a místa"). With
+    `empty_share` (default 0.08) the type is one the record has no entity of, and the target is `[]`
+    without a teacher call (the catalogue's "no item of the requested type").
+  * `item_type: keyphrases`: the ext.keyphrases record's keyphrases.
+
+  The items are the distinct verbatim strings, each at its first occurrence, in text order, at most
+  `max_items` (default 8).
+* **Translation.** One teacher request per item list: the passage is the context, and the items are
+  numbered. Each translation is the item alone in its base form. An established exonym is used
+  where one exists. Czech personal names keep their Czech spelling in the nominative.
+* **Checks:**
+  * every id is translated exactly once;
+  * a non-empty single-line translation of at most 3× the item's words + 3;
+  * no letters of another script.
+
+  A translation identical to the Czech item is a diagnostic note: it is often a correct untranslated
+  name.
+* **Target.** `puvodni` is the verbatim span anchored in the input. `typ` appears only when two
+  types are requested. `preklad` is silver, and `generation.upstream` names the extraction record
+  and its model.
+* **Licence and data.**
+  * Open (Apache-licensed) teacher only.
+  * No WMT: it is benchmark-only and excluded in every split by bench-0.2.
+  * No alignment resources, interlanguage links, back-translation or judge.
+* **Deferred:**
+  * `foreign_to_cs`: there are no foreign-language source passages to extract from, and WMT is
+    benchmark-only.
+  * Reference names from Wikipedia interlanguage links.
+  * A translation judge.
+
+Smoke (`heldout_translate_extract.yaml`, OpenRouter Gemma 4 31B, validation split, two rounds):
+* Upstream: 15/16 ext.ner and 7/8 ext.keyphrases records were accepted.
+* 21/21 `comp.translate_extracted` items were accepted:
+  * 18 were translated on the first attempt; 3 are empty (no request);
+  * 11 entity lists into English, 5 into German, 5 keyphrase lists into English, 2 into German.
+* 67 items in all; 14 translations equal the Czech item, mostly personal names and abbreviations.
+* `czech-gen validate --complete`: 45 records, no problems.
+* Samples (corpus text): `/mnt/maia/czech_llm_data/generation/heldout-translate-smoke/samples.md`.

@@ -271,6 +271,23 @@ tasks:
         deterministic from alignment or interlanguage links where available; teacher otherwise,
         validated by the judge and by back-translation agreement.
       resources: [align_tool, wikipedia_markup, nametag, teacher_llm, judge_llm]
+      routes:
+        teacher_items:
+          method: teacher
+          description: >-
+            Held-out evaluation only (#107; czech_gen.heldout: purpose heldout_evaluation, the
+            validation split; refused in training runs, exports, presentation and training).
+            mode cs_to_foreign, target_language en / de: the items are the distinct verbatim spans
+            of an accepted ext.ner record (item_type entities, 1-2 of its types named in the
+            item_type input; a type without entities gives []) or ext.keyphrases record (item_type
+            keyphrases), anchored in the unchanged passage; the teacher translates each item in its
+            base form with the passage as context (silver). No WMT, alignment or interlanguage
+            links; no back-translation or judge. Deferred: foreign_to_cs (no foreign-language
+            source passages), reference names from Wikipedia interlanguage links.
+          select: {genre: [news, encyclopedic, administrative, periodical, nonfiction], text_origin: [born_digital, transcription, ocr_corrected]}
+          length_words: [20, 300]
+          resources: [dataset_contemporary, dataset_historical, teacher_llm]
+          validation: ["puvodni verbatim spans of the input (the upstream record's)", "every item translated exactly once", "empty item list gives [] without a teacher call"]
     validation:
       evaluation: {approach: [silver]}
       target: [puvodni substrings of the input, extraction component valid, preklad matches aligned span or interlanguage title when available, judge adequacy for teacher translations, Czech preklad in nominative (MorphoDiTa tag check)]
