@@ -420,7 +420,18 @@ tasks:
       description: >-
         Classification: teacher with two-prompt agreement (+ judge on disagreement) under the
         given definitions; ext.ner spans as in ext.ner (gold CNEC sentences or validated silver).
-        Filtering and projection are deterministic.
+        Filtering and projection are deterministic. Implemented route (#107,
+        classify_extract_from_ner + classify_extract_teacher): the passages are accepted
+        label_set=all ext.ner records of the run (the upstream record and 2-5 partner records of
+        other documents and components), so the entity spans are reused, not annotated again;
+        records with nested annotation give 1-3 requested types (outermost spans among them),
+        records with outermost spans only the full type set. Categories are topics hinted by the
+        passages plus random ones (2-4, with names, definitions or definitions with
+        exclusions); the target category is hinted by the upstream passage, or in empty_share of
+        the instances hinted by none. One teacher call labels every passage (the
+        cls.custom_categories prompt and checks, multi-label), without seeing the target category;
+        the spans are then filtered by the labels and the requested types in code. Silver: one
+        classification prompt, no judge; report_classification=true is not generated.
       resources: [cnec, nametag, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver]}
@@ -434,6 +445,10 @@ tasks:
     instructions:
       - {text: "Urči, které pasáže se týkají kultury (umění, divadlo, film, literatura), a jen z nich vypiš jména osob v přesném tvaru z textu.", style: descriptive}
       - {text: "Roztřiď pasáže do kategorií {categories} a z pasáží v kategorii {target_category} vypiš všechny organizace. Pokud v ní žádná pasáž není, napiš „Žádné“.", style: explicit_output}
+      - {text: "Urči, které pasáže patří do kategorie „{target_category}“, a jen z nich vypiš požadované pojmenované entity v přesném tvaru z textu.", style: descriptive}
+      - {text: "Zařaď pasáže do uvedených kategorií. Z pasáží v kategorii „{target_category}“ vypiš všechny entity požadovaných typů přesně tak, jak jsou napsány; ostatní pasáže ignoruj.", style: explicit_output}
+      - {text: "Jen z pasáží v kategorii „{target_category}“ vypiš entity zadaných typů.", style: terse}
+      - {text: "Potřebuji z těchto textů vybrat ty, které spadají do kategorie „{target_category}“, a vypsat z nich jména podle zadaných typů.", style: user_request}
     examples:
       - input:
           passages:

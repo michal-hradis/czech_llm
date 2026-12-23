@@ -46,9 +46,12 @@ def _dumps(obj: Any) -> str:
 
 # ---------------------------------------------------------------------------- anchoring
 
-def anchor_spans(spans: list[dict], sources: dict[str, str] | str, keep_order: bool = False) -> list[dict]:
+def anchor_spans(spans: list[dict], sources: dict[str, str] | str, keep_order: bool = False,
+                 source_order: list[str] | None = None) -> list[dict]:
     """Add start/end to spans given by text (+occurrence, +source_id) and deduplicate them.
-    Spans are sorted by position unless keep_order (importance-ranked spans keep their order)."""
+    Spans are sorted by position unless keep_order (importance-ranked spans keep their order);
+    spans of several sources by the order of the sources in `source_order` (the items as shown),
+    else by source id."""
     if isinstance(sources, str):
         sources = {"text": sources}
     out, seen = [], set()
@@ -66,7 +69,12 @@ def anchor_spans(spans: list[dict], sources: dict[str, str] | str, keep_order: b
             seen.add(key)
             out.append(s)
     if not keep_order:
-        out.sort(key=lambda s: (str(s.get("source_id") or ""), s["start"], -s["end"]))
+        pos = {}
+        for i, k in enumerate(source_order or []):         # "passages.k1" names source k1
+            pos.setdefault(str(k), i)
+            pos.setdefault(str(k).rsplit(".", 1)[-1], i)
+        out.sort(key=lambda s: (pos.get(str(s.get("source_id")), len(pos)), str(s.get("source_id") or ""),
+                                s["start"], -s["end"]))
     return out
 
 
@@ -235,7 +243,9 @@ def _text_edit(rendering, t, source, opts):
 
 def _spans(rendering, t, source, opts):
     ranked = bool(t.get("ranked"))
-    spans = anchor_spans(t.get("spans", []), opts.get("sources") or source or "", keep_order=ranked)
+    order = opts.get("items") or opts.get("sources")
+    spans = anchor_spans(t.get("spans", []), opts.get("sources") or source or "", keep_order=ranked,
+                         source_order=list(order) if isinstance(order, dict) else None)
     label_set = t.get("label_set")
     labelled = bool(label_set) and len(label_set) > 1 and not opts.get("unlabelled")
     multi_source = len({s.get("source_id") for s in spans}) > 1 or any(s.get("source_id") for s in spans)
