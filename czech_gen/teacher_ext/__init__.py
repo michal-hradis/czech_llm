@@ -5,6 +5,7 @@
 * shorten.py      rw.shorten (word limit, kept items, no new information)
 * keywords.py     ext.keyphrases (verbatim, ranked), sum.keywords_generate (generated keywords, topic labels)
 * classify.py     cls.topic (label set with a keyword hint), cls.custom_categories (per-paragraph labels)
+* rename.py       rw.entity_replace, teacher route (mentions located by the teacher, names inflected by code)
 * summaries.py    sum.extractive (oracle against a teacher reference), sum.title, sum.structured
 * topics.py       seg.topic_segment headings for known sections (titles=generated)
 * translation.py  tr.constrained_translate, and the Czech-original pivot (tr.translate sentence lines ->
@@ -21,11 +22,11 @@ See docs/teacher_generation_ext.md for what each generator checks and its limits
 
 from __future__ import annotations
 
-from . import (agreement, classify, extract, generate, keywords, mentions, ocr, orthography, schema, shorten,
-               summaries, topics, translation)
+from . import (agreement, classify, extract, generate, keywords, mentions, ocr, orthography, rename, schema,
+               shorten, summaries, topics, translation)
 
 MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics, translation, agreement, generate,
-           extract, mentions, schema)
+           extract, mentions, schema, rename)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}
