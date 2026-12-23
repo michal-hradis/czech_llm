@@ -26,12 +26,33 @@ Operations (one per instance, or an explicit combination):
 
 Combinations: filter_sort, filter_project_sort, project_deduplicate, filter_group_count. `result`
 = empty asks for a filter nothing satisfies (the answer is the empty marker / []).
+
+Extensions (#75), on the catalogue records and on the synthetic route (record_synth.py):
+
+* **filter_in / filter_text / filter_bool** (step `filter_cond`): membership in a list of values,
+  a case-sensitive substring or whole word of a text field, and two conditions combined by AND, OR
+  or AND NOT, or one negated condition. A condition on a missing value is false, so its negation
+  is true; the command says so.
+* **sort_multi** (synthetic route): two numeric or date keys, each with its direction; ties in both keep the input
+  order, a missing value sorts after the present ones (at its level).
+* **group_multi / group_aggregate** (step `group`): count per pair of values, or the sum / minimum /
+  maximum of a numeric field per value (missing values ignored; a group without any value gets a
+  missing value).
+* **deduplicate** (exact rows, synthetic route) and **deduplicate_key**: records equal in the
+  stated key field(s) once, keeping the first or the last occurrence, in input order; records
+  without a key value are never duplicates.
+* **join_multi** (synthetic route): tables A and B by one or two key fields that need not be
+  unique: one output record per matching pair (A's order, then B's), left or inner; a missing
+  key value never matches.
+
+Combinations: filter_bool_project, deduplicate_key_sort.
 """
 
 from __future__ import annotations
 
 import json
 import random
+import re
 
 from czech_bench.text import words
 
@@ -42,17 +63,37 @@ from .records import CATALOGUES, CatalogueSampler, catalogue_row, fields_spec, r
 
 VERSION = "1"
 OPERATIONS = ("filter", "sort", "project", "group_count", "join", "filter_sort",
-              "filter_project_sort", "project_deduplicate", "filter_group_count")
+              "filter_project_sort", "project_deduplicate", "filter_group_count",
+              # #75
+              "filter_in", "filter_text", "filter_bool", "sort_multi", "group_multi", "group_aggregate",
+              "deduplicate", "deduplicate_key", "join_multi", "filter_bool_project", "deduplicate_key_sort")
 STEPS = {"filter": ["filter"], "sort": ["sort"], "project": ["project"],
          "group_count": ["group_count"], "join": ["join"], "filter_sort": ["filter", "sort"],
          "filter_project_sort": ["filter", "sort", "project"], "project_deduplicate": ["project", "deduplicate"],
-         "filter_group_count": ["filter", "group_count"]}
+         "filter_group_count": ["filter", "group_count"],
+         "filter_in": ["filter_cond"], "filter_text": ["filter_cond"], "filter_bool": ["filter_cond"],
+         "sort_multi": ["sort_multi"], "group_multi": ["group"], "group_aggregate": ["group"],
+         "deduplicate": ["deduplicate"], "deduplicate_key": ["deduplicate_key"], "join_multi": ["join_multi"],
+         "filter_bool_project": ["filter_cond", "project"], "deduplicate_key_sort": ["deduplicate_key", "sort"]}
+# the condition forms of the filter_cond step per operation
+FORMS = {"filter_in": ("in",), "filter_text": ("contains", "word"), "filter_bool": ("and", "or", "and_not", "not"),
+         "filter_bool_project": ("and", "or", "and_not", "not")}
+FILTERING = tuple(op for op, steps in STEPS.items() if steps[0] in ("filter", "filter_cond"))
+# operations of the synthetic route only: the catalogue records are distinct, a join key unique and
+# no catalogue has two numeric fields with ties (one record per sitting: PSP sitting numbers differ)
+SYNTHETIC_ONLY = ("deduplicate", "join_multi", "sort_multi")
 FROM_FORMATS = ("bullets", "markdown_table", "json", "key_value_lines")
 JOIN_FORMATS = ("markdown_table", "json")
 COUNT = "počet"
 # low-cardinality fields: grouping and deduplication need repeated values
 GROUPABLE = {"wikisource": ["autor", "žánr", "překladatel", "rok"], "semant": ["druh", "místo vydání", "vydavatel", "rok"],
-             "psp": ["den", "označení"]}
+             "psp": ["den", "označení"], "knihovna": ["autor", "pobočka", "rok", "hodnocení"]}
+# numeric fields and the aggregates that make sense for them (a sum of years does not)
+AGGREGATES = {"rok": ("min", "max"), "schůze": ("min", "max"), "výtisky": ("sum", "min", "max"),
+              "cena": ("sum", "min", "max"), "hodnocení": ("min", "max")}
+AGG_KEY = {"sum": "součet", "min": "minimum", "max": "maximum"}
+# the key field a catalogue record always has (the synthetic table may miss any value)
+REQUIRED_KEY = {"wikisource": "název", "semant": "název", "psp": "označení"}
 _QUOTES = "„“”\""
 
 
@@ -91,6 +132,33 @@ def _matches(row: dict, step: dict, kinds: dict) -> bool:
     return (lo is None or x > lo) and (hi is None or x < hi)
 
 
+def _cond(row: dict, c: dict, kinds: dict) -> bool:
+    """A condition tree: {"and": [..]}, {"or": [..]}, {"not": c} or an atom. An atom on a missing
+    value is false (present / absent excepted), so its negation is true."""
+    if "and" in c:
+        return all(_cond(row, x, kinds) for x in c["and"])
+    if "or" in c:
+        return any(_cond(row, x, kinds) for x in c["or"])
+    if "not" in c:
+        return not _cond(row, c["not"], kinds)
+    cmp, v = c["cmp"], row.get(c["field"])
+    if cmp in ("in", "contains", "word"):
+        if v is None:
+            return False
+        if cmp == "in":
+            return v in c["values"]
+        if cmp == "contains":
+            return c["value"] in v
+        return re.search(rf"(?<!\w){re.escape(c['value'])}(?!\w)", v) is not None
+    return _matches(row, c, kinds)
+
+
+def _aggregate(fn: str, vals: list):
+    if not vals:
+        return None
+    return sum(vals) if fn == "sum" else min(vals) if fn == "min" else max(vals)
+
+
 def apply_plan(plan: dict, cat: str, a_rows: list[dict], b_rows: list[dict] | None = None) -> tuple[list[str], list[dict]]:
     """(output keys, output records) of a plan; values verbatim (a count is an int)."""
     kinds = _kinds(cat)
@@ -122,6 +190,56 @@ def apply_plan(plan: dict, cat: str, a_rows: list[dict], b_rows: list[dict] | No
                 counts[r.get(f)] = counts.get(r.get(f), 0) + 1
             keys = [f, COUNT]
             rows = [{f: v, COUNT: n} for v, n in counts.items()]
+        elif op == "filter_cond":
+            rows = [r for r in rows if _cond(r, step["cond"], kinds)]
+        elif op == "sort_multi":
+            # lexicographic, stable: one stable pass per key from the last; a missing value after
+            # the present ones at its level
+            for s in reversed(step["by"]):
+                f = s["field"]
+                have = [r for r in rows if r.get(f) is not None]
+                have.sort(key=lambda r, f=f: _num(r, f, kinds[f]), reverse=s["desc"])
+                rows = have + [r for r in rows if r.get(f) is None]
+        elif op == "group":
+            fs, agg = list(step["fields"]), step.get("agg")
+            groups: dict = {}
+            for r in rows:
+                groups.setdefault(tuple(r.get(f) for f in fs), []).append(r)
+            out = []
+            for k, rs in groups.items():
+                o = dict(zip(fs, k))
+                if agg:
+                    g = agg["field"]
+                    o[AGG_KEY[agg["fn"]]] = _aggregate(agg["fn"], [_num(r, g, kinds[g]) for r in rs if r.get(g) is not None])
+                else:
+                    o[COUNT] = len(rs)
+                out.append(o)
+            keys = fs + [AGG_KEY[agg["fn"]] if agg else COUNT]
+            rows = out
+        elif op == "deduplicate_key":
+            fs = step["fields"]
+            order = range(len(rows)) if step["keep"] == "first" else range(len(rows) - 1, -1, -1)
+            seen, kept = set(), set()
+            for i in order:
+                k = tuple(rows[i].get(f) for f in fs)
+                if None in k:
+                    kept.add(i)                      # no key value: never a duplicate
+                elif k not in seen:
+                    seen.add(k)
+                    kept.add(i)
+            rows = [r for i, r in enumerate(rows) if i in kept]
+        elif op == "join_multi":
+            ks, fs = list(step["key"]), list(step["fields"])
+            out = []
+            for r in rows:
+                kv = tuple(r.get(k) for k in ks)
+                ms = [] if None in kv else [b for b in b_rows or [] if tuple(b.get(k) for k in ks) == kv]
+                if not ms and step["how"] == "left":
+                    out.append({**r, **{f: None for f in fs}})
+                for m in ms:
+                    out.append({**r, **{f: m.get(f) for f in fs}})
+            keys = keys + fs
+            rows = out
         elif op == "join":
             key = keys[0]
             b = {r[key]: r for r in b_rows or []}
@@ -141,11 +259,17 @@ def apply_plan(plan: dict, cat: str, a_rows: list[dict], b_rows: list[dict] | No
 def target_fields(cat: str, keys: list[str]) -> dict:
     """Output fields; a field is required by its source, not by its output position: only the
     catalogue's key field (never missing) and the count are required."""
-    spec = fields_spec(cat, [k for k in keys if k != COUNT], "none")
-    key = CATALOGUES[cat][0][0]
+    computed = (COUNT, *AGG_KEY.values())
+    spec = fields_spec(cat, [k for k in keys if k not in computed], "none")
+    key = REQUIRED_KEY.get(cat)
     out = {}
     for k in keys:
-        out[k] = {"type": "int", "required": True} if k == COUNT else {**spec[k], "required": k == key}
+        if k == COUNT:
+            out[k] = {"type": "int", "required": True}
+        elif k in computed:
+            out[k] = {"type": "int", "required": False}     # a group without any value: missing
+        else:
+            out[k] = {**spec[k], "required": k == key}
     return out
 
 
@@ -155,9 +279,129 @@ def _q(v) -> str:
     return f"„{v}“"
 
 
+def _list(vals) -> str:
+    q = [_q(x) for x in vals]
+    return ", ".join(q[:-1]) + " nebo " + q[-1]
+
+
+def _atom(c: dict, lab: dict) -> str:
+    f, cmp = "údaj " + lab[c["field"]], c["cmp"]
+    if cmp == "eq":
+        return f"{f} je {_q(c['value'])}"
+    if cmp == "in":
+        return f"{f} je jedna z hodnot {_list(c['values'])}"
+    if cmp == "contains":
+        return f"{f} obsahuje řetězec znaků {_q(c['value'])}"
+    if cmp == "word":
+        return f"{f} obsahuje slovo {_q(c['value'])}"
+    if cmp == "present":
+        return f"{f} je uveden"
+    if cmp == "absent":
+        return f"{f} chybí"
+    shown = c["shown"]
+    if cmp == "lt":
+        return f"{f} je menší než {shown[0]}" if c["kind"] == "int" else f"{f} je dřívější než {shown[0]}"
+    if cmp == "gt":
+        return f"{f} je větší než {shown[0]}" if c["kind"] == "int" else f"{f} je pozdější než {shown[0]}"
+    return f"{f} je od {shown[0]} do {shown[1]} včetně"
+
+
+def _atoms(c: dict) -> list[dict]:
+    for k in ("and", "or"):
+        if k in c:
+            return [a for x in c[k] for a in _atoms(x)]
+    return _atoms(c["not"]) if "not" in c else [c]
+
+
+def _describe_cond(step: dict, lab: dict, v: int) -> str:
+    c, form = step["cond"], step["form"]
+    lead = ["Vyber jen záznamy, u nichž", "Ponech pouze záznamy, u nichž"][v]
+    if form == "and":
+        body = f"{_atom(c['and'][0], lab)} a zároveň {_atom(c['and'][1], lab)}"
+    elif form == "or":
+        body = f"{_atom(c['or'][0], lab)}, nebo {_atom(c['or'][1], lab)} (stačí splnit jednu z podmínek)"
+    elif form == "and_not":
+        body = f"{_atom(c['and'][0], lab)}, ale neplatí, že {_atom(c['and'][1]['not'], lab)}"
+    elif form == "not":
+        body = f"neplatí, že {_atom(c['not'], lab)}"
+    else:
+        body = _atom(c, lab)
+    parts = [f"{lead} {body}."]
+    atoms = _atoms(c)
+    if any(a["cmp"] in ("contains", "word") for a in atoms):
+        parts.append("Velikost písmen se rozlišuje.")
+    if any(a["cmp"] == "word" for a in atoms):
+        parts.append("Slovo musí stát samostatně, ne jako část jiného slova.")
+    if any(a["cmp"] not in ("present", "absent") for a in atoms):
+        neg = "; podmínku za „neplatí, že“ tedy splňuje" if form in ("and_not", "not") else ""
+        parts.append(f"Záznam, kterému porovnávaný údaj chybí, podmínku s tímto údajem nesplňuje{neg}.")
+    return " ".join(parts)
+
+
+def _direction(s: dict) -> str:
+    if s["kind"] == "date":
+        return "od nejnovějšího po nejstarší" if s["desc"] else "od nejstaršího po nejnovější"
+    return "sestupně (od největšího)" if s["desc"] else "vzestupně (od nejmenšího)"
+
+
+def _fields(fs: list[str], lab: dict) -> str:
+    return " a ".join(lab[f] for f in fs) if len(fs) <= 2 else ", ".join(lab[f] for f in fs)
+
+
 def _describe_step(step: dict, cat: str, v: int) -> str:
     lab = _labels(cat)
     op = step["op"]
+    if op == "filter_cond":
+        return _describe_cond(step, lab, v)
+    if op == "sort_multi":
+        a, b = step["by"]
+        return [f"Seřaď záznamy podle údaje {lab[a['field']]} {_direction(a)} a při shodě podle údaje {lab[b['field']]} "
+                f"{_direction(b)}. Záznamy, které se shodují v obou údajích, nech v původním pořadí. Záznam bez hodnoty "
+                f"některého z údajů zařaď za záznamy, které ji mají (mezi záznamy se stejnou hodnotou předchozího údaje).",
+                f"Záznamy uspořádej nejprve podle údaje {lab[a['field']]} {_direction(a)}, při stejné hodnotě podle údaje "
+                f"{lab[b['field']]} {_direction(b)}; při shodě obou zachovej původní pořadí. Chybějící hodnota se řadí "
+                f"za všechny uvedené hodnoty téhož údaje (u záznamů se stejnou hodnotou předchozího údaje)."][v]
+    if op == "group":
+        fs, agg = step["fields"], step.get("agg")
+        by = f"údaje {lab[fs[0]]}" if len(fs) == 1 else f"dvojice údajů {_fields(fs, lab)}"
+        missing = (f"záznamy bez údaje {lab[fs[0]]} tvoří vlastní skupinu s chybějící hodnotou" if len(fs) == 1 else
+                   "chybějící hodnota se počítá jako samostatná hodnota (záznamy se stejnými hodnotami včetně "
+                   "chybějících tvoří jednu skupinu)")
+        if agg is None:
+            return [f"Seskup záznamy podle {by} a u každé skupiny uveď {_fields(fs, lab)} a {COUNT} záznamů. "
+                    f"Skupiny řaď podle prvního výskytu; {missing}.",
+                    f"Spočítej záznamy pro každou kombinaci hodnot údajů {_fields(fs, lab)}: uveď {_fields(fs, lab)} a "
+                    f"{COUNT}, skupiny v pořadí prvního výskytu; {missing}."][v]
+        g, fn = lab[agg["field"]], agg["fn"]
+        what = {"sum": f"součet hodnot údaje {g}", "min": f"nejmenší hodnotu údaje {g}",
+                "max": f"největší hodnotu údaje {g}"}[fn]
+        return [f"Seskup záznamy podle {by} a u každé skupiny uveď {_fields(fs, lab)} a {what} jako údaj "
+                f"{AGG_KEY[fn]} (číslo). Skupiny řaď podle prvního výskytu; {missing}. Chybějící hodnoty údaje {g} "
+                f"nezapočítávej; když ve skupině žádná není, uveď u údaje {AGG_KEY[fn]} chybějící hodnotu.",
+                f"Pro každou hodnotu {by} (v pořadí prvního výskytu) uveď {_fields(fs, lab)} a údaj {AGG_KEY[fn]}, "
+                f"tedy {what}; {missing}. Záznamy bez údaje {g} do výpočtu nezahrnuj, a pokud ve skupině údaj {g} nemá "
+                f"žádný záznam, je {AGG_KEY[fn]} chybějící hodnota."][v]
+    if op == "deduplicate_key":
+        fs, keep = step["fields"], step["keep"]
+        by = f"údaje {lab[fs[0]]}" if len(fs) == 1 else f"dvojice údajů {_fields(fs, lab)}"
+        occ = "první" if keep == "first" else "poslední"
+        none = "tento údaj chybí" if len(fs) == 1 else "některý z těchto údajů chybí"
+        return [f"Odstraň duplicity podle {by}: ze záznamů se stejnou hodnotou {by} ponech jen {occ} výskyt, i když "
+                f"se v jiných údajích liší. Záznamy, kterým {none}, nejsou duplicitní a ponech je všechny. "
+                f"Ponechané záznamy uveď v pořadí vstupu.",
+                f"Pokud má více záznamů stejnou hodnotu {by}, ponech z nich pouze {occ} (ostatní údaje nerozhodují). "
+                f"Záznam, kterému {none}, ponech vždy. Pořadí ponechaných záznamů je stejné jako ve vstupu."][v]
+    if op == "join_multi":
+        ks, fs = step["key"], step["fields"]
+        by = f"údaje {lab[ks[0]]}" if len(ks) == 1 else f"shodné dvojice údajů {_fields(ks, lab)}"
+        rest = (f"Záznam z A bez protějšku v B uveď jednou, s chybějícími hodnotami {_fields(fs, lab)}."
+                if step["how"] == "left" else "Záznamy z A bez protějšku v B vynech.")
+        return [f"Spoj tabulky A a B podle {by}: pro každý záznam z tabulky A uveď jeden záznam za každý záznam "
+                f"tabulky B se stejnou hodnotou (v pořadí tabulky B), s údaji z A a navíc {_fields(fs, lab)} z B. {rest} "
+                f"Záznam, kterému údaj klíče chybí, protějšek nemá. Zachovej pořadí tabulky A.",
+                f"Propoj tabulku A s tabulkou B podle {by}. Ke každému záznamu z A připoj {_fields(fs, lab)} z každého "
+                f"odpovídajícího záznamu B; má-li v B více protějšků, vznikne více záznamů (v pořadí tabulky B). {rest} "
+                f"Chybí-li údaj klíče, záznamy si neodpovídají. Pořadí určuje tabulka A."][v]
     if op == "filter":
         f, cmp = lab[step["field"]], step["cmp"]
         if cmp == "eq":
@@ -292,14 +536,144 @@ def _filter_step(rng, cat, keys, rows, pool_values, empty: bool) -> dict | None:
     return None
 
 
+def _sample_atom(rng, cat: str, keys: list[str], rows: list[dict], pool_values, cmp: str,
+                 absent: bool = False) -> dict | None:
+    """One condition; `absent` draws the values or the text of an in / contains / word atom from
+    the catalogue (vocabulary) values not shown, for an empty result."""
+    kinds = _kinds(cat)
+    if cmp == "num":
+        nums = [f for f in keys if kinds[f] in ("int", "date") and sum(r.get(f) is not None for r in rows) >= 2]
+        if not nums:
+            return None
+        f = rng.choice(nums)
+        have = sorted({(_num(r, f, kinds[f]), r[f]) for r in rows if r.get(f) is not None})
+        cmp = rng.choice(["lt", "gt", "between"] if len(have) >= 3 else ["lt", "gt"])
+        if cmp == "between":
+            i = rng.randrange(0, len(have) - 1)
+            j = rng.randrange(i + 1, len(have))
+            return {"field": f, "cmp": cmp, "kind": kinds[f], "lo": have[i][0], "hi": have[j][0],
+                    "shown": [have[i][1], have[j][1]]}
+        x, shown = have[rng.randrange(len(have))]
+        return {"field": f, "cmp": cmp, "kind": kinds[f], "shown": [shown], ("hi" if cmp == "lt" else "lo"): x}
+    strs = [f for f in keys if kinds[f] == "str" and any(r.get(f) is not None for r in rows)]
+    if cmp in ("eq", "in", "present", "absent"):
+        strs = [f for f in strs if f != keys[0]]
+    if cmp in ("present", "absent"):
+        strs = [f for f in strs if any(r.get(f) is None for r in rows)]
+    if not strs:
+        return None
+    f = rng.choice(strs)
+    vals = [r[f] for r in rows if r.get(f) is not None]
+    if cmp in ("present", "absent"):
+        return {"field": f, "cmp": cmp, "kind": "str"}
+    if cmp == "eq":
+        value = rng.choice(vals)
+        return None if any(c in value for c in _QUOTES) else {"field": f, "cmp": "eq", "value": value, "kind": "str"}
+    distinct = sorted(set(vals))
+    unseen = [x for x in pool_values(f) if x not in distinct] if absent else []
+    if absent and not unseen:
+        return None
+    if cmp == "in":
+        if absent:
+            values = rng.sample(unseen, min(len(unseen), rng.randint(2, 3)))
+            if len(values) < 2 or any(c in x for x in values for c in _QUOTES):
+                return None
+            return {"field": f, "cmp": "in", "values": values, "kind": "str"}
+        values = rng.sample(distinct, min(len(distinct), rng.randint(1, 3)))
+        if rng.random() < 0.35:                      # a value that is not in the records
+            pool = [x for x in pool_values(f) if x not in distinct]
+            if pool:
+                values.append(rng.choice(pool))
+        if len(values) < 2 or any(c in x for x in values for c in _QUOTES):
+            return None
+        rng.shuffle(values)
+        return {"field": f, "cmp": "in", "values": values, "kind": "str"}
+    toks = [t for t in re.findall(r"\w{3,}", rng.choice(unseen if absent else vals)) if not t.isdigit()]
+    if not toks:
+        return None
+    t = rng.choice(toks)
+    if cmp == "contains" and len(t) > 3:
+        n = rng.randint(3, min(6, len(t)))
+        i = rng.randrange(0, len(t) - n + 1)
+        t = t[i:i + n]
+    return {"field": f, "cmp": cmp, "value": t, "kind": "str"}
+
+
+def _cond_step(rng, form: str, cat: str, keys: list[str], rows: list[dict], pool_values, empty: bool) -> dict | None:
+    kinds = _kinds(cat)
+    atom_kinds = ["eq", "in", "contains", "word", "present", "absent", "num", "num"]
+    negatable = ["eq", "in", "contains", "word", "num"]          # not "neplatí, že údaj X chybí"
+    count = lambda c: sum(_cond(r, c, kinds) for r in rows)          # noqa: E731
+    for _ in range(40):
+        if form in ("in", "contains", "word"):
+            cond = _sample_atom(rng, cat, keys, rows, pool_values, form, absent=empty and rng.random() < 0.8)
+        else:
+            a = _sample_atom(rng, cat, keys, rows, pool_values, rng.choice(negatable if form == "not" else atom_kinds))
+            if a is None:
+                continue
+            if form == "not":
+                cond = {"not": a}
+            else:
+                b = _sample_atom(rng, cat, keys, rows, pool_values,
+                                 rng.choice(negatable if form == "and_not" else atom_kinds))
+                if b is None or b["field"] == a["field"]:
+                    continue
+                cond = {"and": [a, b]} if form == "and" else {"or": [a, b]} if form == "or" else {"and": [a, {"not": b}]}
+        if cond is None:
+            continue
+        n = count(cond)
+        if empty != (n == 0) or n == len(rows):
+            continue
+        if not empty and form in ("and", "or", "and_not"):
+            parts = cond.get("and") or cond.get("or")
+            if any(count(x) == n for x in parts):
+                continue                             # both conditions must matter
+        return {"op": "filter_cond", "form": form, "cond": cond}
+    return None
+
+
 def sample_plan(rng, operation: str, cat: str, keys: list[str], rows: list[dict], pool_values,
                 empty: bool) -> dict | None:
     """A plan for an operation other than join (the sampler builds a join's two tables)."""
     kinds = _kinds(cat)
     steps = []
+    nums = [f for f in keys if kinds[f] in ("int", "date") and sum(r.get(f) is not None for r in rows) >= 2]
     for name in STEPS[operation]:
         if name == "filter":
             s = _filter_step(rng, cat, keys, rows, pool_values, empty)
+        elif name == "filter_cond":
+            s = _cond_step(rng, rng.choice(FORMS[operation]), cat, keys, rows, pool_values, empty)
+        elif name == "sort_multi":
+            ties = [f for f in nums if len({r[f] for r in rows if r.get(f) is not None})
+                    < sum(r.get(f) is not None for r in rows)]
+            if not ties or len(nums) < 2:
+                return None
+            a = rng.choice(ties)
+            b = rng.choice([f for f in nums if f != a])
+            s = {"op": "sort_multi", "by": [{"field": f, "desc": rng.random() < 0.5, "kind": kinds[f]} for f in (a, b)]}
+        elif name == "group":
+            groupable = [f for f in GROUPABLE[cat] if f in keys]
+            if operation == "group_multi":
+                if len(groupable) < 2:
+                    return None
+                s = {"op": "group", "fields": rng.sample(groupable, 2)}
+            else:
+                aggs = [f for f in keys if f in AGGREGATES and any(r.get(f) is not None for r in rows)]
+                if not groupable or not aggs:
+                    return None
+                g = rng.choice(groupable)
+                aggs = [f for f in aggs if f != g]
+                if not aggs:
+                    return None
+                f = rng.choice(aggs)
+                s = {"op": "group", "fields": [g], "agg": {"fn": rng.choice(AGGREGATES[f]), "field": f}}
+        elif name == "deduplicate_key":
+            cands = [f for f in GROUPABLE[cat] + (["kód", "název"] if cat == "knihovna" else []) if f in keys]
+            if not cands:
+                return None
+            rng.shuffle(cands)
+            s = {"op": "deduplicate_key", "fields": cands[:1 + int(rng.random() < 0.3)],
+                 "keep": rng.choice(["first", "last"])}
         elif name == "sort":
             cands = [f for f in keys if kinds[f] in ("int", "date") and sum(r.get(f) is not None for r in rows) >= 2]
             if not cands:
@@ -334,12 +708,18 @@ def sample_plan(rng, operation: str, cat: str, keys: list[str], rows: list[dict]
         steps.append(s)
     plan = {"keys": keys, "steps": steps, "v": rng.randrange(2)}
     out_keys, out = apply_plan(plan, cat, rows, None)
-    if operation in ("project_deduplicate",) and len(out) == len(rows):
+    if operation in ("project_deduplicate", "deduplicate", "deduplicate_key", "deduplicate_key_sort") and \
+            len(out) == len(rows):
         return None                                   # nothing to deduplicate
     if "sort" in STEPS[operation] and not empty and len(out) < 2:
         return None                                   # nothing to sort
-    if operation in ("group_count", "filter_group_count") and not empty and all(r[COUNT] == 1 for r in out):
+    if operation in ("group_count", "filter_group_count", "group_multi") and not empty and \
+            all(r[COUNT] == 1 for r in out):
         return None                                   # every group a single record
+    if operation == "group_aggregate":
+        sizes = apply_plan({"keys": keys, "steps": [{"op": "group", "fields": steps[0]["fields"]}]}, cat, rows)[1]
+        if all(r[COUNT] == 1 for r in sizes):
+            return None                               # nothing to aggregate
     return plan
 
 
@@ -349,7 +729,7 @@ class RecordOpsSampler(DetSampler):
     """4-10 catalogue records of one source (two tables for a join) and an operation plan."""
     name = "record_operations"
     version = VERSION
-    SUPPORTED = {"operation": OPERATIONS, "from_format": FROM_FORMATS, "to_format": ("markdown_table", "json"),
+    SUPPORTED = {"operation": tuple(o for o in OPERATIONS if o not in SYNTHETIC_ONLY), "from_format": FROM_FORMATS, "to_format": ("markdown_table", "json"),
                  "result": ("nonempty", "empty")}
 
     def __init__(self):
@@ -374,7 +754,7 @@ class RecordOpsSampler(DetSampler):
         if params is None:
             return None
         op, empty = params["operation"], params["result"] == "empty"
-        if empty and "filter" not in STEPS[op]:
+        if empty and op not in FILTERING:
             return None                              # only a filter can select nothing
         if op == "join" and params["from_format"] not in JOIN_FORMATS:
             return None
@@ -455,6 +835,8 @@ def render_input(fmt: str, cat: str, plan: dict, rows: list[dict], b_rows: list[
 
 def ok_values(params: dict, cat: str, plan: dict, rows: list[dict], b_rows: list[dict] | None) -> bool:
     p = {"from_format": params["from_format"], "to_format": params["to_format"]}
+    if params["from_format"] == "bullets" and any(r.get(plan["keys"][0]) is None for r in rows):
+        return False                                  # a bullet is headed by the first field's value
     if not unambiguous(p, plan["keys"], rows):
         return False
     return b_rows is None or unambiguous(p, plan["b_keys"], b_rows)
@@ -495,6 +877,10 @@ class RecordOpsTarget(LocalGenerator):
             p.append("the command is not the one derived from the plan")
         if [s["op"] for s in plan["steps"]] != STEPS[params["operation"]]:
             p.append("the plan's steps are not the operation's")
+        if any(s["op"] == "filter_cond" and s["form"] not in FORMS[params["operation"]] for s in plan["steps"]):
+            p.append("the condition form is not one of the operation's")
+        if params["result"] == "empty" and params["operation"] not in FILTERING:
+            p.append("an empty result without a filter")
         if not ok_values(params, cat, plan, a, b):
             p.append("a value contains a separator of the input or output rendering")
         if (not target["records"]) != (params["result"] == "empty"):

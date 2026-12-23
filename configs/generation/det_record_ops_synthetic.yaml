@@ -1,0 +1,29 @@
+# Structured record operations over synthetic library holdings (#75, docs/generation_deterministic.md):
+# the operations that need exact duplicates, repeated keys, two numeric fields or sums
+# (deduplicate, deduplicate_key, sort_multi, group_aggregate, join_multi), plus the filters and
+# combinations, on holdings and reader ratings drawn in code. The sampled document is only the
+# anchor. No teacher is involved, so the run is a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_record_ops_synthetic.yaml --out data/generation/det-75-recops-synth
+#   uv run czech-gen generate --config configs/generation/det_record_ops_synthetic.yaml --out data/generation/det-75-recops-synth
+#   uv run czech-gen validate --config configs/generation/det_record_ops_synthetic.yaml --out data/generation/det-75-recops-synth
+name: det-record-ops-synthetic
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 75
+tasks:
+  gen.record_operations:
+    n: 120
+    route: synthetic_records
+    sampler: record_operations_synthetic
+    generator: record_operations_synthetic
+    parameters:
+      # join_multi takes only JSON or table inputs, so the other drawn formats are refused (weight 5)
+      operation: {choice: {filter: 1, sort: 1, group_count: 1, filter_sort: 1, filter_in: 2, filter_text: 1,
+                           filter_bool: 3, sort_multi: 3, group_multi: 2, group_aggregate: 3, deduplicate: 2,
+                           deduplicate_key: 3, join_multi: 5, filter_bool_project: 2, deduplicate_key_sort: 2}}
+      from_format: {choice: {bullets: 2, markdown_table: 3, json: 3, key_value_lines: 2}}
+      to_format: {choice: {markdown_table: 3, json: 2}}
+      result: {choice: {nonempty: 5, empty: 1}}     # empty: only the filtering operations take it

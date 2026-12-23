@@ -7,6 +7,7 @@ import json
 import pytest
 
 from czech_gen.det import record_ops as R
+from czech_gen.det import record_synth as S
 from czech_gen.exclusions import Exclusions
 from czech_gen.pool import SourcePool
 from czech_gen.present import Presenter, load_spec
@@ -83,7 +84,7 @@ def cat_pool():
     return SourcePool(docs, Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
 
 
-@pytest.mark.parametrize("op", R.OPERATIONS)
+@pytest.mark.parametrize("op", [o for o in R.OPERATIONS if o not in R.SYNTHETIC_ONLY])
 def test_every_operation_is_valid_and_presented(cat_pool, tmp_path, op):
     tasks = task(TID, 6, route="catalogue_metadata", length_words=[10, 400],
                  parameters={"operation": op, "from_format": "json" if op == "join" else
@@ -183,3 +184,155 @@ def test_empty_clause_does_not_reveal_the_result(cat_pool, tmp_path):
         seen[result] = [pres.example(r, seed=s, epoch=0)["meta"] for r in acc for s in range(4)]
     clause = {res: {m.get("format", {}).get("empty") is not None for m in metas} for res, metas in seen.items()}
     assert clause["empty"] == clause["nonempty"] == {True}
+
+
+# ----------------------------------------------------------------------------- #75 extensions
+
+def cond(c):
+    return names(ops({"op": "filter_cond", "form": "x", "cond": c}))
+
+
+def test_membership_text_and_boolean_conditions_with_missing_values():
+    assert cond({"field": "autor", "cmp": "in", "values": ["X", "Z"]}) == ["A", "D"]
+    assert cond({"field": "žánr", "cmp": "contains", "value": "letr"}) == ["A", "B", "E"]
+    assert cond({"field": "žánr", "cmp": "contains", "value": "Letr"}) == []           # case-sensitive
+    assert cond({"field": "žánr", "cmp": "word", "value": "naučná"}) == ["C"]
+    assert cond({"field": "žánr", "cmp": "word", "value": "nauč"}) == []               # not a part of a word
+    a = {"field": "autor", "cmp": "eq", "value": "Y"}
+    b = {"field": "rok", "cmp": "gt", "lo": 1860}
+    assert cond({"and": [a, b]}) == []
+    assert cond({"or": [a, b]}) == ["A", "B", "C", "D", "E"]
+    # a condition on a missing value is false, so its negation is true (B has no author)
+    assert cond({"not": a}) == ["A", "B", "D"]
+    assert cond({"and": [{"field": "žánr", "cmp": "eq", "value": "beletrie"}, {"not": a}]}) == ["A", "B"]
+
+
+def test_two_key_sort_is_lexicographic_stable_with_missing_values_after_present_ones():
+    rows = [{"kód": "1", "rok": "2000", "výtisky": "3"}, {"kód": "2", "rok": None, "výtisky": "1"},
+            {"kód": "3", "rok": "2000", "výtisky": None}, {"kód": "4", "rok": "1990", "výtisky": "5"},
+            {"kód": "5", "rok": "2000", "výtisky": "3"}, {"kód": "6", "rok": None, "výtisky": None},
+            {"kód": "7", "rok": "2000", "výtisky": "1"}]
+    plan = {"keys": ["kód", "rok", "výtisky"], "steps": [{"op": "sort_multi", "by": [
+        {"field": "rok", "desc": True, "kind": "int"}, {"field": "výtisky", "desc": False, "kind": "int"}]}]}
+    out = R.apply_plan(plan, "knihovna", rows)[1]
+    assert [r["kód"] for r in out] == ["7", "1", "5", "3", "4", "2", "6"]
+
+
+def test_groups_by_two_fields_and_aggregates():
+    keys, out = ops({"op": "group", "fields": ["autor", "rok"]})
+    assert keys == ["autor", "rok", R.COUNT]
+    assert out[0] == {"autor": "X", "rok": "1900", R.COUNT: 2}
+    rows = [{"kód": "1", "pobočka": "P", "cena": "100"}, {"kód": "2", "pobočka": "Q", "cena": None},
+            {"kód": "3", "pobočka": "P", "cena": "250"}, {"kód": "4", "pobočka": None, "cena": "10"}]
+    plan = {"keys": ["kód", "pobočka", "cena"], "steps": [{"op": "group", "fields": ["pobočka"],
+                                                           "agg": {"fn": "sum", "field": "cena"}}]}
+    keys, out = R.apply_plan(plan, "knihovna", rows)
+    assert keys == ["pobočka", "součet"]
+    assert out == [{"pobočka": "P", "součet": 350}, {"pobočka": "Q", "součet": None}, {"pobočka": None, "součet": 10}]
+    plan["steps"][0]["agg"]["fn"] = "max"
+    assert R.apply_plan(plan, "knihovna", rows)[1][0] == {"pobočka": "P", "maximum": 250}
+    f = R.target_fields("knihovna", keys)
+    assert f["součet"] == {"type": "int", "required": False} and f["pobočka"]["required"] is False
+
+
+def test_keyed_deduplication_keeps_first_or_last_and_records_without_a_key():
+    rows = [{"kód": "K1", "cena": "1"}, {"kód": None, "cena": "2"}, {"kód": "K1", "cena": "3"},
+            {"kód": None, "cena": "4"}, {"kód": "K2", "cena": "5"}, {"kód": "K1", "cena": "6"}]
+    plan = {"keys": ["kód", "cena"], "steps": [{"op": "deduplicate_key", "fields": ["kód"], "keep": "first"}]}
+    assert [r["cena"] for r in R.apply_plan(plan, "knihovna", rows)[1]] == ["1", "2", "4", "5"]
+    plan["steps"][0]["keep"] = "last"
+    assert [r["cena"] for r in R.apply_plan(plan, "knihovna", rows)[1]] == ["2", "4", "5", "6"]
+
+
+def test_join_on_non_unique_and_two_field_keys():
+    a = [{"kód": "K1", "název": "T", "autor": "X"}, {"kód": "K2", "název": "T", "autor": "Y"},
+         {"kód": None, "název": "U", "autor": "X"}, {"kód": "K1", "název": "T", "autor": "X"}]
+    b = [{"kód": "K1", "název": "T", "autor": "X", "hodnocení": "5"}, {"kód": "K3", "název": "T", "autor": "Z", "hodnocení": "1"},
+         {"kód": "K1", "název": "T", "autor": "X", "hodnocení": "2"}]
+    plan = {"keys": ["kód", "název"], "steps": [{"op": "join_multi", "key": ["kód"], "how": "left", "fields": ["hodnocení"]}]}
+    keys, out = R.apply_plan(plan, "knihovna", a, b)
+    assert keys == ["kód", "název", "hodnocení"]
+    assert [(r["kód"], r["hodnocení"]) for r in out] == [("K1", "5"), ("K1", "2"), ("K2", None), (None, None),
+                                                          ("K1", "5"), ("K1", "2")]
+    plan["steps"][0]["how"] = "inner"
+    assert len(R.apply_plan(plan, "knihovna", a, b)[1]) == 4
+    plan = {"keys": ["název", "autor"], "steps": [{"op": "join_multi", "key": ["název", "autor"], "how": "inner",
+                                                   "fields": ["hodnocení"]}]}
+    out = R.apply_plan(plan, "knihovna", a, b)[1]
+    assert [(r["autor"], r["hodnocení"]) for r in out] == [("X", "5"), ("X", "2"), ("X", "5"), ("X", "2")]
+
+
+def test_new_command_wording_states_the_policies():
+    c = {"op": "filter_cond", "form": "and_not", "cond": {"and": [
+        {"field": "název", "cmp": "word", "value": "Máj", "kind": "str"},
+        {"not": {"field": "autor", "cmp": "eq", "value": "X", "kind": "str"}}]}}
+    text = R.describe({"keys": KEYS, "steps": [c]}, "wikisource")
+    assert "ale neplatí, že údaj autor je „X“" in text and "Velikost písmen se rozlišuje." in text
+    assert "samostatně" in text and "tedy splňuje" in text
+    j = R.describe({"keys": ["kód"], "steps": [{"op": "join_multi", "key": ["název", "autor"], "how": "left",
+                                                 "fields": ["hodnocení"]}]}, "knihovna")
+    assert "dvojice údajů název a autor" in j and "chybějícími hodnotami hodnocení" in j
+
+
+SYN_OPS = S.SyntheticRecordOpsSampler.SUPPORTED["operation"]
+
+
+@pytest.mark.parametrize("op", SYN_OPS)
+def test_synthetic_route_every_operation(cat_pool, tmp_path, op):
+    tasks = {TID: {"n": 5, "sampler": "record_operations_synthetic", "generator": "record_operations_synthetic",
+                   "route": "synthetic_records", "length_words": [10, 400],
+                   "parameters": {"operation": op, "from_format": "json" if op == "join_multi" else
+                                  {"choice": {f: 1 for f in R.FROM_FORMATS}},
+                                  "to_format": {"choice": {"json": 1, "markdown_table": 1}}, "result": "nonempty"}}}
+    run, sample, gen, recs = run_tasks(cat_pool, tmp_path, tasks)
+    acc = accepted(recs, TID)
+    assert acc, (sample[TID], gen.get(TID))
+    pres = Presenter(CAT, load_spec(), {"default_share": 0.4})
+    for r in acc:
+        assert check_record(r, cat_pool, CAT, run.generators[TID], run.expected_provenance()) == []
+        assert r["sources"][0]["field"] == "anchor"
+        plan = json.loads(r["input"]["plan"])
+        assert [s["op"] for s in plan["steps"]] == R.STEPS[op] and plan["rows"]
+        ex = pres.example(r, seed=0, epoch=0)
+        assert ex is not None
+        if r["parameters"]["to_format"] == "json":
+            assert json.loads(ex["messages"][-1]["content"]) == r["target"]["records"]
+
+
+def test_synthetic_validation_catches_edited_rows(cat_pool, tmp_path):
+    tasks = {TID: {"n": 3, "sampler": "record_operations_synthetic", "generator": "record_operations_synthetic",
+                   "route": "synthetic_records", "length_words": [10, 400],
+                   "parameters": {"operation": "deduplicate_key", "from_format": "json", "to_format": "json",
+                                  "result": "nonempty"}}}
+    run, _, _, recs = run_tasks(cat_pool, tmp_path, tasks)
+    r = accepted(recs, TID)[0]
+    gen = run.generators[TID]
+    plan = json.loads(r["input"]["plan"])
+    plan["rows"][0]["název"] = "Neznámá kniha"
+    problems = gen.validate({**r, "input": {**r["input"], "plan": R.dumps(plan)}}, r["target"])
+    assert "the input is not the records rendered in from_format" in problems
+    assert any("vocabulary" in p for p in problems)
+
+
+def test_empty_results_of_new_filters(cat_pool, tmp_path):
+    tasks = {TID: {"n": 6, "sampler": "record_operations_synthetic", "generator": "record_operations_synthetic",
+                   "route": "synthetic_records", "length_words": [10, 400],
+                   "parameters": {"operation": {"choice": {"filter_in": 1, "filter_bool": 1, "filter_text": 1}},
+                                  "from_format": "json", "to_format": "json", "result": "empty"}}}
+    _, sample, gen, recs = run_tasks(cat_pool, tmp_path, tasks)
+    acc = accepted(recs, TID)
+    assert acc, (sample[TID], gen.get(TID))
+    assert all(r["target"]["records"] == [] for r in acc)
+
+
+def test_synthetic_only_operations_are_refused_on_catalogue_records(cat_pool, tmp_path):
+    tasks = task(TID, 2, route="catalogue_metadata", length_words=[10, 400], parameters={"operation": "join_multi"})
+    with pytest.raises(Exception):
+        run_tasks(cat_pool, tmp_path, tasks)
+
+
+def test_holdings_survive_every_code_missing():
+    import random
+    for seed in range(30):
+        rows = S.holdings(random.Random(seed), 6, null_rate=2.0)   # kód is always null
+        assert rows and all(r["kód"] is None for r in rows)
