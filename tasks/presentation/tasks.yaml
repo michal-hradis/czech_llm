@@ -1068,9 +1068,8 @@ tasks:
     input: [{field: query, kind: query}]
 
   ret.query_decompose:
-    partition: {}
+    partition: {mode: [subqueries, need_facets]}
     stated: []
-    supported: {mode: [subqueries]}
     input: [{field: query, kind: query}]
 
   ret.query_classify:

@@ -123,7 +123,8 @@ On top of that:
     labelled konkrétní.
 - **Settings that are refused when the run is set up:**
   - query_expansion `inflected_forms` (needs MorfFlex);
-  - query_decompose `need_facets`;
+  - query_decompose `need_facets` with `decompose_from_bundle` (it has its own teacher route,
+    `facets_teacher`, below);
   - a configured query_rewrite `query_language`: it follows the goal.
 
 There is no retriever rank gate and no judge, as #33 asks.
@@ -215,7 +216,37 @@ rejected by the Latin-script check added after this run; they are diagnostics fo
 - Queries come only from passages, so every bundle starts from a narrowly answerable need.
   Document-free topic/discovery, known-document and mixed-intent needs are a follow-up.
 - Topic is not a classification dimension (cls.topic covers it).
-- inflected_forms expansion and need_facets decomposition are not generated.
+- inflected_forms expansion is not generated (needs MorfFlex or a complete paradigm source;
+  UD gold attests too few full paradigms, vocatives especially). need_facets decomposition has
+  its own route (below).
+
+### Facets of an information need (`facets_teacher`, follow-up)
+
+`ret.query_decompose` with `mode: need_facets` (`czech_gen/rag/facets.py`, run config
+`configs/generation/rag_facets.yaml`). The input is a bundle's combined question (weight 3),
+one of its queries (2) or its verbose form (1); a simple query is a control whose answer has one
+facet. The teacher sees only the query and lists the facts a complete answer must contain: 1–6
+short Czech noun phrases (2–10 words), each understandable alone, one fact each (a comparison
+needs each compared value), ordered so that a fact needed to find another comes first. The
+target is an ordered text list (silver).
+
+- **Gates (retry):** 1–6 distinct facets of 2–10 words; no question ("?" or a leading question
+  word) and no sentence (final ".").
+- **Diagnostics:** fewer facets than the bundle's queries for a combined question, more than one
+  for a simple query, a pronoun or demonstrative ("tehdy", "v tomto roce"), words not in the pool
+  lexicon.
+- **Presentation:** `mode` is a partition: the subquery seeds are used only for subqueries, the
+  "Jaké dílčí informace…" seed and a new explicit seed only for need_facets.
+
+**Smoke run (2026-12-23).** `data/generation/rag-facets-35`, Gemma 4 31B IT through
+OpenRouter: 35 bundle and 35 facet requests (with retries); 28 of 30 bundles and 27 of 28 facet
+records accepted; `czech-gen validate` no problems. Sample:
+`data/generation/rag-facets-35/sample.md`. Most facets read well ("chemický vzorec bilirubinu",
+"průběh Gmelinovy reakce s bilirubinem"); some are clumsy nominalizations ("časnost chození
+Berchty po domech", "místo nacházení továren") and one misreads its question ("výdaje Hedbavy
+na kouzelný stav" for "Co Hedbava utkala"), and facets keep the query's own vague references
+("v tomto roce"). The facets are silver without a judge; a second-teacher comparison or a
+sampled review should precede production use.
 
 ## Query expansion: teacher comparison and the corpus-informed route
 
