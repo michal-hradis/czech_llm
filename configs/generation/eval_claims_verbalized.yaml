@@ -1,0 +1,60 @@
+# Claim-level tasks from verbalized claim subsets (#36): gen.data_to_text (route claims) from the
+# claim annotations of eval-36-claims, and the projections eval.claim_coverage, eval.citation_check
+# and sem.shared_unique (no extra teacher call). Smoke run with Gemma 4 31B IT through OpenRouter;
+# the upstream annotations are smoke records, so this run is too.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_claims_verbalized.yaml --out data/generation/eval-36-verbalized
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/eval_claims_verbalized.yaml --out data/generation/eval-36-verbalized
+#   uv run czech-gen sample   ...     # the projections from the accepted verbalizations
+#   uv run czech-gen generate ...
+#   uv run czech-gen validate ...
+name: eval-claims-verbalized
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 36
+
+teachers:
+  gemma-31b-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b-or, max_attempts: 3}
+
+tasks:
+  gen.data_to_text:
+    n: 40
+    route: claims
+    sampler: claims_to_facts
+    generator: facts_verbalizer
+    from_runs: [data/generation/eval-36-claims]
+    max_per_component: 1000          # the upstream annotations decide which documents occur
+    keep: [2, 6]                     # kept explicit fact claims
+    unstated: {0: 2, 1: 2, 2: 1}     # unstated claims added
+    contradictions: {0: 1, 1: 1}     # a contradicting edit of a claim that is not kept
+    parameters:
+      input_format: fact_list
+      length: short_paragraph
+      style: {choice: {neutral: 2, news: 1, encyclopedic: 1}}
+  eval.claim_coverage:
+    n: 40
+    from_task: gen.data_to_text
+    sampler: coverage_from_verbalized
+    generator: coverage_projection
+    max_per_component: 1000
+    missing: {0: 1, 1: 2, 2: 2, 3: 1}
+  eval.citation_check:
+    n: 40
+    from_task: gen.data_to_text
+    sampler: citations_from_verbalized
+    generator: citation_projection
+    max_per_component: 1000
+    wrong_citations: {0: 2, 1: 2, 2: 1}
+  sem.shared_unique:
+    n: 40
+    from_task: gen.data_to_text
+    sampler: shared_from_verbalized
+    generator: shared_projection
+    max_per_component: 1000
+    parameters:
+      mode: {choice: {shared: 1, unique_to_b: 1}}

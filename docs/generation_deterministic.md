@@ -199,10 +199,19 @@ come from one annotation (`czech_gen/det/lemma_restore.py`, config
   usable UD sentences of that document whose word count is in the bin, across paragraph breaks.
   It never joins sentences of different documents. Without `length_bins`, it samples 1–3
   sentences as before.
-- **Routes.** Part 1 registers the UD gold route only (`ROUTES` in `lemma_restore.py`). A record
-  of another forward generator gives no inverse instance. The teacher silver route of #23
-  (`morph_teacher`, no features) and a tool silver route (#52, UDPipe or MorphoDiTa) are added
-  there, each with its own catalogue route and quality label, once #52 has settled them.
+- **Routes** (`ROUTES` in `lemma_restore.py`; a spec's `route` picks one, and only forward
+  records of that route are used):
+  - default, **UD gold** (`ud_annotation`): manual lemmas and features; contemporary text and CAC.
+  - **`teacher_silver`** (`morph_teacher`, generator `restore_from_teacher_lemmas`, config
+    `configs/generation/teacher_morph_inverse.yaml`): the teacher lemmas of #23 on
+    general-corpus passages, contemporary and historical transcriptions. It is the task's
+    historical route (UD has no historical text). The teacher gives no features, so only
+    `features: none`; OCR passages are not selected, because the target would be the OCR text
+    with its errors. Records carry `label_quality: silver` and the forward record's model in
+    `generation.upstream`; a wrong silver lemma only makes the input harder, the target is
+    still the original text.
+  - A tool silver route (#52, UDPipe or MorphoDiTa) is added once #52 provides it. A record of an
+    unregistered forward generator gives no inverse instance.
 - **Ambiguity.** Lemmas lose number, tense, negation and degree. In all_words mode without
   features, the original is one plausible reconstruction, not the only one, so exact match is a
   diagnostic. The selected and feature-conditioned variants are more recoverable.
@@ -237,6 +246,14 @@ passages exceed the pilot trainer's `max_length: 4096` (input + output)
 and would be dropped there. Selected mode stays under 800 input tokens. The configs' length bins
 set the share of such passages; no extra filter.
 Presented samples: `data/generation/det-59-inverse/long_features_presented.md`.
+
+Teacher-silver smoke (2026-12-23, `data/generation/det-59-inverse/teacher-silver`, smoke mode,
+Gemma 4 31B on OpenRouter, v0.2 train): 32 forward teacher records (16 contemporary, 16
+historical transcriptions; lemma conventions ud and dictionary), all accepted; 31 inverse records
+(16 contemporary, 15 historical; 6 all_words, 25 selected), all accepted, `czech-gen validate`
+without problems. Silver lemma errors are visible in the inputs (e.g. `[uši]` for *uší*,
+`[kráslit]` for *krášlí*); the targets are the original passages. Sample:
+`data/generation/det-59-inverse/teacher-silver/sample.md`.
 
 ## Dates, times and numbers (#28)
 

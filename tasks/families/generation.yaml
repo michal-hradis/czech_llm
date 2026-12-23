@@ -185,6 +185,21 @@ tasks:
         checks for added claims and fluency. The Wikipedia lead sentence is not used as the
         target because it contains information outside the infobox.
       resources: [teacher_llm, judge_llm, morfflex, nametag]
+      routes:
+        claims:
+          method: teacher
+          description: >-
+            #36: the facts are claims of a claim annotation of a real passage (ext.atomic_claims):
+            a subset of its explicit claims, possibly an unstated claim and a contradicting edit of
+            another claim (input_format fact_list, shuffled). The teacher writes one sentence per
+            fact and says which fact each sentence states; code checks that every fact is used
+            once and that each sentence keeps exactly the numbers of its fact. The sentence-to-fact
+            map is kept in the target for eval.claim_coverage, eval.citation_check and
+            sem.shared_unique.
+          resources: [teacher_llm]
+          select: {genre: [news, periodical, encyclopedic]}
+          length_words: [30, 200]
+          validation: [every fact verbalized exactly once, numbers and dates of each fact kept, no other numbers]
     validation:
       evaluation: {approach: [judge], notes: "plus automatic fact recall"}
       target: [all values covered, no extra numbers/dates/entities, null fields not mentioned, judge (no added information, fluency)]
