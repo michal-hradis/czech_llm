@@ -365,7 +365,8 @@ class SimplifyTeacher(TeacherGenerator):
     max_output_tokens = 900
     checks = ("non-empty text; digit groups of the input kept and none added; no letters of another script or outside the Czech alphabet (unless in the input)",
               "length ratio 0.6-1.8 (words)",
-              "may_split_sentences: mean sentence length not above the input's")
+              "may_split_sentences: mean sentence length not above the input's; when false, the sentence count "
+              "may differ by at most 1 (or under 20 %), a clearer change is rejected")
     diagnostics = ("chrF against the input above 0.9 (a near copy); names missing by stem; language id (notes)",)
     limitations = ("audience fit and faithfulness are the teacher's (no judge or readability model here)",
                    "terms=keep/replace are stated, not checked: the input has no list of terms")
@@ -403,8 +404,13 @@ class SimplifyTeacher(TeacherGenerator):
             if b > a * 1.05 and b > 12:
                 problems.append(f"sentences are on average {b:.0f} words long, the text's {a:.0f}: use shorter "
                                 "sentences")
-        elif len(split_sentences(src)) != len(split_sentences(text)):
-            self.note("diagnostic: sentence count changed although may_split_sentences is false")
+        else:
+            n_src, n_out = len(split_sentences(src)), len(split_sentences(text))
+            if abs(n_out - n_src) >= max(2, 0.2 * n_src):      # clearly split or joined, not a splitter slip
+                problems.append(f"{n_out} sentences for the text's {n_src}: keep the sentence boundaries, do not "
+                                "split or join sentences")
+            elif n_out != n_src:
+                self.note("diagnostic: sentence count changed although may_split_sentences is false")
         if chrf(text, src) > 0.9:
             self.note("diagnostic: near copy of the input (chrF > 0.9)")
         lost = lost_names(src, text)
