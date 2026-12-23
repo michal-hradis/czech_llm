@@ -190,3 +190,5 @@ def test_claims_route_presentation_regression():
             other = {"news": "encykloped", "encyclopedic": "zpráv"}.get(r["parameters"]["style"])
             if other:
                 assert other not in user.lower()
+            # the catalogue route's clauses do not apply: one sentence per fact, nothing missing
+            assert "dvou až čtyřech" not in user and "dvě až čtyři" not in user and "pomlčk" not in user

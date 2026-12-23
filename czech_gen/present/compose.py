@@ -150,8 +150,10 @@ class Presenter:
 
     # -------------------------------------------------------------- record facts
     def values(self, rec: dict) -> dict:
-        """Parameters plus derived values (_items, _selected, _single, _gaps, _period)."""
+        """Parameters plus derived values (_items, _selected, _single, _gaps, _period, _generator)."""
         v = dict(rec["parameters"])
+        # the generation route (a task made by several generators may word a clause per route)
+        v["_generator"] = (rec.get("generation") or {}).get("generator")
         items = self._items_field(rec)
         if items:
             v["_items"] = len(rec["input"][items])
@@ -602,7 +604,7 @@ def spec_problems(cat: catmod.Catalogue | None = None, spec: Spec | None = None)
         for k in sorted(params - covered):
             errs.append(f"{tid}: parameter {k} is neither partition, stated, unstated nor supported")
         notes = {x["param"] for x in t.get("stated") or [] if x.get("note")}
-        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period"}):
+        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period", "_generator"}):
             errs.append(f"{tid}: unknown parameter {k}")
         ttype = task["canonical_target"]["type"]
         rs = t.get("renderings") or {}

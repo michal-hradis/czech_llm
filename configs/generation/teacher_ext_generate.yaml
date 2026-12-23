@@ -1,0 +1,44 @@
+# Teacher generation tasks of #34 (docs/teacher_generation_ext.md): gen.data_to_text from real
+# catalogue records (Wikisource works, semANT Kramerius items) and gen.question_for_answer with an
+# answer span chosen in code, on dataset v0.2 train with the bench-0.2 exclusions. A smoke run:
+# Gemma 4 31B IT (Apache 2.0) through OpenRouter, thinking off.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/teacher_ext_generate.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_ext_generate.yaml --out DIR
+name: teacher-ext-generate
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  gen.data_to_text:
+    n: 20
+    sampler: data_record
+    generator: data_to_text_teacher
+    min_fields: 3
+    null_share: 0.2                  # a field without a value shown as missing
+    parameters:
+      input_format: {choice: {key_value_lines: 2, json: 1, table_row: 1, fact_list: 1}}
+      length: {choice: {one_sentence: 1, short_paragraph: 1}}
+      style: {choice: {neutral: 2, encyclopedic: 1, news: 1}}
+    mixture: {by: source, weights: {wikisource: 3, semant: 2}}
+  gen.question_for_answer:
+    n: 20
+    sampler: answer_passage
+    generator: question_teacher
+    length_words: [20, 200]
+    confusable_share: 0.3            # prefer an answer with another candidate of its kind
+    name_only_skip: 0.85             # skip most passages whose only candidates are names
+    parameters:
+      mode: {choice: {question: 2, multiple_choice: 1}}
+      n_distractors: {choice: {2: 1, 3: 2, 4: 1}}
+      paraphrased: {choice: {false: 1, true: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
