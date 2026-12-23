@@ -29,6 +29,9 @@ Task-specific samplers and local generators, by family:
 * ud_extract.py      words by UD part of speech, feature or relation (#28) and search for every
                      form of a lemma (#35), from the UD Czech treebanks
 * metadata.py        document metadata visible in the text, from the catalogue record (#34)
+* grammar.py         grammatical errors (agreement, case, verb form) injected into UD sentences (#34)
+* abbreviations.py   abbreviations of full forms in contemporary text, expanded back (#34)
+* colloquial.py      colloquial forms injected into UD sentences, standard Czech as the target (#34)
 
 `REGISTRY` lists the samplers and generators under their registry names (czech_gen/registry.py
 merges them with the fixtures); `TASKS` says which sampler and generator make each task.
@@ -37,15 +40,16 @@ See docs/generation.md (#22) for what each one does and its limits.
 
 from __future__ import annotations
 
-from . import (alignment, anonymize, classification, colloquial, correction, documents, hypotheses, infill,
-               inline, lemma_restore, lexical, metadata, mixed_language, morphology, numeric, record_ops,
-               record_synth, records, rename, rename_ud, sections, segmentation, selective, structure,
-               ud_extract, versions)
+from . import (abbreviations, alignment, anonymize, classification, colloquial, correction, documents,
+               grammar, hypotheses, infill, inline, lemma_restore, lexical, metadata, mixed_language,
+               morphology, numeric, record_ops, record_synth, records, rename, rename_ud, sections,
+               segmentation, selective, structure, ud_extract, versions)
 from .common import rechecked
 
 MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses,
            structure, versions, selective, inline, numeric, records, record_ops, anonymize, rename, alignment,
-           lexical, mixed_language, sections, ud_extract, metadata, record_synth, rename_ud, colloquial)
+           lexical, mixed_language, sections, ud_extract, metadata, record_synth, rename_ud, colloquial,
+           grammar, abbreviations)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it

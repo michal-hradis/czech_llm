@@ -253,3 +253,16 @@ def test_records_validate_and_present(wx, tmp_path):
     lex = accepted(recs, "ext.lexical_match")
     assert all(r["generation"]["route"] == "ud_gold" and json.loads(r["input"]["plan"])["matching"] == "any_form"
                for r in lex)
+
+
+def test_conllu_reader_keeps_both_relation_fields(tmp_path):
+    """The reader serves ud_extract (full deprel with subtype, id) and grammar (#91: udeprel)."""
+    from czech_gen.det.ud import read_conllu
+    p = tmp_path / "x.conllu"
+    p.write_text("# sent_id = s1\n# text = Byl zvolen.\n"
+                 "1\tByl\tbýt\tAUX\t_\t_\t2\taux:pass\t_\t_\n"
+                 "2\tzvolen\tzvolit\tVERB\t_\t_\t0\troot\t_\tSpaceAfter=No\n"
+                 "3\t.\t.\tPUNCT\t_\t_\t2\tpunct\t_\t_\n\n", encoding="utf-8")
+    toks = read_conllu(p)["s1"]["tokens"]
+    assert [(t["id"], t["head"], t["deprel"], t["udeprel"]) for t in toks] == \
+        [(1, 2, "aux:pass", "aux"), (2, 0, "root", "root"), (3, 2, "punct", "punct")]

@@ -58,6 +58,7 @@ diagnostics and limitations.
 | `rw.register_transfer` (teacher registers) | `rewrite_passage` → `register_teacher` | text in formal / informal / journalistic / scientific / administrative register. Digit groups kept, length ratio 0.5–2.0. `standard_from_colloquial` is the deterministic route `colloquial_injection` ([generation_deterministic.md](generation_deterministic.md)). |
 | `rw.speech_perspective` | `rewrite_passage` → `perspective_teacher` | text with one property changed. At least 60 % of the words kept in order (50 % for a narrator change); direct → indirect loses its quotation marks; ty → vy leaves no 2nd person singular forms. |
 | `rw.expand_notes` (`from_task: ext.atomic_claims`) | `notes_from_claims` → `expand_notes_original` | The original passage, verbatim; the notes are the explicit claims of the passage's accepted claim annotation (#36). No further call. |
+| `hist.archaism_explain` (mode `find_and_explain`) | `generic_text` → `archaism_teacher` | records (vyraz, vyznam) in text order. At most `max_items`; each expression anchored verbatim by code at word boundaries, at most 5 words, no overlaps; glosses of 1–12 words that do not repeat the expression; no foreign letters. An empty list is the "Žádné" case. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
 
@@ -630,6 +631,28 @@ checks reduce this but cannot exclude it. About 30–40 % of claim records pass 
 is a real passage, but an accepted pair is no evidence that every fact of the passage is
 recoverable from the notes, so a target may add a detail the notes lack.
 
+### Archaisms (`hist.archaism_explain`)
+
+`czech_gen/teacher_ext/archaism.py`, run config `configs/generation/teacher_ext_history.yaml`
+(historical transcriptions, 1–150 words, all four historical periods). The teacher lists the
+archaic or obsolete words and expressions of the passage that a reader today would not understand
+or would misunderstand, and glosses each one in contemporary Czech as it is used in the passage.
+The prompt names the passage's period. The code anchors each expression; offsets never come from
+the teacher. It orders the records by position and stores the spans with them.
+
+**Opt-in, not in the default mix.** With the tested teacher (Gemma 4 31B) some expressions are not
+archaic, or the gloss is invented or wrong; such records would teach wrong lexical knowledge, so the
+task stays out of large generation until a small sampled batch (a stronger teacher, or candidate
+filtering) is reasonably good. Its config keeps `mode: smoke`; a test fails if a production config
+lists the task.
+
+**Not done.**
+- `given_expressions` is not generated. Its expressions would come from accepted
+  `find_and_explain` records of the same task. A run has one spec and one generator per task,
+  so a task cannot be derived from itself.
+- The Wiktionary candidates, the period-frequency contrast and the judge are not available.
+  What counts as archaic, and the gloss, are the teacher's.
+
 ## Smoke run (2026-12-22)
 
 | | |
@@ -988,6 +1011,24 @@ All accepted records validate and are presented. Observed: Gemma occasionally wr
 another script or language (Cyrillic, Turkish letters); the script gate retries it. The first
 run's copy check counted names and numbers, which a strong paraphrase must keep; it now leaves
 them out (`_without_kept`), and the three rejections above predate that change.
+
+## Smoke run of archaisms (2026-12-23)
+
+`configs/generation/teacher_ext_history.yaml`, Gemma 4 31B IT through OpenRouter (Apache 2.0).
+- **Result:** 29 accepted and 1 rejected (an expression not copied exactly).
+- **Size:** 0–7 items per record; one record is empty.
+- **Validation:** all records validate.
+- **Location:** `data/generation/teacher-34-history/` (`sample.md`).
+
+**Gloss quality is uneven.**
+- *Good:* "žejdlíka → stará míra objemu", "ambit → krytý chodník kolem klášterního dvora",
+  "zavedls → zavedl jsi".
+- *Wrong or invented words:* "prosevy", "ovzevlán".
+- *Questionable glosses* of poetic passages.
+- *Letters outside the Czech alphabet:* one gloss had a Polish "ń". The gate was added after
+  this run.
+
+**Recommendation:** a stronger teacher or a judge pass before this task enters production.
 
 ## Limitations
 

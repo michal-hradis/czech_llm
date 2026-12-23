@@ -585,7 +585,16 @@ tasks:
       supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans]
     generation:
       method: hybrid
-      description: Real annotations where available; synthetic morphological corruption (deterministic inverse) for clean text; teacher correction for native web text, validated by a judge for minimality and meaning preservation.
+      description: >-
+        Real annotations where available; synthetic morphological corruption (deterministic inverse)
+        for clean text; teacher correction for native web text, validated by a judge for minimality
+        and meaning preservation. Implemented (#34): the synthetic route on UD Czech sentences
+        without MorfFlex (czech_gen/det/grammar.py). An error replaces a word by another form of
+        its lemma attested in the treebank file, differing in the feature the error is about:
+        adjective/determiner agreement with the following noun (case, number), noun case after a
+        preposition, finite verb number, past participle gender/number; a form that is ever a
+        reading of the original features is not used. Edits are typed MORPH (and SPELL for the
+        optional misspellings with also_spelling); 15 % of the inputs are left correct.
       resources: [akces_gec, morfflex, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [reference, silver], notes: "GECCC references; silver (validated teacher) references for native web text"}
@@ -770,7 +779,13 @@ tasks:
       supported: [corrected_text, edit_list, edit_json]
     generation:
       method: hybrid
-      description: Candidate expansions from the abbreviation list; the teacher chooses the sense and inflected form; edits outside abbreviation spans are rejected. Contemporary text can be produced in reverse (abbreviate full forms deterministically).
+      description: >-
+        Candidate expansions from the abbreviation list; the teacher chooses the sense and inflected
+        form; edits outside abbreviation spans are rejected. Contemporary text can be produced in
+        reverse (abbreviate full forms deterministically). Implemented (#34): the reverse route for
+        contemporary text with an explicit table of 24 common abbreviations
+        (czech_gen/det/abbreviations.py), scope all and inflect true; the original is the target.
+        The teacher route for historical text is not implemented.
       resources: [abbreviation_list, teacher_llm, morfflex]
     validation:
       evaluation: {approach: [silver]}
@@ -1031,7 +1046,13 @@ tasks:
         lines: {line_template: "{vyraz}: {vyznam}"}
     generation:
       method: hybrid
-      description: Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present.
+      description: >-
+        Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency
+        contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in
+        context; glosses checked against Wiktionary senses where present. Implemented (#34),
+        without Wiktionary and judge: find_and_explain by the teacher (expressions anchored
+        verbatim by code, glosses at most 12 words; czech_gen/teacher_ext/archaism.py).
+        given_expressions is not generated yet.
       resources: [wiktionary_cs, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver, judge], notes: "expression recall against silver list automatic; glosses by judge"}
