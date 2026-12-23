@@ -74,7 +74,10 @@ def holdings(rng, n: int, null_rate: float = 0.1) -> list[dict]:
         r = dict(rng.choice(rows))
         rows.insert(rng.randint(rows.index(next(x for x in rows if x == r)) + 1, len(rows)), r)
     for _ in range(rng.choice([0, 1, 1, 2])):                    # one kód, other values
-        src = rng.choice([x for x in rows if x["kód"] is not None])
+        coded = [x for x in rows if x["kód"] is not None]
+        if not coded:                                            # every kód missing: nothing to repeat
+            break
+        src = rng.choice(coded)
         r = dict(src)
         for f in rng.sample(["pobočka", "výtisky", "cena", "rok"], 2):
             r[f] = holding(rng, years, set())[f]

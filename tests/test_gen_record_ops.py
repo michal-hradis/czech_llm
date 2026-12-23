@@ -329,3 +329,10 @@ def test_synthetic_only_operations_are_refused_on_catalogue_records(cat_pool, tm
     tasks = task(TID, 2, route="catalogue_metadata", length_words=[10, 400], parameters={"operation": "join_multi"})
     with pytest.raises(Exception):
         run_tasks(cat_pool, tmp_path, tasks)
+
+
+def test_holdings_survive_every_code_missing():
+    import random
+    for seed in range(30):
+        rows = S.holdings(random.Random(seed), 6, null_rate=2.0)   # kód is always null
+        assert rows and all(r["kód"] is None for r in rows)
