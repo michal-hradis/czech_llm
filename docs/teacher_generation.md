@@ -326,7 +326,18 @@ parameters, canonical target (`token_annotation`) and renderings.
     participles. Feature errors are mostly null cases.
   - Cost: 110 requests per prompt, about $0.04.
   - The sample is small; the paired rerun on the local FP8 teacher (all 300 instances per
-    task) remains to do.
+    task) remains a non-blocking follow-up.
+  - **Production decision (#52, provisional).**
+    - morph-3 (`morph_teacher_ud`) for `morph.lemmatize` and `morph.pos_tag`.
+    - morph-2 (`morph_teacher`) stays for `morph.feature_identify`: the paired smoke showed no
+      improvement for requested features. It awaits a larger paired comparison.
+    - Implemented in `configs/generation/morph_teacher_ud.yaml`, which samples teacher silver
+      on historical text only, following the provisional mixture of
+      [generation_deterministic.md](generation_deterministic.md#tool-silver-morphology-52).
+    - Opt-in: existing configs and runs (`prod_teacher.yaml`, the pilots) keep morph-2 for
+      every task, so their fingerprints are unchanged. The new run does not `continue` the
+      earlier teacher runs, so it may annotate a passage they also used, with the other
+      prompt.
   - The tool route measured on the same sentences: see
     [generation_deterministic.md](generation_deterministic.md#tool-silver-morphology-52).
 * **Checks** (structural only).

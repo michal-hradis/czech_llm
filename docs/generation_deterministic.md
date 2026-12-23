@@ -355,29 +355,28 @@ document once. Six tasks project that one annotation (route `tool_silver`):
     `$CZECH_CORPUS_DATA/generation/morph-tool-smoke/inspect.md`. It contains restricted text.
     Historical text shows the expected losses: archaic verbs are taken for nouns ("jmu" →
     NOUN "jma"), and subject and object are confused around them.
-- **Recommendations (#52).**
-  - **Routes.** For volume, use the tool route as the main silver source on general text. It
-    is free on CPU, has 100 % coverage and beats the teacher on the gold sentences: UPOS 95
-    against 92–95 %, lemma 96–98 against 93–95 %, and requested features 96–99 against
-    73–79 %. Keep UD gold for the contemporary reference conventions. Keep the teacher only
-    where its prompt is better than the tool: historical spelling, with the dictionary lemma
-    convention.
-  - **Starting weights per task**, gold : tool silver : teacher silver:
-    - contemporary text: about 1 : 2 : 0. Gold carries the PDT-C conventions; the tool adds
-      genre variety (web, Wikipedia, parliament).
-    - historical transcriptions: 0 : 1 : 1. There is no gold; the tool is weakest on archaic
-      forms, and no gold measures the teacher there either.
-    - OCR: tool silver only, for the forward tasks. Use none for text_restore, whose target
-      would be OCR text.
+- **Recommendations (#52; provisional starting point, to revisit with more measurements).**
+  - **Routes.** On general contemporary text, the tool route can be the main silver source. It
+    costs CPU only, and on the evaluated UD sentences it agreed with the gold better than the
+    teacher did: UPOS 95 % against 92–95 %, lemma 96–98 % against 93–95 %, requested features
+    96–99 % against 73–79 %. This was measured on contemporary treebank text only. On historical
+    and OCR text neither route has been measured against gold, so no claim is made about which
+    is better there. UD gold stays the reference for the conventions.
+  - **Starting mixture per task**, gold : tool silver : teacher silver (provisional):
+    - contemporary text: 1 : 2 : 0;
+    - historical transcriptions: 0 : 1 : 1, with no gold. The two silver routes are mixed
+      because neither is measured on this domain;
+    - OCR: tool silver only, for the forward tasks. No inverse restoration (text_restore) from
+      uncorrected OCR, whose target would be OCR text.
 
-    Lower the share of word_extract's deprel criterion (the tool's dependencies are the
-    weakest part) and of feature_identify "all", which lacks the aspect of many verbs.
+    Lower the share of word_extract's deprel criterion (dependencies are the tool's least
+    checked output) and of feature_identify "all", which lacks the aspect of many verbs.
   - **Mechanical checks only.** Keep every mechanically valid silver record; there is no
     accuracy gate.
-  - **Licences.** The tool is MPL 2.0. The model is CC BY-NC-SA 4.0, like the UD/PDT gold
-    (CC BY-NC-SA), so tool-silver records add no licence class beyond the gold records'. A
-    redistributable or commercial subset excludes them, and the gold, and keeps teacher silver
-    from Apache-licensed teachers.
+  - **Follow-ups (non-blocking).** These would refine the weights:
+    - a MorfFlex check of historical tool lemmas;
+    - a MorphoDiTa comparison;
+    - the paired rerun on the local FP8 teacher.
 - **Limits.** The labels are the tool's, trusted as given, so errors of UDPipe 1 carry into the
   targets. UDPipe 1 is less accurate than UDPipe 2 or MorphoDiTa, and less accurate on
   historical spelling and OCR text than on its PDT training data. The catalogue's MorfFlex check
