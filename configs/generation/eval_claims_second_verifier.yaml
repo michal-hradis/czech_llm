@@ -1,0 +1,39 @@
+# A second, different verifier for the claim tasks (#36): the accepted sem.claim_verify and sem.nli
+# records of eval-36-claims (verified blind by Gemma 4 31B) are verified blind again by
+# Qwen3.5-397B-A17B (open weights, Apache 2.0) through OpenRouter. A record is kept only when both
+# verifiers agree; disagreements are skipped with both verdicts in the reason. The upstream run is
+# a smoke run, so this one is too.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_claims_second_verifier.yaml --out data/generation/eval-36-claims-second
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/eval_claims_second_verifier.yaml --out data/generation/eval-36-claims-second
+#   uv run czech-gen validate --config configs/generation/eval_claims_second_verifier.yaml --out data/generation/eval-36-claims-second
+name: eval-claims-second-verifier
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 36
+
+teachers:
+  qwen-397b-or:
+    endpoint: configs/teachers/qwen3.5-397b-a17b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: qwen-397b-or, max_attempts: 3}
+
+tasks:
+  sem.claim_verify:
+    n: 40
+    sampler: reverify
+    generator: claim_reverifier
+    from_runs: [data/generation/eval-36-claims]
+    select: {genre: [news, periodical, encyclopedic]}
+    length_words: [20, 200]
+    max_per_component: 1000        # the upstream records decide which documents occur
+  sem.nli:
+    n: 40
+    sampler: reverify
+    generator: nli_reverifier
+    from_runs: [data/generation/eval-36-claims]
+    select: {genre: [news, periodical, encyclopedic]}
+    length_words: [10, 120]
+    max_per_component: 1000
