@@ -1,0 +1,37 @@
+# Words by UD annotation (#28) and every form of a lemma (#35), from the manual annotation of the
+# UD Czech treebanks (czech_gen.det.ud_extract, docs/generation_deterministic.md):
+# morph.word_extract lists the words of a passage that match a part of speech, a part of speech
+# with one feature value or a dependency relation; ext.lexical_match (route ud_gold, matching
+# any_form) finds every form of a noun, adjective or verb lemma, or the sentences containing
+# them. No teacher, so a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_ud_extract.yaml --out data/generation/det-28-ud-extract
+#   uv run czech-gen generate --config configs/generation/det_ud_extract.yaml --out data/generation/det-28-ud-extract
+#   uv run czech-gen validate --config configs/generation/det_ud_extract.yaml --out data/generation/det-28-ud-extract
+name: det-ud-extract
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 2835
+tasks:
+  morph.word_extract:
+    n: 100
+    sampler: ud_word_passages
+    generator: ud_word_spans
+    length_words: [8, 60]
+    parameters:
+      criterion: {choice: {upos: 2, feature: 2, deprel: 2}}
+      result: {choice: {nonempty: 6, empty: 1}}
+  ext.lexical_match:
+    n: 80
+    route: ud_gold
+    sampler: ud_lexical_passages
+    generator: ud_lexical_spans
+    length_words: [12, 60]
+    parameters:
+      operation: {choice: {occurrences: 3, context: 1}}
+      matching: any_form
+      occurrence: {choice: {all: 4, first: 1, second: 1, third: 0.5, last: 1}}
+      unit: sentence
+      result: {choice: {nonempty: 6, empty: 1}}

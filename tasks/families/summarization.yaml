@@ -454,6 +454,10 @@ tasks:
       unit: passage
       length_words: [50, 800]
       notes: >-
+        Implemented route (#36, czech_gen/evaluation/injected.py): accepted sum.abstractive targets
+        with injected number/date changes, negation flips (a verb table), a sentence of another
+        document's summary and, with check_omissions, a removed summary sentence (quoted by its
+        best-matching source sentence); no grammar smoothing, no entity or role swaps yet.
         Faithful summaries come from validated sum.abstractive targets (or Wikipedia leads that
         passed the faithfulness judge). Errors are injected deterministically: entity swap with an
         entity of the same type from the source or the same split, number/date change, negation

@@ -1,0 +1,75 @@
+# Known factual errors injected into accepted teacher outputs (#36): sum.faithfulness_check (from
+# summaries), sem.version_diff (from modernizations) and tr.error_detect (from cs-en / cs-de
+# translations: the teacher's translation is the source, the original Czech the reference).
+# A smoke run with Gemma 4 31B IT through OpenRouter (Apache 2.0: its outputs may be training data).
+# The upstream teacher tasks are part of the run; the derived tasks need no teacher call.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_injected.yaml --out data/generation/eval-36-injected
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/eval_injected.yaml --out data/generation/eval-36-injected
+#   uv run czech-gen sample   ...      # the derived instances from the accepted teacher records
+#   uv run czech-gen generate ...      # their targets (no teacher)
+#   uv run czech-gen validate ...
+name: eval-injected
+mode: smoke                    # a temporary teacher configuration: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 36
+
+teachers:
+  gemma-31b-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b-or, max_attempts: 3}
+
+tasks:
+  # upstream teacher outputs, selected so that the derived tasks' selections accept them
+  sum.abstractive:
+    n: 60
+    sampler: generic_text
+    generator: summary
+    length_words: [80, 400]
+    select: {genre: [news, periodical, encyclopedic, administrative, nonfiction], text_origin: [born_digital, transcription, ocr_corrected]}
+    parameters: {length: {choice: {2-3_sentences: 2, max_50_words: 1, max_100_words: 2}}}
+    mixture: {by: period_group, weights: {contemporary: 3, historical: 1}}
+  hist.modernize:
+    n: 60
+    sampler: generic_text
+    generator: modernize
+    length_words: [40, 200]
+    parameters: {degree: {choice: {light: 1, full: 2}}}
+  tr.translate:
+    n: 60
+    sampler: generic_text
+    generator: translate
+    length_words: [20, 150]
+    select: {period: [1990-2009, 2010+], genre: [news, encyclopedic, administrative, web]}
+    parameters: {direction: {choice: {cs-en: 2, cs-de: 1}}}
+
+  # derived: errors injected in code
+  sum.faithfulness_check:
+    n: 50
+    from_task: sum.abstractive
+    sampler: summary_with_errors
+    generator: faithfulness_errors
+    parameters:
+      n_errors: {choice: {0: 1, 1: 2, 2: 2, 3: 1}}
+      # Off by default: with check_omissions the target lists only the injected deletion, not
+      # what the teacher summary already left out, so "all omissions" would be mislabelled.
+      # Opt in only for summaries checked against a reference / required facts.
+      check_omissions: false
+  sem.version_diff:
+    n: 50
+    from_task: hist.modernize
+    sampler: version_with_edits
+    generator: version_differences
+    parameters:
+      n_differences: {choice: {0: 1, 1: 2, 2: 2, 3: 1, 4: 1}}
+  tr.error_detect:
+    n: 50
+    from_task: tr.translate
+    sampler: translation_with_errors
+    generator: translation_corrections
+    parameters:
+      n_errors: {choice: {0: 1, 1: 2, 2: 2, 3: 1}}
+      error_types: {choice: {all: 4, number: 1, negation: 1, omission: 1}}

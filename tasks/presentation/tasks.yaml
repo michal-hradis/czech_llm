@@ -437,6 +437,17 @@ tasks:
     unstated: {n_runs: "the text shows it; there may be none"}
     input: [{field: text, kind: text}]
 
+  morph.word_extract:
+    empty: true          # the same clause whatever the result, so it does not give the answer away
+    fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: '; "typ" je vždy "slovo"', typ_value: '"slovo"',
+           tag_examples: "<slovo>…</slovo>"}
+    partition: {}
+    stated: []
+    unstated: {criterion: "the command (input) states the criterion", result: "the text shows it; there may be nothing"}
+    input_placeholders: [command]
+    core_placeholders: [[command]]
+    input: [{field: text, kind: text}]
+
   ext.text_diff:
     empty: true
     partition: {unit: [word, sentence]}
@@ -1191,6 +1202,54 @@ tasks:
     fill: {json_keys: '"typ", "uryvek" a "spravne"', columns: "typ, uryvek, spravne",
            line_template: "„typ: …; uryvek: …; spravne: …“ (údaj bez hodnoty vynech)"}
     input: [{field: request, kind: request}, {field: response, kind: response}]
+
+  # injected factual errors in teacher outputs (#36, czech_gen/evaluation/injected.py)
+  sum.faithfulness_check:
+    empty: true
+    partition: {}
+    stated:
+      - param: check_omissions
+        when: {check_omissions: [true]}
+        text:
+          - "Uveď i důležité informace textu, které shrnutí vynechává (typ vynecháno, jako „uryvek“ null)."
+          - "Vypiš také podstatné informace, které ve shrnutí chybějí, jako typ vynecháno."
+      - param: check_omissions
+        when: {check_omissions: [false]}
+        text:
+          - "Informace, které shrnutí vynechává, neuváděj."
+          - "Vynechané informace nehledej, jde jen o to, co shrnutí uvádí."
+      - param: _typ
+        note: the error types and fields are part of the output specification
+        text:
+          - "Typ chyby je zkresleno (shrnutí uvádí jinak než text), přidáno (text to neuvádí) nebo vynecháno. Jako „uryvek“ uveď přesné znění ze shrnutí, jako „v_textu“ přesné znění z textu (není-li, null)."
+          - "U každé chyby uveď typ (zkresleno, přidáno, vynecháno), „uryvek“ – doslovné znění ze shrnutí – a „v_textu“ – doslovné znění odpovídajícího místa textu, nebo null."
+    unstated: {n_errors: the instruction asks for every error; there may be none}
+    fill: {json_keys: '"typ", "uryvek" a "v_textu"', columns: "typ, uryvek, v_textu",
+           line_template: "„typ: …; uryvek: …; v_textu: …“ (údaj bez hodnoty vynech)"}
+    input: [{field: text, kind: text}, {field: summary, kind: summary}]
+
+  sem.version_diff:
+    empty: true
+    partition: {}
+    stated:
+      - param: _fields
+        note: the field names are part of the output specification
+        text:
+          - "U každého rozdílu uveď „A“ – přesné znění ve verzi A – a „B“ – přesné znění ve verzi B; chybí-li údaj v jedné z verzí, je jeho hodnota null."
+          - "Pro každý rozdíl zapiš doslovné znění z verze A (A) a z verze B (B); co v jedné verzi chybí, uveď jako null."
+    unstated: {n_differences: the instruction asks for every difference; there may be none, kinds: metadata of the injected differences}
+    supported: {compare: [versions]}
+    fill: {json_keys: '"A" a "B"', columns: "A, B", line_template: "„A: …; B: …“ (údaj bez hodnoty vynech)"}
+    input: [{field: text_a, kind: text_va}, {field: text_b, kind: text_vb}]
+
+  tr.error_detect:
+    empty: true
+    partition: {}
+    stated: []
+    unstated: {n_errors: the instruction asks to correct every error; there may be none, error_types: the kinds of errors injected; the instruction asks to correct every meaning error}
+    renderings:
+      exclude: {flagged_spans: the cores ask to correct; flagging alone is not this task}
+    input: [{field: source, kind: translation_source}, {field: text, kind: translation}]
 
   eval.refine:
     partition: {feedback: [given, none]}
