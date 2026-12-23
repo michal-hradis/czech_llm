@@ -15,6 +15,10 @@ benchmark is unchanged. The roadmap is #33; this document covers what is impleme
 | `sem.nli` | a premise (1–3 sentences) and a hypothesis | vyplývá / je v rozporu / nelze určit | from the annotation; blind teacher verification; optional second verifier (another model) |
 | `ext.statements` (fact, opinion) | a passage | the sentences that state facts / opinions | projection of the annotation |
 | `eval.instruction_compliance` | the request, a response, requirement clauses quoted from the request | splněno / nesplněno per requirement | deterministic, from presented records |
+| `gen.data_to_text` (route claims) | a fact list: claims of a claim annotation, an unstated claim, a contradicting edit | the text, one sentence per fact, with the fact each sentence states | teacher |
+| `eval.claim_coverage` | reference claims and a text | obsaženo / chybí / v rozporu per claim | projection of the verbalization |
+| `eval.citation_check` | two sources and the text's sentences, each citing one | doloženo / jiný zdroj / v rozporu / nepodloženo per sentence | projection of the verbalization |
+| `sem.shared_unique` (shared, unique_to_b) | the passage (A) and the text (B) | the shared claims / the claims only B states | projection of the verbalization |
 
 The code is in `czech_gen/evaluation/` (one module per area) and the shared perturbation
 primitives in `czech_gen/perturb.py`. The tasks form the new catalogue family `evaluation`
@@ -221,6 +225,43 @@ earlier run, blind, with the same prompts (verify-2, nli-2):
 
 The second verifier is Qwen3.5-397B-A17B (open weights, Apache 2.0) through OpenRouter, so its
 records may be training data.
+
+## Verbalized claim subsets
+
+`czech_gen/evaluation/verbalized.py`, run config `configs/generation/eval_claims_verbalized.yaml`.
+The claim annotation of a passage (an accepted ext.atomic_claims record of `from_runs`) gives
+facts whose relation to the passage is known: its explicit fact claims (stated), its unstated
+claims (neither stated nor contradicted) and its contradicting edits. A plan picks some of them,
+a teacher writes a text from the plan, and the derived tasks know what each sentence says
+relative to the passage.
+
+- **The plan** (`claims_to_facts`, gen.data_to_text, route claims): 2–6 explicit fact claims
+  (kept), 0–2 unstated claims and 0–1 contradicting edit of a claim that is not kept (modality
+  edits are not used), shuffled into a fact list (input_format fact_list). The explicit fact
+  claims not used are the plan's `left_out`.
+- **The verbalization** (`facts_verbalizer`, one call): one sentence per fact, every fact once,
+  reworded but with negation, modality, attribution and qualifiers kept. Code checks that each
+  sentence has exactly the numbers of its fact and no letters of a foreign script. The target is
+  the text and the sentence-to-fact map. Meaning beyond numbers is not checked (no judge).
+- **eval.claim_coverage** (`coverage_from_verbalized`): reference claims = the kept claims
+  (obsaženo), the claims whose edit the text states (v rozporu) and 0–3 left-out claims (chybí).
+- **eval.citation_check** (`citations_from_verbalized`): the text's sentences, each ending with
+  the source it cites ([A] / [B]). One source is the passage, the other a random passage of
+  another document and split component (not a retrieval neighbour, so that it bears on none of
+  the sentences). The eligible documents are indexed once per pool and task; a distractor is
+  drawn with at most 20 tries (another component, a passage of the configured length), and a
+  record without one is skipped. Kept facts cite the passage (doloženo) or, 0–2 of them, the other source (jiný
+  zdroj); the contradicting edit cites the passage (v rozporu); unstated claims cite either
+  source (nepodloženo). The labels are per sentence (`items_field: sentences`, fixed ids).
+- **sem.shared_unique** (`shared_from_verbalized`, plans without a contradicting edit): A = the
+  passage, B = the text. `shared`: the kept claims, in the order of A; `unique_to_b`: the unstated
+  claims, in the order of B (possibly none). `unique_to_a` and `missing_in_b` are not generated:
+  the annotation is not exhaustive, so what A says beyond B is not known.
+
+The projections ask the teacher nothing more. Presentation: input kinds `data`, `claims`,
+`sentences`, `text_a`, `text_b`; a task can now name its `items_field` (eval.citation_check has
+two item inputs, the sources and the sentences, and its labels are per sentence), and with
+`fixed_ids` the JSON-shape clause shows the displayed ids.
 
 ## Instruction compliance
 
@@ -450,6 +491,21 @@ a Gemma quirk. The two disagreements and those 6 items are in
 `data/generation/eval-36-claims-second/sample.md`. Agreement this high also means the second
 verifier removes few items: its value is the check, not a large filter.
 
+**eval-36-verbalized** (`configs/generation/eval_claims_verbalized.yaml`): mode smoke, upstream
+eval-36-claims, Gemma 4 31B IT through OpenRouter, temperature 0.
+
+| Task | Records | Labels / content |
+|---|---|---|
+| gen.data_to_text | 40 accepted (45 attempts) | |
+| eval.claim_coverage | 40 accepted | obsaženo 155, chybí 51, v rozporu 13 |
+| eval.citation_check | 40 accepted | doloženo 129, jiný zdroj 26, nepodloženo 35, v rozporu 13 |
+| sem.shared_unique | 27 accepted (plans without an edit) | shared 14; unique_to_b 13 (4 empty) |
+
+All 147 records are presentable; `czech-gen validate` found no problems. Cost $0.005. Samples:
+`data/generation/eval-36-verbalized/sample.md`. Reading the verbalizations: the sentences keep
+the facts; a long claim of the annotation can become two sentences in one entry, and an
+encyclopedic annotation inherits its claims' clumsiness.
+
 The `claims_to_verify` sampler (version 2) now records the construction's evidence offsets
 relative to the passage; version 1 subtracted the passage's document offset a second time
 (negative offsets in `derived[].evidence`, a diagnostic field; targets were not affected).
@@ -490,6 +546,9 @@ relative to the passage; version 1 subtracted the passage's document offset a se
   rebalancing.
 - **Splitter errors.** The sentence splitter breaks at some abbreviations of historical
   encyclopedic text ("něm.", "Sev."), so an ext.statements answer can be half a sentence.
+- **Verbalized claims are checked for numbers only.** A reworded fact can drift in meaning, and a
+  left-out claim can still follow from a kept one (labelled chybí); a judge pass is the next
+  step. The other source of eval.citation_check is unrelated, so a wrong citation is easy to see.
 - **Few semantic errors in free text.** The only content error in free text (summaries,
   translations, modernizations) is a changed number. Changed names, negation and omitted claims
   are left to the claim-level tasks.
