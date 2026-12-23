@@ -116,7 +116,7 @@ Tests need no data (synthetic corpus in `tests/gen_corpus.py`): `uv run pytest t
 | [generation_rag.md](generation_rag.md) | query understanding, search, retrieval evidence (`czech_gen/rag/`) |
 | [generation_evaluation.md](generation_evaluation.md) | evaluation, verification and refinement tasks (`czech_gen/evaluation/`, `perturb.py`) |
 | [instructions.md](instructions.md) | presentation, instruction pools and the training export (`czech_gen/present/`) |
-| [pilot.md](pilot.md), [production.md](production.md) | the generated datasets, their configs and reports |
+| [pilot.md](pilot.md), [production.md](production.md), [production2.md](production2.md) | the generated datasets, their configs and reports |
 | [training.md](training.md) | student training on an export |
 
 `uv run czech-gen coverage` lists what is registered; `configs/generation/` holds one config
