@@ -925,7 +925,7 @@ tasks:
     partition: {}
     stated: []
     unstated: {n_passages: the input shows it}
-    input: [{field: query, kind: query}, {field: passages, kind: passages}]
+    input: [{field: context, kind: history}, {field: query, kind: query}, {field: passages, kind: passages}]
 
   ret.search_request:
     partition: {}

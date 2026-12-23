@@ -458,6 +458,16 @@ is never retried towards an expected answerability.
 - One bundle question (question-style queries only).
 - 2–4 passages: the own passage and negatives, or, in `unanswerable_share` of the instances
   (0.2 in the smoke config), negatives only (construction `removed_source`).
+- **Same-entity negatives** (sampler version 3): when the own passage is removed
+  (`same_entity_removed`, default on) and in `same_entity_share` of the other instances, the
+  first negative is a passage among the BM25 top 60 for the question (then for the name alone)
+  that mentions a name of the question,
+  preferring one with a year that the question's evidence does not have
+  (`same_entity_other_date`, else `same_entity`). This is the catalogue's "same entity, other
+  event or date" distractor: a plausible but wrong answer is available. When no such passage is
+  found the negatives are ordinary BM25 ones. Every negative's kind is recorded in
+  `strata.negative_kinds` (same_entity_other_date, same_entity, bm25, random), so the pilot can
+  compare answer quality by distractor kind.
 
 **Target (`grounded_answer_teacher`).** The teacher answers only from the numbered passages,
 with an exact quote per piece of evidence, or answers null. The record stores each quote as the
@@ -556,6 +566,23 @@ Validation recomputes the input and target from the grounded and bundle records.
 derived task may now read the run's records: a sampler with `needs_records = True` gets
 `records` before `make_derived`. This is a two-line change to `run.py`.
 
+**Conversations and partial evidence** (sampler version 2, prompt sufficiency-3; the second
+evidence PR of #35):
+- **Conversation** (`history_share`): the bundle's follow-up ("A kdy se to stalo?") with the
+  earlier user message it refers to as the input `context` (shown as the conversation, input
+  kind `history`). The prompt says to read the query as the conversation makes it (a pronoun
+  resolved by the earlier message is not a reason to ask) and that a follow-up query must be
+  standalone: names, places and dates instead of "on", "tam", "tehdy". A follow-up query that
+  keeps such a word is a diagnostic note.
+- **Partial evidence** (`from_task: [ret.grounded_answer, sem.multi_passage_qa]`): a
+  multi-passage record's combined question with its passages, all parts present (`complete`)
+  or one left out (`missing_part`). The prompt already asks for a follow-up query aimed at the
+  part the passages leave open, so a partly answered combined question is `hledat dál` with a
+  query for the rest. Which part is missing is not given to the teacher; the construction is
+  a diagnostic, as everywhere here.
+- `from_task` may now name several upstream tasks (`run.from_tasks`); derived instances are
+  drawn from their accepted records in one seeded order.
+
 ### Presentation
 
 - Passages are a new input kind `passages` (Pasáže / Nalezené pasáže / Výsledky vyhledávání /
@@ -612,14 +639,18 @@ facts, not reasoning that links them).
 
 - **No judge.** Answers, their support and answerability are the teacher's (silver); the
   construction is only a diagnostic.
-- **Negatives.** Hard negatives come from BM25. A negative "about the same entity with another
-  date" (the catalogue's design) is not constructed deliberately.
+- **Negatives.** Hard negatives come from BM25. Same-entity negatives (below) are a lexical
+  heuristic: the name is the last capitalized word of the question that does not start it, and
+  a passage mentions it when a capitalized word starts with its stem (the word without its last
+  two letters, or with a mobile e dropped: Čapek → Čapk-). Namesakes and other entities with
+  the same stem count as the same entity.
 - **Multi-passage reasoning.** Only aggregation, and the parts come from one document. Bridge
   and comparison questions over linked documents are not generated.
 - **Evidence sufficiency:**
-  - There are no partial cases (answer part, search for the rest) and no conversation history.
-  - The follow-up query is the question's own words, not a query aimed at the missing
-    information, and it is not checked by retrieval.
+  - Partial cases and conversations come only from the teacher route; the projection route
+    still has neither.
+  - The projection's follow-up query is the question's own words, not a query aimed at the
+    missing information; the teacher's follow-up query is not checked by retrieval.
   - `doptat se` comes only from the teacher route; the ambiguity is the bundle's
     underspecified forms, not word senses.
 
