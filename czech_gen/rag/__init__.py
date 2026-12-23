@@ -12,15 +12,17 @@
                retrieved for the query (reference sources; the student input is the query)
 * focused.py   sum.focused and ret.query_title (generate_title): query-focused points and
                titles over the bundle passage, checked against the query's evidence
+* selection.py comp.retrieve_summarize (a summary of the candidates graded relevant only) and
+               ret.crosslingual_relevance (English bundle queries over Czech candidates)
 
 See docs/generation_rag.md.
 """
 
 from __future__ import annotations
 
-from . import evidence, expansion, focused, queries, search
+from . import evidence, expansion, focused, queries, search, selection
 
-MODULES = (queries, search, evidence, focused, expansion)
+MODULES = (queries, search, evidence, focused, expansion, selection)
 
 SAMPLERS = {k: v for m in MODULES for k, v in m.SAMPLERS.items()}
 GENERATORS = {k: v for m in MODULES for k, v in m.GENERATORS.items()}

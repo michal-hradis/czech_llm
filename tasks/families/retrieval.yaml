@@ -1054,8 +1054,24 @@ tasks:
       supported: [per_item_lines, label_only, json]
     generation:
       method: hybrid
-      description: Positive known by alignment; labels of retrieved negatives from a teacher on the translated query and confirmed by a judge on the original query.
+      description: >-
+        Positive known by alignment; labels of retrieved negatives from a teacher on the translated
+        query and confirmed by a judge on the original query.
       resources: [retriever, teacher_llm, judge_llm]
+      routes:
+        translated_query:
+          method: teacher
+          description: >-
+            Training route (#35; WMT stays benchmark-only): the English variant of a
+            ret.query_generate bundle (a teacher translation of the Czech query) over the bundle
+            passage and BM25 negatives retrieved by the Czech query; the teacher grades every
+            candidate against the Czech query (crosslingual_from_bundle + crosslingual_grades).
+            The own passage graded below relevantní is noted, not rejected. Only
+            query_language=en; no judge yet.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          length_words: [15, 250]
+          resources: [dataset_contemporary, dataset_historical, retriever, teacher_llm]
+          validation: ["every candidate graded once, against the Czech query", "own passage below relevantní noted"]
     validation:
       evaluation: {approach: [silver]}
       target: [aligned paragraph labelled relevantní, teacher/judge agreement on negatives]

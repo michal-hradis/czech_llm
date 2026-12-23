@@ -3475,6 +3475,7 @@ Judge the relevance of Czech passages to an English or German query, or of Engli
 | Canonical target | `labels` – Labels are always given in Czech, whatever the query language. |
 | Representations | **per_item_lines** (default), label_only, json |
 | Generation | **hybrid** – Positive known by alignment; labels of retrieved negatives from a teacher on the translated query and confirmed by a judge on the original query. |
+| Route `translated_query` | **teacher** – Training route (#35; WMT stays benchmark-only): the English variant of a ret.query_generate bundle (a teacher translation of the Czech query) over the bundle passage and BM25 negatives retrieved by the Czech query; the teacher grades every candidate against the Czech query (crosslingual_from_bundle + crosslingual_grades). The own passage graded below relevantní is noted, not rejected. Only query_language=en; no judge yet. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
@@ -7385,11 +7386,11 @@ Given a query and several candidate passages, select the relevant ones and summa
 | Inputs | `query`: short search query or information need; `candidates`: 3-8 labelled passages (A, B, ...), 40-200 words each, shuffled |
 | Canonical target | `text` – The summary text. The ret.relevance_classify component target (selected ids, graded labels) is stored with the item; with show_selection=true the output is rendered as the id line "Použité pasáže: A, C" followed by the summary (deterministic from the stored selection). Empty answer when nothing is relevant: "Žádná z pasáží se dotazu netýká." |
 | Representations | **plain** (default), json_wrapper |
-| Generation | **hybrid** – Step 1: relevance labels for each candidate from ret.relevance_classify (teacher with two-prompt agreement; the seed passage is relevant by construction). Step 2: the teacher summarizes only the passages labelled relevant, without seeing the distractors (so leakage is impossible by construction), with the query as focus. |
+| Generation | **hybrid** – Step 1: relevance labels for each candidate from ret.relevance_classify (teacher with two-prompt agreement; the seed passage is relevant by construction). Step 2: the teacher summarizes only the passages labelled relevant, without seeing the distractors (so leakage is impossible by construction), with the query as focus. Implemented route (#35, retrieve_summarize_from_relevance + retrieve_summarize_teacher): the query and candidates of an accepted graded ret.relevance_classify record (one grading prompt, no second-prompt agreement yet); the selection is the candidates graded relevantní; with nothing selected the target is the fixed empty answer without a request; in a share of the instances the relevantní and částečně relevantní candidates are left out (the empty items). Checked: max_sentences and no number or capitalized word found only in non-selected candidates. No judge yet; show_selection=true is not generated. |
 | Evaluation | silver, judge – passage selection against silver labels; summary by judge |
 | Benchmark candidate | no |
 
-**Parameters:** `n_candidates` (3-8); `length` (1-4 sentences or <= N words); `show_selection` (False, True) – true: the instruction also asks for the ids of the used passages (rendered from the component target)
+**Parameters:** `n_candidates` (3-8); `max_sentences` (1-4) – the summary has at most this many sentences; `show_selection` (False, True) – true: the instruction also asks for the ids of the used passages (rendered from the component target)
 
 **Validation:** target – component relevance labels valid; summary contains no names/numbers/dates that occur only in non-selected passages (string check); judge for faithfulness and query focus; length constraint. Format – non-empty plain text or the fixed empty answer. Metric – selection F1 (when show_selection); judge faithfulness and coverage of the relevant passages; distractor-leakage rate.
 
@@ -7400,7 +7401,7 @@ Given a query and several candidate passages, select the relevant ones and summa
 - „Vyber z pasáží ty, které se týkají dotazu, a shrň je nejvýše ve třech větách. Ostatní pasáže ignoruj.“ *(descriptive)*
 - „Dotaz: {query}. Shrň jen to, co k němu říkají relevantní pasáže. Pokud žádná relevantní není, napiš „Žádná z pasáží se dotazu netýká.““ *(explicit_output)*
 
-**Example 1** (representation `plain`; n_candidates: 3; length: 2 sentences; show_selection: False):
+**Example 1** (representation `plain`; n_candidates: 3; max_sentences: 2; show_selection: False):
 
 ```text
 {

@@ -658,6 +658,71 @@ facts, not reasoning that links them).
   - `doptat se` comes only from the teacher route; the ambiguity is the bundle's
     underspecified forms, not word senses.
 
+## Selection over retrieved candidates (`selection.py`)
+
+Run config: `configs/generation/rag_selection.yaml`.
+
+### `comp.retrieve_summarize`
+
+- **Input.** `retrieve_summarize_from_relevance` takes the query and candidates of an accepted
+  ret.relevance_classify record with graded labels (criteria none).
+- **Selection.** The selection is the candidates graded relevantní. When there are none, the
+  target is the fixed empty answer „Žádná z pasáží se dotazu netýká.“ and no request is sent.
+- **Empty items.** In `empty_share` of the instances (default 0.1) the relevantní and
+  částečně relevantní candidates are left out. Such an instance needs at least 3 remaining
+  candidates (construction `no_relevant`, otherwise `all`).
+- **Summary.** `retrieve_summarize_teacher` shows the teacher only the selected passages, so the
+  distractors cannot leak by construction. The parameter `max_sentences` (1–4, default 3)
+  limits the length.
+- **Checks.** The summary is one paragraph of plain text with at most `max_sentences` sentences.
+  An ordinal or Roman numeral with a full stop ("4.", "IV.") does not end a sentence. The
+  summary must not name the passages. A number or capitalized word that occurs only in
+  non-selected candidates is a rejection (leakage). The stored selection must match the
+  graded labels.
+- **Not generated yet.** `show_selection=true` (the id line) is not generated; presentation
+  supports only false. There is no judge for faithfulness or coverage.
+- **Presentation.** The empty answer is stated in every instruction, as a `stated` clause of
+  `show_selection`. It never depends on the outcome (#89), because text.plain has no empty
+  clause.
+
+### `ret.crosslingual_relevance` (route `translated_query`)
+
+- **Why a separate route.** The catalogue's default route uses WMT parallel documents, which
+  are benchmark-only. The training route is a ret.query_generate bundle.
+- **Input.** The query is the bundle's English variant, which is the bundle teacher's
+  translation of a Czech question.
+- **Candidates.** The bundle passage is the own passage. The rest are BM25 negatives retrieved
+  with the Czech question, none containing its evidence quote, in a seeded order.
+- **Grades.** `crosslingual_grades` is ret.relevance_classify's per-candidate grading, given
+  for the Czech question. The labels therefore never depend on a translation of the query.
+  The own passage graded below relevantní is a note, not a rejection.
+- **Limits.** Only `query_language=en` is generated (bundles have no German variant). Czech
+  queries over foreign passages and a judge on the English query are left for later.
+
+### Smoke run (2026-12-23)
+
+`/mnt/maia/czech_llm_data/generation/rag-selection-35a`, Gemma 4 31B over OpenRouter, four
+sample and teacher rounds.
+
+| Task | Records | Teacher requests |
+|---|---|---|
+| ret.query_generate | 15 accepted, 1 rejected | 19 |
+| ret.relevance_classify | 8 accepted | 35 |
+| comp.retrieve_summarize | 6 accepted | 5 |
+| ret.crosslingual_relevance | 8 accepted | 22 |
+
+- **Spend.** About $0.022 in total. `czech-gen validate`: no problems.
+- **Retrieve-summarize.**
+  - Two of the 8 relevance records gave no instance. In one, the best candidate was only
+    částečně relevantní: it is not a selection, and outside the empty share such a record is
+    skipped. In the other, the empty draw would have left 2 candidates.
+  - One instance is `no_relevant`, with the fixed answer.
+  - The others have one selected passage each. Their summaries restate it within the limit;
+    one repeats an OCR passage's wording ("Rok má 4 hlavních počasí").
+- **Cross-lingual.** All 8 own passages were graded relevantní and all BM25 negatives
+  nerelevantní. The BM25 negatives are easy; same-entity negatives (as in
+  ret.grounded_answer) would make them harder.
+
 ## Query-focused output over a passage
 
 Both tasks take a query bundle's passage as the input text and one of its queries as the focus.
