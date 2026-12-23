@@ -16,17 +16,19 @@
 * extract.py      ext.custom_entities (given categories), ext.relations (triples), ext.events (records)
 * mentions.py     ext.coreference (mentions of an entity, clusters), ext.quotations (direct and indirect)
 * schema.py       ext.schema_records (records following a schema given in the input)
+* rewrite.py      rw.paraphrase, rw.simplify, rw.register_transfer (teacher registers), rw.speech_perspective
+* notes.py        rw.expand_notes from the atomic claims of a passage (the passage is the target)
 
 See docs/teacher_generation_ext.md for what each generator checks and its limits.
 """
 
 from __future__ import annotations
 
-from . import (agreement, classify, extract, generate, keywords, mentions, ocr, orthography, rename, schema,
-               shorten, summaries, topics, translation)
+from . import (agreement, classify, extract, generate, keywords, mentions, notes, ocr, orthography, rename,
+               rewrite, schema, shorten, summaries, topics, translation)
 
 MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics, translation, agreement, generate,
-           extract, mentions, schema, rename)
+           extract, mentions, schema, rename, rewrite, notes)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

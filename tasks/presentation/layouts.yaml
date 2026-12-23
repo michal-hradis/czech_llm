@@ -49,6 +49,7 @@ labels:
   text_vb: {labels: [Verze B, Text B], tag: verze_b}
   translation_source: {labels: [Originál, Výchozí text, Zdrojový text], tag: original}
   translation: {labels: [Překlad, Překlad ke kontrole, Český překlad], tag: preklad}
+  notes: {labels: [Poznámky, Body, Podklady], tag: poznamky}
 
 # displayed identifiers of items and candidates: the scheme is drawn per example, the canonical
 # ids of the record never change (czech_gen/present/ids.py)
