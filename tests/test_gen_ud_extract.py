@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 import pytest
 
@@ -139,6 +140,54 @@ def test_any_form_by_lemma(wx):
     assert U.lemma_problem(t, "chtít") and U.lemma_problem(t, "obec") is None
     participle = [dict(x, upos="ADJ", lemma="prodaný", feats={"VerbForm": "Part"}) if x["form"] == "prodal" else x for x in t]
     assert U.lemma_problem(participle, "prodaný")
+    # UD lemmas do not separate homonyms: a lemma with tokens of two parts of speech is not asked
+    homonym = [dict(x, upos="VERB") if x["form"] == "Obec" else x for x in t]
+    assert U.lemma_problem(homonym, "obec") and "parts of speech" in U.lemma_problem(homonym, "obec")
+
+
+def test_coordinated_verb_is_ambiguous(wx):
+    t = toks_of(_udoc(103, ["u2"]))
+    assert U.ambiguous(t, {"by": "deprel", "deprel": "nsubj"}) is None
+    verb = [dict(x, upos="VERB") if x["form"] == "mlynář" else x for x in t]
+    assert U.ambiguous(verb, {"by": "deprel", "deprel": "nsubj"})
+
+
+def test_occurrences_and_context_contract(wx, tmp_path):
+    """Regression: occurrences answer with the word forms themselves, marked in the text (a list
+    would only repeat the term, so span_list is not offered); context answers with the whole
+    sentences that contain them, listed one per line."""
+    pool = _pool()
+    tasks = {"ext.lexical_match": {"n": 16, "route": "ud_gold", "sampler": "ud_lexical_passages",
+                                   "generator": "ud_lexical_spans", "length_words": [5, 60], "sentences": [2, 3],
+                                   "parameters": {"operation": {"choice": {"occurrences": 1, "context": 1}},
+                                                  "matching": "any_form", "occurrence": "all",
+                                                  "unit": "sentence", "result": "nonempty"}}}
+    _, _, _, recs = run_tasks(pool, tmp_path, tasks)
+    pres = Presenter(CAT, load_spec(), {"default_share": 0.4})
+    sentences = {text for _, text, _ in SENTS}
+    lemma = {f: lem for _, _, toks in SENTS for f, lem, *_ in toks}
+    seen = set()
+    for r in accepted(recs, "ext.lexical_match"):
+        plan, spans = json.loads(r["input"]["plan"]), [s["text"] for s in r["target"]["spans"]]
+        assert spans
+        if plan["op"] == "occurrences":
+            assert all(lemma[s] == plan["term"] for s in spans)          # single words of the lemma
+            assert "výskyt" in r["input"]["command"]
+        else:
+            assert all(s in sentences for s in spans)                     # whole sentences
+            assert all(any(lemma.get(w.strip(".,")) == plan["term"] for w in s.split()) for s in spans)
+            assert "vět" in r["input"]["command"]
+        listed = pres.example(r, seed=0, epoch=0, rendering="span_list")
+        if plan["op"] == "occurrences":
+            assert listed is None
+            ex = pres.example(r, seed=0, epoch=0, rendering="inline_tags")
+            out = ex["messages"][-1]["content"]
+            assert re.findall(r"<shoda>(.*?)</shoda>", out) == spans
+            assert re.sub(r"</?shoda>", "", out) == r["input"]["text"]
+        else:
+            assert listed is not None and listed["messages"][-1]["content"].splitlines() == spans
+        seen.add(plan["op"])
+    assert seen == {"occurrences", "context"}
 
 
 def test_requests_are_worded():
@@ -151,11 +200,21 @@ def test_requests_are_worded():
     assert len(set(texts)) == len(texts)
     assert "všechna příslovce" in U.describe_words({"by": "upos", "upos": "ADV", "v": 0})
     assert "všechny předložky" in U.describe_words({"by": "upos", "upos": "ADP", "v": 0})
-    assert "(AUX) se nepočítají" in U.describe_words({"by": "upos", "upos": "VERB", "v": 0})
+    verb = U.describe_words({"by": "upos", "upos": "VERB", "v": 0})
+    assert "(AUX) se nepočítá" in verb and "modální" in verb and "„zvolen“" in verb
+    # relations are named as UD relations, never as the school category itself
+    for d in U.DEPRELS:
+        for v in (0, 1):
+            w = U.describe_words({"by": "deprel", "deprel": d, "v": v})
+            assert f"ve vztahu {d}" in w and "školní" in w
+    assert "„pět lidí“" not in U.describe_words({"by": "deprel", "deprel": "amod", "v": 0})
     lex = [L.describe({"op": op, "term": "obec", "matching": "any_form", "occurrence": o, "unit": "sentence", "v": v})
            for op, o in (("occurrences", "all"), ("occurrences", "second"), ("context", "all"), ("context", "last"))
            for v in (0, 1)]
-    assert all("slov" in t and "tvar" in t for t in lex) and len(set(lex)) == len(lex)
+    assert all("slov" in t and "základn" in t for t in lex) and len(set(lex)) == len(lex)
+    # an operational rule (the UD lemma): no promise to tell homonyms apart
+    assert not any("stejným tvarem" in t or "jen vypadají" in t for t in lex)
+    assert all("význam" in t for t in lex)
     assert "výskyty slova „obec“" in lex[0] and "obsahují slovo „obec“" in lex[5]
 
 

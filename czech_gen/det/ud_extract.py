@@ -5,14 +5,20 @@ morph.word_extract
     UD annotation: a part of speech (UPOS), a part of speech with one feature value (case, number,
     gender, degree, polarity, infinitive) or a dependency relation (the head words of nsubj, obj,
     amod, advmod, coordinated members included). The criterion is a small JSON plan sampled
-    in code; the Czech request (`command`) states it with the UD label and the convention that
-    differs from school grammar (DET/AUX/PROPN, ordinals as ADJ), so nothing is claimed about
-    school syntax. The target is the matching tokens, verbatim with offsets, in text order.
+    in code; the Czech request (`command`) states it as a UD label (part of speech, feature or
+    relation) and spells out the UD conventions a reader would otherwise get wrong (AUX for
+    "být", passive participles and ordinals as ADJ, DET for "ten"/"můj"/"několik", names such as
+    "Česká republika" as ADJ + NOUN, the UD head word of a subject); it never says the label is
+    the school-grammar category. The target is the matching tokens, verbatim with offsets, in
+    text order.
 
 ext.lexical_match, matching any_form (route ud_gold)
-    "Every form of the word X": the occurrences, or the sentences containing them, of every
-    token whose manual UD lemma is X (a noun, adjective or verb lemma). Derived words and other
-    words of the same form (homonyms) do not match. Passages where the lemma has a negative or
+    "Every form of the word X", defined operationally: the occurrences, or the sentences
+    containing them, of every token whose manual UD lemma is X (a noun, adjective or verb
+    lemma). Words of another lemma (derived words: "obecní" for "obec") do not match. UD lemmas
+    do not separate senses ("stát" the noun and the verb share a lemma), so nothing is promised
+    about meaning: passages where tokens of the lemma differ in part of speech are not used,
+    and the request says that only the base form counts. Passages where the lemma has a negative or
     graded form (UD lemmatizes "nepřišel" to "přijít" and "lepší" to "dobrý") or a form that does
     not begin with the lemma's first letter (suppletion: lidé - člověk) are not used, so the
     request never depends on that convention. Units are UD sentences that the prose splitter of
@@ -41,16 +47,19 @@ from .morphology import _tokens_in, _usable
 # ----------------------------------------------------------------------------- criteria
 
 UPOS = {   # value -> (accusative plural, UD convention note)
-    "NOUN": ("podstatná jména", "vlastní jména (PROPN) se nepočítají"),
-    "PROPN": ("vlastní jména", "každé slovo víceslovného jména zvlášť"),
-    "ADJ": ("přídavná jména", "v UD sem patří i řadové číslovky jako „první“ a přídavná jména slovesná "
-                              "jako „napsaný“, nikoli zájmena jako „ten“ nebo „můj“ (DET)"),
-    "VERB": ("plnovýznamová slovesa", "pomocná a sponová slovesa jako „být“ v „byl zvolen“ nebo "
-                                      "„je starý“ (AUX) se nepočítají"),
+    "NOUN": ("podstatná jména", "vlastní jména (PROPN) se nepočítají, obecná jména uvnitř názvů ano "
+                                "(„republika“ v „Česká republika“)"),
+    "PROPN": ("vlastní jména", "počítá se každé slovo značené PROPN zvlášť; slova názvů, která UD značí "
+                               "jinak, se nepočítají (v „Česká republika“ jsou to ADJ a NOUN)"),
+    "ADJ": ("přídavná jména", "v UD sem patří i řadové číslovky jako „první“, přivlastňovací přídavná jména "
+                              "jako „otcův“ a trpná příčestí jako „napsaný“ i „napsán“; zájmena jako „ten“ "
+                              "nebo „můj“ jsou DET a nepočítají se"),
+    "VERB": ("slovesa", "počítají se i modální slovesa jako „moci“ nebo „muset“; pomocné a sponové "
+                        "„být“ (AUX) se nepočítá a trpná příčestí jako „zvolen“ v „byl zvolen“ jsou v UD ADJ"),
     "ADV": ("příslovce", None),
     "ADP": ("předložky", None),
-    "NUM": ("číslovky", "jen číslovky, které UD značí NUM, např. „dva“, „pět“ nebo „2021“; řadové "
-                        "číslovky jako „první“ jsou v UD přídavná jména"),
+    "NUM": ("číslovky", "jen slova, která UD značí NUM, např. „dva“, „pět“ nebo „2021“; řadové "
+                        "číslovky jako „první“ jsou v UD ADJ, neurčité jako „několik“ nebo „mnoho“ DET"),
     "CCONJ": ("souřadicí spojky", "např. „a“, „ale“, „nebo“"),
     "SCONJ": ("podřadicí spojky", "např. „že“, „když“, „protože“"),
 }
@@ -62,16 +71,20 @@ FEATURES = {
     ("NOUN", "Gender"): {"Masc_Anim": "rodu mužského životného", "Masc_Inan": "rodu mužského neživotného",
                          "Fem": "rodu ženského", "Neut": "rodu středního"},
     ("ADJ", "Degree"): {"Cmp": "ve 2. stupni (komparativu)", "Sup": "ve 3. stupni (superlativu)"},
-    ("VERB", "Polarity"): {"Neg": "v záporném tvaru (s předponou ne-)"},
+    ("VERB", "Polarity"): {"Neg": "v záporném tvaru (se záporným ne- jako „nepřišel“)"},
     ("VERB", "VerbForm"): {"Inf": "v infinitivu"},
 }
 UD_FEAT = {"Case": "Case", "Number": "Number", "Gender": "Gender", "Degree": "Degree", "Polarity": "Polarity",
            "VerbForm": "VerbForm"}
 DEPRELS = {   # name -> (relations, Czech wording)
-    "nsubj": (("nsubj", "nsubj:pass"), "všechny podměty (vztahy nsubj a nsubj:pass)"),
-    "obj": (("obj",), "všechny přímé předměty (vztah obj)"),
-    "amod": (("amod",), "všechna přídavná jména, která rozvíjejí jméno (vztah amod)"),
-    "advmod": (("advmod",), "všechna příslovce, která rozvíjejí jiné slovo (vztah advmod, bez advmod:emph)"),
+    "nsubj": (("nsubj", "nsubj:pass"), "všechna slova ve vztahu nsubj nebo nsubj:pass, tedy podměty vyjádřené "
+                                       "slovem (podmětné vedlejší věty, vztah csubj, se nepočítají)"),
+    "obj": (("obj",), "všechna slova ve vztahu obj, tedy předměty, které UD značí jako přímé (většinou ve 4. pádě; "
+                      "ostatní předměty mají v UD vztah iobj nebo obl:arg a nepočítají se)"),
+    "amod": (("amod",), "všechna slova ve vztahu amod, tedy přídavná jména (i řadové číslovky a příčestí), která "
+                        "rozvíjejí podstatné jméno; zájmena jako „ten“ nebo „můj“ mají vztah det a nepočítají se"),
+    "advmod": (("advmod",), "všechna slova ve vztahu advmod, tedy hlavně příslovce, ale i částice jako „asi“ nebo "
+                            "„spíš“; zdůrazňovací slova jako „jen“ nebo „také“ (advmod:emph) se nepočítají"),
 }
 CRITERIA = ("upos", "feature", "deprel")
 LABEL = "slovo"
@@ -148,6 +161,9 @@ def ambiguous(toks: list[dict], plan: dict) -> str | None:
         if any(t["deprel"].split(":")[0] in ("flat", "fixed", "compound") and (sent[k], t["head"]) in chosen
                for k, t in enumerate(toks)):
             return "a selected word heads a multiword expression"
+        if any(t["deprel"] == "conj" and t["upos"] in _VERBAL and (sent[k], t["head"]) in chosen
+               for k, t in enumerate(toks)):
+            return "a verb coordinated with a selected word (a member or a clause?)"
     return None
 
 
@@ -155,10 +171,12 @@ def describe_words(plan: dict) -> str:
     v = plan.get("v", 0)
     if plan["by"] == "deprel":
         what = DEPRELS[plan["deprel"]][1]
-        head = [f"Vypiš z textu {what} podle závislostní anotace Universal Dependencies (UD).",
-                f"Najdi v textu {what}, jak je určuje závislostní anotace Universal Dependencies (UD)."][v % 2]
-        return head + " Uveď jen řídící slovo každého z nich, ne celou skupinu slov; u několikanásobného členu každé " \
-                      "jeho řídící slovo. Slova opiš přesně v pořadí, v jakém jsou v textu."
+        head = [f"Vypiš z textu {what}. Rozhoduje závislostní anotace Universal Dependencies (UD), ne školní rozbor.",
+                f"Najdi v textu {what}. Vztahy určuj podle závislostní anotace Universal Dependencies (UD), ne podle školního rozboru."][v % 2]
+        example = " (u „pět lidí“ je to „lidí“)" if plan["deprel"] in ("nsubj", "obj") else ""
+        return head + f" Uveď jen řídící slovo každého členu, jak ho určuje UD, ne celou skupinu slov{example}; " \
+                      "u několikanásobného členu řídící slovo každé jeho části. Slova opiš přesně v pořadí, " \
+                      "v jakém jsou v textu."
     noun, note = UPOS[plan["upos"]]
     if plan["by"] == "feature":
         noun = f"{noun} {FEATURES[(plan['upos'], plan['feature'])][plan['value']]}"
@@ -319,7 +337,11 @@ def lemma_matches(toks: list[dict], lemma: str) -> list[int]:
 
 def lemma_problem(toks: list[dict], lemma: str) -> str | None:
     """Why the forms of the lemma in the passage depend on a UD convention (module docstring);
-    participial adjectives ("vyřešen" has the lemma "vyřešený") are not used either."""
+    participial adjectives ("vyřešen" has the lemma "vyřešený") are not used either, nor lemmas
+    whose tokens in the passage differ in part of speech ("stát" noun and verb: UD lemmas do not
+    separate homonyms, and the request promises nothing about meaning)."""
+    if len({toks[k]["upos"] for k in lemma_matches(toks, lemma)}) > 1:
+        return f"{lemma!r} occurs with several parts of speech"
     for k in lemma_matches(toks, lemma):
         t = toks[k]
         if t["upos"] == "ADJ" and t["feats"].get("VerbForm") == "Part":

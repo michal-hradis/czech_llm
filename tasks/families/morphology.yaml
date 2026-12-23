@@ -442,9 +442,9 @@ tasks:
         has a single value of the feature (no "Masc,Neut", no dual) and no word is foreign (X,
         Foreign=Yes); a relation request only in sentences without the unspecified relations dep
         and orphan, and only where no selected word heads a multiword name or expression (flat,
-        fixed, compound), whose UD head is its first word alone.
+        fixed, compound), whose UD head is its first word alone, or is coordinated with a verb.
     parameters:
-      - {name: criterion, values: [upos, feature, deprel], default: upos, description: "upos = all words of one UD part of speech (NOUN, PROPN, ADJ, VERB, ADV, ADP, NUM, CCONJ, SCONJ); feature = a part of speech with one feature value (noun or adjective case, noun number or gender with animacy, adjective degree, negative or infinitive full verbs); deprel = the head words of one UD relation (nsubj incl. nsubj:pass, obj, amod, advmod), coordinated members (conj) included"}
+      - {name: criterion, values: [upos, feature, deprel], default: upos, description: "upos = all words of one UD part of speech (NOUN, PROPN, ADJ, VERB, ADV, ADP, NUM, CCONJ, SCONJ); feature = a part of speech with one feature value (noun or adjective case, noun number or gender with animacy, adjective degree, negative or infinitive full verbs); deprel = the head words of one UD relation (nsubj incl. nsubj:pass, obj, amod, advmod), coordinated non-verbal members (conj) included. Each request names the UD label and states the UD conventions that differ from school grammar (VERB includes modals, passive participles are ADJ, obj is not every předmět, advmod includes some particles); it does not claim the label equals the school category"}
       - {name: result, values: [nonempty, empty], default: nonempty, description: "empty = no word of the passage matches"}
     canonical_target:
       type: spans
@@ -455,7 +455,7 @@ tasks:
       supported: [span_list, inline_tags, json_records, marked_source]
     generation:
       method: annotation
-      description: A criterion is sampled in code among those the passage decides unambiguously; the Czech request states it with the UD label and the conventions that differ from school grammar, and the answer is the tokens of the manual UD annotation that match it (czech_gen.det.ud_extract, #28).
+      description: A criterion is sampled in code among those the passage decides unambiguously; the Czech request names the UD label (and says that UD, not school analysis, decides) and spells out the UD conventions that differ from school grammar, and the answer is the tokens of the manual UD annotation that match it (czech_gen.det.ud_extract, #28).
       resources: [ud_czech]
     validation:
       evaluation: {approach: [reference]}
@@ -475,7 +475,7 @@ tasks:
     examples:
       - input:
           text: "Starý mlynář prodal mlýn sousední obci."
-          command: "Vypiš z textu všechna podstatná jména podle značení slovních druhů Universal Dependencies (UD NOUN). Pozor: vlastní jména (PROPN) se nepočítají. Slova opiš přesně, každé tolikrát, kolikrát se v textu vyskytuje."
+          command: "Vypiš z textu všechna podstatná jména podle značení slovních druhů Universal Dependencies (UD NOUN). Pozor: vlastní jména (PROPN) se nepočítají, obecná jména uvnitř názvů ano („republika“ v „Česká republika“). Slova opiš přesně, každé tolikrát, kolikrát se v textu vyskytuje."
           plan: '{"by": "upos", "upos": "NOUN", "v": 0}'
         parameters: {criterion: upos, result: nonempty}
         target:
@@ -488,7 +488,7 @@ tasks:
         output: "mlynář\nmlýn\nobci"
       - input:
           text: "Starý mlynář prodal mlýn sousední obci."
-          command: "Najdi v textu všechny přímé předměty (vztah obj), jak je určuje závislostní anotace Universal Dependencies (UD). Uveď jen řídící slovo každého z nich, ne celou skupinu slov; u několikanásobného členu každé jeho řídící slovo. Slova opiš přesně v pořadí, v jakém jsou v textu."
+          command: "Najdi v textu všechna slova ve vztahu obj, tedy předměty, které UD značí jako přímé (většinou ve 4. pádě; ostatní předměty mají v UD vztah iobj nebo obl:arg a nepočítají se). Vztahy určuj podle závislostní anotace Universal Dependencies (UD), ne podle školního rozboru. Uveď jen řídící slovo každého členu, jak ho určuje UD, ne celou skupinu slov (u „pět lidí“ je to „lidí“); u několikanásobného členu řídící slovo každé jeho části. Slova opiš přesně v pořadí, v jakém jsou v textu."
           plan: '{"by": "deprel", "deprel": "obj", "v": 1}'
         parameters: {criterion: deprel, result: nonempty}
         target:

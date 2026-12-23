@@ -428,20 +428,28 @@ the answer.
 - **`morph.word_extract` (new task, #28 priority 3).** "List the words that are X", where X is a
   UD part of speech (NOUN, PROPN, ADJ, VERB, ADV, ADP, NUM, CCONJ, SCONJ), a part of speech with
   one feature value (noun or adjective case, noun number, noun gender with animacy, adjective
-  degree, negative full verbs, infinitives) or the head words of a relation (nsubj with
-  nsubj:pass, obj, amod, advmod; coordinated members included). The request names the UD label
-  and the conventions that differ from school grammar (AUX for "být", DET for "ten"/"můj",
-  ordinals and participial adjectives as ADJ, PROPN apart from NOUN); it claims nothing about
-  school syntax. Neither `morph.pos_tag` (one tag per word) nor `ext.lexical_match` (string
-  matching) has this contract, so it is a new ID.
+  degree, negative verbs, infinitives) or the head words of a relation (nsubj with
+  nsubj:pass, obj, amod, advmod; coordinated non-verbal members included). The request names
+  the UD label, says that UD and not school analysis decides, and spells out the conventions
+  that differ from school grammar, checked against the treebanks: AUX for "být"; VERB includes
+  modals ("moci", "muset"); passive participles ("zvolen"), ordinals and possessive adjectives
+  are ADJ; "ten", "můj", "několik", "mnoho" are DET; "Česká republika" is ADJ + NOUN, not
+  PROPN; obj is mostly the accusative object (other objects are iobj or obl:arg); advmod
+  includes particles such as "asi"; the head word of "pět lidí" is "lidí". It never says the
+  label is the school category. Neither `morph.pos_tag` (one tag per word) nor
+  `ext.lexical_match` (string matching) has this contract, so it is a new ID.
 - **Refused as ambiguous:** a feature request where a word of that part of speech has no single
   value ("Masc,Neut", dual) or a foreign word (X, Foreign=Yes) is present; a relation request in
-  sentences with `dep`/`orphan`, or where a selected head word heads a multiword name (flat,
-  fixed, compound: the UD head of "John Smith" is "John"). nmod was tried and dropped: its heads
+  sentences with `dep`/`orphan`, where a selected head word heads a multiword name (flat,
+  fixed, compound: the UD head of "John Smith" is "John") or has a coordinated verb (a member
+  or a coordinated clause; the request could not say which). nmod was tried and dropped: its heads
   ("asi" in "asi 800 milionů") follow conventions a request cannot state briefly.
 - **`ext.lexical_match`, matching `any_form` (route `ud_gold`, #35).** "Every form of the word
-  X" (occurrences with every / first / second / third / last, or the sentences containing them):
-  the tokens whose UD lemma is X. Derived words (obecní for obec) and homonyms do not match; empty
+  X" (occurrences with every / first / second / third / last, or the sentences containing them),
+  defined operationally: the tokens whose UD lemma is X. Words of another lemma (obecní for obec)
+  do not match. UD lemmas do not separate senses ("stát" noun and verb share a lemma), so the
+  request says that only the base form counts, not the meaning, and passages where the lemma's
+  tokens differ in part of speech are not used; empty
   requests prefer a lemma of another sentence of the document that shares four letters with a
   passage word (návrh vs navrhne). Lemmas whose passage forms include a negative or graded form,
   a suppletive form (other first letter) or a participial adjective are not asked, so the answer
@@ -450,7 +458,10 @@ the answer.
 - **Batch on v0.2 train** (`data/generation/det-28-ud-extract`, 180 records): all accepted and
   all presentable over 3 epochs. word_extract 100 (upos 36, feature 29, deprel 35; 12 empty);
   lexical any_form 80 (occurrences 60, context 20; 15 empty). Samples:
-  `data/generation/det-28-ud-extract/sample.md` and `presented.md`.
+  `data/generation/det-28-ud-extract/sample.md` and `presented.md`. Rerun after the review
+  fixes (reworded requests, the part-of-speech and coordinated-verb guards):
+  `data/generation/det-28-ud-extract-r2` (180 records, all accepted, the same parameter mix;
+  `presented.md`).
 - **Limits.** Contemporary UD text only; most lemma searches find one or two forms. School
   constituents (`morph.syntax_constituents`) are not generated: the catalogue's mapping is
   unreliable for předmět (obl:arg is only partly annotated), přívlastek and the compound
