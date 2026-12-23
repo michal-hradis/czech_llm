@@ -61,6 +61,9 @@ twice, or `scripts/gen_chain.sh`; `det_mixed_language.yaml` also runs a teacher.
 | `morph.word_extract` | `ud_word_passages` → `ud_word_spans` | 1–3 UD sentences and a criterion of the manual annotation sampled in code (see [Words by UD annotation](#words-by-ud-annotation-and-every-form-of-a-lemma-28-35)): a part of speech, a part of speech with one feature value, or the head words of a dependency relation. The target is the matching tokens, verbatim with offsets, label `slovo`. Run config `configs/generation/det_ud_extract.yaml`. | criterion upos / feature / deprel; result nonempty / empty |
 | `morph.pos_tag` | `ud_sentences` → `ud_annotation` | UD UPOS, as above. In selected mode, categorially ambiguous words. | mode; tag_names; tagset_scope (rendering) |
 | `morph.feature_identify` | `ud_sentences` → `ud_annotation` | One word with 1–3 requested UD features, or "all". Forms that the treebank annotates with several feature sets are preferred. | features; n_words 1 |
+| `morph.lemmatize`, `morph.pos_tag`, `morph.feature_identify` (route `tool_silver`) | `tool_sentences` → `tool_annotation` | The same tasks on general-corpus passages (contemporary, historical, OCR) from one stored UDPipe annotation; silver. See [Tool-silver morphology](#tool-silver-morphology-52). Config `configs/generation/morph_tool.yaml`. | as above; period contemporary / historical; lemma_convention dictionary |
+| `morph.text_restore` (route `tool_silver`) | `text_restore_from_lemmas` → `restore_from_tool_lemmas` | Derived from tool-route `morph.lemmatize` records; features from the same stored annotation; no OCR. | as the UD route |
+| `morph.word_extract`, `ext.lexical_match` any_form (route `tool_silver`) | `tool_word_passages` → `tool_word_spans`, `tool_lexical_passages` → `tool_lexical_spans` | The UD-route plans over the stored tool annotation (predicted UPOS, features, relations, lemmas); silver. | as the UD routes |
 | `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
 | `rw.entity_replace` | `person_mentions` → `rename_target` | The instruction names one person (first name and surname) and a new name of the same gender. Template sentences (all seven cases, prepositions, agreeing verbs, titles, addresses) mention the person n_mentions times and 0–3 distractor people: another person, the same first name, a family member of the other gender (Nováková next to Novák), a similar surname (Nováček), the same surname with another first name. Names come from an explicit declension table (12 + 12 first names, 22 surname families; see [Renaming a person](#renaming-a-person-58)). **Synthetic:** the sentences with 0–3 neutral fillers form the passage (the sampled document is only the sampling unit). **Insertion:** the sentences go, in order, after sentence ends of a clean contemporary passage that holds no surname form of the table. The target replaces each mention of the person by the new name in the same case and form. Run config `configs/generation/det_entity_rename.yaml` (#58). | gender male / female; mention_style full_name / full_and_surname; n_mentions 0–6 |
 | `rw.register_transfer` (route `colloquial_injection`, target_register `standard_from_colloquial`) | `colloquial_forms` → `standard_original` | 1–4 standard sentences of the UD Czech treebanks get common colloquial forms (obecná čeština) in a seeded 50–90 % of the words a rule applies to, chosen by the manual UPOS, lemma and features: adjective endings -ej / -ýho / -ýmu / -ým / -ejch / -ejm / -ejma / -ý for -é, instrumental plural -ama / -ema, sem / sme / ste, the protetic v- (von, vokno, vobchod), bejt, mlíko, polívka. The original span is the target; only the injected forms differ (keep_vocabulary true). A share (`unchanged_share`) is already standard and stays unchanged. Run config `configs/generation/det_colloquial.yaml` (#34). | sentences 1–4; unchanged_share |
@@ -215,8 +218,11 @@ come from one annotation (`czech_gen/det/lemma_restore.py`, config
     with its errors. Records carry `label_quality: silver` and the forward record's model in
     `generation.upstream`; a wrong silver lemma only makes the input harder, the target is
     still the original text.
-  - A tool silver route (#52, UDPipe or MorphoDiTa) is added once #52 provides it. A record of an
-    unregistered forward generator gives no inverse instance.
+  - **`tool_silver`** (`tool_annotation`, generator `restore_from_tool_lemmas`, config
+    `configs/generation/morph_tool.yaml`, #52): UDPipe lemmas of general-corpus passages,
+    contemporary and historical, with `features: given` from the same stored annotation. No OCR
+    passages, as for the teacher route. Silver; the tool and model are in `generation.upstream`.
+    A record of an unregistered forward generator gives no inverse instance.
 - **Ambiguity.** Lemmas lose number, tense, negation and degree. In all_words mode without
   features, the original is one plausible reconstruction, not the only one, so exact match is a
   diagnostic. The selected and feature-conditioned variants are more recoverable.
@@ -224,6 +230,164 @@ come from one annotation (`czech_gen/det/lemma_restore.py`, config
 - **Length.** With `features: given` in all_words mode the input is about six times the output;
   120–500-word passages can then exceed a 4096-token training `max_length`. The configs'
   `length_bins` set the share of such passages.
+
+## Tool-silver morphology (#52)
+
+A CPU route for morphology on general-corpus text, next to UD gold (#22) and the teacher route
+(#23). UDPipe 1 (`ufal.udpipe`, MPL 2.0; `uv sync --extra morph`) with the UD 2.5 Czech-PDT model
+(`czech-pdt-ud-2.5-191206.udpipe`, CC BY-NC-SA 4.0, LINDAT handle 11234/1-3131; under
+`$CZECH_CORPUS_DATA/resources/udpipe/`, never in the repository) annotates a window of each
+document once. Six tasks project that one annotation (route `tool_silver`):
+
+- **One annotation, stored** (`czech_gen/det/tool_annotation.py`). The store is a directory named
+  by the spec (`annotation: {store: PATH}`, relative to the data root; optional `model`, `parse`,
+  `window_chars`, `seed`). `manifest.json` records the tool version, the model file and its
+  sha256, the parser setting, the window rule and the convention (UD Czech, UD 2.5 Czech-PDT
+  conventions, predicted). `part-*.jsonl` holds one document per line: its id, text sha1, the
+  window and its sentences with tokens (form, lemma, UPOS, PDT tag, features, head, relation,
+  offsets) and multiword tokens. A store of another configuration in the same directory is
+  refused; a document whose text changed is not served.
+- **Alignment is checked, not repaired.** Offsets come from the UDPipe tokenizer
+  (`tokenizer=ranges`). Every token and multiword token must be the document text at its
+  offsets, and the offsets must increase. A sentence that fails is dropped and counted.
+- **Windows.** A document of at most `window_chars` (default 6000) characters is annotated whole.
+  From a longer one, whole paragraph blocks are annotated from a seeded block on, up to
+  `window_chars`. The window depends only on the document and the store's rule.
+- **On demand or in advance.** A sampler annotates a document the first time it reads one, so a
+  run needs no separate step. `czech-gen annotate --config C --workers N` fills the store in
+  advance, for the documents the tool-route tasks will try first: per task, in the sampler's own
+  seeded order and one per split component, `--factor` (default 3) per wanted instance of each
+  mixture cell. Both ways give the same entries. Every task of every run that names the store
+  sees the same tokens for a document; nothing is annotated twice.
+- **Changed documents.** A stored document whose text changed since (another text sha1) is an
+  error naming the document and the fix, in sampling, validation and `annotate`; it is never
+  silently skipped. `czech-gen annotate --config C --refresh` annotates the changed documents
+  again (the planned ones and every changed stored document of the pool); the new entry
+  replaces the old. A new dataset version can instead use a new store.
+- **The same samplers and generators as UD gold.** `tool_sentences` / `tool_annotation`,
+  `tool_word_passages` / `tool_word_spans` and `tool_lexical_passages` / `tool_lexical_spans`
+  are the UD-route classes of `morphology.py` and `ud_extract.py`, reading the stored annotation
+  instead of the treebank (`czech_gen/det/morph_tool.py`). The UD-route sampling is unchanged.
+  Differences:
+  - Passages are 1–3 tool-segmented sentences, or with `length_bins` longer runs within a
+    paragraph. They must look like prose: a capital at the start, sentence punctuation at the
+    end, no blank line, no word broken over a line, at least 60 % letters, Czech. A single line
+    break is kept in OCR and transcriptions (layout) but not used in born-digital text, where
+    it ends a heading the tool joined with the next sentence.
+  - Multiword tokens (abych) and several words in one whitespace token are excluded, as in the
+    UD route. UD treebank documents are never used, because they have gold.
+  - The period follows the document (historical before 1945). The lemma convention is
+    `dictionary`: UDPipe gives modern lemmas where it knows the form, and the three period
+    lemmas of the UD route are mapped. Selected words have at least two letters.
+  - Hard words for feature_identify are forms ambiguous across all UD treebanks, a stand-in for
+    MorfFlex.
+  - Features are harmonized with the newer UD release of the treebanks
+    (`tool_annotation.harmonize`):
+    - Polarity is kept only on ADJ, ADV, VERB and AUX. UD 2.5 also put `Polarity=Pos` on
+      nouns, numerals and pronouns.
+    - `Aspect=Imp` is added to `být` (AUX).
+
+    The tool gives no aspect for many full verbs, so a feature_identify "all" request on such a
+    verb is rejected. Other convention differences remain: PDT-C tags some particles PART where
+    UDPipe gives ADV, foreign words X where it gives PROPN, and "milion" NUM where it gives NOUN.
+- **Provenance.** Records carry `label_quality: silver`, and `generation.tools.udpipe` holds
+  the tool, the model and its sha256, the parser and window settings, and the store. Validation
+  recomputes every target from the stored annotation (`rechecked`).
+- **Throughput and coverage** (Ryzen 5 2600X, measured on the v0.2 train split):
+  - `czech-gen annotate --workers 4` (tagger and parser) annotated 2,822 documents (94,202
+    sentences, 1.67 M tokens with punctuation) in 233 s. That is 7.2 k tokens/s and 12
+    documents/s, or 1.8 k tokens/s per process. No sentence failed the alignment check.
+  - A single process tags without parsing at about 4.7 k tokens/s and with parsing at about
+    2.3 k tokens/s. `parse: false` is therefore about twice as fast, but the dependency
+    criteria of `morph.word_extract` then have no relations.
+  - The store takes about 60 KB per document (204 MB for 3,469 documents).
+  - The full `morph_tool.yaml` run then needed no further annotation:
+    - 1,500 records: 400 lemmatize, 200 pos_tag, 200 feature_identify, 300 text_restore,
+      200 word_extract and 200 lexical_match;
+    - all accepted except 1 feature_identify "all" request on a full verb without a tool
+      aspect, which was rejected;
+    - each `sample` and each `generate` took under 40 s, including the 7 s pool load;
+    - export: 1,697 training examples.
+  - **Yield on corpus documents** (not the token coverage below): about a quarter to a third
+    of the documents tried give no passage:
+    - 208 of 608 for lemmatize;
+    - 121 of 321 for lexical_match, which needs a lemma with several forms.
+  - Of the forward lemmatization records, 78 were OCR passages, which text_restore does not
+    use.
+- **Against UD gold** (`czech-gen tool-agreement --config configs/generation/pilot_morph_check.yaml
+  --out DIR`, `czech_gen/det/morph_eval.py`):
+  - **Sample.** UDPipe tokenizes and annotates the input text of every instance sampled by the
+    teacher check of #8, the same sentences. Tokens are matched by exact offsets. On these usable
+    UD instances the exact-offset token coverage was 100 % (all 900 instances, 27,530 gold
+    tokens; the tokens of the three tasks are counted together; 460 requested feature values).
+    This is not the yield on corpus documents, which is above.
+  - **Feature scoring** counts spurious features as well as missing ones: exact match of the
+    token's whole feature set, and micro F1 of (feature, value) pairs, over the inventory of
+    feature_identify.
+  - **Groups.** The model was trained on PDT training data, which the PDT-C training files
+    contain, so results are split by group. All values are %:
+
+    | group | tokens | UPOS | lemma | feature set exact | feature F1 | requested features (feature_identify) |
+    |---|---:|---:|---:|---:|---:|---:|
+    | PDT-C train (in the tool's training data) | 21,275 | 95.1 | 97.6 | 89.3 | 96.1 | 95.6 |
+    | PDT-C dev + test | 5,117 | 95.1 | 96.4 | 87.0 | 94.6 | 98.8 |
+    | CAC, FicTree, CLTT, PUD | 1,138 | 97.9 | 96.5 | 85.7 | 93.5 | 96.8 |
+
+  - **Training overlap.** Accuracy on the PDT-C training files is close to that on dev + test.
+    This alone does not show how much of the remaining disagreement is convention rather than
+    model error; that would need a manual error analysis.
+  - **Known convention differences.** Without the harmonization, feature-set exact match is
+    57 % and feature F1 is 89 %, almost all from `Polarity=Pos` on nouns. Among the remaining
+    UPOS disagreements, some recurring ones are known convention differences of the newer
+    release:
+    - particles (jen, ještě, už) tagged ADV where the treebank has PART;
+    - foreign words in names tagged PROPN where it has X (New, Inc);
+    - "milion" tagged NOUN where it has NUM;
+    - common nouns in names.
+
+    Recurring lemma differences include "milión" for milion, "lepší → dobrý" (the treebank keeps
+    "lepší"), "lidé → člověk" and "léta → rok".
+  - **Teacher for comparison.** On the same sentences the teacher route (Gemma 4 31B, #8,
+    docs/pilot.md) had UPOS 92 %, lemma 93 % and requested features 79 %. It also had 82–93 %
+    accepted records, against 100 % here.
+  - **Inspection.** A human-readable sample of contemporary, historical and OCR annotations,
+    and the tool–gold disagreements, is in
+    `$CZECH_CORPUS_DATA/generation/morph-tool-smoke/inspect.md`. It contains restricted text.
+    Historical text shows the expected losses: archaic verbs are taken for nouns ("jmu" →
+    NOUN "jma"), and subject and object are confused around them.
+- **Recommendations (#52; provisional starting point, to revisit with more measurements).**
+  - **Routes.** On general contemporary text, the tool route can be the main silver source. It
+    costs CPU only, and on the evaluated UD sentences it agreed with the gold better than the
+    teacher did: UPOS 95 % against 92–95 %, lemma 96–98 % against 93–95 %, requested features
+    96–99 % against 73–79 %. This was measured on contemporary treebank text only. On historical
+    and OCR text neither route has been measured against gold, so no claim is made about which
+    is better there. UD gold stays the reference for the conventions.
+  - **Starting mixture per task**, gold : tool silver : teacher silver (provisional):
+    - contemporary text: 1 : 2 : 0;
+    - historical transcriptions: 0 : 1 : 1, with no gold. The two silver routes are mixed
+      because neither is measured on this domain;
+    - OCR: tool silver only, for the forward tasks. No inverse restoration (text_restore) from
+      uncorrected OCR, whose target would be OCR text.
+
+    Lower the share of word_extract's deprel criterion (dependencies are the tool's least
+    checked output) and of feature_identify "all", which lacks the aspect of many verbs.
+  - **Mechanical checks only.** Keep every mechanically valid silver record; there is no
+    accuracy gate.
+  - **Follow-ups (non-blocking).** These would refine the weights:
+    - a MorfFlex check of historical tool lemmas;
+    - a MorphoDiTa comparison;
+    - the paired rerun on the local FP8 teacher.
+- **Limits.** The labels are the tool's, trusted as given, so errors of UDPipe 1 carry into the
+  targets. UDPipe 1 is less accurate than UDPipe 2 or MorphoDiTa, and less accurate on
+  historical spelling and OCR text than on its PDT training data. The catalogue's MorfFlex check
+  of historical lemmas is not done (MorfFlex is not installed).
+- **Rights (#52 decision).** Newly generated annotations are not treated as inheriting the
+  model's licence. No copyright is claimed in automatically generated annotations, and they need
+  no CC0 or other label. A tool-silver record carries no tool licence and is not excluded from
+  any subset because UDPipe made it. The source texts keep their actual rights (the record's
+  sources and their redistribution class, as in every route), and so do existing gold
+  annotations, including database rights. The model, its sha256 and the tool version are kept
+  in `generation.tools.udpipe` for reproducibility.
 
 ## Dates, times and numbers (#28)
 

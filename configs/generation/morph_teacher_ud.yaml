@@ -1,0 +1,56 @@
+# Morphology teacher silver with the #52 production decision (provisional):
+#   - morph.lemmatize and morph.pos_tag use the UD-convention prompt (morph_teacher_ud, morph-3);
+#   - morph.feature_identify keeps the existing prompt (morph_teacher, morph-2): the paired smoke
+#     showed no gain for requested features (docs/teacher_generation.md).
+# Teacher silver only on historical text: the provisional mixture is gold : tool : teacher =
+# 1 : 2 : 0 on contemporary text and 0 : 1 : 1 on historical text (docs/generation_deterministic.md,
+# recommendations of #52); contemporary and OCR text come from the tool route (morph_tool.yaml).
+# A new config: existing runs (prod_teacher.yaml, the pilots) keep morph-2 for every task.
+#
+#   D=$CZECH_CORPUS_DATA/generation/morph-teacher-ud
+#   uv run czech-gen sample      --config configs/generation/morph_teacher_ud.yaml --out $D [--n-scale 0.25]
+#   uv run czech-gen teacher-run --config configs/generation/morph_teacher_ud.yaml --out $D
+#   uv run czech-gen validate    --config configs/generation/morph_teacher_ud.yaml --out $D
+#
+# Teacher: the FP8 Gemma 4 31B endpoint of the production runs (prod_teacher.yaml, docs/production.md).
+name: morph-teacher-ud
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 52
+
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 384
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+
+tasks:
+  morph.lemmatize:
+    n: 4000
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher_ud
+    length_words: [5, 40]
+    passages_per_document: 2
+    parameters: {mode: {choice: {all_words: 2, selected: 1}}, lemma_convention: {choice: {dictionary: 1, ud: 1}}}
+    mixture: {by: period_group, weights: {historical: 1}}
+  morph.pos_tag:
+    n: 3000
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher_ud
+    length_words: [5, 40]
+    passages_per_document: 2
+    parameters: {mode: {choice: {all_words: 1, selected: 1}}}
+    mixture: {by: period_group, weights: {historical: 1}}
+  morph.feature_identify:
+    n: 3000
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [4, 30]
+    passages_per_document: 2
+    sentences: [1, 1]
+    mixture: {by: period_group, weights: {historical: 1}}

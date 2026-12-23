@@ -246,7 +246,9 @@ The current counts, per cell and per style, are in `tasks/presentation/pools/rep
 `czech-gen export` (config `configs/presentation/export.yaml`) reads the accepted records of the
 given runs. By default it takes only production records with the configured dataset version
 (v0.2) and the definitive benchmark exclusions (bench-0.2, not the fixture); smoke and fixture
-records need `--allow-smoke` (training-infrastructure tests). It writes one example per record
+records need `--allow-smoke` (training-infrastructure tests). Records of a held-out composition,
+and all records of a held-out evaluation run, are never exported, not even with `--allow-smoke`
+([generation_heldout.md](generation_heldout.md)). It writes one example per record
 and presentation (`presentations: 1` by default) in record-id order, plus a manifest. The
 manifest holds:
 

@@ -30,12 +30,13 @@ from czech_tasks import catalogue as catmod
 from czech_tasks.checks import ANNOTATED_SOURCE_TASKS, check_output
 from czech_tasks.render import NotDetermined, _field_name, _json_key, render
 
+from ..heldout import training_problem
 from .ids import IdView, remap_target
 from .register import match, register
 
 PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
 ITEM_KINDS = ("items", "candidates", "requirements", "passages", "options", "version_a", "version_b", "claims",
-              "sentences", "source_sentences", "translated_sentences")
+              "sentences", "source_sentences", "translated_sentences", "texts", "documents")
 LANG_TO = {"cs": "do češtiny", "en": "do angličtiny", "de": "do němčiny", "sk": "do slovenštiny", "pl": "do polštiny"}
 LANG_NAME = {"cs": "čeština", "en": "angličtina", "de": "němčina", "sk": "slovenština", "pl": "polština"}
 LANG_FROM = {"cs": "z češtiny", "en": "z angličtiny", "de": "z němčiny", "sk": "ze slovenštiny", "pl": "z polštiny"}
@@ -138,8 +139,8 @@ class Presenter:
     def supported(self, rec: dict) -> bool:
         """The record's task and parameter values can be presented (tasks.yaml `supported`)."""
         tspec = self.spec.tasks.get(rec["task_id"])
-        if tspec is None:
-            return False
+        if tspec is None or training_problem(rec, self.cat):
+            return False                   # held-out: never a training example (czech_gen.heldout)
         p = rec["parameters"]
         return all(p.get(k) in vs for k, vs in (tspec.get("supported") or {}).items() if k in p)
 
@@ -590,7 +591,8 @@ class Presenter:
         if getattr(self, "_demo_src", None) is not demos:
             index: dict[tuple, list[dict]] = {}
             for d in demos:
-                if d.get("target") is not None and d["task_id"] in self.spec.tasks:
+                if d.get("target") is not None and d["task_id"] in self.spec.tasks \
+                        and not training_problem(d, self.cat):     # held-out records are never demonstrations
                     index.setdefault(self._demo_key(d), []).append(d)
             self._demo_src, self._demo_index = demos, index
         return self._demo_index.get(self._demo_key(rec), [])

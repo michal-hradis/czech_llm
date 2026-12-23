@@ -24,6 +24,7 @@ dataset v0.2 ──► SourcePool ──► sampler ──► instance ──►
 |---|---|---|
 | pool | the train documents (validation only when configured) minus the benchmark exclusions; the only way any code reads the dataset | `pool.py`, `exclusions.py` |
 | mode | `production` or `smoke`, stated in every run config; smoke records cannot be exported for training without `--allow-smoke` | `run.py` |
+| purpose | `training` (the default) or `heldout_evaluation`: required for the held-out compositions, validation split only; such records are never exported ([generation_heldout.md](generation_heldout.md)) | `heldout.py` |
 | task spec | one entry of a run config's `tasks:`: `n`, sampler, generator, selection, parameters, mixture | `sample.py` |
 | sampler | picks a span of an eligible document and builds an instance | `interfaces.Sampler` |
 | instance | a task input with the provenance of every input text; id = `<task>/<content hash>` | `schema.make_instance` |
@@ -104,6 +105,8 @@ Tests need no data (synthetic corpus in `tests/gen_corpus.py`): `uv run pytest t
 | `pools generate\|judge\|build --out DIR` | build the instruction core pools ([instructions.md](instructions.md)) |
 | `report DIR... [--comparison DIR...] [--export D] --out R [--gpus [RUN:]P=N...] [--per-cell N]` | dataset report and inspection samples; exits 1 on an exclusion violation ([pilot.md](pilot.md)) |
 | `morph-agreement --config C --out DIR` | teacher-route morphology vs. UD gold on the same sentences ([pilot.md](pilot.md)) |
+| `tool-agreement --config C --out DIR [--raw]` | UDPipe on the sampled UD sentences vs. the gold, by training-overlap group ([generation_deterministic.md](generation_deterministic.md#tool-silver-morphology-52)) |
+| `annotate --config C [--workers N] [--factor F] [--max-docs N] [--refresh]` | fill the UDPipe annotation store of the `tool_silver` routes in advance; sampling otherwise annotates on demand. `--refresh` annotates again stored documents whose text changed ([generation_deterministic.md](generation_deterministic.md#tool-silver-morphology-52)) |
 
 ## Task-family docs
 
@@ -115,6 +118,7 @@ Tests need no data (synthetic corpus in `tests/gen_corpus.py`): `uv run pytest t
 | [teacher_generation_ext.md](teacher_generation_ext.md) | further teacher tasks (`czech_gen/teacher_ext/`) |
 | [generation_rag.md](generation_rag.md) | query understanding, search, retrieval evidence (`czech_gen/rag/`) |
 | [generation_evaluation.md](generation_evaluation.md) | evaluation, verification and refinement tasks (`czech_gen/evaluation/`, `perturb.py`) |
+| [generation_heldout.md](generation_heldout.md) | held-out compositions: evaluation routes and the guards that keep them out of training (`heldout.py`, `heldout_tasks.py`) |
 | [instructions.md](instructions.md) | presentation, instruction pools and the training export (`czech_gen/present/`) |
 | [pilot.md](pilot.md), [production.md](production.md) | the generated datasets, their configs and reports |
 | [training.md](training.md) | student training on an export |
@@ -139,6 +143,9 @@ comes from `SourcePool`.
 * **Mode.** A production run needs the manifest. A smoke run may instead use an explicit
   `exclusions_fixture`. The mode is in the fingerprint and in every record's provenance.
 * **Second check.** Validation checks every source span of every record against the pool again.
+* **Held-out compositions.** A run with a held-out composition must state `purpose:
+  heldout_evaluation` and read only the validation split. Export, presentation and czech_train
+  refuse those records ([generation_heldout.md](generation_heldout.md)).
 
 On v0.2 with bench-0.2, 57,291 of the 57,624 train documents are in the pool; the 333 WMT
 documents are excluded, and the benchmark's components are all in the test split.

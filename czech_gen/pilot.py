@@ -1016,13 +1016,20 @@ def morph_agreement(records: list[dict], pool, max_examples: int = 15) -> dict:
     """Teacher-route morphology records on UD sentences (pilot_morph_check.yaml) compared with the
     treebank annotation of the same tokens: token coverage, UPOS and lemma accuracy (lemma_convention
     ud: the treebank lemma; dictionary: its modern lemma), and the requested features of the
-    selected word. Records whose instance is not a UD span are left out."""
+    selected word. Records whose instance is not a UD span are left out. Accuracies are
+    conditional on acceptance (`acceptance`: accepted records of all, the rest by status in
+    `records`). The selected word is matched by its span. For features "all" (#52): exact match
+    of the whole feature set and micro precision / recall / F1 of (feature, value) pairs, so a
+    spurious feature counts as an error (`features_all`); `feature_accuracy` is over the
+    explicitly requested features only."""
+    from .det.morph_eval import _prf, feature_scores
     from .det.morphology import UdAnnotation
     from .interfaces import Reject
     gold_gen = UdAnnotation(pool)
     per = defaultdict(lambda: {"records": Counter(), "tokens": 0, "matched": 0, "upos_ok": 0, "upos_n": 0,
                                "upos_ok_nopunct": 0, "upos_n_nopunct": 0, "lemma_ok": 0, "lemma_ok_ci": 0,
                                "lemma_n": 0, "feat_ok": 0, "feat_n": 0, "word_all_ok": 0, "words": 0,
+                               "all_words": 0, "all_exact": 0, "all_tp": 0, "all_fp": 0, "all_fn": 0,
                                "upos_confusions": Counter(), "lemma_errors": [], "feat_errors": Counter()})
     for r in records:
         if (r.get("generation") or {}).get("route") != "teacher":
@@ -1057,12 +1064,28 @@ def morph_agreement(records: list[dict], pool, max_examples: int = 15) -> dict:
                 p["lemma_ok_ci"] += t["lemma"].lower() == g["lemma"].lower()
                 if t["lemma"].lower() != g["lemma"].lower() and len(p["lemma_errors"]) < max_examples:
                     p["lemma_errors"].append(f"{t['form']}: {g['lemma']} → {t['lemma']}")
+        t_by = {(t["start"], t["end"]): t for t in r["target"]["tokens"]}
+        req = r["parameters"].get("features")
         for k in gold.get("selected") or []:
-            g, t = gold["tokens"][k], r["target"]["tokens"][k] if k < len(r["target"]["tokens"]) else {}
+            g = gold["tokens"][k]
+            t = t_by.get((g["start"], g["end"])) or {}       # the selected word, matched by its span
             if "feats" not in g:
                 continue
             p["words"] += 1
             all_ok = True
+            if req == ["all"]:
+                # every feature the word has: spurious features count as well as missing ones
+                sc = feature_scores(t.get("feats") or {}, g["feats"])
+                p["all_words"] += 1
+                p["all_exact"] += sc["exact"]
+                for x in ("tp", "fp", "fn"):
+                    p["all_" + x] += sc[x]
+                all_ok = sc["exact"]
+                for f in sorted(set(g["feats"]) | set(t.get("feats") or {})):
+                    if g["feats"].get(f) != (t.get("feats") or {}).get(f):
+                        p["feat_errors"][f"{f}: {g['feats'].get(f)}→{(t.get('feats') or {}).get(f)}"] += 1
+                p["word_all_ok"] += all_ok
+                continue
             for f, v in g["feats"].items():
                 p["feat_n"] += 1
                 got = (t.get("feats") or {}).get(f)
@@ -1083,7 +1106,10 @@ def morph_agreement(records: list[dict], pool, max_examples: int = 15) -> dict:
                     "upos_accuracy_without_punct": rate(p["upos_ok_nopunct"], p["upos_n_nopunct"]),
                     "lemma_accuracy": rate(p["lemma_ok"], p["lemma_n"]),
                     "lemma_accuracy_ignoring_case": rate(p["lemma_ok_ci"], p["lemma_n"]),
+                    "acceptance": rate(p["records"]["accepted"], sum(p["records"].values())),
                     "feature_accuracy": rate(p["feat_ok"], p["feat_n"]),
+                    "features_all": {"words": p["all_words"], "exact_set": rate(p["all_exact"], p["all_words"]),
+                                     **_prf(p["all_tp"], p["all_fp"], p["all_fn"])},
                     "words_with_all_features_right": rate(p["word_all_ok"], p["words"]),
                     "upos_confusions": p["upos_confusions"].most_common(12),
                     "feature_errors": p["feat_errors"].most_common(12),
