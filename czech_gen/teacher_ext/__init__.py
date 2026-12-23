@@ -7,15 +7,17 @@
 * classify.py     cls.topic (label set with a keyword hint), cls.custom_categories (per-paragraph labels)
 * summaries.py    sum.extractive (oracle against a teacher reference), sum.title, sum.structured
 * topics.py       seg.topic_segment headings for known sections (titles=generated)
+* translation.py  tr.constrained_translate, and the Czech-original pivot (tr.translate sentence lines ->
+                  tr.align, tr.crosslingual_summary)
 
 See docs/teacher_generation_ext.md for what each generator checks and its limits.
 """
 
 from __future__ import annotations
 
-from . import classify, keywords, ocr, orthography, shorten, summaries, topics
+from . import classify, keywords, ocr, orthography, shorten, summaries, topics, translation
 
-MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics)
+MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics, translation)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

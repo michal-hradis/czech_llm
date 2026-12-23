@@ -32,6 +32,8 @@ the input is reproducible from the source span. Randomized transforms take their
                      of the source in order, joined by the separators (len(spans) - 1 of them);
                      text between the spans (e.g. removed headings) is left out; collapse: the
                      whitespace inside each span (wrapped lines) becomes single spaces (#34)
+* wrap_spans         {spans: [[start, end, open, close], ...]}: each span wrapped in its marks
+                     (inline tags, quotation marks of a marked part)
 * prefix             {prefix}: the text with a prefix (a list bullet or item number shown with an
                      item, #34)
 """
@@ -173,6 +175,18 @@ def prefix_t(text: str, prefix: str) -> str:
     return prefix + text
 
 
+def wrap_spans_t(text: str, spans: list) -> str:
+    """Each span [start, end, open, close] (sorted, not overlapping) wrapped in its marks."""
+    out, cur = [], 0
+    for s, e, o, c in spans:
+        if s < cur or e > len(text) or s >= e:
+            raise ValueError(f"span {s}-{e} overlaps, is empty or lies outside the text")
+        out += [text[cur:s], o, text[s:e], c]
+        cur = e
+    return "".join(out) + text[cur:]
+
+
+TRANSFORMS["wrap_spans"] = wrap_spans_t
 TRANSFORMS["join_spans"] = join_spans_t
 TRANSFORMS["prefix"] = prefix_t
 

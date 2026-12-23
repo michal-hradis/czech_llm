@@ -847,6 +847,54 @@ tasks:
     input: [{field: text, kind: text}]
     core_placeholders: [to_lang]
 
+  tr.constrained_translate:
+    partition: {constraint: [markup, layout_lines, translate_only_marked, keep_quotations_original]}
+    stated:
+      - param: direction
+        text: ["Překládej {to_lang}.", "Cílový jazyk překladu: {to_lang_name}."]
+      - param: constraint
+        when: {constraint: [markup]}
+        text: ["Značky HTML ponech beze změny, ve stejném pořadí a kolem odpovídajících slov.", "Zachovej všechny značky <b> a <i> a obal jimi přeložená slova, která odpovídají označeným."]
+      - param: constraint
+        when: {constraint: [layout_lines]}
+        text: ["Zachovej stejný počet řádků i prázdné řádky; každý řádek přelož zvlášť.", "Řádky nespojuj ani nerozděluj: překlad má mít stejné řádky jako originál."]
+      - param: constraint
+        when: {constraint: [translate_only_marked]}
+        text: ["Přelož jen větu v uvozovkách „…“; zbytek textu ponech beze změny i s uvozovkami.", "Přelož pouze část mezi uvozovkami „ a “, ostatní text opiš přesně."]
+      - param: constraint
+        when: {constraint: [keep_quotations_original]}
+        text: ["Citace v uvozovkách „…“ nepřekládej, ponech je v původním znění.", "Text v uvozovkách „…“ opiš beze změny, přelož jen zbytek."]
+    supported: {direction: [cs-en, cs-de]}
+    input: [{field: text, kind: text}]
+
+  tr.crosslingual_summary:
+    partition: {length: [one_sentence, "2-3_sentences", max_80_words]}
+    stated:
+      - param: length
+        when: {length: [one_sentence]}
+        text: ["Shrnutí napiš jednou větou.", "Vejdi se do jedné věty."]
+      - param: length
+        when: {length: ["2-3_sentences"]}
+        text: ["Shrnutí napiš ve dvou až třech větách.", "Stačí dvě tři věty."]
+      - param: length
+        when: {length: [max_80_words]}
+        text: ["Shrnutí smí mít nejvýše 80 slov.", "Napiš nejvýše 80 slov."]
+    unstated: {source_language: the input shows it}
+    supported: {mode: [summary]}
+    input: [{field: text, kind: text}]
+
+  tr.align:
+    partition: {}
+    stated:
+      - param: allow_unaligned
+        when: {allow_unaligned: [true]}
+        text: ["Některá věta nemusí mít v druhém textu protějšek.", "Ne každá věta musí mít v druhém textu protějšek."]
+    unstated: {language_pair: the input shows it, n_sentences: the input shows it}
+    renderings:
+      exclude: {side_by_side: "needs the texts of both sides (not determined by the pairs)"}
+    input: [{field: left, kind: source_sentences}, {field: right, kind: translated_sentences}]
+    fixed_ids: true
+
   # ------------------------------------------------------------------ retrieval
   ret.query_generate:
     partition: {}
