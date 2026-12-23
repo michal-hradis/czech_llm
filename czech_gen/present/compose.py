@@ -30,6 +30,7 @@ from czech_tasks import catalogue as catmod
 from czech_tasks.checks import ANNOTATED_SOURCE_TASKS, check_output
 from czech_tasks.render import NotDetermined, _field_name, _json_key, render
 
+from ..heldout import compositions as heldout_compositions
 from .ids import IdView, remap_target
 
 PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
@@ -130,8 +131,8 @@ class Presenter:
     def supported(self, rec: dict) -> bool:
         """The record's task and parameter values can be presented (tasks.yaml `supported`)."""
         tspec = self.spec.tasks.get(rec["task_id"])
-        if tspec is None:
-            return False
+        if tspec is None or rec["task_id"] in heldout_compositions(self.cat):
+            return False                   # a held-out composition is never a training example
         p = rec["parameters"]
         return all(p.get(k) in vs for k, vs in (tspec.get("supported") or {}).items() if k in p)
 

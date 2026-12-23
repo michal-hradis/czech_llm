@@ -160,6 +160,16 @@ tasks:
       description: >-
         ocr_only is fully deterministic given the two component targets (NER on clean text +
         alignment). base_form adds one teacher call per entity, validated by lemma agreement.
+        Implemented route (#107, held-out evaluation only: ocr_entities_from_ner +
+        ocr_entities_projection, in a run with purpose heldout_evaluation over the validation
+        split; czech_gen.heldout refuses it in training runs, exports, presentation and training):
+        input kind synthetic, normalization ocr_only, label_set all. The entities are an accepted
+        ext.ner record's (teacher silver, clean passage); the passage gets the corr.ocr_correct
+        synthetic OCR noise, and each span is projected through a character alignment (inserted
+        characters at a boundary left out, a boundary on a changed word widened to the whole word,
+        accepted only if the noisy span maps back to exactly the clean span; otherwise another noise
+        seed or no item). Constructions corrupted, clean_names (about 30 %) and no_entity. Deferred:
+        aligned_real, base_form (can reuse the #52 tool lemmas) and label_set subset.
       resources: [align_tool, ocr_noise_model, nametag, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [reference, silver]}
