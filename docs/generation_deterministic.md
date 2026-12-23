@@ -259,6 +259,11 @@ document once. Six tasks project that one annotation (route `tool_silver`):
   seeded order and one per split component, `--factor` (default 3) per wanted instance of each
   mixture cell. Both ways give the same entries. Every task of every run that names the store
   sees the same tokens for a document; nothing is annotated twice.
+- **Changed documents.** A stored document whose text changed since (another text sha1) is an
+  error naming the document and the fix, in sampling, validation and `annotate`; it is never
+  silently skipped. `czech-gen annotate --config C --refresh` annotates the changed documents
+  again (the planned ones and every changed stored document of the pool); the new entry
+  replaces the old. A new dataset version can instead use a new store.
 - **The same samplers and generators as UD gold.** `tool_sentences` / `tool_annotation`,
   `tool_word_passages` / `tool_word_spans` and `tool_lexical_passages` / `tool_lexical_spans`
   are the UD-route classes of `morphology.py` and `ud_extract.py`, reading the stored annotation
@@ -299,11 +304,12 @@ document once. Six tasks project that one annotation (route `tool_silver`):
   - The full `morph_tool.yaml` run then needed no further annotation:
     - 1,500 records: 400 lemmatize, 200 pos_tag, 200 feature_identify, 300 text_restore,
       200 word_extract and 200 lexical_match;
-    - all accepted except 4 feature_identify "all" requests on full verbs without a tool
-      aspect, which were rejected;
+    - all accepted except 1 feature_identify "all" request on a full verb without a tool
+      aspect, which was rejected;
     - each `sample` and each `generate` took under 40 s, including the 7 s pool load;
-    - export: 1,694 training examples.
-  - About a quarter to a third of the documents tried give no passage:
+    - export: 1,697 training examples.
+  - **Yield on corpus documents** (not the token coverage below): about a quarter to a third
+    of the documents tried give no passage:
     - 208 of 608 for lemmatize;
     - 121 of 321 for lexical_match, which needs a lemma with several forms.
   - Of the forward lemmatization records, 78 were OCR passages, which text_restore does not
@@ -311,8 +317,10 @@ document once. Six tasks project that one annotation (route `tool_silver`):
 - **Against UD gold** (`czech-gen tool-agreement --config configs/generation/pilot_morph_check.yaml
   --out DIR`, `czech_gen/det/morph_eval.py`):
   - **Sample.** UDPipe tokenizes and annotates the input text of every instance sampled by the
-    teacher check of #8, the same sentences. Tokens are matched by offsets. Coverage was 100 %
-    (all 900 instances, 27,530 gold tokens; the tokens of the three tasks are counted together, 460 requested feature values).
+    teacher check of #8, the same sentences. Tokens are matched by exact offsets. On these usable
+    UD instances the exact-offset token coverage was 100 % (all 900 instances, 27,530 gold
+    tokens; the tokens of the three tasks are counted together; 460 requested feature values).
+    This is not the yield on corpus documents, which is above.
   - **Feature scoring** counts spurious features as well as missing ones: exact match of the
     token's whole feature set, and micro F1 of (feature, value) pairs, over the inventory of
     feature_identify.
@@ -325,17 +333,19 @@ document once. Six tasks project that one annotation (route `tool_silver`):
     | PDT-C dev + test | 5,117 | 95.1 | 96.4 | 87.0 | 94.6 | 98.8 |
     | CAC, FicTree, CLTT, PUD | 1,138 | 97.9 | 96.5 | 85.7 | 93.5 | 96.8 |
 
-  - **Training overlap.** The training data barely help, which means the errors are mostly
-    conventions rather than the model.
-  - **Convention differences.** Without the harmonization, feature-set exact match is 57 %
-    and feature F1 is 89 %, almost all from `Polarity=Pos` on nouns. The UPOS differences that
-    remain are conventions of the newer release:
+  - **Training overlap.** Accuracy on the PDT-C training files is close to that on dev + test.
+    This alone does not show how much of the remaining disagreement is convention rather than
+    model error; that would need a manual error analysis.
+  - **Known convention differences.** Without the harmonization, feature-set exact match is
+    57 % and feature F1 is 89 %, almost all from `Polarity=Pos` on nouns. Among the remaining
+    UPOS disagreements, some recurring ones are known convention differences of the newer
+    release:
     - particles (jen, ještě, už) tagged ADV where the treebank has PART;
     - foreign words in names tagged PROPN where it has X (New, Inc);
     - "milion" tagged NOUN where it has NUM;
     - common nouns in names.
 
-    Lemma differences include "milión" for milion, "lepší → dobrý" (the treebank keeps
+    Recurring lemma differences include "milión" for milion, "lepší → dobrý" (the treebank keeps
     "lepší"), "lidé → člověk" and "léta → rok".
   - **Teacher for comparison.** On the same sentences the teacher route (Gemma 4 31B, #8,
     docs/pilot.md) had UPOS 92 %, lemma 93 % and requested features 79 %. It also had 82–93 %
@@ -371,8 +381,14 @@ document once. Six tasks project that one annotation (route `tool_silver`):
 - **Limits.** The labels are the tool's, trusted as given, so errors of UDPipe 1 carry into the
   targets. UDPipe 1 is less accurate than UDPipe 2 or MorphoDiTa, and less accurate on
   historical spelling and OCR text than on its PDT training data. The catalogue's MorfFlex check
-  of historical lemmas is not done (MorfFlex is not installed). Records rest on a CC BY-NC-SA
-  model.
+  of historical lemmas is not done (MorfFlex is not installed).
+- **Rights (#52 decision).** Newly generated annotations are not treated as inheriting the
+  model's licence. No copyright is claimed in automatically generated annotations, and they need
+  no CC0 or other label. A tool-silver record carries no tool licence and is not excluded from
+  any subset because UDPipe made it. The source texts keep their actual rights (the record's
+  sources and their redistribution class, as in every route), and so do existing gold
+  annotations, including database rights. The model, its sha256 and the tool version are kept
+  in `generation.tools.udpipe` for reproducibility.
 
 ## Dates, times and numbers (#28)
 

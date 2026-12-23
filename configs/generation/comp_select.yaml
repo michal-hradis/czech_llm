@@ -1,0 +1,74 @@
+# Composite select-then-extract tasks (#107). Small smoke batch.
+#   comp.classify_then_extract: 3-6 accepted label_set=all ext.ner records of this run (the
+#     upstream record and partner passages of other documents) under 2-4 user categories; one
+#     teacher call labels every passage (the cls.custom_categories prompt), and the entities of
+#     the requested types are taken from the ext.ner records of the passages in the target
+#     category (no second NER call). Nested ext.ner annotation gives 1-3 requested types,
+#     outermost-only annotation the full type set.
+#   comp.filter_sort_extract: 2-4 accepted ext.events records of this run (event_filter none;
+#     partners of the same component, else source and period), a topic and a year condition;
+#     one teacher call decides the topic of the dated events inside the condition, the filter,
+#     sort and projection are code. reverse_chronological never gets the dokument field
+#     (reserved for heldout_composition).
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   two rounds of: OPENROUTER_API_KEY="$key" uv run czech-gen sample / teacher-run
+#       --config configs/generation/comp_select.yaml --out DIR
+#   then uv run czech-gen validate ...; uv run czech-gen export ...
+name: comp-select
+mode: smoke                    # inexpensive smoke teacher: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 107
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  ext.ner:
+    n: 120
+    sampler: ner_passage
+    generator: ner_teacher
+    max_per_component: 3
+    length_words: [30, 140]
+    parameters: {label_set: all, allow_nested: {choice: {true: 3, false: 1}}}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 2}}
+  comp.classify_then_extract:
+    n: 40
+    from_task: ext.ner
+    sampler: classify_extract_from_ner
+    generator: classify_extract_teacher
+    length_words: [80, 700]
+    item_words: [30, 140]
+    n_passages: [3, 5]
+    empty_share: 0.12
+    definitions: {names_only: 1, with_definitions: 2, with_exclusions: 1}
+  ext.events:
+    n: 300
+    sampler: events_passage
+    generator: events_teacher
+    select: {genre: [periodical, news, administrative, nonfiction, encyclopedic],
+             period: [1850-1899, 1900-1944, 1945-1989, 1990-2009]}
+    max_per_component: 4             # several passages of one chronicle or periodical volume
+    passages_per_document: 3
+    length_words: [40, 200]
+    plain_share: 0.1
+    field_sets: {"udalost datum misto citace": 1}
+    parameters: {event_filter: none, n_documents: 1}
+  comp.filter_sort_extract:
+    n: 30
+    from_task: ext.events
+    sampler: filter_sort_from_events
+    generator: filter_sort_teacher
+    length_words: [100, 800]
+    doc_words: [40, 200]
+    n_documents: [2, 4]
+    hint_share: 0.85
+    definitions: {names_only: 2, with_definitions: 1}
+    field_sets: {"datum popis citace": 3, "datum popis citace dokument": 1, "datum popis misto citace": 1,
+                 "datum citace": 1}
+    parameters: {sort: {choice: {chronological: 3, reverse_chronological: 1}},
+                 date_condition: {choice: {after: 2, before: 1, between: 1}}}

@@ -6,6 +6,12 @@ window of each document. The result is the UD Czech convention of the treebanks 
 UD features, UD lemmas (negation and degree removed), multiword tokens (abych = aby + bych) and
 dependency relations, here predicted (silver), not manual.
 
+Rights (#52 decision): the model file is CC BY-NC-SA, but the annotations it generates are not
+treated as inheriting that licence. No copyright is claimed in automatically generated
+annotations and no per-record tool licence or exclusion follows from the tool; the source texts
+keep their own rights. The model, its sha256 and the tool version are recorded for
+reproducibility only.
+
 The annotation store (`AnnotationStore`) is a directory:
 
     manifest.json        tool, model (file name and sha256), tool version, convention, parser on/off,
@@ -52,7 +58,6 @@ from .. import units
 FORMAT = "1"
 CONVENTION = "UD Czech (UD 2.5 Czech-PDT conventions), predicted by UDPipe 1"
 DEFAULT_MODEL = "resources/udpipe/czech-pdt-ud-2.5-191206.udpipe"
-MODEL_LICENCE = "CC BY-NC-SA 4.0 (UDPipe 1 UD 2.5 models, LINDAT 11234/1-3131); tool MPL 2.0"
 DEFAULT_WINDOW = 6000
 
 
@@ -116,7 +121,7 @@ def parse_conllu(conllu: str, text: str, offset: int = 0) -> tuple[list[list], i
     pending: dict = {}
 
     def close():
-        nonlocal toks, mwts, dropped
+        nonlocal toks, mwts, dropped, pending
         if toks:
             ok = all(text[t[7]:t[8]] == t[0] or t[9] for t in toks) and \
                 all(text[m[3]:m[4]] == m[2] for m in mwts)
@@ -129,6 +134,7 @@ def parse_conllu(conllu: str, text: str, offset: int = 0) -> tuple[list[list], i
             else:
                 dropped += 1
         toks, mwts = [], []
+        pending.clear()                   # a multiword token never spans a sentence boundary
 
     for line in conllu.split("\n"):
         if not line:
@@ -255,7 +261,7 @@ class AnnotationStore:
             if not self.model_path.exists():
                 raise StoreError(f"UDPipe model not found: {self.model_path}")
             self.manifest = {**want, "model_sha256": file_sha256(str(self.model_path)),
-                             "tool_version": tool_version(), "licence": MODEL_LICENCE,
+                             "tool_version": tool_version(),
                              "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
             self.root.mkdir(parents=True, exist_ok=True)
             tmp = mf.with_suffix(".tmp")
@@ -315,11 +321,28 @@ class AnnotationStore:
         self._cache[doc_id] = e
         return e
 
+    def changed(self, doc: dict) -> bool:
+        """The document is in the store, annotated from another text."""
+        e = self.entry(doc["id"]) if doc["id"] in self._scan() else None
+        return e is not None and e["text_sha1"] != _sha1(doc)
+
+    def _check_text(self, doc: dict, e: dict) -> None:
+        if e["text_sha1"] != _sha1(doc):
+            raise StoreError(
+                f"{self.root}: document {doc['id']} changed since it was annotated (text sha1 "
+                f"{e['text_sha1'][:12]}, now {_sha1(doc)[:12]}). Re-annotate the changed documents with "
+                "`czech-gen annotate --config C --refresh`, or point `annotation.store` at a new store "
+                "for this dataset version.")
+
     def sentences(self, doc: dict) -> list[tuple[tuple[int, int], dict]] | None:
-        """The document's sentences in the ud.sentences format, or None if it is not annotated
-        (or its text changed since)."""
+        """The document's sentences in the ud.sentences format, or None if it is not annotated or
+        has no usable sentences. A document whose text changed since it was annotated is an error
+        (StoreError, with what to do), never silently unusable."""
         e = self.entry(doc["id"])
-        if e is None or e["text_sha1"] != _sha1(doc) or not e["sentences"]:
+        if e is None:
+            return None
+        self._check_text(doc, e)
+        if not e["sentences"]:
             return None
         if "_ud" not in e:
             out = []
@@ -342,9 +365,13 @@ class AnnotationStore:
         """The store entry of a document (not written)."""
         return annotate_entry(doc, tool or self.tool(), self.window_chars, self.seed)
 
-    def add(self, entry: dict, part: str | None = None) -> None:
-        if entry["doc_id"] in self._scan():
+    def add(self, entry: dict, part: str | None = None, replace: bool = False) -> None:
+        """Append an entry. An entry of a document already in the store is ignored, unless
+        `replace` (a refresh): then the new entry is appended and is the one read from now on (the
+        last line of a document wins; part files sort by creation time)."""
+        if entry["doc_id"] in self._scan() and not replace:
             return
+        self._cache.pop(entry["doc_id"], None)
         if self._out is None:
             name = part or f"part-{time.strftime('%Y%m%d%H%M%S')}-{os.getpid()}.jsonl"
             self._out_path = self.root / name
@@ -400,24 +427,33 @@ def store_of(conf: dict) -> AnnotationStore:
 
 # ----------------------------------------------------------------------------- annotate in advance
 
-_WORKER: dict = {}
+# the tool of a worker process, per (model, parse): one process may fill stores of several
+# configurations (cmd_annotate with --workers 1 runs the jobs in the calling process)
+_WORKER: dict[tuple[str, bool], Udpipe] = {}
 
 
 def _work(args):
     doc, model, parse, window_chars, seed = args
-    if "tool" not in _WORKER:
-        _WORKER["tool"] = Udpipe(model, parse)
+    key = (str(model), bool(parse))
+    if key not in _WORKER:
+        _WORKER[key] = Udpipe(model, parse)
     t = time.perf_counter()
-    e = annotate_entry(doc, _WORKER["tool"], window_chars, seed)
+    e = annotate_entry(doc, _WORKER[key], window_chars, seed)
     return e, time.perf_counter() - t
 
 
-def annotate_docs(store: AnnotationStore, docs: list[dict], workers: int = 1, progress=None) -> dict:
-    """Annotate the documents that are not in the store yet (in parallel) and append them. Returns
+def annotate_docs(store: AnnotationStore, docs: list[dict], workers: int = 1, progress=None,
+                  refresh: bool = False) -> dict:
+    """Annotate the documents that are not in the store yet (in parallel) and append them. A
+    document whose text changed since it was stored is an error, or with `refresh` is annotated
+    again (the new entry replaces the old). Returns
     statistics: documents, sentences, tokens, dropped sentences, worker seconds, wall seconds and
     tokens per second."""
-    todo = [d for d in docs if d["id"] not in store]
-    st = Counter(documents_in_store_before=len(store), documents=len(todo))
+    changed = [d for d in docs if store.changed(d)]
+    if changed and not refresh:
+        store._check_text(changed[0], store.entry(changed[0]["id"]))    # raises, with what to do
+    todo = [d for d in docs if d["id"] not in store] + changed
+    st = Counter(documents_in_store_before=len(store), documents=len(todo), refreshed=len(changed))
     t0 = time.perf_counter()
     jobs = ((d, str(store.model_path), store.parse, store.window_chars, store.seed) for d in todo)
     if workers > 1:
@@ -428,7 +464,7 @@ def annotate_docs(store: AnnotationStore, docs: list[dict], workers: int = 1, pr
         pool, it = None, map(_work, jobs)
     try:
         for k, (e, sec) in enumerate(it, 1):
-            store.add(e)
+            store.add(e, replace=refresh)
             st["sentences"] += len(e["sentences"])
             st["tokens"] += sum(len(s[2]) for s in e["sentences"])
             st["window_chars"] += (e["window"][1] - e["window"][0]) if e["window"] else 0

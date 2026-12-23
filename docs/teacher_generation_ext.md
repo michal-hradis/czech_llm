@@ -57,6 +57,8 @@ out of production on purpose. All configs are in `configs/generation/`.
 | `tr.constrained_translate` (cs → en / de) | `constrained_passage` → `constrained_translate_teacher` | text | `teacher_ext_translation.yaml` | smoke |
 | `tr.align` (`from_task: tr.translate`) | `pivot_align` → `pivot_alignment` | alignment (no call) | `teacher_ext_translation.yaml` | smoke |
 | `tr.crosslingual_summary` (`from_task: tr.translate`) | `pivot_summary` → `crosslingual_summary_teacher` | text | `teacher_ext_translation.yaml` | smoke |
+| `comp.classify_then_extract` (`from_task: ext.ner`) | `classify_extract_from_ner` → `classify_extract_teacher` | spans of the passages in a category (#107) | `comp_select.yaml` | smoke |
+| `comp.filter_sort_extract` (`from_task: ext.events`) | `filter_sort_from_events` → `filter_sort_teacher` | event records filtered by topic and year, sorted (#107) | `comp_select.yaml` | smoke |
 
 `generic_text` and `topic_sections` are shared samplers (`interfaces.py`, `det/sections.py`);
 `translate` is the #23 generator. `ext.atomic_claims` (upstream of `rw.expand_notes`) is a #36
@@ -427,6 +429,84 @@ foreign text is a teacher translation of a contemporary Czech original (silver);
   teacher summarizes the Czech original, never seeing the translation. Gates: length (one sentence,
   2–3 sentences, ≤ 80 words), plain paragraph, language id not the input's. `mode: summary` only.
 
+## Composite tasks (#107)
+
+`select_extract.py`. The composition is code over component targets of the same run; a teacher
+call is made only for a component label that does not exist yet. `comp.retrieve_summarize` is in
+[generation_rag.md](generation_rag.md); `comp.ocr_extract_normalize` and `comp.translate_extracted`
+are held-out compositions (`tasks/variation.yaml`), never exported as training data.
+
+### Classify, then extract (`comp.classify_then_extract`)
+
+- **Passages:** 3–6 (config `n_passages`) accepted `label_set: all` `ext.ner` records of the run:
+  the upstream record and partner records of other documents and components from the task's
+  selection, each `item_words` long (default 20–150) and running text (at least one sentence end
+  per 40 words; menus, category lists and tables are not used). The entity spans are the ext.ner
+  records', not annotated again.
+- **Requested types:** records with nested annotation (`allow_nested: true`) give 1–3 types, the
+  first present in a passage hinted for the target category, the others drawn with osoba / místo /
+  organizace preferred; the answer keeps the outermost spans among the requested types ("Praze"
+  in "Univerzita Karlova v Praze" when only places are asked for). Outermost-only records give the
+  full type set only, since a requested entity inside an outer one of another type is missing
+  from them. The instruction says that the longer of two nested requested expressions is listed.
+- **Categories:** 2–4 topics of the `cls.custom_categories` inventory, hinted ones (two or more
+  stem hits in a passage) first, the rest random; names only, definitions or definitions with
+  exclusions (`definitions` weights). The target category is a topic hinted by the upstream
+  passage; in `empty_share` (0.12) of the instances one hinted by no passage.
+- **One teacher call** labels every passage with the `cls.custom_categories` prompt and checks
+  (multi-label, `jiné` alone), without seeing the target category or the entities. The answer is
+  then computed in code: the spans of the passages labelled with the target category, restricted
+  to the requested types, with the passage id as `source_id` (`zdroj` in `json_records`). The
+  labels, the selected passages and the hard negatives (passages outside the category with
+  entities of the requested types) are kept in `target.components`, never rendered; validation
+  recomputes the spans from them and the upstream records.
+- **Empty answers:** the unhinted target categories, plus `hinted_empty_keep` (0.25) of the hinted
+  ones that end empty (no passage labelled, or no entity of the types); the other hinted empty
+  ones are skipped after the call.
+- **Not generated:** `report_classification: true` (the passage ids in the answer); no second
+  classification prompt or judge.
+
+### Filter, sort and quote events (`comp.filter_sort_extract`)
+
+- **Documents:** 2–4 (config `n_documents`) accepted `ext.events` records of the run with
+  `event_filter: none` and the `datum` and `citace` fields, `doc_words` long (default 30–300),
+  running text. Partners are taken from the upstream record's component (other passages of the
+  same periodical volume or chronicle) first, then from its source and period, then from any
+  document (`strata.grouping`). The upstream record needs a dated event and the documents
+  together at least two distinct years. Events, ISO dates, descriptions, places and citations
+  are the ext.events records'. A date is there only when its year is written in the reporting
+  sentence; relative dates ("téhož roku", "později") are undated.
+- **Year condition** (`date_condition`): `po roce A`, `před rokem A`, `v letech A až B`, with A and
+  B drawn from the dated events' years so that events fall on both sides. Thresholds are whole
+  years, so a date of month or year precision never straddles one; the catalogue's
+  whole-interval rule is satisfied trivially.
+- **Topic:** a topic of the `cls.custom_categories` inventory hinted (stem hits) by the dated
+  events inside the condition; instances without such a hint are not made. In `hint_share`
+  (0.85) the most hinted topic, else a random other one (mostly empty answers). Names only or
+  with a definition (`definitions`).
+- **One teacher call** decides for each dated event inside the condition whether it concerns the
+  topic. It sees each event's description and citation, never the documents or the other
+  fields. Filter, sort and projection are code: the on-topic events, by date (chronological or
+  reverse), fields from `field_sets` (`datum` and `citace` always; `popis`, `misto`, `dokument`).
+  `dokument` is the document id and is shown as the displayed id (`czech_gen.present.ids`
+  remaps record fields of type `id`).
+- **Ties and duplicates:** equal dates in one document keep the text order, and the instruction
+  says so. An instance is skipped after the call when selected events of different documents
+  have the same or overlapping dates (possibly one event reported twice; there is no semantic
+  deduplication), or when two dates overlap without being equal (1938 and 1938-03 have no
+  defined order).
+- **Empty answers:** the random topics, plus `hinted_empty_keep` (0.25) of the hinted ones that
+  end empty; the other hinted empty ones are skipped after the call.
+- **Held-out:** the catalogue's example of a reserved heldout_composition combination ("topic
+  filter + reverse chronological + dokument field") is never generated (a reverse-sorted instance
+  drops `dokument`, and validation rejects the combination). bench-0.2 has no composite cases.
+  The held-out seed is not used, as for every task. Decided in review (#115): keep this
+  reservation, and version it in the catalogue when a benchmark with composite cases is frozen.
+  Skipping overlapping dates (no deduplication) and the empty-answer parameters were kept as
+  they are.
+- **Not generated:** `undated: include_null`, relative-date resolution, merging duplicate reports,
+  a second topic prompt or a judge.
+
 ## Running
 
 The smoke configs use `configs/teachers/gemma-4-31b.openrouter.yaml` (needs `OPENROUTER_API_KEY`);
@@ -446,7 +526,7 @@ Tasks with `from_task` need the upstream task's accepted records in the same run
 [teacher_generation.md](teacher_generation.md) for retries, the ledger and `teacher-status`.
 Tests: `tests/test_teacher_ext.py`, `tests/test_teacher_{extract,generate,labels,mentions,
 rewriting,schema}.py`, `tests/test_gen_translation.py`, `tests/test_gen_rename_routes.py`,
-`tests/test_correction_history.py`.
+`tests/test_correction_history.py`, `tests/test_select_extract.py`.
 
 ## Smoke results and known weaknesses
 
@@ -469,6 +549,17 @@ when reading the samples and not caught by any gate:
   speech.
 - **Archaisms:** invented words and wrong glosses (hence opt-in).
 - **Labels:** emotion almost always `žádná` on these sources.
+- **Classify, then extract** (`comp_select.yaml`, 120 ext.ner passages, 38 composite instances,
+  $0.006 for the classification calls): 31 accepted, 7 skipped (hinted target categories that
+  ended empty, beyond `hinted_empty_keep`), none rejected; 6 accepted answers empty (19 %), 27 with
+  a hard negative passage, on average 4.8 entities. The entity errors are the ext.ner teacher's
+  (an initialism taken as an organization).
+- **Filter, sort and quote events** (`comp_select.yaml`, 300 ext.events passages of which 65 have a
+  dated event, 28 composite instances, $0.0013 for the topic calls and $0.069 for ext.events): 24
+  accepted, 4 skipped (hinted topics that ended empty), none rejected; 9 accepted answers empty,
+  1.2 events per answer on average. Few passages have a sentence with a written year, so the
+  composite uses about one ext.events record in ten as its upstream record; some topic
+  decisions are generous (a death of a teacher counted as školství).
 
 ## Limitations
 

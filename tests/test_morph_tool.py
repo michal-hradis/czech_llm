@@ -140,6 +140,59 @@ def test_conllu_with_ranges_and_multiword_tokens():
     assert toks[2][:3] == ["šli", "jít", "VERB"] and toks[2][5:7] == [0, "root"] and toks[0][5:7] == [3, "mark"]
 
 
+def test_multiword_token_ending_a_sentence_does_not_leak_into_the_next():
+    text = "Šel jsem, abychom. Ano."
+    conllu = ("1\tŠel\tjít\tVERB\t_\t_\t0\troot\t_\tTokenRange=0:3\n"
+              "2\tjsem\tbýt\tAUX\t_\t_\t1\taux\t_\tTokenRange=4:8\n"
+              "3\t,\t,\tPUNCT\t_\t_\t1\tpunct\t_\tTokenRange=8:9\n"
+              "4-5\tabychom\t_\t_\t_\t_\t_\t_\t_\tTokenRange=10:17\n"
+              "4\taby\taby\tSCONJ\t_\t_\t1\tmark\t_\t_\n"
+              "5\tbychom\tbýt\tAUX\t_\t_\t1\taux\t_\tSpaceAfter=No\n"
+              "\n"
+              "1\tAno\tano\tPART\t_\t_\t0\troot\t_\tTokenRange=19:22\n"
+              "2\t.\t.\tPUNCT\t_\t_\t1\tpunct\t_\tTokenRange=22:23\n\n")
+    sents, dropped = T.parse_conllu(conllu, text)
+    assert dropped == 0 and len(sents) == 2
+    (a1, b1, t1, m1), (a2, b2, t2, m2) = sents
+    assert m1 == [[4, 5, "abychom", 10, 17]] and t1[-1][7:] == [10, 17]
+    # the next sentence's ids start at 1 again: its words are not inside the previous multiword token
+    assert m2 == [] and [t[0] for t in t2] == ["Ano", "."] and [t[7:] for t in t2] == [[19, 22], [22, 23]]
+    assert (a2, b2) == (19, 23)
+
+
+def test_workers_keep_one_tool_per_model_and_parser_setting(tool_env, det_pool, tmp_path, monkeypatch):   # noqa: F811
+    """One process filling two stores of different configurations (cmd_annotate, --workers 1)
+    annotates each with its own tool."""
+    made = []
+
+    class Tagged(FakeUdpipe):
+        def __init__(self, model, parse=True):
+            super().__init__(model, parse)
+            self.model = str(model)
+            made.append((self.model, parse))
+
+        def __call__(self, text, offset=0):
+            sents, dropped = super().__call__(text, offset)
+            for s in sents:
+                for t in s[2]:
+                    t[6] = f"{t[6]}|{'parse' if self.parse else 'tag'}|{self.model[-8:]}"
+            return sents, dropped
+
+    monkeypatch.setattr(T, "Udpipe", Tagged)
+    monkeypatch.setattr(T, "_WORKER", {})
+    other = tmp_path / "other.udpipe"
+    other.write_bytes(b"another model")
+    docs = [d for d in det_pool.docs() if d["source"] == "wikipedia"][:2]
+    a = T.AnnotationStore(tmp_path / "a", tool_env["model"], parse=True)
+    b = T.AnnotationStore(tmp_path / "b", other, parse=False)
+    T.annotate_docs(a, docs)
+    T.annotate_docs(b, docs)
+    assert len(made) == 2 and {p for _, p in made} == {True, False}
+    for st, want in ((a, f"parse|{str(tool_env['model'])[-8:]}"), (b, f"tag|{str(other)[-8:]}")):
+        rels = {t["deprel"].split("|", 1)[1] for d in docs for _, s in st.sentences(d) for t in s["tokens"]}
+        assert rels == {want}
+
+
 def test_windows_are_paragraph_runs_and_depend_only_on_the_document():
     pars = [" ".join(["Věta číslo jedna je tady."] * 8) for _ in range(6)]
     doc = {"id": "x:1", "text": "\n\n".join(pars)}
@@ -163,8 +216,18 @@ def test_store_annotates_once_and_resumes(tool_env, det_pool):   # noqa: F811
     for (a, b), s in again.sentences(doc):
         assert doc["text"][a:b] == s["text"] and s["tokens"][0]["id"] == 1
         assert all(t["form"] in s["text"] for t in s["tokens"])
-    # a changed document text is not served from the store
-    assert again.sentences({**doc, "text_sha1": "0" * 40}) is None
+    # a changed document text is an error that says what to do, never silently unusable
+    changed = {**doc, "text_sha1": "0" * 40}
+    with pytest.raises(T.StoreError, match="--refresh"):
+        again.sentences(changed)
+    with pytest.raises(T.StoreError, match="--refresh"):
+        again.ensure(changed)
+    with pytest.raises(T.StoreError, match="--refresh"):
+        T.annotate_docs(again, [changed])
+    rep = T.annotate_docs(again, [changed], refresh=True)
+    assert rep["refreshed"] == 1 and again.sentences(changed) and not again.changed(changed)
+    reopened = T.AnnotationStore(tool_env["store"], tool_env["model"])
+    assert reopened.entry(doc["id"])["text_sha1"] == "0" * 40          # the refreshed entry wins
     # another configuration in the same directory is refused
     with pytest.raises(T.StoreError):
         T.AnnotationStore(tool_env["store"], tool_env["model"], parse=False)

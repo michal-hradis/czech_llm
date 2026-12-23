@@ -105,7 +105,7 @@ Tests need no data (synthetic corpus in `tests/gen_corpus.py`): `uv run pytest t
 | `report DIR... [--comparison DIR...] [--export D] --out R [--gpus [RUN:]P=N...] [--per-cell N]` | dataset report and inspection samples; exits 1 on an exclusion violation ([pilot.md](pilot.md)) |
 | `morph-agreement --config C --out DIR` | teacher-route morphology vs. UD gold on the same sentences ([pilot.md](pilot.md)) |
 | `tool-agreement --config C --out DIR [--raw]` | UDPipe on the sampled UD sentences vs. the gold, by training-overlap group ([generation_deterministic.md](generation_deterministic.md#tool-silver-morphology-52)) |
-| `annotate --config C [--workers N] [--factor F] [--max-docs N]` | fill the UDPipe annotation store of the `tool_silver` routes in advance; sampling otherwise annotates on demand ([generation_deterministic.md](generation_deterministic.md#tool-silver-morphology-52)) |
+| `annotate --config C [--workers N] [--factor F] [--max-docs N] [--refresh]` | fill the UDPipe annotation store of the `tool_silver` routes in advance; sampling otherwise annotates on demand. `--refresh` annotates again stored documents whose text changed ([generation_deterministic.md](generation_deterministic.md#tool-silver-morphology-52)) |
 
 ## Task-family docs
 

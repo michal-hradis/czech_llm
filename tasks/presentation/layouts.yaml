@@ -50,6 +50,8 @@ labels:
   translation_source: {labels: [Originál, Výchozí text, Zdrojový text], tag: original}
   translation: {labels: [Překlad, Překlad ke kontrole, Český překlad], tag: preklad}
   notes: {labels: [Poznámky, Body, Podklady], tag: poznamky}
+  texts: {labels: [Pasáže, Texty, Úryvky], tag: pasaze}
+  documents: {labels: [Dokumenty, Zápisy, Texty], tag: dokumenty}
 
 # displayed identifiers of items and candidates: the scheme is drawn per example, the canonical
 # ids of the record never change (czech_gen/present/ids.py)
