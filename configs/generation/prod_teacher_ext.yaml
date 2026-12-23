@@ -1,0 +1,151 @@
+# Production dataset (#9), the teacher tasks added after the pilot: keyphrases, keywords,
+# extractive/title/structured summaries, topic and custom categories, shortening (#34) and the claim tasks (#36). Checked on a representative 1 % sample first
+# (docs/production.md); hist.orthography_normalize is left out after it. Teacher: the FP8 Gemma 4 31B with the #6/#32 serving
+# settings, one data-parallel endpoint for all production teacher runs (docs/production.md):
+#
+#   GPUS=1,3,5,6 DP=4 PORT=8016 MODEL=RedHatAI/gemma-4-31B-it-FP8-block MAX_LEN=16384 GPU_UTIL=0.92 \
+#       MAX_SEQS=256 REVISION=5f5219032b1eff7a928d54a3f89c363ec6d3f57e VLLM=../vllm-venv/bin/vllm \
+#       scripts/serve_vllm.sh --reasoning-parser gemma4 --limit-mm-per-prompt '{"image": 0, "video": 0}'
+#   D=$CZECH_CORPUS_DATA/generation/prod-teacher-ext
+#   uv run czech-gen sample      --config configs/generation/prod_teacher_ext.yaml --out $D [--n-scale 0.25]
+#   uv run czech-gen teacher-run --config configs/generation/prod_teacher_ext.yaml --out $D
+#   uv run czech-gen generate    --config configs/generation/prod_teacher_ext.yaml --out $D   # projections
+#   uv run czech-gen validate    --config configs/generation/prod_teacher_ext.yaml --out $D
+#
+# n is the number of instances.
+name: prod-teacher-ext
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 9
+source_rules: [wikipedia_body]
+
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 384
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+
+tasks:
+  # ---- extraction and summarization
+  ext.keyphrases:
+    n: 15000
+    sampler: generic_text
+    generator: keyphrase_teacher
+    length_words: [60, 300]
+    parameters:
+      k: {choice: {3: 1, 5: 2, 7: 1, 10: 1}}
+      phrase_length: {choice: {both: 2, words: 1, phrases: 1}}
+    mixture: {by: period_group, weights: {contemporary: 3, historical: 1}}
+  sum.keywords_generate:
+    n: 15000
+    sampler: generic_text
+    generator: keywords_teacher
+    length_words: [60, 400]
+    parameters:
+      n: {choice: {3: 1, 5: 2, 7: 1}}
+      kind: {choice: {keywords: 2, topic_labels: 1}}
+    mixture: {by: text_origin, weights: {born_digital: 2, transcription: 1, ocr: 1}}
+  sum.extractive:                    # 5k: weak sentence choices on listings (1 % check)
+    n: 5000
+    sampler: sentence_run
+    generator: extractive_teacher
+    length_words: [100, 800]
+    n_sentences: [8, 25]
+    select_all_share: 0.02
+    parameters:
+      k: {choice: {1: 1, 2: 2, 3: 2, 4: 1, 5: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
+  sum.title:
+    n: 15000
+    sampler: title_passage
+    generator: title_teacher
+    length_words: [40, 600]
+    parameters:
+      kind: {choice: {title: 3, annotation: 2}}        # only these two have presentation cores
+      style: {choice: {neutral: 2, newspaper: 1, scholarly: 1}}
+    mixture: {by: text_origin, weights: {born_digital: 4, transcription: 2, ocr: 1}}  # OCR names get invented
+  sum.structured:
+    n: 8000
+    sampler: structured_passage
+    generator: structured_teacher
+    length_words: [80, 600]
+    sparse_share: 0.15
+    plain_share: 0.15
+    parameters:
+      mode: {choice: {timeline: 1, arguments: 1, thesis: 1}}   # timelines can drop undatable events
+      max_items: {choice: {3: 1, 4: 1, 5: 1, 6: 1, 8: 1}}
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
+  # ---- classification
+  cls.topic:
+    n: 15000
+    sampler: topic_passage
+    generator: topic_teacher
+    length_words: [40, 300]
+    escape_share: 0.1
+    hint_share: 0.6
+    parameters:
+      label_mode: {choice: {single: 2, multi: 1}}
+      label_source: teacher
+      definitions: {choice: {names_only: 2, with_definitions: 1}}
+      label_set_size: {choice: {4: 1, 5: 1, 6: 1, 8: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
+  cls.custom_categories:
+    n: 8000
+    sampler: category_items
+    generator: categories_teacher
+    length_words: [60, 900]
+    item_words: [15, 150]
+    hint_share: 0.75
+    parameters:
+      multi_label: {choice: {true: 2, false: 1}}
+      definitions: {choice: {names_only: 1, with_definitions: 1, with_exclusions: 1}}
+      uncertain_label: {choice: {none: 3, nelze rozhodnout: 1}}
+      n_items: {choice: {3: 1, 4: 1, 5: 1, 6: 1}}
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
+  # ---- rewriting
+  rw.shorten:
+    n: 15000
+    sampler: shorten_passage
+    generator: shorten_teacher
+    length_words: [80, 400]
+    within_limit_share: 0.06
+    mixture: {by: period_group, weights: {contemporary: 3, historical: 1}}
+  # ---- claims (#36): one claim annotation per passage, then verification and projections
+  ext.atomic_claims:                 # 10k: reversed relations and misattributed evidence (1 % check)
+    n: 10000
+    sampler: generic_text
+    generator: claims_teacher
+    length_words: [60, 180]
+    select: {genre: [news, periodical, encyclopedic]}
+    parameters:
+      include_inferred: {choice: {false: 2, true: 1}}
+      structure: {choice: {claims: 2, with_triples: 1}}
+      claim_types: {choice: {all: 3, facts_only: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
+  sem.claim_verify:
+    n: 10000
+    from_task: ext.atomic_claims
+    sampler: claims_to_verify
+    generator: claim_verifier
+    label_from: verifier
+    length_words: [40, 200]
+    retrieval_docs: 15000
+    parameters:
+      claim_kind: {choice: {supported: 1, refuted: 1, not_enough_info: 1}}
+      n_passages: {choice: {1: 1, 2: 2, 3: 2}}
+  sem.nli:
+    n: 10000
+    from_task: ext.atomic_claims
+    sampler: claims_to_nli
+    generator: nli_verifier
+    label_from: verifier
+    length_words: [10, 120]
+    labels: {entailment: 1, contradiction: 1, neutral: 1}
+  ext.statements:
+    n: 3000
+    from_task: ext.atomic_claims
+    sampler: statements_from_claims
+    generator: statements_projection
+    parameters: {statement_type: {choice: {fact: 1, opinion: 1}}}

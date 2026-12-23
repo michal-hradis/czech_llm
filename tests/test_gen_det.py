@@ -504,3 +504,19 @@ def test_registry_covers_the_task_table():
         assert s in registry.SAMPLERS and g in registry.GENERATORS
         method = CAT.task(tid)["generation"]["method"]
         assert method in ("deterministic", "annotation", "hybrid"), tid
+
+
+def test_synthetic_ocr_from_any_transcription(det_pool, tmp_path):
+    """`synthetic_from: transcription` (#9) widens the synthetic OCR pool to every Wikisource
+    transcription the task selects, e.g. 1945-1989; without it only historical ones are used."""
+    src = next(d for d in det_pool.docs() if d["source"] == "wikisource" and d["text_origin"] == "transcription")
+    late = {**src, "id": "ws-late", "component": "comp:ws-late", "period": "1945-1989", "year": 1960}
+    pool = SourcePool([*det_pool.docs(), late], det_pool.exclusions)
+    spec = dict(length_words=[30, 200], parameters={"input_kind": "synthetic"},
+                select={"period": ["1945-1989"]})
+    _, _, _, recs = run_tasks(pool, tmp_path, task("corr.ocr_correct", 2, **spec), name="hist")
+    assert not accepted(recs, "corr.ocr_correct")
+    _, _, _, recs = run_tasks(pool, tmp_path, task("corr.ocr_correct", 2, synthetic_from="transcription", **spec),
+                              name="any")
+    got = accepted(recs, "corr.ocr_correct")
+    assert got and all(r["sources"][0]["doc_id"] == "ws-late" for r in got)

@@ -28,7 +28,7 @@ from pathlib import Path
 
 from czech_infer.store import read_results
 
-from .run import Run, status
+from .run import Run, status, unfinished
 from .store import read_records
 from .validate import check_record
 
@@ -42,7 +42,7 @@ def _print(obj) -> None:
 
 
 def cmd_sample(args) -> None:
-    run = _run(args)
+    run = Run.from_config(args.config, n_scale=args.n_scale)
     print(json.dumps(run.pool.provenance(), ensure_ascii=False), file=sys.stderr)
     store = run.open(args.out, "sample")
     rep = run.sample(store)
@@ -104,6 +104,9 @@ def cmd_teacher_run(args) -> None:
     finally:
         store.close(rep or {"interrupted": True})
     _print(rep)
+    left = unfinished(args.out)
+    if left:     # a normal end (max_rounds, no new answers) can leave open jobs: say so, validate --complete fails
+        print(f"WARNING: instances without a record (unfinished): {left}", file=sys.stderr)
 
 
 def cmd_teacher_status(args) -> None:
@@ -134,8 +137,11 @@ def cmd_validate(args) -> None:
         if problems:
             bad[rec["task_id"]] += 1
             print(f"{rec['record_id']}: {problems}", file=sys.stderr)
-    _print({"records": n, "with_problems": dict(bad)})
-    if bad:
+    left = unfinished(args.out) if args.complete else {}
+    _print({"records": n, "with_problems": dict(bad)} | ({"unfinished": left} if args.complete else {}))
+    if left:
+        print(f"incomplete run: sampled instances without a terminal record: {left}", file=sys.stderr)
+    if bad or left:
         sys.exit(1)
 
 
@@ -209,6 +215,14 @@ def main(argv=None) -> None:
         p = sub.add_parser(name)
         p.add_argument("--config", required=True)
         p.add_argument("--out", required=True, help="run directory")
+        if name == "validate":
+            p.add_argument("--complete", action="store_true",
+                           help="also fail if a sampled instance has no terminal record (accepted, rejected, "
+                                "skipped); cells the sampler left short do not count")
+        if name == "sample":
+            p.add_argument("--n-scale", type=float, default=None,
+                           help="sample a batch: every task's n times this factor (0-1, rounded up); "
+                                "a later larger factor or the full config extends the same run")
         p.set_defaults(fn=fn)
     p = sub.add_parser("teacher-collect")
     p.add_argument("--config", required=True)

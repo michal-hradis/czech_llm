@@ -13,7 +13,9 @@
 #   MAX_LEN     max model length (prompt + output), default 8192; raise only if requests need it
 #   DTYPE       default bfloat16; QUANT sets --quantization (e.g. fp8)
 #   GPU_UTIL    fraction of GPU memory for weights + KV cache, default 0.85
-#   TP          tensor parallel size, default 1 (must equal the number of GPUS)
+#   TP          tensor parallel size, default 1
+#   DP          data parallel size, default 1: DP replicas behind one endpoint, each on TP GPUs
+#               (the number of GPUS must equal TP x DP), e.g. GPUS=1,3,5,6 DP=4
 #   MAX_SEQS    --max-num-seqs (concurrent sequences in a batch), default: vLLM's
 #   MAX_BATCHED --max-num-batched-tokens (prefill chunk budget), default: vLLM's
 #   REVISION    HF revision to load (record it as model_revision in the runner config)
@@ -31,11 +33,12 @@ MAX_LEN=${MAX_LEN:-8192}
 DTYPE=${DTYPE:-bfloat16}
 GPU_UTIL=${GPU_UTIL:-0.85}
 TP=${TP:-1}
+DP=${DP:-1}
 VLLM=${VLLM:-vllm}
 
 n_gpus=$(awk -F, '{print NF}' <<<"$GPUS")
-if [[ "$n_gpus" != "$TP" ]]; then
-    echo "GPUS=$GPUS has $n_gpus GPU(s) but TP=$TP; use one replica per GPU or set TP to match" >&2
+if [[ "$n_gpus" != "$((TP * DP))" ]]; then
+    echo "GPUS=$GPUS has $n_gpus GPU(s) but TP=$TP x DP=$DP; set TP and DP to match" >&2
     exit 1
 fi
 
@@ -45,6 +48,7 @@ nvidia-smi --query-gpu=index,memory.used,memory.total,utilization.gpu --format=c
 args=(serve "$MODEL" --host 127.0.0.1 --port "$PORT" --dtype "$DTYPE" --max-model-len "$MAX_LEN"
       --gpu-memory-utilization "$GPU_UTIL" --tensor-parallel-size "$TP"
       --served-model-name "${SERVED_NAME:-$MODEL}")
+[[ "$DP" != 1 ]] && args+=(--data-parallel-size "$DP")
 [[ -n "${QUANT:-}" ]] && args+=(--quantization "$QUANT")
 [[ -n "${MAX_SEQS:-}" ]] && args+=(--max-num-seqs "$MAX_SEQS")
 [[ -n "${MAX_BATCHED:-}" ]] && args+=(--max-num-batched-tokens "$MAX_BATCHED")

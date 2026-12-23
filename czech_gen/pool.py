@@ -11,6 +11,7 @@ The pool reads only the configured splits (default: train). The test split is ne
 from __future__ import annotations
 
 import gzip
+import re
 import json
 from collections import Counter
 from pathlib import Path
@@ -19,6 +20,11 @@ from typing import Iterable, Iterator
 from czech_corpus.utils import DATASET_DIR
 
 from .exclusions import ExclusionError, Exclusions, file_sha256
+
+
+def _sha1(text: str) -> str:
+    from .schema import text_sha1
+    return text_sha1(text)
 
 ALLOWED_SPLITS = ("train", "validation")
 
@@ -44,6 +50,27 @@ FLAGS = {
     "headings": lambda d: d["source"] in ("wikipedia", "wikisource"),
     "multi_article": lambda d: d["source"] == "semant" and d.get("genre") == "periodical",
 }
+
+
+# Source text rules (run config `source_rules: [...]`, #9). A rule keeps a prefix of a
+# document's text, so every offset into the kept text is an offset into the original document
+# (spans, text_sha1 and the exclusion checks are unchanged); samplers simply never see the rest.
+_WIKIPEDIA_FOOTER = re.compile(r"(?m)^[ \t]*(?:Odkazy|Reference|Externí odkazy|Související články)[ \t]*$")
+
+
+def _wikipedia_body(doc: dict) -> int | None:
+    """Wikipedia: the text before the first appendix heading (Odkazy, Reference, Externí odkazy,
+    Související články). The appendix holds reference and literature lists, related-article and
+    external-link lists and the category lines, which make low-value passages (the pilot, #8,
+    found such footer material in about 11 % of its Wikipedia-text records). Headings such as
+    Poznámky, Galerie or Bibliografie also occur inside articles and do not cut."""
+    if doc["source"] != "wikipedia":
+        return None
+    m = _WIKIPEDIA_FOOTER.search(doc["text"])
+    return m.start() if m else None
+
+
+SOURCE_RULES = {"wikipedia_body": _wikipedia_body}
 
 
 def has_flag(doc: dict, flag: str) -> bool:
@@ -130,7 +157,31 @@ class SourcePool:
         `requires` flags (all must hold)."""
         return [d for d in self.docs() if matches(d, select)]
 
+    def apply_source_rules(self, rules) -> dict:
+        """Keep the prefix a source rule (SOURCE_RULES) chooses of each document's text. The
+        documents are replaced by copies (another pool sharing them is unaffected); text_sha1
+        stays that of the full text, so records still name the document version. Returns
+        {rule: {documents, chars_removed}}."""
+        unknown = [r for r in rules or [] if r not in SOURCE_RULES]
+        if unknown:
+            raise ValueError(f"unknown source rules {unknown} (known: {sorted(SOURCE_RULES)})")
+        stats = {}
+        for rule in rules or []:
+            n = removed = 0
+            for k, d in list(self._docs.items()):
+                cut = SOURCE_RULES[rule](d)
+                if cut is None or cut >= len(d["text"]):
+                    continue
+                self._docs[k] = {**d, "text": d["text"][:cut].rstrip(), "text_sha1": d.get("text_sha1") or
+                                 _sha1(d["text"]), "source_rules": [*(d.get("source_rules") or []), rule]}
+                n += 1
+                removed += len(d["text"]) - len(self._docs[k]["text"])
+            stats[rule] = {"documents": n, "chars_removed": removed}
+        self.source_rules = list(rules or [])
+        return stats
+
     def provenance(self) -> dict:
         return {"dataset_version": self.dataset_version, "dataset_build_sha256": self.dataset_build_sha256,
                 "splits": list(self.splits), "exclusions": self.exclusions.summary(),
-                "documents": len(self._docs), "excluded": dict(sorted(self.excluded.items()))}
+                "documents": len(self._docs), "excluded": dict(sorted(self.excluded.items())),
+                **({"source_rules": self.source_rules} if getattr(self, "source_rules", None) else {})}

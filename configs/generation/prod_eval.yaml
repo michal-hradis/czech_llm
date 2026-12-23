@@ -1,0 +1,46 @@
+# Production dataset (#9), response evaluation (#36): flawed responses with known errors,
+# refinement and instruction-compliance labels, built from accepted production records of the
+# other production and pilot runs (deterministic perturbations; no teacher call). Run after them:
+#
+#   D=$CZECH_CORPUS_DATA/generation/prod-eval
+#   uv run czech-gen sample   --config configs/generation/prod_eval.yaml --out $D
+#   uv run czech-gen generate --config configs/generation/prod_eval.yaml --out $D
+#   uv run czech-gen validate --config configs/generation/prod_eval.yaml --out $D
+#
+# A response from a teacher record is silver, as its upstream record.
+name: prod-eval
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 9
+source_rules: [wikipedia_body]
+tasks:
+  eval.response_errors:
+    n: 15000
+    sampler: flawed_response
+    generator: response_errors
+    from_runs: &upstream
+      - $CZECH_CORPUS_DATA/generation/prod-local
+      - $CZECH_CORPUS_DATA/generation/prod-teacher
+      - $CZECH_CORPUS_DATA/generation/prod-rag
+      - $CZECH_CORPUS_DATA/generation/prod-rag-focus
+      - $CZECH_CORPUS_DATA/generation/prod-search
+    parameters: {n_errors: {choice: {0: 1, 1: 2, 2: 1}}}
+    format_share: 0.2
+    max_words: 700
+  eval.refine:
+    n: 10000
+    sampler: flawed_response
+    generator: refined_response
+    from_runs: *upstream
+    parameters: {n_errors: {choice: {0: 1, 1: 3, 2: 1}}, feedback: {choice: {given: 1, none: 1}}}
+    format_share: 0.2
+    max_words: 700
+  eval.instruction_compliance:
+    n: 10000
+    sampler: compliance_response
+    generator: compliance_labels
+    from_runs: *upstream
+    parameters: {n_violations: {choice: {0: 1, 1: 2, 2: 1}}}
+    max_words: 700

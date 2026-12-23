@@ -1,0 +1,252 @@
+# Production dataset (#9), local part: deterministic and UD annotation (gold) targets.
+# Continues the pilot's local runs (no span is used twice for a task); see docs/production.md
+# for the mixture, its rationale and the run procedure.
+#
+#   D=$CZECH_CORPUS_DATA/generation/prod-local
+#   uv run czech-gen sample   --config configs/generation/prod_local.yaml --out $D
+#   uv run czech-gen generate --config configs/generation/prod_local.yaml --out $D
+#   uv run czech-gen validate --config configs/generation/prod_local.yaml --out $D
+#
+# n is the number of new instances. passages_per_document gives several non-overlapping
+# passages of a long document per task (historical transcriptions and OCR are long and few);
+# source_rules drops Wikipedia appendices (references, links, categories) from passage sampling.
+name: prod-local
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 9
+continues: [pilot-local, pilot-local-2]
+source_rules: [wikipedia_body]
+tasks:
+  # ---- correction
+  corr.diacritics_restore:
+    n: 40000
+    sampler: strip_diacritics
+    generator: restore_diacritics
+    max_per_component: 3             # pages of one historical work are distinct passages
+    length_words: [20, 150]
+    passages_per_document: 8
+    parameters: {removal: {choice: {full: 6, partial: 3, none: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  corr.whitespace_hyphenation:
+    n: 30000
+    sampler: layout_reflow
+    generator: restore_layout
+    max_per_component: 3             # pages of one historical work are distinct passages
+    length_words: [30, 200]
+    passages_per_document: 8
+    parameters: {operations: {choice: {all: 3, word_boundaries: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  corr.spelling_correct:
+    n: 40000
+    sampler: spelling_noise
+    generator: spelling_inverse
+    length_words: [20, 150]
+    passages_per_document: 2
+    parameters:
+      error_types: {choice: {all: 4, typos: 1, orthography: 2, capitalization: 1}}
+      n_errors: {choice: {0: 1, 1: 2, 2: 2, 3: 2, 4: 1, 6: 1}}
+    mixture: {by: source, weights: {wikipedia: 1, butlcc: 1, ud: 1}}
+  corr.punctuation_restore:
+    n: 35000
+    sampler: punctuation_strip
+    generator: restore_punctuation
+    length_words: [20, 150]
+    passages_per_document: 2
+    parameters: {scope: {choice: {commas_only: 1, all_punctuation: 1, punctuation_and_case: 2}}}
+  corr.ocr_correct:
+    n: 30000
+    sampler: ocr_passages
+    generator: ocr_reference
+    max_per_component: 4
+    length_words: [30, 200]
+    passages_per_document: 8
+    synthetic_from: transcription      # also 1945-1989 transcriptions (the catalogue's periods)
+    parameters: {noise_level: {choice: {clean: 1, light: 3, medium: 3, heavy: 1}}}
+    mixture: {by: text_origin, weights: {transcription: 1}}      # synthetic noise on clean text
+  corr.ocr_flag:
+    n: 15000
+    sampler: ocr_passages
+    generator: ocr_reference
+    max_per_component: 4
+    length_words: [30, 200]
+    passages_per_document: 8
+    synthetic_from: transcription
+    noise_levels: {clean: 1, light: 3, medium: 3}
+    mixture: {by: text_origin, weights: {transcription: 1}}
+  corr.artifact_cleanup:
+    n: 10000
+    sampler: page_furniture
+    generator: artifact_removal
+    max_per_component: 3             # pages of one historical work are distinct passages
+    length_words: [150, 400]
+    passages_per_document: 2
+    unchanged_share: 0.15
+    parameters:
+      artifact_types: {choice: {all: 6, running_head: 1, page_number: 1, catchword: 1, footnote_marker: 1}}
+      return: {choice: {clean_text: 3, removed_lines: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  corr.duplicate_remove:
+    n: 6000
+    sampler: duplicate_units
+    generator: duplicate_removal
+    passages_per_document: 3
+    max_per_component: 3             # pages of one historical work are distinct passages
+    length_words: [60, 300]
+    parameters: {unit: {choice: {line: 1, sentence: 1, paragraph: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  corr.ocr_select:                     # 3k only: the best hypothesis is often the longest (#28)
+    n: 3000
+    sampler: ocr_hypotheses
+    generator: best_hypothesis
+    passages_per_document: 3
+    max_per_component: 4
+    length_words: [60, 320]
+    n_hypotheses: [2, 4]
+    parameters:
+      misreadings: {choice: {any: 2, nonwords: 1}}
+      margin: {choice: {clear: 2, small: 1}}
+  corr.ocr_consolidate:
+    n: 4000
+    sampler: ocr_hypotheses
+    generator: consolidated_text
+    passages_per_document: 3
+    max_per_component: 4
+    length_words: [60, 320]
+    n_hypotheses: [2, 4]
+    redundant_share: 0.1
+    parameters:
+      misreadings: {choice: {any: 1, nonwords: 1}}
+  # ---- segmentation and structure
+  seg.reorder:
+    n: 30000
+    sampler: reorder_units
+    generator: document_order_v2
+    max_per_component: 3             # pages of one historical work are distinct passages
+    passages_per_document: 8
+    parameters:
+      unit: {choice: {sentence: 3, paragraph: 1, line: 1}}
+      n_items: {choice: {3: 1, 4: 1, 5: 1, 6: 1, 7: 1}}
+      id_style: {choice: {letters: 2, numbers: 1}}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 2, born_digital: 2}}
+  seg.split:
+    n: 20000
+    sampler: split_units
+    generator: gold_segments
+    length_words: [20, 200]
+    passages_per_document: 2
+    parameters: {unit: {choice: {sentence: 3, paragraph: 1}}}
+  seg.intruder:
+    n: 20000
+    sampler: intruder_items
+    generator: inserted_item
+    max_per_component: 3             # pages of one historical work are distinct passages
+    passages_per_document: 8
+    parameters: {may_be_none: {choice: {true: 1, false: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  seg.insertion_point:
+    n: 20000
+    sampler: insertion_gaps
+    generator: removed_gap
+    max_per_component: 3             # pages of one historical work are distinct passages
+    passages_per_document: 8
+    parameters: {may_be_none: {choice: {true: 1, false: 2}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  seg.discontinuity:
+    n: 8000
+    sampler: line_defects
+    generator: defect_spans
+    max_per_component: 3             # pages of one historical work are distinct passages
+    length_words: [60, 300]
+    passages_per_document: 2
+    parameters: {defect_types: {choice: {all: 4, duplicate: 1, gap: 1, swap: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  seg.structure_restore:
+    n: 4000
+    sampler: structure_passages
+    generator: markdown_structure
+    max_per_component: 3             # pages of one historical work are distinct passages
+    length_words: [30, 400]
+    passages_per_document: 2
+    max_heading_words: 15
+    parameters:
+      bullets_kept: {choice: {true: 3, false: 2}}
+    mixture: {by: source, weights: {wikisource: 3, wikipedia: 1}}
+  # ---- versions and selective edits
+  ext.text_diff:
+    n: 10000
+    sampler: text_versions
+    generator: version_changes
+    max_per_component: 3             # pages of one historical work are distinct passages
+    length_words: [40, 250]
+    passages_per_document: 2
+    lexicon_share: 0.5
+    parameters:
+      unit: {choice: {word: 1, sentence: 1}}
+      n_changes: {choice: {0: 2, 1: 3, 2: 4, 3: 3, 4: 2, 5: 1}}     # more no-change controls (#28)
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  rw.selective_edit:
+    n: 10000
+    sampler: selective_edits
+    generator: selective_target
+    max_per_component: 3             # pages of one historical work are distinct passages
+    length_words: [40, 300]
+    passages_per_document: 2
+    pattern_kinds: {word: 2, phrase: 1, name: 1}
+    distractor_share: 0.5
+    max_removed_share: 0.5
+    parameters:
+      operation: {choice: {replace: 1, remove: 1, redact: 1, remove_sentence: 1}}
+      occurrence: {choice: {all: 2, first: 1, last: 1}}
+      n_matches: {choice: {0: 1, 1: 3, 2: 3, 3: 2, 4: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  # ---- generation
+  gen.infill:
+    n: 30000
+    sampler: infill_gaps
+    generator: masked_original
+    max_per_component: 3             # pages of one historical work are distinct passages
+    length_words: [30, 250]
+    passages_per_document: 8
+    parameters:
+      gap_unit: {choice: {word: 3, sentence: 2, paragraph: 1}}
+      n_gaps: {choice: {1: 3, 2: 1, 3: 1}}
+      output_scope: {choice: {gap_only: 3, full_text: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  # ---- classification
+  cls.period_estimate:
+    n: 15000
+    sampler: period_passage
+    generator: metadata_period
+    max_per_component: 3             # pages of one historical work are distinct passages
+    length_words: [30, 200]
+    passages_per_document: 2
+    parameters:
+      granularity: {choice: {period: 3, coarse: 1, decade: 1}}
+      years_masked: {choice: {true: 4, false: 1}}
+    mixture: {by: period, weights: {"1800-1849": 1, "1850-1899": 1, "1900-1944": 1, "1945-1989": 1, "1990-2009": 1, "2010+": 1}}
+  # ---- morphology (UD gold)
+  morph.lemmatize:
+    n: 25000
+    sampler: ud_sentences
+    generator: ud_annotation
+    length_words: [5, 60]
+    passages_per_document: 6
+    parameters:
+      mode: {choice: {all_words: 2, selected: 1}}
+      lemma_convention: {choice: {ud: 1, dictionary: 1}}
+  morph.pos_tag:
+    n: 20000
+    sampler: ud_sentences
+    generator: ud_annotation
+    length_words: [5, 50]
+    passages_per_document: 6
+    parameters: {mode: {choice: {all_words: 2, selected: 1}}}
+  morph.feature_identify:
+    n: 20000
+    sampler: ud_sentences
+    generator: ud_annotation
+    length_words: [4, 40]
+    passages_per_document: 6
+    sentences: [1, 2]
