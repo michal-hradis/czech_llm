@@ -571,6 +571,8 @@ def _records(rendering, t, source, opts):
     if rendering == "json":
         return _dumps([{k: r.get(k) for k in keys} for r in recs])
     if rendering == "json_object":
+        if t.get("as_list"):
+            raise NotDetermined("the target is a list of records even when it has one (as_list)")
         if len(recs) > 1:
             raise NotDetermined("json_object cannot express several records")
         return _dumps({k: (recs[0].get(k) if recs else None) for k in keys})

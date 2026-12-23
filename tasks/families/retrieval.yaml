@@ -589,11 +589,21 @@ tasks:
         a generation context only, never shown.
     parameters:
       - {name: form, values: [query, history], default: query, description: "a single request, or a conversation whose last message completes the request"}
-      - {name: n_filters, values: "0-6", description: "number of filter predicates of the target (a year range is two); follows from the request"}
+      - {name: n_filters, values: "0-10", description: "number of filter predicates of the target, over all its requests (a year range is two); follows from the request"}
+      - {name: shape, values: [object, list], default: object, description: "the schema's response: one request object, or a list of requests (one, or several when the user asks for separate searches)"}
+      - {name: variant, values: [basic, metadata, boolean, multi, unsupported], default: basic, description: "the constraints: date, type, language, sort and limit (basic); plus author, title word or place of publication (metadata); doc types joined by OR or a doc type or language excluded (boolean); two periods searched separately (multi); a constraint the schema has no field for (unsupported)"}
+      - {name: schema_format, values: [prose, json_schema, openapi], default: prose, description: "how the schema is given: a Czech description, a JSON Schema, or an OpenAPI fragment"}
     canonical_target:
       type: records
       notes: >-
-        One record with the schema's four keys: search terms (str), filters (list of {field, op,
+        List-shaped schemas (shape list): one record per request (two for two periods), each
+        with the schema's five keys: the four below and the list of the user's constraints the
+        schema cannot express, named from the schema's fixed list (rok vydání, typ dokumentu,
+        jazyk, autor, název, místo vydání), else empty. Their filters add author (eq), a title
+        word (contains), place of publication (eq), document types joined by OR (in, a list in
+        the order of the request) and an excluded doc type or language (neq), in the field
+        order date, doc type, language, author, title, place.
+        Object-shaped schemas: one record with the schema's four keys: search terms (str), filters (list of {field, op,
         value} in the schema's field order: date, document type, language), sort ({field, order}
         or null) and limit (int or null). Year fields take integers, date fields ISO dates: a
         range of years on a date field is >= YYYY-01-01 and <= YYYY-12-31; "after 1918" is >
@@ -601,12 +611,14 @@ tasks:
         are absent (empty filters, null sort and limit); distractor fields are never used.
     representations:
       default: json_object
-      supported: [json_object]
+      supported: [json_object, json]
     generation:
       method: hybrid
       description: >-
         Filters, sort and limit are deterministic: the constraint spec mapped to the record's
-        schema. The search terms are the teacher's (silver). The teacher's request is checked
+        schema. The extended route (search_request_ext) adds a per-record extension to a
+        bundle's spec and shows a fixed Czech template of the whole spec (the teacher's own
+        request when only the schema changes, for an unsupported doc type or language). The search terms are the teacher's (silver). The teacher's request is checked
         mechanically to state every year and the limit of the spec and no other year.
       resources: [teacher_llm]
     validation:
@@ -635,9 +647,11 @@ tasks:
         representation: json_object
         output: '{"query": "elektrifikace železnic Praha", "filters": [{"field": "year", "op": "gte", "value": 1918}, {"field": "year", "op": "lte", "value": 1938}, {"field": "type", "op": "eq", "value": "newspaper"}, {"field": "lang", "op": "eq", "value": "cs"}], "sort": null, "limit": null}'
     limitations: >-
-      Constraints are limited to dates, document type, language, sort by date and a result
-      limit; author, title or place filters, Boolean OR/NOT and several requests (e.g. comparing
-      periods) are not generated, and read-only SQL over synthetic databases is left for later.
+      Author, title-word and place filters, OR/NOT and two-period requests are fixed Czech
+      templates (the teacher writes only the topic terms for them), and their filter values are
+      user wishes drawn from short lists of real catalogue values, not facts about the passage.
+      OR joins only document types, NOT only one doc type or language; several requests only
+      compare two periods. Read-only SQL over synthetic databases is left for later.
       Schemas always contain the fields a request needs, so refusing a constraint the schema
       cannot express is not trained. Search terms are teacher silver; document type, language
       and sort wording in the request are checked by instruction only.
