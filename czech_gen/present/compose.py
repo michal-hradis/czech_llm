@@ -34,8 +34,9 @@ from .ids import IdView, remap_target
 
 PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
 ITEM_KINDS = ("items", "candidates", "requirements", "passages", "options", "version_a", "version_b", "claims",
-              "sentences")
+              "sentences", "source_sentences", "translated_sentences")
 LANG_TO = {"cs": "do češtiny", "en": "do angličtiny", "de": "do němčiny", "sk": "do slovenštiny", "pl": "do polštiny"}
+LANG_NAME = {"cs": "čeština", "en": "angličtina", "de": "němčina", "sk": "slovenština", "pl": "polština"}
 LANG_FROM = {"cs": "z češtiny", "en": "z angličtiny", "de": "z němčiny", "sk": "ze slovenštiny", "pl": "z polštiny"}
 LENGTH_GEN = {"one_sentence": "jedné věty", "2-3_sentences": "dvou až tří vět", "max_50_words": "nejvýše 50 slov",
               "max_100_words": "nejvýše 100 slov", "max_200_words": "nejvýše 200 slov"}
@@ -339,6 +340,7 @@ class Presenter:
         if "direction" in p:
             src, _, dst = p["direction"].partition("-")
             f["to_lang"], f["from_lang"] = LANG_TO[dst], LANG_FROM[src]
+            f["to_lang_name"] = LANG_NAME[dst]
         if p.get("length") in LENGTH_GEN:
             f["length"] = LENGTH_GEN[p["length"]]
         if ttype == "ordering" and shown["target"].get("order"):
@@ -377,7 +379,7 @@ class Presenter:
             if labelled:
                 f["tag_examples"] = ", ".join(f"<{x}>…</{x}>" for x in tgt["label_set"])
         if ttype == "segmentation":
-            f["json_keys"] = '"text"'
+            f["json_keys"] = '"nadpis" a "text"' if tgt.get("titles") else '"text"'
         for k in self._tspec(rec).get("input_placeholders") or []:      # given texts named in cores
             if isinstance(inp.get(k), str):
                 f[k] = inp[k]

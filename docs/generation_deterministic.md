@@ -47,8 +47,11 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `seg.split` | `split_units` → `gold_segments` | Segments joined into one line. **sentence:** UD gold sentences only, and only where every segment has at least 3 words and final punctuation. **paragraph:** the source's paragraph breaks. | unit sentence / paragraph; a share of single sentences with an inner period |
 | `seg.intruder` | `intruder_items` → `inserted_item` | 3–9 sentences of one paragraph, with one sentence inserted at a non-initial position. The inserted sentence comes from another document of the same split, period, genre and text origin, in another component. | difficulty easy; may_be_none with a share without an intruder |
 | `seg.insertion_point` | `insertion_gaps` → `removed_gap` | One sentence is removed, preferably one anchored by a connective or demonstrative. The remaining sentences are shown with the markers [1]…[n+1]. | may_be_none: a sentence of another document, empty target |
-| `seg.unit_align` | `align_versions` → `aligned_units` | Version 1: 3–8 sentences of one paragraph (ids 1, 2, …). Version 2 (ids A, B, …): the same text as source spans, resegmented (sentences merged 2:1 or split after a comma, semicolon, colon or dash 1:2) or laid out as lines of 35–70 characters (n:m), with OCR noise or stripped diacritics as a recorded transform of every unit, one or two units moved, 0–2 units left out and 0–2 sentences (lines) of another document added. Units correspond when their spans overlap (see [Unit alignment and continuation](#unit-alignment-and-continuation-28)). Run config `configs/generation/det_align.yaml`. | segmentation same / resegmented / lines; noise none / ocr / diacritics; reordered; allow_unaligned; no plain copy |
-| `seg.continuation_select` | `continuation_candidates` → `original_continuation` | 2–5 sentences of a paragraph as the context; the next 1–2 sentences are the original continuation among 2–5 candidates of as many sentences and 0.6–1.6 times its length, from other documents of the same kind and/or other places of the same document (not adjacent). The target is the candidate whose span starts right after the context. | distractors other_documents / same_document / mixed; may_be_none with a share (none_share 0.15) without the continuation |
+| `seg.unit_align` | `align_versions` → `aligned_units` | Version 1: 3–8 sentences of one paragraph (ids 1, 2, …). Version 2 (ids A, B, …): the same text as source spans, resegmented (sentences merged 2:1 or split after a comma, semicolon, colon or dash 1:2) or laid out as lines of 35–70 characters (n:m), with OCR noise or stripped diacritics as a recorded transform of every unit, one or two units moved, 0–2 units left out and 0–2 sentences (lines) of another document added. Units correspond when their spans overlap (see [Unit alignment and continuation](#unit-alignment-and-continuation-28)). With `unit` paragraph (#14) version 1 is 3–5 paragraphs, merged or split at sentence ends, or cut into page-like chunks of 40–90 words. Run config `configs/generation/det_align.yaml`. | segmentation same / resegmented / lines; noise none / ocr / diacritics; reordered; allow_unaligned; unit sentence / paragraph; no plain copy |
+| `seg.topic_segment` | `topic_sections` → `topic_segments` | **Wikisource:** 1–6 consecutive sections of a page whose wikitext marks the headings, with the headings removed; wrapped prose paragraphs collapsed to one line each, paragraph breaks kept (one a line) or removed. Only topical headings are used (not "I.", "Článek 3", "Obsah", "Poznámky"; a leading "II. " or "§ 4 " is dropped). **Synthetic:** a sampled Wikipedia document and 1–3 others of the same period, genre and text origin give 1–3 whole paragraphs each, joined; the document changes are the breaks. See [Document segmentation](#document-segmentation-34). Teacher titles: `topic_titles_teacher` ([teacher_generation_ext.md](teacher_generation_ext.md)). | titles none / original (Wikisource only); n_segments free / given (n_sections stated); paragraph_breaks; 7 % one section |
+| `seg.section_type` | `typed_blocks` → `markup_block_types` | 3–12 consecutive blocks of a Wikisource page with marked headings or list items; the type of each from the markup (nadpis, položka seznamu shown with its "•" or number, hlavní text). The label set adds 1–3 distractor types that never occur in a transcription (popisek, inzerát, …) and ends with `jiné`; a present type left out (`omit_share` 0.2) makes its blocks `jiné`. | label_set_kind default_pool_subset / user_defined (other wordings with definitions); 8 % blocks of one type |
+| `seg.article_split` | `page_fragments` → `page_articles` | A synthetic page: OCR line runs of 2–6 semANT periodical documents (different components, same period, genre and text origin) joined in reading order. The first may start and the last may end inside a sentence; the others start and end at sentence ends; runs with a blank line, a separator, a headline-like or list-like line inside are refused; some items end with " —". The fragments are the segments. | page_kind synthetic; titles none; 8 % one fragment |
+| `seg.continuation_select` | `continuation_candidates` → `original_continuation` | 2–5 sentences of a paragraph as the context; the next 1–2 sentences are the original continuation among 2–5 candidates of as many sentences and 0.6–1.6 times its length, from other documents of the same kind and/or other places of the same document (not adjacent). The target is the candidate whose span starts right after the context. With `unit` paragraph (#14) the context is 1–2 paragraphs and the candidates whole paragraphs; `similar_documents` draws BM25-ranked hard distractors. | distractors other_documents / same_document / mixed / similar_documents; unit sentences / paragraph; may_be_none with a share (none_share 0.15) without the continuation |
 | `gen.infill` | `infill_gaps` → `masked_original` | Gaps that the context constrains: a repeated word or a connective, a non-initial sentence, or a middle paragraph. The target is the removed text or the full passage. | gap_unit word / sentence / paragraph; n_gaps 1–3; output_scope |
 | `cls.period_estimate` | `period_passage` → `metadata_period` | The label is the bucket of the document's year. Only documents whose year dates the language are used (the benchmark rule). Years and dates are masked. The label set is a `given` input. | granularity period / coarse / decade; years_masked |
 | `morph.lemmatize` | `ud_sentences` → `ud_annotation` | 1–3 UD sentences, with the treebank lemmas anchored to the input. Selected words are verbatim token spans. With `length_bins`, longer contiguous passages of one document (#59). | mode all_words / selected; lemma_convention ud / dictionary |
@@ -58,6 +61,7 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
 | `rw.entity_replace` | `person_mentions` → `rename_target` | The instruction names one person (first name and surname) and a new name of the same gender. Template sentences (all seven cases, prepositions, agreeing verbs, titles, addresses) mention the person n_mentions times and 0–3 distractor people: another person, the same first name, a family member of the other gender (Nováková next to Novák), a similar surname (Nováček), the same surname with another first name. Names come from an explicit declension table (12 + 12 first names, 22 surname families; see [Renaming a person](#renaming-a-person-58)). **Synthetic:** the sentences with 0–3 neutral fillers form the passage (the sampled document is only the sampling unit). **Insertion:** the sentences go, in order, after sentence ends of a clean contemporary passage that holds no surname form of the table. The target replaces each mention of the person by the new name in the same case and form. Run config `configs/generation/det_entity_rename.yaml` (#58). | gender male / female; mention_style full_name / full_and_surname; n_mentions 0–6 |
 | `ext.lexical_match` | `lexical_passages` → `lexical_spans` | A clean passage (contemporary or historical transcription) and a search request derived in code from a JSON plan (see [Exact lexical search](#exact-lexical-search-and-delimited-spans-28)): occurrences of a term under a stated matching rule, the sentences or paragraphs containing it, the unit a verbatim excerpt comes from, units by a Boolean condition or word proximity, or the text between named delimiters. The target is verbatim spans with offsets, label `shoda`. Run config `configs/generation/det_lexical.yaml`. | operation occurrences / context / quote_source / boolean / proximity / delimited; matching exact_word / exact_string / ignore_case / ignore_case_diacritics; result nonempty / empty |
+| `ext.language_spans` | `mixed_language_from_translations` → `language_spans` (`from_task: tr.translate`) | A clean Czech passage (3–7 sentences of one paragraph) of another document gets 0–2 runs of 1–2 sentences of an accepted teacher translation (cs-en / cs-de / cs-sk) inserted at sentence boundaries (see [Mixed-language passages](#mixed-language-passages-14)). The target is the inserted runs labelled angličtina / němčina / slovenština. Run config `configs/generation/det_mixed_language.yaml`. | n_runs 0 / 1 / 2; language en / de / sk (one per passage) |
 
 Every record records how its target was made:
 - `generation.method` is `deterministic`, or `annotation` for UD.
@@ -373,7 +377,7 @@ occurs outside the recorded mentions, also in the real background of the inserti
   source or shown text is exactly that of a version-1 unit is never used. The ids are fixed
   (numbers for version 1, letters for version 2) and are part of the input. A plain copy (same
   segmentation, no noise, no reordering, no unaligned units) is not generated. Monolingual:
-  `tr.align` remains the cross-lingual task (no generator).
+  `tr.align` is the cross-lingual task (the Czech-original pivot, [teacher_generation_ext.md](teacher_generation_ext.md)).
 - **seg.continuation_select.** The original continuation is the next 1–2 sentences of the
   context's paragraph. The continuation and the distractors all start with a capital letter
   (no case cue), distractors have the same number of
@@ -391,9 +395,52 @@ unit; 51 with 1:n or n:m pairs; at most 20 units in version 2. Continuation: dis
 other_documents 18 / same_document 11 / mixed 31; 7 without the continuation. Samples:
 `data/generation/det-28-align/sample.md`.
 
-Limits: added units and other-document distractors are not chosen to be topically close (no
-retriever), so they are easier than same-document ones; noise is synthetic; real edition and
-OCR alignment stay with #14.
+**Paragraph level and hard distractors (#14).** `unit: paragraph` works on one-line paragraph
+blocks of 12–120 words (no layout line breaks, mostly letters, not list items). For
+`seg.unit_align` version 1 is 3–5 consecutive paragraphs; `resegmented` merges a paragraph with
+the next one (the unit then contains the blank line) or splits it at a sentence end, and
+`lines` cuts the whole text into page-like chunks of 40–90 words at sentence ends that run over
+paragraph ends (n:m); an added unit is a paragraph (a chunk) of another document. For
+`seg.continuation_select` the context is 1–2 paragraphs and every candidate one paragraph of
+0.6–1.6 times the continuation's words; the continuation is the candidate whose span starts at
+most 12 characters (the blank line) after the context. `distractors: similar_documents` takes
+the runs (paragraphs) of 40 other documents of the same strata, ranks them by BM25 against the
+context and keeps the best one per document: lexical similarity only makes the distractors
+harder, it is not a relevance label, and the target stays the provenance of the candidates.
+
+Limits: random other-document distractors (`other_documents`, `mixed`) are easier than
+same-document or BM25-ranked ones; noise is synthetic; real edition and OCR alignment stay with
+#14.
+
+## Document segmentation (#34)
+
+`czech_gen/det/sections.py`; run config `configs/generation/teacher_ext_segments.yaml` (it also
+runs the titles teacher).
+
+- **Where the boundaries come from.** seg.topic_segment and seg.section_type use the Wikisource
+  line map of #28 (`structure.structure_index`): lines matched to the headings and list items of
+  the page's wikitext, ambiguous matches unreliable. Wikipedia headings are unmarked plain lines
+  in dataset v0.2, so they are not gold (#28); Wikipedia documents feed only the synthetic
+  multi-document variant of seg.topic_segment, which the catalogue caps at 25 % (the run's
+  source mixture sets the share; `titles=original` is refused there). seg.article_split uses
+  synthetic pages only: semANT documents in v0.2 are about 1600-word line excerpts without
+  article grouping, so a real page's article boundaries are unknown.
+- **What is checked.** The segments reproduce the input exactly (whitespace between segments
+  skipped) and are re-derived from the recorded spans; for topic sections the count is
+  `n_sections`, and the original titles are the recorded headings. A section needs at least
+  two sentences and sentence-final paragraphs; sections with lists, verse, tables (runs of
+  spaces) or line-end hyphenation are not used. Block types are the markup kinds named in the
+  given label set, else `jiné`.
+- **Limits.** About 130 Wikisource pages of v0.2 have two or more consecutive usable sections,
+  so the natural topic route is small; the synthetic route has sharper topic changes than
+  natural sections. Article fragments are provenance labels: an unmarked article boundary
+  inside one excerpt is possible and not labelled. No teacher labels for seg.section_type
+  (introductions, conclusions, captions on real pages) and no real pages for
+  seg.article_split.
+
+Smoke run (`teacher-34-segments`, v0.2 train, 2026-12-23): 39 topic, 40 section-type and 39
+article records, all accepted and presentable (an article_split re-run with stricter fragment
+gates: `teacher-34-segments-pages`, 39 accepted).
 
 ## Exact lexical search and delimited spans (#28)
 
@@ -516,6 +563,39 @@ with the bench-0.2 exclusions: 57,291 pool documents, with 333 WMT documents exc
   - Each record's source `doc_id` leads to the document licence, so #24 can build an NC-free
     or a redistributable subset.
 
+## Mixed-language passages (#14)
+
+`ext.language_spans` (new task, `czech_gen/det/mixed_language.py`): no catalogue task identified
+the language of spans. The data hold no gold language spans: the dataset is Czech by construction,
+WMT is benchmark-only, and semANT's `language_meta` tags whole documents (`ces; deu`), not spans,
+so they are not used as labels. The foreign text therefore comes from accepted teacher
+translations of Czech passages (`tr.translate`, `from_task`), whose language is known by
+construction; a run must also read as that language and not as Czech by the stop-word profile of
+`czech_corpus.utils.language_scores` (margin 0.05), and the remaining text must read as Czech.
+
+- **Base:** 3–7 sentences of one paragraph of a clean Czech passage (`text_ok`) of another
+  component of the same split, period, genre and text origin as the translated passage, so the
+  inserted sentences never translate their neighbours.
+- **Insertion:** `n_runs` (0–2) distinct runs of 1–2 consecutive sentences of the translation,
+  inserted before a sentence or after the last one (`replace_spans` with empty spans, recorded
+  as the input's transform); one foreign language per passage. `n_runs` 0 is a Czech passage
+  with an empty answer.
+- **Target:** the runs as spans labelled `angličtina`, `němčina` or `slovenština`; Czech is the
+  base and is never a span. The instruction states the label set, never the passage's language.
+- **Provenance:** the translated passage is a `reference` source; `generation.upstream` names the
+  tr.translate record, its generator and model, quality silver (the wording is the teacher's,
+  the spans and labels are exact).
+
+Smoke batch (`configs/generation/det_mixed_language.yaml`, Gemma 4 31B via OpenRouter,
+2026-12-23): 24 translations (cs-sk 13, cs-de 9, cs-en 2: the direction is drawn per document),
+23 mixed passages accepted (n_runs 0: 2, 1: 15, 2: 6), validation without problems, all
+presentable. Samples: `data/generation/det-14-mixed-language/sample.md`.
+
+Limits: whole sentences only (no word or phrase switching inside a Czech sentence); English,
+German and Slovak only (no stop-word check for Polish or a Latin translator); the teacher's
+Slovak can keep a Czech word (`chytrém telefóne`), which the profile does not catch; real mixed
+documents stay with #14.
+
 ## Not generated here, and other limits
 
 Each of the following is a known gap. For each one, the sampler refuses a configuration it
@@ -524,7 +604,8 @@ doesn't make, rather than mislabelling it.
 - **Deterministic or annotation tasks of the catalogue not done yet:**
   - morph.inflect, lex.derivation and morph.syntax_constituents: they need MorfFlex, DeriNet or
     a UD-to-school-constituent mapping, which are not installed or written.
-  - tr.error_detect and tr.align: they need CzEng; WMT is benchmark-only.
+  - tr.error_detect: it needs CzEng; WMT is benchmark-only. tr.align is generated from the
+    Czech-original pivot (teacher translations; [teacher_generation_ext.md](teacher_generation_ext.md)).
   - corr.asr_cleanup: it needs spoken-style source text with a disfluency model.
   - seg.structure_restore: the v0.2 Wikipedia text has lost its markup, so headings could only
     be guessed.

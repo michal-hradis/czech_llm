@@ -1,0 +1,63 @@
+# Segmentation of #34: topic segmentation (known Wikisource section breaks, headings from the
+# source or the teacher), block types from Wikisource markup and synthetic newspaper pages, on
+# dataset v0.2 train with the definitive bench-0.2 exclusions. A smoke run (mode: smoke): the
+# teacher (Gemma 4 31B IT, Apache 2.0, through OpenRouter, thinking off) only writes the headings
+# of titles=generated records; everything else is deterministic. docs/generation_deterministic.md.
+#
+#   uv run czech-gen sample --config configs/generation/teacher_ext_segments.yaml --out DIR
+#   uv run czech-gen generate --config configs/generation/teacher_ext_segments.yaml --out DIR      (local tasks)
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_ext_segments.yaml --out DIR
+name: teacher-ext-segments
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  seg.topic_segment:
+    n: 40
+    sampler: topic_sections
+    generator: topic_titles_teacher
+    length_words: [100, 1000]
+    max_title_words: 8
+    n_sections: [2, 6]
+    single_share: 0.07              # the catalogue's edge case: one section
+    parameters:
+      titles: {choice: {generated: 2, original: 2, none: 1}}
+      n_segments: {choice: {free: 3, given: 1}}
+      paragraph_breaks: {choice: {kept: 1, removed: 1}}
+    # wikisource: removed section headings; wikipedia: the synthetic variant (paragraphs of different
+    # documents joined; the catalogue allows at most 25 %)
+    mixture: {by: source, weights: {wikisource: 4, wikipedia: 1}}
+  seg.section_type:
+    n: 40
+    sampler: typed_blocks
+    generator: markup_block_types
+    length_words: [60, 800]
+    n_blocks: [3, 12]
+    plain_share: 0.08               # blocks of one type only
+    omit_share: 0.2                 # a present type left out of the set: its blocks are jiné
+    parameters:
+      label_set_kind: {choice: {default_pool_subset: 2, user_defined: 1}}
+      multi_label: false
+  seg.article_split:
+    n: 40
+    sampler: page_fragments
+    generator: page_articles
+    length_words: [100, 900]
+    n_fragments: [2, 6]
+    single_share: 0.08              # a single article (one segment)
+    short_share: 0.5                # short news items (2-5 lines)
+    dash_share: 0.3                 # an item ends with " —"
+    parameters:
+      page_kind: synthetic
+      titles: none
+      include_ads: {choice: {true: 1, false: 1}}
+    mixture: {by: period, weights: {1850-1899: 1, 1900-1944: 1, 1945-1989: 1}}

@@ -4,13 +4,13 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**123 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**124 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
 | [morphology](#morphology) | 11 | 5 | 4 |
 | [correction](#correction) | 18 | 8 | 9 |
-| [extraction](#extraction) | 14 | 6 | 5 |
+| [extraction](#extraction) | 15 | 6 | 5 |
 | [retrieval](#retrieval) | 14 | 6 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
 | [discourse](#discourse) | 12 | 5 | 3 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 5 | 4 | 0 |
 
-Generation method: annotation 6, deterministic 31, hybrid 70, teacher 15, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 40, reference+judge 10, reference+silver 8, silver 40, silver+judge 9.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 11, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 6, deterministic 31, hybrid 71, teacher 15, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 41, reference+judge 10, reference+silver 8, silver 40, silver+judge 9.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 12, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -1859,6 +1859,7 @@ Extracting information that is present in the source, in the source's exact word
 | [`ext.temporal_expressions`](#exttemporal_expressions--extrakce-a-normalizace-časových-údajů) | Extrakce a normalizace časových údajů | 2 | `spans` | hybrid |  |
 | [`ext.text_diff`](#exttext_diff--přesné-porovnání-dvou-znění-textu) | Přesné porovnání dvou znění textu | 2 | `text_edit` | deterministic |  |
 | [`ext.lexical_match`](#extlexical_match--vyhledání-přesných-shod-a-ohraničených-úseků) | Vyhledání přesných shod a ohraničených úseků | 2 | `spans` | deterministic |  |
+| [`ext.language_spans`](#extlanguage_spans--vyznačení-úseků-v-jiném-jazyce) | Vyznačení úseků v jiném jazyce | 3 | `spans` | hybrid |  |
 
 ### `ext.ner` – Rozpoznávání pojmenovaných entit
 
@@ -2603,6 +2604,50 @@ Jan Novák
 **Limitations:** Only literal matching: no inflection-aware search, regular expressions or semantic relevance (ret.relevant_span_highlight). Delimited spans are typographic units, not claims about direct speech or speakers (ext.quotations). Units need prose passages with unambiguous sentence boundaries; nested or multi-line delimited spans are not generated.
 
 Related: `ret.relevant_span_highlight`, `ext.quotations`, `rw.selective_edit`
+
+### `ext.language_spans` – Vyznačení úseků v jiném jazyce
+
+Find the passages of a Czech text that are written in another language and label each with its language, verbatim and in text order; the Czech text around them is not marked.
+
+| | |
+|---|---|
+| Priority / feasibility | P3 / high |
+| Inputs | `text`: a Czech passage of 3-7 sentences with 0-2 inserted runs of 1-2 sentences in another language |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `teacher_llm`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 25–300 words. Synthetic insertion (#14): the foreign sentences are accepted teacher translations of other Czech passages (tr.translate cs-en, cs-de, cs-sk), so their language is known by construction; a run must also read as that language, not as Czech, by a stop-word profile. The base passage comes from another document of the same split, period, genre and text origin, so the inserted sentences never translate their neighbours. semANT language tags are per document and are not used as span labels. |
+| Canonical target | `spans` – The inserted runs, each a whole run of 1-2 sentences, labelled with its language; Czech is the base and is never a span. |
+| Representations | **span_list** (default), json_records, inline_tags |
+| Generation | **hybrid** – Teacher translations (tr.translate, from_task) inserted in code at sentence boundaries of a Czech passage of another document; the spans and labels follow from the recorded insertions (czech_gen.det.mixed_language). The foreign wording is the teacher's (silver), the spans and labels are exact. |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `n_runs` (0, 1, 2) – the number of inserted foreign runs; 0 = a Czech passage, the answer is empty; `language` (en, de, sk) – the language of the inserted runs (one per passage); the label set always lists all three
+
+**Validation:** target – recomputed from the recorded insertions; every run reads as its language; the rest reads as Czech; n_runs runs that do not touch. Format – representation checks; lines are substrings of the source. Metric – span-level exact match; label accuracy.
+
+**Empty / no-change cases:** A Czech passage without foreign text (n_runs 0): Žádné / [] / the unchanged text. (share 0.15)
+
+**Instruction seeds:**
+
+- „Najdi v textu úseky, které nejsou česky, a u každého uveď jazyk.“ *(terse)*
+- „Text je převážně český, ale mohou v něm být věty v jiném jazyce. Vypiš je přesně tak, jak jsou v textu, a urči jejich jazyk.“ *(descriptive)*
+- „V tomhle textu se míchají jazyky. Které části nejsou v češtině a v jakém jsou jazyce?“ *(user_request)*
+- „Označ všechny cizojazyčné úseky textu a urči jejich jazyk; české části neoznačuj.“ *(explicit_output)*
+
+**Example 1** (representation `span_list`; n_runs: 1; language: en):
+
+```text
+Obecní rada se sešla v pondělí. The council discussed the repair of the bridge. Starosta navrhl, aby práce začaly v létě.
+```
+
+Output:
+
+```text
+angličtina: The council discussed the repair of the bridge.
+```
+
+**Limitations:** Synthetic: whole foreign sentences inserted into Czech text, one foreign language per passage, English, German and Slovak only; no word- or phrase-level switching, no Latin or Polish (no reliable check), no real mixed documents (#14 keeps them for validated sources).
+
+Related: `ext.lexical_match`, `tr.translate`
 
 ## retrieval
 
@@ -4184,14 +4229,14 @@ Divide a text into topically coherent sections without changing its wording and 
 |---|---|
 | Priority / feasibility | P1 / medium |
 | Inputs | `text`: text of 2-6 sections whose headings and section breaks were removed (paragraph breaks may be kept or removed), 100-1200 words |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`, `judge_llm`; select: period: 1800-1849, 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+; text_origin: born_digital, transcription, ocr_corrected; requires: headings; unit: multi_paragraph; length: 100–1200 words. Natural structure: consecutive sections of Wikipedia articles and Wikisource works (chapters, numbered sections of regional histories, chronicles, statutes) with their headings removed; the original section breaks are the target and the original headings the extracted titles. Hard variants: sections of the same article whose topics are close (e.g. "Historie" vs. "Školství" of one village), and paragraph breaks removed so that the boundary must be found inside running text. Synthetic multi-document variant: 2-4 passages of different documents of the same genre and period concatenated (boundaries known), used for at most 25 % of the task and never in the benchmark. Historical benchmark items come from Wikisource / semANT-transcribed texts of 1800-1944. |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`, `judge_llm`; select: period: 1800-1849, 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+; text_origin: born_digital, transcription, ocr_corrected; requires: headings; unit: multi_paragraph; length: 100–1200 words. Natural structure: consecutive sections of Wikipedia articles and Wikisource works (chapters, numbered sections of regional histories, chronicles, statutes) with their headings removed; the original section breaks are the target and the original headings the extracted titles. Hard variants: sections of the same article whose topics are close (e.g. "Historie" vs. "Školství" of one village), and paragraph breaks removed so that the boundary must be found inside running text. Synthetic multi-document variant: 2-4 passages of different documents of the same genre and period concatenated (boundaries known), used for at most 25 % of the task and never in the benchmark. Historical benchmark items come from Wikisource / semANT-transcribed texts of 1800-1944. Implemented (#34, czech_gen/det/sections.py): Wikisource pages whose wikitext marks the headings (#28 line map); Wikipedia headings are unmarked plain lines in dataset v0.2, so Wikipedia documents feed only the synthetic multi-document variant (titles none or generated), whose share the run's source mixture sets. |
 | Canonical target | `segmentation` – unit=topic. Boundaries from the source structure; titles from the source headings (original) or from the teacher (generated). |
 | Representations | **titled_segments** (default), blank_line_separated, separator_tag, numbered_segments, json_segments, first_words |
 | Generation | **hybrid** – Boundaries are deterministic (removed section breaks). For titles=generated the teacher writes one short heading per given section (it never chooses the boundaries); for titles=original the source headings are used directly. Sections whose heading is non-topical ("Odkazy", "Reference", "Poznámky", numbered chapters without a title) are dropped before building the input. |
 | Evaluation | reference, judge – boundaries against natural section breaks; titles by judge |
 | Benchmark candidate | yes (historical) – Benchmark items use only natural section breaks of real documents (no concatenated documents); boundaries judged ambiguous by two annotators or the judge are removed from scoring rather than forced. |
 
-**Parameters:** `titles` (none, generated, original) – original = the removed source headings are the reference titles (not available for the synthetic multi-document variant); generated = any short fitting heading; `n_segments` (given, free) – given = the instruction states the number of sections; `paragraph_breaks` (kept, removed)
+**Parameters:** `titles` (none, generated, original) – original = the removed source headings are the reference titles (not available for the synthetic multi-document variant); generated = any short fitting heading; `n_segments` (given, free) – given = the instruction states the number of sections; `paragraph_breaks` (kept, removed) – kept = one paragraph a line; removed = the whole text on one line; `n_sections` (1-6) – the number of sections of the input (set by the generator; stated in the instruction when n_segments=given)
 
 **Validation:** target – segments concatenate to the input; every section >= 2 sentences; generated titles <= 8 words and judged faithful to their section; judge confirms that adjacent sections differ in topic (otherwise the pair is merged or dropped). Format – concatenation_gives_source; titles_present. Metric – boundary F1 with a one-sentence tolerance; WindowDiff / Pk; judge score of titles (fit to the section; brevity); ROUGE-L against original headings for titles=original.
 
@@ -4245,7 +4290,7 @@ Split the OCR text of a newspaper or magazine page into independent articles, no
 |---|---|
 | Priority / feasibility | P1 / medium |
 | Inputs | `text`: OCR text of one page or column sequence of a periodical (reading order as produced by the OCR / layout analysis), 100-1500 words |
-| Sources | resources: `dataset_ocr`, `dataset_historical`, `teacher_llm`, `judge_llm`; select: genre: news, periodical; period: 1850-1899, 1900-1944, 1945-1989; text_origin: ocr, ocr_corrected; requires: multi_article; unit: page; length: 100–1500 words. Real pages: semANT periodical pages (multi_article flag). Where the export provides article or region grouping from layout analysis, it is the reference after a consistency check; otherwise a teacher proposes boundaries and only pages where the boundaries fall at typographic cues (headline lines, "—" separators, rubric names such as "Z Chrudimě.", "Různé zprávy.") and the judge agrees are kept. Synthetic pages: 2-6 single-article OCR documents (or paragraphs of different articles from the same periodical and decade) concatenated in reading order with realistic separators; boundaries are exact. Short news items ("Zprávy místní") are deliberately frequent because their boundaries are the hardest. Truncated first and last fragments (continuations) are kept as segments. |
+| Sources | resources: `dataset_ocr`, `dataset_historical`, `teacher_llm`, `judge_llm`; select: genre: news, periodical; period: 1850-1899, 1900-1944, 1945-1989; text_origin: ocr, ocr_corrected; requires: multi_article; unit: page; length: 100–1500 words. Real pages: semANT periodical pages (multi_article flag). Where the export provides article or region grouping from layout analysis, it is the reference after a consistency check; otherwise a teacher proposes boundaries and only pages where the boundaries fall at typographic cues (headline lines, "—" separators, rubric names such as "Z Chrudimě.", "Různé zprávy.") and the judge agrees are kept. Synthetic pages: 2-6 single-article OCR documents (or paragraphs of different articles from the same periodical and decade) concatenated in reading order with realistic separators; boundaries are exact. Short news items ("Zprávy místní") are deliberately frequent because their boundaries are the hardest. Truncated first and last fragments (continuations) are kept as segments. Implemented (#34, czech_gen/det/sections.py): synthetic pages only (page_kind=synthetic, titles=none): OCR line runs of 2-6 different semANT periodical documents of the same period, genre and text origin. semANT documents in dataset v0.2 are line excerpts without article grouping, so real pages and the teacher route are not generated. |
 | Canonical target | `segmentation` – unit=article. titles (verbatim headline or null) when titles=existing; labels optional (zpráva, inzerát, pokračování) for reuse by seg.section_type. |
 | Representations | **blank_line_separated** (default), separator_tag, numbered_segments, json_segments, first_words |
 | Generation | **hybrid** – Deterministic for synthetic pages and for pages with layout-analysis article grouping; teacher boundaries otherwise, accepted only when they coincide with typographic cues and the judge agrees. |
@@ -4327,7 +4372,7 @@ Assign a functional type (heading, introduction, body, conclusion, caption, list
 |---|---|
 | Priority / feasibility | P2 / medium |
 | Inputs | `blocks`: 3-12 consecutive blocks (paragraphs, lines or layout regions) of one document, numbered in document order; `label_set`: the section types to use, with short definitions when they are not self-explanatory (always includes jiné) |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `wikipedia_markup`, `teacher_llm`, `judge_llm`; select: genre: encyclopedic, news, periodical, administrative, scientific, nonfiction; unit: document_excerpt; length: 60–800 words. Types derivable from markup: Wikipedia lead (úvod), section headings (nadpis), list items (seznam), image captions (popisek), references (poznámka / odkaz). psp.cz records: speaker lines, agenda headings, voting results. semANT pages: region types from the layout analysis when exported (headline, caption, advertisement, footnote), else teacher labels. Conclusions and introductions of non-Wikipedia text and advertisements on real pages need a teacher. Label sets vary per example (subset of a pool of about 15 types, in different wordings) so that the model reads the definitions. |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `wikipedia_markup`, `teacher_llm`, `judge_llm`; select: genre: encyclopedic, news, periodical, administrative, scientific, nonfiction; unit: document_excerpt; length: 60–800 words. Types derivable from markup: Wikipedia lead (úvod), section headings (nadpis), list items (seznam), image captions (popisek), references (poznámka / odkaz). psp.cz records: speaker lines, agenda headings, voting results. semANT pages: region types from the layout analysis when exported (headline, caption, advertisement, footnote), else teacher labels. Conclusions and introductions of non-Wikipedia text and advertisements on real pages need a teacher. Label sets vary per example (subset of a pool of about 15 types, in different wordings) so that the model reads the definitions. Implemented (#34, czech_gen/det/sections.py): Wikisource blocks whose markup type is known (heading, list item, paragraph), with distractor types from the pool and a present type sometimes left out of the set (its blocks become jiné); no teacher labels yet. |
 | Canonical target | `labels` – per_item keyed by block id; label_set given in the input. Ids are the block numbers (document order). |
 | Representations | **per_item_lines** (default), json, label_list |
 | Generation | **hybrid** – Deterministic from markup / layout region types where available; teacher otherwise, kept only when two teacher runs with different prompts agree and the judge confirms. |
@@ -4792,15 +4837,15 @@ Align the units of two versions of the same text that are divided differently (s
 | | |
 |---|---|
 | Priority / feasibility | P1 / high |
-| Inputs | `left`: version 1: 3-8 consecutive sentences of one paragraph, labelled 1, 2, 3 ...; `right`: version 2: the same text as units labelled A, B, C ... (at most 20), divided, corrupted and ordered as the parameters say, possibly with units left out or added from another document |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `sentence_splitter`, `ocr_noise_model`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 20–400 words. Version 1 is the sentences of one paragraph of clean text. Every unit of version 2 is a source span of the same document (or, for an added unit, a sentence of another document of the same split, period, genre and text origin, from another component), with the noise as a recorded transform. Two units correspond when their source spans overlap; this is an origin label, not a judgement of meaning. A plain copy (same segmentation, no noise, order or unaligned units) is not generated. Monolingual: tr.align is the cross-lingual task. |
+| Inputs | `left`: version 1: 3-8 consecutive sentences of one paragraph, or 3-5 consecutive paragraphs (unit = paragraph), labelled 1, 2, 3 ...; `right`: version 2: the same text as units labelled A, B, C ... (at most 20), divided, corrupted and ordered as the parameters say, possibly with units left out or added from another document |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `sentence_splitter`, `ocr_noise_model`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 20–400 words. Version 1 is the sentences of one paragraph of clean text. Every unit of version 2 is a source span of the same document (or, for an added unit, a sentence of another document of the same split, period, genre and text origin, from another component), with the noise as a recorded transform. Two units correspond when their source spans overlap; this is an origin label, not a judgement of meaning. A plain copy (same segmentation, no noise, order or unaligned units) is not generated. Monolingual: tr.align is the cross-lingual task. At paragraph level (#14) version 1 is 3-5 one-line paragraphs of 12-120 words; version 2 merges or splits them at sentence ends, or cuts the text into page-like chunks of 40-90 words that ignore paragraph ends; an added unit is a paragraph (a chunk) of another document. |
 | Canonical target | `alignment` – pairs [left id, right id] of overlapping units, in left id order then right id order; [left id, null] for a sentence of version 1 that version 2 leaves out; [null, right id] (at the end) for a unit added from another text. A unit spanning several units of the other version occurs in several pairs. |
 | Representations | **pair_lines** (default), json_pairs |
 | Generation | **deterministic** – Choose a run of sentences, derive version 2 as recorded source spans (resegmentation, line layout, deletions, insertions from a distractor document, moves) with a recorded noise transform per unit; the alignment is recomputed from the spans (czech_gen.det.alignment). |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `segmentation` (same, resegmented, lines) – same = the sentences of version 1; resegmented = some sentences merged with the next one (2:1) or split after a comma, semicolon, colon or dash (1:2); lines = printed lines of 35-70 characters that ignore sentence ends (n:m); `noise` (none, ocr, diacritics) – a corruption of every unit of version 2: OCR confusions (character error rate 2-7 %) or diacritics removed from all or 60 % of the words; `reordered` (False, True) – one or two units of version 2 are moved; `allow_unaligned` (True, False) – 0-2 units of version 2 left out and 0-2 units of another text added (both may be 0); the instruction says that a unit may have no counterpart; `n_units` (3-8) – the number of sentences of version 1
+**Parameters:** `segmentation` (same, resegmented, lines) – same = the sentences of version 1; resegmented = some sentences merged with the next one (2:1) or split after a comma, semicolon, colon or dash (1:2); lines = printed lines of 35-70 characters that ignore sentence ends (n:m); `noise` (none, ocr, diacritics) – a corruption of every unit of version 2: OCR confusions (character error rate 2-7 %) or diacritics removed from all or 60 % of the words; `reordered` (False, True) – one or two units of version 2 are moved; `allow_unaligned` (True, False) – 0-2 units of version 2 left out and 0-2 units of another text added (both may be 0); the instruction says that a unit may have no counterpart; `n_units` (3-8) – the number of units (sentences or paragraphs) of version 1; `unit` (sentence, paragraph) – the units of version 1; with paragraph, segmentation lines means page-like chunks of 40-90 words cut at sentence ends that ignore paragraph ends
 
 **Validation:** target – every unit of both versions occurs in the pairs; units of another document are never aligned; the pairs recomputed from the source spans are the stored ones. Format – ids_from_candidates. Metric – pair F1; exact match of the alignment; unaligned-unit precision and recall.
 
@@ -4875,15 +4920,15 @@ Given the beginning of a passage and several candidate continuations, identify t
 | | |
 |---|---|
 | Priority / feasibility | P1 / high |
-| Inputs | `text`: 2-5 consecutive sentences of one paragraph (the context); `candidates`: 2-5 candidate continuations with ids, each 1-2 sentences, of similar length |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `sentence_splitter`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 30–500 words. The original continuation is the next 1-2 sentences of the same paragraph. Distractors have the same number of sentences and 0.6-1.6 times its word count and start with a capital letter; they come from other documents of the same split, period, genre and text origin (another component each) and/or from other places of the same document (never the sentence right before the context or right after the continuation). The label says which candidate continues the source; it does not claim that no other candidate could plausibly continue the context. |
+| Inputs | `text`: 2-5 consecutive sentences of one paragraph, or 1-2 consecutive paragraphs (unit = paragraph) (the context); `candidates`: 2-5 candidate continuations with ids, each 1-2 sentences (one paragraph), of similar length |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `sentence_splitter`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 30–500 words. The original continuation is the next 1-2 sentences of the same paragraph. Distractors have the same number of sentences and 0.6-1.6 times its word count and start with a capital letter; they come from other documents of the same split, period, genre and text origin (another component each) and/or from other places of the same document (never the sentence right before the context or right after the continuation). The label says which candidate continues the source; it does not claim that no other candidate could plausibly continue the context. At paragraph level (#14) the context is 1-2 one-line paragraphs and every candidate a whole paragraph. Hard distractors (similar_documents) are runs of 40 other documents of the same strata ranked by BM25 against the context, one per document; the similarity only picks them, it is not a label. |
 | Canonical target | `item_selection` – selected = [id of the original continuation] or [] when it is not among the candidates. |
 | Representations | **ids** (default), json_ids, quoted_items |
 | Generation | **deterministic** – Choose a run of sentences, split it into context and continuation, add length-matched distractor runs and shuffle; the target is the candidate whose span starts right after the context in the same document (czech_gen.det.alignment). |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `n_candidates` (2-5); `distractors` (other_documents, same_document, mixed) – where the other candidates come from; same-document distractors share the topic and style and are harder; `may_be_none` (True, False) – the instruction says that the original continuation may be missing
+**Parameters:** `n_candidates` (2-5); `distractors` (other_documents, same_document, mixed, similar_documents) – where the other candidates come from; same-document distractors share the topic and style and are harder; similar_documents = other documents' runs most similar to the context (BM25); `unit` (sentences, paragraph) – the context and the candidates are sentences (1-2 per candidate) or whole paragraphs; `may_be_none` (True, False) – the instruction says that the original continuation may be missing
 
 **Validation:** target – at most one candidate continues the context in the source; the selection agrees with the candidates' source roles and is recomputed from the spans. Format – ids_from_candidates. Metric – accuracy; false-alarm rate when the continuation is missing.
 
@@ -6484,7 +6529,7 @@ Translate while obeying explicit constraints - a terminology glossary, preserved
 |---|---|
 | Priority / feasibility | P2 / medium |
 | Inputs | `text`: passage, 1-15 sentences; may contain markup (<b>, lists, table rows) or mixed-language parts; `glossary`: optional dictionary source term -> required target term (1-5 entries) |
-| Sources | resources: `czeng`, `dataset_contemporary`, `align_tool`, `morfflex`, `teacher_llm`, `judge_llm`; select: period: 1990-2009, 2010+; genre: administrative, scientific, news, encyclopedic, web; unit: passage; length: 5–300 words. Glossaries are derived from the reference so that the reference satisfies them: terms are word-aligned (align_tool) source/target phrase pairs of CzEng references, preferring technical terms and cases where the reference uses a non-default translation (e.g. "council" -> "zastupitelstvo" rather than "rada"). Markup variants inject tags into parallel pairs at word-aligned positions. Partial translation: passages with a foreign quotation inside Czech text, or bilingual documents where only one marked part is to be translated. |
+| Sources | resources: `czeng`, `dataset_contemporary`, `align_tool`, `morfflex`, `teacher_llm`, `judge_llm`; select: period: 1990-2009, 2010+; genre: administrative, scientific, news, encyclopedic, web; unit: passage; length: 5–300 words. Glossaries are derived from the reference so that the reference satisfies them: terms are word-aligned (align_tool) source/target phrase pairs of CzEng references, preferring technical terms and cases where the reference uses a non-default translation (e.g. "council" -> "zastupitelstvo" rather than "rada"). Markup variants inject tags into parallel pairs at word-aligned positions. Partial translation: passages with a foreign quotation inside Czech text, or bilingual documents where only one marked part is to be translated. Implemented (#34, czech_gen/teacher_ext/translation.py): cs -> en / de teacher translations of contemporary Czech passages; tags injected at word boundaries of the Czech side (markup), verbatim line runs (layout_lines), one sentence marked with „…“ (translate_only_marked, assembled in code) and quotations kept through placeholders (keep_quotations_original). Glossary constraints (CzEng + aligner) and X -> cs are not generated. |
 | Canonical target | `text` – Glossary terms appear in the grammatical form required by the sentence (inflected on the Czech side). |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Constraint-from-reference: CzEng references with glossary/markup derived from the alignment (deterministic); teacher translation for translate_only_marked and when the pivot is used, checked as below. |
@@ -6502,6 +6547,9 @@ Translate while obeying explicit constraints - a terminology glossary, preserved
 - „Přelož text do češtiny a pro uvedené termíny použij výhradně překlady z glosáře (pokud se v textu vyskytnou), ve správném tvaru.“ *(explicit_output)*
 - „Přelož text do češtiny. Značky HTML ponech beze změny a na stejných místech.“ *(descriptive)*
 - „Přelož jen část v uvozovkách, zbytek textu neměň.“ *(terse)*
+- „Přelož text a dodrž přitom požadavky na jeho podobu.“ *(descriptive)*
+- „Přelož tento text do angličtiny; jeho forma musí zůstat zachovaná.“ *(terse)*
+- „Potřebuju tenhle text v němčině, ale forma musí zůstat přesně taková, jak píšu níže.“ *(user_request)*
 
 **Example 1** (representation `plain`; constraint: glossary; direction: en-cs):
 
@@ -6609,7 +6657,7 @@ Align sentences (or clauses) of a Czech text and its translation, including 1:n 
 |---|---|
 | Priority / feasibility | P3 / high |
 | Inputs | `left`: sentences of document A labelled 1, 2, 3 ... (one language); `right`: sentences of document B labelled A, B, C ... (the other language) |
-| Sources | resources: `wmt`, `czeng`, `dataset_contemporary`, `align_tool`, `sentence_splitter`, `teacher_llm`; select: period: 1990-2009, 2010+; requires: parallel_en; unit: document; length: 30–400 words. WMT documents are sentence-aligned 1:1 (benchmark only). Training: CzEng sentence pairs grouped into pseudo-documents, and the Czech-original pivot (teacher translation of Czech documents, sentence-aligned by construction). Harder cases are made deterministically: merging two adjacent target sentences (1:2), splitting one sentence at a clause boundary, dropping a sentence on one side (unaligned), adding a caption/credit line on one side, and shuffling within a small window (n:m crossing alignments are rare and kept rare). |
+| Sources | resources: `wmt`, `czeng`, `dataset_contemporary`, `align_tool`, `sentence_splitter`, `teacher_llm`; select: period: 1990-2009, 2010+; unit: document; length: 30–400 words. WMT documents are sentence-aligned 1:1 (benchmark only). Training: CzEng sentence pairs grouped into pseudo-documents, and the Czech-original pivot (teacher translation of Czech documents, sentence-aligned by construction). Harder cases are made deterministically: merging two adjacent target sentences (1:2), splitting one sentence at a clause boundary, dropping a sentence on one side (unaligned), adding a caption/credit line on one side, and shuffling within a small window (n:m crossing alignments are rare and kept rare). Implemented (#34, czech_gen/teacher_ext/translation.py): the pivot only. Czech sentences one a line are translated by the teacher (tr.translate, preserve=structure), so line k translates sentence k; then merges, clause splits, left-out units and one swap of neighbours. The parallel_en requirement applies to WMT (benchmark) documents only. No added caption lines; CzEng is not available. |
 | Canonical target | `alignment` – pairs sorted by left id then right id; unaligned items appear as [id, null] / [null, id]; rendering pair_lines uses '1 = A' and '-' for the missing side. |
 | Representations | **pair_lines** (default), json_pairs, side_by_side |
 | Generation | **deterministic** – Known alignment of the parallel source plus the deterministic merge/split/drop operations; vecalign/bleualign (align_tool) only checks real document pairs. |
@@ -6688,7 +6736,7 @@ Summarize a foreign-language (English, German, Slovak, Polish) text, or extract 
 |---|---|
 | Priority / feasibility | P2 / medium |
 | Inputs | `text`: foreign-language passage or document, 50-800 words; `focus`: optional aspect / question (focused variant) |
-| Sources | resources: `dataset_contemporary`, `wmt`, `czeng`, `teacher_llm`, `judge_llm`, `nametag`; select: period: 1990-2009, 2010+; genre: news, encyclopedic, administrative, nonfiction, web; unit: passage; length: 50–800 words. Training: Czech-original pivot - a Czech document is summarized in Czech (validated like sum.abstractive) and translated into X by the teacher (back-translation check); the model sees the foreign version and must produce the Czech summary. Benchmark: WMT documents in en/de (non-Czech original), with the Czech reference translation given to the teacher and judge so that the summary is checked against human Czech. |
+| Sources | resources: `dataset_contemporary`, `wmt`, `czeng`, `teacher_llm`, `judge_llm`, `nametag`; select: period: 1990-2009, 2010+; genre: news, encyclopedic, administrative, nonfiction, web; unit: passage; length: 50–800 words. Training: Czech-original pivot - a Czech document is summarized in Czech (validated like sum.abstractive) and translated into X by the teacher (back-translation check); the model sees the foreign version and must produce the Czech summary. Benchmark: WMT documents in en/de (non-Czech original), with the Czech reference translation given to the teacher and judge so that the summary is checked against human Czech. Implemented (#34, czech_gen/teacher_ext/translation.py): the foreign input is an accepted cs -> en / de tr.translate record (sentence lines joined into paragraphs); the teacher summarizes the Czech original in Czech. mode=summary only (focused_points needs a focus and an absent-focus control, not generated yet); no back-translation check or judge. |
 | Canonical target | `text` – Contemporary Czech; names in Czech exonyms where established (München -> Mnichov), otherwise original spelling; numbers by value. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Czech-side summary (teacher + judge) of a Czech original or of the Czech reference translation; foreign input from the pivot or the human parallel side. |
@@ -6705,6 +6753,8 @@ Summarize a foreign-language (English, German, Slovak, Polish) text, or extract 
 
 - „Shrň tento anglický článek česky v nejvýše 80 slovech.“ *(descriptive)*
 - „Přečti německý text a česky stručně uveď, co se v něm píše o {focus}.“ *(user_request)*
+- „Shrň tento cizojazyčný text česky.“ *(terse)*
+- „Nerozumím tomuhle textu. Můžeš mi česky shrnout, o čem je?“ *(user_request)*
 
 **Example 1** (representation `plain`; source_language: en; length: one_sentence; mode: summary):
 

@@ -257,10 +257,14 @@ renderings:
     clauses:
       - "Vypiš úseky očíslované od 1, každý na samostatném řádku."
       - "Úseky napiš pod sebe a očísluj je 1., 2., …"
+  segmentation.titled_segments:
+    clauses:
+      - "Před každý úsek napiš na samostatný řádek jeho nadpis uvozený „## “ a úseky odděl prázdným řádkem. Znění úseků neměň."
+      - "Každý úsek uveď řádkem „## nadpis“ a pod ním jeho text beze změny; mezi úseky vynech prázdný řádek."
   segmentation.json_segments:
     clauses:
       - 'Odpověz pouze polem JSON objektů s klíči {json_keys} (text úseku v přesném znění).'
-      - 'Vrať JSON pole objektů {"text": …}, jeden pro každý úsek, se zněním beze změny.'
+      - 'Vrať JSON pole objektů s klíči {json_keys}, jeden pro každý úsek, se zněním úseku beze změny.'
 
   item_selection.ids:
     clauses:

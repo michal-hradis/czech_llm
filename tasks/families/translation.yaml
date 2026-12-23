@@ -117,6 +117,11 @@ tasks:
         -> "zastupitelstvo" rather than "rada"). Markup variants inject tags into parallel pairs at
         word-aligned positions. Partial translation: passages with a foreign quotation inside Czech
         text, or bilingual documents where only one marked part is to be translated.
+        Implemented (#34, czech_gen/teacher_ext/translation.py): cs -> en / de teacher translations
+        of contemporary Czech passages; tags injected at word boundaries of the Czech side (markup),
+        verbatim line runs (layout_lines), one sentence marked with „…“ (translate_only_marked,
+        assembled in code) and quotations kept through placeholders (keep_quotations_original).
+        Glossary constraints (CzEng + aligner) and X -> cs are not generated.
     parameters:
       - {name: constraint, values: [glossary, markup, layout_lines, translate_only_marked, keep_quotations_original]}
       - {name: direction, values: [en-cs, de-cs, cs-en, cs-de], default: en-cs}
@@ -150,6 +155,9 @@ tasks:
       - {text: "Přelož text do češtiny a pro uvedené termíny použij výhradně překlady z glosáře (pokud se v textu vyskytnou), ve správném tvaru.", style: explicit_output}
       - {text: "Přelož text do češtiny. Značky HTML ponech beze změny a na stejných místech.", style: descriptive}
       - {text: "Přelož jen část v uvozovkách, zbytek textu neměň.", style: terse}
+      - {text: "Přelož text a dodrž přitom požadavky na jeho podobu.", style: descriptive}
+      - {text: "Přelož tento text do angličtiny; jeho forma musí zůstat zachovaná.", style: terse}
+      - {text: "Potřebuju tenhle text v němčině, ale forma musí zůstat přesně taková, jak píšu níže.", style: user_request}
     examples:
       - input: {text: "The council adopted a new bylaw on noise.", glossary: {council: zastupitelstvo, bylaw: obecně závazná vyhláška}}
         parameters: {constraint: glossary, direction: en-cs}
@@ -252,7 +260,7 @@ tasks:
       - {name: right, description: "sentences of document B labelled A, B, C ... (the other language)"}
     sources:
       resources: [wmt, czeng, dataset_contemporary, align_tool, sentence_splitter, teacher_llm]
-      select: {period: [1990-2009, 2010+], requires: [parallel_en]}
+      select: {period: [1990-2009, 2010+]}
       unit: document
       length_words: [30, 400]
       notes: >-
@@ -262,6 +270,11 @@ tasks:
         merging two adjacent target sentences (1:2), splitting one sentence at a clause boundary,
         dropping a sentence on one side (unaligned), adding a caption/credit line on one side, and
         shuffling within a small window (n:m crossing alignments are rare and kept rare).
+        Implemented (#34, czech_gen/teacher_ext/translation.py): the pivot only. Czech sentences
+        one a line are translated by the teacher (tr.translate, preserve=structure), so line k
+        translates sentence k; then merges, clause splits, left-out units and one swap of
+        neighbours. The parallel_en requirement applies to WMT (benchmark) documents only. No
+        added caption lines; CzEng is not available.
     parameters:
       - {name: language_pair, values: [en-cs, de-cs, sk-cs, pl-cs]}
       - {name: n_sentences, values: "3-15"}
@@ -339,6 +352,10 @@ tasks:
         sees the foreign version and must produce the Czech summary. Benchmark: WMT documents in
         en/de (non-Czech original), with the Czech reference translation given to the teacher and
         judge so that the summary is checked against human Czech.
+        Implemented (#34, czech_gen/teacher_ext/translation.py): the foreign input is an accepted
+        cs -> en / de tr.translate record (sentence lines joined into paragraphs); the teacher
+        summarizes the Czech original in Czech. mode=summary only (focused_points needs a focus
+        and an absent-focus control, not generated yet); no back-translation check or judge.
     parameters:
       - {name: source_language, values: [en, de, sk, pl]}
       - {name: length, values: [one_sentence, "2-3_sentences", max_80_words]}
@@ -369,6 +386,8 @@ tasks:
     instructions:
       - {text: "Shrň tento anglický článek česky v nejvýše 80 slovech.", style: descriptive}
       - {text: "Přečti německý text a česky stručně uveď, co se v něm píše o {focus}.", style: user_request}
+      - {text: "Shrň tento cizojazyčný text česky.", style: terse}
+      - {text: "Nerozumím tomuhle textu. Můžeš mi česky shrnout, o čem je?", style: user_request}
     examples:
       - input: {text: "The city of Brno will expand its tram network by 2030. The new line to the university campus will cost 3.2 billion crowns and serve about 20,000 passengers a day.", focus: null}
         parameters: {source_language: en, length: one_sentence, mode: summary}

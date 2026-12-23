@@ -1,4 +1,4 @@
-# Monolingual unit alignment and original-continuation selection (#28,
+# Monolingual unit alignment and original-continuation selection (#28, #14,
 # docs/generation_deterministic.md): a representative batch on dataset v0.2 train with the
 # definitive bench-0.2 exclusions. No teacher is involved, so the run is a production run.
 #
@@ -24,6 +24,7 @@ tasks:
       noise: {choice: {none: 2, ocr: 2, diacritics: 1}}
       reordered: {choice: {false: 2, true: 1}}
       allow_unaligned: {choice: {true: 2, false: 1}}
+      unit: {choice: {sentence: 3, paragraph: 1}}         # paragraph level (#14); lines = page-like chunks
     mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
   seg.continuation_select:
     n: 60
@@ -33,6 +34,7 @@ tasks:
     n_candidates: [2, 5]
     none_share: 0.15
     parameters:
-      distractors: {choice: {other_documents: 1, same_document: 1, mixed: 2}}
+      distractors: {choice: {other_documents: 1, same_document: 1, mixed: 2, similar_documents: 2}}
       may_be_none: {choice: {true: 3, false: 1}}
+      unit: {choice: {sentences: 3, paragraph: 1}}        # paragraph level (#14)
     mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}

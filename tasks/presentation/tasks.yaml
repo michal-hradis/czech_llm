@@ -424,6 +424,19 @@ tasks:
     core_placeholders: [[command]]
     input: [{field: text, kind: text}]
 
+  ext.language_spans:
+    empty: true          # n_runs 0 gives an empty answer; the clause is drawn whatever the answer
+    fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: "; typ je jazyk úseku", typ_value: jazyk,
+           tag_examples: "<angličtina>…</angličtina>, <němčina>…</němčina> nebo <slovenština>…</slovenština>",
+           types: "angličtina, němčina, slovenština"}
+    partition: {}
+    stated:
+      # the label set, never the language of this passage
+      - param: language
+        text: ["Jazyky, které rozlišuješ: angličtina, němčina, slovenština.", "Jako jazyk uveď angličtina, němčina nebo slovenština.", "Cizí jazyk pojmenuj jedním z těchto názvů: angličtina, němčina, slovenština."]
+    unstated: {n_runs: "the text shows it; there may be none"}
+    input: [{field: text, kind: text}]
+
   ext.text_diff:
     empty: true
     partition: {unit: [word, sentence]}
@@ -477,7 +490,8 @@ tasks:
       - param: allow_unaligned
         when: {allow_unaligned: [true]}
         text: ["Některý úsek nemusí mít v druhé verzi protějšek.", "Úsek, který v druhé verzi chybí nebo do textu nepatří, uveď bez protějšku."]
-    unstated: {noise: the input shows it, reordered: the input shows it, n_units: the input shows it}
+    unstated: {noise: the input shows it, reordered: the input shows it, n_units: the input shows it,
+               unit: the input shows it}
     input: [{field: left, kind: version_a}, {field: right, kind: version_b}]
     fixed_ids: true
 
@@ -488,9 +502,52 @@ tasks:
       - param: may_be_none
         when: {may_be_none: [true]}
         text: ["Je možné, že původní pokračování mezi možnostmi není.", "Původní pokračování mezi nabídnutými pasážemi být nemusí."]
-    unstated: {n_candidates: the input shows it, distractors: provenance of the candidates}
+    unstated: {n_candidates: the input shows it, distractors: provenance of the candidates, unit: the input shows it}
     input: [{field: text, kind: text}, {field: candidates, kind: options}]
     shuffle: true
+
+  seg.topic_segment:
+    partition: {titles: [none, generated, original]}
+    param_placeholders: [n_sections]
+    stated:
+      - param: n_segments
+        when: {n_segments: [given]}
+        text: ["Počet částí: {n_sections}.", "Text má být rozdělen přesně na tolik částí: {n_sections}."]
+    unstated:
+      paragraph_breaks: the input shows it
+      n_sections: stated only for n_segments=given
+    renderings:
+      require:
+        titled_segments: {titles: [generated, original]}
+        blank_line_separated: {titles: [none]}
+        separator_tag: {titles: [none]}
+        numbered_segments: {titles: [none]}
+      exclude: {first_words: "prefixes of the segments; no format clause"}
+    input: [{field: text, kind: text}]
+
+  seg.section_type:
+    partition: {}
+    input_placeholders: [label_set]
+    stated:
+      - param: label_set
+        text: ["Typy úseků: {label_set}.", "Použij tyto typy: {label_set}."]
+      - param: other
+        note: jiné for a block that fits none of the types
+        text: ["Úsek, který neodpovídá žádnému typu, označ „jiné“.", "Když žádný typ nesedí, napiš „jiné“."]
+    unstated: {label_set_kind: the label set shows it}
+    supported: {multi_label: [false]}
+    renderings:
+      exclude: {label_list: "one label per block, keyed by its identifier"}
+    input: [{field: blocks, kind: items}]
+
+  seg.article_split:
+    partition: {}
+    stated: []
+    supported: {page_kind: [synthetic], titles: [none]}
+    unstated: {include_ads: "synthetic pages have no advertisements; the instruction need not mention them"}
+    renderings:
+      exclude: {first_words: "prefixes of the segments; no format clause"}
+    input: [{field: text, kind: text}]
 
   seg.split:
     partition: {unit: [sentence, paragraph]}
@@ -826,6 +883,54 @@ tasks:
     unstated: {direction: "the core's {to_lang} placeholder or the seed states it"}
     input: [{field: text, kind: text}]
     core_placeholders: [to_lang]
+
+  tr.constrained_translate:
+    partition: {constraint: [markup, layout_lines, translate_only_marked, keep_quotations_original]}
+    stated:
+      - param: direction
+        text: ["Překládej {to_lang}.", "Cílový jazyk překladu: {to_lang_name}."]
+      - param: constraint
+        when: {constraint: [markup]}
+        text: ["Značky HTML ponech beze změny, ve stejném pořadí a kolem odpovídajících slov.", "Zachovej všechny značky <b> a <i> a obal jimi přeložená slova, která odpovídají označeným."]
+      - param: constraint
+        when: {constraint: [layout_lines]}
+        text: ["Zachovej stejný počet řádků i prázdné řádky; každý řádek přelož zvlášť.", "Řádky nespojuj ani nerozděluj: překlad má mít stejné řádky jako originál."]
+      - param: constraint
+        when: {constraint: [translate_only_marked]}
+        text: ["Přelož jen větu v uvozovkách „…“; zbytek textu ponech beze změny i s uvozovkami.", "Přelož pouze část mezi uvozovkami „ a “, ostatní text opiš přesně."]
+      - param: constraint
+        when: {constraint: [keep_quotations_original]}
+        text: ["Citace v uvozovkách „…“ nepřekládej, ponech je v původním znění.", "Text v uvozovkách „…“ opiš beze změny, přelož jen zbytek."]
+    supported: {direction: [cs-en, cs-de]}
+    input: [{field: text, kind: text}]
+
+  tr.crosslingual_summary:
+    partition: {length: [one_sentence, "2-3_sentences", max_80_words]}
+    stated:
+      - param: length
+        when: {length: [one_sentence]}
+        text: ["Shrnutí napiš jednou větou.", "Vejdi se do jedné věty."]
+      - param: length
+        when: {length: ["2-3_sentences"]}
+        text: ["Shrnutí napiš ve dvou až třech větách.", "Stačí dvě tři věty."]
+      - param: length
+        when: {length: [max_80_words]}
+        text: ["Shrnutí smí mít nejvýše 80 slov.", "Napiš nejvýše 80 slov."]
+    unstated: {source_language: the input shows it}
+    supported: {mode: [summary]}
+    input: [{field: text, kind: text}]
+
+  tr.align:
+    partition: {}
+    stated:
+      - param: allow_unaligned
+        when: {allow_unaligned: [true]}
+        text: ["Některá věta nemusí mít v druhém textu protějšek.", "Ne každá věta musí mít v druhém textu protějšek."]
+    unstated: {language_pair: the input shows it, n_sentences: the input shows it}
+    renderings:
+      exclude: {side_by_side: "needs the texts of both sides (not determined by the pairs)"}
+    input: [{field: left, kind: source_sentences}, {field: right, kind: translated_sentences}]
+    fixed_ids: true
 
   # ------------------------------------------------------------------ retrieval
   ret.query_generate:

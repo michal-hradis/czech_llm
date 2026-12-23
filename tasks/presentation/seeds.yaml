@@ -185,6 +185,14 @@ seeds:
     0: {when: {unit: [sentence], may_be_none: [true]}, states: [may_be_none], renderings: [ids], format: own}
   seg.reorder:
     0: {when: {unit: [sentence]}}
+  seg.topic_segment:
+    0: {when: {titles: [generated, original]}}
+    1: {when: {titles: [none]}}
+  seg.section_type:
+    0: {states: [other]}
+    1: {states: [label_set]}
+  seg.article_split:
+    0: {when: {page_kind: [synthetic]}}
   seg.split:
     0: {when: {unit: [sentence]}}
     1: {when: {unit: [paragraph]}}
@@ -208,6 +216,17 @@ seeds:
     0: {when: {direction: [en-cs, de-cs, sk-cs, pl-cs], preserve: {contains: structure}}, states: [direction, preserve]}
     1: {when: {direction: [cs-en]}, states: [direction]}
     2: {when: {direction: [de-cs], style: [literal]}, states: [direction, style]}
+  tr.constrained_translate:
+    0: {exclude: "glossary, not generated"}
+    1: {exclude: "into Czech; only cs -> en / de is generated"}
+    2: {when: {constraint: [translate_only_marked]}, states: [constraint]}
+    4: {when: {direction: [cs-en]}, states: [direction]}
+    5: {when: {direction: [cs-de]}, states: [direction]}
+  tr.crosslingual_summary:
+    0: {when: {source_language: [en], length: [max_80_words]}, states: [length]}
+    1: {exclude: "focused_points, not generated"}
+  tr.align:
+    0: {renderings: [pair_lines], format: own, states: [allow_unaligned]}
   eval.response_errors:
     3: {states: [_error_types]}
   eval.refine:

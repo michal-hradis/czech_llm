@@ -28,6 +28,14 @@ the input is reproducible from the source span. Randomized transforms take their
                      sentence changes (czech_gen.layout.text_version_t, #28)
 * recase             {mode}: lower | upper, letter by letter; a letter whose other case is not
                      one letter that folds back to it (ß, ſ, İ) stays (#57)
+* join_spans         {spans: [[start, end], ...], seps: [...], collapse, recipe}: the given spans
+                     of the source in order, joined by the separators (len(spans) - 1 of them);
+                     text between the spans (e.g. removed headings) is left out; collapse: the
+                     whitespace inside each span (wrapped lines) becomes single spaces (#34)
+* wrap_spans         {spans: [[start, end, open, close], ...]}: each span wrapped in its marks
+                     (inline tags, quotation marks of a marked part)
+* prefix             {prefix}: the text with a prefix (a list bullet or item number shown with an
+                     item, #34)
 """
 
 from __future__ import annotations
@@ -147,6 +155,40 @@ def recase_t(text: str, mode: str) -> str:
 
 
 TRANSFORMS["recase"] = recase_t
+
+
+def join_spans_t(text: str, spans: list, seps: list, collapse: bool = False, recipe: dict | None = None) -> str:
+    if len(seps) != max(len(spans) - 1, 0):
+        raise ValueError("join_spans needs one separator between every two spans")
+    cur, parts = 0, []
+    for k, (s, e) in enumerate(spans):
+        if s < cur or e > len(text) or s >= e:
+            raise ValueError(f"span {s}-{e} overlaps, is empty or lies outside the text")
+        if k:
+            parts.append(seps[k - 1])
+        parts.append(" ".join(text[s:e].split()) if collapse else text[s:e])
+        cur = e
+    return "".join(parts)
+
+
+def prefix_t(text: str, prefix: str) -> str:
+    return prefix + text
+
+
+def wrap_spans_t(text: str, spans: list) -> str:
+    """Each span [start, end, open, close] (sorted, not overlapping) wrapped in its marks."""
+    out, cur = [], 0
+    for s, e, o, c in spans:
+        if s < cur or e > len(text) or s >= e:
+            raise ValueError(f"span {s}-{e} overlaps, is empty or lies outside the text")
+        out += [text[cur:s], o, text[s:e], c]
+        cur = e
+    return "".join(out) + text[cur:]
+
+
+TRANSFORMS["wrap_spans"] = wrap_spans_t
+TRANSFORMS["join_spans"] = join_spans_t
+TRANSFORMS["prefix"] = prefix_t
 
 
 def apply(name: str, text: str, params: dict | None = None) -> str:

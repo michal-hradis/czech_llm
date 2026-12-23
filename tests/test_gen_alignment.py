@@ -138,3 +138,55 @@ def test_continuation_records(prose_pool, tmp_path):
 def test_shows_continuation():
     assert A.shows_continuation("Šli domů.", ["Pršelo.", "Šli  domů."])
     assert not A.shows_continuation("Šli domů.", ["Pršelo.", "Šli domů pozdě."])
+
+
+def test_page_units_and_paragraph_resegment():
+    text = "První věta zde. Druhá věta tady.\n\nTřetí věta je delší než ostatní. Čtvrtá věta končí."
+    blocks = [(0, 32), (34, len(text))]
+    pages = A.page_units(text, (0, len(text)), 5)
+    assert [text[a:b] for a, b in pages][0] == "První věta zde. Druhá věta tady."
+    assert pages[-1][1] == len(text) and len(pages) >= 2
+    rng = random.Random(3)
+    for _ in range(20):
+        out = A.paragraph_resegment(text, blocks, rng)
+        assert out != blocks and out[0][0] == 0 and out[-1][1] == len(text)
+
+
+def test_paragraph_unit_align(prose_pool, tmp_path):
+    tid = "seg.unit_align"
+    tasks = task(tid, 12, length_words=[20, 400],
+                 parameters={"segmentation": {"choice": {"resegmented": 1, "lines": 1}},
+                             "noise": {"choice": {"none": 1, "ocr": 1}}, "reordered": False,
+                             "allow_unaligned": {"choice": {True: 1, False: 1}}, "unit": "paragraph"})
+    run, sample, gen, recs = run_tasks(prose_pool, tmp_path, tasks)
+    acc = _check(prose_pool, run, recs, tid)
+    assert acc and gen[tid].get("rejected", 0) == 0, (sample[tid], gen.get(tid))
+    for r in acc:
+        assert r["parameters"]["unit"] == "paragraph"
+        left = list(r["input"]["left"].values())
+        assert 3 <= len(left) <= 5 and all(A.good_paragraph(t) for t in left)
+        # every paragraph of version 1 has a counterpart unless units may be left out
+        if not r["parameters"]["allow_unaligned"]:
+            assert {a for a, _ in r["target"]["pairs"]} == set(r["input"]["left"])
+
+
+def test_paragraph_and_similar_continuation(prose_pool, tmp_path):
+    tid = "seg.continuation_select"
+    tasks = task(tid, 12, length_words=[30, 500], none_share=0.2,
+                 parameters={"distractors": {"choice": {"similar_documents": 2, "same_document": 1}},
+                             "may_be_none": {"choice": {True: 1, False: 1}},
+                             "unit": {"choice": {"paragraph": 1, "sentences": 1}}})
+    run, sample, gen, recs = run_tasks(prose_pool, tmp_path, tasks)
+    acc = _check(prose_pool, run, recs, tid)
+    assert acc and gen[tid].get("rejected", 0) == 0, (sample[tid], gen.get(tid))
+    units = {r["parameters"]["unit"] for r in acc}
+    assert units == {"paragraph", "sentences"}, units
+    for r in acc:
+        if r["parameters"]["unit"] == "paragraph":
+            assert all(A.good_paragraph(t) for t in r["input"]["candidates"].values())
+        if r["parameters"]["distractors"] == "similar_documents":
+            ctx_doc = next(s["doc_id"] for s in r["sources"] if s["field"] == "text")
+            others = [s for s in r["sources"] if s["role"] == "distractor"]
+            assert others and all(s["doc_id"] != ctx_doc for s in others)
+            assert len({s["doc_id"] for s in others}) == len(others)      # one per document
+    assert any(r["parameters"]["unit"] == "paragraph" and r["target"]["selected"] for r in acc)
