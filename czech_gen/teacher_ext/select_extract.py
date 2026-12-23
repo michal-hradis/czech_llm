@@ -604,12 +604,16 @@ class FilterSortTeacher(TeacherGenerator):
             return {}
         return {"main": self.request(inst)}
 
+    TOKENS_PER_EVENT = 12            # '"17": false, ' with some slack
+
     def request(self, inst):
+        events = self._events(inst)
         evs = "\n\n".join(f"[{i}] description: {e['udalost']}\n    passage: {e['citace']}"
-                          for i, (_, _, e) in enumerate(self._events(inst), 1))
+                          for i, (_, _, e) in enumerate(events, 1))
         prompt = fill(TOPIC_PROMPT, topic=inst["input"]["topic"], events=evs)
+        budget = max(self.max_output_tokens, 100 + self.TOKENS_PER_EVENT * len(events))   # the answer, not the prompt
         return {"messages": [{"role": "system", "content": SYSTEM_JSON}, {"role": "user", "content": prompt}],
-                "response_format": JSON_FORMAT, "max_output_tokens": max(self.max_output_tokens, 20 * len(evs)),
+                "response_format": JSON_FORMAT, "max_output_tokens": budget,
                 "temperature": self.temperature}
 
     def parse(self, inst, output):

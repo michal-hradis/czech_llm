@@ -309,3 +309,19 @@ def test_filter_sort_spec_refusals(chron_pool):
     with pytest.raises(SpecError, match="n_documents"):
         Run(config({**FILTER, "comp.filter_sort_extract": {**FILTER["comp.filter_sort_extract"],
                                                            "n_documents": [1, 3]}}), chron_pool, CAT)
+
+
+def test_filter_sort_output_budget_counts_events_not_characters():
+    from czech_gen.teacher_ext.select_extract import FilterSortTeacher
+    long = "Roku 1932 " + "velmi dlouhá věta o škole " * 200 + "."
+    g = FilterSortTeacher(None)
+    g.records = {"r1": {"validation": {"status": "accepted"}, "input": {"text": "A"}, "target": {"records": [
+        {"udalost": "a", "datum": "1932", "citace": long}, {"udalost": "b", "datum": "1933", "citace": long}]}}}
+    inst = {"input": {"documents": {"D1": "A"}, "topic": "školství"},
+            "strata": {"years": [None, None], "document_records": {"D1": "r1"}},
+            "parameters": {"sort": "chronological", "fields": ["datum", "citace"]}}
+    req = g.request(inst)
+    assert len(req["messages"][-1]["content"]) > 10000
+    assert req["max_output_tokens"] == g.max_output_tokens        # two events: the floor
+    g.records["r1"]["target"]["records"] *= 40                     # 80 events
+    assert g.request(inst)["max_output_tokens"] == 100 + g.TOKENS_PER_EVENT * 80

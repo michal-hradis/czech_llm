@@ -500,7 +500,10 @@ are held-out compositions (`tasks/variation.yaml`), never exported as training d
 - **Held-out:** the catalogue's example of a reserved heldout_composition combination ("topic
   filter + reverse chronological + dokument field") is never generated (a reverse-sorted instance
   drops `dokument`, and validation rejects the combination). bench-0.2 has no composite cases.
-  The held-out seed is not used, as for every task.
+  The held-out seed is not used, as for every task. Decided in review (#115): keep this
+  reservation, and version it in the catalogue when a benchmark with composite cases is frozen.
+  Skipping overlapping dates (no deduplication) and the empty-answer parameters were kept as
+  they are.
 - **Not generated:** `undated: include_null`, relative-date resolution, merging duplicate reports,
   a second topic prompt or a judge.
 
