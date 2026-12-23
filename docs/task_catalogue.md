@@ -2184,6 +2184,8 @@ Find all mentions of a given entity in a document (names, shortened names, descr
 
 - „Označ v textu všechny zmínky o osobě {entity}, včetně zájmen a opisných označení.“ *(descriptive)*
 - „Vyznač všechna místa, kde text mluví o {entity}. Text jinak neměň.“ *(terse)*
+- „Najdi v textu všechny zmínky o {entity}.“ *(terse)*
+- „Seskup zmínky o osobách a organizacích v textu podle toho, ke komu se vztahují.“ *(descriptive)*
 
 **Example 1** (representation `json_offsets`; mode: given_entity; include_pronouns: True; include_descriptions: True):
 
@@ -2374,6 +2376,7 @@ Extract direct and indirect quotations together with their speakers, in the exac
 
 - „Vypiš z textu všechny přímé i nepřímé citace a ke každé uveď, kdo je pronesl. Citace uváděj v přesném znění.“ *(descriptive)*
 - „Kdo v článku co řekl? Uveď jen výroky, které text někomu připisuje.“ *(user_request)*
+- „Vypiš z textu citace.“ *(terse)*
 
 **Example 1** (representation `json`; quote_type: both; with_speaker: True):
 

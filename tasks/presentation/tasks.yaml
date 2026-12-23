@@ -1303,6 +1303,67 @@ tasks:
       exclude: {prose: "no fixed prose template", lines: "list-valued participants have no line template"}
     input: [{field: text, kind: text}]
 
+  ext.coreference:
+    empty: true
+    fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: " (typ je označení entity E1, E2, …)", typ_value: označení entity}
+    fill_when:                       # given_entity labels every mention "zmínka", not E1, E2, …
+      - when: {mode: [given_entity]}
+        set: {typ_note: '; "typ" je vždy "zmínka"', typ_value: '"zmínka"'}
+    partition: {mode: [given_entity, clusters]}
+    input_placeholders: [entity]
+    stated:
+      - param: entity
+        when: {mode: [given_entity]}
+        text: ["Hledané označení: {entity}.", "Jde o zmínky o {entity}.", "Entita: {entity}."]
+      - param: include_pronouns
+        when: {include_pronouns: [true]}
+        text: ["Počítej i zájmena (on, jeho, jí); zvratná zájmena (se, svůj) ne.", "Zahrň i osobní a přivlastňovací zájmena, ne však zvratná."]
+      - param: include_pronouns
+        when: {include_pronouns: [false]}
+        text: ["Zájmena vynech.", "Zájmena neuváděj, jen jména a označení."]
+      - param: include_descriptions
+        when: {include_descriptions: [true]}
+        text: ["Počítej i opisná označení (např. „spisovatel“, „ministerstvo“).", "Zahrň i opisy jako „spisovatel“ nebo „ministerstvo“."]
+      - param: include_descriptions
+        when: {include_descriptions: [false]}
+        text: ["Opisná označení jako „spisovatel“ neuváděj.", "Uváděj jen jména, ne opisy."]
+      - param: clusters
+        note: the cluster convention
+        when: {mode: [clusters]}
+        text: ["Každé osobě nebo organizaci zmíněné aspoň dvakrát přiděl označení E1, E2, … v pořadí první zmínky.", "Entity zmíněné nejméně dvakrát označ E1, E2, … podle toho, která je v textu zmíněna dřív."]
+      - param: maximal
+        note: one whole mention, no nesting
+        text: ["Každou zmínku uveď celou a přesně v tvaru z textu.", "Zmínky opisuj doslova, vždy celé."]
+    supported: {mode: [given_entity, clusters]}
+    input: [{field: text, kind: text}]
+
+  ext.quotations:
+    empty: true
+    partition: {}
+    stated:
+      - param: quote_type
+        when: {quote_type: [direct]}
+        text: ["Uváděj jen přímé citace (slova v uvozovkách).", "Zajímají mě pouze přímé citace."]
+      - param: quote_type
+        when: {quote_type: [indirect]}
+        text: ["Uváděj jen nepřímé citace (reprodukovanou řeč, např. „tvrdí, že …“); obsah uveď bez spojky „že“.", "Zajímají mě jen nepřímé citace; citaci uveď bez úvodního „že“."]
+      - param: quote_type
+        when: {quote_type: [both]}
+        text: ["Uváděj přímé i nepřímé citace; u nepřímé uveď jen obsah bez spojky „že“.", "Zahrň citace přímé i nepřímé (nepřímé bez úvodního „že“)."]
+      - param: with_speaker
+        when: {with_speaker: [true]}
+        text: ["U každé citace uveď mluvčího tak, jak ho text označuje (v téže nebo předchozí větě), jinak null.", "Mluvčího opiš z textu; když ho text u citace neuvádí, napiš null."]
+      - param: titles
+        note: quoted titles and terms are not quotations
+        text: ["Názvy a termíny v uvozovkách nejsou citace.", "Uvozovky kolem názvu díla nebo pojmu citaci neoznačují.", ""]
+      - param: typ
+        note: the type field
+        text: ["Typ citace uveď jako „přímá“, nebo „nepřímá“.", "U každé citace napiš typ: přímá, nebo nepřímá."]
+    supported: {quote_type: [direct, indirect, both], with_speaker: [true, false]}
+    renderings:
+      exclude: {lines: "no line template for the optional speaker"}
+    input: [{field: text, kind: text}]
+
   ext.statements:
     empty: true
     fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: "", typ_value: kategorie}

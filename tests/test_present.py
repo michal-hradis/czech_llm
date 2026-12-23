@@ -510,3 +510,25 @@ def test_empty_clause_does_not_depend_on_the_outcome():
     leaks = {tid: sorted(set(t["empty"]) & _OUTCOME_KEYS) for tid, t in tasks.items()
              if isinstance(t, dict) and isinstance(t.get("empty"), dict) and set(t["empty"]) & _OUTCOME_KEYS}
     assert not leaks, leaks
+
+
+def test_coreference_type_note_follows_the_mode(presenter, records):
+    """given_entity labels every mention "zmínka"; only cluster mode uses E1, E2, … (#90 review)."""
+    rec = by_task(records, "ext.coreference", mode="given_entity")[0]
+    clusters = copy.deepcopy(rec)
+    clusters["parameters"]["mode"] = "clusters"
+    clusters["input"].pop("entity", None)
+    for s in clusters["target"]["spans"]:
+        s["label"] = "E1"
+    clusters["target"]["label_set"] = ["E1"]
+    for r, want, other in ((rec, '"zmínka"', "E1, E2"), (clusters, "E1, E2", '"zmínka"')):
+        seen = 0
+        for seed in range(40):
+            for rendering in ("json_records", "json_offsets"):
+                ex = presenter.example(r, seed=seed, epoch=0, rendering=rendering)
+                if ex is None:
+                    continue
+                prompt = ex["messages"][0]["content"]
+                assert other not in prompt, (rendering, prompt)
+                seen += want in prompt
+        assert seen, r["parameters"]["mode"]
