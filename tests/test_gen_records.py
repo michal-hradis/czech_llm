@@ -180,3 +180,42 @@ def test_other_records_are_a_reproducible_sample(cat_pool, tmp_path):
     for r in runs[0]:
         groups = [cat_pool.get(s["doc_id"])["group_id"] for s in r["sources"]]
         assert len(groups) == len(set(groups))                   # distinct works, the sampled one first
+
+
+@pytest.mark.parametrize("fmt", ["flat_cells", "aligned_columns"])
+def test_flattened_tables_read_back(fmt):
+    rows = [records.catalogue_row(_ws(i)) for i in (1, 2, 4)]
+    keys = ["název", "autor", "rok", "překladatel"]
+    data = records.render_data(fmt, "wikisource", keys, rows)
+    grid = records.parse_flat(fmt, data, len(keys))
+    assert grid[0] == ["název", "autor", "rok", "překladatel"]
+    assert grid[2] == ["Dílo číslo 2/Kapitola 2", "–", "1852", "–"]
+    assert len(grid) == 4
+    if fmt == "flat_cells":
+        assert data.split("\n")[:5] == ["název", "autor", "rok", "překladatel", "Dílo číslo 1/Kapitola 1"]
+    else:
+        lines = data.split("\n")
+        assert lines[0].startswith("název" + " " * (len("Dílo číslo 1/Kapitola 1") - len("název") + 2) + "autor")
+        assert all(line == line.rstrip() for line in lines)
+    with pytest.raises(ValueError):
+        records.parse_flat(fmt, data + ("\nnavíc" if fmt == "flat_cells" else "\njen  dva"), len(keys))
+
+
+def test_flattened_table_is_stated_and_validated(cat_pool, tmp_path):
+    tasks = task(TID, 8, route="catalogue_metadata",
+                 parameters={"from_format": {"choice": {"flat_cells": 1, "aligned_columns": 1}},
+                             "to_format": {"choice": {"json": 1, "markdown_table": 1}}, "type_normalization": "none"})
+    run, _, _, recs = run_tasks(cat_pool, tmp_path, tasks)
+    acc = accepted(recs, TID)
+    assert {r["parameters"]["from_format"] for r in acc} == {"flat_cells", "aligned_columns"}
+    gen = run.generators[TID]
+    pres = Presenter(CAT, load_spec(), {"default_share": 0.4})
+    for r in acc:
+        assert gen.validate(r, r["target"]) == []
+        user = pres.example(r, seed=0, epoch=0)["messages"][0]["content"]
+        assert "„–“" in user                              # the flattening convention is stated
+        if r["parameters"]["from_format"] == "flat_cells":   # and the columns, which fix the row length
+            assert ", ".join(r["target"]["fields"]) in user
+        broken = r["input"]["data"].replace("  ", " ") if r["parameters"]["from_format"] == "aligned_columns" \
+            else r["input"]["data"].split("\n", 1)[1]    # a lost column boundary / a lost cell
+        assert gen.validate({**r, "input": {"data": broken}}, r["target"])

@@ -56,7 +56,10 @@ CATALOGUES = {
     "psp": [("označení", "označení", "Zasedání {}", "str"), ("schůze", "schůze", "schůze č. {}", "int"),
             ("den", "den", "den {}", "str"), ("datum", "datum", "datum {}", "date")],
 }
-FROM_FORMATS = ("text", "bullets", "markdown_table", "json", "key_value_lines")
+FROM_FORMATS = ("text", "bullets", "markdown_table", "json", "key_value_lines", "flat_cells", "aligned_columns")
+# flattened tables (#28): the table as text extraction or OCR leaves it, recoverable without loss:
+# flat_cells = the header cells and then the cells row by row, one per line; aligned_columns = rows
+# of space-padded columns (two or more spaces between columns). A missing value is "–" in both.
 TO_FORMATS = ("markdown_table", "json")   # records.lines is a held-out representation (tasks/variation.yaml);
 #                                          prose: the student cannot know the fixed template
 SAME = {("text", "prose"), ("markdown_table", "markdown_table"), ("json", "json")}
@@ -156,6 +159,12 @@ def render_data(fmt: str, catalogue: str, keys: list[str], rows: list[dict]) -> 
         return _md_table([labels[k] for k in keys], [["–" if r[k] is None else r[k] for k in keys] for r in recs])
     if fmt == "json":
         return json.dumps(recs, ensure_ascii=False)
+    if fmt in ("flat_cells", "aligned_columns"):
+        grid = [[labels[k] for k in keys]] + [["–" if r[k] is None else str(r[k]) for k in keys] for r in recs]
+        if fmt == "flat_cells":
+            return "\n".join(c for row in grid for c in row)
+        width = [max(len(row[i]) for row in grid) for i in range(len(keys))]
+        return "\n".join("  ".join(c.ljust(width[i]) for i, c in enumerate(row)).rstrip() for row in grid)
     if fmt == "text":
         return records_prose(fields_spec(catalogue, keys, "none"), keys, recs)
     if fmt == "key_value_lines":
@@ -165,6 +174,20 @@ def render_data(fmt: str, catalogue: str, keys: list[str], rows: list[dict]) -> 
         return "\n".join(f"- {r[head]}" + "".join(f"\n  - {labels[k]}: {r[k]}" for k in keys[1:] if r[k] is not None)
                          for r in recs)
     raise ValueError(f"unknown input format {fmt!r}")
+
+
+def parse_flat(fmt: str, data: str, n_cols: int) -> list[list[str]]:
+    """The rows (header first) of a flattened table with `n_cols` columns; checks that the
+    flattening can be undone (validation and tests)."""
+    if fmt == "flat_cells":
+        cells = data.split("\n")
+        if len(cells) % n_cols:
+            raise ValueError("the cells do not fill whole rows")
+        return [cells[i:i + n_cols] for i in range(0, len(cells), n_cols)]
+    rows = [re.split(r" {2,}", line) for line in data.split("\n")]
+    if any(len(r) != n_cols for r in rows):
+        raise ValueError("a row does not split into the columns")
+    return rows
 
 
 def unambiguous(params: dict, keys: list[str], rows: list[dict]) -> bool:
@@ -292,6 +315,15 @@ class CatalogueRecords(LocalGenerator):
             p.append("the input is not the records rendered in from_format")
         if not unambiguous(params, keys, rows):
             p.append("a value contains a separator of the input or output rendering")
+        if params["from_format"] in ("flat_cells", "aligned_columns"):
+            labels = {k: label for k, label, _, _ in CATALOGUES[cat]}
+            grid = [[labels[k] for k in keys]] + [["–" if r.get(k) is None else r[k] for k in keys] for r in rows]
+            try:
+                lossless = parse_flat(params["from_format"], rec["input"]["data"], len(keys)) == grid
+            except ValueError:
+                lossless = False
+            if not lossless:
+                p.append("the flattened table cannot be read back into its cells")
         if any(all(r.get(k) is None for r in rows) for k in keys):
             p.append("a field has no value in any record")
         if len(target["records"]) < 2:
