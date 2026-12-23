@@ -1,0 +1,36 @@
+# Facets of an information need (#35): ret.query_decompose with mode need_facets over query
+# bundles (a bundle's combined question, one of its queries or its verbose form). Small smoke
+# batch on dataset v0.2 train with the definitive bench-0.2 exclusions. Teacher: Gemma 4 31B IT
+# through OpenRouter (smoke teacher, Apache 2.0).
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   uv run czech-gen sample --config configs/generation/rag_facets.yaml --out DIR
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run --config configs/generation/rag_facets.yaml --out DIR
+#   uv run czech-gen sample ...; OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run ...   # the facets
+#   uv run czech-gen validate ...
+name: rag-facets
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 352
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  ret.query_generate:            # query bundles with a combined question
+    n: 30
+    sampler: generic_text
+    generator: query_bundle
+    length_words: [60, 200]
+    parameters: {n_queries: {choice: {2: 2, 3: 1}}, style: question}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  ret.query_decompose:
+    n: 30
+    from_task: ret.query_generate
+    sampler: facets_from_bundle
+    generator: facets_teacher
+    parameters: {mode: need_facets}

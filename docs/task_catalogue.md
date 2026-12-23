@@ -3051,7 +3051,7 @@ Decompose a complex query into independent subqueries, or list the facets of the
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `teacher_llm`, `judge_llm`; unit: query. Complex queries are built from 2-3 simple queries of ret.query_generate over related documents (same entity, two time points, comparison of two entities), combined by a teacher; the simple queries are then a reference decomposition. Simple queries are mixed in as controls. |
 | Canonical target | `text_list` – Ordered by the order in which the facts are needed (dependencies first). A simple query decomposes into itself. |
 | Representations | **numbered** (default), bullets, json_array |
-| Generation | **hybrid** – Reference decomposition known by construction (the combined simple queries); a teacher normalizes it so that each subquery is self-contained (no pronouns), judged for completeness and non-redundancy. Implemented route (#35, query_bundle): the simple queries are self-contained queries of one passage and the teacher combines them into one question; mode need_facets is not generated. |
+| Generation | **hybrid** – Reference decomposition known by construction (the combined simple queries); a teacher normalizes it so that each subquery is self-contained (no pronouns), judged for completeness and non-redundancy. Implemented route (#35, query_bundle): the simple queries are self-contained queries of one passage and the teacher combines them into one question. Mode need_facets (facets_teacher): the teacher lists the facts an answer must contain, as short noun phrases ordered by need, for a bundle's combined question or one of its queries (a simple query has one facet); the bundle queries are a reference count (diagnostic only). |
 | Evaluation | judge – plus automatic retrieval check of subqueries |
 | Benchmark candidate | no |
 
@@ -3066,6 +3066,7 @@ Decompose a complex query into independent subqueries, or list the facets of the
 - „Rozlož dotaz na jednodušší dílčí dotazy, které lze vyhledat samostatně.“ *(terse)*
 - „Jaké dílčí informace je potřeba zjistit, abychom mohli na tuto otázku odpovědět? Vypiš je jako seznam.“ *(descriptive)*
 - „Pokud dotaz obsahuje více otázek, rozděl ho na samostatné dotazy, z nichž každý je srozumitelný sám o sobě. Jednoduchý dotaz ponech, jak je.“ *(descriptive)*
+- „Vypiš fakta, která musí obsahovat úplná odpověď na tento dotaz. Každé pojmenuj krátkým jmenným spojením, ne otázkou, a seřaď je podle toho, co je potřeba zjistit dřív.“ *(explicit_output)*
 
 **Example 1** (representation `numbered`; mode: subqueries):
 
@@ -3095,6 +3096,22 @@ Output:
 
 ```text
 1. Kdy zemřel Josef Jungmann?
+```
+
+**Example 3** (representation `numbered`; mode: need_facets):
+
+```text
+{
+ "query": "Kdo byl prvním starostou Zlína po vzniku Československa a jak se do roku 1938 změnil počet obyvatel města?"
+}
+```
+
+Output:
+
+```text
+1. první starosta Zlína po vzniku Československa
+2. počet obyvatel Zlína v roce 1918
+3. počet obyvatel Zlína v roce 1938
 ```
 
 **Limitations:** Decompositions are not unique (e.g. a comparison can be one or two subqueries); the metric is judge-based coverage rather than exact match.

@@ -389,7 +389,10 @@ tasks:
         normalizes it so that each subquery is self-contained (no pronouns), judged for
         completeness and non-redundancy. Implemented route (#35, query_bundle): the simple
         queries are self-contained queries of one passage and the teacher combines them into
-        one question; mode need_facets is not generated.
+        one question. Mode need_facets (facets_teacher): the teacher lists the facts an answer
+        must contain, as short noun phrases ordered by need, for a bundle's combined question or
+        one of its queries (a simple query has one facet); the bundle queries are a reference
+        count (diagnostic only).
       resources: [teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [judge], notes: "plus automatic retrieval check of subqueries"}
@@ -404,6 +407,7 @@ tasks:
       - {text: "Rozlož dotaz na jednodušší dílčí dotazy, které lze vyhledat samostatně.", style: terse}
       - {text: "Jaké dílčí informace je potřeba zjistit, abychom mohli na tuto otázku odpovědět? Vypiš je jako seznam.", style: descriptive}
       - {text: "Pokud dotaz obsahuje více otázek, rozděl ho na samostatné dotazy, z nichž každý je srozumitelný sám o sobě. Jednoduchý dotaz ponech, jak je.", style: descriptive}
+      - {text: "Vypiš fakta, která musí obsahovat úplná odpověď na tento dotaz. Každé pojmenuj krátkým jmenným spojením, ne otázkou, a seřaď je podle toho, co je potřeba zjistit dřív.", style: explicit_output}
     examples:
       - input: {query: "Kdo byl prvním starostou Zlína po vzniku Československa a jak se do roku 1938 změnil počet obyvatel města?"}
         parameters: {mode: subqueries}
@@ -415,6 +419,11 @@ tasks:
         target: {items: ["Kdy zemřel Josef Jungmann?"]}
         representation: numbered
         output: "1. Kdy zemřel Josef Jungmann?"
+      - input: {query: "Kdo byl prvním starostou Zlína po vzniku Československa a jak se do roku 1938 změnil počet obyvatel města?"}
+        parameters: {mode: need_facets}
+        target: {items: ["první starosta Zlína po vzniku Československa", "počet obyvatel Zlína v roce 1918", "počet obyvatel Zlína v roce 1938"], ordered: true}
+        representation: numbered
+        output: "1. první starosta Zlína po vzniku Československa\n2. počet obyvatel Zlína v roce 1918\n3. počet obyvatel Zlína v roce 1938"
     limitations: Decompositions are not unique (e.g. a comparison can be one or two subqueries); the metric is judge-based coverage rather than exact match.
     related: [ret.query_rewrite, sem.multi_passage_qa]
 
