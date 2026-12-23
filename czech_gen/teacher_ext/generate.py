@@ -11,8 +11,8 @@
   a full date, a number with its counted noun, or a name (a run of capitalized words inside a
   sentence); the span occurs once in the passage. The teacher writes the question (and, in
   multiple_choice mode, distractors of the same kind). Checks: one question ending with "?", the
-  answer not in the question, the question word fits the answer kind (kdy for dates, kolik for
-  numbers), with `paraphrased` at most half of its content words from the answer's sentence,
+  answer not in the question, the question word fits the answer kind (kdy for dates, kolik or an
+  inflected form such as "o kolika", "v kolika" for numbers), with `paraphrased` at most half of its content words from the answer's sentence,
   distractors distinct, of the answer's kind and not in the passage. The catalogue's round-trip
   QA by a judge is not run (a limitation).
 """
@@ -245,7 +245,17 @@ _PRONOUNS = {"Vy", "Vás", "Vám", "Vámi", "Váš", "Vaše", "Vašeho", "Vašem
 _WORD = re.compile(r"[^\W\d_]+")
 KIND_WORD = {"date": ("kdy",), "year": ("kdy", "ve kterém roce", "v jakém roce", "kterého roku", "v kterém roce",
                                         "od kdy", "do kdy"),
-             "number": ("kolik",), "name": ()}
+             "number": (), "name": ()}
+# kolik and its inflected forms (genitive / dative / locative / instrumental "kolika", rarely
+# "kolikem"), alone or after a preposition: "O kolika miliardách…?" for an answer "33 miliardách"
+KOLIK = re.compile(r"\bkolik(?:a|em)?\b", re.I)
+
+
+def asks_kind(q: str, kind: str) -> bool:
+    """The question word fits a date / year (kdy, ve kterém roce, …) or number (kolik, kolika, …) answer."""
+    if kind == "number":
+        return bool(KOLIK.search(q))
+    return any(q.lower().startswith(w) or f" {w} " in q.lower() for w in KIND_WORD[kind])
 QUESTION_TYPE = {"date": "kdy", "year": "kdy", "number": "kolik", "name": "any"}
 
 
@@ -354,7 +364,9 @@ PARAPHRASE_EN = ("\n- Use your own wording: do not copy the phrasing of the sent
 MC_EN = ("\n- Also write {n} wrong options (distraktory) of the same kind as the answer ({kind_en}), "
          "plausible but not supported by the text and not mentioned in it, all different.")
 KIND_EN = {"date": "dates", "year": "years", "number": "numbers", "name": "names"}
-TYPE_EN = {"kdy": '\n- Ask with "Kdy" or a phrase like "V kterém roce".', "kolik": '\n- Ask with "Kolik".',
+TYPE_EN = {"kdy": '\n- Ask with "Kdy" or a phrase like "V kterém roce".', "kolik": '\n- Ask with "Kolik", or with the form of it that fits the case of the answer, alone or after a '
+                    'preposition ("kolika", "o kolika", "v kolika", "s kolika"), e.g. "O kolika miliardách se jednalo?" '
+                    'for the answer "33 miliardách".',
            "any": ""}
 
 
@@ -374,7 +386,7 @@ def content_words(s: str) -> set[str]:
 class QuestionTeacher(TeacherGenerator):
     name = "question_teacher"
     version = "2"
-    prompt_version = "qfa-1"
+    prompt_version = "qfa-2"
     max_output_tokens = 300
     SUPPORTED = {"mode": ("question", "multiple_choice"), "question_type": ("any", "kdy", "kolik"),
                  "paraphrased": (True, False)}
@@ -438,7 +450,7 @@ class QuestionTeacher(TeacherGenerator):
         if ans.lower() in q.lower():
             p.append("the question contains the answer")
         qt = params.get("question_type", "any")
-        if qt != "any" and not any(q.lower().startswith(w) or f" {w} " in q.lower() for w in KIND_WORD[kind]):
+        if qt != "any" and not asks_kind(q, kind):
             p.append(f"the question does not ask {qt} ({kind} answer)")
         if params.get("paraphrased"):
             cw = content_words(q) - content_words(ans)

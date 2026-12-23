@@ -164,3 +164,20 @@ def test_question_checks():
         with pytest.raises(Reject, match=msg):
             g.parse(inst, json.dumps(bad, ensure_ascii=False))
 
+
+def test_number_question_may_use_inflected_kolik():
+    """A number answer in the locative or another case is asked with kolika (after a preposition)."""
+    g = QuestionTeacher(None)
+    text = "O 33 miliardách se v obci dlouho mluvilo. Škola stála 12 000 korun."
+    a = text.index("33 miliardách")
+    inst = {"input": {"text": text, "answer": "33 miliardách"},
+            "parameters": {"mode": "question", "question_type": "kolik", "paraphrased": False},
+            "derived": [{"field": "answer", "kind": "given", "rule": "answer_number", "start": a, "end": a + 13}]}
+    for q in ("O kolika miliardách se v obci nemluvilo?", "V kolika miliardách byl rozpočet?",
+              "Kolik miliard bylo zmíněno?", "Kolika miliardami se obec chlubila?"):
+        assert g.parse(inst, json.dumps({"otazka": q}, ensure_ascii=False))["records"][0]["otazka"] == q
+    with pytest.raises(Reject, match="does not ask kolik"):
+        g.parse(inst, json.dumps({"otazka": "Jaký rozpočet měla obec?"}, ensure_ascii=False))
+    with pytest.raises(Reject, match="does not ask kolik"):
+        g.parse(inst, json.dumps({"otazka": "Kolikrát se zvýšil rozpočet obce?"}, ensure_ascii=False))
+

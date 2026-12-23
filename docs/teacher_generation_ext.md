@@ -313,9 +313,10 @@ a sentence, not adjectives or pronouns); the span occurs once in the passage. Th
 drawn evenly among the kinds present; passages with names only are mostly skipped
 (`name_only_skip`), because names dominate. In `confusable_share` (0.3) the answer is one of several
 candidates of its kind. `question_type` follows from the kind: kdy for dates and years, kolik for
-numbers, any for names.
+numbers (the question may use an inflected form that fits the answer's case: "kolika", "o kolika",
+"v kolika"), any for names.
 
-**Checks:** one question ending with "?", the answer not in it, kdy / kolik when the type asks for
+**Checks:** one question ending with "?", the answer not in it, kdy / kolik (or kolika, kolikem, with or without a preposition) when the type asks for
 it; with `paraphrased`, at most half of the question's content words (≥ 4 letters) from the
 answer's sentence; multiple choice: `n_distractors` distinct distractors of the answer's kind
 (digits for numbers, full dates, capitalized names) not occurring in the passage.
