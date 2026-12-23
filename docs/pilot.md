@@ -240,7 +240,7 @@ the earlier metric.
 **Tool route (#52).** The UDPipe tool route on the same sentences (`czech-gen tool-agreement`)
 reaches:
 - UPOS 95 %, lemma 96–98 % and requested features 96–99 %;
-- 100 % coverage.
+- 100 % exact-offset token coverage on these UD instances (not a corpus yield).
 
 See [generation_deterministic.md](generation_deterministic.md#tool-silver-morphology-52).
 

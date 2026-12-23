@@ -1,8 +1,9 @@
 # Tool-silver morphology (#52): one UDPipe annotation of general-corpus documents, reused by six
 # tasks (route tool_silver; czech_gen.det.tool_annotation, czech_gen.det.morph_tool). CPU only.
 #
-# The model (UDPipe 1, UD 2.5 Czech-PDT, CC BY-NC-SA 4.0, LINDAT handle 11234/1-3131) lives under
-# the data root, never in the repository:
+# The model (UDPipe 1, UD 2.5 Czech-PDT, LINDAT handle 11234/1-3131; the model file is CC BY-NC-SA,
+# the annotations it generates are not treated as inheriting that licence, #52) lives under the
+# data root, never in the repository:
 #   mkdir -p $CZECH_CORPUS_DATA/resources/udpipe && curl -L -o \
 #     $CZECH_CORPUS_DATA/resources/udpipe/czech-pdt-ud-2.5-191206.udpipe \
 #     'https://lindat.mff.cuni.cz/repository/xmlui/bitstream/handle/11234/1-3131/czech-pdt-ud-2.5-191206.udpipe'
