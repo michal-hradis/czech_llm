@@ -38,10 +38,11 @@ def _usable(sent: dict) -> bool:
                                    for t in sent["tokens"])
 
 
-def _tokens_in(doc: dict, span: tuple[int, int]) -> list[dict] | None:
+def _tokens_in(doc: dict, span: tuple[int, int], sentences=ud.sentences) -> list[dict] | None:
     """UD tokens of the sentences inside span, anchored to doc.text[span] (offsets relative to
-    the span), or None if any sentence is unusable."""
-    sents = [s for (a, b), s in (ud.sentences(doc) or []) if a >= span[0] and b <= span[1]]
+    the span), or None if any sentence is unusable. `sentences`: the annotation (default the UD
+    treebank of the document; the tool annotation of #52, tool_annotation.AnnotationStore)."""
+    sents = [s for (a, b), s in (sentences(doc) or []) if a >= span[0] and b <= span[1]]
     if not sents or not all(_usable(s) for s in sents):
         return None
     text = doc["text"][span[0]:span[1]]
@@ -78,6 +79,21 @@ class UdSentences(DetSampler):
     name = "ud_sentences"
     version = "1"
     SUPPORTED = {"n_words": (1,), "period": ("contemporary",)}
+    single_line = True                 # a passage of 1-3 sentences never crosses a line break
+    min_word_len = 1                   # of a selected word
+
+    # the annotation and its properties (the tool route, morph_tool.py, overrides them)
+    def source(self, spec):
+        return ud.sentences
+
+    def ambiguity(self, doc: dict) -> dict[str, int]:
+        return form_ambiguity(doc)
+
+    def period(self, doc: dict) -> str:
+        return "contemporary"
+
+    def passage_ok(self, ctx, spec, doc, span) -> bool:
+        return True
 
     def check_spec(self, task, spec):
         super().check_spec(task, spec)
@@ -88,7 +104,8 @@ class UdSentences(DetSampler):
                 raise SpecError(f"{task['id']}: features 'all' cannot be combined with others: {req}")
 
     def make(self, ctx, task, spec, doc, stratum):
-        sents = ud.sentences(doc)
+        sentences = self.source(spec)
+        sents = sentences(doc)
         if not sents or doc.get("genre") == "spoken":
             return None
         rng = ctx.rng(task["id"], "n", doc["id"])
@@ -102,11 +119,11 @@ class UdSentences(DetSampler):
                 run = sents[k:k + n]
                 if all(_usable(s) for _, s in run):
                     nw = sum(1 for _, s in run for t in s["tokens"] if t["upos"] != "PUNCT")
-                    if lo <= nw <= hi and "\n" not in doc["text"][run[0][0][0]:run[-1][0][1]]:
+                    if lo <= nw <= hi and not (self.single_line and "\n" in doc["text"][run[0][0][0]:run[-1][0][1]]):
                         cands.append((run[0][0][0], run[-1][0][1]))
         rng.shuffle(cands)
-        for span in cands[:5]:
-            toks = _tokens_in(doc, span)
+        for span in [c for c in cands if self.passage_ok(ctx, spec, doc, c)][:5]:
+            toks = _tokens_in(doc, span, sentences)
             if toks:
                 inst = self._make(ctx, task, spec, doc, stratum, span, toks, rng)
                 if inst:
@@ -145,7 +162,7 @@ class UdSentences(DetSampler):
         for t in toks:
             counts[t["form"]] += 1
         unique = [k for k, t in enumerate(toks) if counts[t["form"]] == 1 and t["upos"] != "PUNCT"
-                  and re.search(r"\w", t["form"])]
+                  and re.search(r"\w", t["form"]) and len(t["form"]) >= self.min_word_len]
         tid = task["id"]
         inp = {"text": text}
         sources = [source_ref(doc, span, "main", "text")]
@@ -155,7 +172,7 @@ class UdSentences(DetSampler):
             asked = params.get("features")     # configured (a list, or one feature), else drawn per word
             if asked is not None and not isinstance(asked, list):
                 asked = [asked]
-            amb = form_ambiguity(doc)
+            amb = self.ambiguity(doc)
             if asked and asked != ["all"]:     # the word must carry every requested feature
                 with_feats = [k for k in unique if set(asked) <= set(toks[k]["feats"])]
             else:
@@ -180,7 +197,7 @@ class UdSentences(DetSampler):
             sources.append(source_ref(doc, (span[0] + t["start"], span[0] + t["end"]), "main", "word"))
             derived.append({"field": "features", "kind": "given", "rule": "ud_feature_names"})
         else:
-            params = self.params(ctx, task, spec, doc, period="contemporary")
+            params = self.params(ctx, task, spec, doc, period=self.period(doc))
             if params is None:
                 return None
             if params.get("mode") == "selected":
@@ -211,10 +228,13 @@ class UdAnnotation(LocalGenerator):
     method = "annotation"
     tools = {"ud_czech": ud.version()}
 
+    def source(self):
+        return ud.sentences
+
     def target(self, instance):
         main = instance["sources"][0]
         doc = self.pool.get(main["doc_id"])
-        toks = _tokens_in(doc, (main["start"], main["end"]))
+        toks = _tokens_in(doc, (main["start"], main["end"]), self.source())
         if toks is None:
             raise Reject("the UD annotation does not cover the input")
         tid, params = instance["task_id"], instance["parameters"]

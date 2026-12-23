@@ -83,6 +83,21 @@ tasks:
           length_words: [5, 60]
           resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, ud_czech]
           validation: ["every requested token id exactly once","non-empty lemma strings","UPOS from the UD inventory"]
+        tool_silver:
+          method: annotation
+          description: >-
+            Silver annotation of general corpus passages by a CPU tool (#52): UDPipe 1 with the
+            UD 2.5 Czech-PDT model annotates a window of each document once (tokens with
+            offsets, lemma, UPOS, UD features, dependencies), stored and reused by every
+            tool_silver task (czech_gen.det.tool_annotation, morph_tool). Passages are 1-3
+            tool-segmented prose sentences (or, with length_bins, longer runs of them within a
+            paragraph); tokens, lemmas, tags and features are the
+            tool's (UD convention, lemma convention dictionary). Labels are silver; the record
+            names the tool, the model and its sha256.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          length_words: [5, 300]
+          resources: [dataset_contemporary, dataset_historical, dataset_ocr, udpipe]
+          validation: ["tokens are the input at their offsets (mechanical alignment of the tool tokenization)", "one word per whitespace token, no multiword tokens", "recomputed from the stored annotation"]
     validation:
       evaluation: {approach: [reference]}
       target: [every token has a lemma, "MorfFlex: (form, lemma) pair exists for non-proper-noun tokens", historical targets agree between UDPipe and MorfFlex]
@@ -165,7 +180,8 @@ tasks:
         with lemmas written over the token spans (punctuation, whitespace, paragraph breaks and
         order kept); the original passage is the target. Default route: UD gold lemmas and
         features. Route teacher_silver: the teacher lemmas of #23 on contemporary and historical
-        general-corpus text (no features, no OCR). Tool silver lemmas (#52) are a later route.
+        general-corpus text (no features, no OCR). Route tool_silver: the UDPipe lemmas and
+        features of #52 (no OCR).
     parameters:
       - {name: mode, values: [all_words, selected], default: all_words, description: "all_words = every word is a lemma; selected = 1-6 words are bracketed lemmas [lemma], the rest of the text is original and stays unchanged"}
       - {name: n_selected, values: "1-6", description: number of bracketed words in selected mode}
@@ -206,6 +222,21 @@ tasks:
           length_words: [5, 60]
           validation:
             - the forward record is an accepted teacher-route record of the same run
+            - the input is the original with exactly the recorded lemma replacements
+            - every edit restores one word
+        tool_silver:
+          method: annotation
+          description: >-
+            The same projection of an accepted tool_silver morph.lemmatize record (#52):
+            UDPipe lemmas of general-corpus passages, contemporary text and historical
+            transcriptions; features (given) from the same stored annotation. OCR passages are
+            not used (the target would be the OCR text with its errors). Records are silver
+            and name the forward record and the tool.
+          resources: [dataset_contemporary, dataset_historical, udpipe]
+          select: {text_origin: [born_digital, transcription, ocr_corrected]}
+          length_words: [5, 300]
+          validation:
+            - the forward record is an accepted tool_silver record of the same run
             - the input is the original with exactly the recorded lemma replacements
             - every edit restores one word
     validation:
@@ -250,8 +281,8 @@ tasks:
       the original (number, tense, negation and degree are not recoverable from lemmas alone);
       exact match with the original is a diagnostic. UD lemmatizes passive participles to the
       verb and removes negation and degree, which the features variant restores. Part 1 uses
-      contemporary UD gold only (multiword tokens such as abych are excluded, as in
-      morph.lemmatize); silver routes follow #52.
+      contemporary UD gold (multiword tokens such as abych are excluded, as in
+      morph.lemmatize); silver routes: teacher (#23) and tool (#52).
     related: [morph.lemmatize, morph.inflect, morph.agreement_transform]
 
   - id: morph.pos_tag
@@ -302,6 +333,21 @@ tasks:
           length_words: [5, 60]
           resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, ud_czech]
           validation: ["every requested token id exactly once","UPOS from the UD inventory"]
+        tool_silver:
+          method: annotation
+          description: >-
+            Silver annotation of general corpus passages by a CPU tool (#52): UDPipe 1 with the
+            UD 2.5 Czech-PDT model annotates a window of each document once (tokens with
+            offsets, lemma, UPOS, UD features, dependencies), stored and reused by every
+            tool_silver task (czech_gen.det.tool_annotation, morph_tool). Passages are 1-3
+            tool-segmented prose sentences (or, with length_bins, longer runs of them within a
+            paragraph); tokens, lemmas, tags and features are the
+            tool's (UD convention, lemma convention dictionary). Labels are silver; the record
+            names the tool, the model and its sha256.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          length_words: [5, 300]
+          resources: [dataset_contemporary, dataset_historical, dataset_ocr, udpipe]
+          validation: ["tokens are the input at their offsets (mechanical alignment of the tool tokenization)", "one word per whitespace token, no multiword tokens", "recomputed from the stored annotation"]
     validation:
       evaluation: {approach: [reference]}
       target: [UPOS from the UD inventory, historical items agree between UDPipe and MorfFlex]
@@ -392,6 +438,20 @@ tasks:
           length_words: [4, 40]
           resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, ud_czech]
           validation: ["every requested token id exactly once","UPOS from the UD inventory","requested features present with allowed UD values or not-applicable outcome"]
+        tool_silver:
+          method: annotation
+          description: >-
+            Silver annotation of general corpus passages by a CPU tool (#52): UDPipe 1 with the
+            UD 2.5 Czech-PDT model annotates a window of each document once (tokens with
+            offsets, lemma, UPOS, UD features, dependencies), stored and reused by every
+            tool_silver task (czech_gen.det.tool_annotation, morph_tool). Passages are 1-3
+            tool-segmented prose sentences and a word with features, preferably one whose form is ambiguous in the UD treebanks; tokens, lemmas, tags and features are the
+            tool's (UD convention, lemma convention dictionary). Labels are silver; the record
+            names the tool, the model and its sha256.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          length_words: [4, 40]
+          resources: [dataset_contemporary, dataset_historical, dataset_ocr, udpipe]
+          validation: ["tokens are the input at their offsets (mechanical alignment of the tool tokenization)", "one word per whitespace token, no multiword tokens", "recomputed from the stored annotation"]
     validation:
       evaluation: {approach: [reference]}
       target: [the UD tag is among the MorfFlex tags of the form]
@@ -475,6 +535,18 @@ tasks:
       method: annotation
       description: A criterion is sampled in code among those the passage decides unambiguously; the Czech request names the UD label (and says that UD, not school analysis, decides) and spells out the UD conventions that differ from school grammar, and the answer is the tokens of the manual UD annotation that match it (czech_gen.det.ud_extract, #28).
       resources: [ud_czech]
+      routes:
+        tool_silver:
+          method: annotation
+          description: >-
+            The same criteria over the stored UDPipe annotation of general-corpus passages
+            (#52, czech_gen.det.morph_tool): predicted UPOS, features and dependency relations,
+            silver. Passages are 1-3 tool-segmented prose sentences of contemporary,
+            historical and OCR text; the record names the tool and the model.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          length_words: [5, 60]
+          resources: [dataset_contemporary, dataset_historical, dataset_ocr, udpipe]
+          validation: ["recomputed from the stored tool annotation of the source span", "the command is the one the plan gives"]
     validation:
       evaluation: {approach: [reference]}
       target: [recomputed from the treebank annotation of the source span, the command is the one the plan gives, result fits the answer]
