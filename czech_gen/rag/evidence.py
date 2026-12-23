@@ -38,6 +38,8 @@ The answers and quotes are teacher silver.
 
 from __future__ import annotations
 
+import re
+
 from czech_bench.silver import terms
 from czech_bench.text import words
 
@@ -70,30 +72,55 @@ class RetrievedPassages(Sampler):
     def prepare(self, ctx, task, spec):
         self._key = _prepare_index(self._index, ctx, task, spec)
 
-    def negatives(self, ctx, tid, rec, query: str, doc: dict, k: int, avoid: list[str]) -> list[dict] | None:
+    def negatives(self, ctx, tid, rec, query: str, doc: dict, k: int, avoid: list[str],
+                  same_entity: str | None = None, years: frozenset = frozenset()) -> list[dict] | None:
         """k passages: BM25 hard negatives first, then (only if BM25 finds too few) passages
         drawn at random by a seeded bounded sampler; never one of `doc`'s component, two of one
-        document, or one containing an `avoid` quote. None if fewer than k are found."""
+        document, or one containing an `avoid` quote. None if fewer than k are found.
+
+        With `same_entity` (a capitalized name of the question, see `entity_of`), the first
+        negative is a passage among the BM25 top 60 for the query, then for the name alone, that
+        mentions the same name, preferring one
+        with a year other than the question's evidence `years` (kind same_entity_other_date,
+        else same_entity); when none is found the negatives are ordinary BM25 ones. Each
+        returned passage carries its `kind` (same_entity_other_date, same_entity, bm25, random)."""
         if k <= 0:
             return []
         passages, index = self._index[self._key]
         ok = lambda i: passages[i]["doc"]["component"] != doc["component"]          # noqa: E731
         out, seen = [], set()
 
-        def take(p) -> bool:
-            text = p["doc"]["text"][slice(*p["span"])]
-            if p["doc"]["component"] == doc["component"] or p["doc"]["id"] in seen or \
-                    any(q and q in text for q in avoid):
+        def text_of(p):
+            return p["doc"]["text"][slice(*p["span"])]
+
+        def usable(p) -> bool:
+            return not (p["doc"]["component"] == doc["component"] or p["doc"]["id"] in seen or
+                        any(q and q in text_of(p) for q in avoid))
+
+        def take(p, kind) -> bool:
+            if not usable(p):
                 return False                      # one passage per document; never a passage with the answer quote
             seen.add(p["doc"]["id"])
-            out.append(p)
+            out.append({**p, "kind": kind})
             return len(out) == k
-        for i in index.top(terms(query), k + 5, ok):
-            if take(passages[i]):
+        top = index.top(terms(query), max(k + 5, 60 if same_entity else 0), ok)
+        if same_entity:
+            in_top = set(top)
+            pool_ = top + [i for i in index.top(terms(same_entity), 60, ok) if i not in in_top]
+            hits = [passages[i] for i in pool_ if usable(passages[i]) and mentions(text_of(passages[i]), same_entity)]
+            other = [p for p in hits if years and (years_in(text_of(p)) - years)]
+            if other:
+                take(other[0], "same_entity_other_date")
+            elif hits:
+                take(hits[0], "same_entity")
+            if len(out) == k:
+                return out
+        for i in top[:k + 5]:
+            if take(passages[i], "bm25"):
                 return out
         rng = ctx.rng(tid, "rand", rec["record_id"])
         for _ in range(min(len(passages), 20 * k + 20)):
-            if take(passages[rng.randrange(len(passages))]):
+            if take(passages[rng.randrange(len(passages))], "random"):
                 return out
         return None
 
@@ -104,6 +131,7 @@ class RetrievedPassages(Sampler):
         doc, ctx_src = cs
         cands = [{"doc": d, "span": sp} for d, sp in parts] + negs
         ids = [item_id(c["doc"]["id"], *c["span"]) for c in cands]
+        kinds = {ids[i]: c["kind"] for i, c in enumerate(cands) if c.get("kind")}
         order = list(range(len(cands)))
         ctx.rng(task["id"], "order", rec["record_id"]).shuffle(order)
         inp = {field: value, "passages": {ids[i]: cands[i]["doc"]["text"][slice(*cands[i]["span"])] for i in order}}
@@ -112,7 +140,43 @@ class RetrievedPassages(Sampler):
         params = ctx.parameters(task, spec, doc, n_passages=len(cands), **fixed)
         return make_instance(task_id=task["id"], parameters=params, input=inp, sources=sources, sampler=self.info(),
                              seed=ctx.seed, derived=derived,
-                             strata={**stratum, "from_record": rec["record_id"], **extra(ids[:len(parts)])})
+                             strata={**stratum, "from_record": rec["record_id"], **extra(ids[:len(parts)]),
+                                     "negative_kinds": kinds})
+
+
+NAME_WORD = re.compile(r"[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ][a-záčďéěíňóřšťúůýž]{3,}")
+YEAR = re.compile(r"(?<!\d)(1[0-9]{3}|20[0-9]{2})(?!\d)")
+
+
+def entity_of(question: str) -> str | None:
+    """A name the question is about, for a same-entity negative: the last capitalized word of
+    at least four letters that does not start the question (a surname, a place, an
+    organization's main word). A lexical heuristic, not named-entity recognition; None when
+    there is none."""
+    ws = list(NAME_WORD.finditer(question))
+    ws = [m for m in ws if question[:m.start()].strip()]           # not the question's first word
+    return ws[-1].group(0) if ws else None
+
+
+def _stems(word: str) -> tuple[str, ...]:
+    """The name without its last two letters (at least four), and for a final -eC the form with
+    the mobile e dropped (Čapek -> čapk, Karel -> karl, Němec -> němc)."""
+    w = word.casefold()
+    out = [w[:max(4, len(w) - 2)]]
+    if len(w) >= 5 and w[-2] == "e":
+        out.append(w[:-2] + w[-1])
+    return tuple(out)
+
+
+def mentions(text: str, name: str) -> bool:
+    """`text` has a capitalized word starting with one of the name's stems, so inflected forms
+    count: Nováka, Novákem for Novák; Čapka, Čapkové for Čapek."""
+    st = _stems(name)
+    return any(m.group(0).casefold().startswith(st) for m in NAME_WORD.finditer(text))
+
+
+def years_in(text: str) -> set[str]:
+    return set(YEAR.findall(text))
 
 
 def _n_passages(ctx, task, spec, doc) -> int:
@@ -140,7 +204,7 @@ class GroundedFromBundle(RetrievedPassages):
     passage and BM25 negatives (construction `answerable`), or with BM25 negatives only
     (`removed_source`, share `unanswerable_share`), none of which contains its evidence quote."""
     name = "grounded_from_bundle"
-    version = "2"
+    version = "3"
 
     def check_spec(self, task, spec):
         check_min_passages(task, spec, 1)
@@ -158,13 +222,19 @@ class GroundedFromBundle(RetrievedPassages):
         removed = ctx.u(tid, "construction", rec["record_id"]) < spec.get("unanswerable_share", 0.15)
         n = _n_passages(ctx, task, spec, doc)
         own = [] if removed else [(doc, (src["start"], src["end"]))]
-        negs = self.negatives(ctx, tid, rec, query, doc, n - len(own), _quotes(rec, k))
+        share = spec.get("same_entity_share", 0.0)
+        want = (removed and spec.get("same_entity_removed", True)) or \
+            ctx.u(tid, "same_entity", rec["record_id"]) < share
+        name = entity_of(query) if want else None
+        negs = self.negatives(ctx, tid, rec, query, doc, n - len(own), _quotes(rec, k), same_entity=name,
+                              years=frozenset(y for q in _quotes(rec, k) for y in years_in(q)))
         if negs is None:
             return None
         cons = "removed_source" if removed else "answerable"
         return self.build(ctx, task, spec, rec, stratum, field="query", value=query,
                           derived=[generated_input(rec, "query", query=k, variant="query")], parts=own, negs=negs,
-                          extra=lambda ids: {"query": k, "construction": cons, "source_ids": ids}, fixed={})
+                          extra=lambda ids: {"query": k, "construction": cons, "source_ids": ids,
+                                             **({"entity": name} if name else {})}, fixed={})
 
 
 class MultiPassageFromBundle(RetrievedPassages):
@@ -175,7 +245,7 @@ class MultiPassageFromBundle(RetrievedPassages):
     negatives, at least one negative: values below 3 are refused, and a bundle with more parts
     than the drawn n_passages allows is skipped (never a silently larger n_passages)."""
     name = "multi_passage_from_bundle"
-    version = "2"
+    version = "3"
 
     def check_spec(self, task, spec):
         check_min_passages(task, spec, 3)
@@ -477,36 +547,59 @@ class SufficiencyGen(FromRecord):
 # ============================================================================ the teacher route
 
 class SufficiencyTeacherInput(Sampler):
-    """ret.evidence_sufficiency for a teacher decision: the passages of an accepted
-    ret.grounded_answer record with its question or, in `underspecified_share` (default 0.35)
-    of the instances, the bundle's underspecified form of the question (a reference left
-    unresolved or a constraint missing). No label is set by the construction: the teacher
-    decides from the query and passages it is shown, and the passages may resolve the
-    underspecified form."""
+    """ret.evidence_sufficiency for a teacher decision, from accepted records of
+    ret.grounded_answer and (optionally, `from_task` a list) sem.multi_passage_qa: the same
+    passages with
+    - the grounded record's question (`query`);
+    - in `underspecified_share` (default 0.35) of the grounded instances, the bundle's
+      underspecified form of the question (a reference left unresolved or a constraint missing);
+    - in `history_share` (default 0) of the grounded instances, the bundle's follow-up form with
+      the earlier user turn it refers to as the conversation (`context`): the decision is about
+      the query as the conversation makes it, and a follow-up search query must be standalone;
+    - for a multi-passage record, its combined question (`combined`), whose parts may be answered
+      only partly by the passages (one part left out in construction missing_part).
+    No label is set by the construction: the teacher decides from the query, conversation and
+    passages it is shown, and the passages may resolve the underspecified form."""
     name = "sufficiency_teacher_input"
-    version = "1"
+    version = "2"
     needs_records = True
     records: dict = {}
 
     def make_derived(self, ctx, task, spec, rec, stratum):
         st, tid = rec.get("strata") or {}, task["id"]
         bundle = self.records.get(st.get("from_record"))
-        if bundle is None or rec["task_id"] != "ret.grounded_answer" or not bundle_ok(bundle):
+        if bundle is None or rec["task_id"] not in ("ret.grounded_answer", "sem.multi_passage_qa") or \
+                not bundle_ok(bundle):
             return None
-        k = st["query"]
-        v = bundle["target"]["variants"][k]
-        under = "underspecified" in v and ctx.u(tid, "under", rec["record_id"]) < spec.get("underspecified_share", 0.35)
-        variant = "underspecified" if under else "query"
-        q = v["underspecified"] if under else rec["input"]["query"]
         cs = context_source(ctx, bundle)
         if cs is None:
             return None
+        inp = {"passages": rec["input"]["passages"]}
+        if rec["task_id"] == "sem.multi_passage_qa":
+            k, variant = None, "combined"
+            inp["query"] = rec["input"]["question"]
+            derived = [generated_input(bundle, "query", variant="combined")]
+        else:
+            k = st["query"]
+            v = bundle["target"]["variants"][k]
+            r = ctx.u(tid, "under", rec["record_id"])
+            under_share = spec.get("underspecified_share", 0.35)
+            if "underspecified" in v and r < under_share:
+                variant = "underspecified"
+            elif "followup" in v and "context" in v and r < under_share + spec.get("history_share", 0.0):
+                variant = "followup"
+            else:
+                variant = "query"
+            inp["query"] = rec["input"]["query"] if variant == "query" else v[variant]
+            derived = [generated_input(bundle, "query", query=k, variant=variant)]
+            if variant == "followup":
+                inp["context"] = v["context"]
+                derived.append(generated_input(bundle, "context", query=k, variant="context"))
         params = ctx.parameters(task, spec, cs[0], n_passages=len(rec["input"]["passages"]))
-        return make_instance(task_id=tid, parameters=params, input={"query": q, "passages": rec["input"]["passages"]},
-                             sources=rec["sources"], sampler=self.info(), seed=ctx.seed,
-                             derived=[generated_input(bundle, "query", query=k, variant=variant)],
-                             strata={**stratum, "from_record": rec["record_id"], "bundle": bundle["record_id"],
-                                     "query": k, "input_variant": variant,
+        return make_instance(task_id=tid, parameters=params, input=inp,
+                             sources=rec["sources"], sampler=self.info(), seed=ctx.seed, derived=derived,
+                             strata={**stratum, "from_record": rec["record_id"], "from_task": rec["task_id"],
+                                     "bundle": bundle["record_id"], "query": k, "input_variant": variant,
                                      "construction": st.get("construction"),
                                      "grounded_answerable": bool(rec["target"]["answerable"])})
 
@@ -530,12 +623,23 @@ Choose "doptat se" only when the ambiguity is real: if the passages make clear w
 answer it, choose "odpovědět". Give "dotaz" only for "hledat dál" and "otazka" only for "doptat
 se"; otherwise null. Add "duvod": one short Czech sentence explaining the decision.
 
-QUERY: {query}
+{conversation}QUERY: {query}
 
 PASSAGES:
 {passages}
 
 JSON: {"rozhodnuti": "odpovědět|hledat dál|doptat se", "dotaz": null, "otazka": null, "duvod": "..."}"""
+CONVERSATION = """The query continues a conversation: the user's earlier message is below. Read the
+query as the conversation makes it (a reference such as "on", "tam", "tehdy" or an omitted subject
+is resolved by the earlier message), so it is not unclear for that reason alone. A "dotaz" must be
+standalone: write the names, places and dates instead of such references.
+
+EARLIER MESSAGE: {context}
+
+"""
+
+
+REFERENCE_WORDS = frozenset("on ona ono oni ony jeho její jejich tam tehdy ten ta to tom té tento tato toto".split())
 
 
 class SufficiencyTeacher(TeacherGenerator):
@@ -543,26 +647,29 @@ class SufficiencyTeacher(TeacherGenerator):
     answer, search further (with a follow-up query) or ask the user (with a concrete question).
     The construction and the grounded record's answerability are diagnostics only."""
     name = "sufficiency_teacher"
-    version = "1"
-    prompt_version = "sufficiency-2"
+    version = "2"
+    prompt_version = "sufficiency-3"
     max_output_tokens = 400
     checks = ("rozhodnuti is one of odpovědět, hledat dál, doptat se",
               "dotaz (a single line of at most 12 words) only and always for hledat dál; otazka (a single-line "
               "question of at most 30 words, ending with '?') only and always for doptat se")
     diagnostics = ("odpovědět where the grounded teacher answered null on the same passages, or hledat dál where it "
-                   "answered (for the same question); doptat se for the specific question; odpovědět or hledat dál "
-                   "for the underspecified form (the passages may resolve it: a note, not an error)",)
+                   "answered (for the same question or combined question); doptat se for the specific question; "
+                   "odpovědět or hledat dál for the underspecified form (the passages may resolve it: a note, not "
+                   "an error)",
+                   "a follow-up query in a conversation that keeps a reference word (on, tam, tehdy, ten...)")
     limitations = ("the decision is the teacher's (silver; no judge)",
                    "ambiguity comes from the bundle's underspecified forms (an unresolved reference or a missing "
                    "constraint); lexical ambiguity of word senses is not sampled")
 
     def prompt_template(self):
-        return SUFFICIENCY_PROMPT
+        return SUFFICIENCY_PROMPT + CONVERSATION
 
     def request(self, inst):
         ids = list(inst["input"]["passages"])
         shown = "\n\n".join(f"[{i + 1}] {inst['input']['passages'][c]}" for i, c in enumerate(ids))
-        prompt = fill(SUFFICIENCY_PROMPT, query=inst["input"]["query"], passages=shown)
+        conv = fill(CONVERSATION, context=inst["input"]["context"]) if inst["input"].get("context") else ""
+        prompt = fill(SUFFICIENCY_PROMPT, conversation=conv, query=inst["input"]["query"], passages=shown)
         return {"messages": [{"role": "system", "content": SYSTEM_JSON}, {"role": "user", "content": prompt}],
                 "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
                 "temperature": self.temperature}
@@ -598,16 +705,19 @@ class SufficiencyTeacher(TeacherGenerator):
             problems.append('"otazka" only for "doptat se"; otherwise null')
         if problems:
             raise Reject("; ".join(problems))
-        self._diagnose(inst, dec)
+        self._diagnose(inst, dec, follow)
         reason = d.get("duvod") if isinstance(d.get("duvod"), str) else None
         rec = {"rozhodnuti": dec, "dotaz": follow if dec == DECISIONS["search"] else None,
                "otazka": ask if dec == DECISIONS["clarify"] else None}
         return {"fields": SUFFICIENCY_FIELDS, "records": [rec], "value_spans": None,
                 "reason": " ".join(reason.split()) if reason else None}
 
-    def _diagnose(self, inst, dec):
+    def _diagnose(self, inst, dec, follow=None):
         st = inst.get("strata") or {}
         under = st.get("input_variant") == "underspecified"
+        if st.get("input_variant") == "followup" and dec == DECISIONS["search"] and follow:
+            if REFERENCE_WORDS & {w.casefold() for w in words(follow)}:
+                self.note("diagnostic: the follow-up query of a conversation may keep a reference word")
         if under and dec != DECISIONS["clarify"]:
             self.note(f"diagnostic: underspecified query decided {dec!r} (the passages may resolve it)")
         if not under:

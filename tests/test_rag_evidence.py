@@ -278,3 +278,88 @@ def test_sufficiency_teacher_checks():
                                    ensure_ascii=False))
     assert t["records"][0]["rozhodnuti"] == "odpovědět"           # the passages may resolve it: kept
     assert any("may resolve" in n for n in gen.take_notes())
+
+
+class ConversationMock(SufficiencyMock):
+    """As SufficiencyMock; a follow-up in a conversation ("A co se stalo potom?") is searched
+    further with a standalone query, and a combined question is answered in part."""
+
+    def __call__(self, req, attempt):
+        c = req["messages"][1]["content"]
+        if "You are a search assistant" in c:
+            q = c.split("QUERY: ", 1)[1].split("\n", 1)[0]
+            if q == "A co se stalo potom?":
+                assert "EARLIER MESSAGE: Zajímá mě" in c
+                return json.dumps({"rozhodnuti": "hledat dál", "dotaz": "zasedání rady obce průběh", "otazka": None,
+                                   "duvod": "Chybí, co se stalo potom."}, ensure_ascii=False)
+            if q.startswith("Co všechno"):
+                assert "EARLIER MESSAGE" not in c
+                return json.dumps({"rozhodnuti": "hledat dál", "dotaz": "důvody zasedání rady", "otazka": None,
+                                   "duvod": "Pasáže odpovídají jen na část."}, ensure_ascii=False)
+            assert "EARLIER MESSAGE" not in c
+        return super().__call__(req, attempt)
+
+
+def test_sufficiency_conversation_and_partial(pool, tmp_path):
+    tasks = {k: TASKS[k] for k in ("ret.query_generate", "ret.grounded_answer", "sem.multi_passage_qa")}
+    tasks["ret.evidence_sufficiency"] = {"n": 16, "from_task": ["ret.grounded_answer", "sem.multi_passage_qa"],
+                                         "sampler": "sufficiency_teacher_input", "generator": "sufficiency_teacher",
+                                         "underspecified_share": 0.2, "history_share": 0.5}
+    run, recs, mock = run_chain(pool, tmp_path, ConversationMock(), tasks)
+    with run.open(tmp_path / "run", "s") as st:
+        run.sample(st)
+        run.teacher_run(st, tmp_path / "run" / "teacher", send=Mock(ConversationMock()))
+        recs = list(st.records().values())
+    es = [r for r in recs if r["task_id"] == "ret.evidence_sufficiency"]
+    assert es and {r["validation"]["status"] for r in es} == {"accepted"}
+    variants = {r["strata"]["input_variant"] for r in es}
+    assert {"followup", "combined", "query"} <= variants, variants
+    presenter = Presenter(CAT)
+    for r in es:
+        assert check_record(r, pool, CAT, run.generators[r["task_id"]], run.expected_provenance()) == []
+        v = r["strata"]["input_variant"]
+        assert ("context" in r["input"]) == (v == "followup")
+        assert (r["strata"]["from_task"] == "sem.multi_passage_qa") == (v == "combined")
+        for e in range(3):
+            ex = presenter.example(r, epoch=e)
+            assert ex is not None
+            if v == "followup":
+                assert r["input"]["context"] in ex["messages"][0]["content"]
+
+
+def test_same_entity_helpers():
+    from czech_gen.rag.evidence import entity_of, mentions, years_in
+    assert entity_of("Kdy se narodil Karel Čapek?") == "Čapek"
+    assert entity_of("Praha je hlavní město?") is None          # the question's first word is not a name
+    assert mentions("Bratři Čapkové psali hry.", "Čapek") and mentions("O Karlu nevíme.", "Karel")
+    assert mentions("Setkal se s Novákem.", "Novák") and not mentions("pravda a právo", "Praha")
+    assert years_in("v letech 1890 až 2003, ne 12345") == {"1890", "2003"}
+
+
+def test_same_entity_negatives_are_recorded(pool, tmp_path):
+    tasks = {k: TASKS[k] for k in ("ret.query_generate", "ret.grounded_answer")}
+    tasks["ret.grounded_answer"] = {**TASKS["ret.grounded_answer"], "same_entity_share": 1.0}
+    run, recs, _ = run_chain(pool, tmp_path, EvidenceMock(), tasks)
+    ga = [r for r in recs if r["task_id"] == "ret.grounded_answer"]
+    assert ga
+    kinds = {"same_entity_other_date", "same_entity", "bm25", "random"}
+    for r in ga:
+        nk = r["strata"]["negative_kinds"]
+        own = set(r["strata"]["source_ids"])
+        assert set(nk) == set(r["input"]["passages"]) - own
+        assert set(nk.values()) <= kinds
+        same = [c for c, k in nk.items() if k.startswith("same_entity")]
+        assert len(same) <= 1
+        if same:
+            from czech_gen.rag.evidence import mentions
+            assert mentions(r["input"]["passages"][same[0]], r["strata"]["entity"])
+
+
+def test_from_task_list_must_name_earlier_tasks(pool):
+    base = {k: TASKS[k] for k in ("ret.query_generate", "ret.grounded_answer")}
+    es = {"n": 4, "sampler": "sufficiency_teacher_input", "generator": "sufficiency_teacher"}
+    for ups in (["ret.grounded_answer", "ret.no_such_task"],          # unknown upstream id
+                ["ret.grounded_answer", "ret.evidence_sufficiency"]):  # depends on itself
+        with pytest.raises(ValueError, match="must be a task listed before it"):
+            Run(config({**base, "ret.evidence_sufficiency": {**es, "from_task": ups}}), pool, CAT)
+    Run(config({**base, "ret.evidence_sufficiency": {**es, "from_task": ["ret.grounded_answer"]}}), pool, CAT)

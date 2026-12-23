@@ -673,6 +673,7 @@ tasks:
     feasibility: medium
     inputs:
       - {name: query, description: "the user's question"}
+      - {name: context, description: "optional: the user's earlier message the query continues (a conversation)"}
       - {name: passages, description: "1-5 labelled passages retrieved for it (possibly OCR)"}
     sources:
       resources: [dataset_contemporary, dataset_historical, dataset_ocr, teacher_llm, retriever]
@@ -681,7 +682,9 @@ tasks:
         Projections of ret.grounded_answer records (query bundle questions with their own
         passage and BM25 negatives, or negatives only): answer when the teacher answered from
         the passages, search more when it did not. Ask-the-user cases come from a teacher route that
-        decides from the shown query (the question or its underspecified form) and passages.
+        decides from the shown query (the question, its underspecified form, a follow-up with the
+        earlier message, or a multi-passage combined question that may be answered only in part)
+        and passages.
     parameters:
       - {name: n_passages, values: "1-5", default: 3}
     canonical_target:
@@ -701,9 +704,12 @@ tasks:
         grounded-answer teacher's answer or null on the same question and passages; the
         follow-up query of hledat dál is the question's own content words. No new teacher call.
         Teacher route (#35, sufficiency_teacher_input + sufficiency_teacher): the grounded
-        record's passages with its question or the bundle's underspecified form; the teacher
-        decides among the three actions from the shown query and passages (silver), with a
-        follow-up query or a concrete clarifying question; no label from the construction.
+        record's passages with its question, the bundle's underspecified form, or the bundle's
+        follow-up with the earlier message as a conversation (the follow-up query must be
+        standalone); also sem.multi_passage_qa records with their combined question, which the
+        passages may answer only in part (a follow-up query aimed at the missing part). The
+        teacher decides among the three actions from the shown input (silver), with a follow-up
+        query or a concrete clarifying question; no label from the construction.
       resources: [teacher_llm, retriever]
     validation:
       evaluation: {approach: [silver]}
@@ -986,7 +992,11 @@ tasks:
         query bundle's question, the passages its own passage and BM25 hard negatives from other
         components (or negatives only, 15 %); the teacher answers with exact quotes located in
         the named passages, or null; answerability is the teacher's judgment from the presented
-        passages (silver), the construction only a diagnostic. No judge yet.
+        passages (silver), the construction only a diagnostic. When the own passage is removed
+        (and in a configured share of the other instances) the first negative is a passage
+        that mentions a name of the question (same_entity), preferring one with another year
+        than the question's evidence (same_entity_other_date): a lexical heuristic, recorded
+        per passage in strata.negative_kinds. No judge yet.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
       evaluation: {approach: [silver]}

@@ -79,6 +79,15 @@ def load_exclusions(cfg: dict) -> Exclusions:
     return Exclusions.load(cfg["exclusions"])
 
 
+
+def from_tasks(spec: dict) -> list[str]:
+    """The upstream tasks of a derived spec: `from_task` is one task id or a list of them (e.g.
+    an evidence decision over grounded answers and multi-passage answers alike)."""
+    up = spec.get("from_task")
+    if up is None:
+        return []
+    return [up] if isinstance(up, str) else list(up)
+
 class Run:
     def __init__(self, cfg: dict, pool: SourcePool, cat: catmod.Catalogue | None = None, samplers=None,
                  generators=None):
@@ -98,10 +107,11 @@ class Run:
         for tid, spec in self.specs.items():
             if spec.get("sampler") not in self.samplers:
                 raise ValueError(f"{tid}: unknown sampler {spec.get('sampler')!r}")
-            up = spec.get("from_task")
-            if up is not None:
-                if up not in self.specs or list(self.specs).index(up) > list(self.specs).index(tid):
+            ups = from_tasks(spec)
+            for up in ups:
+                if up not in self.specs or list(self.specs).index(up) >= list(self.specs).index(tid):
                     raise ValueError(f"{tid}: from_task {up!r} must be a task listed before it")
+            if ups:
                 if not hasattr(self.samplers[spec["sampler"]], "make_derived"):
                     raise ValueError(f"{tid}: sampler {spec['sampler']!r} cannot derive instances from records")
             check = getattr(self.samplers[spec["sampler"]], "check_spec", None)
@@ -229,8 +239,9 @@ class Run:
         task = self.cat.task(tid)
         mixture = spec.get("mixture")
         want = quotas(spec["n"], mixture)
+        ups = from_tasks(spec)
         up = sorted((r for r in store.records().values()
-                     if r["task_id"] == spec["from_task"] and r["validation"]["status"] == "accepted"),
+                     if r["task_id"] in ups and r["validation"]["status"] == "accepted"),
                     key=lambda r: ctx.u(tid, "order", r["record_id"]))
         stored = [i for i in store.instances() if i["task_id"] == tid]
         have = {i["instance_id"] for i in stored}
