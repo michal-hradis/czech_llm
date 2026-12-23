@@ -241,7 +241,7 @@ tasks:
         Distractor relations of the same entities (a different person's birthplace) are kept.
     parameters:
       - {name: mode, values: [attributes_of_entity, relations_between_entities]}
-      - {name: relation_set, values: "2-8 relation names from a pool (narozen_v, zemřel_v, datum_narození, funkce, člen_organizace, sídlo, zakladatel, vlastník, příbuzný) or user-defined"}
+      - {name: relation_set, values: [narozen_v, zemřel_v, datum_narození, datum_úmrtí, funkce, člen_organizace, sídlo, zakladatel, vlastník, příbuzný], description: "2-8 relation names of the pool (a subset, drawn per example); user-defined relations are a later extension"}
     canonical_target:
       type: records
       notes: "Fields: subjekt (verbatim), vztah (enum = relation_set), objekt (verbatim). Arguments are span-anchored; a relation whose argument is only implied (pro-drop subject) uses the nearest explicit mention of the entity."
@@ -268,6 +268,8 @@ tasks:
     instructions:
       - {text: "Z textu vypiš všechny vztahy typu {relation_set} mezi osobami, místy a organizacemi. Obě strany vztahu uveď v přesném tvaru z textu.", style: explicit_output}
       - {text: "Co se z textu dozvíme o osobě {entity}? Uveď datum a místo narození a povolání, pokud jsou zmíněny.", style: user_request}
+      - {text: "Vypiš z textu vztahy, ve kterých vystupuje {entity}.", style: terse}
+      - {text: "Najdi v textu vztahy mezi entitami a každý zapiš jako trojici subjekt, vztah, objekt.", style: descriptive}
     examples:
       - input:
           text: "Bedřich Smetana se narodil 2. března 1824 v Litomyšli. Jeho otec František Smetana byl sládkem v místním pivovaru."
@@ -308,7 +310,7 @@ tasks:
         Multi-document inputs combine 2-3 passages from the same split, sometimes reporting the
         same event (to test merging) or a similar event at another date (distractor).
     parameters:
-      - {name: fields, values: "subset of [udalost, datum, misto, ucastnici, vysledek, citace]", default: "[udalost, datum, misto, citace]"}
+      - {name: fields, values: [udalost, datum, misto, ucastnici, vysledek, citace], default: [udalost, datum, misto, citace], description: "the requested fields (a subset with udalost)"}
       - {name: event_filter, values: [none, type, topic]}
       - {name: n_documents, values: "1-3"}
     canonical_target:
@@ -347,9 +349,11 @@ tasks:
       - {text: "Vypiš z textu všechny události. U každé uveď stručný popis, datum, místo a doslovnou citaci věty, která o ní informuje. Chybějící údaj uveď jako null.", style: explicit_output}
       - {text: "Jaké události se v obci podle této kroniky staly? U každé napiš, kdy a kde se odehrála.", style: user_request}
       - {text: "Najdi v textu všechny zmínky o volbách a pro každou uveď datum, místo, zúčastněné a výsledek.", style: descriptive, heldout: true}
+      - {text: "Vypiš z textu události.", style: terse}
+      - {text: "Projdi text a zapiš každou událost, o které informuje, jako samostatný záznam.", style: descriptive}
     examples:
       - input: {text: "Dne 3. září 1891 zahájena byla v Táboře hospodářská výstava, kterou uspořádal místní hospodářský spolek. O týden později navštívil výstavu místodržitel."}
-        parameters: {fields: "[udalost, datum, misto, ucastnici, citace]", event_filter: none, n_documents: 1}
+        parameters: {fields: [udalost, datum, misto, ucastnici, citace], event_filter: none, n_documents: 1}
         target:
           fields:
             udalost: {type: str}
