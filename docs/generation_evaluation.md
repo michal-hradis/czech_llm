@@ -11,8 +11,8 @@ benchmark is unchanged. The roadmap is #33; this document covers what is impleme
 | `eval.response_errors` | a task request (instruction and input) and a response | the response's errors: type, the erroneous text of the response, what the correct answer has; none for a correct response | deterministic, from presented records |
 | `eval.refine` | the request, a response and optionally feedback that names its errors | the corrected response | deterministic, from presented records |
 | `ext.atomic_claims` | a passage | standalone minimal claims with kind (fakt / názor / předpoklad), explicitness, source sentence, optional triple | teacher (one annotation per passage) |
-| `sem.claim_verify` | a claim and 1–3 passages | podporováno / vyvráceno / nedostatek informací with quoted evidence | from the annotation; blind teacher verification |
-| `sem.nli` | a premise (1–3 sentences) and a hypothesis | vyplývá / je v rozporu / nelze určit | from the annotation; blind teacher verification |
+| `sem.claim_verify` | a claim and 1–3 passages | podporováno / vyvráceno / nedostatek informací with quoted evidence | from the annotation; blind teacher verification; optional second verifier (another model) |
+| `sem.nli` | a premise (1–3 sentences) and a hypothesis | vyplývá / je v rozporu / nelze určit | from the annotation; blind teacher verification; optional second verifier (another model) |
 | `ext.statements` (fact, opinion) | a passage | the sentences that state facts / opinions | projection of the annotation |
 | `eval.instruction_compliance` | the request, a response, requirement clauses quoted from the request | splněno / nesplněno per requirement | deterministic, from presented records |
 
@@ -199,8 +199,29 @@ The spec's `label_from` chooses the target:
   modality edits are not used as contradictions.
 
 Both the construction and the verdict are recorded in the target (`construction`, `verifier`);
-disagreement is a diagnostic. No hypothesis-only baseline gate and no second judge: the blind
-verification produces these targets and their evidence, it is not an extra filter.
+disagreement is a diagnostic. No hypothesis-only baseline gate: the blind verification produces
+these targets and their evidence, it is not an extra filter. A second verifier of another model
+is an optional later run over these records (below).
+### Second verifier
+
+`czech_gen/evaluation/second.py`, run config `configs/generation/eval_claims_second_verifier.yaml`.
+A second, different model re-verifies the accepted sem.claim_verify and sem.nli records of an
+earlier run, blind, with the same prompts (verify-2, nli-2):
+
+- the `reverify` sampler takes an accepted record of `from_runs` whose primary document is the
+  sampled one and makes an instance with the same input, sources and derivations. The first
+  verdict, its evidence and its model are kept in the instance's `strata.first_verifier`, never
+  shown to the second verifier. `max_per_component` is set high: the upstream records, not the
+  sampling order, decide which documents occur;
+- `claim_reverifier` / `nli_reverifier` keep a record only when the second verdict equals the
+  first. The label and the evidence are the first verifier's (both anchored); the target records
+  `verifier`, `second_verifier` and, for claim_verify, the second verifier's own evidence
+  (`second_evidence`). A disagreement is skipped, with both verdicts in the reason, never retried;
+- validation rejects a record whose second verifier is the first verifier's model.
+
+The second verifier is Qwen3.5-397B-A17B (open weights, Apache 2.0) through OpenRouter, so its
+records may be training data.
+
 ## Instruction compliance
 
 `czech_gen/evaluation/compliance.py`. An upstream record is presented as in eval.response_errors
@@ -413,6 +434,26 @@ Two violations are rarely possible: most requests have one checkable requirement
 Draws of n_violations 2 then fail and are replaced by other records, so the realized
 distribution has almost no 2s.
 
+**eval-36-claims-second** (`configs/generation/eval_claims_second_verifier.yaml`): mode smoke,
+upstream eval-36-claims, second verifier Qwen3.5-397B-A17B (`qwen/qwen3.5-397b-a17b`) through
+OpenRouter, non-thinking, temperature 0.
+
+| Task | Instances | Accepted (both agree) | Skipped (disagree) | Cost |
+|---|---|---|---|---|
+| sem.claim_verify | 39 | 38 | 1 (Gemma not enough info, Qwen supported) | |
+| sem.nli | 40 | 39 | 1 (Gemma entailment, Qwen neutral) | |
+| total | 79 | 77 (97 %) | 2 | $0.032 |
+
+Of the 8 items where Gemma's verdict had overridden the construction, Qwen agreed with Gemma on 6
+(3 claim_verify not enough info → supported, 3 NLI entailment → neutral): the overrides were not
+a Gemma quirk. The two disagreements and those 6 items are in
+`data/generation/eval-36-claims-second/sample.md`. Agreement this high also means the second
+verifier removes few items: its value is the check, not a large filter.
+
+The `claims_to_verify` sampler (version 2) now records the construction's evidence offsets
+relative to the passage; version 1 subtracted the passage's document offset a second time
+(negative offsets in `derived[].evidence`, a diagnostic field; targets were not affected).
+
 ## Limitations
 
 - **Simpler than real errors.** Perturbations are simpler and more regular than the errors of
@@ -440,10 +481,10 @@ distribution has almost no 2s.
   detector of chatter.
 - **Silver stays silver.** An upstream teacher record makes the record silver: its "correct"
   answer can itself be wrong.
-- **Claim tasks are silver from one teacher.** The decomposition, the kinds and the sentence
-  labels are one teacher's, and the blind verifier is the same model. Agreement removes some
-  construction errors, but not errors the two calls share. A second, different judge is the
-  planned step before production.
+- **Claim tasks are silver.** The decomposition, the kinds and the sentence labels are one
+  teacher's (Gemma). The second verifier (Qwen) removes verdicts the two models disagree on, but
+  errors both models share remain, and it covers only sem.claim_verify and sem.nli, not the
+  annotation itself (ext.atomic_claims, ext.statements).
 - **Thin claim-task data.** Inferred claims are rare (2 of 317). The smoke run has too few NLI
   contradictions and opinion sentences for balance: a production config needs larger n and
   rebalancing.
