@@ -353,3 +353,13 @@ def test_same_entity_negatives_are_recorded(pool, tmp_path):
         if same:
             from czech_gen.rag.evidence import mentions
             assert mentions(r["input"]["passages"][same[0]], r["strata"]["entity"])
+
+
+def test_from_task_list_must_name_earlier_tasks(pool):
+    base = {k: TASKS[k] for k in ("ret.query_generate", "ret.grounded_answer")}
+    es = {"n": 4, "sampler": "sufficiency_teacher_input", "generator": "sufficiency_teacher"}
+    for ups in (["ret.grounded_answer", "ret.no_such_task"],          # unknown upstream id
+                ["ret.grounded_answer", "ret.evidence_sufficiency"]):  # depends on itself
+        with pytest.raises(ValueError, match="must be a task listed before it"):
+            Run(config({**base, "ret.evidence_sufficiency": {**es, "from_task": ups}}), pool, CAT)
+    Run(config({**base, "ret.evidence_sufficiency": {**es, "from_task": ["ret.grounded_answer"]}}), pool, CAT)
