@@ -109,7 +109,7 @@ class Run:
                 raise ValueError(f"{tid}: unknown sampler {spec.get('sampler')!r}")
             ups = from_tasks(spec)
             for up in ups:
-                if up not in self.specs or list(self.specs).index(up) > list(self.specs).index(tid):
+                if up not in self.specs or list(self.specs).index(up) >= list(self.specs).index(tid):
                     raise ValueError(f"{tid}: from_task {up!r} must be a task listed before it")
             if ups:
                 if not hasattr(self.samplers[spec["sampler"]], "make_derived"):
