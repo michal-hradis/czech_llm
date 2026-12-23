@@ -396,7 +396,9 @@ neutral).
 
 **Limitations.** The notes are full claim sentences, not terse fragments or abbreviations. A
 claim the teacher missed leaves a detail of the target that the notes do not state; the coverage
-checks reduce this but cannot exclude it. About 30–40 % of claim records pass the checks.
+checks reduce this but cannot exclude it. About 30–40 % of claim records pass the checks. The route is therefore approximate: the target
+is a real passage, but an accepted pair is no evidence that every fact of the passage is
+recoverable from the notes, so a target may add a detail the notes lack.
 
 ### Archaisms (`hist.archaism_explain`)
 

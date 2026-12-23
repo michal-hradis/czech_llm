@@ -132,6 +132,15 @@ def test_simplify_and_perspective_checks():
     assert s.validate(_rec(long, audience="children_10_12", may_split_sentences=True), {"text": short}) == []
     assert any("shorter sentences" in p for p in
                s.validate(_rec(short, audience="children_10_12", may_split_sentences=True), {"text": long}))
+    # may_split_sentences=false: a clear split is rejected, a one-sentence difference is only noted
+    assert any("keep the sentence boundaries" in x for x in
+               s.validate(_rec(long, audience="children_10_12", may_split_sentences=False), {"text": short}))
+    two = long + " Oprava začne v létě."
+    two_out = ("Zastupitelstvo v pondělí rozhodlo, že obec prodá pozemek u řeky a peníze dá na opravu školy, do "
+               "které chodí 120 dětí. Oprava začne v létě.")
+    assert not any("sentence boundaries" in x for x in
+                   s.validate(_rec(two, audience="children_10_12", may_split_sentences=False),
+                              {"text": two_out.replace(". Oprava", ", oprava")}))
     p = PerspectiveTeacher(None)
     src = "Starosta řekl: „Most opravíme do zimy.“ Potom odešel domů a večer psal dopis sestře."
     ok = "Starosta řekl, že most opraví do zimy. Potom odešel domů a večer psal dopis sestře."

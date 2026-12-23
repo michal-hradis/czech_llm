@@ -14,6 +14,9 @@ contemporary (claims are written in contemporary Czech, a historical original wo
 them). `ordered` = false shuffles the notes (seeded); `max_sentences` is the passage's own sentence
 count (2-8), the passage is one paragraph (no line break), `target_style` follows the source genre (news / periodical -> news, encyclopedic ->
 encyclopedic, administrative -> report, else neutral).
+
+The pairing is approximate: the checks make it likely, not certain, that every fact of the passage
+is in the notes; a missed claim leaves a detail of the target that the notes do not state.
 """
 
 from __future__ import annotations
