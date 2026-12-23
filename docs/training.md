@@ -296,7 +296,9 @@ two memory options:
   recomputation is cheap.
 * `model.loss_chunk_tokens: 1024`: the loss over the supervised positions is computed in chunks of 1,024 under
   activation checkpointing, so at most 1,024 × 151,936 logits exist at a time, also in the backward pass. The CPU
-  tests check that loss and gradients equal those of the unchunked path.
+  tests check that loss and gradients equal those of the unchunked path. Only for Qwen3 (refused for other
+  architectures): it replaces the model's own forward from the decoder output on, which is equivalent only
+  where that is just the output projection and the standard loss, not e.g. Gemma's logit soft-capping.
 
 **Measured** on an RTX 4090 (450 W) with `czech-train bench`, 100 steps after 15 warm-up steps, PyTorch capped
 at 17.5 GiB (`--memory-gib`): the card was shared, and the process had to stay below 19 GB with about 5 GB free
@@ -435,7 +437,8 @@ texts are never committed or uploaded.
 | `run.json` | config hash, model commit, end token and template kwargs, cache key and data statistics (with the split's source counts), batch plan, git commit, versions, GPUs, start/finish, final metrics, resume count |
 | `checkpoints/checkpoint-N/` | resumable Trainer state (FP32 weights, optimizer, scheduler, RNG, tokenizer); `save_total_limit` kept |
 | `final/` | the inference export |
-| `clearml_task_id` | so a resumed run continues the same ClearML task |
+| `clearml_task_id` | the online ClearML task, so a resumed run continues it |
+| `clearml_task_id.offline` | offline sessions of the run (one per start without a server), to import into that task later |
 
 **Export** (`final/`, or `czech-train export` for a checkpoint):
 * a BF16 HF model with the chat template and the base model's *original* tokenizer files
@@ -465,7 +468,10 @@ answer stopped by itself and all prompt tokens were identical to those of traini
   tracker replaces it with a handler that closes the task (at most 30 s) and then terminates.
 * **Offline mode.** The session is stored under `~/.clearml/cache/offline/`; upload it later with
   `clearml-task --import-offline-session <zip>`. A run also reports offline, with a warning, when
-  the configured API server does not answer its ping within 10 s.
+  the configured API server does not answer its ping within 10 s. Such a resume leaves
+  `clearml_task_id` unchanged and lists its session in `clearml_task_id.offline`, so the next online
+  resume continues the original task; importing the offline sessions into it stays manual
+  (`Task.import_offline_session`).
 * **Stalls.** The offline `close()` once stalled after a finished run; it is capped at 300 s with a
   warning, and outputs are written before it. `Task.init` hangs while the server fails: the
   client retries without a time limit, as it did with HTTP 502 on 2026-12-23, the likely cause of an

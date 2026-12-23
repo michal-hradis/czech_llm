@@ -61,6 +61,9 @@ class Tracker:
                 offline = True
         if offline:
             Task.set_offline(True)
+        # id_file holds only the online task, so a later online resume continues it even if a resume in
+        # between reported offline; offline sessions are listed in id_file + ".offline" for a manual
+        # import (clearml-task --import-offline-session, or Task.import_offline_session into that task).
         id_path = Path(run_dir) / id_file
         previous = id_path.read_text().strip() if id_path.exists() else None
         resume = bool(previous) and not offline
@@ -85,7 +88,14 @@ class Tracker:
             auto_resource_monitoring=True,
         )
         faulthandler.cancel_dump_traceback_later()
-        id_path.write_text(task.id)
+        if offline:
+            with open(id_path.with_name(id_path.name + ".offline"), "a") as f:
+                f.write(f"{task.id}\n")
+            if previous:
+                log(f"ClearML: offline session {task.id} belongs to the online task {previous}; import it "
+                    f"there once the server is back")
+        else:
+            id_path.write_text(task.id)
         log(f"ClearML task {task.id} ({'offline' if offline else 'online'}, no model uploads)")
         tracker = cls(task)
         tracker._restore_sigterm(log)

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import yaml
 
-from .config import config_hash
+from .config import DEFAULTS, config_hash
 from .data import (
     TRAIN,
     VALIDATION,
@@ -229,10 +229,10 @@ def load_model(cfg: dict, revision: str):
     if m["supervised_logits_only"]:
         if "logits_to_keep" not in inspect.signature(model.forward).parameters:
             raise SystemExit(f"{type(model).__name__} has no logits_to_keep: set model.supervised_logits_only=false")
-        if m["loss_chunk_tokens"]:
-            chunked_loss(model, int(m["loss_chunk_tokens"]))
+        if m["loss_chunk_tokens"] is not None:
+            chunked_loss(model, m["loss_chunk_tokens"])
         _return_loss_only(model)
-    elif m["loss_chunk_tokens"]:
+    elif m["loss_chunk_tokens"] is not None:
         raise SystemExit("model.loss_chunk_tokens needs model.supervised_logits_only")
     if m["activation_memory_budget"] is not None:
         if not m["compile_layers"]:
@@ -272,6 +272,11 @@ def check_packing_isolation(model, collator, dataset, bf16: bool) -> None:
                          f"example changes the loss of the next one ({losses[0]:.6f} vs {losses[1]:.6f})")
 
 
+# Architectures whose causal-LM forward is decoder -> lm_head -> ForCausalLMLoss, with nothing in between (no
+# logit soft-capping or scaling, as in Gemma), so the chunked loss equals theirs; checked by the CPU tests.
+CHUNKED_LOSS_MODEL_TYPES = {"qwen3"}
+
+
 def chunked_loss(model, chunk: int) -> None:
     """Replace the loss of a training/evaluation forward (one with labels) by a chunked cross-entropy over
     the supervised positions: each chunk of ``chunk`` positions is projected onto the vocabulary and its
@@ -286,6 +291,13 @@ def chunked_loss(model, chunk: int) -> None:
     from transformers.modeling_outputs import CausalLMOutputWithPast
     from transformers.modeling_utils import slice_logits_to_keep
 
+    if isinstance(chunk, bool) or not isinstance(chunk, int) or chunk <= 0:
+        raise SystemExit(f"model.loss_chunk_tokens must be a positive integer or null, not {chunk!r}")
+    model_type = getattr(model.config, "model_type", None)
+    if model_type not in CHUNKED_LOSS_MODEL_TYPES:
+        raise SystemExit(f"model.loss_chunk_tokens is verified only for {sorted(CHUNKED_LOSS_MODEL_TYPES)}, "
+                         f"not {model_type!r}: its forward may change the logits before the loss (e.g. "
+                         f"soft-capping); set it to null")
     forward, decoder, head = model.forward, model.get_decoder(), model.get_output_embeddings()
 
     def chunk_loss(h, y):
@@ -334,6 +346,10 @@ def _return_loss_only(model) -> None:
 # Training
 
 
+# Config keys added after runs were started, whose defaults leave training unchanged.
+ADDED_KEYS = (("model", "loss_chunk_tokens"), ("model", "activation_memory_budget"))
+
+
 def _check_run_dir(cfg: dict, run_dir: Path, resume: bool, allow_change: bool) -> None:
     stored_path = run_dir / "config.yaml"
     if not stored_path.exists():
@@ -343,6 +359,9 @@ def _check_run_dir(cfg: dict, run_dir: Path, resume: bool, allow_change: bool) -
     if not resume:
         raise SystemExit(f"run {run_dir} exists: pass --resume to continue it, or choose another name")
     stored = yaml.safe_load(stored_path.read_text())
+    for section, key in ADDED_KEYS:  # older runs: a key added since then counts as its default
+        if isinstance(stored.get(section), dict):
+            stored[section].setdefault(key, DEFAULTS[section][key])
     a = {k: v for k, v in stored.items() if k != "clearml"}
     b = {k: v for k, v in cfg.items() if k != "clearml"}
     if config_hash(a) != config_hash(b) and not allow_change:

@@ -380,9 +380,27 @@ def test_chunked_loss_without_a_count_and_for_generation(tmp_path, tiny_model):
     torch.testing.assert_close(model(**batch).loss, reference, rtol=1e-5, atol=1e-6)
     ids = batch["input_ids"][:1, :4]
     assert model(input_ids=ids).logits.shape[-1] == model.config.vocab_size
+    for bad in (0, -5, 2.5, True, "1024"):
+        cfg["model"]["loss_chunk_tokens"] = bad
+        with pytest.raises(SystemExit, match="positive integer"):
+            load_model(cfg, "local")
+    cfg["model"]["loss_chunk_tokens"] = 5
     cfg["model"]["supervised_logits_only"] = False
     with pytest.raises(SystemExit, match="supervised_logits_only"):
         load_model(cfg, "local")
+
+
+def test_chunked_loss_refuses_unverified_architectures(tmp_path):
+    """Only architectures whose forward is decoder -> lm_head -> loss (Qwen3): e.g. Gemma soft-caps logits."""
+    import transformers
+
+    from czech_train.train import chunked_loss
+
+    config = transformers.Gemma2Config(vocab_size=64, hidden_size=16, intermediate_size=32, num_hidden_layers=1,
+                                       num_attention_heads=2, num_key_value_heads=1, head_dim=8)
+    model = transformers.AutoModelForCausalLM.from_config(config)
+    with pytest.raises(SystemExit, match="verified only for"):
+        chunked_loss(model, 1024)
 
 
 def test_bench_probes_both_extremes_over_all_epochs_and_refuses_reuse(tmp_path, tiny_model):
@@ -483,8 +501,11 @@ def test_clearml_task_never_uploads(tmp_path, monkeypatch):
     assert t.enabled and calls["offline"] is True
     kw = calls["init"]
     assert kw["output_uri"] is False and kw["auto_connect_frameworks"] is False
-    assert (tmp_path / "clearml_task_id").read_text() == "abc"
+    # Offline: the session is listed apart; clearml_task_id is only for the online task.
+    assert not (tmp_path / "clearml_task_id").exists()
+    assert (tmp_path / "clearml_task_id.offline").read_text() == "abc\n"
     assert not Tracker.start(cfg, tmp_path, main_process=False).enabled
+    (tmp_path / "clearml_task_id").write_text("abc")
     # Resumed online: the stored task, continued with iteration offset 0 (absolute steps).
     monkeypatch.setenv("CLEARML_API_ACCESS_KEY", "k")
     monkeypatch.setenv("CLEARML_API_SECRET_KEY", "s")
@@ -527,6 +548,54 @@ def test_clearml_goes_offline_when_the_server_does_not_answer(tmp_path, monkeypa
     cfg = {"name": "r", "clearml": {"enabled": True, "project": "p", "tags": []}}
     assert Tracker.start(cfg, tmp_path, main_process=True, log=messages.append).enabled
     assert calls["offline"] is True and any("does not answer" in m for m in messages)
+
+
+def test_clearml_online_offline_online_keeps_the_online_task(tmp_path, monkeypatch):
+    """A resume during a server outage reports offline without replacing the online task id, so the
+    next online resume continues the original task."""
+    calls, ids = {}, iter(["online-1", "offline-2"])
+
+    class FakeTask:
+        TaskTypes = types.SimpleNamespace(training="training")
+
+        def __init__(self, reuse=False):
+            self.id = reuse or next(ids)  # ClearML continues the given task
+
+        @staticmethod
+        def set_offline(v):
+            calls["offline"] = v
+
+        @classmethod
+        def init(cls, **kw):
+            calls["init"] = kw
+            return cls(kw["reuse_last_task_id"])
+
+        def get_logger(self):
+            return None
+
+    monkeypatch.setitem(sys.modules, "clearml", types.SimpleNamespace(Task=FakeTask))
+    monkeypatch.setenv("CLEARML_API_ACCESS_KEY", "k")
+    monkeypatch.setenv("CLEARML_API_SECRET_KEY", "s")
+    from czech_train.tracking import Tracker
+
+    cfg = {"name": "r", "clearml": {"enabled": True, "project": "p", "tags": []}}
+    up = {"value": True}
+    monkeypatch.setattr("czech_train.tracking.server_reachable", lambda timeout=10.0: up["value"])
+    start = lambda: Tracker.start(cfg, tmp_path, main_process=True, log=lambda *a: None)
+
+    start()  # online, new task
+    assert calls["init"]["reuse_last_task_id"] is False
+    assert (tmp_path / "clearml_task_id").read_text() == "online-1"
+    up["value"] = False
+    start()  # resume during the outage: offline, the online id stays
+    assert calls["offline"] is True and calls["init"]["reuse_last_task_id"] is False
+    assert (tmp_path / "clearml_task_id").read_text() == "online-1"
+    assert (tmp_path / "clearml_task_id.offline").read_text() == "offline-2\n"
+    up["value"], calls["offline"] = True, None
+    start()  # online again: continues the original task
+    assert calls["offline"] is None
+    assert calls["init"]["reuse_last_task_id"] == "online-1" and calls["init"]["continue_last_task"] == 0
+    assert (tmp_path / "clearml_task_id").read_text() == "online-1"
 
 
 def test_server_reachable_is_false_without_a_server(monkeypatch):
@@ -598,6 +667,24 @@ def test_train_resume_and_export(tmp_path, tiny_model, packing):
         f.write(json.dumps(row("nový", "Nový", "doc:new")) + "\n")
     with pytest.raises(SystemExit, match="identity changed.*training data"):
         train(cfg, resume=True, allow_config_change=True, log=lambda *a: None)
+
+
+def test_resume_accepts_configs_stored_before_new_keys(tmp_path, tiny_model):
+    """A run started before loss_chunk_tokens / activation_memory_budget existed resumes with them at their
+    defaults; setting one is still a config change."""
+    import yaml
+
+    from czech_train.train import ADDED_KEYS, _check_run_dir
+
+    cfg = make_cfg(tmp_path, tiny_model, write_export(tmp_path / "t.jsonl"))
+    old = json.loads(json.dumps(cfg))
+    for section, key in ADDED_KEYS:
+        del old[section][key]
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(old))
+    _check_run_dir(cfg, tmp_path, resume=True, allow_change=False)
+    cfg["model"]["loss_chunk_tokens"] = 1024
+    with pytest.raises(SystemExit, match="config differs"):
+        _check_run_dir(cfg, tmp_path, resume=True, allow_change=False)
 
 
 def test_resume_identity_checks():
