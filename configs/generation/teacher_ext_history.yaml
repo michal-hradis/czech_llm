@@ -1,0 +1,39 @@
+# OPT-IN ONLY: hist.archaism_explain is not part of the default generation mix. In the smoke run
+# Gemma 4 31B invented or misexplained some archaisms, which would teach wrong Czech lexical
+# knowledge; use it only after a small sampled batch with a stronger teacher (or candidate
+# filtering) is reasonably good. Keep `mode: smoke` here; tests/test_correction_history.py
+# fails if a production config lists the task.
+#
+# Teacher generator of #34, priority 2 history: hist.archaism_explain, find_and_explain by the
+# teacher on historical transcriptions (given_expressions is not generated). A smoke run (mode: smoke): Gemma 4 31B
+# IT (Apache 2.0) through OpenRouter, thinking off; production runs use the teacher chosen in #8.
+# The deterministic correction tasks of this group: configs/generation/det_grammar.yaml and
+# det_abbreviations.yaml. docs/teacher_generation_ext.md.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/teacher_ext_history.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_ext_history.yaml --out DIR
+#   uv run czech-gen validate --config configs/generation/teacher_ext_history.yaml --out DIR
+name: teacher-ext-history
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 343
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  hist.archaism_explain:
+    n: 30
+    sampler: generic_text
+    generator: archaism_teacher
+    length_words: [20, 150]
+    select: {text_origin: [transcription], period: [pre1800, 1800-1849, 1850-1899, 1900-1944]}
+    mixture: {by: period, weights: {pre1800: 1, 1800-1849: 1, 1850-1899: 2, 1900-1944: 1}}
+    parameters:
+      mode: find_and_explain
+      max_items: {choice: {3: 1, 5: 2, 8: 1}}
