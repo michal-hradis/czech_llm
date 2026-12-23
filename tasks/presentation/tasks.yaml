@@ -424,6 +424,19 @@ tasks:
     core_placeholders: [[command]]
     input: [{field: text, kind: text}]
 
+  ext.language_spans:
+    empty: true          # n_runs 0 gives an empty answer; the clause is drawn whatever the answer
+    fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: "; typ je jazyk úseku", typ_value: jazyk,
+           tag_examples: "<angličtina>…</angličtina>, <němčina>…</němčina> nebo <slovenština>…</slovenština>",
+           types: "angličtina, němčina, slovenština"}
+    partition: {}
+    stated:
+      # the label set, never the language of this passage
+      - param: language
+        text: ["Jazyky, které rozlišuješ: angličtina, němčina, slovenština.", "Jako jazyk uveď angličtina, němčina nebo slovenština.", "Cizí jazyk pojmenuj jedním z těchto názvů: angličtina, němčina, slovenština."]
+    unstated: {n_runs: "the text shows it; there may be none"}
+    input: [{field: text, kind: text}]
+
   ext.text_diff:
     empty: true
     partition: {unit: [word, sentence]}

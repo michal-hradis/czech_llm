@@ -1,0 +1,42 @@
+# Mixed-language identification by synthetic insertion (#14, docs/generation_deterministic.md):
+# teacher translations of Czech passages (tr.translate cs-en / cs-de / cs-sk) inserted at sentence
+# boundaries of clean Czech passages of other documents; ext.language_spans marks them. A smoke
+# run (mode: smoke): Gemma 4 31B IT (Apache 2.0) through OpenRouter, thinking off; production
+# translations come from the teacher chosen in #8 (the derived task reads any accepted tr.translate
+# records of the run).
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/det_mixed_language.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/det_mixed_language.yaml --out DIR
+#   uv run czech-gen sample   --config configs/generation/det_mixed_language.yaml --out DIR   # the derived instances
+#   uv run czech-gen generate --config configs/generation/det_mixed_language.yaml --out DIR
+#   uv run czech-gen validate --config configs/generation/det_mixed_language.yaml --out DIR
+name: det-mixed-language
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 14
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  tr.translate:
+    n: 36
+    sampler: generic_text
+    generator: translate
+    length_words: [40, 150]
+    select: {text_origin: [born_digital, transcription]}
+    parameters: {direction: {choice: {cs-en: 1, cs-de: 1, cs-sk: 1}}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
+  ext.language_spans:
+    n: 36
+    from_task: tr.translate
+    sampler: mixed_language_from_translations
+    generator: language_spans
+    length_words: [25, 300]
+    parameters:
+      n_runs: {choice: {0: 1, 1: 3, 2: 2}}

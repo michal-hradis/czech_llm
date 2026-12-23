@@ -4,13 +4,13 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**123 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**124 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
 | [morphology](#morphology) | 11 | 5 | 4 |
 | [correction](#correction) | 18 | 8 | 9 |
-| [extraction](#extraction) | 14 | 6 | 5 |
+| [extraction](#extraction) | 15 | 6 | 5 |
 | [retrieval](#retrieval) | 14 | 6 | 5 |
 | [semantics](#semantics) | 8 | 3 | 3 |
 | [discourse](#discourse) | 12 | 5 | 3 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 5 | 4 | 0 |
 
-Generation method: annotation 6, deterministic 31, hybrid 70, teacher 15, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 40, reference+judge 10, reference+silver 8, silver 40, silver+judge 9.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 11, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 6, deterministic 31, hybrid 71, teacher 15, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 41, reference+judge 10, reference+silver 8, silver 40, silver+judge 9.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 12, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -1859,6 +1859,7 @@ Extracting information that is present in the source, in the source's exact word
 | [`ext.temporal_expressions`](#exttemporal_expressions--extrakce-a-normalizace-časových-údajů) | Extrakce a normalizace časových údajů | 2 | `spans` | hybrid |  |
 | [`ext.text_diff`](#exttext_diff--přesné-porovnání-dvou-znění-textu) | Přesné porovnání dvou znění textu | 2 | `text_edit` | deterministic |  |
 | [`ext.lexical_match`](#extlexical_match--vyhledání-přesných-shod-a-ohraničených-úseků) | Vyhledání přesných shod a ohraničených úseků | 2 | `spans` | deterministic |  |
+| [`ext.language_spans`](#extlanguage_spans--vyznačení-úseků-v-jiném-jazyce) | Vyznačení úseků v jiném jazyce | 3 | `spans` | hybrid |  |
 
 ### `ext.ner` – Rozpoznávání pojmenovaných entit
 
@@ -2603,6 +2604,50 @@ Jan Novák
 **Limitations:** Only literal matching: no inflection-aware search, regular expressions or semantic relevance (ret.relevant_span_highlight). Delimited spans are typographic units, not claims about direct speech or speakers (ext.quotations). Units need prose passages with unambiguous sentence boundaries; nested or multi-line delimited spans are not generated.
 
 Related: `ret.relevant_span_highlight`, `ext.quotations`, `rw.selective_edit`
+
+### `ext.language_spans` – Vyznačení úseků v jiném jazyce
+
+Find the passages of a Czech text that are written in another language and label each with its language, verbatim and in text order; the Czech text around them is not marked.
+
+| | |
+|---|---|
+| Priority / feasibility | P3 / high |
+| Inputs | `text`: a Czech passage of 3-7 sentences with 0-2 inserted runs of 1-2 sentences in another language |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `teacher_llm`; select: text_origin: born_digital, transcription, ocr_corrected; unit: passage; length: 25–300 words. Synthetic insertion (#14): the foreign sentences are accepted teacher translations of other Czech passages (tr.translate cs-en, cs-de, cs-sk), so their language is known by construction; a run must also read as that language, not as Czech, by a stop-word profile. The base passage comes from another document of the same split, period, genre and text origin, so the inserted sentences never translate their neighbours. semANT language tags are per document and are not used as span labels. |
+| Canonical target | `spans` – The inserted runs, each a whole run of 1-2 sentences, labelled with its language; Czech is the base and is never a span. |
+| Representations | **span_list** (default), json_records, inline_tags |
+| Generation | **hybrid** – Teacher translations (tr.translate, from_task) inserted in code at sentence boundaries of a Czech passage of another document; the spans and labels follow from the recorded insertions (czech_gen.det.mixed_language). The foreign wording is the teacher's (silver), the spans and labels are exact. |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `n_runs` (0, 1, 2) – the number of inserted foreign runs; 0 = a Czech passage, the answer is empty; `language` (en, de, sk) – the language of the inserted runs (one per passage); the label set always lists all three
+
+**Validation:** target – recomputed from the recorded insertions; every run reads as its language; the rest reads as Czech; n_runs runs that do not touch. Format – representation checks; lines are substrings of the source. Metric – span-level exact match; label accuracy.
+
+**Empty / no-change cases:** A Czech passage without foreign text (n_runs 0): Žádné / [] / the unchanged text. (share 0.15)
+
+**Instruction seeds:**
+
+- „Najdi v textu úseky, které nejsou česky, a u každého uveď jazyk.“ *(terse)*
+- „Text je převážně český, ale mohou v něm být věty v jiném jazyce. Vypiš je přesně tak, jak jsou v textu, a urči jejich jazyk.“ *(descriptive)*
+- „V tomhle textu se míchají jazyky. Které části nejsou v češtině a v jakém jsou jazyce?“ *(user_request)*
+- „Označ všechny cizojazyčné úseky textu a urči jejich jazyk; české části neoznačuj.“ *(explicit_output)*
+
+**Example 1** (representation `span_list`; n_runs: 1; language: en):
+
+```text
+Obecní rada se sešla v pondělí. The council discussed the repair of the bridge. Starosta navrhl, aby práce začaly v létě.
+```
+
+Output:
+
+```text
+angličtina: The council discussed the repair of the bridge.
+```
+
+**Limitations:** Synthetic: whole foreign sentences inserted into Czech text, one foreign language per passage, English, German and Slovak only; no word- or phrase-level switching, no Latin or Polish (no reliable check), no real mixed documents (#14 keeps them for validated sources).
+
+Related: `ext.lexical_match`, `tr.translate`
 
 ## retrieval
 

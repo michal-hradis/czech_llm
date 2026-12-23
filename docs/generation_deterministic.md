@@ -58,6 +58,7 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
 | `rw.entity_replace` | `person_mentions` → `rename_target` | The instruction names one person (first name and surname) and a new name of the same gender. Template sentences (all seven cases, prepositions, agreeing verbs, titles, addresses) mention the person n_mentions times and 0–3 distractor people: another person, the same first name, a family member of the other gender (Nováková next to Novák), a similar surname (Nováček), the same surname with another first name. Names come from an explicit declension table (12 + 12 first names, 22 surname families; see [Renaming a person](#renaming-a-person-58)). **Synthetic:** the sentences with 0–3 neutral fillers form the passage (the sampled document is only the sampling unit). **Insertion:** the sentences go, in order, after sentence ends of a clean contemporary passage that holds no surname form of the table. The target replaces each mention of the person by the new name in the same case and form. Run config `configs/generation/det_entity_rename.yaml` (#58). | gender male / female; mention_style full_name / full_and_surname; n_mentions 0–6 |
 | `ext.lexical_match` | `lexical_passages` → `lexical_spans` | A clean passage (contemporary or historical transcription) and a search request derived in code from a JSON plan (see [Exact lexical search](#exact-lexical-search-and-delimited-spans-28)): occurrences of a term under a stated matching rule, the sentences or paragraphs containing it, the unit a verbatim excerpt comes from, units by a Boolean condition or word proximity, or the text between named delimiters. The target is verbatim spans with offsets, label `shoda`. Run config `configs/generation/det_lexical.yaml`. | operation occurrences / context / quote_source / boolean / proximity / delimited; matching exact_word / exact_string / ignore_case / ignore_case_diacritics; result nonempty / empty |
+| `ext.language_spans` | `mixed_language_from_translations` → `language_spans` (`from_task: tr.translate`) | A clean Czech passage (3–7 sentences of one paragraph) of another document gets 0–2 runs of 1–2 sentences of an accepted teacher translation (cs-en / cs-de / cs-sk) inserted at sentence boundaries (see [Mixed-language passages](#mixed-language-passages-14)). The target is the inserted runs labelled angličtina / němčina / slovenština. Run config `configs/generation/det_mixed_language.yaml`. | n_runs 0 / 1 / 2; language en / de / sk (one per passage) |
 
 Every record records how its target was made:
 - `generation.method` is `deterministic`, or `annotation` for UD.
@@ -528,6 +529,39 @@ with the bench-0.2 exclusions: 57,291 pool documents, with 333 WMT documents exc
   - 100 rest on restricted documents (semANT, BUT-LCC).
   - Each record's source `doc_id` leads to the document licence, so #24 can build an NC-free
     or a redistributable subset.
+
+## Mixed-language passages (#14)
+
+`ext.language_spans` (new task, `czech_gen/det/mixed_language.py`): no catalogue task identified
+the language of spans. The data hold no gold language spans: the dataset is Czech by construction,
+WMT is benchmark-only, and semANT's `language_meta` tags whole documents (`ces; deu`), not spans,
+so they are not used as labels. The foreign text therefore comes from accepted teacher
+translations of Czech passages (`tr.translate`, `from_task`), whose language is known by
+construction; a run must also read as that language and not as Czech by the stop-word profile of
+`czech_corpus.utils.language_scores` (margin 0.05), and the remaining text must read as Czech.
+
+- **Base:** 3–7 sentences of one paragraph of a clean Czech passage (`text_ok`) of another
+  component of the same split, period, genre and text origin as the translated passage, so the
+  inserted sentences never translate their neighbours.
+- **Insertion:** `n_runs` (0–2) distinct runs of 1–2 consecutive sentences of the translation,
+  inserted before a sentence or after the last one (`replace_spans` with empty spans, recorded
+  as the input's transform); one foreign language per passage. `n_runs` 0 is a Czech passage
+  with an empty answer.
+- **Target:** the runs as spans labelled `angličtina`, `němčina` or `slovenština`; Czech is the
+  base and is never a span. The instruction states the label set, never the passage's language.
+- **Provenance:** the translated passage is a `reference` source; `generation.upstream` names the
+  tr.translate record, its generator and model, quality silver (the wording is the teacher's,
+  the spans and labels are exact).
+
+Smoke batch (`configs/generation/det_mixed_language.yaml`, Gemma 4 31B via OpenRouter,
+2026-12-23): 24 translations (cs-sk 13, cs-de 9, cs-en 2: the direction is drawn per document),
+23 mixed passages accepted (n_runs 0: 2, 1: 15, 2: 6), validation without problems, all
+presentable. Samples: `data/generation/det-14-mixed-language/sample.md`.
+
+Limits: whole sentences only (no word or phrase switching inside a Czech sentence); English,
+German and Slovak only (no stop-word check for Polish or a Latin translator); the teacher's
+Slovak can keep a Czech word (`chytrém telefóne`), which the profile does not catch; real mixed
+documents stay with #14.
 
 ## Not generated here, and other limits
 
