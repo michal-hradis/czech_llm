@@ -6154,7 +6154,7 @@ Classify a text by genre / document type, register (formal, colloquial, technica
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `teacher_llm`, `judge_llm`; select: genre: news, periodical, fiction, nonfiction, scientific, administrative, spoken, encyclopedic, web; unit: passage; length: 30–400 words. Genre labels come from the #2 `genre` field, which is reliable where it is fixed per source or sub-source (psp.cz = administrative; Wikipedia = encyclopedic; UD FicTree = fiction; BUT-LCC discussions = spoken with meta.subgenre=discussion; news media parts = news; Wikisource genre from its categories). Documents with genre "other" or with a genre inferred only heuristically are not used for metadata labels. To prevent source shortcuts each label is sampled from at least two sources and periods where the dataset offers them (e.g. fiction from Wikisource and FicTree; administrative from psp.cz and semANT official gazettes), and OCR is balanced across labels. Register and difficulty need a teacher; difficulty also uses readability features (sentence length, word frequency) as a check. |
 | Canonical target | `labels` – Genre metadata maps to Czech labels: news=zpravodajství, periodical=časopisecký text, fiction=beletrie, nonfiction=naučná literatura, scientific=odborný text, administrative=úřední a parlamentní text, spoken=mluvený projev nebo diskuse, encyclopedic=encyklopedické heslo, web=webový text. |
 | Representations | **label_only** (default), json, label_with_reason |
-| Generation | **hybrid** – dimension=genre: deterministic from metadata (mapping above), with label sets that contain 4-8 genres including the gold one. document_type (dopis, zápis ze schůze, inzerát, recenze, návod, zákon, kázání, …), register and difficulty: teacher labels with two runs that must agree, plus the readability check for difficulty (a "snadný" label is rejected for texts with very long sentences or rare vocabulary). |
+| Generation | **hybrid** – dimension=genre: deterministic from metadata (mapping above). The label set is drawn independently of the gold genre (a fixed menu of mutually non-confusable genres, sometimes with one left out, plus jiné); the answer is the gold genre, or jiné when the gold genre is left out and not confusable with an offered one. document_type (dopis, zápis ze schůze, inzerát, recenze, návod, zákon, kázání, …), register and difficulty: teacher labels with two runs that must agree, plus the readability check for difficulty (a "snadný" label is rejected for texts with very long sentences or rare vocabulary). |
 | Evaluation | reference, silver – metadata labels where reliable |
 | Benchmark candidate | no |
 
@@ -6168,6 +6168,13 @@ Classify a text by genre / document type, register (formal, colloquial, technica
 
 - „Urči, o jaký druh textu jde. Vyber z možností: {label_set}.“ *(terse)*
 - „Posuď styl textu – zda je spisovný a neutrální, odborný, úřední, nebo hovorový. Odpověz jedním z uvedených označení.“ *(descriptive)*
+- „Urči žánr textu.“ *(terse)*
+- „Do jakého žánru tento text patří? Vyber jednu z nabízených možností.“ *(descriptive)*
+- „Z jakého druhu textu tenhle úryvek asi pochází?“ *(user_request)*
+- „Jakým funkčním stylem je text napsán?“ *(terse)*
+- „Posuď, jakým stylem je text napsaný, a vyber odpovídající označení.“ *(descriptive)*
+- „O jaký druh dokumentu jde?“ *(terse)*
+- „Mám tenhle úryvek. Poznáš, z jakého druhu dokumentu pochází?“ *(user_request)*
 
 **Example 1** (representation `label_only`; dimension: genre; label_source: metadata; label_names: czech_default):
 
@@ -6228,6 +6235,12 @@ Classify sentiment (positive / negative / neutral / mixed), emotion, the author'
 
 - „Jaké hodnocení vyjadřuje tato recenze? Odpověz jedním slovem: pozitivní, negativní, neutrální, nebo smíšený.“ *(explicit_output)*
 - „Urči, jaký postoj zaujímá autor textu k tématu „{target}“: je pro, proti, neutrální, nebo to z textu nelze určit?“ *(descriptive)*
+- „Jaké hodnocení vyjadřuje autor textu?“ *(terse)*
+- „Urči, zda text vyznívá pozitivně, negativně, nebo neutrálně.“ *(descriptive)*
+- „Jak tenhle text vyznívá – jaké hodnocení v něm autor dává najevo?“ *(user_request)*
+- „Jakou emoci text převážně vyjadřuje?“ *(terse)*
+- „Co chce autor textem hlavně dosáhnout?“ *(terse)*
+- „Urči hlavní komunikační záměr autora textu.“ *(descriptive)*
 
 **Example 1** (representation `label_only`; dimension: sentiment; granularity: with_mixed):
 
@@ -6290,6 +6303,10 @@ Distinguish factual reporting, opinion, advertising, quotation and other text ty
 
 - „U každé pasáže urči, zda jde o zprávu, názor, reklamu, nebo citaci. Pokud nic z toho nesedí, napiš „jiné“.“ *(descriptive)*
 - „Je tento text zpravodajství, nebo vyjádření názoru?“ *(terse)*
+- „Urči u každé pasáže, o jaký typ textu jde.“ *(descriptive)*
+- „Jaký typ textu je každý z odstavců?“ *(terse)*
+- „Mám pár úryvků z novin. Ke každému mi napiš, o jaký typ textu jde.“ *(user_request)*
+- „Urči, o jaký typ textu jde.“ *(terse)*
 
 **Example 1** (representation `per_item_lines`; n_items: 4; multi_label: False):
 

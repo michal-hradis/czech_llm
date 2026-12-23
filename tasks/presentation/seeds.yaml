@@ -12,6 +12,16 @@
 version: 1
 
 seeds:
+  cls.genre_register:
+    0: {when: {dimension: [genre, document_type]}, states: [label_set]}
+    1: {exclude: "names a fixed four-label register set; generated register sets are shuffled, may have six labels and end with jiné"}
+    2: {when: {dimension: [genre]}}
+    3: {when: {dimension: [genre]}}
+    4: {when: {dimension: [genre]}}
+    5: {when: {dimension: [register]}}
+    6: {when: {dimension: [register]}}
+    7: {when: {dimension: [document_type]}}
+    8: {when: {dimension: [document_type]}}
   cls.period_estimate:
     0: {states: [label_set]}
     1: {when: {years_masked: [true]}, states: [years_masked], renderings: [label_only], format: own}
@@ -49,6 +59,22 @@ seeds:
   corr.whitespace_hyphenation:
     0: {when: {operations: [join_lines], keep_paragraphs: [true]}, states: [keep_paragraphs]}
     1: {when: {operations: [word_boundaries]}}
+  cls.sentiment_stance:
+    0: {exclude: "speaks of a review and names a fixed label set; the passages are discussions, news and speeches"}
+    1: {exclude: "stance towards a target, not generated"}
+    2: {when: {dimension: [sentiment]}}
+    3: {when: {dimension: [sentiment], granularity: [3_way]}, states: [label_set]}
+    4: {when: {dimension: [sentiment]}}
+    5: {when: {dimension: [emotion]}}
+    6: {when: {dimension: [rhetorical_intent]}}
+    7: {when: {dimension: [rhetorical_intent]}}
+  cls.text_type:
+    0: {exclude: "lists the four basic types; generated label sets may add more"}
+    1: {exclude: "a binary news / opinion set, not generated"}
+    2: {when: {n_items: [2, 3, 4, 5, 6, 7, 8]}}
+    3: {when: {n_items: [2, 3, 4, 5, 6, 7, 8]}}
+    4: {when: {n_items: [2, 3, 4, 5, 6, 7, 8]}}
+    5: {when: {n_items: [1]}}
   cls.topic:
     0: {when: {label_mode: [single]}, states: [label_set, label_mode, other]}
     1: {when: {label_mode: [multi]}, states: [label_mode]}
