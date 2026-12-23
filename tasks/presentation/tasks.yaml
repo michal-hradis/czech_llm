@@ -230,9 +230,12 @@ tasks:
 
   gen.record_operations:
     # by operation, never by the actual result: every filtering command may select nothing
-    empty: {operation: [filter, filter_sort, filter_project_sort, filter_group_count]}
+    empty: {operation: [filter, filter_sort, filter_project_sort, filter_group_count, filter_in, filter_text,
+                        filter_bool, filter_bool_project]}
     partition: {operation: [filter, sort, project, group_count, join, filter_sort, filter_project_sort,
-                            project_deduplicate, filter_group_count]}
+                            project_deduplicate, filter_group_count, filter_in, filter_text, filter_bool, sort_multi,
+                            group_multi, group_aggregate, deduplicate, deduplicate_key, join_multi,
+                            filter_bool_project, deduplicate_key_sort]}
     unstated: {operation: "the command (input) states it", from_format: the input shows it,
                result: "the records show it; there may be none"}
     renderings:
