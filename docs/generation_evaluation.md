@@ -16,26 +16,27 @@ Code: `czech_gen/evaluation/` (one module per section below) and the perturbatio
 
 ## Overview
 
-Status: **prod** = in a production config; **smoke** = smoke config only. Configs are in
+Status: **prod** = in a production config of the first dataset ([production.md](production.md));
+**prod2** = of the second ([production2.md](production2.md)); **smoke** = smoke config only. Configs are in
 `configs/generation/`.
 
 | Task | Sampler → generator | Method | Config | Status |
 |---|---|---|---|---|
-| `eval.response_errors` | `flawed_response` → `response_errors` | deterministic | `eval_responses.yaml`, `eval_responses_teacher.yaml` | prod (`prod_eval.yaml`) |
-| `eval.refine` | `flawed_response` → `refined_response` | deterministic | as above | prod (`prod_eval.yaml`) |
-| `eval.instruction_compliance` | `compliance_response` → `compliance_labels` | deterministic | `eval_compliance.yaml`, `eval_compliance_teacher.yaml` | prod (`prod_eval.yaml`) |
+| `eval.response_errors` | `flawed_response` → `response_errors` | deterministic | `eval_responses.yaml`, `eval_responses_teacher.yaml` | prod (`prod_eval.yaml`); prod2 (`prod2_eval.yaml`) |
+| `eval.refine` | `flawed_response` → `refined_response` | deterministic | as above | prod (`prod_eval.yaml`); prod2 (`prod2_eval.yaml`) |
+| `eval.instruction_compliance` | `compliance_response` → `compliance_labels` | deterministic | `eval_compliance.yaml`, `eval_compliance_teacher.yaml` | prod (`prod_eval.yaml`); prod2 (`prod2_eval.yaml`) |
 | `ext.atomic_claims` | `generic_text` → `claims_teacher` | teacher | `eval_claims_teacher.yaml` | prod (`prod_teacher_ext.yaml`) |
 | `sem.claim_verify` | `claims_to_verify` → `claim_verifier` | teacher (blind verification) | `eval_claims_teacher.yaml` | prod (`prod_teacher_ext.yaml`) |
 | `sem.nli` | `claims_to_nli` → `nli_verifier` | teacher (blind verification) | `eval_claims_teacher.yaml` | prod (`prod_teacher_ext.yaml`) |
 | `ext.statements` (fact, opinion) | `statements_from_claims` → `statements_projection` | projection | `eval_claims_teacher.yaml` | prod (`prod_teacher_ext.yaml`) |
 | `sem.claim_verify`, `sem.nli` (second verifier) | `reverify` → `claim_reverifier`, `nli_reverifier` | teacher (another model) | `eval_claims_second_verifier.yaml` | smoke |
-| `gen.data_to_text` (route `claims`) | `claims_to_facts` → `facts_verbalizer` | teacher | `eval_claims_verbalized.yaml` | smoke |
-| `eval.claim_coverage` | `coverage_from_verbalized` → `coverage_projection` | projection | `eval_claims_verbalized.yaml` | smoke |
-| `eval.citation_check` | `citations_from_verbalized` → `citation_projection` | projection | `eval_claims_verbalized.yaml` | smoke |
-| `sem.shared_unique` (shared, unique_to_b) | `shared_from_verbalized` → `shared_projection` | projection | `eval_claims_verbalized.yaml` | smoke |
-| `sum.faithfulness_check` | `summary_with_errors` → `faithfulness_errors` | hybrid (errors injected in code) | `eval_injected.yaml` | smoke |
-| `sem.version_diff` | `version_with_edits` → `version_differences` | hybrid | `eval_injected.yaml` | smoke |
-| `tr.error_detect` | `translation_with_errors` → `translation_corrections` | hybrid | `eval_injected.yaml` | smoke |
+| `gen.data_to_text` (route `claims`) | `claims_to_facts` → `facts_verbalizer` | teacher | `eval_claims_verbalized.yaml` | prod2 (`prod2_derived.yaml`) |
+| `eval.claim_coverage` | `coverage_from_verbalized` → `coverage_projection` | projection | `eval_claims_verbalized.yaml` | prod2 (`prod2_derived.yaml`) |
+| `eval.citation_check` | `citations_from_verbalized` → `citation_projection` | projection | `eval_claims_verbalized.yaml` | prod2 (`prod2_derived.yaml`) |
+| `sem.shared_unique` (shared, unique_to_b) | `shared_from_verbalized` → `shared_projection` | projection | `eval_claims_verbalized.yaml` | prod2 (`prod2_derived.yaml`) |
+| `sum.faithfulness_check` | `summary_with_errors` → `faithfulness_errors` | hybrid (errors injected in code) | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
+| `sem.version_diff` | `version_with_edits` → `version_differences` | hybrid | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
+| `tr.error_detect` | `translation_with_errors` → `translation_corrections` | hybrid | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
 
 Inputs and targets:
 
