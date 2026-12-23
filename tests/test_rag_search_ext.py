@@ -151,3 +151,44 @@ def test_json_object_cannot_render_a_list_target():
     with pytest.raises(NotDetermined):
         render("records", "json_object", t, None)
     assert json.loads(render("records", "json", t, None)) == [{"q": "a"}]
+
+
+def _ext_draws(pool, tmp_path, params):
+    tasks = {**TASKS, "ret.search_request": {**TASKS["ret.search_request"], "parameters": params}}
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=Mock(lambda r, a: search_answer(r)))
+        run.sample(st)
+        run.generate(st)
+        recs = list(st.records().values())
+    reqs = [r for r in recs if r["task_id"] == "ret.search_request"]
+    assert reqs and {r["validation"]["status"] for r in reqs} == {"accepted"}
+    return reqs
+
+
+def test_fixed_scalar_variant_form_and_schema_format_are_respected(pool, tmp_path):
+    reqs = _ext_draws(pool, tmp_path, {"form": "history", "variant": "multi", "schema_format": "openapi"})
+    for r in reqs:
+        assert r["parameters"]["variant"] == "multi" and r["parameters"]["form"] == "history"
+        assert r["parameters"]["schema_format"] == "openapi" and r["strata"]["schema"]["format"] == "openapi"
+        assert "context" in r["input"] and len(r["target"]["records"]) == 2
+
+
+def test_weighted_choices_only_draw_configured_values(pool, tmp_path):
+    reqs = _ext_draws(pool, tmp_path, {"form": {"choice": {"query": 1}},
+                                       "variant": {"choice": {"boolean": 1, "unsupported": 1}},
+                                       "schema_format": {"choice": {"json_schema": 1, "prose": 1}}})
+    assert {r["parameters"]["form"] for r in reqs} == {"query"}
+    assert {r["parameters"]["variant"] for r in reqs} <= {"boolean", "unsupported"}
+    assert {r["parameters"]["schema_format"] for r in reqs} <= {"json_schema", "prose"}
+
+
+@pytest.mark.parametrize("params,msg", [({"variant": "basic"}, "not supported by the search_request_ext sampler"),
+                                        ({"schema_format": {"choice": {"yaml": 1}}}, "not allowed")])
+def test_unsupported_configured_values_are_rejected(pool, tmp_path, params, msg):
+    """basic is a catalogue value the template route produces, not this sampler; yaml is no
+    catalogue value at all (caught by the configuration check)."""
+    with pytest.raises(ValueError, match=msg):
+        _ext_draws(pool, tmp_path, params)

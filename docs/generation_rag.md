@@ -499,6 +499,12 @@ filterable fields under `x-pole`) or an OpenAPI fragment (`POST /search`, the re
 schema and the fields as comments). The schema offers the fields the spec uses (minus the
 unsupported one), sometimes unused ones, and distractor fields.
 
+**Configuration.** `variant`, `schema_format` and `form` are taken as configured: a fixed value
+or a weighted `choice`, drawn per record (`variant` uniform and the format drawn with the schema
+when unset; `form` defaults to the catalogue's). A value this sampler cannot produce (e.g.
+`variant: basic`, which is the template route of `search_request`) stops the run with a clear
+error instead of being replaced. Two-period requests keep the configured form too.
+
 The target is a records target with `as_list: true`: `records.json_object` cannot render it
 (even with one request), and it is shown as `records.json`. Validation recomputes the input
 from the bundle and the recorded extension, and checks the requests against the schema

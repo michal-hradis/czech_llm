@@ -186,9 +186,10 @@ def ext_request(x: dict, terms: str, u) -> tuple[str, list[str]]:
 
 # ============================================================================ the schema
 
-def draw_ext_schema(x: dict, u) -> dict:
+def draw_ext_schema(x: dict, u, fmt: str | None = None) -> dict:
     """A list-shaped schema: the base schema parameters, the extension fields the spec uses (and
-    sometimes unused ones as distractors), minus the unsupported ones, and its format."""
+    sometimes unused ones as distractors), minus the unsupported ones, and its format (`fmt` when
+    the configuration fixes it, else drawn)."""
     used = {k for k, on in (("doc_type", x["doc_type_op"]), ("language", x["language_op"]),
                             ("author", x["author"]), ("title", x["title"]), ("place", x["place"])) if on}
     extra = [k for k in ("author", "title", "place") if k in used or u("d_" + k) < 0.35]
@@ -198,7 +199,7 @@ def draw_ext_schema(x: dict, u) -> dict:
             "ops": "symbols" if u("ops") < 0.5 else "words", "types": "cz" if u("types") < 0.6 else "codes",
             "lang": "code" if u("langv") < 0.6 else "name", "fields": fields,
             "distractors": [f for f in ("pages", "shelfmark") if u("dist_" + f) < 0.4],
-            "format": pick(u, "format", SCHEMA_FORMATS)}
+            "format": fmt or pick(u, "format", SCHEMA_FORMATS)}
 
 
 def names(sch: dict) -> dict:
@@ -420,15 +421,30 @@ def ext_problems(reqs: list[dict], sch: dict) -> list[str]:
 
 # ============================================================================ the sampler and the generator
 
-def draw_variant(ctx, tid: str, spec: dict, rid: str) -> str:
-    choice = ((spec.get("parameters") or {}).get("variant") or {}).get("choice") or {v: 1 for v in VARIANTS}
+def spec_choice(ctx, tid: str, spec: dict, name: str, rid: str, allowed: tuple) -> str | None:
+    """The record's value of a spec parameter the sampler draws per record: a fixed value, or
+    {choice: {value: weight}}; None when the spec does not set it. A value this sampler cannot
+    produce is a configuration error, not something to replace silently."""
+    v = (spec.get("parameters") or {}).get(name)
+    if v is None:
+        return None
+    choice = v["choice"] if isinstance(v, dict) and "choice" in v else {v: 1}
+    bad = [k for k in choice if k not in allowed]
+    if bad:
+        raise ValueError(f"{tid}: {name} {bad} is not supported by the search_request_ext sampler "
+                         f"(allowed: {', '.join(allowed)})")
     vals, ws = zip(*choice.items())
-    t, acc = ctx.u(tid, "variant", rid) * sum(ws), 0.0
-    for v, w in zip(vals, ws):
+    t, acc = ctx.u(tid, name, rid) * sum(ws), 0.0
+    for val, w in zip(vals, ws):
         acc += w
         if t < acc:
-            return v
+            return val
     return vals[-1]
+
+
+def draw_variant(ctx, tid: str, spec: dict, rid: str) -> str:
+    """The extension: the spec's `variant` (a fixed value or weighted choice), else uniform."""
+    return spec_choice(ctx, tid, spec, "variant", rid, VARIANTS) or VARIANTS[int(ctx.u(tid, "variant", rid) * len(VARIANTS))]
 
 
 def ext_input(s: dict, x: dict, variant: str, form: str, seed: int, sch: dict) -> dict:
@@ -460,10 +476,9 @@ class SearchRequestExt(FromRecordSampler):
         x = extend_spec(s["spec"], s["terms"], variant, lambda part: ctx.u(tid, "ext", rid, part))
         if x is None or (variant == "metadata" and not (x["author"] or x["title"] or x["place"])):
             return None
-        sch = draw_ext_schema(x, lambda part: ctx.u(tid, "schema", rid, part))
-        form = ctx.parameters(task, spec, doc)["form"]
-        if x["periods"] and form == "history" and ctx.u(tid, "mform", rid) < 0.5:
-            form = "query"
+        fmt = spec_choice(ctx, tid, spec, "schema_format", rid, SCHEMA_FORMATS)
+        sch = draw_ext_schema(x, lambda part: ctx.u(tid, "schema", rid, part), fmt)
+        form = ctx.parameters(task, spec, doc)["form"]      # as configured, also for two periods
         seed = int(ctx.u(tid, "tseed", rid) * 2**31)
         inp = ext_input(s, x, variant, form, seed, sch)
         teacher = uses_teacher_request(x, variant)
