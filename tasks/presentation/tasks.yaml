@@ -1771,6 +1771,74 @@ tasks:
     input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
     shuffle: true
 
+  comp.filter_sort_extract:
+    empty: true          # the same clause whatever the result
+    partition: {}
+    input_placeholders: [topic, date_condition]
+    core_placeholders: [topic, date_condition]
+    stated:
+      - param: sort
+        when: {sort: [chronological]}
+        text: ["Seřaď je chronologicky, od nejstarší; události se stejným datem nech v pořadí, v jakém jsou v textu.", "Události uveď podle data od nejstarší po nejnovější (se stejným datem v pořadí textu)."]
+      - param: sort
+        when: {sort: [reverse_chronological]}
+        text: ["Seřaď je od nejnovější po nejstarší; události se stejným datem nech v pořadí, v jakém jsou v textu.", "Pořadí: od nejnovější události po nejstarší (se stejným datem v pořadí textu)."]
+      - param: undated
+        text: ["Události, u kterých věta, jež o nich informuje, neuvádí datum s rokem, vynech.", "Uveď jen události, jejichž datum včetně roku je napsané přímo ve větě, která o nich informuje."]
+      - param: topic_rule
+        note: membership by what the event is about
+        text: ["Událost, která se tématu týká jen okrajově, nepočítej.", ""]
+      - param: datum
+        note: the datum field
+        text: ["Datum uveď ve tvaru RRRR, RRRR-MM nebo RRRR-MM-DD jen s tou přesností, jakou uvádí text.", "Do pole datum zapiš datum ve formátu ISO (RRRR, RRRR-MM nebo RRRR-MM-DD) s přesností podle textu."]
+      - param: popis
+        note: the popis field, when requested
+        when: {fields: {contains: popis}}
+        text: ["Pole popis obsahuje stručný popis události vlastními slovy (nejvýše 12 slov, bez data a místa).", "Do pole popis napiš krátce, o jakou událost jde (do 12 slov)."]
+      - param: citace
+        note: the citace field
+        text: ["Jako citaci doslova opiš větu nebo její část, která o události informuje.", "Pole citace obsahuje přesný úryvek textu, ze kterého událost plyne."]
+      - param: misto
+        note: the misto field, when requested
+        when: {fields: {contains: misto}}
+        text: ["Místo opiš z citace v přesném tvaru; není-li v ní uvedeno, napiš null.", "Pole misto vyplň jen místem uvedeným přímo v citaci (doslova), jinak null."]
+      - param: dokument
+        note: the dokument field, when requested
+        when: {fields: {contains: dokument}}
+        text: ["Do pole dokument napiš označení dokumentu, ze kterého událost pochází.", "U každé události uveď v poli dokument označení jejího dokumentu."]
+    unstated: {topic: "the core's {topic} placeholder states it", date_condition: "the core's {date_condition} placeholder states it",
+               fields: the format clause names the keys}
+    supported: {undated: [skip]}
+    renderings:
+      exclude: {prose: "no fixed prose template"}
+    input: [{field: documents, kind: documents}]
+    shuffle: true
+
+  comp.classify_then_extract:
+    empty: true          # the same clause whatever the result (no passage in the category, or no entity)
+    fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: '; každý objekt má navíc klíč "zdroj" s označením pasáže',
+           typ_value: 'kategorie entity, "zdroj": označení pasáže'}
+    partition: {}
+    input_placeholders: [categories, target_category]
+    core_placeholders: [target_category]
+    stated:
+      - param: categories
+        text: ["Kategorie: {categories}.", "Použij tyto kategorie: {categories}.", "Možné kategorie pasáží: {categories}."]
+      - param: other
+        note: membership by what the passage is about (the categories teacher's rule)
+        text: ["Pasáž patří do kategorie, jen když je o ní; pouhá zmínka nestačí.", "O zařazení rozhoduje, čeho se pasáž týká, ne jednotlivé zmínky.", ""]
+      - param: entity_types
+        text: ["Hledej jen tyto typy: {types}.", "Vypisuj jen entity typu {types}.", "Zajímají mě pouze tyto kategorie entit: {types}."]
+      - param: nesting
+        note: outermost spans among the requested types
+        text: ["Když je jeden hledaný výraz součástí jiného hledaného výrazu, uveď jen ten delší.", "U vnořených entit uveď jen tu nejširší.", ""]
+    unstated: {n_passages: the input shows it}
+    supported: {report_classification: [false]}   # the passage ids in the answer are not generated
+    renderings:
+      exclude: {json_offsets: "the spans come from several passages (offsets need one source text)"}
+    input: [{field: passages, kind: texts}]
+    shuffle: true
+
   sum.focused:
     partition: {}
     stated:

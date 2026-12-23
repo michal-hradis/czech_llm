@@ -191,24 +191,25 @@ def describe_words(plan: dict) -> str:
 
 # ----------------------------------------------------------------------------- shared annotation
 
-def _passage_tokens(doc: dict, span: tuple[int, int]) -> list[dict] | None:
-    toks = _tokens_in(doc, span)
+def _passage_tokens(doc: dict, span: tuple[int, int], sentences=ud.sentences) -> list[dict] | None:
+    toks = _tokens_in(doc, span, sentences)
     if toks is None or any("deprel" not in t for t in toks):
         return None
     return toks
 
 
-def _main_tokens(pool, instance: dict) -> list[dict]:
+def _main_tokens(pool, instance: dict, sentences=ud.sentences) -> list[dict]:
     main = instance["sources"][0]
-    toks = _passage_tokens(pool.get(main["doc_id"]), (main["start"], main["end"]))
+    toks = _passage_tokens(pool.get(main["doc_id"]), (main["start"], main["end"]), sentences)
     if toks is None:
-        raise Reject("the UD annotation does not cover the input")
+        raise Reject("the annotation does not cover the input")
     return toks
 
 
-def _ud_runs(doc: dict, spec: dict, rng) -> list[tuple[int, int]]:
-    """Runs of 1-3 consecutive usable sentences of a UD document within length_words."""
-    sents = ud.sentences(doc)
+def _ud_runs(doc: dict, spec: dict, rng, sentences=ud.sentences, single_line: bool = True) -> list[tuple[int, int]]:
+    """Runs of 1-3 consecutive usable sentences of a UD document (or of the tool annotation of a
+    document, `sentences`) within length_words; with single_line, without a line break."""
+    sents = sentences(doc)
     if not sents or doc.get("genre") == "spoken":
         return []
     n = rng.randint(*spec.get("sentences", [1, 3]))
@@ -218,15 +219,31 @@ def _ud_runs(doc: dict, spec: dict, rng) -> list[tuple[int, int]]:
         run = sents[k:k + n]
         if all(_usable(s) for _, s in run):
             nw = sum(1 for _, s in run for t in s["tokens"] if t["upos"] != "PUNCT")
-            if lo <= nw <= hi and "\n" not in doc["text"][run[0][0][0]:run[-1][0][1]]:
+            if lo <= nw <= hi and not (single_line and "\n" in doc["text"][run[0][0][0]:run[-1][0][1]]):
                 out.append((run[0][0][0], run[-1][0][1]))
     rng.shuffle(out)
     return out
 
 
+class _UdSource:
+    """The annotation a sampler reads: the UD treebank (here) or the tool annotation (the
+    tool_silver route, morph_tool.py)."""
+    single_line = True
+
+    def source(self, spec):
+        return ud.sentences
+
+    def passage_ok(self, ctx, spec, doc, span) -> bool:
+        return True
+
+    def runs(self, ctx, doc, spec, rng) -> list[tuple[int, int]]:
+        return [s for s in _ud_runs(doc, spec, rng, self.source(spec), self.single_line)
+                if self.passage_ok(ctx, spec, doc, s)]
+
+
 # ----------------------------------------------------------------------------- morph.word_extract
 
-class UdWordPassages(DetSampler):
+class UdWordPassages(_UdSource, DetSampler):
     """morph.word_extract: 1-3 UD sentences and a criterion plan (module docstring). The spec's
     weights choose the criterion kind and result; the concrete part of speech, feature value or
     relation is drawn among those the passage decides (spec `upos`, `features`, `deprels` lists
@@ -240,8 +257,8 @@ class UdWordPassages(DetSampler):
         if params is None:
             return None
         rng = ctx.rng(task["id"], "words", doc["id"])
-        for span in _ud_runs(doc, spec, rng)[:5]:
-            toks = _passage_tokens(doc, span)
+        for span in self.runs(ctx, doc, spec, rng)[:5]:
+            toks = _passage_tokens(doc, span, self.source(spec))
             if not toks:
                 continue
             plan = self._plan(params, spec, toks, rng)
@@ -293,8 +310,11 @@ class UdWordSpans(LocalGenerator):
     method = "annotation"
     tools = {"ud_czech": ud.version()}
 
+    def source(self):
+        return ud.sentences
+
     def target(self, instance):
-        toks = _main_tokens(self.pool, instance)
+        toks = _main_tokens(self.pool, instance, self.source())
         try:
             plan = json.loads(instance["input"]["plan"])
         except (KeyError, ValueError) as e:
@@ -363,16 +383,16 @@ def any_form_spans(text: str, toks: list[dict], plan: dict) -> list[tuple[int, i
     raise ValueError(f"operation {plan['op']!r} has no any_form route")
 
 
-def _ud_units_agree(doc, span, text) -> bool:
+def _ud_units_agree(doc, span, text, sentences=ud.sentences) -> bool:
     try:
         mine = L.unit_spans(text, "sentence")
     except C.NotApplicable:
         return False
-    theirs = [(a - span[0], b - span[0]) for (a, b), _ in ud.sentences(doc) if a >= span[0] and b <= span[1]]
+    theirs = [(a - span[0], b - span[0]) for (a, b), _ in sentences(doc) if a >= span[0] and b <= span[1]]
     return mine == theirs
 
 
-class UdLexicalPassages(DetSampler):
+class UdLexicalPassages(_UdSource, DetSampler):
     """ext.lexical_match with matching any_form: UD passages and a lemma (module docstring).
     Nonempty requests prefer a lemma with a form other than the lemma itself or with a related
     word of another lemma in the passage (same first four letters); empty ones take a lemma of
@@ -395,12 +415,13 @@ class UdLexicalPassages(DetSampler):
             if params.get("occurrence") in ("second", "third"):
                 return None
         rng = ctx.rng(task["id"], "any_form", doc["id"])
-        for span in _ud_runs(doc, spec, rng)[:5]:
-            toks = _passage_tokens(doc, span)
+        sentences = self.source(spec)
+        for span in self.runs(ctx, doc, spec, rng)[:5]:
+            toks = _passage_tokens(doc, span, sentences)
             text = doc["text"][span[0]:span[1]]
-            if not toks or (op == "context" and not _ud_units_agree(doc, span, text)):
+            if not toks or (op == "context" and not _ud_units_agree(doc, span, text, sentences)):
                 continue
-            plan = self._plan(params, doc, span, toks, text, rng)
+            plan = self._plan(params, doc, span, toks, text, rng, sentences)
             if plan is None:
                 continue
             p = {k: v for k, v in params.items() if k in L.KEEP[op] | {"operation", "result"}}
@@ -415,7 +436,7 @@ class UdLexicalPassages(DetSampler):
         return None
 
     @staticmethod
-    def _plan(params, doc, span, toks, text, rng) -> dict | None:
+    def _plan(params, doc, span, toks, text, rng, sentences=ud.sentences) -> dict | None:
         op, occ, empty = params["operation"], params.get("occurrence", "all"), params["result"] == "empty"
         by_lemma = defaultdict(list)
         for k, t in enumerate(toks):
@@ -443,7 +464,7 @@ class UdLexicalPassages(DetSampler):
             term = L._pick(rng, sorted(hard if hard and rng.random() < 0.8 else cands))
         else:
             seen = {t["lemma"] for t in toks}
-            others = sorted({t["lemma"] for (a, b), s in ud.sentences(doc) if not (a >= span[0] and b <= span[1])
+            others = sorted({t["lemma"] for (a, b), s in sentences(doc) if not (a >= span[0] and b <= span[1])
                              for t in s["tokens"] if t["upos"] in LEMMA_UPOS and t["lemma"].islower()
                              and re.fullmatch(r"[^\W\d_]{3,}", t["lemma"]) and t["lemma"] not in seen})
             hard = [x for x in others if _FOLD(x)[:4] in prefixes]
@@ -469,8 +490,11 @@ class UdLexicalSpans(LocalGenerator):
     route = "ud_gold"
     tools = {"ud_czech": ud.version(), "search": "czech_gen.det.lexical (occurrence selection, units)"}
 
+    def source(self):
+        return ud.sentences
+
     def target(self, instance):
-        toks = _main_tokens(self.pool, instance)
+        toks = _main_tokens(self.pool, instance, self.source())
         text = instance["input"]["text"]
         try:
             plan = json.loads(instance["input"]["plan"])

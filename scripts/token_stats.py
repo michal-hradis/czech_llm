@@ -21,11 +21,11 @@ from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
-import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from czech_train import data as D  # noqa: E402
+from czech_train.config import load_config  # noqa: E402
 
 _W: dict = {}
 
@@ -74,18 +74,15 @@ def main() -> None:
     ap.add_argument("--out")
     ap.add_argument("--workers", type=int, default=32)
     a = ap.parse_args()
-    cfg = yaml.safe_load(Path(a.config).read_text(encoding="utf-8"))
+    cfg = load_config(a.config)
     m, d = cfg["model"], cfg["data"]
-    revision = D.resolve_revision(m["name"], m.get("revision"))
-    kwargs = d.get("chat_template_kwargs") or {}
-    tok = D.load_tokenizer(m["name"], revision, m.get("chat_template"))
-    end_id = D.detect_end_token(tok, kwargs, m.get("end_token"))
-    template_end = end_id
+    s = D.tokenizer_setup(cfg)          # as czech_train.data.build_cache: template and end tokens from `data`
+    revision, tok, kwargs, end_id, template_end = s["revision"], s["tok"], s["kwargs"], s["end_id"], s["template_end"]
     fp = D.tokenizer_fingerprint(tok, kwargs, end_id)
     max_len = int(d.get("max_length", 4096))
     rows, errors = [], defaultdict(int)
     with Pool(a.workers, initializer=_init,
-              initargs=(m["name"], revision, m.get("chat_template"), kwargs, end_id, template_end)) as pool:
+              initargs=(m["name"], D.pinned(revision), s["template"], kwargs, end_id, template_end)) as pool:
         for res in pool.imap(_encode, _chunks(Path(a.export) / "train.jsonl"), chunksize=1):
             for task, p, r, n, err in res:
                 if err:
@@ -114,8 +111,9 @@ def main() -> None:
         f["example_share"] = round(f["examples"] / max(1, len(n)), 4)
     out = {
         "export": str(a.export),
-        "tokenizer": {"model": m["name"], "revision": revision, "chat_template": m.get("chat_template") or "model's own",
-                      "chat_template_kwargs": kwargs, "end_token_id": end_id, "fingerprint": fp,
+        "tokenizer": {"model": m["name"], "revision": revision, "chat_template": s["template"] or "model's own",
+                      "chat_template_kwargs": kwargs, "end_token_id": end_id, "template_end_token_id": template_end,
+                      "fingerprint": fp,
                       "convention": "czech_train.data.encode: prompt = chat template with generation prompt; "
                                     "response = assistant text up to the template's end token, plus the end token"},
         "max_length": max_len,

@@ -12,7 +12,7 @@ the shared schema and run model are in [generation.md](generation.md).
 |---|---|
 | `czech_gen/teacher.py` | jobs, attempts, ledger, retries, teacher identity, the runner loop |
 | `czech_gen/teacher_tasks.py` | prompts and adapters of the tasks below |
-| `czech_gen/morph_teacher.py` | the teacher route for morphology |
+| `czech_gen/morph_teacher.py` | the teacher route for morphology (`morph_teacher`; `morph_teacher_ud` with the UD-convention prompt, #52) |
 | `czech_gen/answers.py` | final-answer extraction, JSON and plain-text parsing |
 | `czech_gen/anchor.py` | offsets and item ids (`IdMap`) |
 | `configs/generation/teacher_smoke.yaml`, `teacher_morphology.yaml` | smoke configs |
@@ -294,6 +294,52 @@ parameters, canonical target (`token_annotation`) and renderings.
   modern lemma for a historical form; ud: the form's own spelling), the text, and the numbered
   tokens. The answer is JSON per token id; for feature identification also the requested
   features of the selected token (null if not applicable).
+* **Prompt `morph-3` (`morph_teacher_ud`, opt-in, #52).** The same tokens, checks and target,
+  with the UD Czech conventions behind the systematic differences of the #8 check stated with
+  treebank examples:
+  - DET against PRON: "to" is DET with the lemma "ten"; also "který", "všechen" and "sám".
+  - PART against ADV: "také", "jen", "asi" are PART; "tak", "pak" are ADV.
+  - Words of names: "Česká republika" is ADJ NOUN, and uninflected foreign words are X.
+  - Numbers: "milion" is NUM.
+  - Reflexive and vocalized lemmas: "si" → "se", "ve" → "v".
+  - The treebank's own lemma exceptions: "nejlepší" → "lepší", "lidé" → "lidé",
+    "let" → "léta".
+  - For feature "all": the default Degree, Polarity and Aspect values.
+
+  `morph_teacher` keeps `morph-2`, so existing runs are unchanged. The longer guide first made
+  the teacher drop the `features` object, so the prompt now asks for both keys explicitly. Smoke
+  comparison: Gemma 4 31B via OpenRouter, the first 40 instances per task of the #8 check, the
+  same instances for both prompts (`configs/generation/morph_prompt_check.yaml`;
+  `czech-gen morph-agreement`, corrected metric; accuracies conditional on acceptance):
+
+  | task | prompt | accepted | UPOS | lemma | requested features |
+  |---|---|---:|---:|---:|---:|
+  | lemmatize | morph-2 | 31 / 40 | 92.1 % | 92.9 % | |
+  | lemmatize | morph-3 | 32 / 40 | 95.3 % | 94.6 % | |
+  | pos_tag | morph-2 | 38 / 40 | 91.4 % | | |
+  | pos_tag | morph-3 | 38 / 40 | 94.5 % | | |
+  | feature_identify | morph-2 | 30 / 40 | 89.2 % | | 74.4 % |
+  | feature_identify | morph-3 | 30 / 40 | 95.1 % | | 72.7 % |
+
+  - The skips are UD sentences with multiword tokens, which the teacher route does not use.
+  - The remaining UPOS errors are mostly NOUN→PROPN inside names and ADJ→VERB for
+    participles. Feature errors are mostly null cases.
+  - Cost: 110 requests per prompt, about $0.04.
+  - The sample is small; the paired rerun on the local FP8 teacher (all 300 instances per
+    task) remains a non-blocking follow-up.
+  - **Production decision (#52, provisional).**
+    - morph-3 (`morph_teacher_ud`) for `morph.lemmatize` and `morph.pos_tag`.
+    - morph-2 (`morph_teacher`) stays for `morph.feature_identify`: the paired smoke showed no
+      improvement for requested features. It awaits a larger paired comparison.
+    - Implemented in `configs/generation/morph_teacher_ud.yaml`, which samples teacher silver
+      on historical text only, following the provisional mixture of
+      [generation_deterministic.md](generation_deterministic.md#tool-silver-morphology-52).
+    - Opt-in: existing configs and runs (`prod_teacher.yaml`, the pilots) keep morph-2 for
+      every task, so their fingerprints are unchanged. The new run does not `continue` the
+      earlier teacher runs, so it may annotate a passage they also used, with the other
+      prompt.
+  - The tool route measured on the same sentences: see
+    [generation_deterministic.md](generation_deterministic.md#tool-silver-morphology-52).
 * **Checks** (structural only).
   * every integer token id exactly once; values of the right type (a malformed answer is a
     rejection and a retry, not an exception);

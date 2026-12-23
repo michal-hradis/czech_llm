@@ -32,7 +32,7 @@ import yaml
 from czech_corpus.cli import git_commit
 from czech_tasks import catalogue as catmod
 
-from . import registry
+from . import heldout, registry
 from .exclusions import ExclusionError, Exclusions
 from .interfaces import LocalGenerator, Reject, Skip, TeacherGenerator
 from .pool import SourcePool, matches
@@ -114,6 +114,7 @@ class Run:
                 raise ValueError(f"the pool already applies source rules {pool.source_rules}")
             self.source_rule_stats = pool.apply_source_rules(self.source_rules)
         self.cat = cat or catmod.load()
+        self.purpose = heldout.check_run(cfg, self.cat, pool.splits)   # held-out compositions: evaluation only
         self.seed = int(cfg.get("seed", 0))
         self.samplers = samplers or registry.SAMPLERS
         self.generator_classes = generators or registry.GENERATORS
@@ -181,6 +182,7 @@ class Run:
             **({"continues": list(self.cfg["continues"])} if self.cfg.get("continues") else {}),
             **({"upstream_runs": list(self.cfg["upstream_runs"])} if self.cfg.get("upstream_runs") else {}),
             **({"source_rules": self.source_rules} if self.source_rules else {}),
+            **({"purpose": self.purpose} if self.purpose != "training" else {}),
         }
 
     def provenance(self, store: RunStore) -> dict:
@@ -189,12 +191,14 @@ class Run:
                 "exclusions": {"origin": self.pool.exclusions.origin, "sha256": self.pool.exclusions.sha256,
                                "benchmark_version": self.pool.exclusions.benchmark_version},
                 "mode": self.mode, "exclusions_fixture": self.pool.exclusions.fixture_only,
-                "git_commit": git_commit()}
+                "git_commit": git_commit(), **({"purpose": self.purpose} if self.purpose != "training" else {})}
 
     def expected_provenance(self) -> dict:
         p = {"run_fingerprint": sha16(self.fingerprint_parts()), "dataset_version": self.pool.dataset_version,
              "dataset_build_sha256": self.pool.dataset_build_sha256, "mode": self.mode,
              "exclusions_fixture": self.pool.exclusions.fixture_only}
+        if self.purpose != "training":
+            p["purpose"] = self.purpose
         return p
 
     def open(self, out: str | Path, command: str) -> RunStore:
@@ -260,7 +264,7 @@ class Run:
             if not run_json.exists():
                 raise StoreError(f"continues: {root} is not a run directory")
             theirs = json.loads(run_json.read_text(encoding="utf-8"))["fingerprint_parts"]
-            for k in ("dataset_version", "dataset_build_sha256", "exclusions_sha256", "mode", "splits"):
+            for k in ("dataset_version", "dataset_build_sha256", "exclusions_sha256", "mode", "splits", "purpose"):
                 if theirs.get(k) != mine.get(k):
                     raise StoreError(f"continues: {root} has another {k} ({theirs.get(k)!r}, this run {mine.get(k)!r})")
             for inst in read_instances(root):

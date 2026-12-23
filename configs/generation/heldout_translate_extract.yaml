@@ -1,0 +1,54 @@
+# comp.translate_extracted (#107): HELD-OUT EVALUATION ONLY (variation.yaml#heldout.compositions).
+# Never training data: purpose heldout_evaluation, validation split only; export, presentation and
+# czech_train refuse these records and every record of this run (czech_gen.heldout,
+# docs/generation_heldout.md). Small smoke batch with the OpenRouter Gemma teacher (Apache-licensed);
+# WMT is never used (excluded by bench-0.2 in every split).
+#
+#   ext.ner / ext.keyphrases: teacher extraction on validation passages (contemporary and historical).
+#   comp.translate_extracted: route teacher_items, cs -> en / de: the distinct verbatim items of one
+#     upstream record, translated by the teacher in base form with the passage as context.
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   two rounds of: uv run czech-gen sample --config configs/generation/heldout_translate_extract.yaml --out DIR
+#                  OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run --config ... --out DIR
+#   then uv run czech-gen validate ... --complete
+name: heldout-translate-extract
+mode: smoke                    # inexpensive smoke teacher: never production data
+purpose: heldout_evaluation    # required for a held-out composition; refused with the train split
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [validation]
+seed: 107
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  ext.ner:
+    n: 16
+    sampler: ner_passage
+    generator: ner_teacher
+    length_words: [40, 200]
+    select: {genre: [news, encyclopedic, administrative, periodical, nonfiction],
+             text_origin: [born_digital, transcription]}
+    parameters: {label_set: all, allow_nested: false}
+    mixture: {by: period_group, weights: {contemporary: 3, historical: 1}}
+  ext.keyphrases:
+    n: 8
+    sampler: generic_text
+    generator: keyphrase_teacher
+    length_words: [60, 250]
+    select: {genre: [news, encyclopedic, periodical, nonfiction],
+             text_origin: [born_digital, transcription]}
+    parameters: {k: {choice: {3: 1, 5: 1}}, phrase_length: {choice: {both: 2, phrases: 1}}}
+  comp.translate_extracted:
+    n: 24
+    from_task: [ext.ner, ext.keyphrases]
+    route: teacher_items
+    sampler: translate_items_from_extraction
+    generator: translate_items_teacher
+    empty_share: 0.08
+    max_items: 8
+    parameters: {target_language: {choice: {en: 2, de: 1}}}
