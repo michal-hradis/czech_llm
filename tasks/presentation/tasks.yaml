@@ -498,7 +498,7 @@ tasks:
 
   # ------------------------------------------------------------------ summarization / rewriting / translation
   rw.anonymize:
-    empty: {n_targets: [0]}
+    empty: true
     partition: {}
     stated:
       - param: mode
@@ -523,7 +523,7 @@ tasks:
     input: [{field: text, kind: text}]
 
   rw.selective_edit:
-    empty: {n_matches: [0]}
+    empty: true
     partition: {operation: [replace, remove, redact, remove_sentence, case, wrap, remove_chars, replace_chars,
                             remove_unit, swap_units, move_unit, duplicate_unit, number_paragraphs, regroup, compound]}
     stated:
@@ -574,12 +574,12 @@ tasks:
     input: [{field: text, kind: text}]
 
   rw.apply_inline_edits:
-    empty: {n_edits: [0]}
+    empty: true
     unstated: {n_edits: "the text shows the tags; there may be none"}
     input: [{field: text, kind: text}]
 
   rw.entity_replace:
-    empty: {n_mentions: [0]}
+    empty: true
     partition: {}
     unstated: {n_mentions: "the text shows it; there may be none", mention_style: "the text shows it",
                gender: "the names show it"}
