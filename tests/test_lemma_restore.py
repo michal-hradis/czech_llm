@@ -181,6 +181,70 @@ def test_unregistered_routes_give_no_instance(det_pool, tmp_path):
     _, recs = run_two_pass(det_pool, tmp_path / "r", forward())
     (fw,) = accepted(recs, "morph.lemmatize")
     assert lemma_restore.annotation(det_pool, fw)["provenance"]["route"] == "ud_gold"
-    silver = copy.deepcopy(fw)
-    silver["generation"]["generator"] = "morph_teacher"       # a route this part does not register
-    assert lemma_restore.annotation(det_pool, silver) is None
+    tool = copy.deepcopy(fw)
+    tool["generation"]["generator"] = "udpipe_tool"           # a route not registered (yet, #52)
+    assert lemma_restore.annotation(det_pool, tool) is None
+    # a forward record is only used by the spec route it belongs to
+    assert lemma_restore.annotation(det_pool, fw, "teacher_silver") is None
+
+
+def _as_teacher_record(fw: dict) -> dict:
+    """The UD forward record presented as a teacher-route record (same tokens and lemmas)."""
+    t = copy.deepcopy(fw)
+    t["generation"] = {"method": "teacher", "generator": "morph_teacher", "generator_version": "2",
+                       "route": "teacher", "label_quality": "silver", "model": "test/teacher"}
+    for tok in t["target"]["tokens"]:
+        tok.pop("feats", None)
+    return t
+
+
+def test_teacher_silver_annotation_has_no_features(det_pool, tmp_path):
+    _, recs = run_two_pass(det_pool, tmp_path / "r", forward())
+    (fw,) = accepted(recs, "morph.lemmatize")
+    t = _as_teacher_record(fw)
+    assert lemma_restore.annotation(det_pool, t) is None      # not a default-route (gold) record
+    ann = lemma_restore.annotation(det_pool, t, "teacher_silver")
+    assert ann["has_features"] is False and all("feats" not in x for x in ann["tokens"])
+    assert ann["provenance"] | {} == {**ann["provenance"], "route": "teacher_silver", "quality": "silver",
+                                      "model": "test/teacher"}
+
+
+def test_teacher_silver_records_are_silver_and_name_the_teacher(det_pool, tmp_path):
+    spec = task("morph.text_restore", 1, from_task="morph.lemmatize", unchanged_share=0.0,
+                route="teacher_silver", generator="restore_from_teacher_lemmas",
+                parameters={"mode": "selected", "features": "none"})
+    run = Run(config({**forward(), **spec}, 0), det_pool, CAT)
+    with run.open(tmp_path / "r", "test") as st:
+        run.sample(st)
+        run.generate(st)
+        assert not accepted(st.records(), "morph.text_restore")       # no teacher record yet
+        (fw,) = accepted(st.records(), "morph.lemmatize")
+        st.add_record(_as_teacher_record(fw), replace=True)
+        run.sample(st)
+        gen = run.generators["morph.text_restore"]           # the inverse task only (the forward
+        gen.records = st.records()                           # record now stands for a teacher one)
+        with st.bulk():
+            run._generate_task(st, "morph.text_restore", gen, run.provenance(st))
+        recs = st.records()
+    (inv,) = accepted(recs, "morph.text_restore")
+    g = inv["generation"]
+    assert g["route"] == "teacher_silver" and g["label_quality"] == "silver"
+    assert g["upstream"] == {**g["upstream"], "route": "teacher_silver", "quality": "silver",
+                             "generator": "morph_teacher", "model": "test/teacher", "record_id": fw["record_id"]}
+    assert "|" not in inv["input"]["text"]
+    assert check_record(inv, det_pool, CAT, run.generators["morph.text_restore"], run.expected_provenance()) == []
+    # the record's quality cannot be passed off: a teacher_silver record of a gold forward record fails
+    bad = copy.deepcopy(inv)
+    bad["generation"]["upstream"]["route"] = "ud_gold"
+    assert any("teacher-silver" in p for p in run.generators["morph.text_restore"].validate(bad, bad["target"]))
+
+
+def test_teacher_silver_route_refuses_features(det_pool):
+    import pytest
+    from czech_gen.sample import SpecError
+    gen = lemma_restore.RestoreFromTeacherLemmas(det_pool)
+    spec = {"route": "teacher_silver", "parameters": {"features": "given"}}
+    with pytest.raises(SpecError):
+        gen.check_spec(CAT.task("morph.text_restore"), spec)
+    with pytest.raises(SpecError):                            # the gold generator is not this route
+        lemma_restore.RestoreFromLemmas(det_pool).check_spec(CAT.task("morph.text_restore"), spec)

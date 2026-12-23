@@ -163,8 +163,9 @@ tasks:
         Derived from accepted morph.lemmatize records of the same run (from_task): the same
         passage and the same token annotation, no second annotation. The input is the passage
         with lemmas written over the token spans (punctuation, whitespace, paragraph breaks and
-        order kept); the original passage is the target. Part 1 (#59) uses the UD gold route;
-        teacher (#23) and tool (#52) silver lemmas are later routes of their own.
+        order kept); the original passage is the target. Default route: UD gold lemmas and
+        features. Route teacher_silver: the teacher lemmas of #23 on contemporary and historical
+        general-corpus text (no features, no OCR). Tool silver lemmas (#52) are a later route.
     parameters:
       - {name: mode, values: [all_words, selected], default: all_words, description: "all_words = every word is a lemma; selected = 1-6 words are bracketed lemmas [lemma], the rest of the text is original and stays unchanged"}
       - {name: n_selected, values: "1-6", description: number of bracketed words in selected mode}
@@ -190,6 +191,23 @@ tasks:
         replace_spans transform; the target is the source span. The record names the forward
         record and its annotation route and quality (gold for UD).
       resources: [ud_czech]
+      routes:
+        teacher_silver:
+          method: annotation
+          description: >-
+            The same projection of an accepted teacher-route morph.lemmatize record (#23):
+            silver lemmas of general-corpus passages, contemporary text and historical
+            transcriptions (the historical route of the task). The teacher gives no features,
+            so only features=none; OCR passages are not used, because the target would be the
+            OCR text with its errors. Records are silver and name the forward record and its
+            model.
+          resources: [dataset_contemporary, dataset_historical, teacher_llm]
+          select: {text_origin: [born_digital, transcription, ocr_corrected]}
+          length_words: [5, 60]
+          validation:
+            - the forward record is an accepted teacher-route record of the same run
+            - the input is the original with exactly the recorded lemma replacements
+            - every edit restores one word
     validation:
       evaluation: {approach: [reference]}
       target: [the input is the original with exactly the recorded lemma replacements, text outside the bracketed words is unchanged, every edit restores one word]

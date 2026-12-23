@@ -20,10 +20,18 @@ Variants (parameters):
   record), never guessed.
 
 Annotation routes (`ROUTES`): the generator of the forward record decides the route, its
-quality and whether features are available. Part 1 of #59 registers the UD gold route only
-(`ud_annotation`: manual lemmas and features); the teacher silver route of #23 (`morph_teacher`)
-and a tool silver route (#52) are added here with their own catalogue route once their quality is
-settled. Records of an unregistered route give no instance.
+quality and whether features are available.
+* UD gold (`ud_annotation`, the default catalogue route): manual lemmas and features of the UD
+  treebanks (contemporary text and CAC).
+* Teacher silver (`morph_teacher`, catalogue route `teacher_silver`): the teacher lemmas of #23 on
+  general corpus passages, including historical transcriptions (the only route with historical
+  text: UD has none). The teacher annotation has no features, so only the variants without
+  features are made; OCR passages are not used (their surface would teach reproducing OCR
+  errors). Records are silver (`generation.label_quality`), with the forward record's model in
+  `generation.upstream`.
+* A tool silver route (UDPipe/MorphoDiTa, #52) is added when that route exists.
+The route of an instance is the spec's (`route`), and only forward records of that route are
+used. Records of an unregistered route give no instance.
 
 Ambiguity: lemmas lose number, tense, negation, degree and sentence-initial capitals, so the
 original is one valid reconstruction, not the only one; exact match with it is a diagnostic,
@@ -99,15 +107,19 @@ def _ud_features(pool, rec: dict) -> list[dict] | None:
 
 # forward generator -> route: quality of the lemmas, and where the features come from (None: the
 # route has no features, the features variant is not made from it)
-ROUTES = {"ud_annotation": {"route": "ud_gold", "quality": "gold", "features": _ud_features}}
+ROUTES = {"ud_annotation": {"route": "ud_gold", "quality": "gold", "features": _ud_features, "spec_route": None},
+          "morph_teacher": {"route": "teacher_silver", "quality": "silver", "features": None,
+                            "spec_route": "teacher_silver"}}
 
 
-def annotation(pool, rec: dict) -> dict | None:
-    """The shared annotation of a forward record: tokens (form, start, end, lemma, upos, feats when
-    the route has them) relative to its input text, and its provenance."""
-    route = ROUTES.get((rec.get("generation") or {}).get("generator"))
+def annotation(pool, rec: dict, spec_route: str | None = None) -> dict | None:
+    """The shared annotation of a forward record of the catalogue route `spec_route`: tokens
+    (form, start, end, lemma, upos, feats when the route has them) relative to its input text,
+    and its provenance."""
+    gen = rec.get("generation") or {}
+    route = ROUTES.get(gen.get("generator"))
     tokens = (rec.get("target") or {}).get("tokens")
-    if route is None or not tokens or any(not t.get("lemma") for t in tokens):
+    if route is None or route["spec_route"] != spec_route or not tokens or any(not t.get("lemma") for t in tokens):
         return None
     feats = route["features"](pool, rec) if route["features"] else None
     toks = [{**{k: t[k] for k in ("form", "start", "end", "lemma", "upos")}, **({"feats": f} if feats else {})}
@@ -116,7 +128,8 @@ def annotation(pool, rec: dict) -> dict | None:
             "provenance": {"route": route["route"], "quality": route["quality"],
                            "lemma_convention": rec["parameters"].get("lemma_convention", "ud"),
                            "from_record": rec["record_id"], "generator": rec["generation"]["generator"],
-                           "generator_version": rec["generation"].get("generator_version")}}
+                           "generator_version": gen.get("generator_version"),
+                           **({"model": gen["model"]} if gen.get("model") else {})}}
 
 
 def _word(t: dict) -> bool:
@@ -142,7 +155,7 @@ class TextRestoreFromLemmas(Sampler):
             raise SpecError(f"{task['id']}: sampler {self.name} needs from_task: morph.lemmatize")
 
     def make_derived(self, ctx, task, spec, rec, stratum):
-        ann = annotation(ctx.pool, rec)
+        ann = annotation(ctx.pool, rec, spec.get("route"))
         if ann is None:
             return None
         main = next(s for s in rec["sources"] if s["role"] == "main")
@@ -215,10 +228,12 @@ class RestoreFromLemmas(LocalGenerator):
     def generation_for(self, inst):
         d = next((d for d in inst.get("derived") or [] if d["field"] == "text"), None)
         ann = ((d or {}).get("params") or {}).get("recipe", {}).get("annotation") or {}
-        return {**self.generation(), "upstream": {"task_id": "morph.lemmatize", "record_id": ann.get("from_record"),
-                                                  "route": ann.get("route"), "quality": ann.get("quality"),
-                                                  "generator": ann.get("generator"),
-                                                  "generator_version": ann.get("generator_version")}}
+        up = {"task_id": "morph.lemmatize", "record_id": ann.get("from_record"), "route": ann.get("route"),
+              "quality": ann.get("quality"), "generator": ann.get("generator"),
+              "generator_version": ann.get("generator_version")}
+        if ann.get("model"):
+            up["model"] = ann["model"]
+        return {**self.generation(), "upstream": up}
 
     @staticmethod
     def _edits(inst) -> list:
@@ -254,6 +269,23 @@ class RestoreFromLemmas(LocalGenerator):
         return p
 
 
+class RestoreFromTeacherLemmas(RestoreFromLemmas):
+    """The same projection of a teacher-silver forward record (catalogue route
+    `teacher_silver`): silver, like the lemmas it inverts; no features variant."""
+    name = "restore_from_teacher_lemmas"
+    route = "teacher_silver"
+    SUPPORTED = {"features": ("none",)}
+
+    def generation(self):
+        return {**super().generation(), "label_quality": "silver"}
+
+    def validate(self, rec, target):
+        p = super().validate(rec, target)
+        if (rec.get("generation") or {}).get("upstream", {}).get("route") != "teacher_silver":
+            p.append("a teacher_silver record must invert a teacher-silver forward record")
+        return p
+
+
 SAMPLERS = [TextRestoreFromLemmas()]
-GENERATORS = [RestoreFromLemmas]
+GENERATORS = [RestoreFromLemmas, RestoreFromTeacherLemmas]
 TASKS = {"morph.text_restore": ("text_restore_from_lemmas", "restore_from_lemmas")}
