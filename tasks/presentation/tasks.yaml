@@ -786,6 +786,143 @@ tasks:
     unstated: {incompatible: "a sampling rule (excluded combinations), not a value of the record"}
     input: [{field: text, kind: text}]
 
+  # #34 priority 2 rewriting (czech_gen/teacher_ext/rewrite.py, notes.py; det/colloquial.py)
+  rw.paraphrase:
+    partition: {}
+    input_placeholders: [keep]
+    stated:
+      - param: degree
+        when: {degree: [strong]}
+        text: ["Použij jiná slova i jinou větnou stavbu.", "Formulace i stavba vět se mají výrazně lišit od originálu.", "Text musí znít, jako by ho napsal někdo jiný."]
+      - param: degree
+        when: {degree: [light]}
+        text: ["Stačí mírné přeformulování, větná stavba může zůstat podobná.", "Změň hlavně slova, stavbu vět nemusíš měnit."]
+      - param: preserve
+        when: {preserve: {contains: names}}
+        text: ["Vlastní jména zachovej.", "Jména osob a míst neměň."]
+      - param: preserve
+        when: {preserve: {contains: numbers}}
+        text: ["Všechna čísla a data musí zůstat stejná.", "Čísla a data neměň."]
+      - param: preserve
+        when: {preserve: {contains: quotations}}
+        text: ["Citace v uvozovkách ponech doslovně.", "Text v uvozovkách neměň."]
+      - param: preserve
+        when: {preserve: {contains: terms}}
+        text: ["Výraz „{keep}“ ponech v přesném znění.", "Zachovej doslova: {keep}."]
+      - param: keep_sentence_count
+        when: {keep_sentence_count: [true]}
+        text: ["Počet vět zachovej.", "Výsledek má mít stejný počet vět jako originál."]
+    input: [{field: text, kind: text}]
+
+  rw.simplify:
+    partition: {}
+    stated:
+      - param: audience
+        when: {audience: [general_public]}
+        text: ["Piš pro běžného dospělého čtenáře bez odborných znalostí.", "Text má být srozumitelný i laikovi."]
+      - param: audience
+        when: {audience: [children_10_12]}
+        text: ["Piš pro děti ve věku 10 až 12 let.", "Text má porozumět dítě kolem jedenácti let."]
+      - param: audience
+        when: {audience: [non_native_b1]}
+        text: ["Piš pro cizince, který umí česky na úrovni B1.", "Text musí zvládnout přečíst nerodilý mluvčí se středně pokročilou češtinou."]
+      - param: audience
+        when: {audience: [plain_language_official]}
+        text: ["Jde o úřední text: převeď ho do srozumitelné, jasné češtiny pro občany.", "Úřednický jazyk nahraď jasným a srozumitelným vyjádřením."]
+      - param: terms
+        when: {terms: [explain]}
+        text: ["Odborné pojmy krátce vysvětli.", "Když použiješ odborný pojem, stručně ho vysvětli."]
+      - param: terms
+        when: {terms: [replace]}
+        text: ["Odborné pojmy nahraď běžnými slovy.", "Místo odborných výrazů použij obyčejná slova."]
+      - param: terms
+        when: {terms: [keep]}
+        text: ["Odborné pojmy ponech, nevysvětluj je.", "Odborné termíny neměň."]
+      - param: may_split_sentences
+        when: {may_split_sentences: [false]}
+        text: ["Věty nerozděluj ani nespojuj.", "Počet a hranice vět zachovej."]
+      - param: may_split_sentences
+        when: {may_split_sentences: [true]}
+        text: ["Dlouhé věty můžeš rozdělit.", ""]
+    input: [{field: text, kind: text}]
+
+  rw.register_transfer:
+    empty: true
+    partition: {}
+    stated:
+      - param: target_register
+        when: {target_register: [formal]}
+        text: ["Přepiš ho do formálního, zdvořilého stylu.", "Cílový styl: formální."]
+      - param: target_register
+        when: {target_register: [informal]}
+        text: ["Přepiš ho do neformálního, přátelského stylu.", "Cílový styl: hovorový, jako ve zprávě známému."]
+      - param: target_register
+        when: {target_register: [journalistic]}
+        text: ["Přepiš ho do stylu novinové zprávy.", "Cílový styl: zpravodajský."]
+      - param: target_register
+        when: {target_register: [scientific]}
+        text: ["Přepiš ho odborným stylem.", "Cílový styl: odborný."]
+      - param: target_register
+        when: {target_register: [administrative]}
+        text: ["Přepiš ho úředním stylem.", "Cílový styl: administrativní, jako v úředním dokumentu."]
+      - param: target_register
+        when: {target_register: [standard_from_colloquial]}
+        text: ["Převeď ho z obecné češtiny do spisovné.", "Nespisovné tvary nahraď spisovnými."]
+      - param: keep_vocabulary
+        when: {keep_vocabulary: [true]}
+        text: ["Měň jen nespisovné tvary slov, slovní zásobu ponech.", "Oprav jen tvary, slova a slovosled neměň."]
+    input: [{field: text, kind: text}]
+
+  rw.speech_perspective:
+    empty: true
+    partition: {}
+    param_placeholders: [referent]
+    stated:
+      - param: transformation
+        when: {transformation: [direct_to_indirect]}
+        text: ["Převeď přímou řeč na nepřímou.", "Přímou řeč přepiš jako nepřímou."]
+      - param: transformation
+        when: {transformation: [indirect_to_direct]}
+        text: ["Převeď nepřímou řeč na přímou (v uvozovkách).", "Nepřímou řeč přepiš jako přímou."]
+      - param: transformation
+        when: {transformation: [first_to_third_person]}
+        text: ["Převyprávěj text ve třetí osobě, vypravěč je „{referent}“.", "Místo první osoby piš ve třetí osobě o osobě „{referent}“."]
+      - param: transformation
+        when: {transformation: [ty_to_vy]}
+        text: ["Místo tykání použij vykání.", "Adresátovi vykej, ne tykej."]
+      - param: transformation
+        when: {transformation: [vy_to_ty]}
+        text: ["Místo vykání použij tykání.", "Adresátovi tykej, ne vykej."]
+      - param: transformation
+        when: {transformation: [active_to_passive]}
+        text: ["Činný rod převeď na trpný.", "Věty v činném rodě přepiš do trpného rodu."]
+      - param: transformation
+        when: {transformation: [passive_to_active]}
+        text: ["Trpný rod převeď na činný.", "Věty v trpném rodě přepiš do činného rodu."]
+    unstated: {referent: "named in the first_to_third_person clause"}
+    supported: {transformation: [direct_to_indirect, indirect_to_direct, first_to_third_person, ty_to_vy, vy_to_ty, active_to_passive, passive_to_active]}
+    input: [{field: text, kind: text}]
+
+  rw.expand_notes:
+    partition: {}
+    param_placeholders: [max_sentences]
+    stated:
+      - param: ordered
+        when: {ordered: [false]}
+        text: ["Poznámky nejsou seřazené: text uspořádej logicky.", "Pořadí poznámek neodpovídá pořadí v textu."]
+      - param: target_style
+        when: {target_style: [news]}
+        text: ["Piš stylem novinové zprávy.", "Styl: zpravodajský."]
+      - param: target_style
+        when: {target_style: [report]}
+        text: ["Piš stylem věcné zprávy.", "Styl: úřední zpráva."]
+      - param: target_style
+        when: {target_style: [encyclopedic]}
+        text: ["Piš stylem encyklopedického hesla.", "Styl: encyklopedický."]
+      - param: max_sentences
+        text: ["Počet vět: nejvýše {max_sentences}.", "Nejvyšší povolený počet vět: {max_sentences}."]
+    input: [{field: notes, kind: notes}]
+
   ext.keyphrases:
     fill: {span_noun: výraz, span_noun_pl: výrazy, typ_note: '; "typ" je vždy null', typ_value: "null"}
     partition: {}

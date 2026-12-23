@@ -37,15 +37,15 @@ See docs/generation.md (#22) for what each one does and its limits.
 
 from __future__ import annotations
 
-from . import (alignment, anonymize, classification, correction, documents, hypotheses, infill, inline,
-               lemma_restore, lexical, metadata, mixed_language, morphology, numeric, record_ops,
+from . import (alignment, anonymize, classification, colloquial, correction, documents, hypotheses, infill,
+               inline, lemma_restore, lexical, metadata, mixed_language, morphology, numeric, record_ops,
                record_synth, records, rename, rename_ud, sections, segmentation, selective, structure,
                ud_extract, versions)
 from .common import rechecked
 
 MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses,
            structure, versions, selective, inline, numeric, records, record_ops, anonymize, rename, alignment,
-           lexical, mixed_language, sections, ud_extract, metadata, record_synth, rename_ud)
+           lexical, mixed_language, sections, ud_extract, metadata, record_synth, rename_ud, colloquial)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it
