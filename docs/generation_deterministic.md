@@ -355,6 +355,28 @@ document once. Six tasks project that one annotation (route `tool_silver`):
     `$CZECH_CORPUS_DATA/generation/morph-tool-smoke/inspect.md`. It contains restricted text.
     Historical text shows the expected losses: archaic verbs are taken for nouns ("jmu" →
     NOUN "jma"), and subject and object are confused around them.
+- **Recommendations (#52; provisional starting point, to revisit with more measurements).**
+  - **Routes.** On general contemporary text, the tool route can be the main silver source. It
+    costs CPU only, and on the evaluated UD sentences it agreed with the gold better than the
+    teacher did: UPOS 95 % against 92–95 %, lemma 96–98 % against 93–95 %, requested features
+    96–99 % against 73–79 %. This was measured on contemporary treebank text only. On historical
+    and OCR text neither route has been measured against gold, so no claim is made about which
+    is better there. UD gold stays the reference for the conventions.
+  - **Starting mixture per task**, gold : tool silver : teacher silver (provisional):
+    - contemporary text: 1 : 2 : 0;
+    - historical transcriptions: 0 : 1 : 1, with no gold. The two silver routes are mixed
+      because neither is measured on this domain;
+    - OCR: tool silver only, for the forward tasks. No inverse restoration (text_restore) from
+      uncorrected OCR, whose target would be OCR text.
+
+    Lower the share of word_extract's deprel criterion (dependencies are the tool's least
+    checked output) and of feature_identify "all", which lacks the aspect of many verbs.
+  - **Mechanical checks only.** Keep every mechanically valid silver record; there is no
+    accuracy gate.
+  - **Follow-ups (non-blocking).** These would refine the weights:
+    - a MorfFlex check of historical tool lemmas;
+    - a MorphoDiTa comparison;
+    - the paired rerun on the local FP8 teacher.
 - **Limits.** The labels are the tool's, trusted as given, so errors of UDPipe 1 carry into the
   targets. UDPipe 1 is less accurate than UDPipe 2 or MorphoDiTa, and less accurate on
   historical spelling and OCR text than on its PDT training data. The catalogue's MorfFlex check

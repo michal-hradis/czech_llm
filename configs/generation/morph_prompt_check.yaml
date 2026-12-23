@@ -1,0 +1,47 @@
+# Teacher-prompt check (#52): the UD-convention prompt (morph_teacher_ud, prompt morph-3) against
+# the pilot prompt (morph_teacher, morph-2) on the first 40 instances per task of the #8 gold
+# check (pilot_morph_check.yaml: same seed, sampler and parameters, so a prefix of its sample),
+# through OpenRouter (Gemma 4 31B, Apache 2.0). An evaluation run: never training data.
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   D=$CZECH_CORPUS_DATA/generation/morph-prompt-check-ud
+#   uv run czech-gen sample --config configs/generation/morph_prompt_check.yaml --out $D
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run --config configs/generation/morph_prompt_check.yaml --out $D
+#   uv run czech-gen morph-agreement --config configs/generation/morph_prompt_check.yaml --out $D
+# The baseline is the same config with generator morph_teacher (a separate run directory).
+name: morph-prompt-check
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 8
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  morph.lemmatize:
+    n: 40
+    route: teacher
+    sampler: ud_sentences
+    generator: morph_teacher_ud
+    length_words: [5, 60]
+    parameters:
+      mode: all_words
+      lemma_convention: ud
+  morph.pos_tag:
+    n: 40
+    route: teacher
+    sampler: ud_sentences
+    generator: morph_teacher_ud
+    length_words: [5, 50]
+    parameters: {mode: all_words}
+  morph.feature_identify:
+    n: 40
+    route: teacher
+    sampler: ud_sentences
+    generator: morph_teacher_ud
+    length_words: [4, 40]
+    sentences: [1, 2]
