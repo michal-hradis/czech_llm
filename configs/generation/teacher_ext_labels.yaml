@@ -23,7 +23,7 @@ tasks:
   cls.genre_register:
     n: 20
     sampler: label_passage
-    generator: register_teacher
+    generator: genre_register_teacher
     length_words: [40, 250]
     hint_share: 0.7                  # document types likely for the source genre are offered
     parameters:

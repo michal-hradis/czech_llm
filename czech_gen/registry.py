@@ -15,6 +15,24 @@ if len(SAMPLERS) != sum(len(m.SAMPLERS) for m in _PARTS) or \
     raise RuntimeError("duplicate sampler or generator name")
 
 
+def _module_names(part, attr: str) -> list[str]:
+    out = []
+    for mod in getattr(part, "MODULES", ()):
+        x = getattr(mod, attr, ())
+        out += list(x) if isinstance(x, dict) else [c.name for c in x]
+    return out
+
+
+# within a part the modules' lists are merged into one dict, where a repeated name would silently
+# replace another module's sampler or generator
+for _part in _PARTS:
+    for _attr in ("SAMPLERS", "GENERATORS"):
+        _n = _module_names(_part, _attr)
+        if len(_n) != len(set(_n)):
+            raise RuntimeError(f"duplicate {_attr[:-1].lower()} name in {_part.__name__}: "
+                               f"{sorted({x for x in _n if _n.count(x) > 1})}")
+
+
 def coverage() -> list[dict]:
     """Every registered generator: name, version, method; for teachers the prompt version,
     output budget, checks, diagnostics and limitations."""
