@@ -110,10 +110,10 @@ wanted, 43.7k accepted) bring the total to about 500k.
 | exact projections added at export | 0 (none of the projected tasks is in prod2) |
 | **rendered training examples** (one presentation per record) | **485,568** |
 | distinct main documents / main spans | 52,426 / 303,494 |
-| export sha256 / presentation version | `66398690df6256dd…` / `57f9d4ae` |
+| export sha256 / presentation version | `38bd30930078ee30…` / `c450ff5c` |
 
 Combined with the corrected #9 export (`prod-export-v2`, 918,044 examples):
-`$G/prod-export-v3` has **1,403,775 examples** (sha256 `9cf04db8d9ed54c4…`) over 102
+`$G/prod-export-v3` has **1,403,612 examples** (sha256 `054caa27a455d25f…`) over 102
 catalogue tasks.
 
 ### Reuse and provenance
@@ -192,12 +192,15 @@ The licence mix is like #9's: the dataset is for internal training and is not re
 
 ### Compatibility with the #9 export
 
-- `prod-export-v3` = `prod-export-v2` + `prod2-export`: 918,044 + 485,731 examples, no shared
+- `prod-export-v3` = `prod-export-v2` + `prod2-export`: 918,044 + 485,568 examples, no shared
   record ids.
-- Every v2 example and every prod2 example is **byte-identical** in v3, because rendering
-  depends only on the record id and the seed.
-- Same presentation version (`57f9d4ae`), format and training adapter. Train on v3 by pointing
-  the training config's export at `$G/prod-export-v3`.
+- Every prod2 example is byte-identical in v3. Every v2 example has **identical messages and
+  pool version** in v3, because rendering depends only on the record, its pools and the seed.
+- Only the export-wide `meta.presentation_version` differs: v2 has `57f9d4ae`, v3 `c450ff5c`.
+  The presentation config gained pools for tasks merged into main since (#107), which no v2
+  task uses.
+- Same format and training adapter. Train on v3 by pointing the training config's export at
+  `$G/prod-export-v3`.
 
 ### Tokens
 
@@ -208,18 +211,18 @@ false`; responses cut at the template's `<|im_end|>` 151645 and ended with `data
 
 | export | examples | prompt | response | total | p50 / p95 / p99 / max total | over 4,096 |
 |---|---:|---:|---:|---:|---|---:|
-| prod2-export | 485,731 | 226,524,523 | 63,035,632 | 289,560,155 | 511 / 1,271 / 1,701 / 5,676 | 19 (16 topic segmentation, 2 article split, 1 events) |
-| prod-export-v3 | 1,403,775 | 630,937,293 | 177,085,730 | 808,023,023 | 482 / 1,283 / 1,755 / 15,734 | 173 |
+| prod2-export | 485,568 | 226,426,501 | 63,023,213 | 289,449,714 | 510 / 1,271 / 1,701 / 5,676 | 19 (16 topic segmentation, 2 article split, 1 events) |
+| prod-export-v3 | 1,403,612 | 630,839,271 | 177,073,311 | 807,912,582 | 482 / 1,283 / 1,755 / 15,734 | 173 |
 
-After the length filter: prod2 485,712 examples and 289,470,316 tokens; v3 1,403,602 examples
-and 807,098,753 tokens.
+After the length filter: prod2 485,549 examples and 289,359,875 tokens; v3 1,403,439 examples
+and 806,988,312 tokens.
 
 | family | examples | prompt tokens | response tokens | total | share of tokens |
 |---|---:|---:|---:|---:|---:|
 | rw | 105,682 | 36,252,053 | 24,254,440 | 60,506,493 | 20.9 % |
 | ext | 76,352 | 40,428,390 | 9,248,843 | 49,677,233 | 17.2 % |
-| eval | 39,668 | 29,470,341 | 1,932,495 | 31,402,836 | 10.8 % |
-| corr | 59,573 | 18,001,663 | 10,215,860 | 28,217,523 | 9.7 % |
+| eval | 39,505 | 29,372,319 | 1,920,076 | 31,292,395 | 10.8 % |
+| corr | 59,573 | 18,001,663 | 10,215,860 | 28,217,523 | 9.8 % |
 | gen | 34,079 | 16,138,189 | 5,758,453 | 21,896,642 | 7.6 % |
 | seg | 29,420 | 18,937,073 | 2,197,444 | 21,134,517 | 7.3 % |
 | tr | 32,726 | 13,930,181 | 5,013,203 | 18,943,384 | 6.5 % |
