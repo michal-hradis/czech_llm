@@ -325,15 +325,26 @@ def source_overlap(rows: list) -> dict:
             "shared_sources": len(both)}
 
 
-def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
-    """Tokenise the configured exports into the cache (if not already there); return its directory."""
-    name, rev_req = cfg["model"]["name"], cfg["model"]["revision"]
-    revision = resolve_revision(name, rev_req)
+def tokenizer_setup(cfg: dict) -> dict:
+    """The tokenizer and encoding settings of a training config, as training encodes: the chat
+    template, its kwargs and the configured end-of-response token come from `data`; the response
+    is cut at the template's own end token (`template_end`) and ended with `end_id`. Shared with
+    scripts/token_stats.py so the statistics follow the adapter."""
+    name = cfg["model"]["name"]
+    revision = resolve_revision(name, cfg["model"].get("revision"))
     template = cfg["data"].get("chat_template")
     tok = load_tokenizer(name, pinned(revision), template)
-    kw = dict(cfg["data"]["chat_template_kwargs"] or {})
-    end_id = detect_end_token(tok, kw, cfg["data"]["end_token"])
-    template_end = detect_end_token(tok, kw)
+    kw = dict(cfg["data"].get("chat_template_kwargs") or {})
+    return {"name": name, "revision": revision, "template": template, "tok": tok, "kwargs": kw,
+            "end_id": detect_end_token(tok, kw, cfg["data"].get("end_token")),
+            "template_end": detect_end_token(tok, kw)}
+
+
+def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
+    """Tokenise the configured exports into the cache (if not already there); return its directory."""
+    s = tokenizer_setup(cfg)
+    name, revision, template, tok, kw = s["name"], s["revision"], s["template"], s["tok"], s["kwargs"]
+    end_id, template_end = s["end_id"], s["template_end"]
     tok_fp = tokenizer_fingerprint(tok, kw, end_id)
     key, spec = cache_key(cfg, revision, tok_fp)
     root = Path(cfg["cache_root"])

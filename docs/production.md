@@ -454,10 +454,16 @@ answer is a list. The `ret.relevant_span_highlight` `typ` mismatch stays with #7
 ### Token statistics (prod-export-v2)
 
 Student tokenizer Qwen/Qwen3-0.6B-Base at da87bfb608c14b7cf20ba1ce41287e8de496c0cd (its own chat
-template, sha 87a2728cb8dc9fe4, `enable_thinking: false`; end token `<|im_end|>` 151645), counted
-by `scripts/token_stats.py` exactly as the training adapter encodes (`czech_train.data.encode`:
-prompt = chat template with the generation prompt; response = the assistant text up to the
-template's end token, plus the end token). Planned context 4,096 tokens
+template, sha 87a2728cb8dc9fe4, `enable_thinking: false`). Counted by `scripts/token_stats.py`
+with the adapter's own setup (`czech_train.data.tokenizer_setup`, shared with `build_cache`) and
+encoding (`czech_train.data.encode`):
+- prompt: the chat template with the generation prompt;
+- response: the assistant text cut at the template's end token `<|im_end|>` (151645), then the
+  configured end token `data.end_token: eos`, `<|endoftext|>` (151643).
+
+The first version of the script took the template and end token from `model` instead of `data`
+and ended responses with 151645. It recorded the wrong end token, but the counts were the same
+(one end token either way; 0 length differences on 6,000 sampled examples). Planned context 4,096 tokens
 (`configs/training/qwen3-0.6b-pilot.yaml`); the adapter drops longer examples (it does not
 truncate).
 
