@@ -81,6 +81,12 @@ def remap_target(ttype: str, target: dict, view: IdView) -> dict:
         if t.get("per_item") is not None:
             per = {str(k): v for k, v in t["per_item"].items()}
             t["per_item"] = {s(c): per[c] for c in view.order if c in per}
+    elif ttype == "records":                  # fields that name an item (a document id)
+        idf = [k for k, v in (t.get("fields") or {}).items() if isinstance(v, dict) and v.get("type") == "id"]
+        for r in t.get("records") or []:
+            for k in idf:
+                if r.get(k) is not None and str(r[k]) in view.to_shown:
+                    r[k] = s(r[k])
     elif ttype in ("spans", "verdict"):
         key = "spans" if ttype == "spans" else "evidence"
         for sp in t.get(key) or []:

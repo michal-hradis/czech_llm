@@ -1,6 +1,7 @@
 """Composite select-then-extract tasks (#107): comp.classify_then_extract over accepted ext.ner
-records. Mock teachers only."""
+records, comp.filter_sort_extract over accepted ext.events records. Mock teachers only."""
 
+import hashlib
 import json
 import re
 
@@ -17,7 +18,10 @@ from czech_gen.teacher_tasks import NER_LABELS
 from czech_gen.validate import check_record
 from czech_tasks import catalogue as catmod
 
-from test_teacher_gen import Mock, config, ner_answer, pool  # noqa: F401 (pytest fixture)
+import gen_corpus
+from czech_gen.exclusions import Exclusions
+from czech_gen.pool import SourcePool
+from test_teacher_gen import Mock, _text_of, config, ner_answer, pool  # noqa: F401 (pytest fixture)
 
 CAT = catmod.load()
 
@@ -160,3 +164,164 @@ def test_spec_refusals(pool):
                                                               "parameters": {"report_classification": True}}}),
             pool, CAT)
     assert ClassifyExtractTeacher(None).SUPPORTED == {"report_classification": (False,)}
+
+
+# ============================================================================ comp.filter_sort_extract
+
+CHRONICLE = [
+    "Roku 1932 byla obecná škola rozšířena o čtvrtou třídu.",
+    "Roku 1934 postavena byla nová hasičská zbrojnice.",
+    "Dne 1. září 1936 zahájila provoz nová měšťanská škola.",
+    "V březnu 1938 byla při škole zřízena žákovská knihovna.",
+    "Téhož roku byl opraven most přes potok.",
+    "Později byl při škole založen pěvecký sbor.",
+    "Roku 1947 byla v obci otevřena mateřská škola.",
+    "V květnu 1949 byla vydlážděna hlavní silnice.",
+    "Roku 1951 byl učitel Josef Novák jmenován řídícím učitelem školy.",
+    "Roku 1953 vyhořela stodola na kraji obce.",
+]
+
+
+_BASE = gen_corpus.documents
+
+
+def _chronicle_docs():
+    docs = _BASE()
+    for i in range(12):
+        ss = [CHRONICLE[(i * 3 + k) % len(CHRONICLE)] for k in range(7)]
+        text = " ".join(ss[:3]) + "\n\n" + " ".join(ss[3:])
+        d = gen_corpus._doc(200 + i, "train", component="comp:kronika" if i < 6 else None)
+        d.update(text=text, n_chars=len(text), text_sha1=hashlib.sha1(text.encode()).hexdigest())
+        docs.append(d)
+    return docs
+
+
+@pytest.fixture
+def chron_pool(tmp_path, monkeypatch):
+    monkeypatch.setattr(gen_corpus, "documents", _chronicle_docs)
+    excl = gen_corpus.write_dataset(tmp_path / "data")
+    return SourcePool.from_dataset("vtest", Exclusions.load(excl), dataset_dir=tmp_path / "data" / "dataset")
+
+
+FILTER = {
+    "ext.events": {"n": 16, "sampler": "events_passage", "select": {"source": ["wikisource"]}, "generator": "events_teacher", "length_words": [40, 160],
+                   "plain_share": 1.0, "field_sets": {"udalost datum misto citace": 1},
+                   "parameters": {"event_filter": "none", "n_documents": 1}},
+    "comp.filter_sort_extract": {"n": 12, "from_task": "ext.events", "sampler": "filter_sort_from_events",
+                                 "generator": "filter_sort_teacher", "length_words": [100, 800],
+                                 "doc_words": [40, 160], "n_documents": [2, 3], "hint_share": 1.0,
+                                 "field_sets": {"datum popis citace": 1, "datum popis citace dokument": 1,
+                                                "datum citace misto": 1},
+                                 "parameters": {"sort": {"choice": {"chronological": 1, "reverse_chronological": 1}},
+                                                "date_condition": {"choice": {"after": 1, "before": 1, "between": 1}}}},
+}
+YEAR = re.compile(r"(?:(\d{1,2})\. září |v (březnu|květnu) )?(?:roku )?(1\d{3})", re.I)
+MONTHS = {"březnu": 3, "květnu": 5}
+
+
+def events_teacher(req, attempt):
+    """Every sentence with a year is an event dated by it; the topic is školství for a sentence
+    about a school."""
+    c = req["messages"][-1]["content"]
+    if c.startswith("Decide for each event"):
+        evs = re.findall(r"(?m)^\[(\d+)\] description: .*\n    passage: (.*)$", c)
+        return json.dumps({"events": {k: "škol" in p for k, p in evs}}, ensure_ascii=False)
+    text = _text_of(req)
+    out = []
+    for sent in re.split(r"(?<=\.)\s+(?=[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])", text):
+        sent = sent.strip()
+        m = YEAR.search(sent)
+        iso = dt = None
+        if m:
+            dt = m.group(0)
+            iso = m.group(3) + (f"-{MONTHS[m.group(2)]:02d}" if m.group(2) else "") + \
+                (f"-09-{int(m.group(1)):02d}" if m.group(1) else "")
+        out.append({"udalost": " ".join(sent.split()[2:6]), "citace": sent, "datum_text": dt, "datum": iso,
+                    "misto": None, "ucastnici": [], "vysledek": None})
+    return json.dumps({"events": out}, ensure_ascii=False)
+
+
+def test_filter_sort_extract_chain(chron_pool, tmp_path):
+    run, recs = _run(chron_pool, tmp_path, FILTER, events_teacher)
+    ev = {r["record_id"]: r for r in recs if r["task_id"] == "ext.events"}
+    comp = [r for r in recs if r["task_id"] == "comp.filter_sort_extract"]
+    acc = [r for r in comp if r["validation"]["status"] == "accepted"]
+    assert acc and {r["validation"]["status"] for r in comp} <= {"accepted", "skipped"}, [r["validation"] for r in comp]
+    gen = run.generators["comp.filter_sort_extract"]
+    pres = Presenter(CAT)
+    sorts = set()
+    for r in acc:
+        assert check_record(r, chron_pool, CAT, gen, run.expected_provenance()) == [], r["record_id"]
+        t, p, st = r["target"], r["parameters"], r["strata"]
+        lo, hi = st["years"]
+        dates = [x["datum"] for x in t["records"]]
+        for x in t["records"]:
+            y = int(x["datum"][:4])
+            assert (lo is None or y >= lo) and (hi is None or y <= hi)
+            assert "škol" in x["citace"] and any(x["citace"] in d for d in r["input"]["documents"].values())
+        assert dates == sorted(dates, reverse=p["sort"] == "reverse_chronological")
+        assert not (p["sort"] == "reverse_chronological" and "dokument" in t["fields"])
+        if "dokument" in t["fields"]:
+            assert all(x["citace"] in r["input"]["documents"][x["dokument"]] for x in t["records"])
+        for did, rid in st["document_records"].items():
+            assert ev[rid]["input"]["text"] == r["input"]["documents"][did]
+        sorts.add(p["sort"])
+        assert pres.supported(r)
+        for epoch in range(4):
+            ex = pres.example(r, seed=0, epoch=epoch)
+            assert ex is not None and r["input"]["topic"] in ex["messages"][0]["content"]
+            if "dokument" in t["fields"] and t["records"] and ex["meta"].get("rendering") == "json":
+                shown = {x["dokument"] for x in json.loads(ex["messages"][1]["content"])}
+                assert not shown & set(r["input"]["documents"])          # displayed ids, not canonical
+    assert sorts == {"chronological", "reverse_chronological"}
+
+
+def test_filter_sort_ties_and_overlaps():
+    from czech_gen.teacher_ext.select_extract import FilterSortTeacher, date_interval, in_years
+    assert date_interval("1938") == ((1938, 1, 1), (1938, 12, 31))
+    assert date_interval("1940-02") == ((1940, 2, 1), (1940, 2, 29))
+    assert in_years("1938-03", 1936, None) and not in_years("1935-12-31", 1936, None)
+    ev = {"r1": {"validation": {"status": "accepted"}, "input": {"text": "A"}, "target": {"records": [
+        {"udalost": "a", "datum": "1938", "citace": "x"}, {"udalost": "b", "datum": "1938", "citace": "y"},
+        {"udalost": "c", "datum": "1938-03", "citace": "z"}]}},
+        "r2": {"validation": {"status": "accepted"}, "input": {"text": "B"}, "target": {"records": [
+            {"udalost": "d", "datum": "1938", "citace": "w"}]}}}
+    g = FilterSortTeacher(None)
+    g.records = ev
+    inst = {"input": {"documents": {"D1": "A", "D2": "B"}, "topic": "t"}, "strata": {
+        "years": [None, None], "document_records": {"D1": "r1", "D2": "r2"}},
+        "parameters": {"sort": "chronological", "fields": ["datum", "popis", "citace"]}}
+    t = g.compose(inst, [True, True, False, False])                    # equal dates, one document: text order
+    assert [x["popis"] for x in t["records"]] == ["a", "b"]
+    inst["parameters"]["sort"] = "reverse_chronological"
+    assert [x["popis"] for x in g.compose(inst, [True, True, False, False])["records"]] == ["a", "b"]
+    with pytest.raises(Skip):
+        g.compose(inst, [True, False, True, False])                    # 1938 and 1938-03: no order
+    with pytest.raises(Skip):
+        g.compose(inst, [True, False, False, True])                    # same date in two documents
+    assert g.compose(inst, [False] * 4)["records"] == []
+
+
+def test_filter_sort_spec_refusals(chron_pool):
+    with pytest.raises(SpecError, match="undated"):
+        Run(config({**FILTER, "comp.filter_sort_extract": {**FILTER["comp.filter_sort_extract"],
+                                                           "parameters": {"undated": "include_null"}}}), chron_pool, CAT)
+    with pytest.raises(SpecError, match="n_documents"):
+        Run(config({**FILTER, "comp.filter_sort_extract": {**FILTER["comp.filter_sort_extract"],
+                                                           "n_documents": [1, 3]}}), chron_pool, CAT)
+
+
+def test_filter_sort_output_budget_counts_events_not_characters():
+    from czech_gen.teacher_ext.select_extract import FilterSortTeacher
+    long = "Roku 1932 " + "velmi dlouhá věta o škole " * 200 + "."
+    g = FilterSortTeacher(None)
+    g.records = {"r1": {"validation": {"status": "accepted"}, "input": {"text": "A"}, "target": {"records": [
+        {"udalost": "a", "datum": "1932", "citace": long}, {"udalost": "b", "datum": "1933", "citace": long}]}}}
+    inst = {"input": {"documents": {"D1": "A"}, "topic": "školství"},
+            "strata": {"years": [None, None], "document_records": {"D1": "r1"}},
+            "parameters": {"sort": "chronological", "fields": ["datum", "citace"]}}
+    req = g.request(inst)
+    assert len(req["messages"][-1]["content"]) > 10000
+    assert req["max_output_tokens"] == g.max_output_tokens        # two events: the floor
+    g.records["r1"]["target"]["records"] *= 40                     # 80 events
+    assert g.request(inst)["max_output_tokens"] == 100 + g.TOKENS_PER_EVENT * 80

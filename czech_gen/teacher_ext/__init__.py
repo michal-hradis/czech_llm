@@ -19,7 +19,8 @@
 * rewrite.py      rw.paraphrase, rw.simplify, rw.register_transfer (teacher registers), rw.speech_perspective
 * notes.py        rw.expand_notes from the atomic claims of a passage (the passage is the target)
 * archaism.py     hist.archaism_explain (find and explain; given expressions as a projection)
-* select_extract.py comp.classify_then_extract (passages of a category, entities from ext.ner records)
+* select_extract.py comp.classify_then_extract (passages of a category, entities from ext.ner records),
+                  comp.filter_sort_extract (ext.events records filtered by topic and year, sorted)
 
 See docs/teacher_generation_ext.md for what each generator checks and its limits.
 """
