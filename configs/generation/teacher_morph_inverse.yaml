@@ -1,0 +1,48 @@
+# Inverse lemmatization from teacher-silver lemmas (#59): morph.lemmatize by the teacher route of
+# #23 on general-corpus passages (contemporary text and historical transcriptions; no OCR), and
+# morph.text_restore derived from its accepted records (route teacher_silver: the same passage and
+# token annotation, no second annotation). Silver records; the teacher's lemmas carry no features,
+# so only features=none. The UD gold route is configs/generation/det_morph_inverse.yaml.
+# docs/generation_deterministic.md "Inverse lemmatization".
+#
+#   uv run czech-gen sample      --config configs/generation/teacher_morph_inverse.yaml --out DIR
+#   uv run czech-gen teacher-run --config ... --out DIR     # forward records (teacher)
+#   uv run czech-gen sample      --config ... --out DIR     # inverse instances from them
+#   uv run czech-gen generate    --config ... --out DIR
+#   uv run czech-gen validate    --config ... --out DIR
+name: teacher-morph-inverse-smoke
+mode: smoke                    # temporary teacher endpoint: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 59
+
+teachers:
+  gemma-31b-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 8
+teacher: {profile: gemma-31b-or, max_attempts: 2}
+
+tasks:
+  morph.lemmatize:
+    n: 32
+    route: teacher
+    sampler: morph_passage
+    generator: morph_teacher
+    length_words: [8, 60]
+    select: {text_origin: [born_digital, transcription, ocr_corrected]}
+    parameters:
+      mode: all_words
+      lemma_convention: {choice: {ud: 1, dictionary: 1}}
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
+  morph.text_restore:
+    n: 32                              # at most one per forward record
+    from_task: morph.lemmatize
+    route: teacher_silver
+    sampler: text_restore_from_lemmas
+    generator: restore_from_teacher_lemmas
+    unchanged_share: 0.1
+    parameters:
+      mode: {choice: {all_words: 1, selected: 2}}
+      features: none
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
