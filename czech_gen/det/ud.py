@@ -35,7 +35,8 @@ def _feats(s: str) -> dict:
 
 @lru_cache(maxsize=64)
 def read_conllu(path: Path) -> dict[str, dict]:
-    """sent_id -> {text, tokens: [{form, lemma, upos, feats}], mwt}"""
+    """sent_id -> {text, tokens: [{form, lemma, upos, feats, id, head, deprel}], mwt}; id and head
+    are the CoNLL-U word indices within the sentence (head 0 = the root)"""
     out, cur = {}, None
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -50,7 +51,9 @@ def read_conllu(path: Path) -> dict[str, dict]:
                 if "-" in cols[0]:
                     cur["mwt"] = True
                 elif "." not in cols[0]:
-                    cur["tokens"].append({"form": cols[1], "lemma": cols[2], "upos": cols[3], "feats": _feats(cols[5])})
+                    cur["tokens"].append({"form": cols[1], "lemma": cols[2], "upos": cols[3], "feats": _feats(cols[5]),
+                                          "id": int(cols[0]), "head": int(cols[6]) if cols[6].isdigit() else -1,
+                                          "deprel": cols[7]})
     return out
 
 

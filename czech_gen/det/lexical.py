@@ -20,7 +20,9 @@ Matching (`matching`), stated in every request with a term: exact_word (the exac
 whole word, case- and diacritics-sensitive), exact_string (the exact string anywhere, also
 inside a longer word), ignore_case (the exact form as a whole word in any letter case),
 ignore_case_diacritics (a whole word equal to the term up to letter case and diacritics; other
-word forms never match). A whole word is delimited by non-letters; a term of several words
+word forms never match). any_form (every inflected form of a lemma) needs a lemma annotation and
+is generated only by the UD route of czech_gen.det.ud_extract (#35); MATCHINGS here are the
+text-only rules. A whole word is delimited by non-letters; a term of several words
 matches with single spaces between them. Words for proximity are runs of letters or digits;
 punctuation is not a word.
 
@@ -189,6 +191,9 @@ MATCH_NOTE = {
                     "Hledej tento tvar jako samostatné slovo bez ohledu na velká a malá písmena (diakritiku rozlišuj)."],
     "ignore_case_diacritics": ["Velká a malá písmena ani diakritiku nerozlišuj, počítá se ale jen celé slovo v tomto tvaru, ne jiné tvary slova.",
                                "Hledej celé slovo bez ohledu na velká a malá písmena a na diakritiku; jiné tvary slova se nepočítají."],
+    # the UD-lemma route (czech_gen.det.ud_extract, #35): the term is the base form of the word
+    "any_form": ["Počítá se každý tvar tohoto slova (jiný pád, číslo, osoba nebo čas) v jakékoli velikosti písmen; slova od něj odvozená ani jiná slova se stejným tvarem se nepočítají.",
+                 "Hledej všechny tvary tohoto slova, jak se skloňuje nebo časuje, bez ohledu na velká a malá písmena; odvozená slova a jiná slova, která jen vypadají stejně, se nepočítají."],
 }
 MATCH_NOTE_PL = {
     "exact_word": ["Obě slova se počítají jen přesně v uvedeném tvaru jako celá slova; velká a malá písmena i diakritiku rozlišuj.",
@@ -234,6 +239,8 @@ def describe(plan: dict) -> str:
                     f"Vyhledej v textu {ORD[occ]} výskyt „{t}“ (ostatní ne)."][v % 2]
             if occ in ("second", "third"):
                 head += " Pokud tolik výskytů v textu není, nevybírej nic."
+        if plan["matching"] == "any_form":
+            head = head.replace(f"„{t}“", f"slova „{t}“", 1)
         return head + " " + _note(plan["matching"], v, False, " " in t)
     if op == "context":
         t, unit, occ = plan["term"], plan["unit"], plan["occurrence"]
@@ -245,6 +252,8 @@ def describe(plan: dict) -> str:
             when = {"first": "poprvé", "last": "naposledy"}[occ]
             rel = "které" if unit == "sentence" else "kterém"
             head = f"Vypiš {UNIT_ACC[unit]}, ve {rel} se „{t}“ vyskytuje {when}."
+        if plan["matching"] == "any_form":
+            head = head.replace(f"„{t}“", f"slovo „{t}“", 1)
         return head + " " + _note(plan["matching"], v, False, " " in t)
     if op == "quote_source":
         unit, q = plan["unit"], plan["term"]

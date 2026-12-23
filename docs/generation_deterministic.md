@@ -53,11 +53,13 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `cls.period_estimate` | `period_passage` → `metadata_period` | The label is the bucket of the document's year. Only documents whose year dates the language are used (the benchmark rule). Years and dates are masked. The label set is a `given` input. | granularity period / coarse / decade; years_masked |
 | `morph.lemmatize` | `ud_sentences` → `ud_annotation` | 1–3 UD sentences, with the treebank lemmas anchored to the input. Selected words are verbatim token spans. With `length_bins`, longer contiguous passages of one document (#59). | mode all_words / selected; lemma_convention ud / dictionary |
 | `morph.text_restore` | `text_restore_from_lemmas` → `restore_from_lemmas` | Derived from accepted `morph.lemmatize` records (`from_task`): the same passage with lemmas written over the words; the target is the original. See [inverse lemmatization](#inverse-lemmatization-59). | mode all_words / selected; n_selected 1–6; features none / given |
+| `morph.word_extract` | `ud_word_passages` → `ud_word_spans` | 1–3 UD sentences and a criterion of the manual annotation sampled in code (see [Words by UD annotation](#words-by-ud-annotation-and-every-form-of-a-lemma-28-35)): a part of speech, a part of speech with one feature value, or the head words of a dependency relation. The target is the matching tokens, verbatim with offsets, label `slovo`. Run config `configs/generation/det_ud_extract.yaml`. | criterion upos / feature / deprel; result nonempty / empty |
 | `morph.pos_tag` | `ud_sentences` → `ud_annotation` | UD UPOS, as above. In selected mode, categorially ambiguous words. | mode; tag_names; tagset_scope (rendering) |
 | `morph.feature_identify` | `ud_sentences` → `ud_annotation` | One word with 1–3 requested UD features, or "all". Forms that the treebank annotates with several feature sets are preferred. | features; n_words 1 |
 | `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
 | `rw.entity_replace` | `person_mentions` → `rename_target` | The instruction names one person (first name and surname) and a new name of the same gender. Template sentences (all seven cases, prepositions, agreeing verbs, titles, addresses) mention the person n_mentions times and 0–3 distractor people: another person, the same first name, a family member of the other gender (Nováková next to Novák), a similar surname (Nováček), the same surname with another first name. Names come from an explicit declension table (12 + 12 first names, 22 surname families; see [Renaming a person](#renaming-a-person-58)). **Synthetic:** the sentences with 0–3 neutral fillers form the passage (the sampled document is only the sampling unit). **Insertion:** the sentences go, in order, after sentence ends of a clean contemporary passage that holds no surname form of the table. The target replaces each mention of the person by the new name in the same case and form. Run config `configs/generation/det_entity_rename.yaml` (#58). | gender male / female; mention_style full_name / full_and_surname; n_mentions 0–6 |
 | `ext.lexical_match` | `lexical_passages` → `lexical_spans` | A clean passage (contemporary or historical transcription) and a search request derived in code from a JSON plan (see [Exact lexical search](#exact-lexical-search-and-delimited-spans-28)): occurrences of a term under a stated matching rule, the sentences or paragraphs containing it, the unit a verbatim excerpt comes from, units by a Boolean condition or word proximity, or the text between named delimiters. The target is verbatim spans with offsets, label `shoda`. Run config `configs/generation/det_lexical.yaml`. | operation occurrences / context / quote_source / boolean / proximity / delimited; matching exact_word / exact_string / ignore_case / ignore_case_diacritics; result nonempty / empty |
+| `ext.lexical_match` (route `ud_gold`) | `ud_lexical_passages` → `ud_lexical_spans` | 1–3 UD sentences; every form of a noun, adjective or verb lemma, or the sentences containing them, from the manual UD lemmas (see [Words by UD annotation](#words-by-ud-annotation-and-every-form-of-a-lemma-28-35)). Run config `configs/generation/det_ud_extract.yaml`. | operation occurrences / context; matching any_form; result nonempty / empty |
 
 Every record records how its target was made:
 - `generation.method` is `deterministic`, or `annotation` for UD.
@@ -412,9 +414,48 @@ was found. The sampler draws a small JSON plan (input field `plan`, never shown)
 - **Batch on v0.2 train** (`data/generation/det-28-lexical`, 120 records): all accepted and all
   presentable; occurrences 58, delimited 23, context 13, boolean 10, proximity 10, quote_source 6;
   17 empty. Samples: `data/generation/det-28-lexical/sample.md`.
-- **Limits.** Literal matching only: no inflection-aware search, no regular expressions. Terms
+- **Limits.** Literal matching only (every form of a lemma is the UD route below); no regular expressions. Terms
   are words or two-word phrases of the passage, so most answers have one or two spans. The
   catalogue's metadata-constrained selection is `gen.record_operations` (#76), not this task.
+
+## Words by UD annotation and every form of a lemma (#28, #35)
+
+Both read the manual annotation of the UD Czech treebanks (`czech_gen/det/ud_extract.py`; the
+CoNLL-U reader now keeps heads and relations) and recompute the answer from it when validating.
+A small JSON plan (input field `plan`, never shown) gives both the Czech request (`command`) and
+the answer.
+
+- **`morph.word_extract` (new task, #28 priority 3).** "List the words that are X", where X is a
+  UD part of speech (NOUN, PROPN, ADJ, VERB, ADV, ADP, NUM, CCONJ, SCONJ), a part of speech with
+  one feature value (noun or adjective case, noun number, noun gender with animacy, adjective
+  degree, negative full verbs, infinitives) or the head words of a relation (nsubj with
+  nsubj:pass, obj, amod, advmod; coordinated members included). The request names the UD label
+  and the conventions that differ from school grammar (AUX for "být", DET for "ten"/"můj",
+  ordinals and participial adjectives as ADJ, PROPN apart from NOUN); it claims nothing about
+  school syntax. Neither `morph.pos_tag` (one tag per word) nor `ext.lexical_match` (string
+  matching) has this contract, so it is a new ID.
+- **Refused as ambiguous:** a feature request where a word of that part of speech has no single
+  value ("Masc,Neut", dual) or a foreign word (X, Foreign=Yes) is present; a relation request in
+  sentences with `dep`/`orphan`, or where a selected head word heads a multiword name (flat,
+  fixed, compound: the UD head of "John Smith" is "John"). nmod was tried and dropped: its heads
+  ("asi" in "asi 800 milionů") follow conventions a request cannot state briefly.
+- **`ext.lexical_match`, matching `any_form` (route `ud_gold`, #35).** "Every form of the word
+  X" (occurrences with every / first / second / third / last, or the sentences containing them):
+  the tokens whose UD lemma is X. Derived words (obecní for obec) and homonyms do not match; empty
+  requests prefer a lemma of another sentence of the document that shares four letters with a
+  passage word (návrh vs navrhne). Lemmas whose passage forms include a negative or graded form,
+  a suppletive form (other first letter) or a participial adjective are not asked, so the answer
+  never depends on those UD lemma conventions. Sentence units must agree with the prose splitter.
+  Tool-silver lemmas (UDPipe, MorphoDiTa) wait for #52.
+- **Batch on v0.2 train** (`data/generation/det-28-ud-extract`, 180 records): all accepted and
+  all presentable over 3 epochs. word_extract 100 (upos 36, feature 29, deprel 35; 12 empty);
+  lexical any_form 80 (occurrences 60, context 20; 15 empty). Samples:
+  `data/generation/det-28-ud-extract/sample.md` and `presented.md`.
+- **Limits.** Contemporary UD text only; most lemma searches find one or two forms. School
+  constituents (`morph.syntax_constituents`) are not generated: the catalogue's mapping is
+  unreliable for předmět (obl:arg is only partly annotated), přívlastek and the compound
+  predicate (modal + infinitive is xcomp in UD), and clauses need non-nested, non-coordinated
+  subtrees.
 
 ## Real OCR and its transcriptions
 
@@ -506,7 +547,7 @@ doesn't make, rather than mislabelling it.
 
 - **Deterministic or annotation tasks of the catalogue not done yet:**
   - morph.inflect, lex.derivation and morph.syntax_constituents: they need MorfFlex, DeriNet or
-    a UD-to-school-constituent mapping, which are not installed or written.
+    a reliable UD-to-school-constituent mapping (see [Words by UD annotation](#words-by-ud-annotation-and-every-form-of-a-lemma-28-35)).
   - tr.error_detect and tr.align: they need CzEng; WMT is benchmark-only.
   - corr.asr_cleanup: it needs spoken-style source text with a disfluency model.
   - seg.structure_restore: the v0.2 Wikipedia text has lost its markup, so headings could only
