@@ -200,6 +200,22 @@ tasks:
     unstated: {n_gaps: the input shows the markers}
     input: [{field: text, kind: text}]
 
+  gen.data_to_text:
+    partition: {}
+    stated:
+      - param: style
+        when: {style: [encyclopedic]}
+        text: ["Piš stylem encyklopedického hesla.", "Text ať zní jako heslo v encyklopedii."]
+      - param: style
+        when: {style: [news]}
+        text: ["Piš jako krátkou zprávu.", "Text ať zní jako novinová zpráva."]
+      - param: length
+        when: {length: [short_paragraph]}
+        text: ["Napiš krátký odstavec.", "Stačí krátký odstavec.", ""]
+    unstated: {input_format: the input shows it}
+    supported: {input_format: [fact_list], length: [short_paragraph]}
+    input: [{field: data, kind: data}]
+
   gen.format_convert:
     partition: {}
     stated:
@@ -1014,6 +1030,20 @@ tasks:
     supported: {statement_type: [fact, opinion], granularity: [sentence], max_items: [none]}
     input: [{field: text, kind: text}]
 
+  sem.shared_unique:
+    empty: true
+    partition: {mode: [shared, unique_to_b]}
+    stated:
+      - param: mode
+        when: {mode: [shared]}
+        text: ["Vypiš informace, které obsahují oba texty.", "Uveď skutečnosti, které uvádějí oba texty."]
+      - param: mode
+        when: {mode: [unique_to_b]}
+        text: ["Vypiš informace, které uvádí jen druhý text.", "Uveď skutečnosti, o kterých mluví pouze druhý text."]
+    unstated: {n_passages: the input shows it}
+    supported: {mode: [shared, unique_to_b], n_passages: [2]}
+    input: [{field: text_a, kind: text_a}, {field: text_b, kind: text_b}]
+
   sem.claim_verify:
     partition: {}
     stated:
@@ -1058,6 +1088,27 @@ tasks:
         text: ["Řiď se připomínkami.", "Připomínky uvádějí, co je v odpovědi špatně.", ""]
     unstated: {n_errors: the number of errors is what the model finds, source_task: metadata}
     input: [{field: request, kind: request}, {field: response, kind: response}, {field: feedback, kind: feedback}]
+
+  eval.claim_coverage:
+    partition: {}
+    stated:
+      - param: _labels
+        note: the label names are part of the output specification
+        text: ["Hodnocení: {label_set}.", "U každého tvrzení použij „obsaženo“, „chybí“, nebo „v rozporu“."]
+    unstated: {n_missing: the number of missing claims is what the model finds, n_contradicted: what the model finds}
+    input: [{field: claims, kind: claims}, {field: response, kind: response}]
+    shuffle: true
+
+  eval.citation_check:
+    partition: {}
+    stated:
+      - param: _labels
+        note: the label names are part of the output specification
+        text: ["Hodnocení: {label_set}.", "U každé věty použij „doloženo“, „jiný zdroj“, „v rozporu“, nebo „nepodloženo“."]
+    unstated: {n_errors: the number of errors is what the model finds}
+    input: [{field: passages, kind: passages}, {field: sentences, kind: sentences}]   # sources first in the prompt
+    items_field: sentences          # the labels are per sentence
+    fixed_ids: true
 
   eval.instruction_compliance:
     partition: {}

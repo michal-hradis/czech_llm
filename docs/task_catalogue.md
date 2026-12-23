@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**121 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**123 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -20,11 +20,11 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [translation](#translation) | 5 | 1 | 1 |
 | [generation](#generation) | 7 | 0 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
-| [evaluation](#evaluation) | 3 | 2 | 0 |
+| [evaluation](#evaluation) | 5 | 4 | 0 |
 
-Generation method: annotation 6, deterministic 31, hybrid 70, teacher 13, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 40, reference+judge 10, reference+silver 8, silver 38, silver+judge 9.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 17, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 11, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 6, deterministic 31, hybrid 70, teacher 15, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 40, reference+judge 10, reference+silver 8, silver 40, silver+judge 9.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 11, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -3851,6 +3851,7 @@ Given two (or more) passages about the same subject, list the information they s
 
 - „Vypiš informace, které obsahují oba texty.“ *(terse)*
 - „Které skutečnosti uvádí pouze první text a druhý je nezmiňuje? Každou napiš jako krátkou větu.“ *(descriptive)*
+- „Které skutečnosti uvádí jen druhý text a první o nich mlčí? Každou napiš jako krátkou větu.“ *(descriptive)*
 
 **Example 1** (representation `bullets`; mode: shared; n_passages: 2):
 
@@ -6867,6 +6868,7 @@ Write fluent Czech text from a list of facts or a structured record, using all a
 | Canonical target | `text` – Every non-null value is expressed (inflected forms allowed); nothing else is asserted. Null values are not mentioned. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **teacher** – Teacher verbalizes the record. Automatic checks: every value is expressed (string match after lemmatization with MorfFlex; dates and numbers by value), no numbers, dates or named entities absent from the record (NER/number extraction on the output); a judge checks for added claims and fluency. The Wikipedia lead sentence is not used as the target because it contains information outside the infobox. |
+| Route `claims` | **teacher** – #36: the facts are claims of a claim annotation of a real passage (ext.atomic_claims): a subset of its explicit claims, possibly an unstated claim and a contradicting edit of another claim (input_format fact_list, shuffled). The teacher writes one sentence per fact and says which fact each sentence states; code checks that every fact is used once and that each sentence keeps exactly the numbers of its fact. The sentence-to-fact map is kept in the target for eval.claim_coverage, eval.citation_check and sem.shared_unique. |
 | Evaluation | judge – plus automatic fact recall |
 | Benchmark candidate | no |
 
@@ -7501,6 +7503,8 @@ Shared rules:
 | [`eval.response_errors`](#evalresponse_errors--nalezení-chyb-v-odpovědi) | Nalezení chyb v odpovědi | 1 | `records` | deterministic |  |
 | [`eval.refine`](#evalrefine--oprava-odpovědi-podle-zadání) | Oprava odpovědi podle zadání | 1 | `text` | deterministic |  |
 | [`eval.instruction_compliance`](#evalinstruction_compliance--kontrola-dodržení-pokynů-zadání) | Kontrola dodržení pokynů zadání | 2 | `labels` | deterministic |  |
+| [`eval.claim_coverage`](#evalclaim_coverage--pokrytí-referenčních-tvrzení-v-textu) | Pokrytí referenčních tvrzení v textu | 1 | `labels` | teacher |  |
+| [`eval.citation_check`](#evalcitation_check--kontrola-citací-a-nepodložených-tvrzení) | Kontrola citací a nepodložených tvrzení | 1 | `labels` | teacher |  |
 
 ### `eval.response_errors` – Nalezení chyb v odpovědi
 
@@ -7663,3 +7667,113 @@ q2: splněno
 **Limitations:** Only requirements the presenter composes are covered, and only some can be broken deterministically (format, empty answer, count, summary length, line breaks); topical or stylistic requirements (audience, style of queries) are always met in the data. The correct answer's compliance is assumed, which is silver for teacher records.
 
 Related: `eval.response_errors`, `eval.refine`
+
+### `eval.claim_coverage` – Pokrytí referenčních tvrzení v textu
+
+Given a list of reference claims and a text (a summary, an answer, a report), decide for each claim whether the text states it, leaves it out, or contradicts it.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / medium |
+| Inputs | `claims`: 2-9 labelled reference claims, each a standalone Czech sentence; `response`: a short text (2-9 sentences) that states some of the claims, possibly other information, and possibly the opposite of a claim |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `teacher_llm`; select: genre: news, periodical, encyclopedic; unit: passage; length: 30–200 words. Built from a claim annotation of a real passage (ext.atomic_claims). The text is a teacher verbalization (gen.data_to_text, route claims) of a chosen subset of its claims, possibly with an unstated claim and a contradicting edit of another claim; the reference claims are the verbalized claims, 0-3 left out and the edited claims. The labels are known from the construction (which claim each sentence states). |
+| Canonical target | `labels` – One label per claim (per_item). obsaženo: the text states the claim, in any wording; chybí: the text does not state it (other information in the text does not matter); v rozporu: the text states something incompatible with it. |
+| Representations | **per_item_lines** (default), json |
+| Generation | **teacher** – Projection of a gen.data_to_text record of the claims route: the teacher wrote one sentence per given fact and said which fact each sentence states; numbers and dates are checked by code. The labels follow from the plan of the verbalized facts (claims, an unstated claim, a contradicting edit) and from the claims left out. No extra call. |
+| Evaluation | silver – the claims and the text are a teacher's; the labels are known by construction |
+| Benchmark candidate | no |
+
+**Parameters:** `n_missing` (0-3) – number of reference claims the text leaves out; not stated; `n_contradicted` (0-1) – number of reference claims the text contradicts; not stated
+
+**Validation:** target – every reference claim labelled once; obsaženo exactly for the verbalized claims, v rozporu for the edited ones, chybí for the left-out ones. Format – every claim id labelled once; labels in the set. Metric – per-claim accuracy; macro-F1 over the three labels; recall of chybí.
+
+**Empty / no-change cases:** A text that states every claim (no chybí), and a text that contradicts a claim. (share 0.2)
+
+**Instruction seeds:**
+
+- „U každého tvrzení urči, zda ho text obsahuje, zda v textu chybí, nebo zda je s textem v rozporu.“ *(descriptive)*
+- „Které z těchto bodů text pokrývá?“ *(terse)*
+- „Projdi ty body a řekni mi u každého, jestli ho v tom textu najdu.“ *(user_request)*
+- „Ke každému tvrzení napiš „obsaženo“, „chybí“, nebo „v rozporu“ podle toho, jak ho text podává. Jiné informace v textu nehodnoť.“ *(explicit_output, held out)*
+
+**Example 1** (representation `per_item_lines`; n_missing: 1; n_contradicted: 1):
+
+```text
+{
+ "claims": {
+  "t1": "Továrna v Olomouci zaměstná 300 lidí.",
+  "t2": "Výroba v továrně začne v lednu.",
+  "t3": "Investice dosáhla dvou miliard korun."
+ },
+ "response": "V Olomouci vyroste nová továrna. Práci v ní najde 300 lidí. Výrobu chce firma zahájit v březnu."
+}
+```
+
+Output:
+
+```text
+t1: obsaženo
+t2: v rozporu
+t3: chybí
+```
+
+**Limitations:** Claims of one passage can overlap, so a left-out claim may still follow from a stated one; the construction then labels it chybí. The verbalization is checked for numbers and dates only, not by a judge.
+
+Related: `sum.faithfulness_check`, `eval.citation_check`, `ext.atomic_claims`, `sem.shared_unique`
+
+### `eval.citation_check` – Kontrola citací a nepodložených tvrzení
+
+Given source passages and the sentences of a response, each citing one source, decide for each sentence whether its cited source supports it, another source supports it instead, a source contradicts it, or no source supports it (an unsupported, hallucinated statement).
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / medium |
+| Inputs | `sentences`: 2-9 numbered response sentences, each ending with the label of the source it cites; `passages`: 2 labelled source passages (A, B) |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `teacher_llm`, `retriever`; select: genre: news, periodical, encyclopedic; unit: passage; length: 30–200 words. As eval.claim_coverage: the sentences are a teacher verbalization of claims of the main passage, of an unstated claim and of a contradicting edit. The other source is a passage of another document and split component (a random passage of the selection, not a retrieval neighbour, so that it bears on none of the sentences). Each sentence cites the main passage, or the other one for a deliberately wrong citation. |
+| Canonical target | `labels` – One label per sentence (per_item), judged against all sources. doloženo: the cited source states it; jiný zdroj: the cited source does not, another source does; v rozporu: a source states something incompatible with it; nepodloženo: no source states it or anything incompatible with it. |
+| Representations | **per_item_lines** (default), json |
+| Generation | **teacher** – Projection of a gen.data_to_text record of the claims route (no extra call): the labels follow from which fact each sentence states (a claim of the main passage, an unstated claim, a contradicting edit) and from the citation the sampler gives it. |
+| Evaluation | silver – the sentences are a teacher's; the labels are known by construction |
+| Benchmark candidate | no |
+
+**Parameters:** `n_errors` (0-4) – number of sentences that are not doloženo; not stated
+
+**Validation:** target – every sentence labelled once; the labels follow the plan and the citations. Format – every sentence id labelled once; labels in the set. Metric – per-sentence accuracy; macro-F1; recall of nepodloženo and v rozporu.
+
+**Empty / no-change cases:** A response whose sentences are all correctly cited (all doloženo). (share 0.2)
+
+**Instruction seeds:**
+
+- „Zkontroluj citace v odpovědi. U každé věty urči, zda ji citovaný zdroj dokládá, zda ji dokládá jiný zdroj, zda je se zdroji v rozporu, nebo zda ji žádný zdroj nepodkládá.“ *(descriptive)*
+- „Sedí citace u jednotlivých vět?“ *(terse)*
+- „Mrkni, jestli ty věty opravdu stojí na zdrojích, na které odkazují, a co si odpověď vymyslela.“ *(user_request, held out)*
+
+**Example 1** (representation `per_item_lines`; n_errors: 3):
+
+```text
+{
+ "sentences": {
+  "1": "Most přes Labe otevřeli v červnu 1902. [A]",
+  "2": "Most se stavěl tři roky. [A]",
+  "3": "Knihovna sídlí ve škole od roku 1925. [A]",
+  "4": "Most navrhl architekt Josef Fanta. [B]"
+ },
+ "passages": {
+  "A": "Nový most přes Labe byl otevřen 14. června 1902. Stavba trvala dva roky.",
+  "B": "Obecní knihovna se roku 1925 přestěhovala do budovy školy."
+ }
+}
+```
+
+Output:
+
+```text
+1: doloženo
+2: v rozporu
+3: jiný zdroj
+4: nepodloženo
+```
+
+**Limitations:** Only the composition's own facts occur: the other source is unrelated, so a wrong citation is easy to see, and a sentence never mixes a supported and an unsupported fact. The verbalization is checked for numbers and dates only, not by a judge.
+
+Related: `eval.claim_coverage`, `sem.claim_verify`, `ret.grounded_answer`, `sum.faithfulness_check`
