@@ -19,6 +19,9 @@ benchmark is unchanged. The roadmap is #33; this document covers what is impleme
 | `eval.claim_coverage` | reference claims and a text | obsaženo / chybí / v rozporu per claim | projection of the verbalization |
 | `eval.citation_check` | two sources and the text's sentences, each citing one | doloženo / jiný zdroj / v rozporu / nepodloženo per sentence | projection of the verbalization |
 | `sem.shared_unique` (shared, unique_to_b) | the passage (A) and the text (B) | the shared claims / the claims only B states | projection of the verbalization |
+| `sum.faithfulness_check` | a source passage and a summary with 0–3 injected errors | records typ (zkresleno / přidáno / vynecháno), uryvek, v_textu | errors injected in code into accepted sum.abstractive summaries |
+| `sem.version_diff` | version A (a period passage) and version B (its modernization) with 0–4 injected differences | records A, B | differences injected in code into accepted hist.modernize outputs |
+| `tr.error_detect` | a source (the teacher's English or German translation) and a Czech translation with 0–3 injected errors | text_edit: the original Czech passage | back-translation: errors injected in code into the original side of accepted tr.translate records |
 
 The code is in `czech_gen/evaluation/` (one module per area) and the shared perturbation
 primitives in `czech_gen/perturb.py`. The tasks form the new catalogue family `evaluation`
@@ -359,6 +362,57 @@ The keys, columns and line template of a `records` rendering come from the recor
 re-validating a ret.rerank or ext.statements record that recomputes its target failed.
 
 
+## Known factual errors in teacher outputs
+
+`czech_gen/evaluation/injected.py`. Three tasks reuse accepted outputs of upstream teacher tasks
+of the same run (`from_task`) and change a few facts in code, so the answer needs no teacher or
+judge call. The record names its upstream record (`generation.upstream`) and is silver: the
+upstream summary, modernization or translation may already differ from its source, and that
+difference is not listed.
+
+**The changes** (shared candidates, each with the wording that quotes it):
+
+| Change | How | Wording |
+|---|---|---|
+| number, date | a whole digit group (not a decimal, a time or part of an identifier) becomes a number that occurs in neither text (`perturb.change_number`); a day before a month stays 1–28; a date is a number before a month name or a year 1000–2100 | the number with the following word ("25 milionů", "3. května") or, for a year, the preceding one ("roce 2019") |
+| negation | a verb of a short table flipped (byl → nebyl, jsou → nejsou, není → je, …); never "je" or "má" (also pronouns), never in a sentence with a negative pronoun or "ani" (double negation) | the verb with the following word ("nebyl zvolen") |
+| modality | a certainty word (zřejmě, pravděpodobně, údajně, asi, možná) after an affirmative verb of a table, in a sentence with no negation or certainty word | "byl zřejmě zvolen" |
+| added sentence | a declarative sentence (6–30 words) of another document's output (another split component), sharing no number and under 20 % of the content words with the texts; of 40 drawn candidates the most similar one | the sentence |
+| omitted sentence | one whole sentence of a text with at least two | the sentence |
+
+Edits are a word apart and of distinct kinds where possible. They are recorded in the
+instance's `derived` entry (the original text and the edits); the generators recompute the
+changed text and the target from them and the upstream record (`rechecked`).
+
+**sum.faithfulness_check** (from sum.abstractive, Czech summaries): zkresleno for a number, date
+or negation, with `v_textu` the original wording, which must occur exactly once in the source
+(a number alone when only the number does); přidáno for an added sentence; vynecháno (only with
+`check_omissions`) for a removed summary sentence, quoted by the source sentence that shares the
+largest share (at least half) of its content words. Records follow the summary; omissions come
+last. The variant is off in `eval_injected.yaml`: the projection knows the
+injected deletion but not whether the teacher summary already left out essential information,
+so asking for every omission could mislabel ordinary summarization omissions. Enable it only
+for summaries checked against a reference or a list of required facts. Modality changes are not used here (a hedge in a summary is not clearly a distortion).
+
+**sem.version_diff** (from hist.modernize): A is the period passage, B its modernization with
+the differences. The B wording of a change must occur exactly once in both versions, so its A
+side is the same wording. An omitted sentence is paired with A's sentence of the same index,
+only when both versions have as many sentences and the two are similar (character ratio ≥ 0.6).
+`kinds` records the kinds used; the catalogue's select now admits fiction and nonfiction (a
+modernization keeps the facts of any genre).
+
+**tr.error_detect** (from tr.translate cs-en and cs-de): CzEng is not available and WMT is
+benchmark-only, so the route is back-translation: the source is the teacher's translation, the
+translation to check is the original Czech passage with errors (a `replace_spans` transform of
+its span). A changed number must occur in the source, so the source contradicts it. The target
+is the original passage; each edit inverts one error, typed number, negation or omission. An
+omitted sentence is restored by an insertion anchored to the preceding token ("korun." →
+"korun. Starosta byl zvolen.").
+
+Not covered: entity and role swaps, wrong word sense and false friends (they need agreement fixes
+or a teacher), paraphrase pairs for sem.paraphrase_identify (no reliable source of positive
+pairs yet: the planned rw.paraphrase teacher route).
+
 ## Runs
 
 ```bash
@@ -371,6 +425,7 @@ uv run czech-gen validate --config configs/generation/eval_responses.yaml --out 
 |---|---|---|---|---|
 | eval-36-responses | `eval_responses.yaml` | det-22 (15 tasks, production) | production | 60 response_errors, 40 refine; all accepted (rerun after the policy change) |
 | eval-36-responses-teacher | `eval_responses_teacher.yaml` | teacher-smoke-or, teacher-morph-or (OpenRouter Gemma 4 31B) | smoke | 30 response_errors, 20 refine; all accepted |
+| eval-36-injected | `eval_injected.yaml` | its own sum.abstractive (56 accepted of 60), hist.modernize (60), tr.translate (60) (OpenRouter Gemma 4 31B) | smoke | 48 faithfulness_check, 46 version_diff, 43 error_detect; all accepted |
 
 Both runs are on v0.2 train with the bench-0.2 exclusions, stored on internal storage
 (`data/generation/`). They use no teacher calls and cost nothing; sampling and generation take
@@ -510,6 +565,13 @@ The `claims_to_verify` sampler (version 2) now records the construction's eviden
 relative to the passage; version 1 subtracted the passage's document offset a second time
 (negative offsets in `derived[].evidence`, a diagnostic field; targets were not affected).
 
+eval-36-injected (v0.2 train): sum.faithfulness_check has 12 records with no error and
+changes added 26, date 8, number 7, negation 5, omitted 4; sem.version_diff 12 without a
+difference and added_fact 18, omitted_fact 14, negation 12, modality 4, date 3, number 1;
+tr.error_detect 13 correct translations and omission 22, negation 20, number 19. Draws that
+cannot be realized (3 errors in a short summary without numbers) are replaced by other records,
+so higher counts are rarer than configured. Presented examples: `data/generation/eval-36-injected/sample.md`.
+
 ## Limitations
 
 - **Simpler than real errors.** Perturbations are simpler and more regular than the errors of
@@ -532,6 +594,10 @@ relative to the passage; version 1 subtracted the passage's document offset a se
   labelled: format, empty answer, count, summary length and line breaks. Other clauses (audience,
   query style, lemma convention, label sets) stay in the request unlabelled, so the task does not
   teach detecting their violation. A teacher judge of real responses would cover them.
+- **Injected facts are easy to spot.** An added sentence comes from an unrelated document (the
+  most similar of a few candidates, still off-topic in a small run), a flipped negation or a
+  changed number is a local change. Topically close additions need a retrieval of related
+  outputs or a teacher; real summarization and translation errors need judged model outputs.
 - **Commentary detection is the known lists.** The format check finds commentary from the
   preamble/epilogue lists the violations use; it is a check of these records, not a general
   detector of chatter.
