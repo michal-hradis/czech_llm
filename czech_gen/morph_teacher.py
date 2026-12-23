@@ -407,5 +407,78 @@ class MorphTeacher(TeacherGenerator):
         return g
 
 
+
+
+# ----------------------------------------------------------------------------- prompt 3 (#52)
+
+# The conventions behind the systematic differences of the pilot check (#8, PR #30) and of the
+# tool comparison (#52), stated with examples taken from the UD Czech treebank (PDT-C, the
+# gold of the check): determiners against pronouns, particles against adverbs, words of names,
+# reflexive and vocalized lemmas, default Degree / Polarity / Aspect. An opt-in generator
+# (morph_teacher_ud), so runs of morph_teacher keep their prompt.
+UPOS_GUIDE_UD = UPOS_GUIDE + """
+
+UD Czech conventions that differ from school grammar (follow them exactly):
+- DET, not PRON: "ten" in every form and use, also standing alone ("to je pravda": to = DET,
+  lemma "ten"); "který" (also relative), "každý", "všechen"/"vše"/"všechno", "sám" (lemma
+  "samý"), possessives "můj", "svůj", "jeho", "její", "jejich", and "několik", "mnoho" when
+  they quantify a noun. PRON: personal and reflexive pronouns ("já", "on", "se", "si"), "kdo",
+  "co" (as a pronoun), "nic", "nikdo", "jenž", "což".
+- PART, not ADV: "také", "jen", "asi", "prý", "ne" (standalone), "přece", "právě" as "exactly",
+  "ještě"/"už" as focus particles ("ještě dnes", "už v roce 1990"). ADV: "tak", "pak", "tedy",
+  "nejen", "už"/"ještě" in their temporal sense ("už odešel").
+- Names: words of a multi-word name keep their own category: "Česká republika" = ADJ NOUN,
+  "Karlova univerzita" = ADJ NOUN, a person's name and surname = PROPN PROPN. Uninflected
+  foreign words of a name or title are X ("New York Times", "Wall Street", "Inc", "Corp").
+- NUM: numbers in digits and cardinal numerals ("dva", "pět", "1848"); "milion", "miliarda"
+  are NUM too; ordinals ("třetí", "28.") are ADJ.
+- AUX: every form of "být" (also "není", "bychom", "budou").
+"""
+LEMMA_GUIDE_UD = LEMMA_GUIDE.replace('("nejlepší" -> "dobrý", "vyšší" -> "vysoký")',
+                                     '("vyšší" -> "vysoký", "největší" -> "velký")') + """
+- More UD Czech lemmas: "se" and "si" (reflexive) -> "se"; the vocalized prepositions "ve",
+  "ke", "ze", "se" (with) -> "v", "k", "z", "s"; "to", "ta", "té" -> "ten"; "vše", "všechno" ->
+  "všechen"; "sám" -> "samý"; "nás" -> "my", "vás" -> "vy" (also the polite plural).
+- Exceptions to the rules above (UD Czech keeps these as lemmas): suppletive comparatives and
+  superlatives of "dobrý", "špatný" and of the adverbs: "lepší", "nejlepší" -> "lepší"; "horší",
+  "nejhorší" -> "horší"; "lépe", "nejlépe" -> "lépe"; "více"/"víc" -> "více"; "méně" -> "méně"
+  (regular ones still go to the positive: "větší" -> "velký", "menší" -> "malý", "vyšší" ->
+  "vysoký"). "lidé", "lidí", "lidmi" -> "lidé" (not "člověk"); "let" as a number of years ->
+  "léta"."""
+FEATURE_NOTE_UD = (
+    ' UD Czech gives every adjective Degree (Pos for the basic form) and Polarity (Pos unless negated), '
+    'every verb form (also "být") Aspect and Polarity, and nouns, pronouns and numerals no Polarity; '
+    'for "all", list every feature the word has, including these default values.')
+
+
+class MorphTeacherUd(MorphTeacher):
+    """MorphTeacher with the UD Czech conventions stated (prompt morph-3, #52): the same tokens,
+    checks and canonical target; only the guide and the feature note differ."""
+    name = "morph_teacher_ud"
+    version = "1"
+    prompt_version = "morph-3"
+
+    def prompt_template(self):
+        return MORPH_PROMPT + UPOS_GUIDE_UD + LEMMA_GUIDE_UD + FEATURE_NOTE_UD + repr(CONVENTION) + \
+            repr(TASK_TEXT) + repr(FEATURE_VALUES)
+
+    def request(self, inst):
+        req = super().request(inst)
+        msg = req["messages"][-1]
+        text = msg["content"].replace(UPOS_GUIDE, UPOS_GUIDE_UD, 1)
+        if inst["task_id"] == "morph.lemmatize":
+            conv = LEMMA_GUIDE.replace("{convention}", CONVENTION[inst["parameters"].get("lemma_convention", "dictionary")])
+            text = text.replace(conv, LEMMA_GUIDE_UD.replace(
+                "{convention}", CONVENTION[inst["parameters"].get("lemma_convention", "dictionary")]), 1)
+        if inst["task_id"] == "morph.feature_identify":
+            if inst["parameters"].get("features") == ["all"]:
+                text = text.replace("give null for it.", "give null for it." + FEATURE_NOTE_UD, 1)
+            # the longer guide made the teacher drop the features object (#52 smoke): say it twice
+            text = text.replace("\nJSON: {\"tokens\"", "\nAnswer with both keys, \"tokens\" and \"features\". "
+                                "JSON: {\"tokens\"", 1)
+        msg["content"] = text
+        return req
+
+
 SAMPLERS = {s.name: s for s in (MorphPassage(),)}
-GENERATORS = {g.name: g for g in (MorphTeacher,)}
+GENERATORS = {g.name: g for g in (MorphTeacher, MorphTeacherUd)}
