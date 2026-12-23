@@ -50,6 +50,7 @@ diagnostics and limitations.
 | `ext.relations` | `relations_passage` → `relations_teacher` | records (subjekt, vztah, objekt) for a drawn relation set; both arguments verbatim, in text order. |
 | `ext.events` | `events_passage` → `events_teacher` | records of the requested fields (udalost, datum, misto, ucastnici, vysledek, citace); verbatim citation, place and date checked in code. |
 | `ext.coreference` | `coref_passage` → `coref_teacher` | spans (silver): every mention of a given entity (`zmínka`), or clusters E1, E2, ... of entities mentioned at least twice; offsets in code, maximal mention wins. |
+| `ext.schema_records` | `schema_passage` → `schema_teacher` | records following a schema drawn per passage from 9 record kinds (field list, JSON object or table header); verbatim values anchored, normalized dates, numbers and places checked against their source expression. |
 | `ext.quotations` | `quotation_passage` → `quotation_teacher` | records (citace, mluvci, typ). Direct quotations are found between quotation marks in code; the teacher decides speech vs. title and the speaker, and lists indirect quotations. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
@@ -803,6 +804,42 @@ the entity, the pronoun and description choices and the cluster convention; quot
 the requested types and the speaker convention. New catalogue seeds: two for
 `ext.coreference` (one for clusters) and one for `ext.quotations`.
 
+### Records following a schema (`ext.schema_records`)
+
+Config `configs/generation/teacher_ext_schema.yaml`, code `czech_gen/teacher_ext/schema.py`.
+`ext.metadata` is deterministic (docs/generation_deterministic.md, "Document metadata").
+
+- **Schemas** come from an inventory of 9 record kinds (advertisements, persons and functions,
+  deaths, prices of goods, published works, matches, life data, organizations, events and
+  meetings), each with cue-word stems and 4-5 fields of a kind (text, date, number, place or an
+  enum). A passage is used only with at least `hint_min_hits` (3) cue words of a kind; the most
+  hinted kind is taken in 70 % of the records. `n_fields` fields are drawn, always with the kind's
+  first, identifying field; fields the text does not fill stay in the schema (null values). The
+  schema is part of the input (`schema`, with the record description) in the style of
+  `schema_style`.
+- **The teacher** fills the records. Every record needs its identifying field; values must be
+  what the field describes, otherwise null.
+- **Checks:** exactly the schema's fields (a missing field is null, with a note); text values
+  verbatim (stored as the exact source form); enum values from the schema. With
+  `verbatim_policy: normalized`, dates are ISO, numbers integers and places nominative, each with
+  its source expression (`_zdroj`), which must be verbatim. The date is checked by position of
+  day, month and year (`iso_problem`), the number by its digits, the place by its first three
+  letters after a preposition. Records are in text order; a repeated record is rejected.
+- **Not done:** the catalogue's self-consistency second call with shuffled fields, the judge, and
+  web listings or Wikipedia tables as sources (passages are chosen by cue words).
+- **Presentation.** The schema fills `{schema}`; the policy and the null convention are stated.
+  The catalogue's advertisement seed is excluded and one generic seed was added.
+
+**Smoke run** (run2, 20 records, about 85 requests with run1, $0.01):
+- all 20 accepted, 8 of them empty;
+- record kinds: organizations 7, prices 4, matches 3, works 3, persons 3;
+- sample: `data/generation/teacher-ext-schema/sample_part3.md`.
+
+Run1 had a person record without a name, nonsense goods (`měsíc`, `u vás` in subscription
+prices), a place as a publisher and a function as an organization. These led to the identifying
+field rule and the prompt clause. Remaining: verbatim places keep their phrase (`Irvine ve
+státě Kalifornie`), and organization schemas on business news are often empty or thin.
+
 ## Smoke run of mentions and quotations (2026-12-23)
 
 | | |
@@ -882,6 +919,8 @@ Fixed while reading run1:
   - pronouns and verbs are checked against closed lists of forms;
   - quotations: dialogue dashes are not recognized; speech vs. title and indirect-quotation
     boundaries are the teacher's.
+- **Schema records:** which records a passage contains and which value belongs to which field are
+  the teacher's (no second call, no judge); schemas come from a small inventory of record kinds.
 - **Not generated yet:**
   - `hist.orthography_normalize` with UDPipe or MorfFlex checks (the catalogue's "lemma
     unchanged");
