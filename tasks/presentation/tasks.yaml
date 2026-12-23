@@ -1361,6 +1361,19 @@ tasks:
     input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
     shuffle: true
 
+  ret.crosslingual_relevance:
+    partition: {}
+    stated:
+      - param: label_set
+        when: {label_set: [graded]}
+        text: ["Hodnocení: relevantní, částečně relevantní, nebo nerelevantní.", "Použij stupně relevantní / částečně relevantní / nerelevantní."]
+      - param: label_set
+        when: {label_set: [binary]}
+        text: ["Hodnocení: relevantní, nebo nerelevantní.", "Použij jen „relevantní“ a „nerelevantní“."]
+    unstated: {n_candidates: the input shows it, query_language: the input shows it}
+    input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
+    shuffle: true
+
   ret.rerank:
     partition: {mode: [pairwise, listwise]}
     stated: []
@@ -1738,6 +1751,22 @@ tasks:
         text: ["Hodnocení: {label_set}.", "U každého požadavku použij „splněno“, nebo „nesplněno“."]
     unstated: {n_violations: the number of violations is what the model finds, source_task: metadata}
     input: [{field: request, kind: request}, {field: response, kind: response}, {field: requirements, kind: requirements}]
+
+  comp.retrieve_summarize:
+    partition: {}
+    stated:
+      - param: max_sentences
+        text: ["Počet vět: nejvýše {max_sentences}.", "Shrň to nejvýše v tolika větách: {max_sentences}."]
+      # The empty answer, stated in every instruction (never conditioned on the outcome, #89).
+      # text.plain has no empty clause, so it is a clause of show_selection, which is always
+      # false in the generated data (`supported`).
+      - param: show_selection
+        text: ["Pokud se dotazu žádná pasáž netýká, napiš jen „Žádná z pasáží se dotazu netýká.“", "Když k dotazu není žádná pasáž, odpověz „Žádná z pasáží se dotazu netýká.“"]
+    unstated: {n_candidates: the input shows it}
+    supported: {show_selection: [false]}         # the id line is not generated yet
+    input_placeholders: [query]
+    input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
+    shuffle: true
 
   sum.focused:
     partition: {}
