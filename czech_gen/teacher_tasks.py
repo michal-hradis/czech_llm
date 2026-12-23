@@ -513,6 +513,7 @@ class QueryTeacher(TeacherGenerator):
     version = "4"
     prompt_version = "query-3"
     max_output_tokens = 800
+    SUPPORTED = {"query_intent": ("factual",)}   # document-free intents: topic_bundle (rag/topics.py)
     checks = ("exactly n_queries non-empty, distinct queries",
               "each query has one or more evidence quotes, each found verbatim in the passage",
               "style=mixed: the teacher's style (keywords / question) of each query, kept in the target")

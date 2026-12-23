@@ -741,6 +741,7 @@ tasks:
       - {name: n_queries, values: "1-5", default: 3}
       - {name: style, values: [keywords, question, mixed], default: mixed}
       - {name: lexical_overlap, values: [allowed, avoid], default: allowed, description: "avoid = no content lemma of the passage (names excepted unless stated) may be used"}
+      - {name: query_intent, values: [factual, discovery, known_document, mixed], description: "absent = factual (the passage answers the query). discovery, known_document and mixed are document-free needs of the route document_free; such records are intermediate annotations (not presented as ret.query_generate)"}
     canonical_target:
       type: text_list
       notes: Unordered list of queries; every query must be answerable from the passage alone and specific enough to prefer it over other documents of the split.
@@ -754,6 +755,24 @@ tasks:
         lexical overlap variant. For allowed overlap, permit exact phrases, names, and short or
         long queries. Retrieval success, answerability and overlap are pilot quality diagnostics.
       resources: [teacher_llm, judge_llm, retriever, udpipe]
+      routes:
+        document_free:
+          method: teacher
+          description: >-
+            Query bundles not tied to an answering passage (#35, topic_seed + topic_bundle): the
+            passage seeds requests for which it is one relevant result among many (discovery:
+            an overview, materials, a period), the document sought (known_document: named by
+            its catalogue metadata from czech_gen.det.records or a Wikipedia title, given to
+            the teacher; nothing invented) or both (mixed). Every request gets the query-only
+            variants of query_bundle (keywords, verbose, english, context/followup,
+            underspecified/clarification) and no evidence, so the query-only projections
+            (ret.query_rewrite, ret.query_clarify, ret.query_classify, ret.query_expansion) use
+            these bundles and the evidence tasks skip them. Checks: n distinct one-line
+            requests not referring to the passage; known_document requests name a catalogue
+            value (a title word or the author's surname, by stem), mixed at least one.
+          select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
+          resources: [dataset_contemporary, dataset_historical, teacher_llm]
+          validation: ["n distinct one-line requests, none referring to the passage", "known_document: every request names a catalogue value; mixed: at least one does", "variants as query_bundle's"]
     validation:
       evaluation: {approach: [judge], notes: "plus automatic retrieval success and lexical overlap"}
       target: ["requested query count","non-empty, distinct queries","requested style and lexical overlap variant in the prompt; semantic quality assessed on a pilot sample"]
