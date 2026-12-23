@@ -300,7 +300,9 @@ class CustomEntitiesTeacher(TeacherGenerator):
         sents, _ = _numbered(text)
         names = category_names(inst["input"]["categories"])
         nested = bool(inst["parameters"].get("allow_nested"))
-        pos = self._located(d.get("mentions", []), names, len(sents), "mentions")
+        if "mentions" not in d:   # a missing list is a broken reply, not a no-answer example
+            raise Reject('"mentions" is missing (use [] when nothing in the text qualifies)')
+        pos = self._located(d["mentions"], names, len(sents), "mentions")
         neg = self._located(d.get("excluded", []), names, len(sents), "excluded")
         spans = anchor_located(text, sents, pos, allow_nested=nested)
         negs = anchor_located(text, sents, neg, allow_nested=True) if neg else []
