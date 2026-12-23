@@ -387,6 +387,9 @@ class Presenter:
             if isinstance(v, int) and not isinstance(v, bool):
                 f.setdefault(k, v)
         f.update(self._tspec(rec).get("fill") or {})
+        for o in self._tspec(rec).get("fill_when") or []:      # fills that depend on a design parameter
+            if matches(o.get("when"), self.values(rec)):
+                f.update(o["set"])
         f["grade_names"] = opts.get("grade_names", "2 = relevantní, 1 = částečně relevantní, 0 = nerelevantní")
         return f
 

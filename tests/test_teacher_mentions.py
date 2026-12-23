@@ -78,6 +78,8 @@ def test_coref_checks():
     with pytest.raises(Reject):                                           # not in its sentence
         ct.parse(inst, '{"mentions": [{"text": "Karla Čapka", "sentence": 1}]}')
     assert ct.parse(inst, '{"mentions": []}')["spans"] == []              # an absent entity
+    with pytest.raises(Reject, match="missing"):                          # a missing list is not empty
+        ct.parse(inst, '{"clusters": []}')
     cl = {"input": {"text": text}, "parameters": {**sent, "mode": "clusters"}}
     t = ct.parse(cl, json.dumps({"clusters": [
         [{"text": "Josef", "sentence": 3}, {"text": "Josef Čapek", "sentence": 4}],
@@ -91,6 +93,9 @@ def test_coref_checks():
         [{"text": "Karel Čapek", "sentence": 1}, {"text": "Čapek", "sentence": 2}],
         [{"text": "Josef Čapek", "sentence": 4}, {"text": "Čapek", "sentence": 4}]]}, ensure_ascii=False))
     assert nested["label_set"] == ["E1"] and len(nested["spans"]) == 2
+    assert ct.parse(cl, '{"clusters": []}')["spans"] == []
+    with pytest.raises(Reject, match="missing"):
+        ct.parse(cl, '{"mentions": []}')
     assert entity_counts("Včera přijel Karel Čapek. Pak Čapek odjel a Čapkovi zavolal Jan Novák.") == [
         ("Karel Čapek", 3), ("Jan Novák", 1)]
 
@@ -123,6 +128,10 @@ def test_quotation_checks():
     ind = {**inst, "parameters": {"quote_type": "indirect", "with_speaker": False}}
     with pytest.raises(Reject, match="inside a quoted span"):
         qt.parse(ind, '{"indirect": [{"citace": "Rozpočet letos nebude schodkový.", "sentence": 1}]}')
+    with pytest.raises(Reject, match="missing 'indirect'"):        # a missing list is not an empty one
+        qt.parse(inst, json.dumps({"direct": ok["direct"]}, ensure_ascii=False))
+    with pytest.raises(Reject, match="missing 'direct'"):
+        qt.parse(inst, json.dumps({"indirect": ok["indirect"]}, ensure_ascii=False))
     t = qt.parse(ind, json.dumps(ok, ensure_ascii=False))          # direct entries ignored
     assert t["records"] == [{"citace": "vláda podceňuje výdaje na zdravotnictví", "typ": "nepřímá"}]
     assert list(t["fields"]) == ["citace", "typ"]

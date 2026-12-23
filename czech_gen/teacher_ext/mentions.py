@@ -207,10 +207,13 @@ class CorefTeacher(TeacherGenerator):
         p, text = inst["parameters"], inst["input"]["text"]
         sents, _ = _numbered(text)
         mode = p.get("mode", "given_entity")
+        key = "mentions" if mode == "given_entity" else "clusters"
+        if key not in d:          # a missing list is a broken reply, not a no-answer example
+            raise Reject(f'"{key}" is missing (use [] when there is nothing to list)')
         if mode == "given_entity":
-            ms = self._entries(d.get("mentions", []), len(sents), "zmínka")
+            ms = self._entries(d["mentions"], len(sents), "zmínka")
         else:
-            cl = d.get("clusters", [])
+            cl = d["clusters"]
             if not isinstance(cl, list) or not all(isinstance(c, list) for c in cl):
                 raise Reject('"clusters" must be a list of lists of mentions')
             small = [c for c in cl if len(c) < 2]
@@ -419,6 +422,10 @@ class QuotationTeacher(TeacherGenerator):
         marks = quoted_spans(text)
         qs = marks if qt in ("direct", "both") else []
         problems, rows = [], []
+        need = (["direct"] if qs else []) + (["indirect"] if qt in ("indirect", "both") else [])
+        missing = [k for k in need if k not in d]
+        if missing:               # a missing list is a broken reply, not a no-answer example
+            raise Reject(f"missing {', '.join(repr(k) for k in missing)} (use [] when there is nothing to list)")
         direct = (d.get("direct") or []) if qs else []
         indirect = d.get("indirect") or []
         if not isinstance(direct, list) or not isinstance(indirect, list):
