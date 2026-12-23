@@ -286,10 +286,30 @@ class CitationsFromVerbalized(_FromVerbalized):
     citation) an unrelated passage of another document and component."""
     name = "citations_from_verbalized"
 
+    TRIES = 20
+
+    def __init__(self):
+        self._pools = {}        # (task id, selection) -> (pool, eligible documents, their components)
+
+    def _candidates(self, ctx, task, spec) -> tuple[list[dict], set]:
+        """The documents eligible as a wrong citation, built once per pool and task (not per record)."""
+        key = (task["id"], repr(sorted(spec["select"].items())))
+        hit = self._pools.get(key)
+        if hit is None or hit[0] is not ctx.pool:
+            docs = ctx.pool.eligible(spec["select"])
+            hit = self._pools[key] = (ctx.pool, docs, {d["component"] for d in docs})
+        return hit[1], hit[2]
+
     def _other(self, ctx, task, spec, doc, rng):
-        docs = [d for d in ctx.pool.eligible(spec["select"]) if d["component"] != doc["component"]]
-        for _ in range(20):
+        """A passage of a random eligible document of another component; bounded rejection, None
+        if there is no such document or no passage was found."""
+        docs, components = self._candidates(ctx, task, spec)
+        if not components - {doc["component"]}:
+            return None
+        for _ in range(self.TRIES):
             d = docs[rng.randrange(len(docs))]
+            if d["component"] == doc["component"]:
+                continue
             sp = units.take("passage", d["text"], rng.random(), tuple(spec["length_words"]))
             if sp is not None:
                 return d, sp

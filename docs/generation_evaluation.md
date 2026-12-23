@@ -248,7 +248,9 @@ relative to the passage.
 - **eval.citation_check** (`citations_from_verbalized`): the text's sentences, each ending with
   the source it cites ([A] / [B]). One source is the passage, the other a random passage of
   another document and split component (not a retrieval neighbour, so that it bears on none of
-  the sentences). Kept facts cite the passage (doloženo) or, 0–2 of them, the other source (jiný
+  the sentences). The eligible documents are indexed once per pool and task; a distractor is
+  drawn with at most 20 tries (another component, a passage of the configured length), and a
+  record without one is skipped. Kept facts cite the passage (doloženo) or, 0–2 of them, the other source (jiný
   zdroj); the contradicting edit cites the passage (v rozporu); unstated claims cite either
   source (nepodloženo). The labels are per sentence (`items_field: sentences`, fixed ids).
 - **sem.shared_unique** (`shared_from_verbalized`, plans without a contradicting edit): A = the

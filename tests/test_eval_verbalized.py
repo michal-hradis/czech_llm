@@ -118,3 +118,75 @@ def test_verbalizer_checks():
                 {"sentences": [{"fact": 1, "text": "Otevřeli ho roku 1902."}, {"fact": 2, "text": "Trvala 2 roky."}]}):
         with pytest.raises(Reject):
             g.parse(inst, json.dumps(bad, ensure_ascii=False))
+
+
+# ----------------------------------------------------------------------------- wrong-citation pool
+
+class _CountingPool:
+    def __init__(self, docs):
+        self.docs, self.calls = docs, 0
+
+    def eligible(self, select):
+        self.calls += 1
+        return self.docs
+
+
+class _Ctx:
+    def __init__(self, pool):
+        self.pool = pool
+
+
+_PASSAGE = " ".join(["Toto je věta o něčem jiném."] * 20)
+_SPEC = {"select": {"genre": ["news"]}, "length_words": [10, 200]}
+
+
+def test_wrong_citation_pool_is_built_once():
+    import random
+    from czech_gen.evaluation.verbalized import CitationsFromVerbalized
+    s = CitationsFromVerbalized()
+    pool = _CountingPool([{"component": "c1", "text": _PASSAGE}, {"component": "c2", "text": _PASSAGE}])
+    ctx, task, rng = _Ctx(pool), {"id": "eval.citation_check"}, random.Random(0)
+    for _ in range(10):
+        d, _sp = s._other(ctx, task, _SPEC, {"component": "c1"}, rng)
+        assert d["component"] == "c2"
+    assert pool.calls == 1
+    other = _CountingPool(pool.docs)                     # a new pool is indexed anew
+    s._other(_Ctx(other), task, _SPEC, {"component": "c1"}, rng)
+    assert other.calls == 1
+
+
+def test_wrong_citation_without_candidates_is_none():
+    import random
+    from czech_gen.evaluation.verbalized import CitationsFromVerbalized
+    task, rng = {"id": "eval.citation_check"}, random.Random(0)
+    assert CitationsFromVerbalized()._other(_Ctx(_CountingPool([])), task, _SPEC, {"component": "c1"}, rng) is None
+    same = _CountingPool([{"component": "c1", "text": _PASSAGE}])      # only the record's own component
+    assert CitationsFromVerbalized()._other(_Ctx(same), task, _SPEC, {"component": "c1"}, rng) is None
+
+
+# ----------------------------------------------------------------------------- presentation regression
+
+def test_claims_route_presentation_regression():
+    """The claims route of gen.data_to_text (input_format fact_list, length short_paragraph, every
+    style) stays presentable: the facts shown one per line, the target text as the answer, the
+    stated style matching the record. Guards the route when gen.data_to_text gains other routes."""
+    from pathlib import Path
+    from czech_tasks import catalogue as catmod
+    fix = Path(__file__).parent / "fixtures" / "present" / "records.jsonl"
+    recs = [r for r in map(json.loads, fix.read_text(encoding="utf-8").splitlines())
+            if r["task_id"] == "gen.data_to_text" and r["generation"]["generator"] == "facts_verbalizer"]
+    assert recs
+    p = Presenter(catmod.load())
+    for r in recs:
+        assert r["parameters"]["input_format"] == "fact_list" and r["parameters"]["length"] == "short_paragraph"
+        for epoch in range(8):
+            ex = p.example(r, seed=0, epoch=epoch)
+            assert ex is not None, (r["record_id"], epoch)
+            user, answer = ex["messages"][0]["content"], ex["messages"][-1]["content"]
+            assert answer in (r["target"]["text"], json.dumps({"text": r["target"]["text"]}, ensure_ascii=False))
+            facts = r["input"]["data"] if isinstance(r["input"]["data"], list) else r["input"]["data"].splitlines()
+            for f in facts:
+                assert str(f).lstrip("- ").strip() in user
+            other = {"news": "encykloped", "encyclopedic": "zpráv"}.get(r["parameters"]["style"])
+            if other:
+                assert other not in user.lower()
