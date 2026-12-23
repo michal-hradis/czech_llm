@@ -181,7 +181,10 @@ tasks:
       unit: passage
       length_words: [10, 200]
       notes: >-
-        Correct translations are CzEng references (training) and WMT references (benchmark only,
+        Implemented route (#36, czech_gen/evaluation/injected.py; CzEng is not available and WMT is
+        benchmark-only): back-translation. An accepted tr.translate record (cs-en, cs-de) gives the
+        source (the teacher's translation) and the reference (the original Czech passage), into
+        which number, negation and omission errors are injected. Planned: correct translations are CzEng references (training) and WMT references (benchmark only,
         under the tr.translate benchmark slice rules). Errors are injected into the Czech side:
         number/date change, named-entity swap (same type, from the passage or the split), negation
         flip (morfflex), antonym or wrong word sense (teacher, constrained to one word),
@@ -200,7 +203,7 @@ tasks:
       default: unchanged_marker
       supported: [unchanged_marker, corrected_text, edit_list, edit_json, inline_corrections, flagged_spans]
     generation:
-      method: deterministic
+      method: hybrid
       description: Corrupt the reference translation; the reference is the target and the edits are the inverse of the corruption. A judge filters corruptions that do not change meaning.
       resources: [morfflex, nametag, align_tool, judge_llm, comet]
     validation:

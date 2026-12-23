@@ -142,6 +142,10 @@ seeds:
   ext.temporal_expressions:
     0: {when: {types: [[datum]], resolve_relative: [true]}, states: [resolve_relative], renderings: [json_records, json_offsets]}
     1: {when: {types: [[datum]]}, states: [types], renderings: [span_list]}
+  sum.faithfulness_check:
+    1: {when: {check_omissions: [true]}}
+  tr.error_detect:
+    1: {renderings: [edit_list]}
   ext.text_diff:
     2: {when: {unit: [word]}}
     3: {when: {unit: [sentence]}}
