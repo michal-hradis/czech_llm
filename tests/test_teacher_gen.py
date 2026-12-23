@@ -115,6 +115,12 @@ def test_answer_cleaning():
         parse_json('{"a": 1} {"b": 2}')
     with pytest.raises(Reject, match="not valid JSON"):
         parse_json("no json here")
+    # an escape that decodes to a lone surrogate (seen in production, #9) is malformed, not a crash
+    with pytest.raises(Reject, match="Unicode"):
+        parse_json('{"event": "ředitele \\uD8b4\\uD834ofěňské akademie"}')
+    with pytest.raises(Reject, match="Unicode"):
+        parse_json('Výsledek: ["\\udc00"]', list)
+    assert parse_json('{"e": "\\ud83d\\ude00"}') == ({"e": "😀"}, [])   # a proper pair is text
     assert plain_text("Shrnutí: Obec opravila most.") == ("Obec opravila most.", ["label 'Shrnutí' removed"])
     for bad in ("Here is the summary: Obec opravila most.", "Obec opravila most.\n\nPoznámka: zkráceno.",
                 "## Shrnutí\nObec opravila most.", "- bod jedna\n- bod dva"):

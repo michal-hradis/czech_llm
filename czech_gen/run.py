@@ -22,6 +22,7 @@ retry), or by hand `teacher_requests` and `teacher_collect` (docs/teacher_genera
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -52,6 +53,16 @@ def load_config(path: str | Path) -> dict:
         if k not in cfg:
             raise ValueError(f"{path}: missing {k}")
     return cfg
+
+
+def scale_n(cfg: dict, factor: float) -> dict:
+    """The config with every task's n scaled (rounded up, at least 1): a batch of a large run.
+    n is not part of the run fingerprint, and a larger n keeps every earlier instance, so later
+    batches (a larger factor, finally the config itself) extend the same run directory."""
+    if not 0 < factor <= 1:
+        raise ValueError(f"n scale {factor} must be in (0, 1]")
+    tasks = {t: {**s, "n": max(1, math.ceil(int(s.get("n", 0)) * factor))} for t, s in cfg["tasks"].items()}
+    return {**cfg, "tasks": tasks}
 
 
 MODES = ("production", "smoke")
@@ -96,6 +107,11 @@ class Run:
         if self.mode == "production" and pool.exclusions.fixture_only:
             raise ExclusionError("a production run needs the definitive exclusion manifest, not a fixture")
         self.pool = pool
+        self.source_rules = list(cfg.get("source_rules") or [])
+        if self.source_rules and getattr(pool, "source_rules", None) != self.source_rules:
+            if getattr(pool, "source_rules", None):
+                raise ValueError(f"the pool already applies source rules {pool.source_rules}")
+            self.source_rule_stats = pool.apply_source_rules(self.source_rules)
         self.cat = cat or catmod.load()
         self.seed = int(cfg.get("seed", 0))
         self.samplers = samplers or registry.SAMPLERS
@@ -132,8 +148,10 @@ class Run:
                 self.generators[tid] = gen
 
     @classmethod
-    def from_config(cls, path: str | Path, dataset_dir: Path | None = None) -> "Run":
+    def from_config(cls, path: str | Path, dataset_dir: Path | None = None, n_scale: float | None = None) -> "Run":
         cfg = load_config(path)
+        if n_scale is not None:
+            cfg = scale_n(cfg, n_scale)
         excl = load_exclusions(cfg)
         pool = SourcePool.from_dataset(cfg["dataset_version"], excl, cfg.get("splits", ["train"]),
                                        dataset_dir=dataset_dir)
@@ -156,6 +174,7 @@ class Run:
             "samplers": {tid: self.samplers[s["sampler"]].info() for tid, s in self.specs.items()},
             "generators": {tid: g.generation() for tid, g in self.generators.items()},
             **({"continues": list(self.cfg["continues"])} if self.cfg.get("continues") else {}),
+            **({"source_rules": self.source_rules} if self.source_rules else {}),
         }
 
     def provenance(self, store: RunStore) -> dict:
@@ -176,17 +195,18 @@ class Run:
         return RunStore(out).open(self.fingerprint_parts(), self.cfg, command)
 
     # ------------------------------------------------------------------ steps
-    def continued_documents(self, store: RunStore) -> dict[str, set[str]] | None:
+    def continued_documents(self, store: RunStore) -> dict[str, dict[str, list]] | None:
         """`continues: [run directory, ...]` (relative paths: siblings of this run's directory):
-        task -> primary documents those runs sampled for it. A continuation adds data to earlier
-        runs (e.g. with another teacher, which a run directory cannot change) without using a
-        document twice for a task. The continued runs must share the dataset build, the
-        exclusions and the mode."""
+        task -> {primary document: its main spans} those runs sampled for it. A continuation adds
+        data to earlier runs (e.g. with another teacher, which a run directory cannot change)
+        without using a document twice for a task, or, with passages_per_document > 1, without
+        using a span of it twice. The continued runs must share the dataset build, the exclusions
+        and the mode."""
         dirs = self.cfg.get("continues")
         if not dirs:
             return None
         mine = self.fingerprint_parts()
-        used: dict[str, set[str]] = {}
+        used: dict[str, dict[str, list]] = {}
         for d in dirs:
             root = Path(d) if Path(d).is_absolute() else store.root.parent / d
             run_json = root / "run.json"
@@ -199,7 +219,7 @@ class Run:
             for inst in read_instances(root):
                 src = primary_source(inst)
                 if src:
-                    used.setdefault(inst["task_id"], set()).add(src["doc_id"])
+                    used.setdefault(inst["task_id"], {}).setdefault(src["doc_id"], []).append((src["start"], src["end"]))
         return used
 
     def sample(self, store: RunStore) -> dict:
@@ -211,7 +231,7 @@ class Run:
                 insts, stats = self._sample_derived(ctx, store, tid, spec)
             else:
                 insts, stats = sample_task(ctx, spec, self.samplers[spec["sampler"]],
-                                           None if continued is None else continued.get(tid, set()))
+                                           None if continued is None else continued.get(tid, {}))
             self._check_cap(store, tid, spec, insts)
             new = invalid = 0
             for inst in insts:
@@ -306,7 +326,8 @@ class Run:
             raise StoreError(f"{tid}: {len(lacking)} instances without a primary (main or context) source, "
                              f"e.g. {lacking[0]}")
         used = Counter(p["component"] for p in primaries.values())
-        over = {c: k for c, k in used.items() if k > spec["max_per_component"]}
+        cap = spec["max_per_component"] * int(spec.get("passages_per_document", 1))
+        over = {c: k for c, k in used.items() if k > cap}
         if over:
             raise StoreError(f"{tid}: extending the run would exceed max_per_component for {len(over)} components")
 
@@ -448,6 +469,17 @@ class Run:
         return {"rounds": rounds, "progress": self.teacher_progress(store)}
 
 
+def unfinished(store_root: str | Path) -> dict[str, int]:
+    """Sampled instances without a terminal record (accepted, rejected or skipped), per task: open
+    teacher jobs (teacher-run stopped at max_rounds or without new answers), or a step that did not
+    run. Completion is about sampled instances only: a mixture cell the sampler left short (pool or
+    parent records exhausted) is not unfinished."""
+    from .store import read_instances, read_records
+    have = {r["instance_id"] for r in read_records(store_root).values()}
+    return dict(sorted(Counter(i["task_id"] for i in read_instances(store_root)
+                               if i["instance_id"] not in have).items()))
+
+
 def status(store_root: str | Path) -> dict:
     from .store import read_instances, read_records
     insts = read_instances(store_root)
@@ -457,4 +489,6 @@ def status(store_root: str | Path) -> dict:
         by_task.setdefault(i["task_id"], Counter())["instances"] += 1
     for r in recs.values():
         by_task.setdefault(r["task_id"], Counter())[r["validation"]["status"]] += 1
+    for t, n in unfinished(store_root).items():
+        by_task[t]["unfinished"] = n
     return {t: dict(c) for t, c in sorted(by_task.items())}

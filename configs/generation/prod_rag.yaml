@@ -1,0 +1,117 @@
+# Production dataset (#9), retrieval chain: query bundles (#35) and everything derived from them:
+# the pilot's relevance, highlighting and rerank tasks, the query projections (rewrite,
+# decomposition, clarification), query classification, grounded answers, multi-passage QA and evidence sufficiency. Same teacher endpoint as prod_teacher.yaml.
+#
+#   D=$CZECH_CORPUS_DATA/generation/prod-rag
+#   uv run czech-gen sample      --config configs/generation/prod_rag.yaml --out $D [--n-scale 0.25]
+#   uv run czech-gen teacher-run --config configs/generation/prod_rag.yaml --out $D
+#   uv run czech-gen sample      --config configs/generation/prod_rag.yaml --out $D  # derived tasks
+#   uv run czech-gen teacher-run --config configs/generation/prod_rag.yaml --out $D
+#   uv run czech-gen generate    --config configs/generation/prod_rag.yaml --out $D   # projections
+#   uv run czech-gen validate    --config configs/generation/prod_rag.yaml --out $D
+#
+# Derived tasks are sampled from accepted upstream records, so sample / teacher-run are repeated
+# until the chain is complete (bundles -> relevance, grounded answers -> sufficiency, ...).
+# Query passages: OCR about 15 % instead of the pilot's 25 % (#8: OCR passages accepted 89.5 %
+# against 98.6 % born-digital, and query errors propagate to every derived task).
+name: prod-rag
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 9
+continues: [pilot-teacher, pilot-teacher-2]   # the pilot's query passages are not used again
+source_rules: [wikipedia_body]
+
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 384
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+
+tasks:
+  ret.query_generate:                 # bundles: queries with evidence and their variants
+    n: 40000
+    sampler: generic_text
+    generator: query_bundle
+    max_per_component: 3             # pages of one transcribed work are distinct passages
+    length_words: [50, 150]           # relevance candidates are at most 150 words
+    passages_per_document: 2
+    parameters: {n_queries: {choice: {2: 2, 3: 1}}, style: {choice: {question: 3, mixed: 1}}}
+    mixture: {by: text_origin, weights: {ocr: 3, transcription: 6, born_digital: 11}}
+  # ---- the pilot's retrieval tasks, now from bundles
+  ret.relevance_classify:
+    n: 40000
+    from_task: ret.query_generate
+    sampler: relevance_candidates
+    generator: relevance_grades
+    length_words: [15, 150]
+    n_candidates: [3, 6]
+    retrieval_docs: 8000
+  ret.rerank:
+    n: 25000
+    from_task: ret.relevance_classify
+    sampler: rerank_from_relevance
+    generator: rank_from_grades
+  ret.relevant_span_highlight:
+    n: 25000
+    from_task: ret.query_generate
+    sampler: highlight_from_query
+    generator: highlight_teacher
+    length_words: [50, 500]
+    negative_share: 0.2
+  # ---- query projections of the bundles (no teacher call)
+  ret.query_rewrite:
+    n: 15000
+    from_task: ret.query_generate
+    sampler: rewrite_from_bundle
+    generator: rewrite_from_bundle
+    parameters: {goal: {choice: {spelling: 2, retrieval_keywords: 1, clarity: 1, resolve_context: 2, to_czech: 1}}}
+    unchanged_share: 0.12
+  ret.query_decompose:
+    n: 8000
+    from_task: ret.query_generate
+    sampler: decompose_from_bundle
+    generator: decompose_from_bundle
+    simple_share: 0.25
+  ret.query_clarify:                 # 5k: the question sometimes names what only the passage says
+    n: 5000
+    from_task: ret.query_generate
+    sampler: clarify_from_bundle
+    generator: clarify_from_bundle
+    clear_share: 0.4
+    broad_share: 0.5
+  # ---- teacher tasks on bundle queries (ret.query_expansion is left out: in the 1 % check most
+  #      expansions were inflected passage words or answer terms, not expansions; #35 had warned)
+  ret.query_classify:
+    n: 10000
+    from_task: ret.query_generate
+    sampler: classify_from_bundle
+    generator: classify_teacher
+    parameters:
+      dimension: {choice: {intent: 2, answer_type: 2, form: 1, specificity: 1, temporal_scope: 1, complexity: 1, context_dependence: 1, strategy: 1}}
+      multi_label: {choice: {false: 3, true: 1}}
+      taxonomy: {choice: {default: 3, user_defined: 1}}
+  ret.grounded_answer:
+    n: 15000
+    from_task: ret.query_generate
+    sampler: grounded_from_bundle
+    generator: grounded_answer_teacher
+    parameters: {n_passages: {choice: {2: 1, 3: 2, 4: 1}}, answer_type: {choice: {span: 2, short_free: 1}}}
+    unanswerable_share: 0.2
+    length_words: [50, 200]
+    retrieval_docs: 8000
+  sem.multi_passage_qa:              # 4k: questions over lists and contents pages occur (1 % check)
+    n: 4000
+    from_task: ret.query_generate
+    sampler: multi_passage_from_bundle
+    generator: grounded_answer_teacher
+    parameters: {n_passages: {choice: {3: 1, 4: 1}}, reasoning: aggregation}
+    insufficient_share: 0.25
+    length_words: [50, 250]
+    retrieval_docs: 8000
+  ret.evidence_sufficiency:           # projection of the grounded answers (no teacher call)
+    n: 10000
+    from_task: ret.grounded_answer
+    sampler: sufficiency_from_grounded
+    generator: sufficiency_from_grounded

@@ -1,39 +1,34 @@
 # Pilot dataset (#8)
 
-The pilot generates a dataset of about 100,000 training examples with the #7 pipeline:
-- the deterministic and annotation generators of #22;
-- the teacher adapters of #23;
-- the #24 presentation layer.
+Report of the pilot run (2026-12-21/22): about 100,000 training examples generated with the
+generation pipeline ([generation.md](generation.md): deterministic and annotation generators,
+teacher adapters, presentation layer) to measure coverage, cost, rejections and semantic quality by
+task × method × source before production. It also documents `czech-gen report`, the analysis tool
+used for both runs. For the current dataset, read [production.md](production.md); the pilot's
+primary runs are part of it.
 
-It measures coverage, cost, rejections and, by manual inspection, semantic quality by task ×
-method × source, before production generation (#9).
-
-**Status (2026-12-22):** two rounds generated and analysed. Round 2 uses the FP8 teacher and
-continues round 1 without reusing a document for a task. Totals:
+**Result:** two rounds (round 2 with the FP8 teacher, continuing round 1 without reusing a document
+for a task):
 - **95,368 exported training examples** from 90,680 canonical records and 4,688 exact projections;
 - 599 alternative teacher targets kept apart for the comparison;
 - the independent exclusion check is complete in all five runs, with no violation.
 
-## Decisions (review of #30)
+The [recommendations](#recommendations-and-what-production-did) were acted on in #9.
+
+## Decisions
 
 - **Size:** about 100,000 accepted training examples, mostly distinct canonical records rather
-  than repeated renderings. The report counts these separately:
-  - canonical records;
-  - deterministic projections;
-  - alternative teacher targets;
-  - rendered examples.
-
-  Scarce mixture cells are dropped or left short, not oversampled.
-- **Teacher:** round 2 uses the FP8 Gemma 4 31B (#32) with the #6 serving settings and the
-  corrected morphology budgets. Round 1 keeps its bf16 provenance and is not regenerated.
-- **Alternative teachers:** their outputs are kept for the paired comparison only. They are not
-  training data by default.
-- **Morphology:** both gold (UD) and silver (teacher) annotations are kept, with no accuracy
-  threshold. Prompt conventions, a dedicated Czech tool and the corrected agreement metric are
-  #52.
-- **OCR:** synthetic corruption of clean text with exact targets stays the main correction
-  route. Teacher correction of real OCR is #34.
-- **Diagnostics** stay descriptive: no new automatic semantic filters or per-record judges.
+  than repeated renderings. The report counts canonical records, deterministic projections,
+  alternative teacher targets and rendered examples separately. Scarce mixture cells are dropped
+  or left short, not oversampled.
+- **Teacher:** round 2 uses the FP8 Gemma 4 31B (#32) with the #6 serving settings and corrected
+  morphology budgets. Round 1 keeps its bf16 provenance and is not regenerated.
+- **Alternative teachers:** outputs kept for the paired comparison only, not training data.
+- **Morphology:** both gold (UD) and silver (teacher) annotations, no accuracy threshold. Prompt
+  conventions, a dedicated Czech tool and a corrected agreement metric are #52.
+- **OCR:** synthetic corruption of clean text with exact targets is the main correction route.
+  Teacher correction of real OCR is #34.
+- **Diagnostics** stay descriptive: no automatic semantic filters or per-record judges.
 
 ## Configuration
 
@@ -53,11 +48,11 @@ The configs are in `configs/generation/`. The run directories hold source text, 
 restricted, so they stay in the data area and are not committed.
 
 **Continuation runs.** A round-2 config names the run it continues (`continues: [pilot-local]`).
-For each task, the sampler skips the documents the continued run sampled. They still count
-towards the per-component cap.
-- With the same specs and seed, a continuation gives exactly the instances a larger `n` would
-  have added (tested).
-- With changed specs, it still never uses a document twice for a task.
+For each task, the sampler skips the documents the continued run sampled (since #9, with several
+passages per document, its spans; see [production.md](production.md)). They still count towards
+the per-component cap. With the same specs and seed, a continuation gives exactly the instances a
+larger `n` would have added (tested); with changed specs, it still never reuses a document for a
+task.
 
 A continuation is needed for the teacher part because a run directory cannot change its teacher:
 jobs are keyed by the teacher, so the FP8 teacher would redo every round-1 job. Round 2 drops the
@@ -92,9 +87,9 @@ mixture cells that round 1 exhausted:
 | ret.relevant_span_highlight | teacher (derived) | 1,500 | 2,500 | from the queries, 20 % hard negatives |
 | ret.rerank | deterministic projection of the grades | 1,500 | 2,500 | from the graded candidates |
 
-## Analysis tool
+## Analysis tool: `czech-gen report`
 
-```
+```bash
 G=$CZECH_CORPUS_DATA/generation
 uv run czech-gen export --runs $G/pilot-local $G/pilot-teacher $G/pilot-local-2 $G/pilot-teacher-2 --out $G/pilot-export
 uv run czech-gen report $G/pilot-local $G/pilot-teacher $G/pilot-local-2 $G/pilot-teacher-2 \
@@ -102,58 +97,39 @@ uv run czech-gen report $G/pilot-local $G/pilot-teacher $G/pilot-local-2 $G/pilo
     --gpus gemma-31b=1 gemma-31b-fp8=1 qwen38-27b=1 gemma-26b=1
 ```
 
-The command reads the run directories read-only and writes the files below. The command line
-is the module docstring of `czech_gen/pilot.py`.
+The positional run directories are the primary (dataset) runs; `--comparison` runs are reported
+apart; `--gpus PROFILE=N` gives GPUs per teacher profile (applied to every run of that profile);
+`--per-cell K` multiplies the inspection records per stratum. The run directories are read only.
+The full list of tables is the module docstring of `czech_gen/pilot.py`.
 
 | file | contents |
 |---|---|
-| `report.md` | aggregates only, no source text |
-| `report.json` | the same, machine-readable |
-| `inspect.md`, `inspect.jsonl` | the inspection sample |
+| `report.md`, `report.json` | aggregates only, no source text |
+| `inspect.md`, `inspect.jsonl` | the stratified inspection sample (source text: keep in the data area) |
 | `compare.md`, `compare.jsonl` | the paired teacher comparison sample |
 
 **What it reports:**
-- **Runs:** each run's role (primary or comparison) and its unfinished instances. These are
-  instances without a record in that run, counted per run so that an incomplete comparison run
-  shows.
-- **Dataset size:** primary runs only.
-  - canonical accepted records, by kind: deterministic, annotation, teacher, or projection of
-    another record (rerank);
-  - teacher models;
-  - alternative teacher targets;
-  - from the export: rendered examples, distinct projected records and their rendered examples
-    (these differ when the export has more than one presentation per record).
-- **Records:** by task × method × route × status.
-  - Accepted / rejected / skipped by text origin, period group and source, for the combinations
-    that lost records.
-  - Accepted records by text origin, period group and source.
-- **Rejections, sizes, parameters:** the reasons; sizes as p10 / median / p90; the shares of the
-  sampled parameter values.
-- **Presentation of the export (#24):** per task:
-  - instruction cores used out of the pool, and the share of the top core and the top 5;
-  - distinct instructions;
-  - renderings, wrappers, format clause variants and identifier schemes;
-  - prompt length;
-  - prompts mixing formal and informal imperatives (a heuristic, below).
-- **Teacher usage:** per run and task.
-  - jobs, attempts per job, outcomes and retry reasons, tokens, diagnostic notes;
-  - busy time, requests per hour and GPU-seconds per 1,000 requests.
-- **Comparison runs:** reported apart and paired with the primary record by instance id.
-- **Exclusions, checked independently on generated data.** Every source document of every
-  instance and record is looked up in the dataset's split files and judged by the exclusion
-  manifest and the allowed splits.
-  - The check is complete only if all of the following hold:
-    - the manifest and the dataset are present;
-    - the manifest hash matches the run's;
-    - the dataset build agrees across the run, its records, the benchmark manifest and the
-      current `build.json`;
-    - every document is known.
-  - The command exits 1 if any run violates the exclusions, or if a production run's check is
-    not complete.
-  - Regression tests cover each case (`tests/test_pilot.py`).
-- **Reuse:** distinct main documents and spans, and spans repeated within a task or across
-  routes.
-- **Licences:** records by the most restrictive redistribution class of their sources.
+- **Runs:** role (primary or comparison) and unfinished instances (no record yet) per run.
+- **Dataset size** (primary runs only): canonical accepted records by kind (deterministic,
+  annotation, teacher, projection of another record), teacher models, alternative teacher targets;
+  from the export, rendered examples and projected records.
+- **Records** by task × method × route × status; accepted / rejected / skipped by text origin,
+  period group and source.
+- **Rejection reasons, sizes** (p10 / median / p90) and the shares of sampled parameter values.
+- **Presentation of the export (#24)** per task: instruction cores used out of the pool, share of
+  the top core and top 5, distinct instructions, renderings, wrappers, format clauses, identifier
+  schemes, prompt length, and prompts mixing formal and informal imperatives (a heuristic).
+- **Teacher usage** per run and task: jobs, attempts, outcomes, retry reasons, tokens, diagnostic
+  notes, busy time, requests per hour, GPU-seconds per 1,000 requests.
+- **Comparison runs**, paired with the primary record by instance id.
+- **Exclusions, checked independently.** Every source document of every instance and record is
+  looked up in the dataset's split files and judged by the exclusion manifest and allowed splits.
+  The check is complete only if the manifest and dataset are present, the manifest hash matches
+  the run's, the dataset build agrees across run, records, benchmark manifest and current
+  `build.json`, and every document is known. The command exits 1 if any run violates the
+  exclusions or a production run's check is incomplete (`tests/test_pilot.py`).
+- **Reuse** (distinct main documents and spans, repeats within a task or across routes) and
+  **licences** (records by the most restrictive redistribution class of their sources).
 
 ## Results
 
@@ -274,7 +250,7 @@ sentence-initial imperatives. In these prompts a formal core ("Upravte…", "Se�
 combined with an informal format or stated clause ("Vrať…", "neměň…", "Napiš…"). It reaches
 49 % in feature identification and 45 % in period estimation. The examples in the inspection
 sample confirm it, e.g. #98: "Seřaďte všechny pasáže… Zopakuj všechny pasáže…". This is a #24
-composition issue.
+composition issue, open in #65 (production: 18.9 %).
 
 ## Manual inspection
 
@@ -304,7 +280,7 @@ To review, open the Markdown files, or load the JSONL into an annotation tool. T
 correct / minor issue / wrong / false rejection, and for pairs: primary better / alternative
 better / equal / both wrong.
 
-**Verdicts so far:** Claude's reading of the round-1 bf16 teacher cells, the FP8 cells of four
+**Verdicts (2026-12-22):** Claude's reading of the round-1 bf16 teacher cells, the FP8 cells of four
 tasks and the comparison sample, to be confirmed by a human reviewer. The local cells were
 read for format and target correctness; no wrong target was found.
 
@@ -353,9 +329,7 @@ The sample is small: 6 per task. It shows what the error types are, not their ra
   because summaries leave numbers out by design. It does not separate errors.
 - Neither note flagged the semantic errors found above.
 
-## Findings and recommendations
-
-### Main findings
+## Findings
 
 1. **About 95,000 examples of distinct content.** Every rendered example comes from a distinct
    canonical record or an exact projection; nothing is a repeated rendering.
@@ -372,9 +346,8 @@ The sample is small: 6 per task. It shows what the error types are, not their ra
    - historical infill;
    - OCR-line reordering.
 
-   **Recommendation:** for #9, widen the clean-text pool that synthetic OCR noise is applied
-   to, e.g. historical born-digital editions and other transcription sources. Real OCR
-   correction stays with #34.
+   Recommended: widen the clean-text pool that synthetic OCR noise is applied to (done in #9 for
+   all Wikisource transcriptions). Real OCR correction stays with #34.
 3. **The FP8 teacher is accepted for production.**
    - Quality on bench-0.2 is equal within the intervals (#32), and the FP8 cells of the
      inspection sample show the same error types as bf16.
@@ -410,33 +383,20 @@ The sample is small: 6 per task. It shows what the error types are, not their ra
     when the sampler and the generator normalize whitespace differently. The validator catches
     them.
 
-### Recommendations for #9
+## Recommendations and what production did
 
-**Weights by task, route and source:**
+The pilot's recommendations for #9 and their outcome ([production.md](production.md)):
 
-| task family | recommendation |
+| recommendation | outcome in #9 |
 |---|---|
-| correction (diacritics, whitespace, spelling, punctuation) | keep. Cheap, 99–100 % valid, no-change controls present (5–17 %). Raise the historical share where pools allow |
-| corr.ocr_correct / ocr_flag | keep synthetic as the main route; widen its source pool (finding 2). Real OCR via #34 |
-| segmentation probes, infill, period | keep. Cap historical infill and periods at what exists rather than oversampling |
-| morph gold and silver | keep both. Weight silver no higher than gold until #52's conventions are in the prompt; use silver for historical and OCR text that gold cannot cover |
-| ext.ner | keep. Fix mention anchoring (below) before increasing |
-| sum.abstractive | keep, prefer born-digital and transcription inputs over OCR |
-| ret.query_generate and derived tasks | keep, but lower the OCR share from a quarter to about 15 %, or exclude passages with column interleaving; queries drive relevance, highlighting and rerank, so errors propagate |
-| hist.modernize | the pool limits it (about 2,500 in 1850–1944). Either Qwen3.8-27B as teacher, or Gemma 31B with a lexicon check of output words |
-| tr.translate | Gemma 31B for cs-sk; Gemma 26B-A4B is an option for cs-en / cs-de |
-| sources | down-weight or strip Wikipedia footer sections (finding 9) |
-
-**Prompt and validation changes:**
-- **Summaries:** ask for about 45 words and validate at 50, so a slightly long answer is not
-  rejected.
-- **NER:** anchor mentions whitespace-tolerantly, so that OCR hyphenation and glued text do
-  not cause false rejections.
-- **Query generation:** an example of an exact evidence quote in the prompt; most rejections
-  put the query into the evidence field.
-- **Feature identification:** list the requested features in the JSON template (#52).
-- **#24:** make the register of the format and stated clauses follow the core, or use one
-  register throughout; check why the five tasks above use only half their pools.
-
-**Production pool sizes:** at this rate, a run like the pilot's adds about 45,000 records per
-round. The local pools left room in most cells, except those in finding 2.
+| keep the correction, segmentation, infill, period and gold/silver morphology families; cap scarce historical cells instead of oversampling | kept; cells left short, not oversampled; silver morphology weighted below gold |
+| synthetic OCR as the main OCR route, with a wider clean-text pool | `synthetic_from: transcription`: all Wikisource transcriptions, not only those before 1945 |
+| FP8 Gemma 4 31B as the teacher (GPU_UTIL 0.92, MAX_SEQS 256) | sole teacher for all new records |
+| lower the OCR share of query generation to about 15 % | done (OCR 3 : transcription 6 : born-digital 11) |
+| prefer born-digital and transcription inputs for summaries | summaries 3 : 2 : 1 (born-digital : transcription : OCR) |
+| strip Wikipedia footer sections | `source_rules: [wikipedia_body]` |
+| modernization: Qwen3.8-27B as teacher or a lexicon check | neither; "full" degree down-weighted (light 2 : full 1) after the 1 % check |
+| translation: Gemma 26B-A4B for cs-en/de, Gemma 31B for cs-sk | Gemma 31B only; cs-sk dropped after the 1 % check |
+| prompt and validation fixes: summaries about 45 words validated at 50, whitespace-tolerant NER anchoring, an exact evidence quote example for query generation | open in #66 |
+| feature identification: list the requested features in the JSON template | open in #52 |
+| #24: one register per prompt; why five tasks use half their pools | open in #65 |

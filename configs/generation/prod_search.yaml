@@ -1,0 +1,36 @@
+# Production dataset (#9), search requests (#35): search bundles and their projection into
+# structured search requests. Continues the other query runs, so no query passage is used twice.
+# Run as prod_rag.yaml.
+name: prod-search
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 9
+continues: [pilot-teacher, pilot-teacher-2, prod-rag, prod-rag-focus]
+source_rules: [wikipedia_body]
+
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 256
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+
+tasks:
+  ret.query_generate:
+    n: 10000
+    sampler: generic_text
+    generator: search_bundle
+    max_per_component: 3             # pages of one transcribed work are distinct passages
+    length_words: [50, 200]
+    passages_per_document: 2
+    parameters: {n_queries: 2, style: question}
+    select: {genre: [news, periodical, encyclopedic, administrative, nonfiction, scientific]}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
+  ret.search_request:
+    n: 10000
+    from_task: ret.query_generate
+    sampler: search_request_from_bundle
+    generator: search_request_from_bundle
+    parameters: {form: {choice: {query: 2, history: 1}}}
+    template_share: 0.2

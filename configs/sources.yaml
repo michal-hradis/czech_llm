@@ -31,7 +31,7 @@ psp:
   min_chars: 800
   min_czech_fraction: 0.2
   delay: 1.0               # seconds between requests (be polite)
-  cache_only: true         # v0.1: use only pages already fetched (1848-1995); set false to extend
+  cache_only: true         # use only pages already fetched (1848-1995; v0.1 and v0.2 were built so); false fetches
   skip_terms_regex: "(snr|\\d{4}nr|ssr|ssk)$"   # Slovak legislatures (debates in Slovak)
 
 butlcc:

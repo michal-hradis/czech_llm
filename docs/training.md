@@ -1,82 +1,143 @@
-# Student training (#60, #63)
+# Student training (#60, #62, #63)
 
-Full-parameter supervised fine-tuning of small causal LMs (0.5–4B, starting with
-`Qwen/Qwen3-0.6B-Base`) on a training export (#24, `czech-gen export`). Built on the transformers
-`Trainer` and Accelerate. Single GPU and single-node DDP via `torchrun`; no FSDP, DeepSpeed or LoRA.
+How to fine-tune a small student model on a training export, and how the trainer works. For anyone
+who wants to train or benchmark a student; the data comes from `czech-gen export`
+([generation.md](generation.md), [production.md](production.md)).
 
-Two paths train the same way and differ only in speed: the reference (padded batches, SDPA) and the
-optimized one (packing, FlashAttention, compiled layers; #62), which is the one to use. See
-[Efficiency](#efficiency). Evaluating checkpoints with the benchmark belongs to #61.
+`czech_train` does full-parameter supervised fine-tuning of small causal LMs (0.5–4B, starting with
+`Qwen/Qwen3-0.6B-Base`) with the transformers `Trainer` and Accelerate: single GPU or single-node
+DDP via `torchrun`; no FSDP, DeepSpeed or LoRA. Two paths train the same way and differ only in
+speed: the reference (padded batches, SDPA) and the optimized one (packing, FlashAttention,
+compiled layers), which is the one to use ([Optimized path](#optimized-path)).
 
-## Setup
+## Quickstart
 
 ```bash
-uv venv --managed-python --python 3.13   # torch.compile needs a Python with headers; the system 3.14 has none
+# 1. Environment: torch.compile needs a Python with headers (Python.h); a uv-managed Python has them.
+uv venv --managed-python --python 3.13
 uv sync --extra train --extra dev        # torch, transformers, accelerate, clearml (+ pytest)
-export CZECH_CORPUS_DATA=/homes/ihradis/llm/czech_llm_data
+export CZECH_CORPUS_DATA=/path/to/czech_llm_data
+
+# 2. Tokenise into the cache, print statistics and the batch plan (optional: train does it too).
+uv run czech-train prepare configs/training/qwen3-0.6b-pilot-fast.yaml [--world-size 2]
+
+# 3. Train on one GPU (optimized path, 64 examples per step; pick an idle GPU).
+CUDA_VISIBLE_DEVICES=0 uv run czech-train train configs/training/qwen3-0.6b-pilot-fast.yaml
+
+# 3a. One 24 GB GPU (RTX 4090, A5500); --memory-gib caps PyTorch's memory on a card shared with other processes.
+CUDA_VISIBLE_DEVICES=0 uv run czech-train train configs/training/qwen3-0.6b-pilot-24gb.yaml --memory-gib 17.5
+
+# 3b. DDP: keep per-device batch x accumulation x GPUs = 64 (here 32 x 1 x 2).
+CUDA_VISIBLE_DEVICES=0,1 uv run torchrun --nproc-per-node 2 -m czech_train.cli train \
+    configs/training/qwen3-0.6b-pilot-fast.yaml --set training.gradient_accumulation_steps=1
+
+# 4. Continue an interrupted run from its last checkpoint.
+uv run czech-train train configs/training/qwen3-0.6b-pilot-fast.yaml --resume
+
+# 5. The final model is exported to runs/<name>/final/; export an intermediate checkpoint with
+uv run czech-train export $CZECH_CORPUS_DATA/training/runs/qwen3-0.6b-pilot-fast/checkpoints/checkpoint-1000 --out DIR
+
+# 6. Evaluate on bench-0.2: see Evaluating a student below.
 ```
 
-ClearML reads `~/clearml.conf` (or `CLEARML_CONFIG_FILE`, or `CLEARML_API_*` environment variables).
-Without credentials the run reports in offline mode; see [ClearML](#clearml).
+* The presets train on the pilot export. For the production export, override the data:
+  `--set 'data.train=["${CZECH_CORPUS_DATA}/generation/prod-export/train.jsonl"]'` (variables are
+  expanded after overrides) and give the run its own `--set name=...`. That export is for
+  exploratory runs; substantive training waits for the corrected export of #65
+  ([production.md](production.md#presentation)).
+* Any config value can be overridden with `--set key.path=value` (repeatable; the value is parsed as
+  YAML, e.g. `--set training.learning_rate=1e-5 --set clearml.tags=[a,b]`).
+* ClearML reads `~/clearml.conf` (or `CLEARML_CONFIG_FILE`, or `CLEARML_API_*` variables). Without
+  credentials the run reports offline ([ClearML](#clearml)).
+### Evaluating a student
 
-## Commands
+Evaluation is not integrated into the trainer yet (#61). The manual route is the benchmark
+pipeline of [inference.md](inference.md#benchmark-evaluation) with the exported model.
+Outputs contain benchmark text, so they stay under `$CZECH_CORPUS_DATA`.
 
 ```bash
-# Tokenise into the cache and show statistics and the batch plan (optional: train does it too).
-czech-train prepare configs/training/qwen3-0.6b-pilot.yaml [--world-size 4]
+# terminal 1: serve the exported model (vLLM runs from its own environment, docs/inference.md)
+GPUS=0 PORT=8015 MODEL=$CZECH_CORPUS_DATA/training/runs/qwen3-0.6b-pilot-fast/final SERVED_NAME=student \
+    VLLM=/path/to/vllm-venv/bin/vllm scripts/serve_vllm.sh
 
-# Optimized path, one RTX PRO 6000 (2.6x the reference).
-CUDA_VISIBLE_DEVICES=7 czech-train train configs/training/qwen3-0.6b-pilot-fast.yaml
+# terminal 2: wait for the server, then requests -> answers -> automatic scores
+until curl -sf http://127.0.0.1:8015/v1/models >/dev/null; do sleep 10; done
+R=$CZECH_CORPUS_DATA/runs/student-qwen3-0.6b-pilot-fast; V="--version bench-0.2"
+uv run czech-bench requests $V --out $R/requests.jsonl
+uv run czech-infer run --config configs/inference/vllm_local.yaml --model student \
+    --requests $R/requests.jsonl --out $R/gen
+uv run czech-infer export $R/gen --requests $R/requests.jsonl --out $R/predictions.jsonl --strict
+uv run czech-bench score $V $R/predictions.jsonl --out $R/results.json --per-case $R/cases.jsonl
 
-# One 24 GB GPU (RTX 4090, A5500); --memory-gib caps PyTorch's memory on a card shared with other processes.
-CUDA_VISIBLE_DEVICES=0 czech-train train configs/training/qwen3-0.6b-pilot-24gb.yaml --memory-gib 17.5
-
-# Throughput and peak training memory of any config (torchrun for DDP; --memory-gib caps the memory).
-# Each benchmark needs its own name.
-CUDA_VISIBLE_DEVICES=7 czech-train bench configs/training/qwen3-0.6b-pilot-fast.yaml --steps 100
-
-# Reference, one RTX PRO 6000: 4 per device x 16 accumulation = 64 samples per step.
-CUDA_VISIBLE_DEVICES=7 czech-train train configs/training/qwen3-0.6b-pilot.yaml
-
-# Reference, DDP on four RTX PRO 6000: 4 per device x 4 accumulation x 4 GPUs = the same 64 samples per step.
-CUDA_VISIBLE_DEVICES=1,3,6,7 torchrun --nproc-per-node 4 -m czech_train.cli train configs/training/qwen3-0.6b-pilot.yaml \
-    --set training.gradient_accumulation_steps=4
-
-# Continue an interrupted run from its last checkpoint (see "Resuming").
-czech-train train configs/training/qwen3-0.6b-pilot.yaml --resume
-
-# Export an intermediate checkpoint for inference.
-czech-train export $CZECH_CORPUS_DATA/training/runs/qwen3-0.6b-pilot/checkpoints/checkpoint-1000 --out DIR
+# LLM judge for the open-ended cases (summaries, modernization): their primary quality metrics
+uv run czech-bench judge-requests $V $R/predictions.jsonl --out $R/judge_requests.jsonl --model student
+OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrouter_primary.yaml \
+    --requests $R/judge_requests.jsonl --out $R/judge
+uv run czech-infer export $R/judge --kind judgements --out $R/judgements.jsonl
+uv run czech-bench judge-score $V $R/predictions.jsonl $R/judgements.jsonl --results $R/results.json \
+    --retry-out $R/judge_retry.jsonl     # retry invalid judgements as in docs/inference.md
 ```
 
-Any config value can be overridden with `--set key.path=value` (repeatable; the value is parsed as YAML,
-e.g. `--set training.learning_rate=1e-5 --set clearml.tags=[a,b]`).
+Without the judge stage, `results.json` has only the automatic metrics; the open-ended cases
+then lack their primary scores. `vllm_local.yaml` sends
+`chat_template_kwargs: {enable_thinking: false}`, which must match the
+`data.chat_template_kwargs` the student was trained with ([Outputs](#outputs-and-export)).
+
+### Commands
+
+| command | does | options |
+|---|---|---|
+| `prepare CONFIG` | tokenise into the cache, print statistics and the batch plan | `--world-size N`, `--num-proc N`, `--set` |
+| `train CONFIG` | train, checkpoint, export `final/` (launch with `torchrun` for DDP) | `--resume`, `--allow-config-change`, `--memory-gib` (cap PyTorch's memory per process, for a shared GPU), `--set` |
+| `bench CONFIG` | training throughput and peak memory, no checkpoints or eval | `--steps` (60), `--warmup` (15), `--memory-gib` (cap: a shared or emulated smaller card), `--set` |
+| `export CHECKPOINT` | BF16 HF model for inference | `--out DIR` (required) |
+
+`bench` writes `$CZECH_CORPUS_DATA/training/bench/<name>/bench.json` and refuses an existing one,
+so each benchmark needs its own name (`--set name=...`). Warm-up plus measured steps must fit in
+one epoch.
+
+### Presets (`configs/training/`)
+
+All give 64 examples per optimizer step and pin the model revision; all but `-24gb` are for one RTX PRO 6000 (96 GB).
+
+| preset | path | micro-batch × accumulation |
+|---|---|---|
+| `qwen3-0.6b-pilot-fast` | optimized | 32 × 2 |
+| `qwen3-0.6b-pilot-24gb` | optimized + activation budget + chunked loss, for 24 GB cards (verified on an RTX 4090, [24 GB GPUs](#24-gb-gpus)) | 16 × 4 |
+| `qwen3-0.6b-pilot` | reference (padded, SDPA) | 4 × 16 |
+| `qwen3-1.7b-pilot`, `qwen3-4b-pilot`, `eurollm-1.7b-pilot` | optimized | 16 × 4, 4 × 16, 16 × 4 |
+| `qwen3.5-2b-pilot` | padded `batch_rebalance` + compiled layers ([Models](#models)) | 8 × 8 |
 
 ## Configuration
 
-A YAML file over the defaults in `czech_train/config.py`:
+A YAML file over the defaults in `czech_train/config.py` (the defaults are documented there).
+Unknown sections, and unknown keys in `model`, `data` and `clearml`, are errors.
 
-| section | contents |
+| section | keys (default) |
 |---|---|
-| `name` | run name: the run directory and the ClearML task name |
-| `seed` | model/Trainer seed, data order and the validation split |
-| `model` | `name` (Hub id or local directory), `revision` (resolved to a commit and recorded), `attn_implementation` (`sdpa`), `dtype` of the weights (`float32`), `use_kernels` (`false`), `supervised_logits_only` (`true`), `loss_chunk_tokens` (`null`), `compile_layers` (`false`), `activation_memory_budget` (`null`); see [24 GB GPUs](#24-gb-gpus) |
-| `data` | `train` and `validation` export files, `val_fraction`, `max_length`, `chat_template_kwargs`, `chat_template` (file, for models without one), `end_token`, `packing` (`false`), `max_tokens_per_device` |
-| `training` | passed unchanged to `transformers.TrainingArguments`, so any Trainer option works; see the defaults in `config.py` |
+| `name` | run name: the run directory and the ClearML task name (required) |
+| `seed` | model/Trainer seed, data order and the validation split (0) |
+| `output_root`, `cache_root` | `${CZECH_CORPUS_DATA}/training/runs`, `.../training/cache` |
+| `model` | `name` (Hub id or local directory), `revision` (`main`; resolved to a commit and recorded), `attn_implementation` (`sdpa`), `dtype` of the weights (`float32`), `use_kernels` (`false`), `supervised_logits_only` (`true`), `loss_chunk_tokens` (null), `compile_layers` (`false`), `activation_memory_budget` (null; see [24 GB GPUs](#24-gb-gpus)) |
+| `data` | `train` and `validation` export files, `val_fraction` (0.01), `max_length` (4096), `chat_template_kwargs`, `chat_template` (Jinja file, for models without one), `end_token` (`eos`), `packing` (`false`), `max_tokens_per_device` (null) |
+| `training` | passed unchanged to `transformers.TrainingArguments`, so any Trainer option works |
 | `clearml` | `enabled`, `project`, `tags`, `offline` (null = offline when there are no credentials or the server does not answer) |
 
-`training.output_dir`, `seed`, `run_name` and `resume_from_checkpoint` are set by the runner and refused
-in the config. `report_to` must stay `none`, because ClearML reporting is done by `czech_train` with
-uploads disabled. `push_to_hub` and every `hub_*` option are refused, and the runner passes
-`push_to_hub=False`: checkpoints and models are never uploaded anywhere. `model.use_kernels: false` matters: transformers 5 otherwise swaps in Hub kernels
-(Liger RMSNorm through Triton) without being asked.
+* `training.output_dir`, `seed`, `run_name` and `resume_from_checkpoint` are set by the runner and
+  refused in the config.
+* `report_to` must stay `none`: ClearML reporting is done by `czech_train` with uploads disabled.
+* `push_to_hub` and every `hub_*` option are refused, and the runner passes `push_to_hub=False`:
+  checkpoints and models are never uploaded.
+* `model.use_kernels: false` matters: transformers 5 otherwise swaps in Hub kernels (Liger RMSNorm
+  through Triton) without being asked.
 
 ## Data
 
-**Examples.** Each export line is one example. Its `messages` end with the assistant target, and
+**Examples.** Each export line is one example. Its `messages` end with the assistant target;
 earlier messages are context. Several `data.train` files are concatenated. To vary presentation
-across epochs, export one rendering per epoch (`epoch` = 0..E−1) and list them all. One Trainer epoch
-over E renderings then covers the data E times, shuffled together.
+across epochs, export with `presentations: E` in `configs/presentation/export.yaml`: the file then
+holds E renderings of every record, and one Trainer epoch covers the data E times, shuffled
+together ([instructions.md](instructions.md)).
 
 **Encoding.** Each example is encoded the way inference sees it:
 * *Prompt:* the chat template applied to the earlier messages with `add_generation_prompt=True` and
@@ -84,218 +145,109 @@ over E renderings then covers the data E times, shuffled together.
 * *Response:* what the template appends for the assistant message, cut at the template's end token
   and closed with the end-of-response token.
 
-The prompt is tokenised on its own and the response as its continuation, so the training prompt matches the
-served prompt token for token. For Qwen3 with `{enable_thinking: false}`, the prompt ends with an
-empty `<think>\n\n</think>\n\n` block and the response is `content<|endoftext|>`.
+The prompt is tokenised on its own and the response as its continuation, so the training prompt
+matches the served prompt token for token. For Qwen3 with `{enable_thinking: false}`, the prompt
+ends with an empty `<think>\n\n</think>\n\n` block and the response is `content<|endoftext|>`.
 
-**Loss and end token.** The loss covers the response tokens only, the end token included. Every answer
-ends with the model's own EOS (`data.end_token: eos`: `<|endoftext|>` for Qwen3, `</s>` for EuroLLM), not
-with the template's `<|im_end|>`: a base model already uses its EOS to end a text, whereas `<|im_end|>` is
-untrained (EuroLLM's embedding of it is zero) and would have to be learned from nothing. The prompt still
-follows the chat template. `null` restores the template's token; a token name selects another one. Changing
-it builds a new cache and is not compatible with resuming older runs.
+**Loss and end token.** The loss covers the response tokens only, the end token included. Every
+answer ends with the model's own EOS (`data.end_token: eos`: `<|endoftext|>` for Qwen3, `</s>` for
+EuroLLM), not with the template's `<|im_end|>`: a base model already uses its EOS to end a text,
+whereas `<|im_end|>` is untrained (EuroLLM's embedding of it is zero). The prompt still follows the
+chat template. `null` selects the template's token; a token string selects that token. Changing it
+builds a new cache and is not compatible with resuming older runs.
 
 **Empty answers.** An empty assistant string is a legitimate answer (nothing to extract, nothing to
-change; #24). It is trained as the end token alone, so the model learns to answer nothing and stop.
-The statistics count such examples per split and task (`empty_targets`).
+change; #24). It is trained as the end token alone. The statistics count such examples per split
+and task (`empty_targets`).
 
-**Dropped examples.** The adapter drops and counts:
+**Dropped examples** (counted in the cache statistics):
 * no assistant target, or one whose content is missing or not a string (`invalid_target`);
 * a template that does not render as prompt + response;
 * no end token;
-* a text containing a control token such as `<|im_end|>` or the EOS string (`control_token_in_text`), which
-  would be read as chat structure or as the end of the answer;
+* a text containing a control token such as `<|im_end|>` or the EOS string
+  (`control_token_in_text`), which would be read as chat structure or end of answer;
 * longer than `max_length`;
-* split conflicts (`split_straddle`, `validation_overlap`; see below).
+* split conflicts (`split_straddle`, `validation_overlap`; below).
 
-The counts go into the cache statistics.
-
-**Validation.** The two splits never share a source key. The keys are `meta.sources[].component`,
-the export's connected document components; failing that, the document id, the record id or a hash of
+**Validation split.** The two splits never share a source key: `meta.sources[].component` (the
+export's connected document components), failing that the document id, the record id or a hash of
 the messages.
-* *From `data.train`:* each source key is assigned to validation with probability `val_fraction`
-  (seeded hash). An example goes to validation if all its keys are held out, to training if none
-  is. An example with keys in both partitions is dropped (`split_straddle`; 419 of 95k pilot
-  examples, mostly multi-document ones).
-* *Separate files:* `data.validation` exports are used whole. Training examples sharing any source
-  key with a validation example are dropped (`validation_overlap`).
+* *From `data.train`:* each source key goes to validation with probability `val_fraction` (seeded
+  hash). An example goes to validation if all its keys are held out, to training if none is, and is
+  dropped if it has keys in both (`split_straddle`; 419 of the 95,368 pilot examples, mostly
+  multi-document ones).
+* *Separate files:* `data.validation` exports are used whole; training examples sharing any source
+  key with them are dropped (`validation_overlap`).
 
-The cache build computes the distinct source keys of each split and their intersection
-(`stats.json` → `sources`, also in `run.json`), and refuses to continue if it is not empty.
+The cache build records the distinct source keys of each split and their intersection
+(`stats.json` → `sources`, also in `run.json`) and refuses to continue if it is not empty. The
+benchmark is held out at generation time (exclusion manifest, #4/#7); the validation split is for
+model selection.
 
-The benchmark stays held out at generation time (the exclusion manifest, #4/#7). The validation split
-is for model selection.
-
-**Cache.** Tokenisation runs once, in parallel processes, into
-`$CZECH_CORPUS_DATA/training/cache/<key>/` (`tokens.npy`, `index.npy`, `tasks.json`, `stats.json`).
-* *Key:* export contents, model revision, chat template, template kwargs, end token, `max_length`
-  and the split. Any change builds a new cache.
-* *Speed:* the pilot export (95k examples, 49.5M tokens) takes 18 s.
-* *Disposable:* it can be deleted at any time and rebuilt.
+**Cache.** Tokenisation runs once, in parallel processes, into `<cache_root>/<key>/` (`tokens.npy`,
+`index.npy`, `tasks.json`, `stats.json`). The key covers the export contents, model revision, chat
+template and kwargs, end token, `max_length` and the split, so any change builds a new cache. The
+pilot export (95k examples, 48.7M training tokens for Qwen3) takes about 18 s. The cache can be
+deleted at any time.
 
 ## Training
 
 **Precision.** Weights load in FP32. `training.bf16: true` runs forward and backward under BF16
-autocast, so master weights, gradients and the fused AdamW state (`adamw_torch_fused`) stay FP32.
+autocast; master weights, gradients and the fused AdamW state (`adamw_torch_fused`) stay FP32.
 
 **Loss normalisation.** The causal-LM loss is summed over supervised tokens and divided by the
 number of supervised tokens in the whole optimizer step: all accumulated micro-batches and, with
 `average_tokens_across_devices` (default), all DDP ranks. Every response token weighs the same
-whatever the batching. The CPU test checks this: one SGD step on two examples of different lengths
-gives the same weights as one micro-batch of 2 or as two accumulated micro-batches of 1.
+whatever the batching (checked by a CPU test).
 
-**Evaluation loss.** The mean over all supervised validation tokens, whatever the evaluation batch size,
-layout or number of GPUs: the ranks share the validation batches without repeating any example. (The Trainer's own value averages batch means and changes with the batch size; values from
-before #62 are not comparable.)
+**Evaluation loss.** The mean over all supervised validation tokens, whatever the evaluation batch
+size, layout or number of GPUs; ranks share the validation batches without repeating an example.
+(The Trainer's own value averages batch means; values from before #62 are not comparable.)
 
-**Batching** (`training.train_sampling_strategy`; `data.packing` replaces both, see
-[Efficiency](#efficiency)). Both are the Trainer's own samplers, fed the cached
-lengths and re-seeded from (seed, epoch), so a resumed run sees the same order:
+**Batching** (`training.train_sampling_strategy`, unless `data.packing`). Both are the Trainer's own
+samplers, fed the cached lengths and re-seeded from (seed, epoch), so a resumed run sees the same
+order:
 * `group_by_length` (default, the reference): shuffled, length-grouped, padded micro-batches of
   `per_device_train_batch_size`. The longest batch comes first, so an out-of-memory error shows at
   step 1.
-* `batch_rebalance`: a fixed number of samples per optimizer step, with micro-batch sizes varied to
-  balance padded cost across accumulation steps and ranks (dynamic micro-batching).
+* `batch_rebalance`: a fixed number of samples per optimizer step, micro-batch sizes varied to
+  balance padded cost across accumulation steps and ranks.
 
-**Batch plan.** Training logs the planned padding efficiency and the largest micro-batch in padded
-tokens. `data.max_tokens_per_device` is a preflight check: the run stops before training if the
-planned largest micro-batch exceeds it. It does not size batches by a token budget; micro-batches
-stay `per_device_train_batch_size` examples (or `batch_rebalance`'s sizes; with packing, equal shares of
-the step's tokens).
+**Batch plan.** `prepare` and `train` log the planned padding efficiency and the largest
+micro-batch in padded tokens. `data.max_tokens_per_device` is only a preflight check: the run stops
+if the planned largest micro-batch exceeds it. It does not size batches by a token budget.
 
-**Memory.** For a 151k-token vocabulary FP32 logits are about 0.6 MB per token, so by default logits are
-computed only for supervised positions (`model.supervised_logits_only`, 24% of the pilot tokens). With
-all logits (the setting of the table below), 8 × 3,553 tokens ran out of memory on 96 GB.
+**Memory.** For a 151k-token vocabulary FP32 logits are about 0.6 MB per token, so by default
+logits are computed only for supervised positions (`model.supervised_logits_only`; 24% of the
+pilot tokens). With all logits, 8 × 3,553 tokens ran out of memory on 96 GB; hence 4 per device in
+the reference preset (peak 62–65 GiB at the longest micro-batch, 4 × 3,553).
 
-**Reference configuration** (`configs/training/qwen3-0.6b-pilot.yaml`, verified on RTX PRO 6000, 96 GB):
+## Optimized path
 
-| setting | 1 GPU | 4 GPUs (DDP) |
-|---|---|---|
-| `per_device_train_batch_size` | 4 | 4 |
-| `gradient_accumulation_steps` | 16 | 4 (`--set`) |
-| samples per optimizer step | 64 | 64 |
-| `per_device_eval_batch_size` | 8 | 8 |
-| `data.max_tokens_per_device` (preflight) | 16384 | 16384 |
-| peak memory (longest micro-batch, 4 × 3,553) | 62.3 GiB | 64.5 GiB |
-
-The model revision is pinned to a commit in the config.
-
-## Resuming
-
-`--resume` continues from the last checkpoint in `checkpoints/`. Before training it compares the run
-with the stored `config.yaml` and `run.json`:
-* **Config** (ClearML section excluded): must match, or pass `--allow-config-change`.
-* **Data:** the tokenised cache key must match. It covers the export contents, tokenizer, template,
-  `max_length` and split, so an export regenerated under the same path is caught. Always refused.
-* **Model:** the resolved commit must match, so a branch such as `main` that moved is caught. Always
-  refused. Model and tokenizer are loaded from the resolved commit, never from the branch name.
-* **Batch layout:** a different world size or samples per step changes what the remaining steps
-  mean (data order, effective batch). Refused unless `--allow-config-change`, which logs a warning.
-
-SIGTERM (`kill`, scheduler preemption) stops the run; resume from the last saved checkpoint.
-
-## Outputs
-
-Everything goes to `$CZECH_CORPUS_DATA/training/runs/<name>/`, on the data filesystem: models trained
-on restricted texts are never committed or uploaded.
-
-| path | contents |
-|---|---|
-| `config.yaml` | the resolved config; `--resume` checks it |
-| `run.json` | config hash, model commit, end token and template kwargs, cache key and data statistics (with the split's source counts), batch plan, git commit, versions, GPUs, start/finish, final metrics, resume count |
-| `checkpoints/checkpoint-N/` | resumable Trainer state (FP32 weights, optimizer, scheduler, RNG, tokenizer); `save_total_limit` kept |
-| `final/` | the inference export |
-| `clearml_task_id` | so a resumed run continues the same ClearML task |
-
-**Export** (`final/`, or `czech-train export` for a checkpoint):
-* a BF16 HF model with the chat template and the base model's *original* tokenizer files (re-saving them
-  changed EuroLLM's tokenisation; the export checks that the result tokenises as in training);
-* `generation_config.json` with the end-of-response token first in `eos_token_id`;
-* `czech_train.json` with run, step, base model and revision, `chat_template_kwargs`, end token,
-  config hash and cache key.
-
-Serve it with the same `chat_template_kwargs`; no stop settings are needed, vLLM reads the EOS from
-`generation_config.json`. Checked with vLLM 0.35 on 40 validation prompts with short answers each, for
-Qwen3-0.6B, EuroLLM-1.7B and Qwen3.5-2B after 20–60 training steps: every answer stopped by itself and all prompt
-tokens were identical to those of training.
-
-## ClearML
-
-**What is sent.** Only the main process reports:
-* configurations: `config`, `run` and per-task data statistics;
-* the Trainer's scalars: loss, grad norm, learning rate, tokens/s, eval loss and peak GPU memory;
-* end-of-training summaries.
-
-**What is never sent.** The task is created with `output_uri=False` (no artifact or model upload,
-whatever `default_output_uri` says) and `auto_connect_frameworks=False` (no `torch.save` hooks, so
-checkpoints are not even registered as models). Nothing else is sent: no weights, checkpoints or
-examples.
-
-**Resumed runs** continue the same task (`clearml_task_id`) with ClearML's automatic iteration
-offset disabled (`continue_last_task=0` with the stored task id). The Trainer's scalars already use
-absolute global steps, so a resumed run's curves continue at the right steps.
-
-**SIGTERM.** Online, ClearML's own SIGTERM handler swallowed the signal: the process ran its exit
-callback and kept training. The tracker replaces it with a handler that closes the task (at most
-30 s) and then terminates with the default action.
-
-**Offline mode.** Without credentials the session is stored under `~/.clearml/cache/offline/` and can
-be uploaded later with `clearml-task --import-offline-session <zip>`. The same happens, with a warning,
-when the configured API server does not answer its ping within 10 s: the ClearML client retries a failing
-server without a time limit, so `Task.init` hung for as long as the server returned HTTP 502 (seen on
-2026-12-23).
-
-## Verified
-
-* **CPU tests** (`tests/test_train.py`, a tiny Qwen3 with an offline tokenizer):
-  * config overrides;
-  * encoding: prompt equal to the served prompt, labels, end token, error reasons;
-  * empty answers trained as the end token alone;
-  * source-disjoint validation, both from `val_fraction` (multi-source examples) and from explicit
-    validation files, checked as the actual intersection of source keys;
-  * `push_to_hub` and `hub_*` refused;
-  * cache reuse and invalidation; parallel and serial tokenisation give the same result;
-  * collator; per-epoch sampler seeding and coverage;
-  * ClearML init arguments, including the resume with offset 0;
-  * train → export, with the generation config checked;
-  * resume from a checkpoint, bit-identical to the uninterrupted run; resume refused after the export
-    changed, after a model commit change and (without the flag) after a world-size change;
-  * per-token loss normalisation across accumulation.
-* **Qwen3-0.6B-Base on the pilot export, RTX PRO 6000 (smoke runs, not tuned):**
-
-  | run | steps × samples | throughput | peak memory | eval loss |
-  |---|---|---|---|---|
-  | 1 GPU, 4 × 16 accumulation | 60 × 64 | 14–18k tokens/s (183 s incl. evaluation) | 62.7 GiB | 0.551 (step 30) → 0.432 (step 60) |
-  | DDP 4 GPUs, 4 × 4 accumulation × 4 | 40 × 64 | 24–28k tokens/s | 64.4 GiB | 0.976 (step 0) → 0.476 → 0.414 |
-
-  Resuming the DDP run from step 20 reproduced the step-30/40 losses and eval loss to about 1e-4
-  (GPU nondeterminism). The exported model served with vLLM, stopped at `<|im_end|>` and produced
-  well-formed answers.
-* **Reference configuration, online ClearML (semant.cz):**
-  * *1 GPU:* run SIGTERMed after checkpoint 10, then `--resume`d to step 20. On the server, train
-    loss is at steps 1–20 and eval at 0, 10 and 20, with no offset. Losses match an uninterrupted
-    run to about 1e-4. The task has no artifacts, no input or output models, and `output_uri` is None.
-  * *4-GPU DDP:* 12 steps with `--set training.gradient_accumulation_steps=4`. Peak 64.5 GiB, eval
-    batch 8 fine.
-* **Pilot estimate:** 94k training examples, 48.7M tokens, 1,471 steps of 64 samples per epoch. That
-  is roughly 1 h per epoch on one GPU at the reference throughput, before #62.
-
-## Efficiency
-
-**The optimized path** (`qwen3-0.6b-pilot-fast.yaml`) changes three things; data, loss, optimizer and
+`qwen3-0.6b-pilot-fast.yaml` changes three things against the reference; data, loss, optimizer and
 precision stay the same:
-* `data.packing: true`: a micro-batch is whole examples concatenated without padding. Every optimizer
-  step is 64 *random* examples (not length-grouped), split into micro-batches of nearly equal token
-  counts, across accumulation steps and ranks.
-* `model.attn_implementation: flash_attention_2`: a prebuilt kernel (`kernels-community/flash-attn2`),
-  given the example boundaries, so attention never crosses examples.
-* `model.compile_layers: true`: `torch.compile` of each decoder layer with dynamic shapes. It fuses the
-  element-wise work (RMSNorm, rotary embedding, MLP), which otherwise takes about a third of the GPU time.
+* `data.packing: true`: a micro-batch is whole examples concatenated without padding. Every
+  optimizer step is 64 *random* examples (not length-grouped), split into micro-batches of nearly
+  equal token counts across accumulation steps and ranks.
+* `model.attn_implementation: flash_attention_2`: a prebuilt kernel
+  (`kernels-community/flash-attn2`, via the `kernels` package, a dependency of transformers 5), given the
+  example boundaries, so attention never crosses examples.
+* `model.compile_layers: true`: `torch.compile` of each decoder layer with dynamic shapes. It fuses
+  the element-wise work (RMSNorm, rotary, MLP), otherwise about a third of the GPU time. About 15 s
+  at the start.
 
-**Measured** on the pilot export with `czech-train bench` (RTX PRO 6000 Blackwell Max-Q, 300 W; 64 examples
-per step, 100 steps after 15 warm-up steps). Peak memory is measured over training steps, including the planned
-micro-batches with the most tokens and with the most supervised tokens. It does not cover evaluation,
-checkpoints or export, and is not a guarantee for a whole run:
+**Packing check.** With `data.packing`, `train` and `bench` first replace one packed example by
+other tokens and require the loss of the next one to stay bit-identical, and stop otherwise. This
+catches attention without the block mask and recurrent layers that ignore example boundaries.
+
+**Packing and `use_cache`.** With SDPA and a model's default `use_cache=True`, transformers does
+not build the mask that separates packed examples. The packed collator therefore passes
+`use_cache=False`; keep it when changing the collator.
+
+**Measured (2026-12-22)** with `czech-train bench` on the pilot export (RTX PRO 6000 Blackwell
+Max-Q, 300 W; 64 examples per step, 100 steps after 15 warm-up). Peak memory is allocated memory
+over training steps, including the planned micro-batches with the most tokens and the most
+supervised tokens; it does not cover evaluation, checkpoints or export.
 
 | configuration (examples × accumulation) | tokens/s | response tokens/s | examples/s | step | peak memory | GPU util. | pilot epoch |
 |---|---|---|---|---|---|---|---|
@@ -308,39 +260,32 @@ checkpoints or export, and is not a guarantee for a whole run:
 | reference, 2 GPUs (4 × 8 × 2) | 31.5k | 7.7k | 60.5 | 1.06 s | 68.8 GiB | 86% | 26 min |
 | **optimized, 2 GPUs (32 × 1 × 2)** | **81.8k** | 19.9k | 156.6 | 0.41 s | 52.4 GiB | 99% | **10 min** |
 
-Two GPUs give 1.8× one GPU at the same 64 examples per step.
-Padding efficiency is 0.997 for the length-grouped reference and 1.0 packed: the gain is not from padding
-but from faster attention, fused operations and larger micro-batches. What remains is mostly
-matrix multiplication at the card's power limit. Compilation takes about 15 s at the start.
+* Two GPUs give 1.8× one GPU at the same 64 examples per step.
+* Padding efficiency is 0.997 for the length-grouped reference and 1.0 packed: the gain comes from
+  faster attention, fused operations and larger micro-batches, not from padding. What remains is
+  mostly matrix multiplication at the card's power limit.
+* **Production estimate (rough).** The production export (905,235 examples) is about 10× the
+  pilot export's size, i.e. roughly 480M Qwen3 tokens, about 3 h per epoch on one GPU with the
+  `-fast` preset. Run `czech-train prepare` on it for the real token count.
 
-**Time estimates** at 46.5k tokens/s: a pilot epoch (48.7M tokens) 17 min. The production data (#9), as
-sampled on 2026-12-22, has 707k instances; at the pilot's mean lengths that is about 350M tokens, or
-**2.1 h per epoch** on one GPU. This is rough: 202k of them are of tasks the pilot did not have. Run
-`czech-train prepare` on the final export for the real token count.
-
-**Correctness.** Gradients of a full step (64 real examples), compared with the same step in FP32:
+**Correctness.** Gradients of a full step (64 real examples), against the same step in FP32:
 
 | cosine similarity to the FP32 gradient | step A | step B |
 |---|---|---|
 | reference (BF16, SDPA, padded) | 0.9893 | 0.9995 |
 | optimized | 0.9995 | 0.9995 |
 
-The number of targets is identical and all parameters get gradients. In 60-step runs the initial eval loss agrees
-(0.7364, reference 0.7362); after 60 steps it was 0.350 (reference 0.372, one run each). Resuming the
-optimized run from step 30 gave weights within 1e-4 of the uninterrupted ones. CPU tests check loss and
-gradients of packed against padded batches, sampler coverage and balance, and packed resume.
+The number of targets is identical and all parameters get gradients. In 60-step runs the initial
+eval loss agreed (0.7364, reference 0.7362); after 60 steps it was 0.350 (reference 0.372, one run
+each). Resuming the optimized run from step 30 gave weights within 1e-4 of the uninterrupted ones.
 
 **Tried and not used:**
-* *Liger kernels* (RMSNorm, rotary, SwiGLU): same speed as compiled layers in a short test (46–48k
-  tokens/s), an extra dependency. Its fused cross-entropy was slower (21–29k tokens/s) and saved
-  3–6 GiB on top of supervised-only logits.
+* *Liger kernels* (RMSNorm, rotary, SwiGLU): same speed as compiled layers (46–48k tokens/s), an
+  extra dependency. Its fused cross-entropy was slower (21–29k tokens/s) and saved 3–6 GiB on top
+  of supervised-only logits.
 * *FlashAttention 3:* the prebuilt kernel does not support Blackwell GPUs.
-* *Activation checkpointing* (`training.gradient_checkpointing`): halves the speed on an RTX 4090; see
-  [24 GB GPUs](#24-gb-gpus). *Unsloth:* not tested.
-
-**Packing and `use_cache`.** With SDPA and a model's default `use_cache=True`, transformers does not build
-the mask that separates packed examples, and they silently attend to each other. The packed collator
-therefore passes `use_cache=False`; keep it when changing the collator.
+* *Activation checkpointing* (`training.gradient_checkpointing`): halves the speed on an RTX 4090
+  ([24 GB GPUs](#24-gb-gpus)). *Unsloth:* not tested.
 
 ### 24 GB GPUs
 
@@ -366,8 +311,7 @@ local part of the pilot regenerated on this machine (see *Data* below), 48k exam
 | **+ budget 0.3 + chunked loss, 16 × 4: preset** | **22.8k** | 7.8k | 48.7 | 1.31 s | 16.3 GiB | 17.6 GiB | 98% | 427 W | **36 min** |
 | budget 0.3 without chunked loss, 16 × 4 | out of memory (2.4 GiB of logits) | | | | | | | | |
 
-*Pilot epoch* is the pilot export's 48.7M tokens at the measured rate. The production data (#9), roughly 350M
-tokens (see above), would take about **4.3 h per epoch**. The PRO 6000 `-fast` preset is 2.0× faster.
+*Pilot epoch* is the pilot export's 48.7M tokens at the measured rate. The production export, roughly 480M tokens (above), would take about **5.9 h per epoch**. The PRO 6000 `-fast` preset is 2.0× faster.
 
 **End to end** with the preset and `--memory-gib 17.5`:
 * 120 steps with validation at 0, 40, 60 (after the resume), 80 and 120. The eval loss went 0.459 → 0.163 → 0.148 → 0.138 → 0.132.
@@ -435,44 +379,123 @@ the longest example.
 
 ## Models
 
-Any causal LM that transformers loads can be trained by setting `model.name` and `model.revision`. Presets with
-the optimized path, all 64 examples per step on one RTX PRO 6000. Measured over 25–50
-steps, the 0.6B over 100:
+Any causal LM that transformers loads can be trained by setting `model.name` and `model.revision`.
+Measured with `bench` (2026-12-22) on one RTX PRO 6000, 64 examples per step, over 25–50 steps
+(the 0.6B over 100):
 
-| preset | pilot tokens | micro-batch | tokens/s | peak memory | pilot epoch | production epoch (rough) |
-|---|---|---|---|---|---|---|
-| `qwen3-0.6b-pilot-fast` | 48.7M | 32 × 2 | 46.5k | 47.9 GiB | 17 min | 2.1 h |
-| `qwen3-1.7b-pilot` | 48.7M | 16 × 4 | 19.8k | 55.8 GiB | 41 min | 5 h |
-| `qwen3-4b-pilot` | 48.7M | 4 × 16 | 7.1k | 79.8 GiB | 1.9 h | 14 h |
-| `eurollm-1.7b-pilot` | 37.5M | 16 × 4 | 24.1k | 42.3 GiB | 26 min | 3 h |
-| `qwen3.5-2b-pilot` | 39.7M | 8 × 8 | 14.0k | 50.3 GiB | 47 min | 6 h |
+| preset | pilot tokens | micro-batch | tokens/s | peak memory | pilot epoch |
+|---|---|---|---|---|---|
+| `qwen3-0.6b-pilot-fast` | 48.7M | 32 × 2 | 46.5k | 47.9 GiB | 17 min |
+| `qwen3-1.7b-pilot` | 48.7M | 16 × 4 | 19.8k | 55.8 GiB | 41 min |
+| `qwen3-4b-pilot` | 48.7M | 4 × 16 | 7.1k | 79.8 GiB | 1.9 h |
+| `eurollm-1.7b-pilot` | 37.5M | 16 × 4 | 24.1k | 42.3 GiB | 26 min |
+| `qwen3.5-2b-pilot` | 39.7M | 8 × 8 | 14.0k | 50.3 GiB | 47 min |
 
-Compare models by epoch time, not tokens/s: for the same Czech examples EuroLLM needs 23% fewer tokens than Qwen3,
-and Qwen3.5 18% fewer. The same factor applies at inference.
+Compare models by epoch time, not tokens/s: for the same Czech examples EuroLLM needs 23% fewer
+tokens than Qwen3, and Qwen3.5 18% fewer. The same factor applies at inference. Production epochs
+are roughly 10× the pilot epoch (above).
 
-**Packing check.** With `data.packing`, `train` and `bench` first replace one packed example by other tokens and
-require the loss of the next one to stay bit-identical, and stop otherwise. This catches attention
-without the block mask and recurrent layers that ignore example boundaries.
+**Qwen3.5** has recurrent layers (gated delta net with a short convolution) in 18 of its 24 layers.
+Without `flash-linear-attention` (`uv pip install flash-linear-attention`; not in the `train`
+extra) they are very slow. To pack, they also need `causal-conv1d` built against torch's CUDA
+version (13.2 at the time of writing), which needs a matching CUDA toolkit to build. The preset therefore uses padded `batch_rebalance` batches
+(padding efficiency 0.88), which are safe because the layers only look back. Compilation takes
+about 3 min.
 
-**Qwen3.5** has recurrent layers (gated delta net with a short convolution) in 18 of its 24 layers. Without
-`flash-linear-attention` they are very slow; to pack, they also need `causal-conv1d`, which must be compiled with
-torch's CUDA version (13.2; the machine has 12.4). So the preset uses padded batches (`batch_rebalance`, padding
-efficiency 0.88), which are safe because the layers only look back. Compilation takes about 3 min.
-Packing would make it faster.
+**Models without a chat template** (EuroLLM base, SmolLM3 base) need `data.chat_template`, a Jinja
+file; `configs/training/templates/chatml.jinja` fits those with `<|im_start|>`/`<|im_end|>` tokens.
+The export contains it.
 
-**Stopping.** With the native EOS, 12 of 12 greedy validation answers of EuroLLM-1.7B stopped after 60
-training steps, and 10 of 12 of Qwen3-1.7B after 30 (limit 120 new tokens). With `<|im_end|>` it was 0 of 12 for both.
+**Stopping.** With the native EOS, 12 of 12 greedy validation answers of EuroLLM-1.7B stopped after
+60 training steps, and 10 of 12 of Qwen3-1.7B after 30 (limit 120 new tokens). With `<|im_end|>`
+as end token it was 0 of 12 for both.
 
-**Models without a chat template** (EuroLLM base, SmolLM3 base) need `data.chat_template`, a Jinja file;
-`configs/training/templates/chatml.jinja` fits those with `<|im_start|>`/`<|im_end|>` tokens. The export contains it.
+## Resuming
+
+`--resume` continues from the last checkpoint in `checkpoints/`. Before training it compares the
+run with the stored `config.yaml` and `run.json`:
+
+| check | on mismatch |
+|---|---|
+| config (ClearML section excluded) | refused unless `--allow-config-change` |
+| tokenised cache key (export contents, tokenizer, template, `max_length`, split) | always refused; catches an export regenerated under the same path |
+| resolved model commit | always refused; catches a moved branch. Model and tokenizer load from the commit |
+| batch layout (world size, samples per step) | refused unless `--allow-config-change` (logs a warning) |
+
+SIGTERM (`kill`, scheduler preemption) stops the run; resume from the last saved checkpoint.
+
+## Outputs and export
+
+Everything goes to `<output_root>/<name>/` on the data filesystem: models trained on restricted
+texts are never committed or uploaded.
+
+| path | contents |
+|---|---|
+| `config.yaml` | the resolved config; `--resume` checks it |
+| `run.json` | config hash, model commit, end token and template kwargs, cache key and data statistics (with the split's source counts), batch plan, git commit, versions, GPUs, start/finish, final metrics, resume count |
+| `checkpoints/checkpoint-N/` | resumable Trainer state (FP32 weights, optimizer, scheduler, RNG, tokenizer); `save_total_limit` kept |
+| `final/` | the inference export |
+| `clearml_task_id` | so a resumed run continues the same ClearML task |
+
+**Export** (`final/`, or `czech-train export` for a checkpoint):
+* a BF16 HF model with the chat template and the base model's *original* tokenizer files
+  (re-saving them changed EuroLLM's tokenisation; the export checks that the result tokenises as in
+  training);
+* `generation_config.json` with the end-of-response token first in `eos_token_id`;
+* `czech_train.json`: run, step, base model and revision, `chat_template_kwargs`, end token, config
+  hash and cache key.
+
+Serve it with the same `chat_template_kwargs`; no stop settings are needed, because vLLM reads the
+EOS from `generation_config.json`. Checked (2026-12-22, vLLM 0.35) on 40 validation prompts with
+short answers each for Qwen3-0.6B, EuroLLM-1.7B and Qwen3.5-2B after 20–60 training steps: every
+answer stopped by itself and all prompt tokens were identical to those of training.
+
+## ClearML
+
+* **Sent** (main process only): configurations (`config`, `run`, per-task data statistics); the
+  Trainer's scalars (loss, grad norm, learning rate, tokens/s, eval loss, peak GPU memory);
+  end-of-training summaries.
+* **Never sent:** the task is created with `output_uri=False` (no artifact or model upload,
+  whatever `default_output_uri` says) and `auto_connect_frameworks=False` (no `torch.save` hooks, so
+  checkpoints are not registered as models). No weights, checkpoints or examples.
+* **Resumed runs** continue the same task (`clearml_task_id`) with the automatic iteration offset
+  disabled (`continue_last_task=0`). The Trainer's scalars use absolute global steps, so curves
+  continue at the right steps.
+* **SIGTERM.** Online, ClearML's own handler swallowed the signal and training continued. The
+  tracker replaces it with a handler that closes the task (at most 30 s) and then terminates.
+* **Offline mode.** The session is stored under `~/.clearml/cache/offline/`; upload it later with
+  `clearml-task --import-offline-session <zip>`. A run also reports offline, with a warning, when
+  the configured API server does not answer its ping within 10 s.
+* **Stalls.** The offline `close()` once stalled after a finished run; it is capped at 300 s with a
+  warning, and outputs are written before it. `Task.init` hangs while the server fails: the
+  client retries without a time limit, as it did with HTTP 502 on 2026-12-23, the likely cause of an
+  earlier unreproduced stall. Hence the ping above; should `Task.init` hang anyway, a watchdog writes
+  all thread stacks to the log after 120 s.
+
+## Tests and verified runs
+
+**CPU tests** (`tests/test_train.py`, a tiny Qwen3 with an offline tokenizer, about 30 s): config
+overrides and refused keys; encoding equal to the served prompt, labels, end token and drop
+reasons; empty answers; source-disjoint validation (both modes); cache reuse and invalidation,
+parallel = serial tokenisation; collators and samplers (seeding, coverage, packed balance and
+resume); packed vs padded loss and gradients; the packing check; bench memory probes; eval loss
+independent of batching; ClearML init arguments; train → export → resume bit-identical to an
+uninterrupted run; resume refusals; per-token loss normalisation; two ranks = one.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_train.py
+```
+
+**Verified on GPUs (2026-12-22, before the #62 changes):**
+- a 1-GPU and a 4-GPU DDP smoke run of the reference preset on the pilot export;
+- resuming the DDP run from step 20 reproduced the later losses to about 1e-4;
+- an online ClearML run, SIGTERMed and resumed, reported without an iteration offset.
+
+Current throughput is in [Optimized path](#optimized-path).
 
 ## Known limits
 
-* The 24 GB preset is verified on an RTX 4090 (above), with the local part of the pilot rather than the full
-  pilot export. Not measured on an A5500. The A5500 is slower than a 4090, but its memory is the same.
-* In #62 DDP was measured on 2 GPUs; 4 were not free.
-* In one of the smoke runs, ClearML's offline `close()` stalled after the run had finished. It is now
-  capped at 300 s with a warning; outputs are written before the close.
-* `Task.init` hangs while the ClearML server fails, as it did with HTTP 502 on 2026-12-23. That is the likely
-  cause of an earlier stall that could not be reproduced. The tracker now pings the server first and reports
-  offline if it does not answer. If `Task.init` hangs anyway, a watchdog writes all thread stacks to the log after 120 s.
+* The 24 GB preset is verified on an RTX 4090 with the local part of the pilot, not the full pilot
+  export ([24 GB GPUs](#24-gb-gpus)); not measured on an A5500 (same memory, slower).
+* The optimized path was measured with DDP on 2 GPUs only; the 4-GPU runs used the reference path.
+* No training run on the production export yet.

@@ -1,23 +1,21 @@
-# Teacher-based canonical targets (#23)
+# Teacher-generated targets (#23)
 
-The teacher path turns sampled instances (#21) into canonical records with a teacher LLM through
-the #5 runner. It adds:
-* controlled, versioned teacher prompts;
-* task adapters that parse answers and compute offsets and item ids in code;
-* validation, bounded retries and resumable state;
-* teacher configuration per task or family.
+How `czech_gen` gets targets from a teacher LLM through the `czech-infer` runner: prompts, answer
+parsing, validation policy, retries, the attempt ledger, teacher identity and the `teacher-run`
+loop. This machinery is shared by every teacher generator; this page also documents the first
+adapters (NER, summary, modernization, translation, retrieval, morphology). The other teacher
+tasks are in [teacher_generation_ext.md](teacher_generation_ext.md),
+[generation_rag.md](generation_rag.md) and [generation_evaluation.md](generation_evaluation.md);
+the shared schema and run model are in [generation.md](generation.md).
 
-It builds on `czech_gen` (docs/generation.md); the records use the shared `gen-0.1` schema and are
-rendered by the #3 renderers without another teacher call.
-
-* `czech_gen/teacher.py`: jobs, attempts, the ledger, retries, teacher identity, the runner loop.
-* `czech_gen/teacher_tasks.py`: teacher prompts and task adapters.
-* `czech_gen/morph_teacher.py`: the teacher route for morphology (lemmas, UPOS, features of text
-  without manual annotation).
-* `czech_gen/answers.py`: final answer, JSON and plain-text parsing.
-* `czech_gen/anchor.py`: offsets and item ids.
-* `configs/generation/teacher_smoke.yaml`, `configs/generation/teacher_morphology.yaml`: smoke
-  configurations.
+| file | contents |
+|---|---|
+| `czech_gen/teacher.py` | jobs, attempts, ledger, retries, teacher identity, the runner loop |
+| `czech_gen/teacher_tasks.py` | prompts and adapters of the tasks below |
+| `czech_gen/morph_teacher.py` | the teacher route for morphology |
+| `czech_gen/answers.py` | final-answer extraction, JSON and plain-text parsing |
+| `czech_gen/anchor.py` | offsets and item ids (`IdMap`) |
+| `configs/generation/teacher_smoke.yaml`, `teacher_morphology.yaml` | smoke configs |
 
 ## Supported tasks
 
@@ -44,6 +42,7 @@ catalogue default.
 | `summary` | no `length` configured; `language_of_summary` other than cs |
 | `modernize` | `preserve: quotations` |
 | `translate` | no `direction`, or an X → cs direction (references come from humans or the pivot, #22) |
+| `query_teacher` | `query_intent` other than factual (document-free intents: `topic_bundle`, [generation_rag.md](generation_rag.md)) |
 | `relevance_grades` | `criteria: user_defined` |
 | `rank_from_grades` | `cutoff` other than none |
 | `highlight_teacher` | `granularity` clause or phrase |
@@ -116,7 +115,7 @@ validator in the record's own input context. If the task's default representatio
 a target, another supported representation must render and pass instead. Example: a span across
 an OCR line break cannot be shown in a one-line-per-span list, but can be in JSON or inline tags.
 
-**Policy (review of #26, docs/tasks.md).** The selected teacher's semantic and linguistic
+**Policy (docs/tasks.md).** The selected teacher's semantic and linguistic
 decisions are trusted. Generation enforces what is mechanically verifiable or explicitly
 requested: schema and types, ids, coverage, inventories, exact anchoring, requested counts and
 limits, requested structure. Proxies that a valid answer can fail (language id, length ratios,
@@ -204,7 +203,7 @@ usage). The state of every job is a fold over the ledger, so every step can be r
 ## Running
 
 ```yaml
-teachers:                         # profiles: a #5 endpoint config plus overrides
+teachers:                         # profiles: a runner endpoint config (#5) plus overrides
   gemma-31b: {endpoint: configs/teachers/gemma-4-31b.nothink.yaml, concurrency: 64}
   gpt-oss:   {endpoint: configs/teachers/gpt-oss-120b.medium.yaml, base_url: http://127.0.0.1:8017/v1}
 teacher: {profile: gemma-31b, max_attempts: 3}      # defaults
@@ -250,9 +249,10 @@ uv run czech-gen validate    ...
 uv run czech-gen teacher-status --config ... --out DIR
 ```
 
-* **`teacher-run`.** It issues requests, sends them through the #5 runner in-process and
-  collects the answers, round after round. It stops when no job is open, or when a round brings
-  no new answer. Each profile has one resumable runner directory,
+* **`teacher-run`.** It issues requests, sends them through the inference runner (#5) in-process and
+  collects the answers, round after round. It stops when no job is open, when a round brings
+  no new answer, or after `--max-rounds` (default 10); open jobs then leave the run unfinished
+  (`validate --complete` fails, `status` lists them). Each profile has one resumable runner directory,
   `<run>/teacher/runs/<profile>.<endpoint fingerprint>`, and the request batches are kept
   (`teacher/requests/*.batch-NNN.jsonl`, immutable). `--base-url` and `--concurrency` override
   every profile, e.g. for a local port.
@@ -283,8 +283,7 @@ parameters, canonical target (`token_annotation`) and renderings.
   headings, lists or table rows), no line-break hyphenation (`-`, `=`, `¬` at a line end), no
   blank line. Tokens are words (`\w+`) and punctuation marks with exact offsets; only passages
   with one word per whitespace token are used (the units of the UD route), and passages with
-  forms that UD splits into two words (aby, kdyby, naň; a fixed list) are skipped. This is a
-  practical limitation of the first stage, not of the task. `period` (lemmatization) is the
+  forms that UD splits into two words (aby, kdyby, naň; a fixed list) are skipped. `period` (lemmatization) is the
   document's: before 1945 historical. Selected words are unique, alphabetic forms; POS tagging
   prefers categorially ambiguous forms (a fixed list). Feature identification picks such a word
   at random and requests the configured features, else 1–3 random features or "all"
@@ -320,59 +319,15 @@ parameters, canonical target (`token_annotation`) and renderings.
   endpoint fingerprint and profile.
 * **Several targets from one call.** `ret.query_generate` records feed both retrieval tasks.
 
-## Smoke run (2026-12-21, before the review of #26)
+## Smoke run
 
-This run used the first adapter versions (NER prompt `ner-1`, which labelled every occurrence of a
-string; no teacher identity pinning) and the earlier, stricter validation: some of its rejections
-and retries below (copied 4-word sequences in queries, inexact single answer sentences) would now
-be accepted. The review changes are covered by tests; a rerun with the
-current adapters and the morphology route is pending (see the PR).
-
-The run used `configs/generation/teacher_smoke.yaml` (`mode: smoke`), v0.2 train with the
-bench-0.2 exclusions, and Gemma 4 31B IT non-thinking (the initial #6 choice) on one local GPU
-(vLLM 0.35, revision 842da379). It is stored in `$CZECH_CORPUS_DATA/generation/teacher-smoke-23c`.
-Two earlier runs are kept as `*.superseded-smoke`; they found the two problems fixed below.
-
-| task | instances | accepted | rejected | answers | first answer ok | accepted after a retry | input / output tokens |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| ext.ner | 24 | 22 | 2 | 28 | 22 | 0 | 20.7k / 2.7k |
-| sum.abstractive | 12 | 11 | 1 | 15 | 10 | 1 | 10.8k / 1.3k |
-| hist.modernize | 12 | 12 | 0 | 12 | 12 | 0 | 4.9k / 2.3k |
-| tr.translate (cs → en/de/sk) | 12 | 12 | 0 | 12 | 12 | 0 | 3.6k / 1.6k |
-| ret.query_generate | 24 | 23 | 1 | 34 | 17 | 6 | 18.1k / 5.3k |
-| ret.relevance_classify | 16 | 16 | 0 | 75 (one per candidate) | 75 | 0 | 30.0k / 2.9k |
-| ret.relevant_span_highlight | 10 | 10 | 0 | 10 | 10 | 0 | 3.8k / 0.1k |
-| ret.rerank (projection) | 16 | 16 | 0 | 0 | – | – | – |
-| **total** | **126** | **122** | **4** | **186** | | | **92k / 16k** |
-
-* **Time.** 186 requests, 115 s of wall time for the whole chain, including three `sample` steps
-  (9 s each for the pool).
-* **Validation and rendering.** `validate` finds no problem in the 126 records. Every accepted
-  record renders, and passes the #3 validator, in every applicable representation: 383
-  renderings.
-* **Resuming.** A second `teacher-run` sends nothing.
-* **Rejections that stand:**
-  * NER (2): the teacher alters the spelling of mentions ("Sedláèkové" for "Sedláčkové",
-    "Čěchách"), also after feedback.
-  * Summary (1): two sentences where one was asked.
-  * Queries (1): a vague query ("Kde sídlí vydavatel tohoto díla?") whose answer sentence was not
-    quoted exactly in three attempts.
-* **What retries fixed.** Six of the seven query items rejected on the first answer (a copied
-  4-word sequence or an inexact quotation), and one summary that was one word over the limit.
-* **Fixed after the first runs:**
-  * OCR line-break hyphenation in mentions and quotations: the teacher writes "povodňových" for
-    "povodňo-\nvých". It is now matched loosely, with exact source offsets.
-  * The default-representation check that rejected correct multi-line spans.
-  * Numbers next to each other merging into one number.
-* **Manual look at 15 records:**
-  * Targets are faithful. The light and full modernization degrees differ as intended. The
-    translations keep the lines.
-  * One questionable NER type: an award labelled `událost`.
-  * Relevance negatives from a 4,000-document BM25 sample are mostly easy, and one Wikipedia
-    candidate is raw infobox markup.
-  * A highlighted sentence includes a preceding heading, merged by the sentence splitter.
-
-  These are for the semantic review of #8.
+The first smoke run (2026-12-21, `teacher_smoke.yaml`, Gemma 4 31B non-thinking on local vLLM,
+stored in `$CZECH_CORPUS_DATA/generation/teacher-smoke-23c`) used earlier adapter versions and
+stricter checks: 126 instances, 122 accepted, every accepted record rendering in every
+applicable representation, and a second `teacher-run` sent nothing. Its remaining rejections
+show typical failure modes: NER mentions with altered spelling, a summary over the sentence
+limit, a query whose evidence was never quoted exactly. Results of the current adapters at scale
+are in [pilot.md](pilot.md) and [production.md](production.md).
 
 ## Limitations
 
@@ -398,15 +353,12 @@ Two earlier runs are kept as `*.superseded-smoke`; they found the two problems f
   language id.
 * **Morphology.** One teacher, silver labels trusted as given: no second annotator, judge or
   lexicon. Historical spelling is annotated as written. Passages with multiword tokens,
-  hyphenated compounds or decimal numbers are not sampled (first stage). Other morphology tasks
+  hyphenated compounds or decimal numbers are not sampled. Other morphology tasks
   (inflection, agreement) have no teacher route yet.
 * **Semantic quality.** Faithfulness, language, style, relevance and linguistic correctness are
   the teacher's; the diagnostic notes and a stratified sample are analysed in #8, and filters are
   added only where the pilot shows a benefit.
-* **Not covered here.** The other teacher and hybrid tasks of the catalogue, and teacher routes
-  for other tasks with annotation routes, have no adapter yet. New adapters subclass
-  `TeacherGenerator` (`requests` / `parse_part` / `combine` / `validate`, `SUPPORTED`, `route`)
-  and register in `registry.py`; the retry, ledger, identity, runner and validation machinery is
-  shared.
-* **Smoke only.** The smoke run is `mode: smoke` with a temporary teacher configuration. The final
-  teachers, prompts and mixture are chosen in #8.
+* **New adapters** subclass `TeacherGenerator` (`requests` / `parse_part` / `combine` /
+  `validate`, `SUPPORTED`, `route`) and are registered as described in
+  [generation.md](generation.md#adding-a-task-generator); the retry, ledger, identity, runner and
+  validation machinery is shared.

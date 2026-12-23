@@ -3,8 +3,8 @@
 A task spec (configs/generation/*.yaml, `tasks.<task_id>`):
 
     n: 200                         # instances wanted (raising it later extends the same sample)
-    sampler: generic_text          # registry name (fixtures.SAMPLERS)
-    generator: diacritics_strip    # registry name (fixtures.GENERATORS)
+    sampler: generic_text          # registry name (registry.py)
+    generator: diacritics_strip    # registry name (registry.py)
     select: {text_origin: [...], period: [...], genre: [...], source: [...], requires: [...]}
                                    # narrows the catalogue's sources.select; never widens it
     route: teacher                 # optional: a generation route of the task (catalogue
@@ -14,7 +14,8 @@ A task spec (configs/generation/*.yaml, `tasks.<task_id>`):
     unit: passage                  # default: the catalogue's sources.unit
     parameters: {removal: full, period: {choice: {contemporary: 1, historical: 1}}}
     mixture: {by: period_group, weights: {historical: 2, contemporary: 1}}
-    max_per_component: 1           # instances per split component within the task
+    max_per_component: 1           # documents per split component within the task
+    passages_per_document: 1       # passes over those documents (#9): non-overlapping main spans
     min_letter_ratio: 0.6
 
 Sampling goes through the eligible documents in a seeded hash order and fills a quota per
@@ -22,6 +23,13 @@ mixture cell (`round(n * w / sum(w))`). Each split component offers only its fir
 `max_per_component` documents of that order, whatever their cell, so each cell takes a prefix
 of a fixed candidate list: a larger n keeps every earlier instance (incremental runs) without
 exceeding the cap, and the same seed and pool always give the same instances.
+
+With `passages_per_document: k`, the candidate list is gone through k times. Pass j > 0 draws
+every position and parameter with the pass in the seed (SampleCtx.for_pass), and an instance
+whose main span overlaps a span already taken from that document for the task (in an earlier
+pass or in a continued run) is not used. A document therefore gives up to k distinct passages
+per task, and the prefix property holds as before: each cell takes a prefix of the fixed
+sequence of (pass, document) candidates.
 """
 
 from __future__ import annotations
@@ -53,11 +61,25 @@ class SampleCtx:
     def __init__(self, pool: SourcePool, cat: catmod.Catalogue, seed: int = 0, mode: str | None = None):
         self.pool, self.cat, self.seed, self.mode = pool, cat, seed, mode     # mode: the run's
 
+        self.pass_index = 0
+
+    def for_pass(self, k: int) -> "SampleCtx":
+        """The context of pass k over the candidates (passages_per_document): pass 0 is this
+        context; a later pass draws every position and parameter anew."""
+        if k == 0:
+            return self
+        other = SampleCtx(self.pool, self.cat, self.seed, self.mode)
+        other.pass_index = k
+        return other
+
+    def _salt(self, parts: tuple) -> tuple:
+        return parts + ("pass", self.pass_index) if self.pass_index else parts
+
     def u(self, *parts) -> float:
-        return stable_unit(self.seed, *parts)
+        return stable_unit(self.seed, *self._salt(parts))
 
     def rng(self, *parts) -> random.Random:
-        return random.Random(stable_hash(self.seed, *parts))
+        return random.Random(stable_hash(self.seed, *self._salt(parts)))
 
     def text_ok(self, text: str, spec: dict) -> bool:
         if len(text) > spec.get("max_chars", 12000):
@@ -172,11 +194,17 @@ def stratum_of(doc: dict, mixture: dict | None) -> str | None:
     return cell if cell in mixture["weights"] else None
 
 
-def sample_task(ctx: SampleCtx, spec: dict, sampler, used: set[str] | None = None) -> tuple[list[dict], dict]:
+def _overlaps(span: tuple[int, int], taken: list) -> bool:
+    return any(span[0] < b and a < span[1] for a, b in taken)
+
+
+def sample_task(ctx: SampleCtx, spec: dict, sampler, used: dict | set | None = None) -> tuple[list[dict], dict]:
     """Instances for one resolved spec, and statistics (eligible documents, per-cell counts,
-    cells left short). `used`: documents this task already used in continued runs; they are not
-    sampled again but still count towards max_per_component, so a continuation with the same
-    spec and seed gives exactly the instances a larger n would have added."""
+    cells left short). `used`: documents this task already used in continued runs (a set, or a
+    dict document -> main spans). With one passage per document they are not sampled again but
+    still count towards max_per_component, so a continuation with the same spec and seed gives
+    exactly the instances a larger n would have added. With passages_per_document > 1, only
+    their spans are avoided (a dict is needed)."""
     task = ctx.cat.task(spec["task_id"])
     mixture = spec.get("mixture")
     left = quotas(spec["n"], mixture)
@@ -192,31 +220,47 @@ def sample_task(ctx: SampleCtx, spec: dict, sampler, used: set[str] | None = Non
         if per_comp[d["component"]] < spec["max_per_component"]:
             per_comp[d["component"]] += 1
             candidates.append(d)
-    out, tried, no_input, skipped_used = [], 0, 0, 0
-    for d in candidates:
-        if all(v <= 0 for v in left.values()):
-            break
-        if used and d["id"] in used:
-            skipped_used += 1
-            continue
-        cell = stratum_of(d, mixture)
-        if cell is None or left.get(cell, 0) <= 0:
-            continue
-        tried += 1
-        inst = sampler.make(ctx, task, spec, d, {"cell": cell, **({"by": mixture["by"]} if mixture else {})})
-        if inst is None:
-            no_input += 1
-            continue
-        primary = primary_source(inst)
-        if primary is None or primary["doc_id"] != d["id"]:
-            raise ValueError(f"sampler {sampler.name}: the primary source of {inst['instance_id']} must be the "
-                             f"sampled document {d['id']} (role main, or context without a main source)")
-        left[cell] -= 1
-        out.append(inst)
+    passes = int(spec.get("passages_per_document", 1))
+    if passes < 1:
+        raise SpecError(f"{spec['task_id']}: passages_per_document must be at least 1")
+    if passes > 1 and used and not isinstance(used, dict):
+        raise SpecError(f"{spec['task_id']}: passages_per_document needs the spans of the continued runs")
+    taken: dict[str, list] = {k: list(v) for k, v in used.items()} if passes > 1 and used else {}
+    out, tried, no_input, skipped_used, overlapping = [], 0, 0, 0, 0
+    for k in range(passes):
+        pctx = ctx.for_pass(k)
+        for d in candidates:
+            if all(v <= 0 for v in left.values()):
+                break
+            if passes == 1 and used and d["id"] in used:
+                skipped_used += 1
+                continue
+            cell = stratum_of(d, mixture)
+            if cell is None or left.get(cell, 0) <= 0:
+                continue
+            tried += 1
+            inst = sampler.make(pctx, task, spec, d, {"cell": cell, **({"by": mixture["by"]} if mixture else {})})
+            if inst is None:
+                no_input += 1
+                continue
+            primary = primary_source(inst)
+            if primary is None or primary["doc_id"] != d["id"]:
+                raise ValueError(f"sampler {sampler.name}: the primary source of {inst['instance_id']} must be the "
+                                 f"sampled document {d['id']} (role main, or context without a main source)")
+            if passes > 1:
+                span = (primary["start"], primary["end"])
+                if _overlaps(span, taken.get(d["id"], [])):
+                    overlapping += 1
+                    continue
+                taken.setdefault(d["id"], []).append(span)
+            left[cell] -= 1
+            out.append(inst)
     got = Counter(i["strata"]["cell"] for i in out)
     stats = {"eligible_documents": len(eligible), "documents_tried": tried, "no_suitable_input": no_input,
              "wanted": want, "sampled": dict(got),
              "short": {k: want[k] - got.get(k, 0) for k in want if got.get(k, 0) < want[k]}}
-    if used is not None:
+    if used is not None and passes == 1:
         stats["used_in_continued_runs"] = skipped_used
+    if passes > 1:
+        stats["overlapping_spans"] = overlapping
     return out, stats

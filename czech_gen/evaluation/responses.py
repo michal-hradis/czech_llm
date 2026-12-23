@@ -31,6 +31,7 @@ Run config (a task spec):
 
 from __future__ import annotations
 
+import os
 import random
 from pathlib import Path
 
@@ -137,6 +138,15 @@ def feedback_text(errors: list[dict], rng: random.Random) -> str:
 _UPSTREAM: dict[tuple, dict[str, list[dict]]] = {}
 
 
+def run_path(run: str) -> Path:
+    """A from_runs entry: a path, in which environment variables are expanded (e.g.
+    $CZECH_CORPUS_DATA/generation/prod-local); an unset variable is an error."""
+    expanded = os.path.expandvars(run)
+    if "$" in expanded:
+        raise ValueError(f"from_runs: {run!r} names an unset environment variable")
+    return Path(expanded)
+
+
 def upstream_index(runs: list[str], tasks: list[str] | None, presenter,
                    mode: str | None = None) -> dict[str, list[dict]]:
     """Accepted upstream records the presenter can show, by primary document. A production run
@@ -145,7 +155,7 @@ def upstream_index(runs: list[str], tasks: list[str] | None, presenter,
     if key not in _UPSTREAM:
         idx: dict[str, list[dict]] = {}
         for run in runs:
-            for rec in read_records(Path(run)).values():
+            for rec in read_records(run_path(run)).values():
                 if rec["validation"]["status"] != "accepted" or (tasks and rec["task_id"] not in tasks):
                     continue
                 if not presenter.supported(rec):

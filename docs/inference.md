@@ -1,23 +1,104 @@
-# Inference runner (#5)
+# Inference runner and local serving
 
-`czech-infer` sends dataset requests to an OpenAI-compatible chat-completions endpoint and keeps a
-durable, resumable result per request. The same client, request/result format and CLI serve:
+`czech-infer` sends request files to an OpenAI-compatible chat-completions endpoint and keeps a
+durable, resumable result per request; `scripts/serve_vllm.sh` starts a local vLLM server for it.
+Read this to run a model on the benchmark, a judge, or any batch of generation requests.
 
-* **local vLLM** (teacher-model evaluation for #6, synthetic data generation for #7);
-* **OpenRouter** (hosted annotators and LLM judges for #4);
+The same client, request/result format and CLI serve:
+
+* **local vLLM**: teacher evaluation ([teachers.md](teachers.md)) and data generation
+  ([production.md](production.md));
+* **OpenRouter**: hosted silver annotators, LLM judges and closed reference models;
 * any other OpenAI-compatible API (`provider: openai`).
 
 Serving, inference and scoring are separate. vLLM serves a model (`scripts/serve_vllm.sh`),
 `czech-infer` runs requests, and `czech-bench` builds the requests and scores the exported
 predictions. Inference does not depend on the benchmark, so other request sets, e.g. generation
-prompts of #7, go through the same runner.
+prompts, go through the same runner.
 
 | | |
 |---|---|
 | code | `czech_infer/`: `config.py` (validation, fingerprint, request body), `client.py` (call, retries, response parsing), `store.py` (resumable results), `runner.py` (async execution, statistics), `sweep.py` (throughput sweep), `cli.py` |
-| configs | `configs/inference/`: `vllm_local.yaml`, `openrouter_primary.yaml`, `openrouter_secondary.yaml` |
+| configs | `configs/inference/`: `vllm_local.yaml` (template for a local model), `openrouter_primary.yaml`, `openrouter_secondary.yaml` (judges, annotators); one config per teacher model and setting in `configs/teachers/` |
 | server | `scripts/serve_vllm.sh` |
 | tests | `tests/test_infer.py` (mocked endpoints, no GPU or paid API needed) |
+
+## Usage
+
+Start a local server first ([Local vLLM serving](#local-vllm-serving)) or use an OpenRouter
+config with `OPENROUTER_API_KEY` set.
+
+```bash
+# check the endpoint, the model and (OpenRouter) its supported parameters
+uv run czech-infer models --config configs/inference/vllm_local.yaml
+
+# show the settings, the fingerprint and the first request body; send nothing
+uv run czech-infer run --config C.yaml --requests R.jsonl --out RUN --dry-run
+
+# run, or resume after an interruption or failures (same command)
+uv run czech-infer run --config C.yaml --requests R.jsonl --out RUN [--tasks a,b] [--ids F] [--limit N]
+
+uv run czech-infer status RUN --requests R.jsonl        # counts, top errors, throughput of the last session
+uv run czech-infer export RUN --requests R.jsonl --out P.jsonl [--strict] [--with-reasoning] [--with-meta]
+```
+
+The command-line options `--model`, `--base-url` and `--concurrency` override the config. A
+different model gives a different fingerprint and therefore needs a new output directory.
+
+### Benchmark evaluation
+
+```bash
+export CZECH_CORPUS_DATA=/path/to/czech_llm_data
+M=qwen3-30b-a3b; R=$CZECH_CORPUS_DATA/runs/$M; V="--version bench-0.2"
+uv run czech-bench requests $V --out $R/requests.jsonl                        # main cases (--all: + format variants)
+uv run czech-infer run --config configs/inference/vllm_local.yaml --requests $R/requests.jsonl --out $R/gen
+uv run czech-infer export $R/gen --requests $R/requests.jsonl --out $R/predictions.jsonl --strict
+uv run czech-bench score $V $R/predictions.jsonl --out $R/results.json --per-case $R/cases.jsonl
+
+# judge (another model family than the evaluated one), through the same runner
+uv run czech-bench judge-requests $V $R/predictions.jsonl --out $R/judge_requests.jsonl --model $M
+OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrouter_primary.yaml \
+    --requests $R/judge_requests.jsonl --out $R/judge
+uv run czech-infer export $R/judge --kind judgements --out $R/judgements.jsonl
+uv run czech-bench judge-score $V $R/predictions.jsonl $R/judgements.jsonl --results $R/results.json \
+    --retry-out $R/judge_retry.jsonl
+# retries: invalid (schema), missing or truncated judgements are in judge_retry.jsonl (see below)
+OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrouter_primary.yaml \
+    --requests $R/judge_retry.jsonl --out $R/judge_retry1
+uv run czech-infer export $R/judge $R/judge_retry1 --later-wins --kind judgements \
+    --requests $R/judge_requests.jsonl --out $R/judgements.jsonl
+uv run czech-bench judge-score $V ... --retry-out $R/judge_retry2.jsonl     # repeat until complete
+uv run czech-bench report $R/results.json $CZECH_CORPUS_DATA/runs/other/results.json
+```
+
+* **Judgements and retries.** `export --kind judgements` exports a truncated judgement as null,
+  so `judge-score` writes it to the retry file instead of accepting JSON that merely parses. A
+  judgement can also be transport-successful (`ok`) and still invalid against the judge's
+  schema. The run directory counts such a request as done, so retries go into a **new** output
+  directory with the same config, and the merged export lists the directories in order with
+  `--later-wins`: a done result of a later directory replaces an earlier one. Without
+  `--later-wins`, overlapping done results with different outputs are refused (they mean
+  overlapping shards). A rerun with other settings, e.g. a larger output budget, has another
+  fingerprint and cannot be merged: run all judge requests again with the new settings.
+* **Selective runs.** `--tasks` and `--ids` select requests, and so does `czech-bench requests
+  --tasks`. For a fair comparison, score every model on the same request set. `czech-bench report`
+  compares a task only if the scored cases are identical.
+* **Reasoning runs.** The benchmark's `max_output_tokens` is sized for answers without reasoning.
+  For reasoning, set `generation.extra_max_tokens`. If a run is truncated during reasoning, the
+  output is null with an error and the request counts as `truncated`, not failed. Changing the
+  budget changes the fingerprint, so such a rerun goes into a new directory.
+* **Annotation requests** (silver references) and **generation requests** are plain request
+  files. They need no benchmark code.
+* **Hosted services.** Only send texts that may be sent to them. Restricted sources (semANT after
+  1900) and sources of unknown licence (WMT) are listed in [sources.md](sources.md).
+
+### Smoke tests (2026-12-21)
+
+The pipeline above was run end to end on five benchmark cases through OpenRouter
+(`google/gemini-3.8-flash` answering, `openai/gpt-6.2-sol` judging) and with
+Qwen3-30B-A3B-Instruct-2507 on local vLLM: outputs, separate reasoning, usage, actual cost,
+`json_object` and `json_schema` response formats, truncation and `require_model_match` behaved as
+described above. Run data: `$CZECH_CORPUS_DATA/runs/smoke-{openrouter,vllm}/`.
 
 ## Requests and results
 
@@ -107,7 +188,7 @@ One YAML file per model and setting (`configs/inference/`). Unknown keys are err
 name: local-vllm                     # label
 provider: vllm                       # vllm | openrouter | openai
 base_url: http://127.0.0.1:8015/v1
-api_key_env: null                    # env var with the key (openrouter default: OPENROUTER_API_KEY)
+api_key_env: null                    # env var with the key (defaults: OPENROUTER_API_KEY, OPENAI_API_KEY)
 model: Qwen/Qwen3-30B-A3B-Instruct-2507
 model_revision: null                 # recorded (vLLM serves whatever revision it loaded)
 generation:                          # defaults; temperature, top_p, seed, stop, presence/frequency_penalty,
@@ -153,98 +234,8 @@ client:
   (`require_model_match: true` in `vllm_local.yaml`). OpenRouter may report a dated id, so a
   mismatch is recorded per result (`model_mismatch`) and `status` warns about it.
 
-The judge protocol of #4 compares judge runs by `model`, `provider` and `settings`. `export` writes
-all three into every record.
-
-## CLI
-
-```bash
-# check the endpoint, the model and (OpenRouter) its supported parameters
-uv run czech-infer models --config configs/inference/vllm_local.yaml
-
-# show the settings, the fingerprint and the first request body; send nothing
-uv run czech-infer run --config C.yaml --requests R.jsonl --out RUN --dry-run
-
-# run, or resume after an interruption or failures (same command)
-uv run czech-infer run --config C.yaml --requests R.jsonl --out RUN [--tasks a,b] [--ids F] [--limit N]
-
-uv run czech-infer status RUN --requests R.jsonl        # counts, top errors, throughput of the last session
-uv run czech-infer export RUN --requests R.jsonl --out P.jsonl [--strict] [--with-reasoning] [--with-meta]
-```
-
-The command-line options `--model`, `--base-url` and `--concurrency` override the config. A
-different model gives a different fingerprint and therefore needs a new output directory.
-
-### Benchmark evaluation (#4/#15)
-
-```bash
-export CZECH_CORPUS_DATA=../czech_llm_data
-M=qwen3-30b-a3b; R=$CZECH_CORPUS_DATA/runs/$M
-uv run czech-bench requests --out $R/requests.jsonl                        # main cases (--all: + format variants)
-uv run czech-infer run --config configs/inference/vllm_local.yaml --requests $R/requests.jsonl --out $R/gen
-uv run czech-infer export $R/gen --requests $R/requests.jsonl --out $R/predictions.jsonl --strict
-uv run czech-bench score $R/predictions.jsonl --out $R/results.json --per-case $R/cases.jsonl
-
-# judge (another model family than the evaluated one), through the same runner
-uv run czech-bench judge-requests $R/predictions.jsonl --out $R/judge_requests.jsonl --model $M
-OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrouter_primary.yaml \
-    --requests $R/judge_requests.jsonl --out $R/judge
-uv run czech-infer export $R/judge --kind judgements --out $R/judgements.jsonl
-uv run czech-bench judge-score $R/predictions.jsonl $R/judgements.jsonl --results $R/results.json \
-    --retry-out $R/judge_retry.jsonl
-# retries: invalid (schema), missing or truncated judgements are in judge_retry.jsonl (see below)
-OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrouter_primary.yaml \
-    --requests $R/judge_retry.jsonl --out $R/judge_retry1
-uv run czech-infer export $R/judge $R/judge_retry1 --later-wins --kind judgements \
-    --requests $R/judge_requests.jsonl --out $R/judgements.jsonl
-uv run czech-bench judge-score ... --retry-out $R/judge_retry2.jsonl     # repeat until complete
-uv run czech-bench report $R/results.json $CZECH_CORPUS_DATA/runs/other/results.json
-```
-
-* **Judgements and retries.** `export --kind judgements` exports a truncated judgement as null,
-  so `judge-score` writes it to the retry file instead of accepting JSON that merely parses. A
-  judgement can also be transport-successful (`ok`) and still invalid against the judge's
-  schema. The run directory counts such a request as done, so retries go into a **new** output
-  directory with the same config, and the merged export lists the directories in order with
-  `--later-wins`: a done result of a later directory replaces an earlier one. Without
-  `--later-wins`, overlapping done results with different outputs are refused (they mean
-  overlapping shards). A rerun with other settings, e.g. a larger output budget, has another
-  fingerprint and cannot be merged: run all judge requests again with the new settings.
-* **Selective runs.** `--tasks` and `--ids` select requests, and so does `czech-bench requests
-  --tasks`. For a fair comparison, score every model on the same request set. `czech-bench report`
-  compares a task only if the scored cases are identical.
-* **Reasoning runs.** The benchmark's `max_output_tokens` is sized for answers without reasoning.
-  For reasoning, set `generation.extra_max_tokens`. If a run is truncated during reasoning, the
-  output is null with an error and the request counts as `truncated`, not failed. Changing the
-  budget changes the fingerprint, so such a rerun goes into a new directory.
-* **Annotation requests** (silver references of #4) and **generation requests** (#7) are plain
-  request files. They need no benchmark code.
-* **Hosted services.** Only send texts that may be sent to them. Restricted sources (semANT after
-  1900) and sources of unknown licence (WMT) are listed in `docs/sources.md`.
-
-### Smoke test (OpenRouter, 2026-12-21)
-
-The test used five benchmark cases from Wikipedia and Wikisource only: two diacritics, one
-reorder, one summary, one modernization. `google/gemini-3.8-flash` generated the answers, with
-reasoning effort low. `openai/gpt-6.2-sol` judged them, with reasoning effort medium and a JSON
-response format.
-
-* All 5 generations were `ok`. Reasoning came back separately (475 reasoning tokens for the
-  reorder case), with token counts, actual cost ($0.0049), upstream provider and latency.
-  `czech-bench score` consumed the export, including the inference cost table.
-* The first judge run was refused: OpenRouter returned 404 because gpt-6.2-sol takes no
-  `temperature`. This led to the `supported_parameters` pre-check and to `drop_params`. After
-  the fix, both judgements were valid JSON (`judge-score`: complete, no retries), and the judge
-  config was recorded unmixed. The cost was $0.026.
-
-### Smoke test (local vLLM, 2026-12-21)
-
-Qwen3-30B-A3B-Instruct-2507 on one GPU:
-
-* Generation returned outputs, usage and latency, and `require_model_match` was satisfied.
-* The two judge requests (JSON-object format) gave valid judgements; `judge-score` was complete.
-* A `json_schema` request with an enum was followed. It reached its 200-token limit and was
-  recorded as `truncated`, with the partial output kept.
+The judge protocol ([benchmark.md](benchmark.md#llm-as-a-judge)) compares judge runs by `model`,
+`provider` and `settings`. `export` writes all three into every record.
 
 ## Local vLLM serving
 
@@ -255,23 +246,31 @@ only, and its settings come from environment variables:
 nvidia-smi                                                     # which GPUs are free? take only assigned ones
 GPUS=6 MODEL=Qwen/Qwen3-30B-A3B-Instruct-2507 PORT=8015 MAX_LEN=8192 scripts/serve_vllm.sh
 GPUS=5,6 TP=2 MODEL=<model too large for one GPU> scripts/serve_vllm.sh                 # tensor parallel
+GPUS=1,3,5,6 DP=4 MODEL=<model> scripts/serve_vllm.sh          # data parallel: 4 replicas, one endpoint
 ```
 
 The script prints the current GPU usage and the command it runs, then execs
-`CUDA_VISIBLE_DEVICES=$GPUS vllm serve ... --host 127.0.0.1`. Stop it with Ctrl-C when you are
-done. Settings:
+`CUDA_VISIBLE_DEVICES=$GPUS $VLLM serve ... --host 127.0.0.1`. Stop it with Ctrl-C when you are
+done. Settings (environment):
 
-* `GPUS`, the assigned GPU index(es). Required: never take all GPUs, and remember that
-  `--gpu-memory-utilization` caps memory, it does not reserve it.
-* `MODEL`, `SERVED_NAME`, `REVISION`.
-* `PORT`, `MAX_LEN` (prompt plus output), `DTYPE` (bfloat16) or `QUANT` (e.g. fp8).
-* `GPU_UTIL` (0.85).
-* `TP` (tensor parallel size; it must equal the number of GPUs).
-* `MAX_SEQS` (`--max-num-seqs`) and `MAX_BATCHED` (`--max-num-batched-tokens`).
-* `API_KEY_ENV` (makes the server require a key).
-* `VLLM` (the executable).
+| variable | meaning | default |
+|---|---|---|
+| `GPUS` | assigned GPU index(es); never take all GPUs: `--gpu-memory-utilization` caps memory, it reserves nothing | required |
+| `MODEL` | HF model id or local path | required |
+| `SERVED_NAME` | name in API requests; must equal `model` in the runner config | `MODEL` |
+| `REVISION` | HF revision to load; record it as `model_revision` in the runner config | – |
+| `PORT` | port on 127.0.0.1 | 8015 |
+| `MAX_LEN` | `--max-model-len` (prompt plus output) | 8192 |
+| `DTYPE`, `QUANT` | `--dtype`; `--quantization` (e.g. fp8) | bfloat16; – |
+| `GPU_UTIL` | `--gpu-memory-utilization` | 0.85 |
+| `TP`, `DP` | tensor and data parallel size; the number of `GPUS` must equal `TP` × `DP` | 1, 1 |
+| `MAX_SEQS`, `MAX_BATCHED` | `--max-num-seqs`, `--max-num-batched-tokens` | vLLM's |
+| `API_KEY_ENV` | name of an env var holding a key the server should require | – |
+| `VLLM` | the vllm executable (e.g. `../vllm-venv/bin/vllm`) | `vllm` |
 
-Extra arguments go to `vllm serve`.
+Extra arguments go to `vllm serve` (e.g. `--reasoning-parser gemma4`). The teacher runs and the
+production generation use `GPU_UTIL=0.92 MAX_SEQS=256`; their exact server commands are in
+`scripts/run_teachers.sh` and [production.md](production.md).
 
 vLLM is not a project dependency. Install it in its own environment, e.g.
 `uv venv --python 3.12 ../vllm-venv && VIRTUAL_ENV=../vllm-venv uv pip install vllm`, then
@@ -282,8 +281,11 @@ Deployment choices are ordinary endpoint configuration:
 * **One model, one GPU, BF16** is the default when the model fits with KV-cache headroom. A ~30B
   model takes ~61 GB in BF16 and leaves ~20 GB of KV cache at `GPU_UTIL=0.85` on a 96 GB GPU.
 * **Tensor parallelism** (`TP=2`, two GPUs) is for a model that does not fit on one GPU.
-* **Independent replicas** (one server per GPU, each on its own port) give throughput. Give each
-  replica a disjoint shard and its own output directory, then merge them in the export:
+* **Data parallelism** (`DP=N`) runs N replicas behind one endpoint; vLLM balances the requests,
+  so one runner and one output directory suffice (raise `--concurrency` accordingly). This is how
+  the production generation is served ([production.md](production.md)).
+* **Independent replicas** (one server per GPU, each on its own port) also give throughput. Give
+  each replica a disjoint shard and its own output directory, then merge them in the export:
 
   ```bash
   uv run czech-infer run --config C.yaml --requests R.jsonl --out RUN/s0 --shard 0/2 --base-url http://127.0.0.1:8015/v1 &
@@ -355,7 +357,7 @@ records of each run.
   throughout. GPU 7 carried a small job. None of them shared GPU 6.
 * **Client:** `vllm_local.yaml` (temperature 0, thinking off).
 * **Workload:** the 745 bench-0.1 requests (main cases and format variants), plus 150
-  generation-style requests of the kind #7 will send. Each generation request asks for a long
+  generation-style requests. Each generation request asks for a long
   Czech text (article, expanded rewrite, Q&A, commented summary) from a benchmark input, with
   `max_output_tokens` 1024. The requests were shuffled with seed 0.
 * **Per run:** a warm-up of 32 disjoint requests.
@@ -400,17 +402,14 @@ wall-clock time is dominated by the tail of long generations, so sweep 2 used a 
 * **Truncations do not depend on concurrency.** About 14 % of the requests in every run hit
   their limit. Most are the 1024-token generation requests (54 of 58 at concurrency 32), which
   ask for long texts on purpose. The rest are 2 lemmatization and 2 diacritics benchmark cases
-  where the model's output ran past `max_output_tokens`. These belong to the model's quality
-  evaluation in #6; the budgets are not too small.
+  where the model's output ran past `max_output_tokens`. These are a quality issue of the model;
+  the budgets are not too small.
 
-**Recommended operating point for #6/#7.** Batch jobs care about throughput, not latency, so use
+**Recommended operating point.** Batch jobs care about throughput, not latency, so use
 **concurrency 256 per replica** for a ~30B MoE model with `--max-model-len 8192` and
 `--gpu-memory-utilization 0.85` on one 96 GB GPU. The same server settings serve every
 concurrency; tune nothing else first. Lower it if the server starts to preempt
 (`vllm:num_preemptions_total` grows), which happens with longer contexts, a dense model, or
-less KV cache. The default in `vllm_local.yaml` is 128, a safe value for unknown models. Run a
-short sweep for each new model.
-
-The optional replica comparison (two GPUs, disjoint shards) was not run: another user started a
-job on the second assigned GPU (7) during the measurement. Replicas are independent servers,
-so the aggregate throughput is expected to be about twice the single-GPU figure.
+less KV cache. The default in `vllm_local.yaml` (and in the teacher configs) is 128, a safe value
+for unknown models. Run a short sweep for each new model. A multi-replica measurement was not
+made; independent replicas are expected to scale about linearly.

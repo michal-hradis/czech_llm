@@ -1,0 +1,42 @@
+# Production dataset (#9), focused summaries and query titles (#35): bundles on longer,
+# multi-paragraph passages of informative genres, which sum.focused needs. Continues prod-rag
+# and the pilot, so no query passage is used twice. Run as prod_rag.yaml.
+name: prod-rag-focus
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 9
+continues: [pilot-teacher, pilot-teacher-2, prod-rag]
+source_rules: [wikipedia_body]
+
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 256
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+
+tasks:
+  ret.query_generate:
+    n: 12000
+    sampler: generic_text
+    generator: query_bundle
+    max_per_component: 3             # pages of one transcribed work are distinct passages
+    length_words: [120, 300]
+    passages_per_document: 2
+    parameters: {n_queries: 3, style: question}
+    select: {genre: [news, periodical, administrative, encyclopedic, nonfiction], requires: [paragraphs]}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
+  sum.focused:                        # exactly 2 or 3 points (#35: exact counts above 3 were rarely possible)
+    n: 10000
+    from_task: ret.query_generate
+    sampler: focus_from_bundle
+    generator: focused_teacher
+    parameters: {n_points: {choice: {2: 1, 3: 1}}, focus_kind: aspect, multi_document: false}
+    foreign_share: 0
+  ret.query_title:
+    n: 8000
+    from_task: ret.query_generate
+    sampler: title_from_bundle
+    generator: query_title_teacher
+    parameters: {mode: generate_title, max_words: {choice: {6: 1, 8: 2, 10: 1}}}
