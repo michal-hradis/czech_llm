@@ -63,6 +63,10 @@ presents it with the #24 presenter exactly as a training example (the request is
 the correct answer the rendered canonical target), and perturbs the answer. Spec keys: `from_runs`
 (required), `from_tasks`, `format_share` (share of format errors, default 0.25), `max_words`
 (request + response, default 700); parameter `n_errors` (catalogue 0–3, not stated to the student).
+A `from_runs` entry may contain environment variables (`$CZECH_CORPUS_DATA/generation/prod-local`);
+an unset variable or a directory without `records.jsonl` is an error, here and for the
+second-annotation and verbalized-claim samplers, so a typo cannot silently give no upstream
+records.
 
 The instance keeps the upstream sources (exclusions apply as usual). The response's `derived` entry
 records the upstream record (id, task, method, model, mode, fingerprint), the correct answer, the

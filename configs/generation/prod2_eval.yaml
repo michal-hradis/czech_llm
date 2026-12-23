@@ -1,0 +1,51 @@
+# Additional production dataset (#108): response evaluation over accepted records of the new runs
+# (flawed responses, refinement, instruction compliance; deterministic, no teacher call), as
+# prod_eval.yaml did for #9. Run after the other prod2 runs. CPU only.
+# Commands (docs/production2.md): scripts/gen_chain.sh configs/generation/prod2_eval.yaml $G/prod2-eval "" 1
+# n is the number of instances; a short pool gives fewer (the sampler reports cells left short).
+
+name: prod2-eval
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits:
+- train
+seed: 108
+source_rules:
+- wikipedia_body
+
+tasks:
+  # from prod_eval.yaml
+  eval.response_errors:
+    n: 10000
+    sampler: flawed_response
+    generator: response_errors
+    from_runs: [$CZECH_CORPUS_DATA/generation/prod2-local, $CZECH_CORPUS_DATA/generation/prod2-teacher, $CZECH_CORPUS_DATA/generation/prod2-derived]
+    parameters:
+      n_errors:
+        choice: {0: 1, 1: 2, 2: 1}
+    format_share: 0.2
+    max_words: 700
+  # from prod_eval.yaml
+  eval.refine:
+    n: 8000
+    sampler: flawed_response
+    generator: refined_response
+    from_runs: [$CZECH_CORPUS_DATA/generation/prod2-local, $CZECH_CORPUS_DATA/generation/prod2-teacher, $CZECH_CORPUS_DATA/generation/prod2-derived]
+    parameters:
+      n_errors:
+        choice: {0: 1, 1: 3, 2: 1}
+      feedback:
+        choice: {given: 1, none: 1}
+    format_share: 0.2
+    max_words: 700
+  # from prod_eval.yaml
+  eval.instruction_compliance:
+    n: 8000
+    sampler: compliance_response
+    generator: compliance_labels
+    from_runs: [$CZECH_CORPUS_DATA/generation/prod2-local, $CZECH_CORPUS_DATA/generation/prod2-teacher, $CZECH_CORPUS_DATA/generation/prod2-derived]
+    parameters:
+      n_violations:
+        choice: {0: 1, 1: 2, 2: 1}
+    max_words: 700

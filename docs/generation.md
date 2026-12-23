@@ -268,6 +268,7 @@ tasks:
     passages_per_document: 1                     # default 1
     # route: teacher                             # a catalogue route: its select/length_words apply
     # from_task: ret.query_generate              # derived from accepted records of that task
+                                                 # (of this config, or of the upstream_runs)
 ```
 
 * **Eligibility** comes from the catalogue: select lists, `requires` document flags, length
@@ -297,6 +298,15 @@ tasks:
   counting them towards the cap. The runs must share build, exclusions, mode and splits. With the
   same specs and seed this adds exactly what a larger `n` would. Derived tasks draw on their
   parent's records, so a passage can recur across runs.
+* **Upstream runs.** `upstream_runs: [run, ...]` (top level; a path in which environment
+  variables are expanded, or a sibling directory) makes the accepted records of those runs
+  visible to `from_task` specs, so a task can be derived from another run's records without
+  repeating its upstream task (#108: language spans from #9 translations, inverse lemmatization
+  from #9 teacher lemmas). Each upstream run must share this run's dataset version, build,
+  exclusions, mode and splits; a missing run, an unset variable or a mismatch is an error. A
+  `from_task` must name a task listed earlier in the config or present in an upstream run.
+  The upstream runs are part of the fingerprint. `validate` resolves derived records against
+  them too.
 * **Source rules.** `source_rules: [wikipedia_body]` cuts Wikipedia appendix sections (Odkazy,
   Reference, ...) from the pool's documents; offsets and text hashes stay those of the full text.
 * **Batches.** `sample --n-scale f` samples `ceil(f · n)` of every task into the same run; a later

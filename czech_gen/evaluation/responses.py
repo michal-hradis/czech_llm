@@ -140,10 +140,13 @@ _UPSTREAM: dict[tuple, dict[str, list[dict]]] = {}
 
 def run_path(run: str) -> Path:
     """A from_runs entry: a path, in which environment variables are expanded (e.g.
-    $CZECH_CORPUS_DATA/generation/prod-local); an unset variable is an error."""
+    $CZECH_CORPUS_DATA/generation/prod-local); an unset variable or a directory without records
+    is an error (it would silently give no upstream records)."""
     expanded = os.path.expandvars(run)
     if "$" in expanded:
         raise ValueError(f"from_runs: {run!r} names an unset environment variable")
+    if not (Path(expanded) / "records.jsonl").exists():
+        raise ValueError(f"from_runs: {expanded} has no records.jsonl")
     return Path(expanded)
 
 
