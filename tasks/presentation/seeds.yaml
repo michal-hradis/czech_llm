@@ -111,7 +111,10 @@ seeds:
     1: {when: {multi_label: [false], dimension: [intent, answer_type], taxonomy: [default]}}
     2: {when: {multi_label: [false]}}
   ret.query_decompose:
-    1: {exclude: "describes the need_facets mode (not generated)"}
+    0: {when: {mode: [subqueries]}}
+    1: {when: {mode: [need_facets]}}
+    2: {when: {mode: [subqueries]}}
+    3: {when: {mode: [need_facets]}}
   ret.query_expansion:
     0: {when: {expansion_type: [historical_vocabulary]}}
     1: {exclude: "inflected_forms (not generated); names the query in the instruction"}
