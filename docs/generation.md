@@ -50,31 +50,37 @@ uv run czech-gen status   $OUT          # sum.abstractive: 20 unfinished (teache
 uv run czech-gen render   --runs $OUT --record '<record_id from records.jsonl>' --epochs 2
 ```
 
-The pool loads in seconds. To finish the teacher task by hand (needs an API key):
+The pool loads in seconds.
+
+**With a teacher.** Prefer a local model. The sampled texts include restricted sources (semANT,
+BUT-LCC), and sending them to a hosted service is subject to their terms (`license.redistribution`
+of every document; [sources.md](sources.md)).
+`configs/generation/teacher_smoke.yaml` uses the profile `configs/teachers/gemma-4-31b.nothink.yaml`
+(model `google/gemma-4-31B-it` at `http://127.0.0.1:8016/v1`). Serve exactly that model on that
+port in a separate terminal; vLLM runs from its own environment ([inference.md](inference.md)).
 
 ```bash
-uv run czech-gen teacher-requests --config configs/generation/smoke.yaml --out $OUT
-OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrouter_secondary.yaml \
-    --requests $OUT/teacher/requests/sum.abstractive.summary_teacher.batch-001.jsonl --out $OUT/teacher/runs/r1
-uv run czech-gen teacher-collect --config configs/generation/smoke.yaml --out $OUT $OUT/teacher/runs/r1
-uv run czech-gen validate --config configs/generation/smoke.yaml --out $OUT --complete
+# terminal 1: the teacher server (stays in the foreground)
+GPUS=0 PORT=8016 MODEL=google/gemma-4-31B-it REVISION=842da3794eaa0b77d5f08bae87a17459d91ff475 \
+    VLLM=/path/to/vllm-venv/bin/vllm scripts/serve_vllm.sh --reasoning-parser gemma4
+
+# terminal 2: wait until the server answers, then run the whole config
+until curl -sf http://127.0.0.1:8016/v1/models >/dev/null; do sleep 10; done
+scripts/gen_chain.sh configs/generation/teacher_smoke.yaml $CZECH_CORPUS_DATA/generation/my-teacher-smoke
 ```
 
-Configs with teacher profiles use `teacher-run` instead, which issues, sends, collects and
-retries in one step ([teacher_generation.md](teacher_generation.md)). With a local model, the
-profile's endpoint config (`configs/teachers/*.yaml`) names the served model and a `base_url`.
-Serve on that port, or override the URL:
+`scripts/gen_chain.sh CONFIG RUN_DIR [N_SCALE] [ROUNDS]` runs a config to completion. It
+repeats sample → generate → `teacher-run` (ROUNDS times, default 3), so that derived tasks
+(`from_task`, here relevance → rerank) are sampled once their upstream records exist. It then
+ends with `validate --complete` and stops at the first failed step. `teacher-run` alone only
+answers instances that were already sampled; it issues, sends, collects and retries in one step
+([teacher_generation.md](teacher_generation.md)). To use another port, pass
+`teacher-run --base-url` when running the steps by hand.
 
-```bash
-# teacher_smoke.yaml -> configs/teachers/gemma-4-31b.nothink.yaml: google/gemma-4-31B-it on port 8016
-GPUS=0 PORT=8016 MODEL=google/gemma-4-31B-it REVISION=842da3794eaa0b77d5f08bae87a17459d91ff475 \
-    scripts/serve_vllm.sh --reasoning-parser gemma4        # docs/inference.md; vLLM has its own venv
-uv run czech-gen teacher-run --config configs/generation/teacher_smoke.yaml --out DIR \
-    [--base-url http://127.0.0.1:8016/v1]
-``` `scripts/gen_chain.sh
-CONFIG RUN_DIR [N_SCALE] [ROUNDS]` runs a whole config to completion: it repeats
-sample / generate / teacher-run so that derived tasks are sampled once their upstream records
-exist, and ends with `validate --complete`.
+A hosted endpoint (`configs/inference/openrouter_*.yaml`, `OPENROUTER_API_KEY`) works through
+the same runner, e.g. the manual path `teacher-requests` → `czech-infer run` →
+`teacher-collect`. Check the inputs' terms first, or restrict the task specs to sources whose
+terms allow it (`select: {source: [...]}`).
 
 Tests need no data (synthetic corpus in `tests/gen_corpus.py`): `uv run pytest tests/test_gen.py`.
 

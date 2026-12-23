@@ -391,8 +391,12 @@ cores, wrappers and format clauses per task.
 - Mixed formal and informal register (heuristic) is in 18.9 % of prompts.
 - Single-core tasks such as `cls.custom_categories` and `cls.topic` use their 2–3 cores.
 
-Both are #65, which re-renders existing records without new inference. Running #65 before the
-final training export is preferred but not required: the canonical records do not change.
+Both are #65. **This export is not the final training export.**
+- Exploratory training on it is fine.
+- Before substantive student training, #65 corrects the instruction composition and writes a
+  corrected, versioned production export. That includes the answer-dependent wording fixed in
+  #89 (`rw.selective_edit`) and the instructions embedded in derived `eval.*` inputs.
+- No canonical record is regenerated, and no new teacher inference is needed.
 
 ## Manual inspection
 
@@ -437,8 +441,9 @@ both.
 
 ## Follow-ups
 
-- **#65:** instruction register and pool coverage of the presentation. Re-render the export;
-  no new inference.
+- **#65:** the corrected production export, required before substantive student training:
+  instruction register, pool coverage, the #89 wording fix and the embedded `eval.*`
+  instructions. Records are re-rendered, with no new inference.
 - **#66:**
   - NER anchoring;
   - summary length about 45 words;

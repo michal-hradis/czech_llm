@@ -32,7 +32,8 @@ inference runner ─► teacher selection ─► training-data generation ─►
 6. **Training-data generation:** sampling under the exclusions, then canonical records made by
    deterministic generators, treebank annotation and teacher models. The records are validated,
    given provenance and rendered into chat examples. The production export has about 905k
-   examples ([docs/production.md](docs/production.md)).
+   examples ([docs/production.md](docs/production.md)). A corrected re-rendering (#65) precedes
+   substantive student training.
 7. **Student training:** full-parameter SFT of small causal LMs on an export, on one GPU or with
    DDP.
 
@@ -43,7 +44,8 @@ and no GPU.
 
 ```bash
 uv sync --extra dev                 # core packages + pytest   (--extra train adds torch/transformers)
-uv run pytest -q                    # ~2,200 tests, a few minutes, synthetic data only
+uv run pytest -q                    # core suite, a few minutes, synthetic data only; the training
+                                    #   tests are skipped unless --extra train is installed
 uv run czech-tasks summary          # the task catalogue: counts by family, method, target type
 uv run czech-gen render --runs tests/fixtures/gen \
     --record 'corr.diacritics_restore/17803bcbd23efe39@25a9a6427de5a6ae'   # one record as a chat example
@@ -111,7 +113,16 @@ anything derived from them (generated records, inspection samples, trained model
 data area and are not published. API keys are passed as environment variables
 (`OPENROUTER_API_KEY`, `HF_TOKEN`), never stored in configs.
 
-To build the dataset from scratch (needs the internal semANT sample and an HF token for BUT-LCC):
+**Getting the data.** The frozen release v0.2 (`dataset/v0.2/`) and the benchmark cases
+(`benchmark/bench-0.2/`) are obtained as they are: copy the data area from the project's
+storage and point `CZECH_CORPUS_DATA` at it. Do not rebuild v0.2. The benchmark manifests and
+exclusions record the SHA-256 of its `build.json`, and the generation pool refuses a dataset
+whose build hash does not match. A rebuild, even with the same documents, gets a different hash
+(source manifests, commit).
+
+**A new corpus version** (needs the internal semANT sample and an HF token for BUT-LCC) is built
+under a new version name. It then needs its own benchmark version and exclusions
+([docs/dataset.md](docs/dataset.md), [docs/benchmark.md](docs/benchmark.md)):
 
 ```bash
 scripts/download_public.sh                       # small public inputs (~1.1 GB)
@@ -119,12 +130,8 @@ uv run czech-corpus prepare wikipedia wikisource ud wmt
 uv run czech-corpus prepare psp --set cache_only=false     # the default replays only an existing page cache
 uv run czech-corpus prepare semant --set input_dir=$CZECH_CORPUS_DATA/raw/semant   # relative paths resolve against the repo
 HF_TOKEN=... uv run czech-corpus prepare butlcc            # gated, streamed selectively
-uv run czech-corpus build --version v0.2
+uv run czech-corpus build --version v0.3                   # never an existing version
 ```
-
-A rebuild need not reproduce the released v0.2 exactly: online sources change, and psp was built
-from an earlier page cache. `splits/v0.2/` records the released split membership (document ids)
-for comparison ([docs/dataset.md](docs/dataset.md)).
 
 ## Documentation
 

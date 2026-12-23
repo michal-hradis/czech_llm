@@ -34,26 +34,51 @@ uv run czech-train train configs/training/qwen3-0.6b-pilot-fast.yaml --resume
 # 5. The final model is exported to runs/<name>/final/; export an intermediate checkpoint with
 uv run czech-train export $CZECH_CORPUS_DATA/training/runs/qwen3-0.6b-pilot-fast/checkpoints/checkpoint-1000 --out DIR
 
-# 6. Evaluate on bench-0.2 (docs/benchmark.md, Quick start): serve the export, run, score.
-M=$CZECH_CORPUS_DATA/training/runs/qwen3-0.6b-pilot-fast/final
-GPUS=0 MODEL=$M SERVED_NAME=student scripts/serve_vllm.sh &          # port 8015 by default
-uv run czech-bench requests --version bench-0.2 --out eval/requests.jsonl
-uv run czech-infer run --config configs/inference/vllm_local.yaml --model student \
-    --requests eval/requests.jsonl --out eval/gen
-uv run czech-infer export eval/gen --requests eval/requests.jsonl --out eval/predictions.jsonl --strict
-uv run czech-bench score eval/predictions.jsonl --version bench-0.2 --out eval/results.json
+# 6. Evaluate on bench-0.2: see Evaluating a student below.
 ```
 
 * The presets train on the pilot export. For the production export, override the data:
   `--set 'data.train=["${CZECH_CORPUS_DATA}/generation/prod-export/train.jsonl"]'` (variables are
-  expanded after overrides) and give the run its own `--set name=...`.
+  expanded after overrides) and give the run its own `--set name=...`. That export is for
+  exploratory runs; substantive training waits for the corrected export of #65
+  ([production.md](production.md#presentation)).
 * Any config value can be overridden with `--set key.path=value` (repeatable; the value is parsed as
   YAML, e.g. `--set training.learning_rate=1e-5 --set clearml.tags=[a,b]`).
 * ClearML reads `~/clearml.conf` (or `CLEARML_CONFIG_FILE`, or `CLEARML_API_*` variables). Without
   credentials the run reports offline ([ClearML](#clearml)).
-* Student evaluation is not integrated into the trainer yet (#61); step 6 is the manual route.
-  `vllm_local.yaml` sends `chat_template_kwargs: {enable_thinking: false}`; it must match the
-  `data.chat_template_kwargs` the student was trained with ([Outputs](#outputs-and-export)).
+### Evaluating a student
+
+Evaluation is not integrated into the trainer yet (#61). The manual route is the benchmark
+pipeline of [inference.md](inference.md#benchmark-evaluation) with the exported model.
+Outputs contain benchmark text, so they stay under `$CZECH_CORPUS_DATA`.
+
+```bash
+# terminal 1: serve the exported model (vLLM runs from its own environment, docs/inference.md)
+GPUS=0 PORT=8015 MODEL=$CZECH_CORPUS_DATA/training/runs/qwen3-0.6b-pilot-fast/final SERVED_NAME=student \
+    VLLM=/path/to/vllm-venv/bin/vllm scripts/serve_vllm.sh
+
+# terminal 2: wait for the server, then requests -> answers -> automatic scores
+until curl -sf http://127.0.0.1:8015/v1/models >/dev/null; do sleep 10; done
+R=$CZECH_CORPUS_DATA/runs/student-qwen3-0.6b-pilot-fast; V="--version bench-0.2"
+uv run czech-bench requests $V --out $R/requests.jsonl
+uv run czech-infer run --config configs/inference/vllm_local.yaml --model student \
+    --requests $R/requests.jsonl --out $R/gen
+uv run czech-infer export $R/gen --requests $R/requests.jsonl --out $R/predictions.jsonl --strict
+uv run czech-bench score $V $R/predictions.jsonl --out $R/results.json --per-case $R/cases.jsonl
+
+# LLM judge for the open-ended cases (summaries, modernization): their primary quality metrics
+uv run czech-bench judge-requests $V $R/predictions.jsonl --out $R/judge_requests.jsonl --model student
+OPENROUTER_API_KEY=... uv run czech-infer run --config configs/inference/openrouter_primary.yaml \
+    --requests $R/judge_requests.jsonl --out $R/judge
+uv run czech-infer export $R/judge --kind judgements --out $R/judgements.jsonl
+uv run czech-bench judge-score $V $R/predictions.jsonl $R/judgements.jsonl --results $R/results.json \
+    --retry-out $R/judge_retry.jsonl     # retry invalid judgements as in docs/inference.md
+```
+
+Without the judge stage, `results.json` has only the automatic metrics; the open-ended cases
+then lack their primary scores. `vllm_local.yaml` sends
+`chat_template_kwargs: {enable_thinking: false}`, which must match the
+`data.chat_template_kwargs` the student was trained with ([Outputs](#outputs-and-export)).
 
 ### Commands
 
