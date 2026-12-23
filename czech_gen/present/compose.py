@@ -340,8 +340,8 @@ class Presenter:
             f["features"] = inp["features"]
         if "n_queries" in p:
             f["n_queries_phrase"] = query_phrase(int(p["n_queries"]))
-        if "direction" in p:
-            src, _, dst = p["direction"].partition("-")
+        src, _, dst = str(p.get("direction", "")).partition("-")
+        if src in LANG_FROM and dst in LANG_TO:          # a translation direction (not morph.agreement_transform's)
             f["to_lang"], f["from_lang"] = LANG_TO[dst], LANG_FROM[src]
             f["to_lang_name"] = LANG_NAME[dst]
         if p.get("length") in LENGTH_GEN:

@@ -429,6 +429,34 @@ foreign text is a teacher translation of a contemporary Czech original (silver);
   teacher summarizes the Czech original, never seeing the translation. Gates: length (one sentence,
   2–3 sentences, ≤ 80 words), plain paragraph, language id not the input's. `mode: summary` only.
 
+## Agreement transforms (`morph.agreement_transform`)
+
+`agreement_transform.py`, route `teacher`; chains and exclusions are those of the deterministic
+route ([generation_deterministic.md](generation_deterministic.md#agreement-transforms-28)). UD
+documents use their manual annotation; other contemporary born-digital passages (BUT-LCC web,
+news) the stored UDPipe annotation (#52). Gender passages that the deterministic route can rewrite
+are left to it. The prompt names the direction (and for number the subject noun), lists the
+chain words as a hint and asks for only the rewritten text. Unchanged instances (7 %, the
+direction asks for the value the text already has) need no request.
+
+The answer is re-parsed by UDPipe and accepted only if:
+
+* it has the same number of sentences and, after the 1st/2nd person present auxiliaries a tense
+  change drops (jsem seděl -> sedím), the same number of tokens, aligned one to one;
+* a changed word keeps its lemma (pronouns may change it, jejich -> jeho) and its negation, and
+  differs only in the category's features, with the requested value; when the tool's analysis of
+  the new form fails this, a reading of the form in the UD treebanks that passes is accepted
+  (Aspect is not compared: the tool often guesses it differently for two forms of one verb);
+* every chain word changes, unless its form is the same with the requested value (aktivní,
+  nesouhlasí);
+* any other word is unchanged; for number and tense another word may change only as another form
+  of itself in the requested direction (a pronoun, or an agreeing adjective, determiner or
+  verb the chain missed; never a noun), never for gender.
+
+Problems are sent back to the teacher (up to three attempts). Targets are silver
+(`label_quality`), with the UDPipe model identity in `generation.tools`; no judge.
+Config: `configs/generation/teacher_agreement.yaml`.
+
 ## Composite tasks (#107)
 
 `select_extract.py`. The composition is code over component targets of the same run; a teacher

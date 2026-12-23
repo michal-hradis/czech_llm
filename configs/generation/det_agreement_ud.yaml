@@ -1,0 +1,30 @@
+# Agreement-preserving gender change of a first-person narrator in UD text (morph.agreement_transform,
+# route ud_gold; czech_gen/det/agreement.py): 1-5 consecutive sentences of one UD Czech document
+# whose narrator chain (participles, adjectives, auxiliaries agreeing with "já") is read from the
+# manual annotation, every chain word re-inflected to the other gender with a form attested in the
+# UD treebanks. Passages with a form not attested unambiguously are left to the teacher route
+# (teacher_agreement.yaml). unchanged_share asks for the gender the narrator already has (the
+# target is the input). Dataset v0.2 train, definitive bench-0.2 exclusions; no teacher.
+#
+#   D=$CZECH_CORPUS_DATA/generation/det-agreement-ud
+#   uv run czech-gen sample   --config configs/generation/det_agreement_ud.yaml --out $D
+#   uv run czech-gen generate --config configs/generation/det_agreement_ud.yaml --out $D
+#   uv run czech-gen validate --config configs/generation/det_agreement_ud.yaml --out $D --complete
+name: det-agreement-ud
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 28
+tasks:
+  morph.agreement_transform:
+    n: 200
+    route: ud_gold
+    sampler: agreement_ud_passages
+    generator: agreement_rules
+    length_words: [8, 120]
+    sentences: [1, 5]
+    min_chain: 2                # the gender is marked on at least two words
+    unchanged_share: 0.07       # the narrator already has the requested gender: the input is the target
+    parameters:
+      category: gender

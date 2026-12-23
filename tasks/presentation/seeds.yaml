@@ -123,6 +123,10 @@ seeds:
     0: {when: {mode: [all_words]}}
     1: {when: {mode: [selected]}}
     2: {when: {mode: [all_words]}}
+  morph.agreement_transform:
+    0: {exclude: "\"více osob\" presupposes a person referent; the referent noun may denote an animal; the sg->pl clauses name the noun"}
+    1: {when: {direction: [present->past]}, states: [direction]}
+    2: {when: {direction: [masc->fem]}, states: [direction]}
   morph.text_restore:
     0: {when: {mode: [all_words]}, states: [mode]}
     1: {when: {mode: [all_words]}, states: [mode]}

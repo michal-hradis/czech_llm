@@ -1,0 +1,46 @@
+# Agreement-preserving transformations with a teacher (morph.agreement_transform, route teacher;
+# czech_gen/teacher_ext/agreement_transform.py): gender of a first-person narrator (UD passages the
+# UD lexicon cannot inflect, other passages through the stored UDPipe annotation of #52), number of
+# a masculine animate subject noun (sg->pl, pl->sg) and past->present of imperfective verbs. The
+# chain words come from the annotation; the teacher rewrites the passage; UDPipe parses input and
+# answer and checks the alignment, lemmas, changed features and unchanged words. Silver records.
+# unchanged_share asks for the form the passage already has (no teacher request).
+#
+# The UDPipe model and the shared annotation store as in morph_tool.yaml (uv sync --extra morph).
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   D=$CZECH_CORPUS_DATA/generation/teacher-agreement-smoke
+#   uv run czech-gen sample --config configs/generation/teacher_agreement.yaml --out $D
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run --config configs/generation/teacher_agreement.yaml --out $D
+#   uv run czech-gen validate --config configs/generation/teacher_agreement.yaml --out $D --complete
+name: teacher-agreement-smoke
+mode: smoke                    # temporary teacher endpoint: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 28
+
+teachers:
+  gemma-31b-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 8
+teacher: {profile: gemma-31b-or, max_attempts: 3}
+
+tasks:
+  morph.agreement_transform:
+    n: 45
+    route: teacher
+    sampler: agreement_teacher_passages
+    generator: agreement_teacher
+    annotation:
+      store: generation/annotations/udpipe-czech-pdt-2.5-v0.2     # relative to the data root
+      model: resources/udpipe/czech-pdt-ud-2.5-191206.udpipe
+      parse: true
+      window_chars: 6000
+    length_words: [8, 120]
+    sentences: [1, 5]
+    min_chain: 2
+    unchanged_share: 0.07
+    select: {text_origin: [born_digital], genre: [news, web, fiction, nonfiction]}
+    mixture: {by: source, weights: {ud: 1, butlcc: 1, wikipedia: 0}}
+    parameters:
+      category: {choice: {gender: 1, number: 1, tense: 1}}
