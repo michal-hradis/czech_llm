@@ -137,7 +137,7 @@ class QueryBundleTeacher(QueryTeacher):
         "route is silver, not a proof of semantic equivalence",
         "only English as the foreign query language",
         "every bundle starts from a narrowly answerable passage: document-free topic/discovery, known-document "
-        "and mixed-intent needs are a follow-up")
+        "and mixed-intent needs are topic_bundle's (rag/topics.py, route document_free)")
 
     def prompt_template(self):
         return BUNDLE_PROMPT + COMBINED + repr(STYLE_Q) + repr(OVERLAP_Q)
