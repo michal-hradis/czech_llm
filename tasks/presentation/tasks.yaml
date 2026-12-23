@@ -454,7 +454,8 @@ tasks:
       - param: allow_unaligned
         when: {allow_unaligned: [true]}
         text: ["Některý úsek nemusí mít v druhé verzi protějšek.", "Úsek, který v druhé verzi chybí nebo do textu nepatří, uveď bez protějšku."]
-    unstated: {noise: the input shows it, reordered: the input shows it, n_units: the input shows it}
+    unstated: {noise: the input shows it, reordered: the input shows it, n_units: the input shows it,
+               unit: the input shows it}
     input: [{field: left, kind: version_a}, {field: right, kind: version_b}]
     fixed_ids: true
 
@@ -465,7 +466,7 @@ tasks:
       - param: may_be_none
         when: {may_be_none: [true]}
         text: ["Je možné, že původní pokračování mezi možnostmi není.", "Původní pokračování mezi nabídnutými pasážemi být nemusí."]
-    unstated: {n_candidates: the input shows it, distractors: provenance of the candidates}
+    unstated: {n_candidates: the input shows it, distractors: provenance of the candidates, unit: the input shows it}
     input: [{field: text, kind: text}, {field: candidates, kind: options}]
     shuffle: true
 

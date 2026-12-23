@@ -47,8 +47,8 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `seg.split` | `split_units` → `gold_segments` | Segments joined into one line. **sentence:** UD gold sentences only, and only where every segment has at least 3 words and final punctuation. **paragraph:** the source's paragraph breaks. | unit sentence / paragraph; a share of single sentences with an inner period |
 | `seg.intruder` | `intruder_items` → `inserted_item` | 3–9 sentences of one paragraph, with one sentence inserted at a non-initial position. The inserted sentence comes from another document of the same split, period, genre and text origin, in another component. | difficulty easy; may_be_none with a share without an intruder |
 | `seg.insertion_point` | `insertion_gaps` → `removed_gap` | One sentence is removed, preferably one anchored by a connective or demonstrative. The remaining sentences are shown with the markers [1]…[n+1]. | may_be_none: a sentence of another document, empty target |
-| `seg.unit_align` | `align_versions` → `aligned_units` | Version 1: 3–8 sentences of one paragraph (ids 1, 2, …). Version 2 (ids A, B, …): the same text as source spans, resegmented (sentences merged 2:1 or split after a comma, semicolon, colon or dash 1:2) or laid out as lines of 35–70 characters (n:m), with OCR noise or stripped diacritics as a recorded transform of every unit, one or two units moved, 0–2 units left out and 0–2 sentences (lines) of another document added. Units correspond when their spans overlap (see [Unit alignment and continuation](#unit-alignment-and-continuation-28)). Run config `configs/generation/det_align.yaml`. | segmentation same / resegmented / lines; noise none / ocr / diacritics; reordered; allow_unaligned; no plain copy |
-| `seg.continuation_select` | `continuation_candidates` → `original_continuation` | 2–5 sentences of a paragraph as the context; the next 1–2 sentences are the original continuation among 2–5 candidates of as many sentences and 0.6–1.6 times its length, from other documents of the same kind and/or other places of the same document (not adjacent). The target is the candidate whose span starts right after the context. | distractors other_documents / same_document / mixed; may_be_none with a share (none_share 0.15) without the continuation |
+| `seg.unit_align` | `align_versions` → `aligned_units` | Version 1: 3–8 sentences of one paragraph (ids 1, 2, …). Version 2 (ids A, B, …): the same text as source spans, resegmented (sentences merged 2:1 or split after a comma, semicolon, colon or dash 1:2) or laid out as lines of 35–70 characters (n:m), with OCR noise or stripped diacritics as a recorded transform of every unit, one or two units moved, 0–2 units left out and 0–2 sentences (lines) of another document added. Units correspond when their spans overlap (see [Unit alignment and continuation](#unit-alignment-and-continuation-28)). With `unit` paragraph (#14) version 1 is 3–5 paragraphs, merged or split at sentence ends, or cut into page-like chunks of 40–90 words. Run config `configs/generation/det_align.yaml`. | segmentation same / resegmented / lines; noise none / ocr / diacritics; reordered; allow_unaligned; unit sentence / paragraph; no plain copy |
+| `seg.continuation_select` | `continuation_candidates` → `original_continuation` | 2–5 sentences of a paragraph as the context; the next 1–2 sentences are the original continuation among 2–5 candidates of as many sentences and 0.6–1.6 times its length, from other documents of the same kind and/or other places of the same document (not adjacent). The target is the candidate whose span starts right after the context. With `unit` paragraph (#14) the context is 1–2 paragraphs and the candidates whole paragraphs; `similar_documents` draws BM25-ranked hard distractors. | distractors other_documents / same_document / mixed / similar_documents; unit sentences / paragraph; may_be_none with a share (none_share 0.15) without the continuation |
 | `gen.infill` | `infill_gaps` → `masked_original` | Gaps that the context constrains: a repeated word or a connective, a non-initial sentence, or a middle paragraph. The target is the removed text or the full passage. | gap_unit word / sentence / paragraph; n_gaps 1–3; output_scope |
 | `cls.period_estimate` | `period_passage` → `metadata_period` | The label is the bucket of the document's year. Only documents whose year dates the language are used (the benchmark rule). Years and dates are masked. The label set is a `given` input. | granularity period / coarse / decade; years_masked |
 | `morph.lemmatize` | `ud_sentences` → `ud_annotation` | 1–3 UD sentences, with the treebank lemmas anchored to the input. Selected words are verbatim token spans. With `length_bins`, longer contiguous passages of one document (#59). | mode all_words / selected; lemma_convention ud / dictionary |
@@ -374,9 +374,22 @@ unit; 51 with 1:n or n:m pairs; at most 20 units in version 2. Continuation: dis
 other_documents 18 / same_document 11 / mixed 31; 7 without the continuation. Samples:
 `data/generation/det-28-align/sample.md`.
 
-Limits: added units and other-document distractors are not chosen to be topically close (no
-retriever), so they are easier than same-document ones; noise is synthetic; real edition and
-OCR alignment stay with #14.
+**Paragraph level and hard distractors (#14).** `unit: paragraph` works on one-line paragraph
+blocks of 12–120 words (no layout line breaks, mostly letters, not list items). For
+`seg.unit_align` version 1 is 3–5 consecutive paragraphs; `resegmented` merges a paragraph with
+the next one (the unit then contains the blank line) or splits it at a sentence end, and
+`lines` cuts the whole text into page-like chunks of 40–90 words at sentence ends that run over
+paragraph ends (n:m); an added unit is a paragraph (a chunk) of another document. For
+`seg.continuation_select` the context is 1–2 paragraphs and every candidate one paragraph of
+0.6–1.6 times the continuation's words; the continuation is the candidate whose span starts at
+most 12 characters (the blank line) after the context. `distractors: similar_documents` takes
+the runs (paragraphs) of 40 other documents of the same strata, ranks them by BM25 against the
+context and keeps the best one per document: lexical similarity only makes the distractors
+harder, it is not a relevance label, and the target stays the provenance of the candidates.
+
+Limits: random other-document distractors (`other_documents`, `mixed`) are easier than
+same-document or BM25-ranked ones; noise is synthetic; real edition and OCR alignment stay with
+#14.
 
 ## Exact lexical search and delimited spans (#28)
 
