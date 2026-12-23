@@ -1,0 +1,58 @@
+# Teacher generators of #34, extraction part 1: user-defined entity categories, relations and
+# events, on dataset v0.2 train with the definitive bench-0.2 exclusions. A smoke run (mode:
+# smoke): Gemma 4 31B IT (Apache 2.0) through OpenRouter, thinking off.
+# docs/teacher_generation_ext.md.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/teacher_ext_extract.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_ext_extract.yaml --out DIR
+name: teacher-ext-extract
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  ext.custom_entities:
+    n: 20
+    sampler: custom_entities_passage
+    generator: custom_entities_teacher
+    length_words: [30, 300]
+    random_share: 0.15               # random categories (mostly empty answers); else hinted (two stem hits)
+    parameters:
+      n_categories: {choice: {1: 3, 2: 2, 3: 1, 4: 1}}
+      category_source: {choice: {open_category: 1, role_constraint: 1}}
+      exclusion: {choice: {none: 1, explicit: 1}}
+      allow_nested: false
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
+  ext.relations:
+    n: 20
+    sampler: relations_passage
+    generator: relations_teacher
+    length_words: [30, 300]
+    relation_set_size: [2, 6]
+    random_share: 0.15               # random relation sets (mostly empty answers); else hinted by a cue word
+    parameters:
+      mode: {choice: {relations_between_entities: 2, attributes_of_entity: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
+  ext.events:
+    n: 20
+    sampler: events_passage
+    generator: events_teacher
+    length_words: [40, 350]
+    hint_share: 0.75                 # event filter: the hinted type preferred
+    plain_share: 0.05                # a passage without an event cue is kept with this probability (empty answers)
+    field_sets:                      # the requested fields (a list parameter, drawn by the sampler)
+      udalost datum misto citace: 3
+      udalost datum misto ucastnici vysledek citace: 2
+      udalost datum citace: 1
+    parameters:
+      event_filter: {choice: {none: 3, type: 1}}
+      n_documents: 1
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}

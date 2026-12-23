@@ -2007,7 +2007,7 @@ Extract attributes of a given entity (birth date, place, function, owner, ...) o
 | Evaluation | silver |
 | Benchmark candidate | no |
 
-**Parameters:** `mode` (attributes_of_entity, relations_between_entities); `relation_set` (2-8 relation names from a pool (narozen_v, zemřel_v, datum_narození, funkce, člen_organizace, sídlo, zakladatel, vlastník, příbuzný) or user-defined)
+**Parameters:** `mode` (attributes_of_entity, relations_between_entities); `relation_set` (narozen_v, zemřel_v, datum_narození, datum_úmrtí, funkce, člen_organizace, sídlo, zakladatel, vlastník, příbuzný) – 2-8 relation names of the pool (a subset, drawn per example); user-defined relations are a later extension
 
 **Validation:** target – arguments are substrings of the source; relation in relation_set; argument types compatible with relation signature (NameTag); judge confirms each triple is stated (not inferred) in the text. Format – schema valid; verbatim fields in source. Metric – triple-level precision/recall/F1 (exact arguments); relaxed F1 (argument overlap).
 
@@ -2017,6 +2017,8 @@ Extract attributes of a given entity (birth date, place, function, owner, ...) o
 
 - „Z textu vypiš všechny vztahy typu {relation_set} mezi osobami, místy a organizacemi. Obě strany vztahu uveď v přesném tvaru z textu.“ *(explicit_output)*
 - „Co se z textu dozvíme o osobě {entity}? Uveď datum a místo narození a povolání, pokud jsou zmíněny.“ *(user_request)*
+- „Vypiš z textu vztahy, ve kterých vystupuje {entity}.“ *(terse)*
+- „Najdi v textu vztahy mezi entitami a každý zapiš jako trojici subjekt, vztah, objekt.“ *(descriptive)*
 
 **Example 1** (representation `markdown_table`; mode: relations_between_entities):
 
@@ -2057,7 +2059,7 @@ Extract events with their date, location, participants and outcome, each anchore
 | Evaluation | silver, judge – events and fields against silver records; the free-text description by judge |
 | Benchmark candidate | yes (historical, applications) |
 
-**Parameters:** `fields` (subset of [udalost, datum, misto, ucastnici, vysledek, citace]); `event_filter` (none, type, topic); `n_documents` (1-3)
+**Parameters:** `fields` (udalost, datum, misto, ucastnici, vysledek, citace) – the requested fields (a subset with udalost); `event_filter` (none, type, topic); `n_documents` (1-3)
 
 **Validation:** target – verbatim fields are substrings; citace contains the date and place expressions used; date agrees with the deterministic normalizer; participants overlap NameTag entities or noun phrases; judge checks completeness and that udalost is supported by citace. Format – schema valid; verbatim fields in source. Metric – event-level F1 (match by citation overlap); field accuracy (date exact; place exact; participants F1); judge score for udalost.
 
@@ -2068,8 +2070,10 @@ Extract events with their date, location, participants and outcome, each anchore
 - „Vypiš z textu všechny události. U každé uveď stručný popis, datum, místo a doslovnou citaci věty, která o ní informuje. Chybějící údaj uveď jako null.“ *(explicit_output)*
 - „Jaké události se v obci podle této kroniky staly? U každé napiš, kdy a kde se odehrála.“ *(user_request)*
 - „Najdi v textu všechny zmínky o volbách a pro každou uveď datum, místo, zúčastněné a výsledek.“ *(descriptive, held out)*
+- „Vypiš z textu události.“ *(terse)*
+- „Projdi text a zapiš každou událost, o které informuje, jako samostatný záznam.“ *(descriptive)*
 
-**Example 1** (representation `json`; fields: [udalost, datum, misto, ucastnici, citace]; event_filter: none; n_documents: 1):
+**Example 1** (representation `json`; fields: udalost, datum, misto, ucastnici, citace; event_filter: none; n_documents: 1):
 
 ```text
 Dne 3. září 1891 zahájena byla v Táboře hospodářská výstava, kterou uspořádal místní hospodářský spolek. O týden později navštívil výstavu místodržitel.

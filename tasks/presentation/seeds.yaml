@@ -212,6 +212,18 @@ seeds:
     3: {states: [_error_types]}
   eval.refine:
     2: {when: {feedback: [given]}, states: [feedback]}
+  ext.custom_entities:
+    0: {exclude: "names one fixed category (organizers of an exhibition)"}
+    1: {states: [categories, verbatim]}
+    2: {states: [categories]}
+  ext.events:
+    0: {when: {fields: [udalost, datum, misto, citace], event_filter: [none]}, states: [udalost, citace], renderings: [json]}
+    1: {exclude: "names a chronicle and a municipality"}
+  ext.relations:
+    0: {when: {mode: [relations_between_entities]}, states: [relation_set, verbatim]}
+    1: {exclude: "fixes the requested attributes"}
+    2: {when: {mode: [attributes_of_entity]}, states: [entity]}
+    3: {when: {mode: [relations_between_entities]}}
   ext.statements:
     0: {when: {statement_type: [opinion]}, states: [statement_type]}
     1: {exclude: "main_claim, not generated"}

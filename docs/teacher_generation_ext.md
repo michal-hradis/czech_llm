@@ -36,6 +36,9 @@ diagnostics and limitations.
 | `sum.extractive` | `sentence_run` → `extractive_teacher` | item_selection of `k` sentence ids. The teacher writes a reference summary; code selects the sentences (a greedy ROUGE-2 + chrF oracle). |
 | `sum.title` | `title_passage` → `title_teacher` | text: a title or annotation (all five kinds are generated). Gates on length, form, digits and script. |
 | `sum.structured` | `structured_passage` → `structured_teacher` | text_list. Timelines are built and sorted in code from the teacher's (date as written, normalized date, event) triples. |
+| `ext.custom_entities` | `custom_entities_passage` → `custom_entities_teacher` | spans labelled with 1-4 given categories (open categories or role constraints, drawn from an inventory), anchored by code; the teacher's rejected candidates are kept as hard negatives. |
+| `ext.relations` | `relations_passage` → `relations_teacher` | records (subjekt, vztah, objekt) for a drawn relation set; both arguments verbatim, in text order. |
+| `ext.events` | `events_passage` → `events_teacher` | records of the requested fields (udalost, datum, misto, ucastnici, vysledek, citace); verbatim citation, place and date checked in code. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
 
@@ -335,6 +338,66 @@ and the event.
 has no core until pools exist. The extractive seed that said "Odpověz jejich čísly" now says
 "označeními", since sentence ids can be letters or codes.
 
+### Extraction (`ext.custom_entities`, `ext.relations`, `ext.events`)
+
+Config `configs/generation/teacher_ext_extract.yaml`, code `czech_gen/teacher_ext/extract.py`.
+One teacher call per record; no judge pass (the catalogue's judge_llm is a later route).
+
+**User-defined categories (`ext.custom_entities`).**
+- **Categories** come from two inventories in the code: 14 open categories (plodiny a
+  potraviny, nemoci a zranění, peněžní částky a ceny, vodstvo, ...) and 7 role constraints on
+  entities (pořadatelé, autoři, zemřelí, nositelé funkcí, místa konání, řečníci, obdarovaní). Each
+  has a Czech definition and an exclusion, which is shown with `exclusion: explicit`.
+- **Sampling:** only passages where a category is hinted (two words with its keyword stems) are
+  used; the hinted categories are chosen, and in `random_share` (15 %) of the records the
+  categories are random instead (mostly empty answers). A role constraint needs two capitalized
+  names in the passage.
+- **The teacher** lists every occurrence of each category by numbered sentence, and the
+  candidates of the same kind it rejected (`excluded`). Both are anchored by code
+  (`anchor_located`). A role-constraint record without a rejected candidate is skipped: the
+  catalogue requires a hard negative. The hard negatives are stored with the target
+  (`hard_negatives`); they are not rendered.
+- **Not available:** the CNEC fine-type route (`cnec_fine_type`; no CNEC) and NameTag/UDPipe
+  candidate hints.
+
+**Relations (`ext.relations`).**
+- **Relation set:** 2-6 relations of the catalogue pool (narozen_v, zemřel_v, datum_narození,
+  datum_úmrtí, funkce, člen_organizace, sídlo, zakladatel, vlastník, příbuzný), given with
+  Czech definitions. Relations hinted by a cue word (narodil, založil, otec, ...) are preferred;
+  `random_share` (15 %) of the sets are random. `relation_set` is now a list parameter.
+- **Mode `attributes_of_entity`:** the entity is a name of two or three capitalized words found
+  in the passage (the most frequent first; a title at a sentence start is dropped).
+- **Checks:** relation from the set; subjekt and objekt verbatim (stored as the source's exact
+  text, also across a line break); a subjekt is a name (a capital letter), except for vlastník;
+  distinct triples; in `attributes_of_entity` every subjekt is a mention of the entity (the stem
+  of its last word). Records are in text order.
+- **Not available:** Wikipedia infobox distant supervision and the NameTag type signature.
+
+**Events (`ext.events`).**
+- **Sampling:** passages with an event cue (two event words, or a year and one event word); a
+  passage without a cue is kept with probability `plain_share` (5 %). The requested fields are
+  drawn from `field_sets` (`fields` is now a list parameter; `udalost` always). With
+  `event_filter: type`, a filter from an inventory of 8 event types (stavby a opravy, volby,
+  požáry a živelní pohromy, ...) is drawn, the hinted one preferred.
+- **The teacher** returns each event with its citation, the date as written and its ISO value,
+  the place, participants and outcome.
+- **Checks:**
+  - the citation, the place and the participants are verbatim (exact source text stored); the
+    place and the date expression lie inside the citation;
+  - `datum` is `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, its year is written in the date expression,
+    the day and month are the written ones by position, and the written precision is kept; a
+    date in another form (a feast day) keeps the teacher's value with a note; a date expression
+    with a written year needs a `datum`;
+  - `udalost` has at most 12 words; an event listed twice is rejected; records are ordered by
+    their citation; only the requested fields are kept.
+- **Not generated:** several documents (`n_documents` 2-3, the merging test); relative dates
+  are null (no anchor-date resolution).
+
+**Presentation.** Each task has a `tasks/presentation/tasks.yaml` entry. Categories, relation
+sets, the entity and the event filter fill the instruction (`input_placeholders`). New
+catalogue seeds: two for `ext.relations` (one with `{entity}`) and two generic ones for
+`ext.events`.
+
 ## Smoke run (2026-12-22)
 
 | | |
@@ -481,6 +544,43 @@ Each of these problems was found while reading the development runs and is now f
 **Remaining.** Annotations still contain teacher typos (`vraždvdu`, `přímlskem`) and a stray
 Polish word (`udziałem`); no gate catches those.
 
+## Smoke run of extraction (2026-12-23)
+
+| | |
+|---|---|
+| Config | `configs/generation/teacher_ext_extract.yaml`, mode `smoke`, 20 records per task |
+| Teacher | Gemma 4 31B |
+| Stored in | `data/generation/teacher-ext-extract/run5` (`ext.custom_entities`) and `run6` (`ext.relations`, `ext.events`, after the last prompt change) |
+| Validation | `czech-gen validate` finds no problems |
+| Presentation | every accepted record is exported (`--allow-smoke`) |
+| Sample | `data/generation/teacher-ext-extract/sample_part1.md` (inputs, targets, presented examples) |
+
+| Task | Accepted | Rejected / skipped | Content |
+|---|---|---|---|
+| ext.custom_entities | 19 | 1 skipped (role constraint without a hard negative) | 12 non-empty, 49 mentions; 17 hinted, 2 random category sets |
+| ext.relations | 20 | 0 | 9 non-empty, 10 triples (mostly funkce, also příbuzný, narozen_v, datum_narození) |
+| ext.events | 19 | 1 (a truncated citation, three attempts) | 12 non-empty, 28 events |
+
+Three development runs preceded these; all runs together cost about $0.09.
+
+### What the sample shows
+
+Fixed while reading the development runs:
+- **Empty answers dominated** (7 of 23 custom-entity records, 10 of 30 relation records
+  non-empty): random categories and relation sets rarely apply. Only hinted passages are used
+  now, with an exact random share.
+- **Function words as subjects** (`členem` – člen_organizace – `Čínské akademie věd`): the
+  subject of a relation must now be a name.
+- **Two events of one sentence** (born and died) were rejected as a repeated citation; only the
+  same event listed twice is rejected now.
+- **Citations with a normalized line break** failed the verbatim format check; the exact source
+  text is stored now.
+- **Names across lines and English titles** (`What Child Is This`) were offered as entities.
+
+**Remaining.** Places are sometimes not places (`v něm`, `studny`; a diagnostic note), role
+decisions are the teacher's (a co-author counted as a negative), and some relation records are
+thin (`Blanket` – datum_narození – `21. února`).
+
 ## Limitations
 
 - **The teacher's judgment is unchecked:**
@@ -511,6 +611,12 @@ Polish word (`udziałem`); no gate catches those.
   - the extractive reference is a teacher summary, not a Wikipedia lead;
   - teacher typos and stray foreign words in titles and annotations are not caught;
   - the lower-casing of names and the other capitalization proxies are notes only.
+- **Extraction:**
+  - no judge pass: whether a mention satisfies a category definition, whether a relation is
+    stated (not inferred) and which events a passage reports are the teacher's; recall is not
+    checked;
+  - categories, relation sets and event filters come from small fixed inventories in the code;
+  - the entity of `attributes_of_entity` is found by a rough capitalized-name pattern.
 - **Not generated yet:**
   - `hist.orthography_normalize` with UDPipe or MorfFlex checks (the catalogue's "lemma
     unchanged");
