@@ -227,6 +227,11 @@ seeds:
   ext.quotations:
     0: {when: {quote_type: [both], with_speaker: [true]}, states: [quote_type]}
     1: {when: {quote_type: [both], with_speaker: [true]}}
+  ext.schema_records:
+    0: {exclude: "names advertisements and lists the columns: the schema here is drawn per passage"}
+  ext.metadata:
+    0: {exclude: "lists all fields with null: only fields visible in the text are generated"}
+    1: {exclude: "asks only for the periodical title and date"}
   ext.relations:
     0: {when: {mode: [relations_between_entities]}, states: [relation_set, verbatim]}
     1: {exclude: "fixes the requested attributes"}

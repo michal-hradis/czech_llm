@@ -1,0 +1,32 @@
+# Teacher generator of #34, extraction part 3: records following a schema given in the input, on
+# dataset v0.2 train with the definitive bench-0.2 exclusions. A smoke run (mode: smoke): Gemma 4
+# 31B IT (Apache 2.0) through OpenRouter, thinking off. docs/teacher_generation_ext.md.
+# ext.metadata is deterministic: configs/generation/det_metadata.yaml.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/teacher_ext_schema.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_ext_schema.yaml --out DIR
+name: teacher-ext-schema
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  ext.schema_records:
+    n: 20
+    sampler: schema_passage
+    generator: schema_teacher
+    length_words: [30, 400]
+    hint_min_hits: 3                 # cue words of the record kind (see czech_gen/teacher_ext/schema.py)
+    parameters:
+      n_fields: {choice: {2: 1, 3: 2, 4: 2, 5: 1}}
+      schema_style: {choice: {field_list: 2, json_schema: 1, table_header: 1}}
+      verbatim_policy: {choice: {verbatim: 2, normalized: 1}}
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}

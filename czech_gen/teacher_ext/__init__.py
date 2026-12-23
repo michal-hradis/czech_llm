@@ -8,15 +8,16 @@
 * summaries.py    sum.extractive (oracle against a teacher reference), sum.title, sum.structured
 * extract.py      ext.custom_entities (given categories), ext.relations (triples), ext.events (records)
 * mentions.py     ext.coreference (mentions of an entity, clusters), ext.quotations (direct and indirect)
+* schema.py       ext.schema_records (records following a schema given in the input)
 
 See docs/teacher_generation_ext.md for what each generator checks and its limits.
 """
 
 from __future__ import annotations
 
-from . import classify, extract, keywords, mentions, ocr, orthography, shorten, summaries
+from . import classify, extract, keywords, mentions, ocr, orthography, schema, shorten, summaries
 
-MODULES = (ocr, orthography, shorten, keywords, classify, summaries, extract, mentions)
+MODULES = (ocr, orthography, shorten, keywords, classify, summaries, extract, mentions, schema)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

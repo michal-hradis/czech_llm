@@ -2151,7 +2151,7 @@ Extract document metadata visible in the text (title, author, publisher, volume/
 | Evaluation | silver |
 | Benchmark candidate | yes (ocr, applications) |
 
-**Parameters:** `fields` (subset of [nazev, autor, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]); `noise` (transcription, ocr)
+**Parameters:** `fields` (nazev, autor, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu) – the requested fields, a non-empty subset (a list); `noise` (transcription, ocr)
 
 **Validation:** target – verbatim fields are substrings; datum consistent with source metadata year; no value for a field not visible in the text; judge check of teacher-filled fields. Format – JSON parses; all requested keys present; null for missing. Metric – field-level exact match; normalized match (case/whitespace); null accuracy (no hallucinated values).
 
@@ -2162,8 +2162,10 @@ Extract document metadata visible in the text (title, author, publisher, volume/
 - „Zjisti z textu název, vydavatele, ročník, číslo, datum a místo vydání. Údaj, který v textu není, uveď jako null.“ *(explicit_output)*
 - „Z čeho tahle stránka pochází? Vypiš název periodika a datum vydání, pokud jsou uvedeny.“ *(user_request)*
 - „Vypiš metadata dokumentu, která jsou uvedena přímo v textu.“ *(terse, held out)*
+- „Z úvodu dokumentu vypiš tyto údaje: {columns}. Hodnoty uveď tak, jak jsou v textu.“ *(explicit_output)*
+- „Najdi v textu metadata dokumentu – {columns}.“ *(terse)*
 
-**Example 1** (representation `json_object`; fields: [nazev, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]; noise: transcription):
+**Example 1** (representation `json_object`; fields: nazev, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu; noise: transcription):
 
 ```text
 NÁRODNÍ LISTY.
@@ -2394,6 +2396,7 @@ Fill records following a JSON schema or table header supplied in the instruction
 - „Z inzerátů vypiš záznamy s poli {columns}. Hodnoty opiš přesně z textu, chybějící údaj uveď jako null.“ *(explicit_output)*
 - „Vytáhni z textu údaje podle tohoto schématu: {schema}. Nic si nedomýšlej.“ *(descriptive)*
 - „Udělej mi z toho tabulku se sloupci {columns}.“ *(user_request, held out)*
+- „Najdi v textu všechny záznamy odpovídající tomuto schématu a vyplň je: {schema}“ *(explicit_output)*
 
 **Example 1** (representation `markdown_table`; n_fields: 4; schema_style: field_list; verbatim_policy: verbatim):
 

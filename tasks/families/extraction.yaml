@@ -472,7 +472,9 @@ tasks:
         Inputs are cut from the start of the document; a share is cut from a later page with only
         a running head (partial metadata).
     parameters:
-      - {name: fields, values: "subset of [nazev, autor, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]"}
+      - name: fields
+        values: [nazev, autor, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]
+        description: the requested fields, a non-empty subset (a list)
       - {name: noise, values: [transcription, ocr]}
     canonical_target:
       type: records
@@ -510,9 +512,11 @@ tasks:
       - {text: "Zjisti z textu název, vydavatele, ročník, číslo, datum a místo vydání. Údaj, který v textu není, uveď jako null.", style: explicit_output}
       - {text: "Z čeho tahle stránka pochází? Vypiš název periodika a datum vydání, pokud jsou uvedeny.", style: user_request}
       - {text: "Vypiš metadata dokumentu, která jsou uvedena přímo v textu.", style: terse, heldout: true}
+      - {text: "Z úvodu dokumentu vypiš tyto údaje: {columns}. Hodnoty uveď tak, jak jsou v textu.", style: explicit_output}
+      - {text: "Najdi v textu metadata dokumentu – {columns}.", style: terse}
     examples:
       - input: {text: "NÁRODNÍ LISTY.\nRočník XXV. V Praze, v neděli 11. ledna 1885. Číslo 11.\nVydavatel a nakladatel Julius Grégr."}
-        parameters: {fields: "[nazev, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu]", noise: transcription}
+        parameters: {fields: [nazev, vydavatel, rocnik, cislo, datum, misto, typ_dokumentu], noise: transcription}
         target:
           fields:
             nazev: {type: str, verbatim: true}
@@ -870,6 +874,7 @@ tasks:
       - {text: "Z inzerátů vypiš záznamy s poli {columns}. Hodnoty opiš přesně z textu, chybějící údaj uveď jako null.", style: explicit_output}
       - {text: "Vytáhni z textu údaje podle tohoto schématu: {schema}. Nic si nedomýšlej.", style: descriptive}
       - {text: "Udělej mi z toho tabulku se sloupci {columns}.", style: user_request, heldout: true, representation: markdown_table}
+      - {text: "Najdi v textu všechny záznamy odpovídající tomuto schématu a vyplň je: {schema}", style: explicit_output}
     examples:
       - input:
           text: "Prodá se mlýn v Bechyni za 4000 zl. Dále se pronajme byt o 2 pokojích v Táboře; bližší v administraci listu."

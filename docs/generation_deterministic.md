@@ -39,6 +39,7 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `gen.format_convert` | `catalogue_records` → `catalogue_records` (route `catalogue_metadata`) | 2–8 real catalogue records of one source with a subset of its fields: Wikisource works (název, autor, rok, žánr, překladatel), Kramerius items of semANT (název, druh, místo vydání, vydavatel, rok) and PSP stenographic records (označení, schůze, den, datum). The input is the records rendered as running text (fixed sentence phrases), bullets, a Markdown table, JSON or key-value blocks; the target is the records, presented as a Markdown table or JSON. Missing values (no author, no place) stay null; a field without any value is not shown. Values are verbatim unless `numbers` (years and sitting numbers become JSON numbers; JSON output only) or `dates` (the Czech date of a sitting becomes ISO) is asked for. Run config `configs/generation/det_records.yaml` (#28). | from_format text / bullets / markdown_table / json / key_value_lines; to_format markdown_table / json; type_normalization none / numbers / dates |
 | `corr.numeric_normalize` | `numeric_normalize_passages` → `numeric_normalize` | A clean prose passage with no number, date or time word gets 1–5 template sentences carrying full dates, counts, money amounts or measures of known value (see [Dates, times and numbers](#dates-times-and-numbers-28)). The target rewrites the requested types in the target form; an edit covers the number only (`pět` → `5`, `dvanáctého` → `12.`) or the whole date (→ ISO), with the value in `attrs`. Run config `configs/generation/det_numeric.yaml`. | target_form iso_date (dates) / digits (any) / words (numbers, currency, units); 8 % unchanged |
 | `gen.record_operations` | `record_operations` → `record_operations` (route `catalogue_metadata`) | 4–10 catalogue records of one source (the records of `gen.format_convert`) and a Czech command derived in code from a JSON plan: filter (an exact text value, a present or missing value, a number or sitting date less than / greater than / in a closed range; records without the value never match), sort (numbers and dates only, ties in input order, missing values last), project, project + deduplicate (first occurrence kept), count per value (groups in first-occurrence order, missing values as one group), join of two tables A and B by the unique title or designation (left or inner, A's order), and the combinations filter + sort, filter + sort + project and filter + count. `result` = empty asks for a filter nothing satisfies. Text fields are never sorted (Czech collation is not stated). Run config `configs/generation/det_record_ops.yaml` (#28). | operation; from_format bullets / markdown_table / json / key_value_lines (join: markdown_table / json); to_format markdown_table / json; result nonempty / empty |
+| `ext.metadata` | `metadata_start` → `catalogue_metadata` | The first 20–300 words of a Wikisource or semANT document text and one record of the catalogue values visible in it: nazev, autor, vydavatel (the source's exact form), misto (the catalogue's nominative, written in the text) and datum (the catalogue year). Only located values are requested (`fields`, at least two, one of them a title, author or publisher), so no field is null. Run config `configs/generation/det_metadata.yaml` (#34). | fields (subset of nazev, autor, vydavatel, datum, misto); noise transcription / ocr (from the document) |
 | `corr.punctuation_restore` | `punctuation_strip` → `restore_punctuation` | Punctuation of the scope is removed (and the text lower-cased) from Wikipedia, written UD or BUT-LCC news text. The target is the original. | scope commas_only / all_punctuation / punctuation_and_case; a share unchanged |
 | `corr.ocr_correct` | `ocr_passages` → `ocr_reference` | **synthetic:** a clean historical transcription with OCR noise (the benchmark's confusion model) at the requested level. **aligned_real:** a real OCR passage, with its manual transcription as a `reference` source (see below). The original OCR lines are kept. | noise_level clean / light / medium / heavy; input_kind synthetic / aligned_real |
 | `corr.ocr_flag` | `ocr_passages` → `ocr_reference` | The same target as `corr.ocr_correct`, rendered as flagged spans. | granularity word |
@@ -415,6 +416,38 @@ was found. The sampler draws a small JSON plan (input field `plan`, never shown)
 - **Limits.** Literal matching only: no inflection-aware search, no regular expressions. Terms
   are words or two-word phrases of the passage, so most answers have one or two spans. The
   catalogue's metadata-constrained selection is `gen.record_operations` (#76), not this task.
+
+## Document metadata (#34)
+
+`ext.metadata` (`czech_gen/det/metadata.py`) takes its reference values from the document's own
+catalogue record and keeps only the ones written in the input; nothing is filled by a teacher.
+
+- **Sources.** Wikisource works (title without the disambiguation in parentheses, author, edition
+  year) and semANT/Kramerius items (title, a single author, the first publisher, place, year).
+  psp.cz records are not used: their text never shows the record title or date line.
+- **Located** case-insensitively, the words separated by any whitespace or a line-break hyphen, at
+  word boundaries; a value never spans a blank line. A title, author or publisher must start with
+  a capital letter where it is written (a lower-case word is running text). A year or a place
+  counts only on a short line (at most 12 words: a title page, masthead or colophon line).
+- **Records.** The input is cut at a random word boundary between the last located value and 300
+  words. The requested `fields` are a random subset (at least `min_fields`, 2) of the located
+  ones that always contains a title, author or publisher: semANT texts are excerpts, and a year
+  and a place alone are often running text. Values: the exact source form for nazev, autor and
+  vydavatel (capitals and OCR errors kept, edge punctuation stripped), the catalogue's
+  nominative for misto, the year for datum. Validation recomputes the target.
+- **Presentation.** Two new seeds name the fields (`{columns}`); the catalogue's seeds that list
+  all fields with null, or ask only for a periodical's title and date, are excluded.
+- **Batch on v0.2 train** (`data/generation/det-34-metadata`, 100 records, 75 semANT, 25
+  Wikisource; 5203 documents tried): all accepted, valid and presentable. Fields: datum 80, nazev
+  51, vydavatel 35, autor 29, misto 16. Sample: `data/generation/det-34-metadata/sample.md`.
+- **Limits.** No null fields: the catalogue's "field not visible → null" needs to know that a
+  value is absent from the page, and a page can show a value the catalogue lacks. So the
+  edge case of a page without metadata is not generated. Also not generated: `rocnik` and `cislo`
+  (Kramerius part numbers are ambiguous), `typ_dokumentu` (not written in the text), full dates
+  (the catalogue has a year), OCR-tolerant matching, and the teacher fill of fields without a
+  reference. A located value can still be a mention rather than the document's own metadata (a
+  journal title on an inner page is the catalogue's "running head" case; a place named on a
+  short line of an excerpt is not always the place of publication).
 
 ## Real OCR and its transcriptions
 

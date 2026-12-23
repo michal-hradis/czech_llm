@@ -1,0 +1,21 @@
+# Document metadata visible in the text (#34, docs/generation_deterministic.md): the first 20-300
+# words of Wikisource and semANT (Kramerius) documents, with the catalogue values (title, author,
+# publisher, place, year) that are written in them. No teacher is involved; the run is a
+# production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_metadata.yaml --out data/generation/det-34-metadata
+#   uv run czech-gen generate --config configs/generation/det_metadata.yaml --out data/generation/det-34-metadata
+#   uv run czech-gen validate --config configs/generation/det_metadata.yaml --out data/generation/det-34-metadata
+name: det-metadata
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+tasks:
+  ext.metadata:
+    n: 100
+    sampler: metadata_start
+    generator: catalogue_metadata
+    min_fields: 2
+    mixture: {by: source, weights: {semant: 3, wikisource: 1}}
