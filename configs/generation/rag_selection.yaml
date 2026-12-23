@@ -1,0 +1,58 @@
+# comp.retrieve_summarize and ret.crosslingual_relevance (#35, third evidence PR). Small smoke batch.
+#   comp.retrieve_summarize: the query and candidates of an accepted graded ret.relevance_classify
+#     record; the teacher summarizes only the candidates graded relevantní (it never sees the
+#     others); with nothing selected (or, empty_share, with the relevant candidates left out) the
+#     target is the fixed empty answer, without a request.
+#   ret.crosslingual_relevance: the English variant of a query bundle (teacher-translated; WMT is
+#     benchmark-only) over the bundle passage and BM25 negatives by the Czech query, graded by the
+#     teacher against the Czech query.
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   three rounds of: OPENROUTER_API_KEY="$key" uv run czech-gen sample / teacher-run
+#       --config configs/generation/rag_selection.yaml --out DIR
+#   then uv run czech-gen validate ...
+name: rag-selection
+mode: smoke                    # inexpensive smoke teacher: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 41
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  ret.query_generate:
+    n: 16
+    sampler: generic_text
+    generator: query_bundle
+    length_words: [60, 200]
+    parameters: {n_queries: 2, style: {choice: {question: 1, keywords: 1}}}
+    mixture: {by: text_origin, weights: {ocr: 1, transcription: 1, born_digital: 2}}
+  ret.relevance_classify:
+    n: 8
+    from_task: ret.query_generate
+    sampler: relevance_candidates
+    generator: relevance_grades
+    parameters: {label_set: graded}
+    length_words: [15, 150]
+    n_candidates: [3, 5]
+    retrieval_docs: 4000
+  comp.retrieve_summarize:
+    n: 8
+    from_task: ret.relevance_classify
+    sampler: retrieve_summarize_from_relevance
+    generator: retrieve_summarize_teacher
+    empty_share: 0.15
+    parameters: {max_sentences: {choice: {2: 1, 3: 2, 4: 1}}}
+  ret.crosslingual_relevance:
+    n: 8
+    from_task: ret.query_generate
+    sampler: crosslingual_from_bundle
+    generator: crosslingual_grades
+    route: translated_query      # the catalogue's training route (WMT is benchmark-only)
+    length_words: [20, 200]
+    retrieval_docs: 4000
+    parameters: {n_candidates: {choice: {2: 1, 3: 2}}, label_set: {choice: {binary: 1, graded: 1}}}

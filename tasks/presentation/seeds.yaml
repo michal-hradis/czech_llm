@@ -185,6 +185,9 @@ seeds:
     3: {when: {goal: [to_czech]}}
     4: {when: {goal: [clarity]}}
     5: {when: {goal: [retrieval_keywords]}}
+  ret.crosslingual_relevance:
+    0: {when: {query_language: [en]}}
+    1: {when: {query_language: [en]}, renderings: [per_item_lines]}
   ret.relevance_classify:
     0: {when: {_single: [false], label_set: [graded]}, states: [label_set]}
     1: {when: {_single: [true]}}
@@ -338,5 +341,8 @@ seeds:
   sem.multi_passage_qa:
     1: {renderings: [answer_with_quote]}
 
+  comp.retrieve_summarize:
+    0: {when: {max_sentences: [3]}, states: [max_sentences]}
+    1: {states: [show_selection], renderings: [plain], format: own}   # its wording gives the empty answer
   sum.focused:
     0: {when: {n_points: [1, 2, 3, 5]}, states: [n_points]}
