@@ -54,7 +54,10 @@ tasks:
     generator: faithfulness_errors
     parameters:
       n_errors: {choice: {0: 1, 1: 2, 2: 2, 3: 1}}
-      check_omissions: {choice: {false: 3, true: 1}}
+      # Off by default: with check_omissions the target lists only the injected deletion, not
+      # what the teacher summary already left out, so "all omissions" would be mislabelled.
+      # Opt in only for summaries checked against a reference / required facts.
+      check_omissions: false
   sem.version_diff:
     n: 50
     from_task: hist.modernize

@@ -320,29 +320,34 @@ def faithfulness_records(source: str, summary: str, edits: list[dict]) -> tuple[
     return changed, [r for _, r in sorted(recs, key=lambda x: x[0])] + [r for _, r in sorted(omitted, key=lambda x: x[0])]
 
 
-def _others(records: dict, task_id: str, component: str, field_of) -> list[tuple[dict, str]]:
-    """Accepted records of `task_id` of other split components, with their generated text."""
+def _upstream_pool(records: dict, task_id: str, field_of) -> list[tuple[dict, str, str]]:
+    """Accepted records of `task_id` with their split component and generated text, sorted by
+    record id (built once per record snapshot by `_FromTeacher._pool`)."""
     out = []
     for r in records.values():
         if r["task_id"] != task_id or r["validation"]["status"] != "accepted":
             continue
         src = next((s for s in r["sources"] if s["role"] == "main"), None)
         text = field_of(r)
-        if src and text and src["component"] != component:
-            out.append((r, text))
+        if src and text:
+            out.append((r, src["component"], text))
     return sorted(out, key=lambda x: x[0]["record_id"])
 
 
-def _added_sentence(rng, others, against: str) -> tuple[dict, str] | None:
-    """A declarative sentence (6-30 words) of another document's output that shares none of the
-    numbers of `against` and under 20 % of its content words; of a few drawn candidates the one
-    closest to `against` (the most topical of the unsupported ones)."""
+def _added_sentence(rng, pool, component: str, against: str, tries: int = 40) -> tuple[dict, str] | None:
+    """A declarative sentence (6-30 words) of another document's output (a record of another
+    split component than `component`) that shares none of the numbers of `against` and under
+    20 % of its content words; of a few drawn candidates the one closest to `against` (the most
+    topical of the unsupported ones). Draws are bounded (`tries`), so the cost does not grow
+    with the pool."""
+    if not pool:
+        return None
     nums = set(re.findall(r"\d+", against))
     best = None
-    for _ in range(40):
-        if not others:
-            return None
-        rec, text = others[rng.randrange(len(others))]
+    for _ in range(tries):
+        rec, comp, text = pool[rng.randrange(len(pool))]
+        if comp == component:
+            continue
         sents = [text[a:b] for a, b in units.sentence_spans(text)]
         sents = [s for s in sents if 6 <= len(words(s)) <= 30 and s.endswith(".") and "\n" not in s
                  and s[:1].isupper()]
@@ -363,10 +368,20 @@ class _FromTeacher(Sampler):
 
     def __init__(self):
         self.records = {}
+        self._pool_cache = None             # (records snapshot, pool)
+
+    def _pool(self, field_of) -> list[tuple[dict, str, str]]:
+        """The upstream candidate pool, built once per record snapshot (the run assigns a new
+        `records` mapping per task) instead of a scan per derived record."""
+        if self._pool_cache is None or self._pool_cache[0] is not self.records \
+                or self._pool_cache[1] != len(self.records):
+            self._pool_cache = (self.records, len(self.records),
+                                _upstream_pool(self.records, self.UPSTREAM, field_of))
+        return self._pool_cache[2]
 
     def _added(self, ctx, task, rec, component, against, field_of):
         rng = ctx.rng(task["id"], "added", rec["record_id"])
-        return _added_sentence(rng, _others(self.records, self.UPSTREAM, component, field_of), against)
+        return _added_sentence(rng, self._pool(field_of), component, against)
 
 
 def _added_source(pool, other: dict, field: str) -> dict:
@@ -396,7 +411,7 @@ class SummaryWithErrors(_FromTeacher):
         cands = [c for c in number_edits(summary, rng, source) + negation_edits(summary) +
                  omission_edits(summary, "omitted") if c["kind"] in kinds]
         added = None
-        if "added" in kinds:
+        if n and "added" in kinds:          # no pool work for an error-free instance
             added = self._added(ctx, task, rec, src["component"], source + "\n" + summary,
                                 lambda r: (r.get("target") or {}).get("text"))
             if added:
@@ -543,8 +558,10 @@ class VersionWithEdits(_FromTeacher):
         rng = ctx.rng(task["id"], "edits", rec["record_id"])
         cands = (number_edits(b_text, rng, a_text) + negation_edits(b_text) + modality_edits(b_text, rng) +
                  omission_edits(b_text, "omitted_fact"))
-        added = self._added(ctx, task, rec, src["component"], a_text + "\n" + b_text,
-                            lambda r: (r.get("target") or {}).get("text"))
+        added = None
+        if n:                               # no pool work for an unchanged version
+            added = self._added(ctx, task, rec, src["component"], a_text + "\n" + b_text,
+                                lambda r: (r.get("target") or {}).get("text"))
         if added:
             cands += addition_edits(b_text, added[1], "added_fact")
 

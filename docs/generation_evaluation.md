@@ -327,7 +327,10 @@ or negation, with `v_textu` the original wording, which must occur exactly once 
 (a number alone when only the number does); přidáno for an added sentence; vynecháno (only with
 `check_omissions`) for a removed summary sentence, quoted by the source sentence that shares the
 largest share (at least half) of its content words. Records follow the summary; omissions come
-last. Modality changes are not used here (a hedge in a summary is not clearly a distortion).
+last. The variant is off in `eval_injected.yaml`: the projection knows the
+injected deletion but not whether the teacher summary already left out essential information,
+so asking for every omission could mislabel ordinary summarization omissions. Enable it only
+for summaries checked against a reference or a list of required facts. Modality changes are not used here (a hedge in a summary is not clearly a distortion).
 
 **sem.version_diff** (from hist.modernize): A is the period passage, B its modernization with
 the differences. The B wording of a change must occur exactly once in both versions, so its A

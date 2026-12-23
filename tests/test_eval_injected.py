@@ -160,3 +160,65 @@ def test_injected_chain(pool, tmp_path):  # noqa: F811
         assert len(r["target"]["records"]) == r["parameters"]["n_errors"]
         if not r["parameters"]["check_omissions"]:
             assert all(x["typ"] != "vynecháno" for x in r["target"]["records"])
+
+
+def _upstream(rid, comp, text, task="sum.abstractive", status="accepted"):
+    return {"record_id": rid, "task_id": task, "validation": {"status": status},
+            "sources": [{"role": "main", "component": comp}], "target": {"text": text}}
+
+
+def test_added_pool_built_once_per_snapshot_and_bounded():
+    import random
+    s = inj.SummaryWithErrors()
+    sent = "Obecní rada schválila nový rozpočet na opravu silnic a chodníků ve městě."
+    s.records = {f"r{i}": _upstream(f"r{i}", "c%d" % (i % 3), sent) for i in range(30)}
+    s.records["x"] = _upstream("x", "c1", sent, status="rejected")
+    calls = []
+    orig = inj._upstream_pool
+    inj._upstream_pool = lambda *a: calls.append(1) or orig(*a)
+    try:
+        field = lambda r: r["target"]["text"]
+        p1 = s._pool(field)
+        p2 = s._pool(field)
+        assert p1 is p2 and len(calls) == 1 and len(p1) == 30
+        got = inj._added_sentence(random.Random(1), p1, "c0", "Úplně jiný text o počasí.")
+        assert got is not None and got[0]["sources"][0]["component"] != "c0"
+        assert got == inj._added_sentence(random.Random(1), p1, "c0", "Úplně jiný text o počasí.")
+        # only the own component: bounded draws, no candidate
+        assert inj._added_sentence(random.Random(1), [x for x in p1 if x[1] == "c0"], "c0", "jiný") is None
+        s.records = dict(s.records)          # a new snapshot rebuilds the pool
+        s._pool(field)
+        assert len(calls) == 2
+    finally:
+        inj._upstream_pool = orig
+
+
+def test_no_pool_work_without_errors():
+    s = inj.SummaryWithErrors()
+    s._pool = lambda *a: (_ for _ in ()).throw(AssertionError("pool touched with n=0"))
+
+    class Ctx:
+        seed = 1
+        pool = None
+
+        def rng(self, *a):
+            import random
+            return random.Random(str(a))
+
+        def parameters(self, task, spec, doc):
+            return {"n_errors": 0, "check_omissions": False}
+
+    class Pool:
+        def get(self, _):
+            return {"doc_id": "d", "text": "Starosta byl zvolen v roce 2019. Rada souhlasila."}
+
+    ctx = Ctx()
+    ctx.pool = Pool()
+    rec = {"record_id": "u1", "parameters": {}, "target": {"text": "Starosta byl zvolen v roce 2019."},
+           "sources": [{"role": "main", "component": "c0", "doc_id": "d", "start": 0, "end": 47}]}
+    try:
+        s.make_derived(ctx, {"id": "sum.faithfulness_check"}, {}, rec, {})
+    except AssertionError:
+        raise
+    except Exception:
+        pass                                 # building the instance is not under test here
