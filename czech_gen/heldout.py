@@ -12,8 +12,8 @@ training data fails closed:
   every record's provenance.
 * **Export.** `training_problem` refuses a record of a held-out composition, and any record of a
   held-out evaluation run, whatever the export options (also with allow_smoke).
-* **Presentation.** The presenter never presents a held-out composition (no training
-  instruction exists for one).
+* **Presentation.** The presenter never presents such a record and never uses one as a
+  demonstration (`training_problem` on the primary record and on every demonstration).
 * **Training.** czech_train refuses an export row whose task is a held-out composition.
 
 Evaluation renders these records with the catalogue's (held-out) instructions in a later

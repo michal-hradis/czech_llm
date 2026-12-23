@@ -1,0 +1,102 @@
+# Tool-silver morphology (#52): one UDPipe annotation of general-corpus documents, reused by six
+# tasks (route tool_silver; czech_gen.det.tool_annotation, czech_gen.det.morph_tool). CPU only.
+#
+# The model (UDPipe 1, UD 2.5 Czech-PDT, LINDAT handle 11234/1-3131; the model file is CC BY-NC-SA,
+# the annotations it generates are not treated as inheriting that licence, #52) lives under the
+# data root, never in the repository:
+#   mkdir -p $CZECH_CORPUS_DATA/resources/udpipe && curl -L -o \
+#     $CZECH_CORPUS_DATA/resources/udpipe/czech-pdt-ud-2.5-191206.udpipe \
+#     'https://lindat.mff.cuni.cz/repository/xmlui/bitstream/handle/11234/1-3131/czech-pdt-ud-2.5-191206.udpipe'
+#   uv sync --extra morph            # ufal.udpipe
+#
+# The annotation store is shared by every task and run that names it (same tokens for a document
+# everywhere). Documents are annotated when a sampler first reads them; to fill the store in
+# advance with several processes (the documents the tasks' selections can use):
+#   uv run czech-gen annotate --config configs/generation/morph_tool.yaml --workers 4 [--max-docs N]
+# then, as for every deterministic run:
+#   D=$CZECH_CORPUS_DATA/generation/morph-tool
+#   uv run czech-gen sample   --config configs/generation/morph_tool.yaml --out $D
+#   uv run czech-gen generate --config configs/generation/morph_tool.yaml --out $D
+#   uv run czech-gen sample   --config configs/generation/morph_tool.yaml --out $D   # text_restore from the lemmas
+#   uv run czech-gen generate --config configs/generation/morph_tool.yaml --out $D
+#   uv run czech-gen validate --config configs/generation/morph_tool.yaml --out $D --complete
+# Labels are silver (generation.label_quality); records name the tool, model sha256 and store.
+name: morph-tool
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 52
+
+x-annotation: &udpipe
+  store: generation/annotations/udpipe-czech-pdt-2.5-v0.2     # relative to the data root
+  model: resources/udpipe/czech-pdt-ud-2.5-191206.udpipe
+  parse: true
+  window_chars: 6000
+
+tasks:
+  morph.lemmatize:
+    n: 400
+    route: tool_silver
+    sampler: tool_sentences
+    generator: tool_annotation
+    annotation: *udpipe
+    length_words: [5, 300]
+    length_bins: {"5-30": 3, "30-120": 2, "120-300": 1}   # runs of consecutive sentences of one paragraph
+    parameters:
+      mode: {choice: {all_words: 2, selected: 1}}
+      lemma_convention: dictionary
+    mixture: {by: text_origin, weights: {born_digital: 2, transcription: 2, ocr: 1}}
+  morph.pos_tag:
+    n: 200
+    route: tool_silver
+    sampler: tool_sentences
+    generator: tool_annotation
+    annotation: *udpipe
+    length_words: [5, 60]
+    parameters: {mode: {choice: {all_words: 2, selected: 1}}}
+    mixture: {by: text_origin, weights: {born_digital: 2, transcription: 2, ocr: 1}}
+  morph.feature_identify:
+    n: 200
+    route: tool_silver
+    sampler: tool_sentences
+    generator: tool_annotation
+    annotation: *udpipe
+    length_words: [4, 40]
+    sentences: [1, 2]
+    mixture: {by: text_origin, weights: {born_digital: 2, transcription: 2, ocr: 1}}
+  morph.text_restore:
+    n: 300                              # at most one per forward record
+    route: tool_silver
+    from_task: morph.lemmatize
+    sampler: text_restore_from_lemmas
+    generator: restore_from_tool_lemmas     # features from the forward record's store
+    unchanged_share: 0.1
+    parameters:
+      mode: {choice: {all_words: 2, selected: 2}}
+      features: {choice: {none: 2, given: 1}}
+  morph.word_extract:
+    n: 200
+    route: tool_silver
+    sampler: tool_word_passages
+    generator: tool_word_spans
+    annotation: *udpipe
+    length_words: [8, 60]
+    parameters:
+      criterion: {choice: {upos: 2, feature: 2, deprel: 1}}
+      result: {choice: {nonempty: 6, empty: 1}}
+    mixture: {by: text_origin, weights: {born_digital: 2, transcription: 2, ocr: 1}}
+  ext.lexical_match:
+    n: 200
+    route: tool_silver
+    sampler: tool_lexical_passages
+    generator: tool_lexical_spans
+    annotation: *udpipe
+    length_words: [12, 60]
+    parameters:
+      operation: {choice: {occurrences: 3, context: 1}}
+      matching: any_form
+      occurrence: {choice: {all: 4, first: 1, second: 1, third: 0.5, last: 1}}
+      unit: sentence
+      result: {choice: {nonempty: 6, empty: 1}}
+    mixture: {by: text_origin, weights: {born_digital: 2, transcription: 2, ocr: 1}}

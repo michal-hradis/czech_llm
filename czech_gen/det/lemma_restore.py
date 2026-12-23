@@ -29,7 +29,9 @@ quality and whether features are available.
   features are made; OCR passages are not used (their surface would teach reproducing OCR
   errors). Records are silver (`generation.label_quality`), with the forward record's model in
   `generation.upstream`.
-* A tool silver route (UDPipe/MorphoDiTa, #52) is added when that route exists.
+* Tool silver (`tool_annotation`, catalogue route `tool_silver`, #52): the UDPipe lemmas of
+  general-corpus passages, with features from the same stored annotation (morph_tool.py); OCR
+  passages are not used. Records are silver and name the tool and model in `generation.upstream`.
 The route of an instance is the spec's (`route`), and only forward records of that route are
 used. Records of an unregistered route give no instance.
 
@@ -129,7 +131,14 @@ def annotation(pool, rec: dict, spec_route: str | None = None) -> dict | None:
                            "lemma_convention": rec["parameters"].get("lemma_convention", "ud"),
                            "from_record": rec["record_id"], "generator": rec["generation"]["generator"],
                            "generator_version": gen.get("generator_version"),
-                           **({"model": gen["model"]} if gen.get("model") else {})}}
+                           **({"model": gen["model"]} if gen.get("model") else {}),
+                           **({"tool": _tool_of(gen)} if _tool_of(gen) else {})}}
+
+
+def _tool_of(gen: dict) -> str | None:
+    """The annotation tool and model of a tool-route forward record (#52)."""
+    t = (gen.get("tools") or {}).get("udpipe")
+    return f"{t.get('tool')}, {t.get('model')} sha256:{t.get('model_sha256')}" if isinstance(t, dict) else None
 
 
 def _word(t: dict) -> bool:
@@ -233,6 +242,8 @@ class RestoreFromLemmas(LocalGenerator):
               "generator_version": ann.get("generator_version")}
         if ann.get("model"):
             up["model"] = ann["model"]
+        if ann.get("tool"):
+            up["tool"] = ann["tool"]
         return {**self.generation(), "upstream": up}
 
     @staticmethod

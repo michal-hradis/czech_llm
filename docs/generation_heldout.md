@@ -6,7 +6,14 @@ corr.ocr_correct, tr.translate, ext.keyphrases) are trained separately, but the 
 never training data. The catalogue rule is "Training generation must import this list and refuse
 to emit held-out combinations". Generators for these compositions exist only as an evaluation route:
 they make canonical records for a later benchmark version's `heldout_composition` slice (bench-0.2
-has no composite cases). No training-compatible variant is generated.
+has no composite cases).
+
+Decided in review of #112 / #113:
+* **No training variant.** Both compositions stay out of training entirely, with no near-copy
+  training variant.
+* **Development data.** Development and smoke runs use validation documents (this route).
+* **Benchmark data.** The frozen final benchmark is built later from explicitly reserved,
+  train-disjoint test documents by the benchmark builder (czech_bench), not from these runs.
 
 ## Guards (fail closed)
 
@@ -16,7 +23,7 @@ has no composite cases). No training-compatible variant is generated.
 | --- | --- |
 | run (`Run`) | A config that lists a held-out composition must state `purpose: heldout_evaluation`. Such a run reads only the `validation` split: no train document reaches its composite records or the upstream records it annotates on the way (ext.ner). The purpose is in the run fingerprint and in every record's provenance. Training runs have no `purpose` key, so their fingerprints are unchanged. |
 | export (`czech-gen export`, `accepted`, `epoch_examples`) | A record of a held-out composition, or any record of a held-out evaluation run, is never exported, also with `--allow-smoke`. The manifest counts these records under `not_exported`. |
-| presentation (`Presenter.supported`) | A held-out composition is never presented. It has no training instruction pool. |
+| presentation (`Presenter.supported`, demonstrations) | A held-out composition record, or any record of a held-out evaluation run, is never presented and never used as a demonstration (`training_problem` is checked for the primary record and for every demonstration). |
 | training (`czech_train.data`) | An export row whose `meta.task_id` is a held-out composition stops the data preparation with an error. |
 
 `tests/test_heldout_compositions.py` checks every guard.

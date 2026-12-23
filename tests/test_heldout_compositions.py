@@ -278,3 +278,29 @@ def test_translation_must_be_a_string():
     for bad in (["Prague"], {"en": "Prague"}, 7):
         with pytest.raises(Reject, match="must be a string"):
             TranslateItemsTeacher().parse(inst, json.dumps({"translations": [{"id": 1, "preklad": bad}]}))
+
+def test_presenter_refuses_heldout_runs_as_records_and_demonstrations(val_pool, tmp_path):
+    """The public presentation API: a record of a held-out evaluation run (here an upstream ext.ner
+    record) is neither presented nor used as a demonstration for a normal training record."""
+    _, _, recs = _run(val_pool, tmp_path)
+    held = [r for r in recs if r["task_id"] == "ext.ner" and r["validation"]["status"] == "accepted"]
+    assert held and all(r["provenance"]["purpose"] == "heldout_evaluation" for r in held)
+    presenter = Presenter(config={"demo_share": 1.0})
+    assert not any(presenter.supported(r) for r in held)
+    assert list(epoch_examples(presenter, held)) == []
+
+    def training(r):                       # the same record as if a training run had made it
+        return {**r, "provenance": {k: v for k, v in r["provenance"].items() if k != "purpose"}}
+
+    primary = training(held[0])
+    assert presenter.supported(primary)
+
+    # the demonstration index (NER instructions here name the input, so the full example path
+    # would add no demonstration either way): held-out upstream records never enter it, the same
+    # records as training records do (control)
+    assert {d["record_id"] for d in presenter._demo_bucket([primary] + held[1:], primary)} == {primary["record_id"]}
+    as_training = [primary] + [training(r) for r in held[1:]]
+    assert len(presenter._demo_bucket(as_training, primary)) == len(held)
+    for seed in range(20):
+        ex = presenter.example(primary, seed=seed, demos=[primary] + held[1:])
+        assert ex is not None and ex["meta"].get("demonstration") in (None, primary["record_id"])

@@ -10,6 +10,9 @@ Task-specific samplers and local generators, by family:
 * infill.py          masked word / sentence / paragraph gaps
 * classification.py  period of the language from metadata
 * morphology.py      lemmas, UPOS and features from the UD Czech treebanks
+* tool_annotation.py one stored UDPipe annotation of general-corpus documents (#52)
+* morph_tool.py      the tool_silver routes of the morphology tasks, morph.text_restore,
+                     morph.word_extract and ext.lexical_match over that annotation (#52)
 * lemma_restore.py   inverse lemmatization from the forward records' annotation (#59)
 * documents.py       page furniture, duplicated units and line discontinuities of a printed
                      column (#28)
@@ -42,14 +45,14 @@ from __future__ import annotations
 
 from . import (abbreviations, alignment, anonymize, classification, colloquial, correction, documents,
                grammar, hypotheses, infill, inline, lemma_restore, lexical, metadata, mixed_language,
-               morphology, numeric, record_ops, record_synth, records, rename, rename_ud, sections,
+               morph_tool, morphology, numeric, record_ops, record_synth, records, rename, rename_ud, sections,
                segmentation, selective, structure, ud_extract, versions)
 from .common import rechecked
 
 MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses,
            structure, versions, selective, inline, numeric, records, record_ops, anonymize, rename, alignment,
            lexical, mixed_language, sections, ud_extract, metadata, record_synth, rename_ud, colloquial,
-           grammar, abbreviations)
+           grammar, abbreviations, morph_tool)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it
