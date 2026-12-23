@@ -27,6 +27,7 @@ Task-specific samplers and local generators, by family:
 * sections.py        topic segmentation, block types and synthetic newspaper pages (#34)
 * ud_extract.py      words by UD part of speech, feature or relation (#28) and search for every
                      form of a lemma (#35), from the UD Czech treebanks
+* metadata.py        document metadata visible in the text, from the catalogue record (#34)
 
 `REGISTRY` lists the samplers and generators under their registry names (czech_gen/registry.py
 merges them with the fixtures); `TASKS` says which sampler and generator make each task.
@@ -36,13 +37,13 @@ See docs/generation.md (#22) for what each one does and its limits.
 from __future__ import annotations
 
 from . import (alignment, anonymize, classification, correction, documents, hypotheses, infill, inline,
-               lemma_restore, lexical, mixed_language, morphology, numeric, record_ops, records, rename,
-               sections, segmentation, selective, structure, ud_extract, versions)
+               lemma_restore, lexical, metadata, mixed_language, morphology, numeric, record_ops, records,
+               rename, sections, segmentation, selective, structure, ud_extract, versions)
 from .common import rechecked
 
-MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses, structure,
-           versions, selective, inline, numeric, records, record_ops, anonymize, rename, alignment, lexical,
-           mixed_language, sections, ud_extract)
+MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses,
+           structure, versions, selective, inline, numeric, records, record_ops, anonymize, rename, alignment,
+           lexical, mixed_language, sections, ud_extract, metadata)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it

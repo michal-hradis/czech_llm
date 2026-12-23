@@ -1364,6 +1364,45 @@ tasks:
       exclude: {lines: "no line template for the optional speaker"}
     input: [{field: text, kind: text}]
 
+  ext.schema_records:
+    empty: true
+    partition: {verbatim_policy: [verbatim, normalized]}
+    input_placeholders: [schema]
+    stated:
+      - param: verbatim_policy
+        when: {verbatim_policy: [verbatim]}
+        text: ["Hodnoty opiš přesně tak, jak jsou v textu (i data a čísla).", "Všechny hodnoty přepiš z textu doslova, ve stejném tvaru.", "Údaje opisuj z textu beze změn."]
+      - param: verbatim_policy
+        when: {verbatim_policy: [normalized]}
+        text: ["Data uveď ve tvaru RRRR-MM-DD, čísla jako čísla a místa v 1. pádě; ostatní hodnoty opiš přesně z textu.", "Datum převeď na RRRR-MM-DD, číslo zapiš číslicemi a místo v 1. pádě, zbytek opiš doslova."]
+      - param: missing
+        note: a missing value is null
+        text: ["Chybějící údaj uveď jako null.", "Když text údaj neuvádí, napiš null.", "Nic si nedomýšlej; co v textu není, je null."]
+    unstated: {n_fields: the schema lists the fields, schema_style: the schema is shown in its style}
+    supported: {schema_style: [field_list, json_schema, table_header], verbatim_policy: [verbatim, normalized]}
+    renderings:
+      exclude: {lines: "null values have no line template"}
+    input: [{field: text, kind: text}]
+
+  ext.metadata:
+    empty: false
+    partition: {}
+    stated:
+      - param: datum
+        note: the datum field is a year
+        when: {fields: {contains: datum}}
+        text: ["Datum uveď jako rok (RRRR).", "U data stačí rok vydání ve tvaru RRRR."]
+      - param: misto
+        note: the misto field is in the nominative
+        when: {fields: {contains: misto}}
+        text: ["Místo uveď v 1. pádě.", "Místo vydání napiš v základním tvaru (1. pád)."]
+      - param: verbatim
+        note: names copied as written
+        text: ["Název, autora a vydavatele opiš přesně tak, jak jsou v textu, i s případnými chybami.", "Jména a názvy přepiš doslova z textu.", ""]
+    unstated: {fields: "the instruction names them (columns)", noise: the text shows it}
+    supported: {noise: [transcription, ocr]}
+    input: [{field: text, kind: text}]
+
   ext.statements:
     empty: true
     fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: "", typ_value: kategorie}
