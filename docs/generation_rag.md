@@ -328,6 +328,87 @@ copies loosely related terms ("Palné střelné zbraně" from an encyclopedia li
 query; "Mařka" for Marka). Attestation proves that a form occurs in the collection, not that it
 means the query term; the relation remains the teacher's (sample review, no judge).
 
+## Document-free query bundles (`topics.py`, route `document_free`)
+
+Run config: `configs/generation/rag_query_topics.yaml`.
+
+### What the bundles are
+
+Every `query_bundle` query asks for a fact its passage states. Real search needs are broader, so
+`topic_bundle` (ret.query_generate, parameter `query_intent`) uses the passage only as a seed. It
+writes requests of three intents:
+
+- **discovery:** an exploratory request about the passage's topic (an overview, materials, a
+  period, people, places). The passage would be one relevant result among many.
+- **known_document:** the user looks for this document and names it by what its catalogue says
+  (title, author, year, kind, place, publisher, PSP sitting). `topic_seed` gives the teacher
+  only real metadata: `czech_gen.det.records.catalogue_row` for Wikisource, semANT/Kramerius and
+  PSP, or the title of a Wikipedia article. Documents without metadata are not sampled for this
+  intent or for mixed.
+- **mixed:** two needs in one request: the document and a fact or topic in it, or a topic with a
+  constraint (a period, a place, a kind of document).
+
+### Variants and checks
+
+- **Variants.** Every request gets the query-only variants of `query_bundle`: keywords, verbose,
+  english, context/followup and underspecified/clarification. The broad form is left out
+  (these requests are broad already).
+- **Rejections.**
+  - A bundle needs `n_queries` distinct one-line requests, and none may refer to the passage.
+  - A known_document request must name a catalogue value, checked by stem: a title word, the
+    author's surname or the PSP designation, generic words such as "schůze" or "číslo"
+    excepted. In a mixed bundle at least one request must do so.
+- **Dropped follow-up pairs.** The context/followup pair is left out, with a note, when a name of
+  the request (a capitalized word that does not start it) appears in neither part. Such a
+  conversation would not mean the request (an early smoke had "Zajímám se o postavy z české
+  literatury." + "Kdo to byl?" for "Kdo byl Emil Šop…?").
+- **Target.** The target has `intents`, and no `evidence` and no `combined` question.
+
+### Where the bundles go
+
+- **Query-only projections.** ret.query_rewrite, ret.query_clarify, ret.query_classify and
+  ret.query_expansion take these bundles as they take factual ones.
+- **Evidence tasks.** They need `evidence` and skip these bundles: grounded answers,
+  multi-passage questions, sufficiency, focused summaries, titles, cross-lingual relevance.
+- **Not presented as ret.query_generate.** Presentation sets `supported: {query_intent:
+  [factual]}`. The student instruction asks for queries the passage answers, and known-document
+  requests use metadata the student never sees.
+- **The factual generators refuse other intents.** `query_teacher` and `query_bundle` refuse any
+  configured `query_intent` other than factual.
+
+### Smoke run (2026-12-23)
+
+`/mnt/maia/czech_llm_data/generation/rag-query-topics-35b`, Gemma 4 31B over OpenRouter, three
+rounds.
+
+- **Records.**
+  - 16 bundles were accepted at the first attempt: discovery 10, mixed 4, known_document 2.
+  - Derived records: ret.query_rewrite 12, ret.query_clarify 10, ret.query_classify 12 and
+    ret.query_expansion 8, all accepted. `czech-gen validate`: no problems.
+- **Follow-up pairs.** 22 of the 32 requests kept a context/followup pair.
+- **Spend.** About $0.013. The earlier iteration rag-query-topics-35a, before the follow-up
+  check, cost about $0.014.
+- **What the samples show.**
+  - Discovery requests are mostly real topic requests ("materiály k sociální péči o legionáře a
+    jejich rodiny", "Kina v Jaroměři a jejich programy v 30. letech 20. století"). Some drift to
+    a single fact ("Jaké jsou různé disciplíny mistrovství ČR v orientačním běhu?").
+  - Known-document requests name the title or the author ("ČSD Hradec Králové propagační
+    měsíčník 1934"). Wikipedia known-document requests tend to add "Wikipedie" because the
+    metadata names the source.
+  - Mixed requests over Wikipedia often end with "v jakém zdroji to najdu", which is unnatural.
+  - ret.query_classify, which does not know the intent, labelled discovery requests mostly
+    `tematický přehled` (4 of 5 on the intent dimension).
+
+### Limitations
+
+- **The intent is not judged.** It is the instruction's; a discovery request can ask for one
+  fact. ret.query_classify annotates the intent independently, but there is no agreement check
+  yet.
+- **Few known-document needs.** Known-document and mixed needs exist only for documents with a
+  catalogue record or a Wikipedia title. In the smoke run, 2 of 16 bundles were known_document.
+- **Follow-ups can still drop information.** The follow-up check covers names only; a
+  follow-up can still lose a period or a constraint the context does not give.
+
 ## Structured search requests (`ret.search_request`, new)
 
 The input is the user's request (or a two-message conversation whose last message completes it)

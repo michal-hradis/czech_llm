@@ -299,7 +299,7 @@ class TwoRunLabels(TeacherGenerator):
 
 class RegisterTeacher(TwoRunLabels):
     """cls.genre_register, dimension register or document_type."""
-    name = "register_teacher"
+    name = "genre_register_teacher"
     version = "1"
     prompt_version = "register-1"
     SUPPORTED = {"dimension": ("register", "document_type"), "label_source": ("teacher",),

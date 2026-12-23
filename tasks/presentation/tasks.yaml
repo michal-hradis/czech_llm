@@ -1231,6 +1231,9 @@ tasks:
       - param: lexical_overlap
         when: {lexical_overlap: [avoid]}
         text: ["Nepoužívej slova z textu, jen vlastní jména jsou povolena.", "Formuluj je vlastními slovy, bez výrazů z textu (kromě jmen)."]
+    # document-free bundles (route document_free) are intermediate annotations: the instruction asks
+    # for queries the passage answers, and known-document requests use metadata the student never sees
+    supported: {query_intent: [factual]}
     input: [{field: text, kind: text}]
 
   # ---- query understanding (#35): query-only inputs, the source passage is never shown

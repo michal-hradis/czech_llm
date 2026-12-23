@@ -18,15 +18,17 @@
                titles over the bundle passage, checked against the query's evidence
 * selection.py comp.retrieve_summarize (a summary of the candidates graded relevant only) and
                ret.crosslingual_relevance (English bundle queries over Czech candidates)
+* topics.py    document-free query bundles (ret.query_generate route document_free): topic /
+               discovery, known-document and mixed-intent requests, without evidence
 
 See docs/generation_rag.md.
 """
 
 from __future__ import annotations
 
-from . import evidence, expansion, facets, focused, queries, search, search_ext, selection
+from . import evidence, expansion, facets, focused, queries, search, search_ext, selection, topics
 
-MODULES = (queries, search, search_ext, evidence, focused, expansion, facets, selection)
+MODULES = (queries, search, search_ext, evidence, focused, expansion, facets, selection, topics)
 
 SAMPLERS = {k: v for m in MODULES for k, v in m.SAMPLERS.items()}
 GENERATORS = {k: v for m in MODULES for k, v in m.GENERATORS.items()}

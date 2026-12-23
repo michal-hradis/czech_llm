@@ -122,7 +122,7 @@ def disagree(req, attempt):
 
 
 LABELS = {
-    "cls.genre_register": {"n": 4, "sampler": "label_passage", "generator": "register_teacher",
+    "cls.genre_register": {"n": 4, "sampler": "label_passage", "generator": "genre_register_teacher",
                            "length_words": [30, 200],
                            "parameters": {"dimension": {"choice": {"register": 1, "document_type": 1}},
                                           "label_source": "teacher", "label_names": "czech_default"}},

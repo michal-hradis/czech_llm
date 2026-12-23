@@ -33,7 +33,7 @@ diagnostics and limitations.
 | `sum.keywords_generate` | `generic_text` → `keywords_teacher` | text_list of `n` generated keywords or topic labels, in importance order. |
 | `cls.topic` | `topic_passage` → `topic_teacher` | labels from a drawn label set ending with `jiné`. The two label orders must agree. |
 | `cls.custom_categories` | `category_items` → `categories_teacher` | per-paragraph labels. Each paragraph is labelled on its own in three category orders, and a majority decides. |
-| `cls.genre_register` (dimension register, document_type) | `label_passage` → `register_teacher` | labels from the label set; two runs must agree (see "Labels from two agreeing runs"). Dimension genre is deterministic, from metadata (docs/generation_deterministic.md). |
+| `cls.genre_register` (dimension register, document_type) | `label_passage` → `genre_register_teacher` | labels from the label set; two runs must agree (see "Labels from two agreeing runs"). Dimension genre is deterministic, from metadata (docs/generation_deterministic.md). |
 | `cls.sentiment_stance` (sentiment, emotion, rhetorical_intent) | `label_passage` → `sentiment_teacher` | labels from the dimension's catalogue label set; two runs must agree. |
 | `cls.text_type` | `text_type_items` → `text_type_teacher` | per-paragraph labels; two runs must agree on every paragraph. |
 | `gen.data_to_text` | `data_record` → `data_to_text_teacher` | text from one real catalogue record (Wikisource work, semANT item); code checks that every value is expressed and nothing is added (see "Text from a record"). |
