@@ -481,9 +481,11 @@ def export_stats(export_dir: Path) -> dict:
     the task's pool and their concentration, renderings, wrappers, format clause variants, id
     schemes, prompt length, and the share of prompts mixing formal and informal imperatives."""
     from .present import Presenter
+    from .present.register import register as address
     per = defaultdict(lambda: {"examples": 0, "cores": Counter(), "origin": Counter(), "style": Counter(),
                                "rendering": Counter(), "wrapper": Counter(), "format": Counter(), "ids": Counter(),
-                               "chars": [], "mixed_register": 0, "instructions": set()})
+                               "chars": [], "mixed_register": 0, "mixed_address": 0, "address": Counter(),
+                               "instructions": set()})
     with open(export_dir / "train.jsonl", encoding="utf-8") as f:
         for line in f:
             ex = json.loads(line)
@@ -502,10 +504,15 @@ def export_stats(export_dir: Path) -> dict:
             d["ids"][f"{ids.get('scheme')}/{ids.get('decoration')}" if ids else "none"] += 1
             user = next((x["content"] for x in reversed(ex["messages"]) if x["role"] == "user"), "")
             d["chars"].append(len(user))
-            instr = user.split("\n\n", 1)[0]
+            # the instruction block: first, or last when the layout puts it after the input
+            after = (m.get("layout") or {}).get("position") == "after"
+            instr = user.rsplit("\n\n", 1)[-1] if after else user.split("\n\n", 1)[0]
             d["instructions"].add(instr)
             if _FORMAL.search(instr) and _INFORMAL.search(instr):
                 d["mixed_register"] += 1
+            reg = address(instr)
+            d["address"][reg] += 1
+            d["mixed_address"] += reg == "mixed"
     pres = Presenter()
     out = {}
     for t, d in sorted(per.items()):
@@ -520,10 +527,13 @@ def export_stats(export_dir: Path) -> dict:
                   "core_origin": dict(d["origin"]), "styles": dict(d["style"]), "renderings": dict(d["rendering"]),
                   "wrappers": dict(d["wrapper"]), "format": dict(d["format"]), "ids": dict(d["ids"]),
                   "prompt_chars": _dist(d["chars"]), "mixed_register": d["mixed_register"],
-                  "mixed_register_share": round(d["mixed_register"] / n, 4)}
+                  "mixed_register_share": round(d["mixed_register"] / n, 4),
+                  "address": dict(d["address"]), "mixed_address": d["mixed_address"],
+                  "mixed_address_share": round(d["mixed_address"] / n, 4)}
     tot = sum(x["examples"] for x in out.values())
     return {"tasks": out, "examples": tot,
-            "mixed_register_share": round(sum(x["mixed_register"] for x in out.values()) / max(1, tot), 4)}
+            "mixed_register_share": round(sum(x["mixed_register"] for x in out.values()) / max(1, tot), 4),
+            "mixed_address_share": round(sum(x["mixed_address"] for x in out.values()) / max(1, tot), 4)}
 
 
 def _exclusions(runs: list[dict], dataset_dir: Path | None) -> dict:
@@ -893,13 +903,17 @@ def report_md(rep: dict) -> str:
     if rep.get("presentation"):
         ps = rep["presentation"]
         L += ["## Presentation of the exported examples (#24)", "",
-              f"Prompts mixing formal and informal imperatives (heuristic): {ps['mixed_register_share']:.1%} of "
-              f"{ps['examples']}.", ""]
+              f"Prompts mixing formal and informal imperatives (sentence-initial heuristic): "
+              f"{ps['mixed_register_share']:.1%} of {ps['examples']}; mixing formal and informal address "
+              f"(czech_gen/present/register.py, every second-person word): {ps.get('mixed_address_share', 0):.1%}.",
+              ""]
         L += _table(["task", "examples", "cores used / pool", "top core", "top 5 cores", "distinct instructions",
-                     "renderings", "wrappers", "format clauses", "prompt chars (median)", "mixed register"],
+                     "renderings", "wrappers", "format clauses", "prompt chars (median)", "mixed register",
+                     "mixed address"],
                     [[t, x["examples"], f"{x['cores_used']} / {x['pool_cores']}", f"{x['top_core_share']:.1%}",
                       f"{x['top5_core_share']:.1%}", x["distinct_instructions"], len(x["renderings"]), len(x["wrappers"]),
-                      len(x["format"]), f"{x['prompt_chars']['median']:g}", f"{x['mixed_register_share']:.1%}"]
+                      len(x["format"]), f"{x['prompt_chars']['median']:g}", f"{x['mixed_register_share']:.1%}",
+                      f"{x.get('mixed_address_share', 0):.1%}"]
                      for t, x in ps["tasks"].items()])
     if rep.get("empty_or_unchanged"):
         L += ["Accepted records with an empty or no-change target: " +
