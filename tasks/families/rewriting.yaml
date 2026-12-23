@@ -703,8 +703,9 @@ tasks:
         first name), with names from an explicit declension table of regular Czech first names and
         surnames. The sentences form a short synthetic passage with neutral fillers, or are
         inserted at sentence ends of a clean contemporary passage that holds no surname of the
-        table. Real natural text (a teacher or UD gold proper nouns locating the mentions) is a
-        later route.
+        table. Real natural text has two more routes: UD gold proper nouns (route ud_gold) and a
+        teacher locating the mentions in general-corpus text (route teacher); in both the new
+        name is inflected by code from the same table.
     parameters:
       - {name: n_mentions, values: 0-6, description: "mentions of the person (0: only other people occur, the text stays as it is)"}
       - {name: mention_style, values: [full_name, full_and_surname], description: "full_name = every mention is the full name; full_and_surname = after a first full mention, a mention can be a title and the surname (pan Novák, s paní Novákovou) or an address („Pane Nováku, …“), only when no other person of the text has that surname"}
@@ -719,6 +720,42 @@ tasks:
       method: deterministic
       description: Mentions are generated at recorded positions with their case and form; the target replaces those of the person by the new name's form of the same case (czech_gen.det.rename, #58).
       resources: [dataset_contemporary]
+      routes:
+        ud_gold:
+          method: annotation
+          description: >-
+            Real passages of the UD Czech treebanks (consecutive sentences of one document, text
+            unchanged). Mentions are read from the manual annotation: a full mention is exactly
+            two adjacent PROPN tokens NameType=Giv + NameType=Sur of one singular case, a surname
+            mention a lone NameType=Sur token with the person's lemma and gender; the case is the
+            UD Case feature. Only unambiguous, complete references are used (the given name never
+            alone, no longer name chain, no other person with the surname, no word derived from
+            the surname). A no-match share renames a table person who does not occur. The new
+            name is inflected from the explicit table (czech_gen.det.rename_ud).
+          resources: [ud_czech]
+          select: {requires: [ud_annotation]}
+          length_words: [15, 250]
+          validation:
+            - the mentions are re-derived from the treebank annotation and equal the recorded ones
+            - the edits are exactly the mentions, with the table forms of the new name in their cases
+            - a vocalizable preposition before a mention fits the new name
+            - no old mention survives in the output
+        teacher:
+          method: teacher
+          description: >-
+            Clean general-corpus passages naming a person in the nominative with a first name of
+            the table. The teacher lists the person's mentions (verbatim, occurrence, full name or
+            surname, case); code inflects the new name from the table and applies the edits.
+            Passages with other mention kinds (first name alone, initials, possessives) give no
+            record. Silver (czech_gen.teacher_ext.rename).
+          resources: [dataset_contemporary, teacher_llm]
+          select: {text_origin: [born_digital]}
+          length_words: [30, 250]
+          validation:
+            - every mention found at its occurrence, no overlaps, 1-6 mentions
+            - a full mention is a table form of the first name fitting the case and a word with the surname's stem; a surname mention one word with that stem
+            - every word starting with the surname's stem is inside a mention
+            - a vocalizable preposition before a mention fits the new name
     validation:
       evaluation: {approach: [reference]}
       target: [recomputed from the recorded mentions and the declension table, every mention is the declared form of its person, no surname of the table outside the recorded mentions, the old full name does not survive, distractor mentions unchanged]
@@ -744,8 +781,10 @@ tasks:
         output: "Petr Svoboda přišel na schůzi. S Petrem Svobodou se pak setkal starosta. Petr Svoboda předal starostovi dopis."
     limitations: >-
       Person names only, same gender and number (no agreement changes outside the name), regular
-      paradigms of a small explicit name table; no aliases, pronoun coreference or first-name-only
-      mentions. The deterministic passages are template sentences (inserted into real text or with
+      paradigms of a small explicit name table (the new name always; in the deterministic route
+      also the old one); no aliases, pronoun coreference or first-name-only mentions. The UD
+      route needs unambiguous references and a nominative mention for a woman; the teacher
+      route's mention identity and surname cases are silver. The deterministic passages are template sentences (inserted into real text or with
       fillers), so the inserted sentences are not about the passage's topic. Dative and locative of
       male first names follow the -u convention before a surname.
     related: [rw.selective_edit, rw.anonymize, ext.coreference]
