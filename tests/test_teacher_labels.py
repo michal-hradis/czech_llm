@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from czech_gen.det.classification import CONFUSABLE, GENRE_LABELS, genre_of
+from czech_gen.det.classification import CONFUSABLE, GENRE_LABELS, MENUS, genre_answer, genre_menu, genre_of
 from czech_gen.exclusions import Exclusions
 from czech_gen.interfaces import Reject
 from czech_gen.pool import SourcePool
@@ -68,11 +68,34 @@ def test_metadata_genre(pool, tmp_path):
         doc = pool.get(r["sources"][0]["doc_id"])
         assert doc["source"] not in ("semant",) and doc["genre"] != "other"
         names = r["input"]["label_set"].split(", ")
-        assert names[-1] == "jiné" and 4 <= len(names) <= 7
-        assert by_name[r["target"]["labels"][0]] == doc["genre"]
-        offered = {by_name[n] for n in names[:-1]}
-        assert not any(frozenset((g, doc["genre"])) in CONFUSABLE for g in offered - {doc["genre"]})
+        assert names[-1] == "jiné" and 4 <= len(names) <= 5
+        offered = [by_name[n] for n in names[:-1]]
+        assert any(set(offered) <= set(m) for m in MENUS)
+        label = r["target"]["labels"][0]
+        if label == "jiné":
+            assert doc["genre"] not in offered
+        else:
+            assert by_name[label] == doc["genre"]
     _check_and_present(run, pool, recs)
+
+
+def test_genre_menu_does_not_depend_on_the_gold_genre():
+    """The label set is drawn from the rng alone (no gold argument); the gold only decides whether
+    the passage is used. No menu offers two confusable genres, and every genre is in some menu."""
+    import inspect
+    import random
+    assert list(inspect.signature(genre_menu).parameters) == ["rng"]
+    seen = set()
+    for i in range(300):
+        menu = genre_menu(random.Random(i))
+        assert menu == genre_menu(random.Random(i))
+        assert not any(frozenset((a, b)) in CONFUSABLE for a in menu for b in menu if a != b)
+        seen.update(menu)
+    assert seen == set(GENRE_LABELS) == {g for m in MENUS for g in m}
+    # the answer: the gold if offered, jiné if left out and not confusable, else unusable
+    assert genre_answer("news", ["news", "fiction"]) == "news"
+    assert genre_answer("fiction", ["news", "spoken"]) == "jiné"
+    assert genre_answer("web", ["news", "fiction"]) is None
 
 
 def _labels_of(content: str) -> list[str]:

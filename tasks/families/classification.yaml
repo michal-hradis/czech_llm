@@ -137,8 +137,10 @@ tasks:
     generation:
       method: hybrid
       description: >-
-        dimension=genre: deterministic from metadata (mapping above), with label sets that
-        contain 4-8 genres including the gold one. document_type (dopis, zápis ze schůze,
+        dimension=genre: deterministic from metadata (mapping above). The label set is drawn
+        independently of the gold genre (a fixed menu of mutually non-confusable genres,
+        sometimes with one left out, plus jiné); the answer is the gold genre, or jiné when the
+        gold genre is left out and not confusable with an offered one. document_type (dopis, zápis ze schůze,
         inzerát, recenze, návod, zákon, kázání, …), register and difficulty: teacher labels with
         two runs that must agree, plus the readability check for difficulty (a "snadný" label is
         rejected for texts with very long sentences or rare vocabulary).
