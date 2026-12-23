@@ -104,6 +104,8 @@ def test_custom_entities_checks():
                                                        "sentence": 1}]}, ensure_ascii=False))
     open_inst = {**inst, "parameters": {"category_source": "open_category", "allow_nested": False}}
     assert ce.parse(open_inst, '{"mentions": [], "excluded": []}')["spans"] == []      # empty answer
+    with pytest.raises(Reject):                    # a missing list is not an empty answer
+        ce.parse(open_inst, '{"excluded": []}')
     assert category_names("a (x; y); b (z)") == ["a", "b"]
 
 
