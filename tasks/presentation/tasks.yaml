@@ -228,7 +228,14 @@ tasks:
       - param: type_normalization
         when: {type_normalization: [dates]}
         text: ["Data převeď do tvaru RRRR-MM-DD (např. 1900-04-03); ostatní hodnoty opiš doslova.", "Datum zapiš ve formátu ISO RRRR-MM-DD, ostatní údaje převezmi beze změny."]
-    unstated: {from_format: the input shows it}
+      # a flattened table: how it was flattened is stated (the student reconstructs the table)
+      - param: from_format
+        when: {from_format: [flat_cells]}
+        text: ["Tabulka se při převodu do textu rozpadla: nejdřív jsou názvy sloupců ({columns}), potom obsah buněk po řádcích tabulky, každá buňka na samostatném řádku. Prázdná buňka je označena „–“.", "Text vznikl rozložením tabulky se sloupci {columns}: na prvních řádcích jsou jejich záhlaví, za nimi buňky řádek po řádku, jedna buňka na řádek; „–“ znamená prázdnou buňku."]
+      - param: from_format
+        when: {from_format: [aligned_columns]}
+        text: ["Tabulka je zapsaná jako prostý text: první řádek je záhlaví a sloupce jsou od sebe oddělené alespoň dvěma mezerami. „–“ znamená prázdnou buňku, ve výsledku ji uveď jako chybějící údaj.", "Jde o tabulku vytaženou z dokumentu jako prostý text, se sloupci zarovnanými mezerami (mezi sloupci jsou nejméně dvě mezery, první řádek je záhlaví). Prázdné buňky jsou označené „–“."]
+    unstated: {from_format: "the input shows it (except the flattened tables, stated above)"}
     renderings:
       require:
         markdown_table: {to_format: [markdown_table]}

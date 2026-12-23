@@ -19,7 +19,8 @@ tasks:
     sampler: catalogue_records
     generator: catalogue_records
     parameters:
-      from_format: {choice: {text: 2, bullets: 2, markdown_table: 2, json: 1, key_value_lines: 2}}
+      from_format: {choice: {text: 2, bullets: 2, markdown_table: 2, json: 1, key_value_lines: 2, flat_cells: 1,
+                             aligned_columns: 1}}
       to_format: {choice: {markdown_table: 3, json: 2}}
       type_normalization: {choice: {none: 6, numbers: 1, dates: 1}}
     mixture: {by: source, weights: {wikisource: 3, semant: 2, psp: 1}}

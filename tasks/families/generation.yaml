@@ -384,7 +384,7 @@ tasks:
         in running text (lists of members, candidates, prices, election results, programme items
         in historical periodicals) whose records are extracted. Include cells with missing values.
     parameters:
-      - {name: from_format, values: [text, bullets, markdown_table, json, key_value_lines]}
+      - {name: from_format, values: [text, bullets, markdown_table, json, key_value_lines, flat_cells, aligned_columns], description: "flat_cells / aligned_columns = a table flattened by text extraction or OCR (table reconstruction): one cell per line, header first, or space-padded columns"}
       - {name: to_format, values: [markdown_table, json, lines, prose], description: "must differ from from_format"}
       - {name: type_normalization, values: [none, numbers, dates], default: none, description: "numbers = '1 045' -> 1045 in JSON; stated in the instruction"}
     canonical_target:
@@ -412,11 +412,12 @@ tasks:
             stenographic records of PSP (označení, schůze, den, datum). 2-8 records of one
             catalogue with a subset of its fields; missing values (no author, no place) stay
             null. The input is the records in from_format, the target the records themselves;
+            the flattened-table formats (flat_cells, aligned_columns) give table reconstruction;
             the generator recomputes both from the documents (czech_gen/det/records.py).
           select: {source: [wikisource, semant, psp]}
           length_words: [10, 250]
           resources: [dataset_historical, dataset_ocr]
-          validation: ["the input re-rendered from the recomputed records equals the input", "verbatim values in the input", "from_format differs from to_format"]
+          validation: ["the input re-rendered from the recomputed records equals the input", "verbatim values in the input", "from_format differs from to_format", "a flattened table reads back into exactly its cells"]
     validation:
       evaluation: {approach: [reference], notes: "the input data is the reference"}
       target: [verbatim values in the input, item count equals the enumeration, "round-trip: rendering the target back to the input format reproduces the input (structured inputs)"]
