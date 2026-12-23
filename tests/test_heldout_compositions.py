@@ -242,3 +242,39 @@ def test_translate_items_checks():
                       "too long")):
         with pytest.raises(Reject, match=why):
             g.parse(inst, json.dumps(bad))
+
+
+def test_translate_items_with_all_types_and_a_forced_empty_draw(val_pool):
+    """A record with all six item types has no absent type: a forced empty draw (empty_share 1)
+    gives a nonempty construction instead of failing; with an absent type it gives [] items."""
+    from czech_gen.heldout_tasks import ITEM_TYPES_CS, TranslateItemsFromExtraction
+    from czech_gen.sample import SampleCtx, resolve_spec
+    from czech_gen.schema import source_ref
+    doc = next(d for d in (val_pool.get(i) for i in val_pool._docs) if d["source"] == "wikisource")
+    a, b = 0, doc["text"].index("\n\n")
+    text = doc["text"][a:b]
+    words = [m.span() for m in re.finditer(r"\w{4,}", text)][:6]
+    spans = [{"start": s, "end": e, "text": text[s:e], "label": lab} for (s, e), lab in zip(words, ITEM_TYPES_CS)]
+    rec = {"record_id": "ext.ner/x@y", "task_id": "ext.ner", "parameters": {"label_set": "all", "allow_nested": False},
+           "input": {"text": text}, "sources": [source_ref(doc, (a, b), "main", "text")], "derived": [],
+           "target": {"spans": spans, "label_set": list(ITEM_TYPES_CS)}, "generation": {"generator": "ner_teacher"}}
+    task = CAT.task("comp.translate_extracted")
+    spec = resolve_spec(CAT, "comp.translate_extracted", {**TRANSLATE["comp.translate_extracted"], "empty_share": 1.0})
+    sampler, ctx = TranslateItemsFromExtraction(), SampleCtx(val_pool, CAT, 0, "smoke")
+    inst = sampler.make_derived(ctx, task, spec, rec, {"cell": "all"})
+    assert inst["strata"]["construction"] == "items" and inst["strata"]["items"]
+    five = {**rec, "target": {**rec["target"], "spans": spans[:5]}}
+    inst = sampler.make_derived(ctx, task, spec, five, {"cell": "all"})
+    assert inst["strata"]["construction"] == "empty" and inst["strata"]["items"] == []
+    assert inst["strata"]["types"] == [list(ITEM_TYPES_CS)[5]]
+
+
+def test_translation_must_be_a_string():
+    from czech_gen.heldout_tasks import TranslateItemsTeacher
+    from czech_gen.interfaces import Reject
+    inst = {"input": {"text": "Praha a Brno.", "item_type": "místa"},
+            "parameters": {"mode": "cs_to_foreign", "target_language": "en", "item_type": "entities"},
+            "strata": {"items": [{"start": 0, "end": 5, "label": "místo"}], "types": ["místo"], "construction": "items"}}
+    for bad in (["Prague"], {"en": "Prague"}, 7):
+        with pytest.raises(Reject, match="must be a string"):
+            TranslateItemsTeacher().parse(inst, json.dumps({"translations": [{"id": 1, "preklad": bad}]}))

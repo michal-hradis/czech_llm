@@ -316,7 +316,9 @@ class TranslateItemsFromExtraction(Sampler):
             spans = [s for s in t["spans"] if s["label"] in ITEM_TYPES_CS]
             present = sorted({s["label"] for s in spans}, key=list(ITEM_TYPES_CS).index)
             absent = [x for x in ITEM_TYPES_CS if x not in present]
-            if ctx.u(tid, "empty", rid) < float(spec.get("empty_share", 0.08)) or not present:
+            # the empty construction needs a type the record has no entity of; a record with all
+            # six types always gives a nonempty one
+            if absent and (not present or ctx.u(tid, "empty", rid) < float(spec.get("empty_share", 0.08))):
                 types, construction = [rng.choice(absent)], "empty"
             else:
                 types = sorted(rng.sample(present, min(len(present), rng.randint(1, 2))), key=list(ITEM_TYPES_CS).index)
@@ -440,11 +442,14 @@ class TranslateItemsTeacher(TeacherGenerator):
         got: dict[int, str] = {}
         problems = []
         for x in tr:
-            k, v = x.get("id"), " ".join(str(x.get("preklad") or "").split())
+            k, raw = x.get("id"), x.get("preklad")
+            v = " ".join(raw.split()) if isinstance(raw, str) else ""
             if not isinstance(k, int) or not 1 <= k <= len(items):
                 problems.append(f"unknown item id {k!r} (ids 1-{len(items)})")
             elif k in got:
                 problems.append(f"item {k} is translated twice")
+            elif not isinstance(raw, str):
+                problems.append(f"the translation of item {k} must be a string")
             elif not v:
                 problems.append(f"item {k} has an empty translation")
             else:
