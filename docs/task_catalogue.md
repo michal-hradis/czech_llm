@@ -6837,6 +6837,9 @@ Write a question that a given passage answers with a given answer span; optional
 - „Napiš otázku, na kterou text odpovídá výrazem „{answer}“.“ *(terse)*
 - „Vytvoř k textu testovou otázku s jednou správnou odpovědí „{answer}“ a třemi věrohodnými, ale nesprávnými možnostmi.“ *(descriptive)*
 - „Formuluj otázku k zadané odpovědi vlastními slovy, nepřebírej formulace z textu.“ *(descriptive)*
+- „Polož k textu otázku, jejíž odpovědí je „{answer}“.“ *(terse)*
+- „Vytvoř k textu otázku s výběrem odpovědí. Správná odpověď je „{answer}“.“ *(descriptive)*
+- „Potřebuju k tomuhle textu otázku, na kterou se odpoví „{answer}“.“ *(user_request)*
 
 **Example 1** (representation `lines`; mode: question; question_type: kdo; paraphrased: False):
 
@@ -6898,6 +6901,8 @@ Write fluent Czech text from a list of facts or a structured record, using all a
 - „Napiš z uvedených údajů krátký souvislý text. Nepřidávej žádné další informace.“ *(descriptive)*
 - „Převeď záznam do jedné věty.“ *(terse)*
 - „Z těchto poznámek mi napiš odstavec do kroniky obce. Použij jen to, co je v nich.“ *(user_request)*
+- „Vytvoř z údajů souvislý text. Použij všechny a nic nepřidávej.“ *(descriptive)*
+- „Udělej mi z tohohle záznamu text, ať to není jen seznam.“ *(user_request)*
 
 **Example 1** (representation `plain`; input_format: key_value_lines; length: short_paragraph; style: encyclopedic):
 

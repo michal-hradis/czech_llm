@@ -90,6 +90,17 @@ seeds:
     0: {when: {label_set: [all]}, states: [label_set]}
     1: {exclude: "names two fixed types (a subset the record may not have)"}
     2: {exclude: "names one fixed type"}
+  gen.data_to_text:
+    0: {when: {length: [short_paragraph]}, states: [length]}
+    1: {when: {length: [one_sentence]}, states: [length]}
+    2: {exclude: "a village chronicle from notes; the records are books and periodicals"}
+  gen.question_for_answer:
+    0: {when: {mode: [question]}, states: [answer]}
+    1: {when: {mode: [multiple_choice], n_distractors: [3]}, states: [answer, mode, n_distractors]}
+    2: {when: {paraphrased: [true]}, states: [paraphrased]}
+    3: {when: {mode: [question]}, states: [answer]}
+    4: {when: {mode: [multiple_choice]}, states: [answer, mode]}
+    5: {when: {mode: [question]}, states: [answer]}
   gen.format_convert:
     0: {renderings: [markdown_table]}
     1: {when: {from_format: [markdown_table], type_normalization: [none]}, states: [type_normalization], renderings: [json]}

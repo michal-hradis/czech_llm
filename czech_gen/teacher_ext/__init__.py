@@ -8,15 +8,16 @@
 * summaries.py    sum.extractive (oracle against a teacher reference), sum.title, sum.structured
 * agreement.py    cls.genre_register (register, document type), cls.sentiment_stance, cls.text_type:
                   two teacher runs that must agree
+* generate.py     gen.data_to_text (catalogue records), gen.question_for_answer (answer span chosen in code)
 
 See docs/teacher_generation_ext.md for what each generator checks and its limits.
 """
 
 from __future__ import annotations
 
-from . import agreement, classify, keywords, ocr, orthography, shorten, summaries
+from . import agreement, classify, generate, keywords, ocr, orthography, shorten, summaries
 
-MODULES = (ocr, orthography, shorten, keywords, classify, summaries, agreement)
+MODULES = (ocr, orthography, shorten, keywords, classify, summaries, agreement, generate)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

@@ -36,6 +36,8 @@ diagnostics and limitations.
 | `cls.genre_register` (dimension register, document_type) | `label_passage` → `register_teacher` | labels from the label set; two runs must agree (see "Labels from two agreeing runs"). Dimension genre is deterministic, from metadata (docs/generation_deterministic.md). |
 | `cls.sentiment_stance` (sentiment, emotion, rhetorical_intent) | `label_passage` → `sentiment_teacher` | labels from the dimension's catalogue label set; two runs must agree. |
 | `cls.text_type` | `text_type_items` → `text_type_teacher` | per-paragraph labels; two runs must agree on every paragraph. |
+| `gen.data_to_text` | `data_record` → `data_to_text_teacher` | text from one real catalogue record (Wikisource work, semANT item); code checks that every value is expressed and nothing is added (see "Text from a record"). |
+| `gen.question_for_answer` | `answer_passage` → `question_teacher` | record {otazka, odpoved, distraktory}: the answer is a span chosen in code, the teacher writes the question (and distractors). |
 | `sum.extractive` | `sentence_run` → `extractive_teacher` | item_selection of `k` sentence ids. The teacher writes a reference summary; code selects the sentences (a greedy ROUGE-2 + chrF oracle). |
 | `sum.title` | `title_passage` → `title_teacher` | text: a title or annotation (all five kinds are generated). Gates on length, form, digits and script. |
 | `sum.structured` | `structured_passage` → `structured_teacher` | text_list. Timelines are built and sorted in code from the teacher's (date as written, normalized date, event) triples. |
@@ -278,6 +280,48 @@ paragraph at least 60 % inside quotation marks.
 
 **Not generated.** Stance towards a given target, 5-way sentiment, difficulty, the catalogue's judge
 for disagreements and the calibration on czech_sentiment (not available).
+
+### Text from a record (`gen.data_to_text`)
+
+Code: `czech_gen/teacher_ext/generate.py`; run config `configs/generation/teacher_ext_generate.yaml`.
+
+**Input.** One catalogue record of `czech_gen/det/records.py` (`catalogue_row`): a Wikisource work
+(název, autor, rok, žánr, překladatel) or a semANT Kramerius item (název, druh, místo vydání,
+vydavatel, rok) with at least three values. Titles with a subpage path or a disambiguator ("/", "(")
+are skipped. Fields are shuffled; in `null_share` (0.2) of the instances one field without a value
+is shown as missing (`–`, JSON null). Formats: field-value lines, JSON object, one-row table, fact
+list. The record is recomputed from the source document on validation.
+
+**Checks in code** (a failed check is fed back for a retry):
+- every value is expressed: numbers exactly, other words by a shared prefix of at least
+  max(3, length − 3) letters, so inflected names and titles pass (Božena Němcová → Boženy Němcové);
+- no number and no capitalized word (except sentence-initial) that the record does not contain;
+- a missing field is not mentioned (neuvedeno, neznámý, chybí, …);
+- sentence count: one sentence or 2–4 (values masked, so a title like "Sborník ÚVTI. 2" is not
+  counted as a sentence end);
+- Czech script.
+
+**Not generated.** Records from Wikipedia infoboxes, psp.cz session records (their fields are
+dates and numbers only) and the `record_synth` records of #84 (not on main); added claims without a
+number or a name are not detected (no judge).
+
+### Questions for an answer (`gen.question_for_answer`)
+
+**Input.** A passage of 1–6 sentences (`label_span`) and one answer span chosen in code: a full
+date, a year, a number with its counted noun (12 000 korun) or a name (1–3 capitalized words inside
+a sentence, not adjectives or pronouns); the span occurs once in the passage. The answer kind is
+drawn evenly among the kinds present; passages with names only are mostly skipped
+(`name_only_skip`), because names dominate. In `confusable_share` (0.3) the answer is one of several
+candidates of its kind. `question_type` follows from the kind: kdy for dates and years, kolik for
+numbers, any for names.
+
+**Checks:** one question ending with "?", the answer not in it, kdy / kolik when the type asks for
+it; with `paraphrased`, at most half of the question's content words (≥ 4 letters) from the
+answer's sentence; multiple choice: `n_distractors` distinct distractors of the answer's kind
+(digits for numbers, full dates, capitalized names) not occurring in the passage.
+
+**Not generated.** The catalogue's round-trip QA by a judge (answerability and uniqueness are the
+teacher's); answer spans by NameTag or UDPipe.
 
 ### Extractive summary (`sum.extractive`)
 
@@ -528,6 +572,31 @@ What the sample shows: registers spread over all six styles; emotion is almost a
 zpráva, with `jiné` for semANT tables of contents and legal paragraphs (whose label set did not
 offer úřední vyhláška). Disagreements are the expected borderline pairs (spisovný neutrální /
 odborný, hněv / znechucení, smíšený / pozitivní).
+
+## Smoke run of generation tasks (2026-12-23)
+
+`configs/generation/teacher_ext_generate.yaml`, Gemma 4 31B IT via OpenRouter, 40 instances, 48
+requests (about $0.003). Records and `sample.md` of the final code in
+`data/generation/teacher-34-generate-final/` (internal storage); earlier versions in
+`teacher-34-generate/` and its subdirectories. All 40 records export.
+
+| Task | Accepted | Rejected |
+|---|---|---|
+| gen.data_to_text (Wikisource 10, semANT 10; 3 with a missing field shown) | 20 | 0 |
+| gen.question_for_answer (14 names, 4 years, 2 numbers; 9 multiple choice) | 20 | 0 |
+
+Earlier versions: the first data_to_text generator rejected 4 of 20 correct texts (an initial "F."
+of a value counted as a name, a title ending "… 3" counted as a sentence end) and admitted titles
+with Wikisource subpage paths; a later one accepted a Polish phrase ("Do sprzedaży vstoupila …") and
+a question ending "… jako v?", which the alphabet and dangling-preposition checks now reject.
+
+What the sample shows: data_to_text texts are faithful but formulaic ("Jedná se o …", "Autorem díla
+je …"), with occasional awkward phrases ("vyšlo v místě vydání Ostrava") and odd statements for
+semANT items; the style parameter changes little. Questions are specific and mostly paraphrased;
+distractors are plausible (other British prime ministers, other Mongol khans). Weak items: a number
+answer in the locative gives an ungrammatical question ("Kolika miliardách …"), a possessive taken
+as a name ("Chajsanovi"), and questions about an unnamed narrator ("Na kterou sestru si postava
+vzpomněla?").
 
 ## Limitations
 
