@@ -200,22 +200,6 @@ tasks:
     unstated: {n_gaps: the input shows the markers}
     input: [{field: text, kind: text}]
 
-  gen.data_to_text:
-    partition: {}
-    stated:
-      - param: style
-        when: {style: [encyclopedic]}
-        text: ["Piš stylem encyklopedického hesla.", "Text ať zní jako heslo v encyklopedii."]
-      - param: style
-        when: {style: [news]}
-        text: ["Piš jako krátkou zprávu.", "Text ať zní jako novinová zpráva."]
-      - param: length
-        when: {length: [short_paragraph]}
-        text: ["Napiš krátký odstavec.", "Stačí krátký odstavec.", ""]
-    unstated: {input_format: the input shows it}
-    supported: {input_format: [fact_list], length: [short_paragraph]}
-    input: [{field: data, kind: data}]
-
   gen.format_convert:
     partition: {}
     stated:
@@ -853,6 +837,65 @@ tasks:
     renderings:
       exclude: {label_with_reason: the canonical target has no reason}
       require: {label_only: {label_mode: [single]}, label_list: {label_mode: [multi]}}
+    input: [{field: text, kind: text}]
+
+  gen.data_to_text:
+    # two routes (the record's generator, `_generator`): data_to_text_teacher verbalizes a catalogue
+    # record (any input format, one sentence or 2-4 sentences, fields may be missing);
+    # facts_verbalizer (#36, route claims) writes one sentence per fact of a fact list, so its
+    # paragraph has as many sentences as facts and nothing is missing
+    partition: {length: [one_sentence, short_paragraph]}
+    stated:
+      - param: length
+        when: {length: [one_sentence]}
+        text: ["Napiš jedinou větu.", "Stačí jedna věta."]
+      - param: length
+        when: {length: [short_paragraph], _generator: [data_to_text_teacher]}
+        text: ["Napiš krátký odstavec o dvou až čtyřech větách.", "Text má mít dvě až čtyři věty."]
+      - param: length
+        when: {length: [short_paragraph], _generator: [facts_verbalizer]}
+        text: ["Napiš krátký odstavec.", "Stačí krátký odstavec.", ""]
+      - param: style
+        when: {style: [encyclopedic]}
+        text: ["Piš stylem encyklopedického hesla.", "Ať to zní jako heslo v encyklopedii.", "Text ať zní jako heslo v encyklopedii."]
+      - param: style
+        when: {style: [news]}
+        text: ["Napiš to jako krátkou novinovou zprávu.", "Piš zpravodajským stylem.", "Piš jako krátkou zprávu."]
+      - param: style
+        when: {style: [neutral]}
+        text: ["Piš věcně.", ""]
+      - param: missing
+        when: {_generator: [data_to_text_teacher]}
+        note: a field shown as "–" or null has no value and is not mentioned
+        text: ["Údaje označené pomlčkou nebo null vynech.", "Co v záznamu chybí (pomlčka, null), vůbec nezmiňuj."]
+      - param: only_data
+        note: only the data's information; every value expressed
+        text: ["Použij všechny údaje a nic nepřidávej.", "Uveď všechno ze záznamu a nic dalšího."]
+    unstated: {input_format: the input shows it}
+    input: [{field: data, kind: data}]
+
+  gen.question_for_answer:
+    partition: {mode: [question, multiple_choice]}
+    input_placeholders: [answer]
+    param_placeholders: [n_distractors]
+    stated:
+      - param: answer
+        text: ["Správná odpověď je „{answer}“.", "Odpovědí má být „{answer}“."]
+      - param: mode
+        when: {mode: [multiple_choice]}
+        text: ["Připoj i nesprávné možnosti odpovědi.", "Jde o otázku s výběrem z možností."]
+      - param: n_distractors
+        when: {mode: [multiple_choice]}
+        text: ["Nesprávných možností má být {n_distractors}; musí být stejného druhu jako odpověď a v textu se nesmí objevit.", "Uveď {n_distractors} věrohodné, ale nesprávné možnosti stejného druhu, které v textu nejsou."]
+      - param: paraphrased
+        when: {paraphrased: [true]}
+        text: ["Otázku formuluj vlastními slovy, nepřebírej formulace z textu.", "Neopisuj větu z textu, zeptej se jinými slovy."]
+      - param: specific
+        note: the question must exclude other candidates of the passage
+        text: ["Otázka musí jednoznačně mířit na tuto odpověď a odpověď v ní nesmí být.", "Odpověď do otázky nepiš; otázka musí mít v textu jen tuto odpověď."]
+    unstated: {question_type: "follows from the answer: a date or year is asked with kdy, a number with kolik"}
+    renderings:
+      require: {lines: {mode: [question]}}
     input: [{field: text, kind: text}]
 
   cls.genre_register:

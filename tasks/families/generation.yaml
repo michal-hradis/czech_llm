@@ -131,6 +131,9 @@ tasks:
       - {text: "Napiš otázku, na kterou text odpovídá výrazem „{answer}“.", style: terse}
       - {text: "Vytvoř k textu testovou otázku s jednou správnou odpovědí „{answer}“ a třemi věrohodnými, ale nesprávnými možnostmi.", style: descriptive}
       - {text: "Formuluj otázku k zadané odpovědi vlastními slovy, nepřebírej formulace z textu.", style: descriptive}
+      - {text: "Polož k textu otázku, jejíž odpovědí je „{answer}“.", style: terse}
+      - {text: "Vytvoř k textu otázku s výběrem odpovědí. Správná odpověď je „{answer}“.", style: descriptive}
+      - {text: "Potřebuju k tomuhle textu otázku, na kterou se odpoví „{answer}“.", style: user_request}
     examples:
       - input: {text: "Nová škola v obci byla slavnostně otevřena 1. září 1908. Stavbu navrhl místní stavitel Josef Kraus.", answer: "Josef Kraus"}
         parameters: {mode: question, question_type: kdo, paraphrased: false}
@@ -213,6 +216,8 @@ tasks:
       - {text: "Napiš z uvedených údajů krátký souvislý text. Nepřidávej žádné další informace.", style: descriptive}
       - {text: "Převeď záznam do jedné věty.", style: terse}
       - {text: "Z těchto poznámek mi napiš odstavec do kroniky obce. Použij jen to, co je v nich.", style: user_request}
+      - {text: "Vytvoř z údajů souvislý text. Použij všechny a nic nepřidávej.", style: descriptive}
+      - {text: "Udělej mi z tohohle záznamu text, ať to není jen seznam.", style: user_request}
     examples:
       - input: {data: "jméno: Bedřich Smetana\nnarozen: 2. 3. 1824, Litomyšl\nzemřel: 12. 5. 1884, Praha\npovolání: hudební skladatel"}
         parameters: {input_format: key_value_lines, length: short_paragraph, style: encyclopedic}
