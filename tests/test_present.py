@@ -391,6 +391,32 @@ def test_verbalized_contradictions_stay_out_of_training():
     assert exp.content_problem({"task_id": "eval.claim_coverage", "strata": {}}, ["contradicted_facts"]) is None
 
 
+def test_stated_typ_matches_the_json_span_output(presenter, records):
+    """#7 / #31 regression: a JSON span rendering that states the value of "typ" (records and
+    offsets) gives exactly that value in every non-empty output (ret.relevant_span_highlight:
+    "relevantní", not null)."""
+    import re
+    seen = Counter()
+    for rec in records:
+        if rec["task_id"] not in ("ret.relevant_span_highlight", "ext.keyphrases"):
+            continue
+        for rend in ("json_records", "json_offsets"):
+            if rend not in presenter.offered(rec):
+                continue
+            for epoch in range(4):
+                ex = presenter.example(rec, seed=1, epoch=epoch, rendering=rend, private=True)
+                if ex is None:
+                    continue
+                items = json.loads(ex["messages"][-1]["content"])
+                m = re.search(r'"typ" je vždy (null|"[^"]+")', ex["_instruction"])
+                if not items or not m:
+                    continue
+                assert {json.dumps(i["typ"], ensure_ascii=False) for i in items} == {m.group(1)}, (rec["task_id"], rend)
+                seen[(rec["task_id"], rend)] += 1
+    assert {k for k in seen if k[0] == "ret.relevant_span_highlight"} == {
+        ("ret.relevant_span_highlight", "json_records"), ("ret.relevant_span_highlight", "json_offsets")}
+
+
 def _rec(rid, task, sampler="s", **strata):
     return {"record_id": rid, "task_id": task, "sampler": {"name": sampler}, "strata": strata, "target": {"x": 1},
             "validation": {"status": "accepted"}, "generation": {}, "provenance": {}, "sources": []}
@@ -623,7 +649,8 @@ def test_composed_ranking_and_correction_prompts_are_consistent(cat, presenter, 
             if rec["task_id"] in ("seg.insertion_point", "seg.intruder"):
                 assert "odpověz, že" not in user
             if rec["task_id"] == "ret.relevant_span_highlight" and m["rendering"].startswith("json"):
-                assert "null" in user
+                # the answer's label (#7), not null, whichever way the format states it
+                assert ('"typ" je vždy "relevantní"' in user or '"typ": "relevantní"' in user) and "null" not in user
 
 
 # Parameters that decide whether the target is empty (the number of things to find or change,
@@ -661,3 +688,37 @@ def test_coreference_type_note_follows_the_mode(presenter, records):
                 assert other not in prompt, (rendering, prompt)
                 seen += want in prompt
         assert seen, r["parameters"]["mode"]
+
+
+def test_conflicting_sufficiency_drops_the_teacher_side_only(monkeypatch):
+    """#120: identical task / input / parameters with different decisions keep the original
+    (#9 projection) and drop the teacher record; agreeing pairs stay; eval records built on a
+    dropped one go too."""
+    def suff(rid, method, decision, q="q"):
+        r = _rec(rid, "ret.evidence_sufficiency")
+        r.update(input={"q": q}, parameters={"p": 1}, generation={"method": method},
+                 target={"records": [{"rozhodnuti": decision}]})
+        return r
+    runs = {"a": [suff("O1", "deterministic", "odpovědět"), suff("O2", "deterministic", "hledat dál", q="z")],
+            "b": [suff("T1", "teacher", "doptat se"), suff("T2", "teacher", "hledat dál", q="z"),
+                  _rec("E1", "eval.refine", "flawed_response", from_record="T1")]}
+    monkeypatch.setattr(exp, "read_records", lambda d: {r["record_id"]: r for r in runs[str(d)]})
+    monkeypatch.setattr(exp, "training_problem", lambda r: None)
+    why = Counter()
+    got = exp.accepted(["a", "b"], None, why, ["conflicting_sufficiency"])
+    assert [r["record_id"] for r in got] == ["O1", "O2", "T2"]
+    assert why == {"conflicting_sufficiency": 1, "upstream_excluded": 1}
+
+
+def test_stale_highlight_instruction_rule():
+    old = _rec("E", "eval.refine", "flawed_response", from_record="ret.relevant_span_highlight/x@y")
+    old["input"] = {"request": 'Odpověz polem JSON objektů s klíči "text" a "typ"; "typ" je vždy null.'}
+    rule = ["stale_highlight_instruction"]
+    assert exp.content_problem(old, rule) == "stale_highlight_instruction"
+    assert exp.content_problem(old, []) is None
+    fixed = copy.deepcopy(old)
+    fixed["input"]["request"] = fixed["input"]["request"].replace("null", '"relevantní"')
+    assert exp.content_problem(fixed, rule) is None
+    other = copy.deepcopy(old)
+    other["strata"]["from_record"] = "ext.keyphrases/x@y"
+    assert exp.content_problem(other, rule) is None

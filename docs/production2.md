@@ -110,11 +110,11 @@ wanted, 43.7k accepted) bring the total to about 500k.
 | exact projections added at export | 0 (none of the projected tasks is in prod2) |
 | **rendered training examples** (one presentation per record) | **485,568** |
 | distinct main documents / main spans | 52,426 / 303,494 |
-| export sha256 / presentation version | `38bd30930078ee30…` / `c450ff5c` |
+| export sha256 / presentation version | `264dd40a6caaa078…` / `5d5aafc8` |
 
 Combined with the corrected #9 export (`prod-export-v2`, 918,044 examples):
-`$G/prod-export-v3` has **1,403,612 examples** (sha256 `054caa27a455d25f…`) over 102
-catalogue tasks.
+`$G/prod-export-v3` has **1,403,100 examples** over 102 catalogue tasks. It is the frozen
+training input of #120: see [Frozen combined export](#frozen-combined-export-120).
 
 ### Reuse and provenance
 
@@ -152,8 +152,9 @@ identical parameters (`$G/prod2-logs/duplicates.json`).
 - The rest repeat the input with other parameters: `ret.query_generate` 1,533 (another query
   intent; not rendered) and `ret.query_decompose` 733 (another facet setting).
 
-The combined export therefore holds 110 same-input pairs with conflicting sufficiency
-decisions, 0.008 % of it. They are reported here, not removed (follow-up).
+The combined export drops the teacher side of these 110 pairs (`conflicting_sufficiency`,
+#120) and keeps #9's records. It also drops the 12 response-evaluation records built on them.
+All of them stay in their runs.
 
 ### Distributions
 
@@ -192,15 +193,33 @@ The licence mix is like #9's: the dataset is for internal training and is not re
 
 ### Compatibility with the #9 export
 
-- `prod-export-v3` = `prod-export-v2` + `prod2-export`: 918,044 + 485,568 examples, no shared
-  record ids.
-- Every prod2 example is byte-identical in v3. Every v2 example has **identical messages and
-  pool version** in v3, because rendering depends only on the record, its pools and the seed.
-- Only the export-wide `meta.presentation_version` differs: v2 has `57f9d4ae`, v3 `c450ff5c`.
-  The presentation config gained pools for tasks merged into main since (#107), which no v2
-  task uses.
-- Same format and training adapter. Train on v3 by pointing the training config's export at
-  `$G/prod-export-v3`.
+- `prod-export-v3` holds 917,654 examples of `prod-export-v2` and 485,446 of prod2; no record id
+  is shared.
+- The other v2 examples (905,597) have identical messages; rendering depends only on the record,
+  its pools and the seed. Intended changes:
+  - 12,057 `ret.relevant_span_highlight` JSON examples (records and offsets) now state
+    `"typ": "relevantní"`, as the answer has (#7);
+  - 390 evaluation records embedding the old highlight instruction are dropped.
+- The prod2 examples of v3 equal those of `prod2-export`, less the 122 excluded in combination
+  with #9 (110 conflicting sufficiency records and 12 evaluation records built on them).
+- The presentation version is `5d5aafc8` (v2: `57f9d4ae`): the #7 fix, plus pools for tasks
+  merged into main since (#107), which no exported task uses.
+
+### Frozen combined export (#120)
+
+`$G/prod-export-v3` is frozen as the input of the first production training runs (#120). Its
+files are read-only; a later export goes to a new directory.
+
+| | |
+|---|---|
+| examples | **1,403,100** (102 tasks); 1,411,064 records, of which 7,964 document-free query bundles are not rendered |
+| not exported | contradicted facts 3,442; stale highlight instructions 390; conflicting sufficiency 110; response evaluation built on excluded records 175 |
+| sha256 (`train.jsonl`, = manifest) | `6f091bf2b38a5d1bc0fae336cbd6ebde8d41c7b32c7cd89f0ac509e4957f0ed6` |
+| presentation version | `5d5aafc8` |
+| runs | the 11 #9 runs (with `prod-eval-r2`) and the 9 prod2 runs (manifest `runs`) |
+| dataset / exclusions | v0.2 build `254228fd…`, train split; bench-0.2 exclusions `11ce6567…` |
+| independent check (`freeze_check.json`) | 56,086 source documents of all examples, every role: **0 violations, 0 unknown**; no held-out composition (`comp.ocr_extract_normalize`, `comp.translate_extracted`), alternative-teacher or smoke run |
+| tokens (Qwen3-0.6B, as training encodes) | see [Tokens](#tokens) |
 
 ### Tokens
 
