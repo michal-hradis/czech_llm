@@ -32,6 +32,7 @@ from czech_tasks.render import NotDetermined, _field_name, _json_key, render
 
 from ..heldout import training_problem
 from .ids import IdView, remap_target
+from .register import match, register
 
 PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
 ITEM_KINDS = ("items", "candidates", "requirements", "passages", "options", "version_a", "version_b", "claims",
@@ -48,6 +49,13 @@ NUMERALS = {1: "jeden", 2: "dva", 3: "tři", 4: "čtyři", 5: "pět", 6: "šest"
 INPUT_DEPENDENT = {"words", "word", "features", "label_set", "types", "first_id", "max_words", "focus"}
 UNIT = {"sentence": ("věta", "větu"), "paragraph": ("odstavec", "odstavec"), "line": ("řádek", "řádek"),
         "clause": ("klauze", "klauzi")}
+
+
+# raised when the composition code changes what an example says for the same specification (2:
+# one form of address per instruction, #65); part of the presentation version
+COMPOSITION_REVISION = 2
+# fill values that are instruction wording written here (second person): they follow the register
+CLAUSE_FILLS = ("label_clause", "line_template")
 
 
 def query_phrase(n: int) -> str:
@@ -78,8 +86,8 @@ def load_spec(root: Path = PRESENTATION_DIR, with_pools: bool = True) -> Spec:
         with open(p, encoding="utf-8") as f:
             d = yaml.safe_load(f)
         pools[d["task_id"]] = d
-    version = stable_hash(json.dumps([tasks, layouts, formats, seeds, {k: v.get("version") for k, v in pools.items()}],
-                                     sort_keys=True, ensure_ascii=False)) % 16**8
+    version = stable_hash(json.dumps([tasks, layouts, formats, seeds, {k: v.get("version") for k, v in pools.items()},
+                                      COMPOSITION_REVISION], sort_keys=True, ensure_ascii=False)) % 16**8
     return Spec(tasks["tasks"], layouts, formats["renderings"], seeds["seeds"], pools, f"{version:08x}")
 
 
@@ -360,8 +368,8 @@ class Presenter:
             f["example_id"] = ids[0]
             if ttype == "labels":
                 f["json_shape"] = "{" + ", ".join(f'"{i}": ["…"]' for i in ids[:2]) + (", …}" if len(ids) > 2 else "}")
-        if ttype == "labels" and "json_shape" not in f:
-            f["json_shape"] = '{"kategorie": "…"}'
+        if ttype == "labels" and "json_shape" not in f:     # a list for a multi-label design (#65), as rendered
+            f["json_shape"] = '{"kategorie": ["…"]}' if tgt.get("multi_label") else '{"kategorie": "…"}'
         if ttype == "token_annotation":
             fields = self._token_fields(rec, opts)
             names = [_field_name(x) for x in fields]
@@ -427,6 +435,16 @@ class Presenter:
             return None
         return re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)]), text)
 
+    @classmethod
+    def fill_addressed(cls, text: str, values: dict, reg: str) -> str | None:
+        """`fill` in the instruction's form of address `reg` (formal | informal | neutral, an
+        example's meta["register"]): a second-person template, and the wording fill_values writes
+        (CLAUSE_FILLS), are converted to it (#65). How clause texts of an example are recomputed."""
+        if register(text) != "neutral":
+            text = match(text, reg)
+        own = {k: match(values[k], reg) for k in CLAUSE_FILLS if k in values}
+        return cls.fill(text, {**values, **own})
+
     def eligible_cores(self, rec: dict, rendering: str, values: dict | None = None) -> list[dict]:
         tspec = self._tspec(rec)
         vals = self.values(rec)
@@ -460,15 +478,29 @@ class Presenter:
         style = self._draw(self.styles, u("style"))
         of_style = [c for c in cores if c.get("style") == style] or cores
         core = of_style[int(u("core") * len(of_style))]
-        parts = [self.fill(core["text"], fills)]
         used = [core["text"]]
+        # one form of address per instruction (#65): the clauses follow the core's register; a
+        # neutral core takes that of its first clause with a second-person verb
+        reg = {"register": register(core["text"])}
+
+        def adopt(template: str) -> None:
+            r = register(template)
+            if reg["register"] == "neutral" and r in ("formal", "informal"):
+                reg["register"] = r
+
+        def fill(template: str) -> str | None:
+            adopt(self.fill(template, fills) or template)     # with the wording fill_values writes
+            return self.fill_addressed(template, fills, reg["register"])
+
+        parts = [fill(core["text"])]
+
         stated_meta = []
         states = set(core.get("states") or [])
         for i, st in enumerate(tspec.get("stated") or []):
             if st["param"] in states or not matches(st.get("when"), vals):
                 continue
             k = int(u("stated", i) * len(st["text"]))
-            txt = self.fill(st["text"][k], fills)
+            txt = fill(st["text"][k])
             if txt is None:
                 return None
             stated_meta.append(f"{i}.{k}")
@@ -481,7 +513,7 @@ class Presenter:
         clause = "" if own else fmt["clauses"][k]
         if fmt.get("optional") and core.get("style") in ("terse", "user_request") and u("omit_format") < 0.5:
             clause = ""
-        clause_txt = self.fill(clause, fills)
+        clause_txt = fill(clause)
         if clause_txt is None:
             return None
         if clause_txt:
@@ -490,7 +522,8 @@ class Presenter:
         empty_k = None
         if not own and fmt.get("empty") and (empty is True or (isinstance(empty, dict) and matches(empty, vals))):
             empty_k = int(u("empty") * len(fmt["empty"]))
-            parts.append(fmt["empty"][empty_k])
+            adopt(fmt["empty"][empty_k])
+            parts.append(match(fmt["empty"][empty_k], reg["register"]))
         instruction = " ".join(p.strip() for p in parts if p and p.strip())
         block, labels = self._input_block(rec, shown, layout)
         if layout["position"] == "after":
@@ -498,6 +531,7 @@ class Presenter:
         else:
             content = f"{instruction}\n\n{block}"
         meta = {"core": {"id": core["id"], "style": core.get("style"), "origin": core.get("origin")},
+                "register": reg["register"],
                 "rendering": rendering, "format": {"clause": None if own else k, "own": own,
                                                     "omitted": not clause_txt, "empty": empty_k},
                 "stated": stated_meta, "layout": {**{x: layout[x] for x in ("position", "wrapper")},
