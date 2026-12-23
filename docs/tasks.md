@@ -304,7 +304,9 @@ To measure generalization, the following are reserved and must never appear in t
 
 They are listed in `variation.yaml#heldout`. The presentation layer (`czech_gen/present`) reads
 that list and never uses held-out seeds, held-out generated cores or held-out renderings; the
-held-out compositions have no training generator.
+held-out compositions have only an evaluation route: a run must state `purpose:
+heldout_evaluation` and read only the validation split, and export, presentation and czech_train
+refuse their records ([generation_heldout.md](generation_heldout.md)).
 
 ## Extending the catalogue
 

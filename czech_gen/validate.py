@@ -34,7 +34,8 @@ from .schema import INSTANCE_FIELDS, ROLES, SCHEMA_VERSION, STATES, generation_k
 
 SOURCE_META = ("component", "split", "source", "period", "genre", "text_origin")
 # record provenance fields that must equal the run's (validate against the run that made them)
-PROVENANCE_KEYS = ("run_fingerprint", "dataset_version", "dataset_build_sha256", "mode", "exclusions_fixture")
+PROVENANCE_KEYS = ("run_fingerprint", "dataset_version", "dataset_build_sha256", "mode", "exclusions_fixture",
+                   "purpose")
 # catalogue generation.method -> methods a record of the task may use
 METHODS_ALLOWED = {"deterministic": {"deterministic"}, "annotation": {"annotation", "deterministic"},
                    "tool": {"tool"}, "teacher": {"teacher"},

@@ -1,0 +1,46 @@
+# comp.ocr_extract_normalize (#107): HELD-OUT EVALUATION ONLY (variation.yaml#heldout.compositions).
+# Never training data: purpose heldout_evaluation, validation split only; export, presentation and
+# czech_train refuse these records and every record of this run (czech_gen.heldout,
+# docs/generation_heldout.md). Small smoke batch with the OpenRouter Gemma teacher.
+#
+#   ext.ner: teacher NER (label_set all, outermost spans) on clean validation transcriptions.
+#   comp.ocr_extract_normalize: the passage with synthetic OCR noise, every entity projected to
+#     the noisy text (noisy span, clean span, type); constructions corrupted / clean_names / no_entity.
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   uv run czech-gen sample --config configs/generation/heldout_ocr_extract.yaml --out DIR
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run --config ... --out DIR
+#   uv run czech-gen sample ... && uv run czech-gen generate ... && uv run czech-gen validate ...
+name: heldout-ocr-extract
+mode: smoke                    # inexpensive smoke teacher: never production data
+purpose: heldout_evaluation    # required for a held-out composition; refused with the train split
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [validation]
+seed: 107
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+
+tasks:
+  ext.ner:
+    n: 24
+    sampler: ner_passage
+    generator: ner_teacher
+    length_words: [40, 200]
+    max_per_component: 3
+    passages_per_document: 2
+    # clean text the OCR noise can be put on, in the composition's periods and genres
+    select: {text_origin: [transcription], period: [1850-1899, 1900-1944, 1945-1989],
+             genre: [periodical, news, administrative, nonfiction]}
+    parameters: {label_set: all, allow_nested: false}
+  comp.ocr_extract_normalize:
+    n: 24
+    from_task: ext.ner
+    sampler: ocr_entities_from_ner
+    generator: ocr_entities_projection
+    max_per_component: 3
+    clean_name_share: 0.3
+    noise_levels: {light: 1, medium: 2}     # heavy noise changes more than 30 % of the words of a short passage

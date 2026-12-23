@@ -18,7 +18,9 @@ teacher call (they are the same canonical target restricted to a subset):
 
 Only production records are exported by default: provenance mode production, the configured
 dataset version and the definitive benchmark exclusions (`require` in the config); smoke and
-fixture records need allow_smoke (--allow-smoke), for training-infrastructure tests.
+fixture records need allow_smoke (--allow-smoke), for training-infrastructure tests. Records of a
+held-out composition, and every record of a held-out evaluation run, are never exported, not even
+with allow_smoke (czech_gen.heldout).
 
 Only format, identifier and grounding checks apply here (the presenter checks every rendered
 answer with the #3 validator in its displayed context); no semantic filter.
@@ -37,6 +39,7 @@ import yaml
 
 from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 
+from ..heldout import training_problem
 from ..store import read_records
 from .compose import Presenter
 
@@ -157,7 +160,8 @@ def accepted(runs: list[str | Path], require: dict | None = None, rejected: Coun
         for rid, r in read_records(d).items():
             if r["validation"]["status"] != "accepted" or r.get("target") is None:
                 continue
-            why = provenance_problem(r, require)
+            # held-out compositions and held-out evaluation runs: never, whatever `require` is
+            why = training_problem(r) or provenance_problem(r, require)
             if why:
                 if rejected is not None:
                     rejected[why] += 1
@@ -170,6 +174,8 @@ def epoch_examples(presenter: Presenter, records: list[dict], *, epoch: int = 0,
                    demos: list[dict] | None = None):
     """The rendering API for training: one example per record and epoch (None skipped)."""
     for rec in records:
+        if training_problem(rec):          # held-out: never a training example (czech_gen.heldout)
+            continue
         ex = presenter.example(rec, seed=seed, epoch=epoch, demos=demos)
         if ex is not None:
             yield ex

@@ -25,6 +25,8 @@ from pathlib import Path
 
 import numpy as np
 
+from czech_gen.heldout import compositions as heldout_compositions
+
 CACHE_VERSION = 4
 TRAIN, VALIDATION = 0, 1
 IGNORE = -100
@@ -286,8 +288,12 @@ def _read_rows(paths: list, split: int | None, fraction: float, seed: int):
                 if not line.strip():
                     continue
                 row = json.loads(line)
+                task = (row.get("meta") or {}).get("task_id", "?")
+                if task in heldout_compositions():
+                    raise ValueError(f"{path}: an example of the held-out composition {task} "
+                                     "(variation.yaml#heldout): never training data")
                 s = split if split is not None else assign_split(row, fraction, seed)
-                yield row["messages"], s, (row.get("meta") or {}).get("task_id", "?"), source_keys(row)
+                yield row["messages"], s, task, source_keys(row)
 
 
 def split_rows(train_paths: list, validation_paths: list, fraction: float, seed: int) -> tuple[list, Counter]:
