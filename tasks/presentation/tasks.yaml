@@ -764,6 +764,51 @@ tasks:
       require: {label_only: {label_mode: [single]}, label_list: {label_mode: [multi]}}
     input: [{field: text, kind: text}]
 
+  cls.genre_register:
+    partition: {dimension: [genre, document_type, register]}
+    stated:
+      - param: label_set
+        text: ["Vyber z možností: {label_set}.", "Možnosti: {label_set}.", "Na výběr máš: {label_set}."]
+      - param: other
+        note: jiné when no label applies (it is the last label of the set)
+        text: ["Pokud žádná možnost neodpovídá, napiš „jiné“.", "Když se nehodí žádná, odpověz „jiné“."]
+    unstated: {label_source: provenance (metadata or teacher), label_names: the label set shows them}
+    supported: {dimension: [genre, document_type, register]}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: text, kind: text}]
+
+  cls.sentiment_stance:
+    partition: {dimension: [sentiment, emotion, rhetorical_intent]}
+    stated:
+      - param: label_set
+        text: ["Vyber jednu z možností: {label_set}.", "Možnosti: {label_set}.", "Odpověz jedním z označení: {label_set}."]
+    unstated: {granularity: the stated label set shows it}
+    supported: {dimension: [sentiment, emotion, rhetorical_intent], granularity: [3_way, with_mixed]}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: text, kind: text}]
+
+  cls.text_type:
+    partition: {multi_label: [true, false]}
+    stated:
+      - param: label_set
+        text: ["Možné typy: {label_set}.", "Použij tato označení: {label_set}."]
+      - param: multi_label
+        when: {multi_label: [true]}
+        text: ["Pasáž může mít i více označení (např. citovaný názor).", "Jedna pasáž může patřit k více typům."]
+      - param: multi_label
+        when: {multi_label: [false]}
+        text: ["Každé pasáži přiřaď právě jeden typ.", "U každé pasáže uveď jen jeden, převažující typ."]
+      - param: other
+        note: jiné for a passage of none of the types
+        text: ["Pasáž, která není žádným z typů, označ „jiné“.", "Co nesedí na žádný typ, označ jako „jiné“."]
+    unstated: {n_items: the input shows it}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason,
+                label_only: the target is per paragraph (a single paragraph too)}
+    input: [{field: items, kind: items}]
+
   cls.custom_categories:
     partition: {multi_label: [true, false]}
     input_placeholders: [categories]

@@ -6052,6 +6052,13 @@ Classify a text by genre / document type, register (formal, colloquial, technica
 
 - „Urči, o jaký druh textu jde. Vyber z možností: {label_set}.“ *(terse)*
 - „Posuď styl textu – zda je spisovný a neutrální, odborný, úřední, nebo hovorový. Odpověz jedním z uvedených označení.“ *(descriptive)*
+- „Urči žánr textu.“ *(terse)*
+- „Do jakého žánru tento text patří? Vyber jednu z nabízených možností.“ *(descriptive)*
+- „Z jakého druhu textu tenhle úryvek asi pochází?“ *(user_request)*
+- „Jakým funkčním stylem je text napsán?“ *(terse)*
+- „Posuď, jakým stylem je text napsaný, a vyber odpovídající označení.“ *(descriptive)*
+- „O jaký druh dokumentu jde?“ *(terse)*
+- „Mám tenhle úryvek. Poznáš, z jakého druhu dokumentu pochází?“ *(user_request)*
 
 **Example 1** (representation `label_only`; dimension: genre; label_source: metadata; label_names: czech_default):
 
@@ -6112,6 +6119,12 @@ Classify sentiment (positive / negative / neutral / mixed), emotion, the author'
 
 - „Jaké hodnocení vyjadřuje tato recenze? Odpověz jedním slovem: pozitivní, negativní, neutrální, nebo smíšený.“ *(explicit_output)*
 - „Urči, jaký postoj zaujímá autor textu k tématu „{target}“: je pro, proti, neutrální, nebo to z textu nelze určit?“ *(descriptive)*
+- „Jaké hodnocení vyjadřuje autor textu?“ *(terse)*
+- „Urči, zda text vyznívá pozitivně, negativně, nebo neutrálně.“ *(descriptive)*
+- „Jak tenhle text vyznívá – jaké hodnocení v něm autor dává najevo?“ *(user_request)*
+- „Jakou emoci text převážně vyjadřuje?“ *(terse)*
+- „Co chce autor textem hlavně dosáhnout?“ *(terse)*
+- „Urči hlavní komunikační záměr autora textu.“ *(descriptive)*
 
 **Example 1** (representation `label_only`; dimension: sentiment; granularity: with_mixed):
 
@@ -6174,6 +6187,10 @@ Distinguish factual reporting, opinion, advertising, quotation and other text ty
 
 - „U každé pasáže urči, zda jde o zprávu, názor, reklamu, nebo citaci. Pokud nic z toho nesedí, napiš „jiné“.“ *(descriptive)*
 - „Je tento text zpravodajství, nebo vyjádření názoru?“ *(terse)*
+- „Urči u každé pasáže, o jaký typ textu jde.“ *(descriptive)*
+- „Jaký typ textu je každý z odstavců?“ *(terse)*
+- „Mám pár úryvků z novin. Ke každému mi napiš, o jaký typ textu jde.“ *(user_request)*
+- „Urči, o jaký typ textu jde.“ *(terse)*
 
 **Example 1** (representation `per_item_lines`; n_items: 4; multi_label: False):
 

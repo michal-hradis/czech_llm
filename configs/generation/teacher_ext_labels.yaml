@@ -1,0 +1,54 @@
+# Teacher label tasks of #34 with two agreeing runs (docs/teacher_generation_ext.md):
+# cls.genre_register (register, document type), cls.sentiment_stance (sentiment, emotion,
+# rhetorical intent) and cls.text_type (per paragraph), on dataset v0.2 train with the bench-0.2
+# exclusions. A smoke run: Gemma 4 31B IT (Apache 2.0) through OpenRouter, thinking off. Every
+# instance makes two requests.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/teacher_ext_labels.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_ext_labels.yaml --out DIR
+name: teacher-ext-labels
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 34
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 2}
+
+tasks:
+  cls.genre_register:
+    n: 20
+    sampler: label_passage
+    generator: register_teacher
+    length_words: [40, 250]
+    hint_share: 0.7                  # document types likely for the source genre are offered
+    parameters:
+      dimension: {choice: {register: 1, document_type: 1}}
+      label_source: teacher
+      label_names: czech_default
+    mixture: {by: genre, weights: {news: 1, periodical: 1, fiction: 1, nonfiction: 1, scientific: 1,
+                                   administrative: 1, spoken: 1, encyclopedic: 1, web: 1}}
+  cls.sentiment_stance:
+    n: 20
+    sampler: label_passage
+    generator: sentiment_teacher
+    length_words: [20, 250]
+    parameters:
+      dimension: {choice: {sentiment: 3, emotion: 1, rhetorical_intent: 1}}
+      granularity: {choice: {with_mixed: 2, 3_way: 1}}
+    mixture: {by: genre, weights: {spoken: 3, web: 2, news: 1, periodical: 1, administrative: 1}}
+  cls.text_type:
+    n: 20
+    sampler: text_type_items
+    generator: text_type_teacher
+    length_words: [10, 400]
+    item_words: [10, 150]
+    extra_share: 0.3
+    parameters:
+      n_items: {choice: {1: 1, 2: 1, 3: 1, 4: 1, 5: 1}}
+      multi_label: {choice: {false: 3, true: 1}}
+    mixture: {by: genre, weights: {periodical: 2, news: 2, web: 1, spoken: 1}}

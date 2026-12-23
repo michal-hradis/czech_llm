@@ -155,6 +155,13 @@ tasks:
     instructions:
       - {text: "Urči, o jaký druh textu jde. Vyber z možností: {label_set}.", style: terse}
       - {text: "Posuď styl textu – zda je spisovný a neutrální, odborný, úřední, nebo hovorový. Odpověz jedním z uvedených označení.", style: descriptive}
+      - {text: "Urči žánr textu.", style: terse}
+      - {text: "Do jakého žánru tento text patří? Vyber jednu z nabízených možností.", style: descriptive}
+      - {text: "Z jakého druhu textu tenhle úryvek asi pochází?", style: user_request}
+      - {text: "Jakým funkčním stylem je text napsán?", style: terse}
+      - {text: "Posuď, jakým stylem je text napsaný, a vyber odpovídající označení.", style: descriptive}
+      - {text: "O jaký druh dokumentu jde?", style: terse}
+      - {text: "Mám tenhle úryvek. Poznáš, z jakého druhu dokumentu pochází?", style: user_request}
     examples:
       - input:
           text: "Předseda: Dávám slovo panu poslanci Novákovi. Poslanec Novák: Slavná sněmovno! Dovolte mi, abych k osnově zákona o obecních školách pronesl několik poznámek."
@@ -228,6 +235,12 @@ tasks:
     instructions:
       - {text: "Jaké hodnocení vyjadřuje tato recenze? Odpověz jedním slovem: pozitivní, negativní, neutrální, nebo smíšený.", style: explicit_output}
       - {text: "Urči, jaký postoj zaujímá autor textu k tématu „{target}“: je pro, proti, neutrální, nebo to z textu nelze určit?", style: descriptive}
+      - {text: "Jaké hodnocení vyjadřuje autor textu?", style: terse}
+      - {text: "Urči, zda text vyznívá pozitivně, negativně, nebo neutrálně.", style: descriptive}
+      - {text: "Jak tenhle text vyznívá – jaké hodnocení v něm autor dává najevo?", style: user_request}
+      - {text: "Jakou emoci text převážně vyjadřuje?", style: terse}
+      - {text: "Co chce autor textem hlavně dosáhnout?", style: terse}
+      - {text: "Urči hlavní komunikační záměr autora textu.", style: descriptive}
     examples:
       - input:
           text: "Hotel má skvělou polohu přímo u pláže, pokoje jsou ale špinavé a hlučné."
@@ -296,6 +309,10 @@ tasks:
     instructions:
       - {text: "U každé pasáže urči, zda jde o zprávu, názor, reklamu, nebo citaci. Pokud nic z toho nesedí, napiš „jiné“.", style: descriptive}
       - {text: "Je tento text zpravodajství, nebo vyjádření názoru?", style: terse}
+      - {text: "Urči u každé pasáže, o jaký typ textu jde.", style: descriptive}
+      - {text: "Jaký typ textu je každý z odstavců?", style: terse}
+      - {text: "Mám pár úryvků z novin. Ke každému mi napiš, o jaký typ textu jde.", style: user_request}
+      - {text: "Urči, o jaký typ textu jde.", style: terse}
     examples:
       - input:
           items: {"1": "Ve čtvrtek odpoledne se na silnici mezi Kolínem a Kutnou Horou srazila dvě osobní auta. Dva lidé utrpěli lehká zranění.", "2": "Podle mého názoru si město zaslouží lepší správu, než jakou mu poslední roky předvádí současná rada.", "3": "Šicí stroje Singer na splátky! Nejlevnější ceny v okolí. Navštivte náš závod v Pardubicích, Zelená brána č. 12.", "4": "„Nikdy jsem s ničím takovým nesouhlasil,“ prohlásil starosta."}
