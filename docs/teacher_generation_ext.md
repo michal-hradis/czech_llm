@@ -37,6 +37,10 @@ diagnostics and limitations.
 | `sum.title` | `title_passage` → `title_teacher` | text: a title or annotation (all five kinds are generated). Gates on length, form, digits and script. |
 | `sum.structured` | `structured_passage` → `structured_teacher` | text_list. Timelines are built and sorted in code from the teacher's (date as written, normalized date, event) triples. |
 | `seg.topic_segment` (titles=generated) | `topic_sections` → `topic_titles_teacher` | segmentation of known sections (removed Wikisource headings or a synthetic multi-document page, see [generation_deterministic.md](generation_deterministic.md#document-segmentation-34)); the teacher writes one heading per section. titles none / original need no request. |
+| `tr.constrained_translate` (cs → en / de) | `constrained_passage` → `constrained_translate_teacher` | text: a translation that keeps the constraint, checked in code (see "Translation on Czech originals" below). |
+| `tr.translate` (pivot input) | `sentence_lines` → `translate` | text: 3–15 Czech sentences, one a line, translated with preserve=structure; the upstream of the two tasks below. |
+| `tr.align` (`from_task: tr.translate`) | `pivot_align` → `pivot_alignment` | alignment of the Czech sentences with the translated lines after deterministic merges, splits, left-out units and a swap. No teacher call of its own. |
+| `tr.crosslingual_summary` (`from_task: tr.translate`) | `pivot_summary` → `crosslingual_summary_teacher` | text: a Czech summary of the Czech original; the input is its translation. |
 
 ### Real OCR correction (`corr.ocr_correct`, `corr.ocr_flag`, route `teacher`)
 
@@ -348,6 +352,49 @@ topic) is not run.
 Smoke run (`teacher-34-segments`, Gemma 4 31B, 2026-12-23): 16 requests in the final run (30 in a
 first run before the route fix), all accepted; titles generated 16 (6 synthetic pages, 10
 Wikisource), original 17, none 6.
+
+### Translation on Czech originals (`tr.constrained_translate`, `tr.align`, `tr.crosslingual_summary`)
+
+`czech_gen/teacher_ext/translation.py`. WMT is benchmark-only and CzEng and a word aligner are not
+available, so every foreign text is a teacher translation of a contemporary Czech original
+(silver), and only cs → en / de is generated. X → cs would need human foreign originals.
+
+- **tr.constrained_translate.** Four constraints, each checked in code:
+  - `markup`: 1–3 phrases of a Czech paragraph wrapped in `<b>` / `<i>` (a recorded
+    `wrap_spans` transform; no punctuation inside an element). The translation must have the same
+    tag sequence and no empty element.
+  - `layout_lines`: 3–8 consecutive lines of the document verbatim. The translation must have the
+    same lines and empty lines.
+  - `translate_only_marked`: one sentence marked with „…“ (the passage has no other quotation
+    marks). The teacher translates only that sentence (JSON); the code puts it in place, so the
+    rest is byte-identical by construction.
+  - `keep_quotations_original`: a paragraph with 1–3 quotations of its own (3+ words, or a
+    capitalized title or name). The quotations are replaced by `[[Q1]]` placeholders before the
+    request and restored after it; each placeholder must come back exactly once.
+  Glossary constraints are not generated (they need aligned reference terms). The constraint
+  values fit documents unequally (quotations about 6 %), so the run config weights
+  keep_quotations_original up.
+- **The pivot.** `tr.translate` records of `sentence_lines` inputs (one sentence a line,
+  paragraphs separated by a blank line, preserve=structure, so the translator gate requires the
+  same lines) give line k = the translation of sentence k. From them (`from_task: tr.translate`):
+  - `tr.align`: the Czech sentences (source spans, ids 1, 2, …) and the translated lines (ids A,
+    B, …; generated inputs that record the upstream teacher). Deterministic changes on the
+    foreign side: two adjacent lines merged, a line split after a comma or semicolon (both parts
+    3+ words), and with allow_unaligned a translated line or a Czech sentence left out, plus one
+    swap of neighbours with probability 0.5. Pairs follow from the recipe; validation recomputes
+    the input from the upstream record. No added caption lines.
+  - `tr.crosslingual_summary`: the translation with the lines of each paragraph joined is the
+    foreign input; the teacher summarizes the Czech original (it never sees the translation).
+    Gates: length (one sentence, 2–3 sentences, ≤ 80 words), plain paragraph, the language id of
+    the summary is not the input's. mode=summary only (focused_points needs a focus and an
+    absent-focus control). No judge or back-translation check.
+
+Smoke run (`teacher-34-translation`, Gemma 4 31B, 2026-12-23): 124 requests ($0.013):
+tr.translate 40/40 accepted, tr.constrained_translate 40/40 (markup 14, translate_only_marked 12,
+layout_lines 10, keep_quotations_original 4), tr.align 39/39 (29 with a merge, 17 with a split,
+9 with a left-out translated line, 8 with a left-out Czech sentence), tr.crosslingual_summary
+39/40 (one rejected: two sentences for one_sentence after three attempts). Samples:
+`data/generation/teacher-34-translation/sample.md`.
 
 ## Smoke run (2026-12-22)
 

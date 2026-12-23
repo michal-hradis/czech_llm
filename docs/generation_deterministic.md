@@ -377,7 +377,7 @@ occurs outside the recorded mentions, also in the real background of the inserti
   source or shown text is exactly that of a version-1 unit is never used. The ids are fixed
   (numbers for version 1, letters for version 2) and are part of the input. A plain copy (same
   segmentation, no noise, no reordering, no unaligned units) is not generated. Monolingual:
-  `tr.align` remains the cross-lingual task (no generator).
+  `tr.align` is the cross-lingual task (the Czech-original pivot, [teacher_generation_ext.md](teacher_generation_ext.md)).
 - **seg.continuation_select.** The original continuation is the next 1–2 sentences of the
   context's paragraph. The continuation and the distractors all start with a capital letter
   (no case cue), distractors have the same number of
@@ -604,7 +604,8 @@ doesn't make, rather than mislabelling it.
 - **Deterministic or annotation tasks of the catalogue not done yet:**
   - morph.inflect, lex.derivation and morph.syntax_constituents: they need MorfFlex, DeriNet or
     a UD-to-school-constituent mapping, which are not installed or written.
-  - tr.error_detect and tr.align: they need CzEng; WMT is benchmark-only.
+  - tr.error_detect: it needs CzEng; WMT is benchmark-only. tr.align is generated from the
+    Czech-original pivot (teacher translations; [teacher_generation_ext.md](teacher_generation_ext.md)).
   - corr.asr_cleanup: it needs spoken-style source text with a disfluency model.
   - seg.structure_restore: the v0.2 Wikipedia text has lost its markup, so headings could only
     be guessed.

@@ -6529,7 +6529,7 @@ Translate while obeying explicit constraints - a terminology glossary, preserved
 |---|---|
 | Priority / feasibility | P2 / medium |
 | Inputs | `text`: passage, 1-15 sentences; may contain markup (<b>, lists, table rows) or mixed-language parts; `glossary`: optional dictionary source term -> required target term (1-5 entries) |
-| Sources | resources: `czeng`, `dataset_contemporary`, `align_tool`, `morfflex`, `teacher_llm`, `judge_llm`; select: period: 1990-2009, 2010+; genre: administrative, scientific, news, encyclopedic, web; unit: passage; length: 5–300 words. Glossaries are derived from the reference so that the reference satisfies them: terms are word-aligned (align_tool) source/target phrase pairs of CzEng references, preferring technical terms and cases where the reference uses a non-default translation (e.g. "council" -> "zastupitelstvo" rather than "rada"). Markup variants inject tags into parallel pairs at word-aligned positions. Partial translation: passages with a foreign quotation inside Czech text, or bilingual documents where only one marked part is to be translated. |
+| Sources | resources: `czeng`, `dataset_contemporary`, `align_tool`, `morfflex`, `teacher_llm`, `judge_llm`; select: period: 1990-2009, 2010+; genre: administrative, scientific, news, encyclopedic, web; unit: passage; length: 5–300 words. Glossaries are derived from the reference so that the reference satisfies them: terms are word-aligned (align_tool) source/target phrase pairs of CzEng references, preferring technical terms and cases where the reference uses a non-default translation (e.g. "council" -> "zastupitelstvo" rather than "rada"). Markup variants inject tags into parallel pairs at word-aligned positions. Partial translation: passages with a foreign quotation inside Czech text, or bilingual documents where only one marked part is to be translated. Implemented (#34, czech_gen/teacher_ext/translation.py): cs -> en / de teacher translations of contemporary Czech passages; tags injected at word boundaries of the Czech side (markup), verbatim line runs (layout_lines), one sentence marked with „…“ (translate_only_marked, assembled in code) and quotations kept through placeholders (keep_quotations_original). Glossary constraints (CzEng + aligner) and X -> cs are not generated. |
 | Canonical target | `text` – Glossary terms appear in the grammatical form required by the sentence (inflected on the Czech side). |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Constraint-from-reference: CzEng references with glossary/markup derived from the alignment (deterministic); teacher translation for translate_only_marked and when the pivot is used, checked as below. |
@@ -6547,6 +6547,9 @@ Translate while obeying explicit constraints - a terminology glossary, preserved
 - „Přelož text do češtiny a pro uvedené termíny použij výhradně překlady z glosáře (pokud se v textu vyskytnou), ve správném tvaru.“ *(explicit_output)*
 - „Přelož text do češtiny. Značky HTML ponech beze změny a na stejných místech.“ *(descriptive)*
 - „Přelož jen část v uvozovkách, zbytek textu neměň.“ *(terse)*
+- „Přelož text a dodrž přitom požadavky na jeho podobu.“ *(descriptive)*
+- „Přelož tento text do angličtiny; jeho forma musí zůstat zachovaná.“ *(terse)*
+- „Potřebuju tenhle text v němčině, ale forma musí zůstat přesně taková, jak píšu níže.“ *(user_request)*
 
 **Example 1** (representation `plain`; constraint: glossary; direction: en-cs):
 
@@ -6654,7 +6657,7 @@ Align sentences (or clauses) of a Czech text and its translation, including 1:n 
 |---|---|
 | Priority / feasibility | P3 / high |
 | Inputs | `left`: sentences of document A labelled 1, 2, 3 ... (one language); `right`: sentences of document B labelled A, B, C ... (the other language) |
-| Sources | resources: `wmt`, `czeng`, `dataset_contemporary`, `align_tool`, `sentence_splitter`, `teacher_llm`; select: period: 1990-2009, 2010+; requires: parallel_en; unit: document; length: 30–400 words. WMT documents are sentence-aligned 1:1 (benchmark only). Training: CzEng sentence pairs grouped into pseudo-documents, and the Czech-original pivot (teacher translation of Czech documents, sentence-aligned by construction). Harder cases are made deterministically: merging two adjacent target sentences (1:2), splitting one sentence at a clause boundary, dropping a sentence on one side (unaligned), adding a caption/credit line on one side, and shuffling within a small window (n:m crossing alignments are rare and kept rare). |
+| Sources | resources: `wmt`, `czeng`, `dataset_contemporary`, `align_tool`, `sentence_splitter`, `teacher_llm`; select: period: 1990-2009, 2010+; unit: document; length: 30–400 words. WMT documents are sentence-aligned 1:1 (benchmark only). Training: CzEng sentence pairs grouped into pseudo-documents, and the Czech-original pivot (teacher translation of Czech documents, sentence-aligned by construction). Harder cases are made deterministically: merging two adjacent target sentences (1:2), splitting one sentence at a clause boundary, dropping a sentence on one side (unaligned), adding a caption/credit line on one side, and shuffling within a small window (n:m crossing alignments are rare and kept rare). Implemented (#34, czech_gen/teacher_ext/translation.py): the pivot only. Czech sentences one a line are translated by the teacher (tr.translate, preserve=structure), so line k translates sentence k; then merges, clause splits, left-out units and one swap of neighbours. The parallel_en requirement applies to WMT (benchmark) documents only. No added caption lines; CzEng is not available. |
 | Canonical target | `alignment` – pairs sorted by left id then right id; unaligned items appear as [id, null] / [null, id]; rendering pair_lines uses '1 = A' and '-' for the missing side. |
 | Representations | **pair_lines** (default), json_pairs, side_by_side |
 | Generation | **deterministic** – Known alignment of the parallel source plus the deterministic merge/split/drop operations; vecalign/bleualign (align_tool) only checks real document pairs. |
@@ -6733,7 +6736,7 @@ Summarize a foreign-language (English, German, Slovak, Polish) text, or extract 
 |---|---|
 | Priority / feasibility | P2 / medium |
 | Inputs | `text`: foreign-language passage or document, 50-800 words; `focus`: optional aspect / question (focused variant) |
-| Sources | resources: `dataset_contemporary`, `wmt`, `czeng`, `teacher_llm`, `judge_llm`, `nametag`; select: period: 1990-2009, 2010+; genre: news, encyclopedic, administrative, nonfiction, web; unit: passage; length: 50–800 words. Training: Czech-original pivot - a Czech document is summarized in Czech (validated like sum.abstractive) and translated into X by the teacher (back-translation check); the model sees the foreign version and must produce the Czech summary. Benchmark: WMT documents in en/de (non-Czech original), with the Czech reference translation given to the teacher and judge so that the summary is checked against human Czech. |
+| Sources | resources: `dataset_contemporary`, `wmt`, `czeng`, `teacher_llm`, `judge_llm`, `nametag`; select: period: 1990-2009, 2010+; genre: news, encyclopedic, administrative, nonfiction, web; unit: passage; length: 50–800 words. Training: Czech-original pivot - a Czech document is summarized in Czech (validated like sum.abstractive) and translated into X by the teacher (back-translation check); the model sees the foreign version and must produce the Czech summary. Benchmark: WMT documents in en/de (non-Czech original), with the Czech reference translation given to the teacher and judge so that the summary is checked against human Czech. Implemented (#34, czech_gen/teacher_ext/translation.py): the foreign input is an accepted cs -> en / de tr.translate record (sentence lines joined into paragraphs); the teacher summarizes the Czech original in Czech. mode=summary only (focused_points needs a focus and an absent-focus control, not generated yet); no back-translation check or judge. |
 | Canonical target | `text` – Contemporary Czech; names in Czech exonyms where established (München -> Mnichov), otherwise original spelling; numbers by value. |
 | Representations | **plain** (default), json_wrapper |
 | Generation | **hybrid** – Czech-side summary (teacher + judge) of a Czech original or of the Czech reference translation; foreign input from the pivot or the human parallel side. |
@@ -6750,6 +6753,8 @@ Summarize a foreign-language (English, German, Slovak, Polish) text, or extract 
 
 - „Shrň tento anglický článek česky v nejvýše 80 slovech.“ *(descriptive)*
 - „Přečti německý text a česky stručně uveď, co se v něm píše o {focus}.“ *(user_request)*
+- „Shrň tento cizojazyčný text česky.“ *(terse)*
+- „Nerozumím tomuhle textu. Můžeš mi česky shrnout, o čem je?“ *(user_request)*
 
 **Example 1** (representation `plain`; source_language: en; length: one_sentence; mode: summary):
 
