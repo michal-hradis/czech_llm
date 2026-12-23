@@ -31,8 +31,8 @@ Tables:
 * teacher usage per run and task: jobs, attempts, outcomes per attempt, why attempts were
   retried, tokens, the diagnostic notes, and the runner's busy time, requests per hour and
   GPU-seconds per 1,000 requests (with --gpus: PROFILE=N for every run, RUN:PROFILE=N for one
-  run, e.g. a run served on another number of GPUs); and over all runs together, the busy time
-  per profile and GPU count with overlapping runs merged (the GPU-hours actually spent);
+  run, e.g. a run served on another number of GPUs). Per-run busy time of runs that shared a
+  server overlaps and is not additive;
 * exclusions, checked independently on data already generated (_exclusions);
 * reuse: documents and identical main spans used by more than one record, within a task, across
   tasks and across routes of the same task;
@@ -272,7 +272,6 @@ def analyse(runs: list[dict], gpus: dict[str, float] | None = None, dataset_dir:
     rep["empty_or_unchanged"] = dict(sorted(empty.items()))
 
     rep["teacher"] = _teacher(runs + comparison, gpus)
-    rep["teacher_combined"] = _teacher_combined(runs + comparison, gpus)
     rep["exclusions"] = _exclusions(runs + comparison, dataset_dir)
     rep["reuse"] = _reuse(recs)
     lic = defaultdict(Counter)
@@ -403,37 +402,6 @@ def gpus_for(gpus: dict[str, float], run: str, profile: str) -> float | None:
     return gpus.get(f"{run}:{profile}", gpus.get(profile))
 
 
-def _profile_intervals(run: dict) -> dict[str, list[dict]]:
-    prof = defaultdict(list)
-    for r in run["runner"]:
-        if r.get("started_at") and r.get("finished_at"):
-            prof[r["_profile_dir"]].append(r)
-    return prof
-
-
-def _teacher_combined(runs: list[dict], gpus: dict[str, float]) -> list[dict]:
-    """Busy time per profile and GPU count over all runs together. Runs that shared one server
-    (concurrent runs of one profile) overlap in time: their per-run busy hours add up to more than
-    the server was busy, so the GPU-hours spent are the union of their busy intervals x GPUs."""
-    groups = defaultdict(lambda: {"runs": set(), "intervals": [], "requests": 0, "ok": 0})
-    for run in runs:
-        for pd, rs in _profile_intervals(run).items():
-            name = pd.rsplit(".", 1)[0]
-            g = groups[(name, gpus_for(gpus, run["name"], name))]
-            g["runs"].add(run["name"])
-            g["intervals"] += [(_ts(r["started_at"]), _ts(r["finished_at"])) for r in rs]
-            g["requests"] += len(rs)
-            g["ok"] += sum(r.get("status") == "ok" for r in rs)
-    out = []
-    for (name, n_gpus), g in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)):
-        busy = _busy_seconds(g["intervals"])
-        out.append({"profile": name, "gpus": n_gpus, "runs": sorted(g["runs"]), "requests": g["requests"],
-                    "ok": g["ok"], "busy_hours": round(busy / 3600, 3),
-                    "gpu_hours": round(busy * n_gpus / 3600, 2) if n_gpus else None,
-                    "gpu_s_per_1k": round(busy * n_gpus / max(g["requests"], 1) * 1000, 1) if n_gpus else None})
-    return out
-
-
 def _teacher(runs: list[dict], gpus: dict[str, float]) -> dict:
     out = {}
     for run in runs:
@@ -477,7 +445,10 @@ def _teacher(runs: list[dict], gpus: dict[str, float]) -> dict:
                         "notes": p["notes"].most_common(10),
                         "prompt_tokens": p["prompt_tokens"], "completion_tokens": p["completion_tokens"]}
         # runner throughput per profile directory
-        prof = _profile_intervals(run)
+        prof = defaultdict(list)
+        for r in run["runner"]:
+            if r.get("started_at") and r.get("finished_at"):
+                prof[r["_profile_dir"]].append(r)
         throughput = {}
         for pd, rs in prof.items():
             busy = _busy_seconds([(_ts(r["started_at"]), _ts(r["finished_at"])) for r in rs])
@@ -975,14 +946,6 @@ def report_md(rep: dict) -> str:
                 if x["retry_reasons"]:
                     L += [f"* **{t}** retried because: " + "; ".join(f"{n} × {p}" for p, n in x["retry_reasons"])]
             L += [""]
-    if rep.get("teacher_combined"):
-        L += ["### All runs: GPU time", "",
-              "Busy time per profile and GPU count, merged over the runs: runs that shared a server "
-              "overlap, so their per-run busy hours above are not additive.", ""]
-        L += _table(["profile", "GPUs", "runs", "requests", "ok", "busy h", "GPU-h", "GPU-s / 1k"],
-                    [[x["profile"], x["gpus"], ", ".join(x["runs"]), x["requests"], x["ok"], x["busy_hours"],
-                      x["gpu_hours"], x["gpu_s_per_1k"]] for x in rep["teacher_combined"]])
-        L += [""]
     L += ["## Exclusions (independent check)", ""]
     for run, x in rep["exclusions"].items():
         state = "FAILED" if x["fatal"] else ("complete" if x["complete"] else "incomplete")

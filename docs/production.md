@@ -336,11 +336,10 @@ Production teacher runs shared one data-parallel endpoint on four RTX PRO 6000 B
   engine, giving 10–15 requests/s in aggregate.
 - **Request mix.** Relevance classification is the largest consumer: about 141k short
   requests, at about 15 requests/s alone.
-- **Per-run numbers.** The report's per-run busy hours overlap, because the runs shared the
-  server, so they are not additive. Its "All runs: GPU time" table merges overlapping runs per
-  profile and GPU count. `--gpus RUN:PROFILE=N` gives one run its own GPU count: above, the
-  pilot's round 2 ran on one GPU. A run served on different GPU counts at different times (the
-  resumed prod-teacher-ext) still needs the hand-made table above.
+- **Per-run numbers.** The report's per-run busy hours and GPU-s per 1,000 requests overlap,
+  because the runs shared the server, so they are not additive: read the table above instead.
+  `--gpus RUN:PROFILE=N` gives one run its own GPU count (above: the pilot's round 2 ran on one
+  GPU).
 
 ### Completion
 

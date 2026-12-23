@@ -99,7 +99,7 @@ uv run czech-gen report $G/pilot-local $G/pilot-teacher $G/pilot-local-2 $G/pilo
 
 The positional run directories are the primary (dataset) runs; `--comparison` runs are reported
 apart; `--gpus PROFILE=N` gives GPUs per teacher profile for every run, `RUN:PROFILE=N` for one
-run (it wins); runs that shared a server are merged in an "All runs: GPU time" table;
+run (it wins); per-run busy time of runs that shared a server is not additive;
 `--per-cell K` multiplies the inspection records per stratum. The run directories are read only.
 The full list of tables is the module docstring of `czech_gen/pilot.py`.
 
