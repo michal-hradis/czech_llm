@@ -69,3 +69,14 @@ def test_upstream_run_must_match(pool, tmp_path):  # noqa: F811
             run.sample(st)
     with pytest.raises(StoreError, match="not a run directory"):
         Run(config(DERIVED) | {"upstream_runs": ["missing"]}, pool, CAT).external_records(tmp_path / "down")
+
+
+def test_upstream_run_without_records_is_an_error(pool, tmp_path):  # noqa: F811
+    """A run directory whose records were never generated (or were removed) is a missing
+    dependency, not an exhausted pool."""
+    up = _upstream(pool, tmp_path)
+    (up / "records.jsonl").unlink()
+    run = Run(config(DERIVED) | {"upstream_runs": ["up"]}, pool, CAT)
+    with pytest.raises(StoreError, match="has no records.jsonl"):
+        with run.open(tmp_path / "down", "s") as st:
+            run.sample(st)

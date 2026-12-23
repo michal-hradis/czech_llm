@@ -229,6 +229,9 @@ class Run:
                     if theirs.get(k) != mine.get(k):
                         raise StoreError(f"upstream_runs: {up_root} has another {k} ({theirs.get(k)!r}, "
                                          f"this run {mine.get(k)!r})")
+                if not (up_root / "records.jsonl").exists():
+                    # read_records would give nothing, which looks like an exhausted pool
+                    raise StoreError(f"upstream_runs: {up_root} has no records.jsonl (not generated yet?)")
                 for rid, rec in read_records(up_root).items():
                     if rec["validation"]["status"] == "accepted":
                         ext[rid] = rec

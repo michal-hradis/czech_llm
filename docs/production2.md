@@ -2,8 +2,9 @@
 
 About 500k more training records, from the tasks merged after the first production dataset
 ([production.md](production.md), #9). The dataset is additive and versioned separately: the
-#9 runs and their export are unchanged, and the new runs continue them so no task repeats a
-document span. Use it with [training.md](training.md); the combined export is
+#9 runs and their export are unchanged, and the new runs continue them, so a task samples
+spans it has not used before (derived tasks and second routes excepted; see
+[Duplicates](#duplicates)). Use it with [training.md](training.md); the combined export is
 `$G/prod-export-v3`.
 
 **Data constraints** (the same as #9):
@@ -50,8 +51,9 @@ on 3 GPUs.
 | `prod2_eval.yaml` | response evaluation over accepted records of the new runs (flawed responses, refinement, instruction compliance; deterministic) | 1 |
 
 Each run `continues` its #9 counterparts (`pilot-*`, `prod-*`); the top-ups also continue
-`prod2-local` and `prod2-teacher`. Each task therefore samples only document spans it has not
-used before.
+`prod2-local` and `prod2-teacher`. Each task therefore samples document spans it has not used
+before. Exceptions: derived tasks repeat their parent's passage, and a task appearing in two
+configs (second routes, `*_b`) is not continued across them.
 
 `upstream_runs` (new here, [generation.md](generation.md)) lets a derived task read accepted
 records of other runs. #9 translations, lemmas, claims and RAG bundles are reused without
@@ -61,7 +63,7 @@ repeating their upstream tasks. Each derived record names its upstream record
 ## Quota plan
 
 The plan puts the new capabilities first:
-- 46 of the 57 exported tasks are absent from #9, and they give 416,916 of the 485,731
+- 46 of the 57 exported tasks are absent from #9, and they give 416,916 of the 485,568
   rendered examples (86 %);
 - the other 11 contribute new routes of existing tasks: topic-based queries, teacher evidence
   sufficiency, command edits, pivot translation, extended search requests, and response
@@ -103,9 +105,10 @@ wanted, 43.7k accepted) bring the total to about 500k.
 | · projection of another record (eval over records, rewrites / clarifications of query bundles, alignments of pivot translations, search requests, …) | 57,473 |
 | · annotation (UD gold) | 19,134 |
 | not exported: verbalized contradictions (`contradicted_facts`, [instructions.md](instructions.md)) | 3,442 |
+| not exported: response evaluation built on those records' answers (`upstream_excluded`: 65 response errors, 63 refinements, 35 compliance labels) | 163 |
 | not rendered: document-free `ret.query_generate` bundles (intermediate annotations, presented only through their rewrites, clarifications and classifications; [generation_rag.md](generation_rag.md)) | 7,964 |
 | exact projections added at export | 0 (none of the projected tasks is in prod2) |
-| **rendered training examples** (one presentation per record) | **485,731** |
+| **rendered training examples** (one presentation per record) | **485,568** |
 | distinct main documents / main spans | 52,426 / 303,494 |
 | export sha256 / presentation version | `66398690df6256dd…` / `57f9d4ae` |
 
@@ -126,9 +129,31 @@ catalogue tasks.
 - **Spans.** 142,903 of the 303,494 distinct main spans (47 %) also occur in #9, mostly through
   derived records and through other tasks on the same passage. A continuation run excludes spans
   only for its own task.
-- **Repeats.** Within prod2, 3,357 main spans repeat within a task. Derived tasks repeat their
-  parent's passage, and two routes of one task may draw the same span (1,497 spans).
+- **Repeated spans.** Within prod2, 3,357 main spans recur within a task. Derived tasks repeat
+  their parent's passage, and two routes of one task may draw the same span (1,497 spans). These
+  are reuses of a passage with another input or setting, not duplicates.
 - Script: `$G/prod2-logs/reuse.json`.
+
+### Duplicates
+
+A duplicate here means the same task with an identical input; "with parameters" also requires
+identical parameters (`$G/prod2-logs/duplicates.json`).
+
+**Within prod2:**
+- 120 records repeat another's task and input; 90 also repeat its parameters.
+- By task: `ret.query_clarify` 35 and `ret.query_classify` 29 (the same bundle reached twice),
+  `ext.language_spans` 11, `ret.query_rewrite` 6, and at most 3 in each other task.
+
+**Against #9:**
+- 3,389 records repeat a #9 task and input; 1,123 also repeat its parameters.
+- Nearly all of the latter are `ret.evidence_sufficiency` (1,114): the new teacher route
+  judged #9 bundles that #9 had projected deterministically. 1,004 reach the same decision (the
+  query wording differs); **110 reach a different one**.
+- The rest repeat the input with other parameters: `ret.query_generate` 1,533 (another query
+  intent; not rendered) and `ret.query_decompose` 733 (another facet setting).
+
+The combined export therefore holds 110 same-input pairs with conflicting sufficiency
+decisions, 0.008 % of it. They are reported here, not removed (follow-up).
 
 ### Distributions
 
@@ -157,8 +182,13 @@ The licence mix is like #9's: the dataset is for internal training and is not re
 - The report's independent check covers every source document of every record, in every role
   (main, context, candidate, distractor, reference). Result: **0 violations and 0 unknown
   documents in all nine runs**.
-- The export refuses records whose provenance differs from the configured dataset build,
-  exclusions, splits or mode. It found none here.
+- The export filter itself checks the mode (production), the dataset version (v0.2), the
+  benchmark version of the exclusions (bench-0.2) and that the exclusions are not a fixture. It
+  refused none here.
+- The stronger checks come from elsewhere:
+  - the build hash, splits and exclusion hash are checked when a run is opened, and between a
+    run and its `continues` / `upstream_runs`;
+  - each source document is checked by the report's independent audit (above).
 
 ### Compatibility with the #9 export
 
@@ -173,7 +203,8 @@ The licence mix is like #9's: the dataset is for internal training and is not re
 
 Measured with the student tokenizer as `czech_train.data.encode` builds the examples
 (`scripts/token_stats.py`; Qwen3-0.6B-Base `da87bfb6`, its chat template, `enable_thinking:
-false`, end token 151645, `max_length` 4096):
+false`; responses cut at the template's `<|im_end|>` 151645 and ended with `data.end_token`
+`<|endoftext|>` 151643; `max_length` 4096):
 
 | export | examples | prompt | response | total | p50 / p95 / p99 / max total | over 4,096 |
 |---|---:|---:|---:|---:|---|---:|

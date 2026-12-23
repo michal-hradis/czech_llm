@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 import random
+import types
 from collections import Counter
 from pathlib import Path
 
@@ -388,6 +389,44 @@ def test_verbalized_contradictions_stay_out_of_training():
     rec["strata"]["plan"]["facts"].pop()
     assert exp.content_problem(rec, ["contradicted_facts"]) is None
     assert exp.content_problem({"task_id": "eval.claim_coverage", "strata": {}}, ["contradicted_facts"]) is None
+
+
+def _rec(rid, task, sampler="s", **strata):
+    return {"record_id": rid, "task_id": task, "sampler": {"name": sampler}, "strata": strata, "target": {"x": 1},
+            "validation": {"status": "accepted"}, "generation": {}, "provenance": {}, "sources": []}
+
+
+def test_response_evaluation_never_takes_a_contradicted_answer_as_correct(monkeypatch):
+    """Review of #119: a contradicted data-to-text record is excluded, and so is every
+    response-evaluation record built on its answer (refinement, compliance); the claim-coverage
+    record made from it on purpose stays."""
+    contra = {"plan": {"facts": [{"origin": "contradiction"}]}}
+    runs = {"derived": [_rec("X", "gen.data_to_text", **contra), _rec("Y", "gen.data_to_text", plan={"facts": []}),
+                        _rec("C", "eval.claim_coverage", from_record="X")],
+            "eval": [_rec("R1", "eval.refine", "flawed_response", from_record="X"),
+                     _rec("R2", "eval.instruction_compliance", "compliance_response", from_record="Y"),
+                     _rec("R3", "eval.instruction_compliance", "compliance_response", from_record="X")]}
+    monkeypatch.setattr(exp, "read_records", lambda d: {r["record_id"]: r for r in runs[str(d)]})
+    monkeypatch.setattr(exp, "training_problem", lambda r: None)
+    why = Counter()
+    for order in (["derived", "eval"], ["eval", "derived"]):          # run order does not matter
+        why.clear()
+        got = exp.accepted(order, None, why, ["contradicted_facts"])
+        assert [r["record_id"] for r in got] == ["C", "R2", "Y"]
+        assert why == {"contradicted_facts": 1, "upstream_excluded": 2}
+
+
+def test_response_samplers_skip_contradicted_upstream_records(monkeypatch):
+    from czech_gen.evaluation import responses as R
+    src = [{"role": "main", "doc_id": "d"}]
+    recs = {r["record_id"]: {**r, "sources": src} for r in (
+        _rec("X", "gen.data_to_text", plan={"facts": [{"origin": "contradiction"}]}),
+        _rec("Y", "gen.data_to_text", plan={"facts": []}))}
+    monkeypatch.setattr(R, "read_records", lambda path: recs)
+    monkeypatch.setattr(R, "run_path", lambda run: run)
+    R._UPSTREAM.clear()
+    idx = R.upstream_index(["derived"], None, types.SimpleNamespace(supported=lambda r: True))
+    assert [r["record_id"] for r in idx["d"]] == ["Y"]
 
 
 def test_one_form_of_address_per_instruction(presenter, records):

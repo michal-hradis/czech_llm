@@ -222,11 +222,30 @@ def content_problem(rec: dict, exclude: list[str] | None) -> str | None:
     return None
 
 
+CONTENT_RULES = ("contradicted_facts",)          # every rule content_problem knows
+# samplers that show an accepted upstream record's answer as a response, taken as correct (refined
+# target, compliance labels, the clean side of injected errors): eval.response_errors, eval.refine,
+# eval.instruction_compliance. Tasks built on the excluded records on purpose (eval.claim_coverage,
+# eval.citation_check, sem.shared_unique) use other samplers and stay.
+RESPONSE_SAMPLERS = ("flawed_response", "compliance_response")
+
+
+def upstream_problem(rec: dict, excluded: set[str]) -> str | None:
+    """A response-evaluation record whose upstream answer a content rule keeps out of training."""
+    if (rec.get("sampler") or {}).get("name") in RESPONSE_SAMPLERS:
+        up = (rec.get("strata") or {}).get("from_record") or ((rec.get("generation") or {}).get("upstream") or {}).get("record_id")
+        if up in excluded:
+            return "upstream_excluded"
+    return None
+
+
 def accepted(runs: list[str | Path], require: dict | None = None, rejected: Counter | None = None,
              exclude: list[str] | None = None) -> list[dict]:
     """Accepted records of the runs that have the required provenance (rejected ones counted
-    by reason)."""
+    by reason). Response-evaluation records whose upstream record a content rule excludes go too
+    (`upstream_excluded`; the upstream run must be among `runs`)."""
     recs = {}
+    excluded: set[str] = set()
     for d in runs:
         for rid, r in read_records(d).items():
             if r["validation"]["status"] != "accepted" or r.get("target") is None:
@@ -236,8 +255,14 @@ def accepted(runs: list[str | Path], require: dict | None = None, rejected: Coun
             if why:
                 if rejected is not None:
                     rejected[why] += 1
+                if why in CONTENT_RULES:
+                    excluded.add(rid)
                 continue
             recs[rid] = r
+    for rid in [k for k, r in recs.items() if upstream_problem(r, excluded)]:
+        del recs[rid]
+        if rejected is not None:
+            rejected["upstream_excluded"] += 1
     return [recs[k] for k in sorted(recs)]
 
 
