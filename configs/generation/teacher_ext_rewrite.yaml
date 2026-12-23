@@ -20,7 +20,7 @@ teachers:
 teacher: {profile: gemma-31b, max_attempts: 3}
 
 tasks:
-  # Real-OCR teacher route: optional, NOT in the initial production mix. Synthetic OCR noise on
+  # Real-OCR teacher route: optional, not in the production mix. Synthetic OCR noise on
   # clean text (#22) is the main source, with real OCR aligned to manual transcriptions where
   # available. At most a small, inspected conservative subset may be added later; the
   # unrestricted `ocr_teacher` is for analysis only. Unchanged records are not verified clean OCR.
@@ -41,7 +41,7 @@ tasks:
   hist.orthography_normalize:
     n: 16
     sampler: orthography_passage
-    generator: orthography_teacher_conservative   # initial production mix; orthography_teacher keeps
+    generator: orthography_teacher_conservative   # the conservative route (dropped from production, docs/production.md); orthography_teacher keeps
     teacher: {max_attempts: 2}       # other edits with a note. Here: one retry for suspected lexical changes, then excluded
     length_words: [30, 200]
     select: {text_origin: [ocr, transcription]}

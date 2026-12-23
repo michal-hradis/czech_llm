@@ -1,141 +1,189 @@
 # czech_llm
 
-Czech multitask instruction dataset for small language models (milestone #1).
+A Czech multitask instruction dataset, and the tooling behind it, for small (0.5–4B) language models
+that process Czech text. The models are meant to correct, restore, annotate, extract, summarize,
+classify, translate and retrieve text, including historical and OCR text.
 
-## Source-text dataset (#2)
+The repository holds the code, configs, task definitions and documentation. Data, model outputs and
+trained models are kept outside it (see [Data](#data)).
 
-A representative collection of contemporary and historical Czech source documents, sampled from
-suitable corpora. Every document has provenance, licence information and a document-level split.
+## The pipeline
 
-* [docs/sources.md](docs/sources.md): inventory and assessment of sources (coverage, access, terms)
-* [docs/dataset.md](docs/dataset.md): target volume, sampling and access workflow, splits, benchmark reserve
-* [docs/format.md](docs/format.md): the common document format
-* [docs/stats.md](docs/stats.md): statistics of the current release
-* `configs/sources.yaml`: all sampling parameters
+```
+sources ─► source-text dataset ─► task catalogue ─► benchmark + training exclusions
+             (czech-corpus)        (czech-tasks)      (czech-bench)
+                                                            │
+inference runner ─► teacher selection ─► training-data generation ─► export ─► student training
+ (czech-infer)                           (czech-gen: pilot, production)        (czech-train)
+```
+
+1. **Source-text dataset:** Czech documents (Wikipedia, Wikisource, UD treebanks, BUT-LCC web and
+   news, parliament transcripts, the semANT historical collection, WMT), with provenance, licence
+   and a document-level train/validation/test split. Current release: **v0.2**.
+2. **Task catalogue:** 125 text-processing tasks in 13 families. Each task has a canonical target,
+   output representations, validation and Czech instruction seeds. They are defined in YAML
+   (`tasks/`).
+3. **Benchmark:** fixed evaluation cases from the test split, with parsers, metrics and an
+   LLM-judge protocol (**bench-0.2**). Its documents are excluded from all training data.
+4. **Inference runner:** one resumable client for local vLLM and OpenAI-compatible APIs. Used to
+   evaluate teachers and to generate data.
+5. **Teacher selection:** candidate models scored on bench-0.2. The data is generated with Gemma 4
+   31B.
+6. **Training-data generation:** sampling under the exclusions, then canonical records made by
+   deterministic generators, treebank annotation and teacher models. The records are validated,
+   given provenance and rendered into chat examples. The production export has about 905k
+   examples ([docs/production.md](docs/production.md)).
+7. **Student training:** full-parameter SFT of small causal LMs on an export, on one GPU or with
+   DDP.
+
+## Getting started
+
+Requirements: Python ≥ 3.10 and [uv](https://docs.astral.sh/uv/). The test suite needs no data
+and no GPU.
 
 ```bash
-uv sync --extra dev
+uv sync --extra dev                 # core packages + pytest   (--extra train adds torch/transformers)
+uv run pytest -q                    # ~2,200 tests, a few minutes, synthetic data only
+uv run czech-tasks summary          # the task catalogue: counts by family, method, target type
+uv run czech-gen render --runs tests/fixtures/gen \
+    --record 'corr.diacritics_restore/17803bcbd23efe39@25a9a6427de5a6ae'   # one record as a chat example
+```
+
+**With data access** (set `CZECH_CORPUS_DATA`, see below), a small generation run on the real
+dataset needs no GPU:
+
+```bash
+export CZECH_CORPUS_DATA=/path/to/czech_llm_data
+uv run czech-gen sample   --config configs/generation/smoke.yaml --out $CZECH_CORPUS_DATA/generation/my-smoke
+uv run czech-gen generate --config configs/generation/smoke.yaml --out $CZECH_CORPUS_DATA/generation/my-smoke
+uv run czech-gen status   $CZECH_CORPUS_DATA/generation/my-smoke
+```
+
+Teacher steps need a model server. vLLM runs from its own virtual environment
+(`scripts/serve_vllm.sh`; [docs/inference.md](docs/inference.md)). Training needs
+`uv sync --extra train`, a GPU and, for the compiled fast path, a uv-managed Python
+([docs/training.md](docs/training.md)).
+
+**Where to start reading:**
+
+| you want to … | read |
+|---|---|
+| understand what the models should learn | [docs/tasks.md](docs/tasks.md), then the generated [task catalogue](docs/task_catalogue.md) |
+| add or change a task's training data | [docs/generation.md](docs/generation.md) (the pipeline's entry point), then the task-family doc below |
+| evaluate a model | [docs/benchmark.md](docs/benchmark.md), [docs/inference.md](docs/inference.md) |
+| train a student | [docs/training.md](docs/training.md) |
+| know what the current dataset contains | [docs/production.md](docs/production.md) |
+
+## Repository map
+
+| path | what |
+|---|---|
+| `czech_corpus/` | `czech-corpus`: source preparation and the dataset build (`prepare`, `build`, `stats`) |
+| `czech_tasks/`, `tasks/` | `czech-tasks`: the task catalogue (YAML in `tasks/`), its validation, docs and renderers |
+| `czech_bench/` | `czech-bench`: benchmark build, requests, scoring, judge, silver references, teacher reports |
+| `czech_infer/` | `czech-infer`: the resumable inference runner (vLLM, OpenRouter, any OpenAI-compatible API) |
+| `czech_gen/` | `czech-gen`: training-data generation: pool, sampling, generators, teacher jobs, validation, export, report |
+| `czech_train/` | `czech-train`: student SFT (`prepare`, `train`, `bench`, `export`) |
+| `configs/` | YAML configs: `sources.yaml`, `benchmark*.yaml`, `inference/`, `teachers/`, `generation/`, `presentation/`, `training/` |
+| `benchmark/<version>/` | benchmark manifests and the training exclusions (ids and hashes only) |
+| `splits/<dataset version>/` | the document-level split membership (ids only) |
+| `scripts/` | shell entry points: model serving, teacher evaluation, generation chains, fixture builders |
+| `tests/` | pytest suite (synthetic corpora; fixtures in `tests/fixtures/`) |
+| `docs/` | documentation (below) |
+
+## Data
+
+Data is never committed. Everything large lives under `CZECH_CORPUS_DATA`, which defaults to
+`data/` in the repository (a directory or a symlink to large storage). `czech-train` has no
+default: its configs use `${CZECH_CORPUS_DATA}` and refuse to run when it is unset.
+
+| subdirectory | content |
+|---|---|
+| `raw/`, `sources/` | downloaded inputs and per-source normalized documents |
+| `dataset/<version>/` | built dataset releases |
+| `benchmark/<version>/` | benchmark cases and model outputs |
+| `generation/<run>/` | generation run directories, exports and reports |
+| `runs/` | inference runner outputs (teacher evaluation, judges) |
+| `training/` | tokenization caches and training runs |
+
+Some sources are restricted: semANT is an internal sample and BUT-LCC is gated. Their texts, and
+anything derived from them (generated records, inspection samples, trained models), stay in the
+data area and are not published. API keys are passed as environment variables
+(`OPENROUTER_API_KEY`, `HF_TOKEN`), never stored in configs.
+
+To build the dataset from scratch (needs the internal semANT sample and an HF token for BUT-LCC):
+
+```bash
 scripts/download_public.sh                       # small public inputs (~1.1 GB)
-uv run czech-corpus prepare wikipedia wikisource ud wmt psp
-uv run czech-corpus prepare semant              # reads data/raw/semant (internal semANT sample)
-HF_TOKEN=... uv run czech-corpus prepare butlcc  # gated, streamed selectively
+uv run czech-corpus prepare wikipedia wikisource ud wmt
+uv run czech-corpus prepare psp --set cache_only=false     # the default replays only an existing page cache
+uv run czech-corpus prepare semant --set input_dir=$CZECH_CORPUS_DATA/raw/semant   # relative paths resolve against the repo
+HF_TOKEN=... uv run czech-corpus prepare butlcc            # gated, streamed selectively
 uv run czech-corpus build --version v0.2
-uv run pytest
 ```
 
-Data is not committed. `data/` is a symlink to large storage (or set `CZECH_CORPUS_DATA`).
+A rebuild need not reproduce the released v0.2 exactly: online sources change, and psp was built
+from an earlier page cache. `splits/v0.2/` records the released split membership (document ids)
+for comparison ([docs/dataset.md](docs/dataset.md)).
 
-## Task catalogue (#3)
+## Documentation
 
-The text-processing tasks and instruction variations that the benchmark (#4) and the training data
-(#7–#9) are generated from: canonical targets, output representations, sources, generation and
-validation methods, Czech instruction seeds and examples.
+In pipeline order. GitHub issue numbers point to the design discussion.
 
-* [docs/tasks.md](docs/tasks.md): design, conventions, benchmark subset, how to extend
-* [docs/task_catalogue.md](docs/task_catalogue.md): the full catalogue (generated from `tasks/`)
-* `tasks/`: machine-readable catalogue (YAML)
+**Source-text dataset** (`czech-corpus`)
 
-```bash
-uv run czech-tasks validate   # structural and example checks
-uv run czech-tasks summary    # counts by family, method, target type, benchmark slice
-uv run czech-tasks docs       # regenerate docs/task_catalogue.md
-```
+| doc | content |
+|---|---|
+| [sources.md](docs/sources.md) | each source: periods, genres, text condition, access, licence; sources assessed and not used |
+| [dataset.md](docs/dataset.md) | target volume, sampling, build, deduplication, splits; rebuilding and adding a source |
+| [format.md](docs/format.md) | the document format (fields of the JSONL files) |
+| [stats.md](docs/stats.md) | size and composition of release v0.2 |
 
-## Benchmark (#4)
+**Tasks and presentation** (`czech-tasks`)
 
-Fixed evaluation cases from the v0.2 test split and WMT, with parsers, format checks,
-reference-based metrics and a structured LLM-judge protocol for open-ended tasks. bench-0.2 adds
-application tasks (NER, relevance, reranking, highlighting, grounded QA, claim verification)
-with silver references from two independent annotator models.
+| doc | content |
+|---|---|
+| [tasks.md](docs/tasks.md) | catalogue design: task fields, target types, representations, conventions, how to extend |
+| [task_catalogue.md](docs/task_catalogue.md) | the full catalogue, generated from `tasks/` (`czech-tasks docs`) |
+| [instructions.md](docs/instructions.md) | how a record becomes a chat example: instruction pools, formats, identifiers, the training export |
 
-* [docs/benchmark.md](docs/benchmark.md): methodology, selected tasks, scoring protocol, judge, silver references, workflow
-* `configs/benchmark.yaml` (bench-0.1), `configs/benchmark-0.2.yaml` (bench-0.2): the benchmark specifications
-* `benchmark/<version>/`: manifest (case and document ids, hashes) and training exclusions
-* `splits/<dataset version>/`: the fixed document-level split membership (ids only)
+**Evaluation and models** (`czech-bench`, `czech-infer`)
 
-```bash
-uv run czech-bench build                               # cases -> data/benchmark/<version>/
-uv run czech-bench requests --out requests.jsonl       # chat requests for a model run
-uv run czech-bench score predictions.jsonl --out results.json
-uv run czech-bench report results_a.json results_b.json
-uv run czech-bench silver-select                       # bench-0.2: items to annotate (then silver-next rounds, silver-freeze)
-```
+| doc | content |
+|---|---|
+| [benchmark.md](docs/benchmark.md) | bench-0.1 and bench-0.2: tasks, cases, scoring, LLM judge, silver references, how to run |
+| [inference.md](docs/inference.md) | the inference runner and local vLLM serving (`scripts/serve_vllm.sh`) |
+| [teachers.md](docs/teachers.md) | teacher selection: recommendation, evidence, method, reproduction |
+| [teachers_report.md](docs/teachers_report.md) | the generated teacher-selection report behind teachers.md (do not edit) |
 
-## Inference runner (#5)
+**Training-data generation** (`czech-gen`)
 
-One asynchronous client for local vLLM and OpenRouter (or any OpenAI-compatible API) with
-durable, resumable per-request results; used for teacher evaluation (#6), judges/annotation (#4)
-and data generation (#7).
+| doc | content |
+|---|---|
+| [generation.md](docs/generation.md) | **start here:** concepts, quickstart, CLI, exclusions, schema, validation, runs, adding a generator |
+| [generation_deterministic.md](docs/generation_deterministic.md) | deterministic and UD-annotation targets: correction, segmentation, morphology, classification, … |
+| [generation_documents.md](docs/generation_documents.md) | document, OCR-layout and exact text-processing tasks: page furniture, OCR hypotheses, structure, diffs, inline edits |
+| [teacher_generation.md](docs/teacher_generation.md) | teacher targets: prompts, answer parsing, retries, the ledger, `teacher-run`; NER, summary, modernization, translation, morphology |
+| [teacher_generation_ext.md](docs/teacher_generation_ext.md) | further teacher tasks: real-OCR correction, historical text, rewriting, keywords, classification, summaries, extraction, headings, translation |
+| [generation_rag.md](docs/generation_rag.md) | retrieval, search and query tasks: query bundles, rewriting, structured search, grounded answers, evidence |
+| [generation_evaluation.md](docs/generation_evaluation.md) | evaluation tasks: flawed responses, refinement, instruction compliance, atomic claims, verification, NLI |
+| [pilot.md](docs/pilot.md) | the pilot dataset (~95k examples): findings, and the `czech-gen report` analysis tool |
+| [production.md](docs/production.md) | the production dataset (~905k examples): mixture, quality check, counts, cost, reproduction |
 
-* [docs/inference.md](docs/inference.md): request/result format, configuration, resuming, vLLM serving, throughput
-* `configs/inference/`: endpoint configs; `scripts/serve_vllm.sh`: temporary local vLLM server
+**Student training** (`czech-train`)
 
-```bash
-GPUS=6 MODEL=Qwen/Qwen3-30B-A3B-Instruct-2507 scripts/serve_vllm.sh      # on your assigned GPU
-uv run czech-infer run --config configs/inference/vllm_local.yaml --requests run/requests.jsonl --out run/gen
-uv run czech-infer export run/gen --requests run/requests.jsonl --out run/predictions.jsonl --strict
-uv run czech-infer status run/gen
-```
+| doc | content |
+|---|---|
+| [training.md](docs/training.md) | quickstart, configs and presets, batching, precision, outputs, ClearML, efficiency benchmark |
 
-## Teacher selection (#6)
+## Conventions
 
-Candidate teacher models and settings evaluated on bench-0.2 with a validated LLM judge, with
-throughput and GPU cost, and the recommended teachers per task family.
-
-* [docs/teachers.md](docs/teachers.md): results, recommendations, method, workflow
-* `configs/teachers/`: one runner config per model and setting, and the judge config
-* `scripts/run_teachers.sh` (serve, run, export, score), `scripts/run_hosted_references.sh` (the same for
-  hosted models), `scripts/judge_teachers.sh` (judge, retries, second judge)
-* `czech-bench teacher-report`, `teacher-inspect`, `judge-subset`, `judge-agreement`
-
-## Training-data generation (#7)
-
-Foundation (#21): source sampling under the benchmark exclusions, versioned instances and
-canonical records with provenance, resumable fingerprinted runs, and both generator paths
-(deterministic and teacher through the runner). Student-facing renderings come from the records
-via the #3 renderers.
-
-* [docs/generation.md](docs/generation.md): exclusions, schema, interfaces, sampling, runs, fixtures
-* [docs/generation_deterministic.md](docs/generation_deterministic.md): deterministic and UD-annotation
-  targets for 15 tasks (#22), `configs/generation/deterministic.yaml`
-* [docs/teacher_generation.md](docs/teacher_generation.md): teacher targets (#23): controlled prompts,
-  task adapters (NER, summary, modernization, translation, retrieval chain, the teacher route for
-  morphology on text without annotation), retries, teacher identity, resumable ledger
-* [docs/pilot.md](docs/pilot.md): the pilot dataset (#8): mixture, teachers, `czech-gen report`
-  (coverage, rejections, teacher cost, independent exclusion check, inspection sample), results
-* [docs/production.md](docs/production.md): the production dataset (#9): mixture, the 1 % check and
-  its decisions, wanted vs accepted counts, teacher cost, reproduction (`scripts/gen_chain.sh`)
-* [docs/teacher_generation_ext.md](docs/teacher_generation_ext.md): more teacher-generated catalogue
-  tasks (#34): real-OCR correction, orthography normalization, shortening
-* [docs/generation_evaluation.md](docs/generation_evaluation.md): evaluation and refinement tasks (#36):
-  flawed responses with known, localized errors (`eval.*`), instruction compliance, shared perturbation
-  primitives; atomic claims, claim verification and NLI from one claim annotation
-* [docs/generation_rag.md](docs/generation_rag.md): query understanding, structured search and retrieval
-  evidence (#35): query bundles and the rewrite, decomposition, clarification, expansion and
-  classification tasks; structured search requests in supplied schemas
-* `configs/generation/`: run configs; `tests/fixtures/gen/`: fixture records for #22–#24
-
-```bash
-uv run czech-gen sample   --config configs/generation/smoke.yaml --out data/generation/smoke
-uv run czech-gen generate --config configs/generation/smoke.yaml --out data/generation/smoke
-uv run czech-gen teacher-requests --config configs/generation/smoke.yaml --out data/generation/smoke
-uv run czech-gen status data/generation/smoke
-uv run czech-gen teacher-run --config configs/generation/teacher_smoke.yaml --out DIR   # #23, retries included
-```
-
-## Student training (#60)
-
-Full-parameter SFT of small causal LMs (starting with Qwen3-0.6B-Base) on a training export, on one
-GPU or with single-node DDP; ClearML reporting without model uploads; resumable checkpoints and HF
-inference exports (#63).
-
-* [docs/training.md](docs/training.md): setup, data adapter, batching, precision and loss, outputs,
-  ClearML, verified runs
-* `configs/training/`: run configs
-
-```bash
-uv sync --extra train
-czech-train prepare configs/training/qwen3-0.6b-pilot.yaml        # tokenise + batch plan
-CUDA_VISIBLE_DEVICES=1 czech-train train configs/training/qwen3-0.6b-pilot.yaml
-CUDA_VISIBLE_DEVICES=1,5,6,7 torchrun --nproc_per_node 4 -m czech_train.cli train CONFIG
-```
+- **Benchmark exclusions are enforced, not advised.** Generation never uses a benchmark document
+  or anything in its split component, in any role (input, candidate, distractor, context).
+  Production runs require the definitive manifest (`benchmark/<version>/exclusions.json`), and
+  `czech-gen report` re-checks every run independently and fails closed.
+- **Runs are fingerprinted and resumable.** A run directory belongs to one configuration. Every
+  step can be repeated and continues where it stopped.
+- **No semantic filters by default.** Teacher outputs are validated mechanically. Quality is
+  checked by reading stratified samples (`czech-gen report`).
+- GitHub issue numbers (#N) in the docs point to the design discussion of a component.

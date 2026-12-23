@@ -15,12 +15,13 @@ more than three words, a change across a line break. Individual edits are never 
 Two policies for `other` edits:
 * `orthography_teacher` (general): they stay in the target, with a note "suspected lexical
   change" (a diagnostic, not a verdict: the classes are incomplete).
-* `orthography_teacher_conservative` (the configured production route for the initial mix): an
-  answer with `other` edits is retried with the edits listed as suspected changes of the word or
-  its form; a record whose answer still has them when the attempts are used up (the config
-  allows one retry) is rejected, i.e. excluded from the production set. Its answers stay in the
-  ledger for inspection. Some excluded edits may be valid spellings the classes do not cover:
-  the exclusion is a production data-quality choice, not a judgement on every edit.
+* `orthography_teacher_conservative` (the conservative route; the task was dropped from the
+  production mix after the 1 % check, docs/production.md): an answer with `other` edits is
+  retried with the edits listed as suspected changes of the word or its form; a record whose
+  answer still has them when the attempts are used up (the config allows one retry) is rejected,
+  i.e. excluded from the production set. Its answers stay in the ledger for inspection. Some
+  excluded edits may be valid spellings the classes do not cover: the exclusion is a production
+  data-quality choice, not a judgement on every edit.
 
 Old spellings left in a bratrsky target (w, final -au, consonant + j, ss) are a diagnostic note,
 since such strings also occur in names and foreign material.
@@ -356,7 +357,7 @@ class OrthographyTeacher(TeacherGenerator):
 
 
 class ConservativeOrthographyTeacher(OrthographyTeacher):
-    """The conservative production route for the initial mix: an answer with `other` edits is
+    """The conservative route: an answer with `other` edits is
     retried (once, with the config's max_attempts: 2) and the record excluded if they remain."""
     name = "orthography_teacher_conservative"
     conservative = True

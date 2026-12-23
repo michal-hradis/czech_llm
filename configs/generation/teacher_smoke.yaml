@@ -1,6 +1,6 @@
 # Smoke run of the teacher path (#23) on dataset v0.2 with the definitive bench-0.2 exclusions.
 # Teacher: Gemma 4 31B IT, non-thinking, served locally (the initial #6 choice for most families;
-# docs/teachers.md). A temporary configuration: production choices are made in #8.
+# docs/teachers.md). A temporary configuration: production configs are prod_*.yaml (docs/production.md).
 #
 #   GPUS=6 PORT=8016 MODEL=google/gemma-4-31B-it MAX_LEN=16384 REVISION=842da379... \
 #       VLLM=../vllm-venv/bin/vllm scripts/serve_vllm.sh --reasoning-parser gemma4
@@ -18,7 +18,7 @@ exclusions: benchmark/bench-0.2/exclusions.json
 splits: [train]
 seed: 0
 
-teachers:                      # profiles: a #5 endpoint config plus overrides
+teachers:                      # profiles: a runner endpoint config (configs/teachers/) plus overrides
   gemma-31b:
     endpoint: configs/teachers/gemma-4-31b.nothink.yaml
     concurrency: 64

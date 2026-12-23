@@ -1,15 +1,16 @@
-"""czech-gen: sample task instances and generate canonical records (#7, #21).
+"""czech-gen: sample task instances and generate canonical records (docs/generation.md).
 
-    czech-gen sample           --config C --out DIR     sampled instances (resumable, incremental)
+    czech-gen sample           --config C --out DIR [--n-scale F]   sampled instances (resumable, incremental)
     czech-gen generate         --config C --out DIR     targets of the local generators
     czech-gen teacher-requests --config C --out DIR     runner requests for the teacher generators
     czech-gen teacher-collect  --config C --out DIR A.jsonl ...   records from runner answers
     czech-gen teacher-run      --config C --out DIR     issue, send (#5 runner), collect and retry until done
     czech-gen teacher-status   --config C --out DIR     open / accepted / rejected / skipped teacher jobs
-    czech-gen validate         --config C --out DIR     re-validate every stored record
+    czech-gen validate         --config C --out DIR [--complete]    re-validate every stored record;
+                                                        --complete: also fail on unfinished instances
     czech-gen status DIR
     czech-gen coverage                                  supported generators, their checks and limitations
-    czech-gen report DIR ... [--comparison DIR ...] [--export D] --out REPORT   pilot analysis, inspection samples (#8)
+    czech-gen report DIR ... [--comparison DIR ...] [--export D] --out REPORT   analysis, exclusion check, inspection samples
     czech-gen morph-agreement --config C --out DIR     teacher-route morphology on UD sentences vs. the gold
     czech-gen pools generate|judge|build --config C --out DIR    instruction core pools (#24)
     czech-gen export          --runs DIR ... --out D   training messages of accepted records (#24)

@@ -1,32 +1,32 @@
-# Deterministic and annotation-based canonical targets (#22)
+# Deterministic and annotation-based targets (#22)
 
-Training records whose targets need no teacher. Each target comes from one of four places:
+Generators whose target needs no teacher: it is the clean original behind a recorded corruption,
+the document's own structure (order, paragraphs, gold sentences, wikitext markup), catalogue
+metadata, manual UD annotation, or a value drawn in code (dates, identifiers, records, names).
+Every target is therefore recomputed from the sources during validation. Page, OCR-layout and
+text-processing tasks of the same kind are in [generation_documents.md](generation_documents.md);
+the shared schema, sampling and runs are in [generation.md](generation.md).
 
-- **a corruption:** the target is the clean original, and the edits invert the corruption;
-- **the document's own structure:** its order, paragraphs or gold sentences;
-- **metadata:** the year of the text;
-- **manual annotation:** UD Czech.
-
-The records use the shared foundation of #21 ([generation.md](generation.md)):
-- the sampler, the exclusions and the pool;
-- the canonical record schema `gen-0.1`;
-- input provenance, with corruptions recorded as transforms that validation recomputes;
-- validation, plus a task-specific `validate` for each generator.
-
-The records render through the #3 renderers without any further generation.
-
-Further deterministic tasks of the #33 roadmap (#28: document and OCR layout, exact text
-processing, structured operations) are described in [generation_documents.md](generation_documents.md).
-
-The code is in `czech_gen/det/`, one module per family. `czech_gen/registry.py` merges these
-samplers and generators with the #21 fixtures, and the run config `configs/generation/deterministic.yaml`
-lists all the tasks below.
+- **Code:** `czech_gen/det/`, one module per family, collected in `det/__init__.py` (`MODULES`,
+  and `TASKS`: task id → default sampler and generator).
+- **Configs:** `configs/generation/deterministic.yaml` holds the original 15 tasks (diacritics,
+  layout, spelling, punctuation, OCR correct/flag, reorder, split, intruder, insertion point,
+  infill, period, the three UD morphology tasks). The other tasks have their own
+  `configs/generation/det_*.yaml`, named in the table; seg.topic_segment, seg.section_type and
+  seg.article_split run in `teacher_ext_segments.yaml`.
+- **Records:** `generation.method` is `deterministic`, or `annotation` for UD; `generation.tools`
+  names the algorithm or annotation source and version (e.g. the UD treebank commits in
+  `$CZECH_CORPUS_DATA/raw/ud`); the corruption's seed and settings are the input's `derived` transform.
 
 ```bash
-uv run czech-gen sample   --config configs/generation/deterministic.yaml --out data/generation/det-22
-uv run czech-gen generate --config configs/generation/deterministic.yaml --out data/generation/det-22
-uv run czech-gen validate --config configs/generation/deterministic.yaml --out data/generation/det-22
+OUT=$CZECH_CORPUS_DATA/generation/det
+uv run czech-gen sample   --config configs/generation/deterministic.yaml --out $OUT
+uv run czech-gen generate --config configs/generation/deterministic.yaml --out $OUT
+uv run czech-gen validate --config configs/generation/deterministic.yaml --out $OUT
 ```
+
+Derived configs (`det_morph_inverse.yaml`, `det_mixed_language.yaml`) need sample and generate
+twice, or `scripts/gen_chain.sh`; `det_mixed_language.yaml` also runs a teacher.
 
 ## Supported tasks
 
@@ -41,7 +41,7 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `ext.metadata` | `metadata_start` → `catalogue_metadata` | The first 20–300 words of a Wikisource or semANT document text and one record of the catalogue values visible in it: nazev, autor, vydavatel (the source's exact form), misto (the catalogue's nominative, written in the text) and datum (the catalogue year). Only located values are requested (`fields`, at least two, one of them a title, author or publisher), so no field is null. Run config `configs/generation/det_metadata.yaml` (#34). | fields (subset of nazev, autor, vydavatel, datum, misto); noise transcription / ocr (from the document) |
 | `gen.record_operations` | `record_operations` → `record_operations` (route `catalogue_metadata`) | 4–10 catalogue records of one source (the records of `gen.format_convert`) and a Czech command derived in code from a JSON plan: filter (an exact text value, a present or missing value, a number or sitting date less than / greater than / in a closed range; records without the value never match), sort (numbers and dates only, ties in input order, missing values last), project, project + deduplicate (first occurrence kept), count per value (groups in first-occurrence order, missing values as one group), join of two tables A and B by the unique title or designation (left or inner, A's order), and the combinations filter + sort, filter + sort + project and filter + count; #75 adds membership, substring / whole-word and AND / OR / AND NOT / NOT filters, two-field groups, min / max per group and keyed deduplication (first or last). **Route `synthetic_records`** (`record_operations_synthetic`, `czech_gen/det/record_synth.py`): 5–16 synthetic library holdings (and reader ratings) drawn in code with missing values, exact duplicates and repeated keys, for every operation including exact deduplication, two-key sorting, sums and joins on non-unique or two-field keys. `result` = empty asks for a filter nothing satisfies. Text fields are never sorted (Czech collation is not stated). Run configs `configs/generation/det_record_ops.yaml` (#28) and `det_record_ops_synthetic.yaml` (#75). | operation; from_format bullets / markdown_table / json / key_value_lines (join: markdown_table / json); to_format markdown_table / json; result nonempty / empty |
 | `corr.punctuation_restore` | `punctuation_strip` → `restore_punctuation` | Punctuation of the scope is removed (and the text lower-cased) from Wikipedia, written UD or BUT-LCC news text. The target is the original. | scope commas_only / all_punctuation / punctuation_and_case; a share unchanged |
-| `corr.ocr_correct` | `ocr_passages` → `ocr_reference` | **synthetic:** a clean historical transcription with OCR noise (the benchmark's confusion model) at the requested level. **aligned_real:** a real OCR passage, with its manual transcription as a `reference` source (see below). The original OCR lines are kept. | noise_level clean / light / medium / heavy; input_kind synthetic / aligned_real |
+| `corr.ocr_correct` | `ocr_passages` → `ocr_reference` | **synthetic:** a clean historical transcription with OCR noise (the benchmark's confusion model) at the requested level. **aligned_real:** a real OCR passage, with its manual transcription as a `reference` source (see below). The original OCR lines are kept. | noise_level clean / light / medium / heavy; input_kind synthetic / aligned_real; spec `synthetic_from: transcription` also uses clean Wikisource transcriptions of 1945–1989 (default: historical clean text only) |
 | `corr.ocr_flag` | `ocr_passages` → `ocr_reference` | The same target as `corr.ocr_correct`, rendered as flagged spans. | granularity word |
 | `ext.temporal_expressions` | `temporal_passages` → `temporal_spans` | The same construction with dates (full, month, year), relative day and year words, times, durations, periods and weekly repetition, plus numeric distractors. Spans of the requested types with `attrs.hodnota`; relative words resolved against `reference_date`, else null. | types (drawn: all five, datum, or 2–3 of them); resolve_relative; 8 % empty |
 | `seg.reorder` | `reorder_units` → `document_order_v2` | n consecutive units, shown in an order that is not the identity and keeps at most half of the items in place. The target is the document order. | unit sentence / paragraph / line (OCR lines); id_style; anchor_first |
@@ -63,18 +63,12 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `morph.feature_identify` | `ud_sentences` → `ud_annotation` | One word with 1–3 requested UD features, or "all". Forms that the treebank annotates with several feature sets are preferred. | features; n_words 1 |
 | `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
 | `rw.entity_replace` | `person_mentions` → `rename_target` | The instruction names one person (first name and surname) and a new name of the same gender. Template sentences (all seven cases, prepositions, agreeing verbs, titles, addresses) mention the person n_mentions times and 0–3 distractor people: another person, the same first name, a family member of the other gender (Nováková next to Novák), a similar surname (Nováček), the same surname with another first name. Names come from an explicit declension table (12 + 12 first names, 22 surname families; see [Renaming a person](#renaming-a-person-58)). **Synthetic:** the sentences with 0–3 neutral fillers form the passage (the sampled document is only the sampling unit). **Insertion:** the sentences go, in order, after sentence ends of a clean contemporary passage that holds no surname form of the table. The target replaces each mention of the person by the new name in the same case and form. Run config `configs/generation/det_entity_rename.yaml` (#58). | gender male / female; mention_style full_name / full_and_surname; n_mentions 0–6 |
-| `rw.register_transfer` (route `colloquial_injection`, target_register `standard_from_colloquial`) | `colloquial_forms` → `standard_original` | 1–4 standard sentences of the UD Czech treebanks get common colloquial forms (obecná čeština) in a seeded 50–90 % of the words a rule applies to, chosen by the manual UPOS, lemma and features: adjective endings -ej / -ýho / -ýmu / -ým / -ejch / -ejm / -ejma / -ý for -é, instrumental plural -ama / -ema, sem / sme / ste, the protetic v- (von, vokno, vobchod), bejt, mlíko, polívka. The original span is the target; only the injected forms differ (keep_vocabulary true). A share (`unchanged_share`) is already standard and stays unchanged. Run config `configs/generation/det_colloquial.yaml` (#34). Smoke: 80 records, all accepted, 1–13 injected forms. | sentences 1–4; unchanged_share |
+| `rw.register_transfer` (route `colloquial_injection`, target_register `standard_from_colloquial`) | `colloquial_forms` → `standard_original` | 1–4 standard sentences of the UD Czech treebanks get common colloquial forms (obecná čeština) in a seeded 50–90 % of the words a rule applies to, chosen by the manual UPOS, lemma and features: adjective endings -ej / -ýho / -ýmu / -ým / -ejch / -ejm / -ejma / -ý for -é, instrumental plural -ama / -ema, sem / sme / ste, the protetic v- (von, vokno, vobchod), bejt, mlíko, polívka. The original span is the target; only the injected forms differ (keep_vocabulary true). A share (`unchanged_share`) is already standard and stays unchanged. Run config `configs/generation/det_colloquial.yaml` (#34). | sentences 1–4; unchanged_share |
 | `corr.grammar_correct` (error_source `synthetic`) | `grammar_corruption` → `grammar_inverse` | 1–3 UD Czech sentences.<br>**Errors:** 1–5 grammatical errors, written by replacing a word with another form of its lemma. The form must be attested at least twice in the same treebank file and differ only in the error's feature. The treebank's dependency relations name the word it agrees with:<br>• *agreement:* an adjective or determiner of a noun gets another case or number;<br>• *case:* a noun governed by a preposition gets another case. The case must be one the preposition never governs, by an explicit table and by the treebank;<br>• *verb_form:* a verb with a subject of the same number gets the other number. For a past participle the subject must be a common noun or a pronoun.<br>**Excluded:** syncretic forms that could be correct, and capitalized words inside a sentence (names).<br>**Edits:** typed MORPH. With also_spelling, 60 % of the inputs also get 1–2 SPELL misspellings from `corr.spelling_correct`. The finer error kind is in the derivation recipe. At most 30 % of the words are edited.<br>**Unchanged:** 15 % of the inputs.<br>**Config:** `configs/generation/det_grammar.yaml` (#34). | also_spelling; error_source synthetic |
 | `corr.abbreviation_expand` | `abbreviate_full_forms` → `expand_abbreviations` | A clean contemporary passage. Full forms are abbreviated by an explicit table of 24 rules, which apply only where the abbreviation is usual and unambiguous:<br>• expressions such as například → např., a tak dále → atd., mimo jiné → mj., takzvaný → tzv.;<br>• a word before a number or a name: roku/roce → r., číslo → č., náměstí → nám., svatý → sv., profesor → prof.;<br>• a unit word after a number: min., hod., Kč, km, tis., mil., mld., %.<br>**Edits:** at most 6 per passage, and at most 2 of one abbreviation. A period that ends the sentence merges with the abbreviation's own ("a tak dále." → "atd.").<br>**Target:** the original passage; each edit is exactly one abbreviation span.<br>**Excluded:** passages that already contain an abbreviation.<br>**Unchanged:** a few passages without full forms are kept (`unchanged_keep`).<br>**Config:** `configs/generation/det_abbreviations.yaml` (#34). | scope all; inflect true |
 | `ext.lexical_match` | `lexical_passages` → `lexical_spans` | A clean passage (contemporary or historical transcription) and a search request derived in code from a JSON plan (see [Exact lexical search](#exact-lexical-search-and-delimited-spans-28)): occurrences of a term under a stated matching rule, the sentences or paragraphs containing it, the unit a verbatim excerpt comes from, units by a Boolean condition or word proximity, or the text between named delimiters. The target is verbatim spans with offsets, label `shoda`. Run config `configs/generation/det_lexical.yaml`. | operation occurrences / context / quote_source / boolean / proximity / delimited; matching exact_word / exact_string / ignore_case / ignore_case_diacritics; result nonempty / empty |
 | `ext.language_spans` | `mixed_language_from_translations` → `language_spans` (`from_task: tr.translate`) | A clean Czech passage (3–7 sentences of one paragraph) of another document gets 0–2 runs of 1–2 sentences of an accepted teacher translation (cs-en / cs-de / cs-sk) inserted at sentence boundaries (see [Mixed-language passages](#mixed-language-passages-14)). The target is the inserted runs labelled angličtina / němčina / slovenština. Run config `configs/generation/det_mixed_language.yaml`. | n_runs 0 / 1 / 2; language en / de / sk (one per passage) |
 | `ext.lexical_match` (route `ud_gold`) | `ud_lexical_passages` → `ud_lexical_spans` | 1–3 UD sentences; every form of a noun, adjective or verb lemma, or the sentences containing them, from the manual UD lemmas (see [Words by UD annotation](#words-by-ud-annotation-and-every-form-of-a-lemma-28-35)). Run config `configs/generation/det_ud_extract.yaml`. | operation occurrences / context; matching any_form; result nonempty / empty |
-
-Every record records how its target was made:
-- `generation.method` is `deterministic`, or `annotation` for UD.
-- `generation.tools` names the algorithm, or the annotation source and its version, for example
-  the commits of the UD treebanks in `data/raw/ud`.
-- The corruption's seed and settings are the `derived` transform of the input.
 
 ## Parameters and input length
 
@@ -227,44 +221,9 @@ come from one annotation (`czech_gen/det/lemma_restore.py`, config
   features, the original is one plausible reconstruction, not the only one, so exact match is a
   diagnostic. The selected and feature-conditioned variants are more recoverable.
 
-Smoke batch (2026-12-22, `data/generation/det-59-inverse`, production, v0.2 train, bench-0.2
-exclusions): 60 forward and 50 inverse records, all accepted, `czech-gen validate` without
-problems; each inverse record restores exactly its forward record's passage. In selected mode, 9 of
-the 75 bracketed words are their own lemma (no change). Readable paired examples:
-`data/generation/det-59-inverse/paired_sample.md` (internal storage).
-
-| Direction | Variant | 5–30 words | 30–120 | 120–500 |
-|---|---|---|---|---|
-| forward | all_words | 18 | 17 | 4 |
-| forward | selected | 6 | 14 | 1 |
-| inverse | all_words, no features | 3 | 8 | 1 |
-| inverse | all_words, features | 2 | 5 | 0 |
-| inverse | selected, no features | 11 | 9 | 3 |
-| inverse | selected, features | 3 | 4 | 1 |
-
-Long passages with features (2026-12-22, `data/generation/det-59-inverse/long-features`, 120–500
-words, features given): 40 forward and 38 inverse records, all accepted; presented as student
-examples (4 epochs, Qwen3.5 tokenizer; min / median / max). Prepositions carry no case.
-
-| Variant | Rendering | Input tokens | Output tokens |
-|---|---|---|---|
-| all_words, features | corrected_text | 1558 / 2023 / 4908 | 268 / 324 / 737 |
-| selected, features | corrected_text | 395 / 493 / 727 | 270 / 348 / 599 |
-| selected, features | edit_list | 426 / 489 / 724 | 17 / 54 / 88 |
-
-The feature notes make the all_words input about six times its output: 4 of the 24 all_words
-passages exceed the pilot trainer's `max_length: 4096` (input + output)
-and would be dropped there. Selected mode stays under 800 input tokens. The configs' length bins
-set the share of such passages; no extra filter.
-Presented samples: `data/generation/det-59-inverse/long_features_presented.md`.
-
-Teacher-silver smoke (2026-12-23, `data/generation/det-59-inverse/teacher-silver`, smoke mode,
-Gemma 4 31B on OpenRouter, v0.2 train): 32 forward teacher records (16 contemporary, 16
-historical transcriptions; lemma conventions ud and dictionary), all accepted; 31 inverse records
-(16 contemporary, 15 historical; 6 all_words, 25 selected), all accepted, `czech-gen validate`
-without problems. Silver lemma errors are visible in the inputs (e.g. `[uši]` for *uší*,
-`[kráslit]` for *krášlí*); the targets are the original passages. Sample:
-`data/generation/det-59-inverse/teacher-silver/sample.md`.
+- **Length.** With `features: given` in all_words mode the input is about six times the output;
+  120–500-word passages can then exceed a 4096-token training `max_length`. The configs'
+  `length_bins` set the share of such passages.
 
 ## Dates, times and numbers (#28)
 
@@ -273,8 +232,7 @@ values drawn in code, so the value of every expression is known.
 
 - **Two backgrounds** (run-config key `synthetic_share`, default 0.35, the share of the
   contemporary documents tried that take the synthetic route; since only ~4 % of real
-  passages pass the screen, the realised share of records is higher: 72 of 120 in the smoke
-  batch):
+  passages pass the screen, the realised share of synthetic records is higher, about 60 %):
   - **synthetic**: 2–7 filler sentences written for this purpose (`numeric.FILLERS`, a test
     checks each against the screen below) and the template sentences. The annotation is
     complete by construction, empty cases included. The input is a generated text; the sampled
@@ -287,8 +245,7 @@ values drawn in code, so the value of every expression is known.
     ...). About 4 % of the documents tried pass. **The screen is a curated word list, not a
     temporal annotator**, and it is not extended further: an expression outside its tables
     (`o Velikonocích`, `za úsvitu`, `v adventu`) can pass and is then a missing span or an
-    unconverted value. These records keep natural, on-topic backgrounds; check them by reading
-    (the smoke sample lists the real backgrounds separately).
+    unconverted value. These records keep natural, on-topic backgrounds; check them by reading.
 - **Insertion.** 1–5 template sentences go between the passage's sentences (a recorded
   `replace_spans` transform; the recipe lists each expression's kind, form and value).
   Prepositions (v/ve, dne, roku, v letech) are outside the span.
@@ -335,14 +292,6 @@ values. Filters select a strict non-empty subset (or nothing, for `result` = emp
 project + deduplicate and counting are only sampled when values repeat; a sort needs at least two
 records to order.
 
-Smoke batch on v0.2 train (`configs/generation/det_record_ops.yaml`, 120 records, all accepted,
-`czech-gen validate` without problems, every record presented): filter 23, filter + sort 25,
-count 14, sort 13, project + deduplicate 11, project 11, filter + sort + project 9, join 8,
-filter + count 5; 6 empty results; output sizes 0-10 records (median 3). The sample is in
-`/mnt/maia/czech_llm_data/generation/det-28-recops/` (`sample.md`); after the review of #76 the batch was
-regenerated in `v2/` (120 accepted, every record presented; the empty-result clause is chosen by
-operation, not by the result).
-
 ### Extensions (#75)
 
 The same task and plan mechanism, with more operations (`czech_gen/det/record_ops.py`) and a
@@ -381,19 +330,7 @@ sampled document is only the anchor (its split, exclusions and stratum); none of
 metadata is used. A bullets input is not used when a record lacks the first field (the bullet's
 head).
 
-Smoke batches on v0.2 train (2026-12-23), 120 + 120 records, all accepted, `czech-gen validate`
-without problems, every record presented in 3 epochs:
-
-- synthetic (`det_record_ops_synthetic.yaml`): deduplicate_key 16, group_aggregate 14,
-  sort_multi 13, filter_bool 12, filter_in 11, filter_bool_project 11, join_multi 8,
-  deduplicate 7, group_multi 6, filter 5, group_count 4, sort 4, deduplicate_key_sort 3,
-  filter_sort 3, filter_text 3; 6 empty results; output sizes median 6, at most 17.
-- catalogue (`det_record_ops.yaml`): the #76 operations plus filter_bool 12, filter_in 10,
-  filter_text 7, group_aggregate 6, filter_bool_project 5, deduplicate_key 3,
-  deduplicate_key_sort 3, group_multi 2; 6 empty results.
-
-Samples: `/mnt/maia/czech_llm_data/generation/det-75-recops/sample.md`. Operations a draw cannot
-serve (e.g. join_multi with a bullets input, an empty result for a non-filtering operation) are
+Operations a draw cannot serve (e.g. join_multi with a bullets input, an empty result for a non-filtering operation) are
 refused, not replaced, so the realised mixture is below the configured weights for them.
 
 ## Renaming a person (#58)
@@ -409,8 +346,8 @@ occurs outside the recorded mentions, also in the real background of the inserti
   (Novák, Svoboda, Černý, Němec, Marek, …, and the similar Nováček, Horáček, Dvořáček, Králík,
   Mareš); female surnames (-ová, -á) follow the adjectival declension. The dative and locative
   of a male first name take -u before a surname (Janu Novákovi), as the codified norm prefers;
-  the input uses the same convention, so the student can mirror it. A readable copy of the
-  table is in the smoke sample (`data/generation/det-58-rename/sample.md`).
+  the input uses the same convention, so the student can mirror it. The table is in
+  `czech_gen/det/rename.py`.
 - **Mentions.** The first mention of a person is the full name. Under `full_and_surname`,
   later ones may be a title and the surname (pan Novák, s panem Novákem, paní Novákovou) or an
   address („Pane Nováku, …“); only the surname is edited, the title stays (the gender does not
@@ -446,16 +383,6 @@ occurs outside the recorded mentions, also in the real background of the inserti
 - **Natural text, route `teacher`:** see docs/teacher_generation_ext.md. The teacher locates
   the mentions and their cases; code inflects the new name.
 
-Smoke runs (2026-12-23, v0.2 train):
-- **`ud_gold`** (`data/generation/det-58-rename/ud`): 100 records, all accepted. Mentions per
-  record: 0 (13), 1 (74), 2 (12), 3 (1). 8 records have surname mentions. Cases: nom 72, gen 13,
-  ins 8, acc 4, dat 3, loc 1. 81 men, 19 women. Sample: `data/generation/det-58-rename/ud/sample.md`.
-- **`teacher`** (Gemma 4 31B on OpenRouter, `data/generation/det-58-rename/teacher` and
-  `teacher-v2`): 31 + 9 instances, 29 + 7 accepted. One skip, a mention of another kind
-  ("Ondrej Gizman"). One rejection: overlapping mentions, and "Harbour" taken for the surname
-  stem. Mostly one or two nominative mentions; `min_stem_count` raises the share of inflected
-  ones. Sample: `data/generation/det-58-rename/teacher/sample.md`.
-
 ## Unit alignment and continuation (#28)
 
 `czech_gen/det/alignment.py`. Both tasks label **origin**, not meaning:
@@ -480,13 +407,6 @@ Smoke runs (2026-12-23, v0.2 train):
   distractor may be its exact text (a repeated passage). A same-document distractor can
   read as a plausible continuation; the label says which candidate continues the source, and
   the instructions ask for the original continuation, not the only possible one.
-
-Batch on v0.2 train (`configs/generation/det_align.yaml`, 2026-12-22): 60 + 60 records, all
-accepted, all presentable. Alignment: segmentation same 15 / resegmented 22 / lines 23; noise
-none 19 / ocr 27 / diacritics 14; 17 reordered; 22 with a left-out sentence and 38 with an added
-unit; 51 with 1:n or n:m pairs; at most 20 units in version 2. Continuation: distractors
-other_documents 18 / same_document 11 / mixed 31; 7 without the continuation. Samples:
-`data/generation/det-28-align/sample.md`.
 
 **Paragraph level and hard distractors (#14).** `unit: paragraph` works on one-line paragraph
 blocks of 12–120 words (no layout line breaks, mostly letters, not list items). For
@@ -531,10 +451,6 @@ runs the titles teacher).
   (introductions, conclusions, captions on real pages) and no real pages for
   seg.article_split.
 
-Smoke run (`teacher-34-segments`, v0.2 train, 2026-12-23): 39 topic, 40 section-type and 39
-article records, all accepted and presentable (an article_split re-run with stricter fragment
-gates: `teacher-34-segments-pages`, 39 accepted).
-
 ## Exact lexical search and delimited spans (#28)
 
 `ext.lexical_match` (new task) covers the #28 items "explicit lexical retrieval and highlighting"
@@ -566,9 +482,6 @@ was found. The sampler draws a small JSON plan (input field `plan`, never shown)
 - **Presentation.** Occurrences are shown only as the text with `<shoda>…</shoda>` tags (a list
   would just repeat the term); the other operations as a list of lines or JSON records.
   `marked_source` is supported but held out globally.
-- **Batch on v0.2 train** (`data/generation/det-28-lexical`, 120 records): all accepted and all
-  presentable; occurrences 58, delimited 23, context 13, boolean 10, proximity 10, quote_source 6;
-  17 empty. Samples: `data/generation/det-28-lexical/sample.md`.
 - **Limits.** Literal matching only (every form of a lemma is the UD route below); no regular expressions. Terms
   are words or two-word phrases of the passage, so most answers have one or two spans. The
   catalogue's metadata-constrained selection is `gen.record_operations` (#76), not this task.
@@ -610,13 +523,6 @@ the answer.
   a suppletive form (other first letter) or a participial adjective are not asked, so the answer
   never depends on those UD lemma conventions. Sentence units must agree with the prose splitter.
   Tool-silver lemmas (UDPipe, MorphoDiTa) wait for #52.
-- **Batch on v0.2 train** (`data/generation/det-28-ud-extract`, 180 records): all accepted and
-  all presentable over 3 epochs. word_extract 100 (upos 36, feature 29, deprel 35; 12 empty);
-  lexical any_form 80 (occurrences 60, context 20; 15 empty). Samples:
-  `data/generation/det-28-ud-extract/sample.md` and `presented.md`. Rerun after the review
-  fixes (reworded requests, the part-of-speech and coordinated-verb guards):
-  `data/generation/det-28-ud-extract-r2` (180 records, all accepted, the same parameter mix;
-  `presented.md`).
 - **Limits.** Contemporary UD text only; most lemma searches find one or two forms. School
   constituents (`morph.syntax_constituents`) are not generated: the catalogue's mapping is
   unreliable for předmět (obl:arg is only partly annotated), přívlastek and the compound
@@ -642,9 +548,6 @@ catalogue record and keeps only the ones written in the input; nothing is filled
   nominative for misto, the year for datum. Validation recomputes the target.
 - **Presentation.** Two new seeds name the fields (`{columns}`); the catalogue's seeds that list
   all fields with null, or ask only for a periodical's title and date, are excluded.
-- **Batch on v0.2 train** (`data/generation/det-34-metadata`, 100 records, 75 semANT, 25
-  Wikisource; 5203 documents tried): all accepted, valid and presentable. Fields: datum 80, nazev
-  51, vydavatel 35, autor 29, misto 16. Sample: `data/generation/det-34-metadata/sample.md`.
 - **Limits.** No null fields: the catalogue's "field not visible → null" needs to know that a
   value is absent from the page, and a page can show a value the catalogue lacks. So the
   edge case of a page without metadata is not generated. Also not generated: `rocnik` and `cislo`
@@ -673,22 +576,13 @@ fuzzy matching on whitespace-normalized text. `aligned_target` then aligns the w
   - an OCR form that is a known word.
 
 **Finding: these transcriptions are not faithful references.** Most differences between a
-semANT page and its Wikisource text are not OCR errors:
-- errors in the transcription itself ("hlouček" → "hlouoek", "mladšího" → "mladšlho",
-  "Vídni" → "Vídní");
-- edition spellings ("peron" → "perón", "sterilisovanou" → "sterilizovanou");
-- punctuation and case changes.
-
-Of the 452 passages tried in the train split:
-- 244 found no matching transcription span;
-- 181 had differences that are not OCR errors;
-- 27 more were rejected by the lexicon rule;
-- 16 were accepted, all with no edits (noise_level clean).
-
-**What the real pairs are used for.** They give real OCR inputs with a verified "no change"
-target: controls against over-correction on real OCR. The correction signal itself comes from
-synthetic noise. A faithful real-OCR reference needs transcriptions of the same edition, such as
-a semANT ground-truth set, which v0.2 does not have.
+semANT page and its Wikisource text are transcription errors, edition spellings ("peron" →
+"perón") or punctuation and case changes, not OCR errors. Of 452 passages tried in v0.2 train,
+244 found no matching span, 208 had differences that are not OCR errors (27 of them by the
+lexicon rule), and 16 were accepted, all without edits. So `aligned_real` gives real OCR inputs
+with a verified "no change" target (controls against over-correction) and its cells stay short;
+the correction signal comes from synthetic noise. A faithful reference needs a ground-truth set
+of the same edition, which v0.2 does not have.
 
 **How much weight these references carry.**
 - **Agreement is evidence, not verification.** An aligned_real record only shows that the OCR
@@ -700,42 +594,13 @@ a semANT ground-truth set, which v0.2 does not have.
   semANT serialized them, which can contain discontinuities. These records have `text_origin:
   ocr` and unit `line`.
 
-## Batch on v0.2 (2026-12-21)
+## Licences and caches
 
-The batch is `configs/generation/deterministic.yaml`, run as production (no teacher). It is
-stored in `data/generation/det-22`, internal storage, not committed. It was made on v0.2 train
-with the bench-0.2 exclusions: 57,291 pool documents, with 333 WMT documents excluded.
-
-| Task | Records | Historical | 1945–1989 | Contemporary | OCR input | No change / empty |
-|---|---|---|---|---|---|---|
-| corr.diacritics_restore | 60 | 30 | 0 | 30 | 0 | 10 |
-| corr.whitespace_hyphenation | 40 | 20 | 0 | 20 | 0 | 6 |
-| corr.spelling_correct | 39 | 0 | 0 | 39 | 0 | 7 |
-| corr.punctuation_restore | 30 | 0 | 0 | 30 | 0 | 0 |
-| corr.ocr_correct | 34 | 31 | 3 | 0 | 4 (aligned_real) | 9 |
-| corr.ocr_flag | 21 | 20 | 1 | 0 | 1 (aligned_real) | 3 |
-| seg.reorder | 50 | 21 | 2 | 27 | 10 (OCR lines) | 0 |
-| seg.split | 40 | 4 | 0 | 36 | 0 | 0 |
-| seg.intruder | 30 | 15 | 0 | 15 | 0 | 2 |
-| seg.insertion_point | 30 | 15 | 0 | 15 | 0 | 0 |
-| gen.infill | 40 | 20 | 0 | 20 | 0 | 0 |
-| cls.period_estimate | 48 | 24 | 8 | 16 | 37 | 0 |
-| morph.lemmatize | 40 | 0 | 0 | 40 | 0 | 0 |
-| morph.pos_tag | 30 | 0 | 1 | 29 | 0 | 0 |
-| morph.feature_identify | 30 | 0 | 0 | 30 | 0 | 0 |
-| **total** | **562** | 200 | 15 | 347 | 52 | 37 |
-
-- **Status:** every record is accepted, and `czech-gen validate` finds no problems.
-- **Time:** sampling took 52 s and generation 37 s. Most of the generation time is the
-  pool lexicon, which is then cached in `data/generation/cache/`.
-- **Shortfall:** the real-OCR cells are short (aligned_real gave 5 of the 40 requested, see
-  above). Every other cell is full.
-- **Licences:**
-  - 176 records rest on CC BY-NC-SA sources, nearly all the morphology records (PDT
-    annotation).
-  - 100 rest on restricted documents (semANT, BUT-LCC).
-  - Each record's source `doc_id` leads to the document licence, so #24 can build an NC-free
-    or a redistributable subset.
+- **Licences.** Most morphology records rest on CC BY-NC-SA sources (PDT annotation), and
+  semANT and BUT-LCC documents are restricted. Each record's source `doc_id` leads to the
+  document licence, so the export can build an NC-free or redistributable subset.
+- **Caches.** The pool lexicon (spelling, OCR checks) and the Wikisource structure index are
+  cached in `$CZECH_CORPUS_DATA/generation/cache/` on first use.
 
 ## Mixed-language passages (#14)
 
@@ -760,11 +625,6 @@ construction; a run must also read as that language and not as Czech by the stop
   tr.translate record, its generator and model, quality silver (the wording is the teacher's,
   the spans and labels are exact).
 
-Smoke batch (`configs/generation/det_mixed_language.yaml`, Gemma 4 31B via OpenRouter,
-2026-12-23): 24 translations (cs-sk 13, cs-de 9, cs-en 2: the direction is drawn per document),
-23 mixed passages accepted (n_runs 0: 2, 1: 15, 2: 6), validation without problems, all
-presentable. Samples: `data/generation/det-14-mixed-language/sample.md`.
-
 Limits: whole sentences only (no word or phrase switching inside a Czech sentence); English,
 German and Slovak only (no stop-word check for Polish or a Latin translator); the teacher's
 Slovak can keep a Czech word (`chytrém telefóne`), which the profile does not catch; real mixed
@@ -775,17 +635,13 @@ documents stay with #14.
 Each of the following is a known gap. For each one, the sampler refuses a configuration it
 doesn't make, rather than mislabelling it.
 
-- **Deterministic or annotation tasks of the catalogue not done yet:**
-  - morph.inflect, lex.derivation and morph.syntax_constituents: they need MorfFlex, DeriNet or
-    a reliable UD-to-school-constituent mapping (see [Words by UD annotation](#words-by-ud-annotation-and-every-form-of-a-lemma-28-35)).
-  - tr.error_detect: it needs CzEng; WMT is benchmark-only. tr.align is generated from the
-    Czech-original pivot (teacher translations; [teacher_generation_ext.md](teacher_generation_ext.md)).
-  - corr.asr_cleanup: it needs spoken-style source text with a disfluency model.
-  - seg.structure_restore: the v0.2 Wikipedia text has lost its markup, so headings could only
-    be guessed.
-  - The deterministic parts of hybrid tasks (metadata labels in cls.topic and cls.genre_register,
-    infobox relations, connective-based discourse labels): these sit next to teacher targets
-    and are left to #23 and the pilot (#8).
+- **Catalogue tasks without a generator** (no config in `configs/generation/`): morph.inflect,
+  morph.agreement_transform, lex.derivation and morph.syntax_constituents need MorfFlex, DeriNet
+  or a reliable UD-to-school-constituent mapping (see
+  [Words by UD annotation](#words-by-ud-annotation-and-every-form-of-a-lemma-28-35));
+  corr.asr_cleanup needs spoken-style source text. Teacher-side tasks that use deterministic
+  parts (cls.topic, tr.align, tr.error_detect, discourse labels) are in the teacher and
+  evaluation docs.
 - **rw.anonymize:** only patterned identifiers are generated here. Persons, institutions and
   pseudonyms (inflected to the original case) need NER, coreference and morphology: the
   catalogue's teacher route and #58. Identifiers are inserted into contemporary text only, in
@@ -796,8 +652,8 @@ doesn't make, rather than mislabelling it.
   construction, including the empty records) is mixed in for that reason; the insertion route is
   kept for natural backgrounds and checked by reading samples, not by ever more filters. Values
   are synthetic: reserved e-mail domains, rodná čísla and accounts that fail their checks; phone
-  and ID card numbers have no public check and are random strings in realistic formats. A removal mode (deleting the value) is not offered: the remaining cue
-  ("tel. ,") has no single right form.
+  and ID card numbers are random strings in realistic formats. A removal mode is not offered:
+  the remaining cue ("tel. ,") has no single right form.
 - **Unsupported configurations:**
   - gen.format_convert to_format lines (records.lines is a held-out representation) and prose (the
     fixed sentence phrases cannot be stated to the student); the teacher route from enumerations in
@@ -806,8 +662,10 @@ doesn't make, rather than mislabelling it.
   - seg.split unit clause and input_layout ocr_lines;
   - seg.intruder difficulty hard (it needs a retriever);
   - gen.infill gap_unit phrase and continuation;
-  - feature_identify with "neurčuje se", which the #3 renderer cannot express yet;
-  - morphology on historical text (needs UDPipe and MorfFlex).
+  - feature_identify on the UD route asks only for features the word carries (no "neurčuje se"
+    answers; those come from the teacher route);
+  - UD morphology is contemporary text only; historical text uses the teacher route
+    ([teacher_generation.md](teacher_generation.md#the-teacher-route-for-morphology)).
 - **No MorfFlex:**
   - Spelling corruptions are checked against the pool's word forms (seen at least 3 times in
     non-OCR text) instead of MorfFlex. Context-dependent errors that are real words (mě/mně,
@@ -816,15 +674,12 @@ doesn't make, rather than mislabelling it.
 - **UD splits:** UD documents are assigned to splits by #2, not by the UD train/dev/test files.
   Training records may therefore contain sentences from UD test files, so UD-based scores
   elsewhere are not clean held-out scores.
-- **Rendering (left to #24):**
-  - Some combinations of representation and parameters do not yet match: selected-word
-    lemmatization renders the whole lemmatized passage by default, and the default `word_slash`
-    POS rendering shows UD codes when `tag_names` is `czech`.
-  - `include_punctuation` and `tagset_scope` are not reflected by the renderer.
-  - The canonical annotations are complete; the export must choose only compatible
-    representations.
+- **Rendering.** The catalogue renderer (`czech_tasks/render.py`) does not read `tag_names`,
+  `include_punctuation` or `tagset_scope`, and the default representation of selected-word
+  lemmatization is the whole lemmatized passage. The canonical annotations are complete; the
+  presentation layer must choose compatible representations ([instructions.md](instructions.md)).
 - **Ambiguous targets:**
   - Some reorderings and insertion points are ambiguous, and some intruders are coherent by
     accident.
-  - The catalogue's judge filters for these belong to the pilot (#8) and are not applied here.
-  - The scoring metrics (Kendall tau, within-one-gap) tolerate this ambiguity.
+  - No judge filter is applied here; the scoring metrics (Kendall tau, within-one-gap) tolerate
+    this ambiguity.

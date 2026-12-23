@@ -26,7 +26,7 @@ instruction_styles:
     description: Descriptive plus an explicit, detailed output specification (format clause always present, possibly with a schema).
     share: 0.25
   with_demonstration:
-    description: Instruction followed by one or two short worked examples (from other documents of the same split) in the same rendering.
+    description: Instruction followed by one short worked example of the same task and rendering (from another source component of the same split).
     share: 0.10
   user_request:
     description: A natural user request with context, e.g. "Potřebuji z tohoto zápisu vytáhnout všechna data, kdy se sněm sešel.".

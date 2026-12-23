@@ -1,4 +1,8 @@
-# Dataset statistics – v0.2 (with semANT; candidate for the definitive splits, not frozen yet)
+# Dataset statistics – v0.2
+
+Size and composition of the source dataset v0.2, whose splits are fixed ([dataset.md](dataset.md)).
+This is a copy of `$CZECH_CORPUS_DATA/dataset/v0.2/stats.md`, written by `czech-corpus build`
+(or `czech-corpus stats DIR`). Words are `\w+` tokens (`count_words` in `czech_corpus/schema.py`).
 
 Total: **60,805 documents**, 56.7M words, 358.8M characters.
 

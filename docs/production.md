@@ -1,12 +1,14 @@
 # Production dataset (#9)
 
-The production dataset extends the pilot (#8, docs/pilot.md) to the planned scale with the #7
-pipeline. It also adds the task families merged since then: OCR (#34), structure and
-documents (#35), the extended teacher tasks and claims (#36), retrieval and search (#28), and
-the evaluation tasks.
+Report of the production run (2026-12-22/23) and how to reproduce it: what the current training
+dataset contains, how it was configured, measured quality and cost, and its known gaps. It extends
+the pilot ([pilot.md](pilot.md), which also documents `czech-gen report` and the inspection
+sample) to the planned scale with the generation pipeline ([generation.md](generation.md)), and adds the
+task families merged since then: OCR and further teacher tasks (#34), documents and structure (#28),
+retrieval and search (#35), and the evaluation and claim tasks (#36). To train on it, see
+[training.md](training.md).
 
-**Status (2026-12-23):** generated, validated and exported, together with the pilot's primary
-runs:
+**Result:** generated, validated and exported, together with the pilot's primary runs:
 - **905,235 exported training examples** from 879,236 canonical records and 25,999
   exact projections;
 - 56 tasks;
@@ -23,8 +25,8 @@ The #9 plan, after the pilot:
   `pilot-teacher-2`) are part of the dataset as they are. They keep their bf16 (round 1) and
   FP8 (round 2) provenance. The production configs continue them, so no span is used twice
   for a task.
-- **One teacher.** All new teacher records come from Gemma 4 31B FP8 with the #6/#32 serving
-  settings (GPU_UTIL 0.92, MAX_SEQS 256).
+- **One teacher.** All new teacher records come from Gemma 4 31B FP8, served with GPU_UTIL 0.92
+  and MAX_SEQS 256 ([teachers.md](teachers.md), [inference.md](inference.md)).
   - Qwen3.8-27B for modernization and Gemma 4 26B-A4B for cs-en/de translation were options
     after the pilot. Neither was used.
   - Modernization is small (pool-limited), and the 1 % check below found its errors mainly in
@@ -40,46 +42,19 @@ The #9 plan, after the pilot:
 - **Synthetic OCR:** the clean-text pool is widened from Wikisource transcriptions before 1945 to all
   of them (below). Real-OCR correction stays with #34/#39.
 
-## New pipeline features
+## Pipeline features used
 
-- **Source rules** (`source_rules: [wikipedia_body]` in a config, `czech_gen/pool.py`).
-  - Each Wikipedia document is cut before its first footer heading on a line of its own:
-    "Odkazy", "Reference", "Externí odkazy" or "Související články".
-  - The document keeps its id and the `text_sha1` of the full text, so the exclusion check and
-    provenance are unchanged. It carries `source_rules`, and spans index the cut text.
-  - "Poznámky", "Galerie" and "Bibliografie" are left alone because they also occur
-    mid-article.
-  - On dataset v0.2 train, the rule cuts 9,216 Wikipedia documents and removes 2.96 M characters
-    (7 % of Wikipedia text).
-  - The rule list is part of the run fingerprint and of the pool provenance.
-- **Several passages per document** (`passages_per_document: k` in a task spec,
-  `czech_gen/sample.py`).
-  - Production needs more instances than there are documents in some cells. A task can then
-    take up to k disjoint main spans from one document, in k seeded passes over the pool.
-  - Pass 0 is the old sampler, so existing runs are unchanged, and a larger n still only adds
-    instances.
-  - The per-component cap becomes `max_per_component × passages_per_document`.
-  - A continuation run avoids the continued runs' spans rather than their documents.
-- **Batches of a run** (`czech-gen sample --n-scale f`): samples a fraction f of every task's n
-  into the same run directory. A later full sample extends it, because n is not fingerprinted.
-- **Synthetic OCR from any transcription** (`synthetic_from: transcription` on
-  `corr.ocr_correct` and `corr.ocr_flag`): synthetic noise on every clean Wikisource
-  transcription, not only those before 1945 (1945–1989 added). The catalogue still restricts the task to periods
-  before 1990.
-- **`from_runs` with environment variables** (`$CZECH_CORPUS_DATA/generation/prod-local`) for
-  the evaluation tasks, which perturb accepted records of other runs.
-- **Data-parallel serving** (`DP=4 scripts/serve_vllm.sh`): one endpoint over four GPUs, shared
-  by every production teacher run.
-- **`scripts/gen_chain.sh CONFIG RUN_DIR [N_SCALE] [ROUNDS]`**: sample → generate →
-  teacher-run, repeated so that derived tasks (`from_task`) are sampled once their upstream
-  records exist, then generate and `validate --complete`. It stops at the first failed step
-  and reports success (CHAIN DONE) only if every sampled instance has a terminal record
-  (accepted, rejected or skipped). A normally terminated teacher loop with open jobs is
-  therefore a failure (review of #106), while cells left short by an exhausted pool are not.
-- **Teacher answers with invalid Unicode escapes are rejected.** In production, one answer
-  had `\uD8b4\uD834` inside a JSON string. It decoded to lone surrogates, which cannot be
-  stored, and crashed `teacher-run`. `answers.parse_json` now rejects such an answer, so the
-  job is retried or rejected.
+Added for this run; each is documented with the pipeline:
+
+| feature | what | doc |
+|---|---|---|
+| `source_rules: [wikipedia_body]` | cuts Wikipedia footer sections ("Odkazy", "Reference", "Externí odkazy", "Související články"); on v0.2 train 9,216 documents, 2.96 M characters (7 % of Wikipedia text) | [generation.md](generation.md#runs) |
+| `passages_per_document`, `continues` by spans | several disjoint spans of one document per task; continuations avoid spans, not documents | [generation.md](generation.md#sampling) |
+| `sample --n-scale` | a batch (fraction of every `n`) into the same run | [generation.md](generation.md#cli) |
+| `validate --complete`, `scripts/gen_chain.sh` | run a config to completion; fail unless every sampled instance has a terminal record | [generation.md](generation.md#runs) |
+| `synthetic_from: transcription` | synthetic OCR noise on any clean Wikisource transcription | [generation_deterministic.md](generation_deterministic.md) |
+| `from_runs` with environment variables | the evaluation tasks perturb records of other runs | [generation_evaluation.md](generation_evaluation.md) |
+| data-parallel serving (`DP=4 scripts/serve_vllm.sh`) | one endpoint over four GPUs, shared by all teacher runs | [inference.md](inference.md) |
 
 ## Configuration
 
@@ -91,7 +66,7 @@ the `wikipedia_body` rule. Configs are in `configs/generation/`. Run directories
 |---|---|---|---|
 | `prod_local.yaml` | prod-local | 23 local tasks: correction, OCR (synthetic), segmentation, structure, documents, infill, period, UD gold morphology | pilot-local, pilot-local-2 |
 | `prod_teacher.yaml` | prod-teacher | the pilot's teacher tasks: NER, abstractive summaries, modernization, translation, silver morphology | pilot-teacher, pilot-teacher-2 |
-| `prod_teacher_ext.yaml` | prod-teacher-ext | #36 teacher tasks: keyphrases, keywords, extractive and structured summaries, titles, topic and custom categories, shortening, atomic claims and their verification, NLI and statements | – |
+| `prod_teacher_ext.yaml` | prod-teacher-ext | teacher tasks of #34 and the claim tasks of #36: keyphrases, keywords, extractive and structured summaries, titles, topic and custom categories, shortening, atomic claims and their verification, NLI and statements | – |
 | `prod_rag.yaml` | prod-rag | query bundles and the retrieval chain: relevance, rerank, highlight, rewrite, decompose, clarify, classify, grounded answer, multi-passage QA, evidence sufficiency | pilot-teacher, pilot-teacher-2 |
 | `prod_rag_focus.yaml` | prod-rag-focus | longer bundles for focused summaries and query titles | as above + prod-rag |
 | `prod_search.yaml` | prod-search | search bundles and search requests | as above + prod-rag-focus |
@@ -112,7 +87,7 @@ the `wikipedia_body` rule. Configs are in `configs/generation/`. Run directories
 Before the full runs, a 1 % sample of every teacher config was run (`--n-scale 0.01`;
 `prod-check-teacher`, `prod-check-rag`, report in `prod-check-report`).
 - Mechanical acceptance was high everywhere, except orthography normalization: 17 of 31.
-- Three independent reviewers (subagents) read the inspection sample. Their findings were
+- Three independent reviews read the inspection sample. Their findings were
   verified against the whole check run before acting on them.
 
 | finding | decision |
@@ -134,6 +109,15 @@ here:
 - #66: OCR hyphenation in quote and mention matching; the morphological feature parser with
   nested token ids; identical retries;
 - #65: the `cls.topic` multi-label template asks for a string but the answer is a list.
+
+## Coverage of the catalogue
+
+The dataset covers 56 of the 125 catalogue tasks. Many of the others have generators and smoke
+configs but were not part of this run. The production columns of the overview tables in
+[teacher_generation_ext.md](teacher_generation_ext.md), [generation_rag.md](generation_rag.md),
+[generation_documents.md](generation_documents.md) and
+[generation_evaluation.md](generation_evaluation.md) say which tasks are in production;
+`czech-gen coverage` lists every registered generator.
 
 ## Results
 
@@ -348,15 +332,14 @@ Production teacher runs shared one data-parallel endpoint on four RTX PRO 6000 B
   round 2 cost 0.24 on one GPU. The difference comes from the new tasks' longer inputs
   (claims, structured and focused summaries, multi-passage QA) and the idle gaps while the
   derived rounds were sampled.
-- **Ten idle hours.** prod-search was started late, and the GPUs sat idle overnight; they are
-  not counted above.
-
 - **Throughput.** The server was KV-cache-bound: about 85 running and 265 waiting requests per
   engine, giving 10–15 requests/s in aggregate.
 - **Request mix.** Relevance classification is the largest consumer: about 141k short
   requests, at about 15 requests/s alone.
 - **Per-run numbers.** The report's busy hours and GPU-s per 1,000 requests overlap, because
-  the runs shared the server. They are not additive. Read the table above instead.
+  the runs shared the server. They are not additive. Read the table above instead. `--gpus` is
+  per teacher profile, so the report also counts the pilot's round 2 (one GPU) with 4 GPUs; use
+  the pilot report for its cost.
 
 ### Completion
 
@@ -378,10 +361,8 @@ is checked by `czech_gen.run.unfinished`, the check behind `validate --complete`
 | prod-eval | 35,000 | 35,000 | 0 |
 | pilot-teacher-alt (comparison) | 599 | 599 | 0 |
 
-No instance is intentionally left unfinished.
-- The shortfalls above are cells the sampler could not fill. They have no instances.
-- `prod-teacher-ext` was incomplete (15,224 instances: 7,402 claim verification, 7,181 NLI, 549 shortening, 52 structured summaries, 40 atomic claims) until it was resumed after the Unicode
-  fix. That would now fail its chain.
+No instance is left unfinished. The shortfalls above are cells the sampler could not fill;
+they have no instances.
 
 ### Reuse and exclusions
 
@@ -416,7 +397,7 @@ final training export is preferred but not required: the canonical records do no
 ## Manual inspection
 
 `prod-report/inspect.md` and `inspect.jsonl` hold the stratified sample of the report
-(docs/pilot.md, Manual inspection) over all primary runs: accepted, historical,
+([pilot.md, Manual inspection](pilot.md#manual-inspection)) over all primary runs: accepted, historical,
 OCR / transcription / born-digital, retried, rejected and skipped records per task × route ×
 teacher. `compare.md` holds the pilot's alternative-teacher pairs.
 
@@ -425,7 +406,7 @@ teacher. `compare.md` holds the pilot's alternative-teacher pairs.
 ```bash
 export CZECH_CORPUS_DATA=/path/to/czech_llm_data; G=$CZECH_CORPUS_DATA/generation
 # teacher endpoint (one, data parallel)
-GPUS=1,3,5,6 DP=4 PORT=8016 MODEL=RedHatAI/gemma-4-31B-it-FP8-block MAX_LEN=16384 GPU_UTIL=0.92 \
+GPUS=0,1,2,3 DP=4 PORT=8016 MODEL=RedHatAI/gemma-4-31B-it-FP8-block MAX_LEN=16384 GPU_UTIL=0.92 \
     MAX_SEQS=256 REVISION=5f5219032b1eff7a928d54a3f89c363ec6d3f57e VLLM=../vllm-venv/bin/vllm \
     scripts/serve_vllm.sh --reasoning-parser gemma4 --limit-mm-per-prompt '{"image": 0, "video": 0}'
 # runs (rounds = depth of the from_task chain + 1); prod-teacher, -ext, -rag and -rag-focus can run concurrently
@@ -444,15 +425,11 @@ uv run czech-gen report $R --comparison $G/pilot-teacher-alt --export $G/prod-ex
     --gpus gemma-31b=1 gemma-31b-fp8=4 qwen38-27b=1 gemma-26b=1
 ```
 
-**Code version.** The runs were generated with commit ea28d8f of this branch. After main (the
-task PRs up to #104) was merged in, every production config's fingerprint differs from its
-run's:
-- catalogue entries and spec defaults changed;
-- sampler and generator versions were bumped, e.g. `rw.selective_edit` for #89.
-
-The records and their provenance are unaffected. The run directories, however, can only be
-resumed with ea28d8f: the store refuses another fingerprint. More generation with current code
-goes into new run directories that continue these (`continues: [prod-local, …]`).
+**Code version.** The runs were generated with commit ea28d8f. Later code changed catalogue
+entries, spec defaults and generator versions, so the current code computes other fingerprints
+and the store refuses to resume these run directories. To resume them, check out ea28d8f. To
+generate more with current code, use new run directories that continue these
+(`continues: [prod-local, …]`).
 
 **Continuation order.** A continuation run excludes the spans of the runs it names. Those runs
 must therefore be sampled first: prod-rag-focus after prod-rag's bundles, and prod-search after
