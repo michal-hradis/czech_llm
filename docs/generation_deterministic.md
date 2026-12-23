@@ -48,6 +48,9 @@ uv run czech-gen validate --config configs/generation/deterministic.yaml --out d
 | `seg.intruder` | `intruder_items` → `inserted_item` | 3–9 sentences of one paragraph, with one sentence inserted at a non-initial position. The inserted sentence comes from another document of the same split, period, genre and text origin, in another component. | difficulty easy; may_be_none with a share without an intruder |
 | `seg.insertion_point` | `insertion_gaps` → `removed_gap` | One sentence is removed, preferably one anchored by a connective or demonstrative. The remaining sentences are shown with the markers [1]…[n+1]. | may_be_none: a sentence of another document, empty target |
 | `seg.unit_align` | `align_versions` → `aligned_units` | Version 1: 3–8 sentences of one paragraph (ids 1, 2, …). Version 2 (ids A, B, …): the same text as source spans, resegmented (sentences merged 2:1 or split after a comma, semicolon, colon or dash 1:2) or laid out as lines of 35–70 characters (n:m), with OCR noise or stripped diacritics as a recorded transform of every unit, one or two units moved, 0–2 units left out and 0–2 sentences (lines) of another document added. Units correspond when their spans overlap (see [Unit alignment and continuation](#unit-alignment-and-continuation-28)). Run config `configs/generation/det_align.yaml`. | segmentation same / resegmented / lines; noise none / ocr / diacritics; reordered; allow_unaligned; no plain copy |
+| `seg.topic_segment` | `topic_sections` → `topic_segments` | **Wikisource:** 1–6 consecutive sections of a page whose wikitext marks the headings, with the headings removed; wrapped prose paragraphs collapsed to one line each, paragraph breaks kept (one a line) or removed. Only topical headings are used (not "I.", "Článek 3", "Obsah", "Poznámky"; a leading "II. " or "§ 4 " is dropped). **Synthetic:** a sampled Wikipedia document and 1–3 others of the same period, genre and text origin give 1–3 whole paragraphs each, joined; the document changes are the breaks. See [Document segmentation](#document-segmentation-34). Teacher titles: `topic_titles_teacher` ([teacher_generation_ext.md](teacher_generation_ext.md)). | titles none / original (Wikisource only); n_segments free / given (n_sections stated); paragraph_breaks; 7 % one section |
+| `seg.section_type` | `typed_blocks` → `markup_block_types` | 3–12 consecutive blocks of a Wikisource page with marked headings or list items; the type of each from the markup (nadpis, položka seznamu shown with its "•" or number, hlavní text). The label set adds 1–3 distractor types that never occur in a transcription (popisek, inzerát, …) and ends with `jiné`; a present type left out (`omit_share` 0.2) makes its blocks `jiné`. | label_set_kind default_pool_subset / user_defined (other wordings with definitions); 8 % blocks of one type |
+| `seg.article_split` | `page_fragments` → `page_articles` | A synthetic page: OCR line runs of 2–6 semANT periodical documents (different components, same period, genre and text origin) joined in reading order. The first may start and the last may end inside a sentence; the others start and end at sentence ends; runs with a blank line, a separator, a headline-like or list-like line inside are refused; some items end with " —". The fragments are the segments. | page_kind synthetic; titles none; 8 % one fragment |
 | `seg.continuation_select` | `continuation_candidates` → `original_continuation` | 2–5 sentences of a paragraph as the context; the next 1–2 sentences are the original continuation among 2–5 candidates of as many sentences and 0.6–1.6 times its length, from other documents of the same kind and/or other places of the same document (not adjacent). The target is the candidate whose span starts right after the context. | distractors other_documents / same_document / mixed; may_be_none with a share (none_share 0.15) without the continuation |
 | `gen.infill` | `infill_gaps` → `masked_original` | Gaps that the context constrains: a repeated word or a connective, a non-initial sentence, or a middle paragraph. The target is the removed text or the full passage. | gap_unit word / sentence / paragraph; n_gaps 1–3; output_scope |
 | `cls.period_estimate` | `period_passage` → `metadata_period` | The label is the bucket of the document's year. Only documents whose year dates the language are used (the benchmark rule). Years and dates are masked. The label set is a `given` input. | granularity period / coarse / decade; years_masked |
@@ -377,6 +380,36 @@ other_documents 18 / same_document 11 / mixed 31; 7 without the continuation. Sa
 Limits: added units and other-document distractors are not chosen to be topically close (no
 retriever), so they are easier than same-document ones; noise is synthetic; real edition and
 OCR alignment stay with #14.
+
+## Document segmentation (#34)
+
+`czech_gen/det/sections.py`; run config `configs/generation/teacher_ext_segments.yaml` (it also
+runs the titles teacher).
+
+- **Where the boundaries come from.** seg.topic_segment and seg.section_type use the Wikisource
+  line map of #28 (`structure.structure_index`): lines matched to the headings and list items of
+  the page's wikitext, ambiguous matches unreliable. Wikipedia headings are unmarked plain lines
+  in dataset v0.2, so they are not gold (#28); Wikipedia documents feed only the synthetic
+  multi-document variant of seg.topic_segment, which the catalogue caps at 25 % (the run's
+  source mixture sets the share; `titles=original` is refused there). seg.article_split uses
+  synthetic pages only: semANT documents in v0.2 are about 1600-word line excerpts without
+  article grouping, so a real page's article boundaries are unknown.
+- **What is checked.** The segments reproduce the input exactly (whitespace between segments
+  skipped) and are re-derived from the recorded spans; for topic sections the count is
+  `n_sections`, and the original titles are the recorded headings. A section needs at least
+  two sentences and sentence-final paragraphs; sections with lists, verse, tables (runs of
+  spaces) or line-end hyphenation are not used. Block types are the markup kinds named in the
+  given label set, else `jiné`.
+- **Limits.** About 130 Wikisource pages of v0.2 have two or more consecutive usable sections,
+  so the natural topic route is small; the synthetic route has sharper topic changes than
+  natural sections. Article fragments are provenance labels: an unmarked article boundary
+  inside one excerpt is possible and not labelled. No teacher labels for seg.section_type
+  (introductions, conclusions, captions on real pages) and no real pages for
+  seg.article_split.
+
+Smoke run (`teacher-34-segments`, v0.2 train, 2026-12-23): 39 topic, 40 section-type and 39
+article records, all accepted and presentable (an article_split re-run with stricter fragment
+gates: `teacher-34-segments-pages`, 39 accepted).
 
 ## Exact lexical search and delimited spans (#28)
 

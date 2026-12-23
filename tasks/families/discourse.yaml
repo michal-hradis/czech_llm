@@ -113,10 +113,15 @@ tasks:
         passages of different documents of the same genre and period concatenated (boundaries
         known), used for at most 25 % of the task and never in the benchmark. Historical
         benchmark items come from Wikisource / semANT-transcribed texts of 1800-1944.
+        Implemented (#34, czech_gen/det/sections.py): Wikisource pages whose wikitext marks the
+        headings (#28 line map); Wikipedia headings are unmarked plain lines in dataset v0.2, so
+        Wikipedia documents feed only the synthetic multi-document variant (titles none or
+        generated), whose share the run's source mixture sets.
     parameters:
       - {name: titles, values: [none, generated, original], default: generated, description: "original = the removed source headings are the reference titles (not available for the synthetic multi-document variant); generated = any short fitting heading"}
       - {name: n_segments, values: [given, free], default: free, description: "given = the instruction states the number of sections"}
-      - {name: paragraph_breaks, values: [kept, removed], default: kept}
+      - {name: paragraph_breaks, values: [kept, removed], default: kept, description: "kept = one paragraph a line; removed = the whole text on one line"}
+      - {name: n_sections, values: 1-6, description: "the number of sections of the input (set by the generator; stated in the instruction when n_segments=given)"}
     canonical_target:
       type: segmentation
       notes: "unit=topic. Boundaries from the source structure; titles from the source headings (original) or from the teacher (generated)."
@@ -193,6 +198,10 @@ tasks:
         concatenated in reading order with realistic separators; boundaries are exact. Short
         news items ("Zprávy místní") are deliberately frequent because their boundaries are the
         hardest. Truncated first and last fragments (continuations) are kept as segments.
+        Implemented (#34, czech_gen/det/sections.py): synthetic pages only (page_kind=synthetic,
+        titles=none): OCR line runs of 2-6 different semANT periodical documents of the same
+        period, genre and text origin. semANT documents in dataset v0.2 are line excerpts without
+        article grouping, so real pages and the teacher route are not generated.
     parameters:
       - {name: page_kind, values: [real, synthetic], description: "provenance of the boundaries; the benchmark prefers real pages, assembled pages (known boundaries) are allowed and reported separately"}
       - {name: titles, values: [none, existing], default: none, description: "existing = also return the article's own headline (verbatim first line or rubric), null when there is none"}
@@ -267,6 +276,9 @@ tasks:
         Conclusions and introductions of non-Wikipedia text and advertisements on real pages
         need a teacher. Label sets vary per example (subset of a pool of about 15 types, in
         different wordings) so that the model reads the definitions.
+        Implemented (#34, czech_gen/det/sections.py): Wikisource blocks whose markup type is known
+        (heading, list item, paragraph), with distractor types from the pool and a present type
+        sometimes left out of the set (its blocks become jiné); no teacher labels yet.
     parameters:
       - {name: label_set_kind, values: [default_pool_subset, user_defined], description: "user_defined = types invented for the example with natural-language definitions"}
       - {name: multi_label, values: [false, true], default: false}

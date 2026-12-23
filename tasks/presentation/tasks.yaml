@@ -469,6 +469,49 @@ tasks:
     input: [{field: text, kind: text}, {field: candidates, kind: options}]
     shuffle: true
 
+  seg.topic_segment:
+    partition: {titles: [none, generated, original]}
+    param_placeholders: [n_sections]
+    stated:
+      - param: n_segments
+        when: {n_segments: [given]}
+        text: ["Počet částí: {n_sections}.", "Text má být rozdělen přesně na tolik částí: {n_sections}."]
+    unstated:
+      paragraph_breaks: the input shows it
+      n_sections: stated only for n_segments=given
+    renderings:
+      require:
+        titled_segments: {titles: [generated, original]}
+        blank_line_separated: {titles: [none]}
+        separator_tag: {titles: [none]}
+        numbered_segments: {titles: [none]}
+      exclude: {first_words: "prefixes of the segments; no format clause"}
+    input: [{field: text, kind: text}]
+
+  seg.section_type:
+    partition: {}
+    input_placeholders: [label_set]
+    stated:
+      - param: label_set
+        text: ["Typy úseků: {label_set}.", "Použij tyto typy: {label_set}."]
+      - param: other
+        note: jiné for a block that fits none of the types
+        text: ["Úsek, který neodpovídá žádnému typu, označ „jiné“.", "Když žádný typ nesedí, napiš „jiné“."]
+    unstated: {label_set_kind: the label set shows it}
+    supported: {multi_label: [false]}
+    renderings:
+      exclude: {label_list: "one label per block, keyed by its identifier"}
+    input: [{field: blocks, kind: items}]
+
+  seg.article_split:
+    partition: {}
+    stated: []
+    supported: {page_kind: [synthetic], titles: [none]}
+    unstated: {include_ads: "synthetic pages have no advertisements; the instruction need not mention them"}
+    renderings:
+      exclude: {first_words: "prefixes of the segments; no format clause"}
+    input: [{field: text, kind: text}]
+
   seg.split:
     partition: {unit: [sentence, paragraph]}
     stated: []
