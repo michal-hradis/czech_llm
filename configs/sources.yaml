@@ -57,8 +57,9 @@ butlcc:
 semant:
   seed: 0
   # semANT document sample (stratified by class x period, many periodical titles; see
-  # data/raw/semant/sample.cz.README.md and czech_corpus/sources/semant.py). Relative to the repo.
-  input_dir: data/raw/semant
+  # raw/semant/sample.cz.README.md and czech_corpus/sources/semant.py). Relative to the data area
+  # (CZECH_CORPUS_DATA, default data/ in the repository), like the other adapters' raw inputs.
+  input_dir: raw/semant
   sample: sample.cz.2
   excerpt_chunks: 12        # one excerpt of 12 contiguous OCR chunks (~10k chars) per document
   min_window_czech_fraction: 0.9   # excerpt start drawn among windows at least this Czech

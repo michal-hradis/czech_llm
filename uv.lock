@@ -528,10 +528,18 @@ train = [
     { name = "accelerate", version = "1.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "accelerate", version = "1.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "clearml" },
+    { name = "huggingface-hub" },
+    { name = "kernels" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "torch", version = "2.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "transformers", version = "5.20.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "transformers", version = "5.27.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
+train-qwen35 = [
+    { name = "flash-linear-attention" },
 ]
 
 [package.metadata]
@@ -539,8 +547,12 @@ requires-dist = [
     { name = "accelerate", marker = "extra == 'train'", specifier = ">=1.10" },
     { name = "clearml", marker = "extra == 'train'", specifier = ">=1.16" },
     { name = "datasketch", specifier = ">=1.6" },
+    { name = "flash-linear-attention", marker = "extra == 'train-qwen35'", specifier = ">=0.6" },
     { name = "httpx", specifier = ">=0.29.0" },
+    { name = "huggingface-hub", marker = "extra == 'train'", specifier = ">=2.4" },
+    { name = "kernels", marker = "extra == 'train'", specifier = ">=0.19" },
     { name = "mwparserfromhell", specifier = ">=0.6" },
+    { name = "numpy", marker = "extra == 'train'", specifier = ">=1.26" },
     { name = "pyarrow", specifier = ">=15" },
     { name = "pyphen", specifier = ">=0.14" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
@@ -552,7 +564,7 @@ requires-dist = [
     { name = "tqdm", specifier = ">=4.66" },
     { name = "transformers", marker = "extra == 'train'", specifier = ">=5" },
 ]
-provides-extras = ["dev", "train"]
+provides-extras = ["dev", "train", "train-qwen35"]
 
 [[package]]
 name = "datasketch"
@@ -569,6 +581,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/da/ae/bbcdeab67ebfe27747896618bca0f8113e79d534c5af2b06ce6693c981de/datasketch-2.0.0.tar.gz", hash = "sha256:e0570e170f7e64b8d6fb1cc2e4ce36a9f7036c5100167e50a0770addc50558c2", size = 98666, upload-time = "2026-07-05T06:36:30.681Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/54/df/9e79bf1fb2f660507dbd00d24730d107595a2f599f2524a96344149c95f1/datasketch-2.0.0-py3-none-any.whl", hash = "sha256:aea5ffafcce776e03d085740e78b874e778d779b07ee11ca636ca51b3fef09ed", size = 107247, upload-time = "2026-07-05T06:36:29.222Z" },
+]
+
+[[package]]
+name = "einops"
+version = "0.8.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/2c/77/850bef8d72ffb9219f0b1aac23fbc1bf7d038ee6ea666f331fa273031aa2/einops-0.8.2.tar.gz", hash = "sha256:609da665570e5e265e27283aab09e7f279ade90c4f01bcfca111f3d3e13f2827", size = 56261, upload-time = "2026-01-26T04:13:17.638Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2a/09/f8d8f8f31e4483c10a906437b4ce31bdf3d6d417b73fe33f1a8b59e34228/einops-0.8.2-py3-none-any.whl", hash = "sha256:54058201ac7087911181bfec4af6091bb59380360f069276601256a76af08193", size = 65638, upload-time = "2026-01-26T04:13:18.546Z" },
 ]
 
 [[package]]
@@ -606,6 +627,33 @@ resolution-markers = [
 sdist = { url = "https://files.pythonhosted.org/packages/fd/31/6a97257d2f6c287adae314ac5cdaf20fd89d700497daacbb16b9fa415b73/filelock-4.7.0.tar.gz", hash = "sha256:e8bd243a446fc6d5b72beaf66ea9c8fe861b9c9282cd22866c41e9899182c076", size = 776112, upload-time = "2026-12-18T23:46:05.467Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/98/67/9a25620cfe8714d1cbc824dfa137726f51c3f96907d03481d59dc4b9a826/filelock-4.7.0-py3-none-any.whl", hash = "sha256:4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b", size = 250968, upload-time = "2026-12-18T23:46:03.958Z" },
+]
+
+[[package]]
+name = "fla-core"
+version = "0.6.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "einops" },
+    { name = "packaging" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/58/34/b0a6291e6b753c9bffb7545f61a06d11f4a78850ec955562cca4d5db247d/fla_core-0.6.2.tar.gz", hash = "sha256:49ee987dc85e08a92b5f483e42989f180b3418f6400bf4f5f5e87718f1bbf89a", size = 989089, upload-time = "2026-12-18T08:18:10.675Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/17/7b/d9bdeb9decc3c4005bc917557e945729758aa50f21b8e2fe431688b3d9f0/fla_core-0.6.2-py3-none-any.whl", hash = "sha256:8b061ad4dd4aba3f9ddf91dbd75aed1fe4473a011d12d2251df52a19530e7e4a", size = 1382014, upload-time = "2026-12-18T08:18:09.39Z" },
+]
+
+[[package]]
+name = "flash-linear-attention"
+version = "0.6.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "fla-core" },
+    { name = "transformers", version = "5.20.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "transformers", version = "5.27.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/64/14/121f3eeb09fb631673d1a98432ef7a451c16d7c2c1ee3f30bf8e52da9d9e/flash_linear_attention-0.6.2.tar.gz", hash = "sha256:71a101b62c02c74bb21e0f06188e2e37fd78f8741473e42ee14cd25bdf95e282", size = 234478, upload-time = "2026-12-18T08:18:13.428Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/60/56/81f44c828826077c6fa166145c604b3c4d208bb1c94703ae14777046cfdb/flash_linear_attention-0.6.2-py3-none-any.whl", hash = "sha256:605fdb1675046fdf7e068bbbd5892b63ee6b20555c2e538fc9745370cbb30105", size = 435056, upload-time = "2026-12-18T08:18:12.127Z" },
 ]
 
 [[package]]
@@ -862,7 +910,9 @@ dependencies = [
     { name = "huggingface-hub" },
     { name = "packaging" },
     { name = "pyyaml" },
+    { name = "tomli", marker = "python_full_version < '3.11'" },
     { name = "tomlkit" },
+    { name = "typing-extensions", marker = "python_full_version < '3.11'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/4c/c4/c9b67aa50f759ff892011f03b5fbf8f277b253fc206b79e212961783a57b/kernels-0.19.3.tar.gz", hash = "sha256:44afa1845a95e9ecd4d85dc755a8b22a5d50fe14f329467686e76d6f64a6c3b5", size = 469113, upload-time = "2026-12-16T09:28:42.672Z" }
 wheels = [

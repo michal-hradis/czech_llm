@@ -55,14 +55,27 @@ def pinned(revision: str) -> str | None:
     return None if revision == "local" else revision
 
 
+def resolve_template(chat_template: str | Path) -> Path:
+    """A relative `data.chat_template` (the presets: `configs/training/templates/...`) is looked up
+    in the working directory, then in the checkout this package runs from. Only the template's
+    content enters the cache key and the export."""
+    path = Path(chat_template)
+    if path.is_absolute():
+        return path
+    candidates = [Path.cwd() / path, Path(__file__).resolve().parent.parent / path]
+    for c in candidates:
+        if c.is_file():
+            return c
+    raise FileNotFoundError(f"chat template {chat_template} not found in {' or '.join(str(c.parent) for c in candidates)}")
+
+
 def load_tokenizer(name: str, revision: str | None, chat_template: str | None = None):
     from transformers import AutoTokenizer
 
     kwargs = {} if Path(name).is_dir() else {"revision": revision}
     tok = AutoTokenizer.from_pretrained(name, **kwargs)
     if chat_template:
-        path = Path(chat_template)
-        tok.chat_template = (path if path.is_absolute() else Path(__file__).resolve().parent.parent / path).read_text()
+        tok.chat_template = resolve_template(chat_template).read_text()
     if not tok.chat_template:
         raise ValueError(f"{name} has no chat template; set data.chat_template")
     return tok

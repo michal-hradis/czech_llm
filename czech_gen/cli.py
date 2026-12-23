@@ -251,7 +251,8 @@ def main(argv=None) -> None:
                    help="run directories of alternative teachers on primary instances (reported apart)")
     p.add_argument("--export", help="a training export of the primary runs (czech-gen export): rendered examples")
     p.add_argument("--out", required=True, help="report directory (keep it with the data: inspect.md has source text)")
-    p.add_argument("--gpus", nargs="*", help="GPUs per teacher profile, e.g. gemma-31b=1")
+    p.add_argument("--gpus", nargs="*", help="GPUs per teacher profile: PROFILE=N for every run, RUN:PROFILE=N "
+                                              "for one run (wins), e.g. gemma-31b-fp8=4 pilot-teacher-2:gemma-31b-fp8=1")
     p.add_argument("--per-cell", type=int, default=1, help="multiplier of the inspection records per stratum")
     p.set_defaults(fn=cmd_report)
     p = sub.add_parser("morph-agreement")

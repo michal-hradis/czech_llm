@@ -579,17 +579,22 @@ def _check_label_from(task: dict, spec: dict) -> None:
 
 class ClaimVerifier(TeacherGenerator):
     """sem.claim_verify: the teacher verifies the claim blind (it never sees the construction).
-    The verdict is the construction's; the record is kept only when the teacher reaches it
-    (otherwise skipped, not retried). Evidence: the teacher's quotes, anchored in their passage."""
+    The spec's `label_from` decides the label: `verifier` (default) takes the blind verdict, with
+    disagreement with the construction as a diagnostic; `agreement` keeps the record only when the
+    verdict equals the construction (otherwise skipped, never retried towards it). Evidence: the
+    teacher's quotes, anchored in their passage."""
     name = "claim_verifier"
     version = "2"
     prompt_version = "verify-2"
     max_output_tokens = 600
     checks = ("valid JSON with a known verdict",
               "supported/refuted: at least one quote, each found verbatim in the passage it names",
-              "the verdict equals the construction (a teacher claim, its contradicting edit, an unstated claim); "
-              "otherwise the record is skipped")
-    limitations = ("the agreement filter removes items the teacher judges otherwise, including the hardest valid ones",
+              "label_from verifier (default): the blind verdict is the label; disagreement with the construction "
+              "(a teacher claim, its contradicting edit, an unstated claim) is a diagnostic",
+              "label_from agreement: the verdict must equal the construction, otherwise the record is skipped")
+    limitations = ("verifier labels are one teacher's verdicts, not checked against a second annotator",
+                   "with label_from agreement, the filter removes items the teacher judges otherwise, including the "
+                   "hardest valid ones",
                    "distractor passages are BM25 neighbours: one may also bear on the claim; the teacher's "
                    "verdict and evidence then cover it")
 
@@ -661,15 +666,20 @@ class ClaimVerifier(TeacherGenerator):
 
 
 class NliVerifier(TeacherGenerator):
-    """sem.nli: the label is the construction's (entailed claim / contradicting edit / unstated
-    claim), kept only when the teacher's blind label agrees."""
+    """sem.nli: the teacher labels the pair blind. With `label_from: verifier` (default) its label is
+    the target and disagreement with the construction (entailed claim / contradicting edit /
+    unstated claim) is a diagnostic; with `agreement` the record is kept only when the labels agree."""
     name = "nli_verifier"
     version = "2"
     prompt_version = "nli-2"
     max_output_tokens = 200
-    checks = ("valid JSON with a known label", "the label equals the construction; otherwise the record is skipped")
+    checks = ("valid JSON with a known label",
+              "label_from verifier (default): the blind label is the target; disagreement with the construction "
+              "is a diagnostic",
+              "label_from agreement: the label must equal the construction, otherwise the record is skipped")
     limitations = ("hypotheses are teacher-written claims and edits: stylistic artefacts are possible",
-                   "the agreement filter removes items the teacher judges otherwise")
+                   "verifier labels are one teacher's judgements, not checked against a second annotator",
+                   "with label_from agreement, the filter removes items the teacher judges otherwise")
 
     def prompt_template(self):
         return NLI_PROMPT

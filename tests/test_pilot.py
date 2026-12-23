@@ -58,9 +58,27 @@ def test_report_counts_teacher_usage_and_checks_exclusions(data, tmp_path):
     assert rep["runs"][0]["role"] == "primary" and rep["runs"][0]["unfinished"] == {}
     md = (tmp_path / "rep" / "report.md").read_text()
     assert "| ext.ner | teacher | default | 3 | 0 | 0 | 100.0% |" in md
+
     sample = [json.loads(line) for line in open(tmp_path / "rep" / "inspect.jsonl")]
     assert sample and {r["task_id"] for r in sample} == {"ext.ner"}
     assert "verdict:" in (tmp_path / "rep" / "inspect.md").read_text()
+
+
+def test_report_gpus_per_run_override():
+    """--gpus RUN:PROFILE=N overrides PROFILE=N for one run; other runs keep the profile's count."""
+    def res(start, end, pd="mock.abc"):
+        return {"_profile_dir": pd, "status": "ok", "started_at": f"2026-01-01T00:{start:02d}:00+00:00",
+                "finished_at": f"2026-01-01T00:{end:02d}:00+00:00"}
+    ledger = [{"type": "attempt", "job": "j", "task_id": "t", "attempt": 1}]
+    runs = [{"name": "a", "ledger": ledger, "runner": [res(0, 10)] * 2},
+            {"name": "c", "ledger": ledger, "runner": [res(20, 26)]}]
+    gpus = {"mock": 4, "c:mock": 1}
+    assert pilot.gpus_for(gpus, "a", "mock") == 4 and pilot.gpus_for(gpus, "c", "mock") == 1
+    assert pilot.gpus_for(gpus, "a", "other") is None
+    per = pilot._teacher(runs, gpus)
+    a, c = per["a"]["throughput"]["mock.abc"], per["c"]["throughput"]["mock.abc"]
+    assert (a["gpus"], c["gpus"]) == (4, 1)
+    assert a["gpu_s_per_1k"] == 10 * 60 * 4 / 2 * 1000 and c["gpu_s_per_1k"] == 6 * 60 * 1 / 1 * 1000
 
 
 # ---------------------------------------------------------------- exclusion check: complete or failed

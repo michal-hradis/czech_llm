@@ -336,10 +336,10 @@ Production teacher runs shared one data-parallel endpoint on four RTX PRO 6000 B
   engine, giving 10–15 requests/s in aggregate.
 - **Request mix.** Relevance classification is the largest consumer: about 141k short
   requests, at about 15 requests/s alone.
-- **Per-run numbers.** The report's busy hours and GPU-s per 1,000 requests overlap, because
-  the runs shared the server. They are not additive. Read the table above instead. `--gpus` is
-  per teacher profile, so the report also counts the pilot's round 2 (one GPU) with 4 GPUs; use
-  the pilot report for its cost.
+- **Per-run numbers.** The report's per-run busy hours and GPU-s per 1,000 requests overlap,
+  because the runs shared the server, so they are not additive: read the table above instead.
+  `--gpus RUN:PROFILE=N` gives one run its own GPU count (above: the pilot's round 2 ran on one
+  GPU).
 
 ### Completion
 
@@ -426,7 +426,7 @@ R="$G/pilot-local $G/pilot-local-2 $G/pilot-teacher $G/pilot-teacher-2 $G/prod-l
    $G/prod-teacher-ext $G/prod-rag $G/prod-rag-focus $G/prod-search $G/prod-eval"
 uv run czech-gen export --runs $R --out $G/prod-export
 uv run czech-gen report $R --comparison $G/pilot-teacher-alt --export $G/prod-export --out $G/prod-report \
-    --gpus gemma-31b=1 gemma-31b-fp8=4 qwen38-27b=1 gemma-26b=1
+    --gpus gemma-31b=1 gemma-31b-fp8=4 pilot-teacher-2:gemma-31b-fp8=1 qwen38-27b=1 gemma-26b=1
 ```
 
 **Code version.** The runs were generated with commit ea28d8f. Later code changed catalogue

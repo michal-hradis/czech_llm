@@ -250,6 +250,19 @@ def test_semant_year_genre_licence_and_excerpt(tmp_path):
     assert list(semant.iter_documents(cfg))[0].source_id == a.source_id  # deterministic
 
 
+def test_semant_relative_input_dir_is_in_the_data_area(tmp_path, monkeypatch):
+    """A relative input_dir resolves against CZECH_CORPUS_DATA (utils.DATA_ROOT), not the repo."""
+    from czech_corpus import utils
+    cz = [(f"Řádek {i} české stránky, který je dost dlouhý na to, aby se počítal. " * 3, "ces")
+          for i in range(30)]
+    _semant_fixture(tmp_path / "raw" / "semant", [("a1", {"stratum_class": "book", "title": "Kniha"}, cz)])
+    monkeypatch.setattr(utils, "DATA_ROOT", tmp_path)
+    assert semant.resolve("raw/semant") == tmp_path / "raw" / "semant"
+    assert semant.resolve(tmp_path) == tmp_path                         # absolute paths stay
+    cfg = {"input_dir": "raw/semant", "sample": "s", "excerpt_chunks": 12}
+    assert [d.source_id.split(":")[0] for d in semant.iter_documents(cfg)] == ["a1"]
+
+
 def test_partial_overlap_links_excerpt_and_chapters(tmp_path, monkeypatch):
     """An OCR excerpt spanning the end of one chapter and the start of the next (two documents of
     another source and group) joins both chapters' component; unrelated texts stay apart."""

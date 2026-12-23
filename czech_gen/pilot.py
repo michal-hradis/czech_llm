@@ -2,7 +2,7 @@
 inspect by hand.
 
     czech-gen report RUN_DIR ... [--comparison DIR ...] [--export EXPORT_DIR] --out REPORT_DIR
-                     [--gpus PROFILE=N ...] [--per-cell K]
+                     [--gpus [RUN:]PROFILE=N ...] [--per-cell K]
 
 The RUN_DIRs make up the pilot dataset (primary). Comparison runs hold alternative teachers'
 answers on primary instances: they are reported apart, paired by instance id, and never counted
@@ -30,7 +30,9 @@ Tables:
   shows up stands out;
 * teacher usage per run and task: jobs, attempts, outcomes per attempt, why attempts were
   retried, tokens, the diagnostic notes, and the runner's busy time, requests per hour and
-  GPU-seconds per 1,000 requests (with --gpus);
+  GPU-seconds per 1,000 requests (with --gpus: PROFILE=N for every run, RUN:PROFILE=N for one
+  run, e.g. a run served on another number of GPUs). Per-run busy time of runs that shared a
+  server overlaps and is not additive;
 * exclusions, checked independently on data already generated (_exclusions);
 * reuse: documents and identical main spans used by more than one record, within a task, across
   tasks and across routes of the same task;
@@ -395,6 +397,11 @@ def _dataset_size(runs: list[dict], comparison: list[dict], export: dict | None)
     return out
 
 
+def gpus_for(gpus: dict[str, float], run: str, profile: str) -> float | None:
+    """GPUs of a profile in a run: `RUN:PROFILE` (one run) wins over `PROFILE` (every run)."""
+    return gpus.get(f"{run}:{profile}", gpus.get(profile))
+
+
 def _teacher(runs: list[dict], gpus: dict[str, float]) -> dict:
     out = {}
     for run in runs:
@@ -446,7 +453,7 @@ def _teacher(runs: list[dict], gpus: dict[str, float]) -> dict:
         for pd, rs in prof.items():
             busy = _busy_seconds([(_ts(r["started_at"]), _ts(r["finished_at"])) for r in rs])
             name = pd.rsplit(".", 1)[0]
-            g = gpus.get(name)
+            g = gpus_for(gpus, run["name"], name)
             throughput[pd] = {"requests": len(rs), "ok": sum(r.get("status") == "ok" for r in rs),
                               "busy_hours": round(busy / 3600, 3),
                               "requests_per_hour": round(len(rs) / max(busy, 1) * 3600, 1),

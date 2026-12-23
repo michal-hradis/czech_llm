@@ -30,7 +30,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from ..schema import Document, License
-from ..utils import REPO_ROOT, stable_unit
+from .. import utils
+from ..utils import stable_unit
 
 NAME = "semant"
 KRAMERIUS_URL = "https://www.digitalniknihovna.cz/"
@@ -60,8 +61,10 @@ _NEWS_TITLE = re.compile(
 
 
 def resolve(path: str | Path) -> Path:
+    """A relative ``input_dir`` is relative to the data area (``CZECH_CORPUS_DATA``), like the
+    raw inputs of the other adapters."""
     p = Path(path)
-    return p if p.is_absolute() else REPO_ROOT / p
+    return p if p.is_absolute() else utils.DATA_ROOT / p
 
 
 def year_of(m: dict) -> tuple[int | None, str | None]:
