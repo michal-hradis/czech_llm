@@ -130,7 +130,8 @@ def iter_documents(cfg: dict) -> Iterator[Document]:
     max_empty_pages = int(cfg.get("max_empty_pages", 3))
     max_empty_sessions = int(cfg.get("max_empty_sessions", 3))
     s = PoliteSession(RAW_DIR / "psp" / "http_cache", delay=float(cfg.get("delay", 1.0)),
-                      encoding="cp1250", cache_only=bool(cfg.get("cache_only", False)))
+                      encoding="cp1250", cache_only=bool(cfg.get("cache_only", False)),
+                      tolerate_errors=bool(cfg.get("tolerate_errors", False)))
     terms = _terms(s)
     only = cfg.get("terms")
     if only:

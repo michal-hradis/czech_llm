@@ -1,7 +1,7 @@
 """A dataset version built on a base version (#127): the base documents carried over unchanged in
 their splits, new documents linked to a base component in its split, a document that would join
 a train and a test component left out, benchmark exclusions carried over (and loaded by
-czech_gen), and versioned prepared sources."""
+czech_gen), versioned prepared sources, and several semANT excerpts per document."""
 
 import gzip
 import hashlib
@@ -10,10 +10,11 @@ import json
 import pytest
 
 from czech_corpus import build as build_mod
+from czech_corpus.sources import semant
 from czech_gen import exclusions as ex_mod
 from czech_gen.exclusions import ExclusionError, Exclusions
 
-from test_core import _write_source, make_doc, random_text
+from test_core import _semant_fixture, _write_source, make_doc, random_text
 
 CFG = {"build": {"test_fraction": 0.3, "validation_fraction": 0.3}}
 
@@ -182,3 +183,61 @@ def test_check_base_fails_closed(area):
         build_mod.check_base(docs[:1], {"a": "train", "b": "test"}, {}, [], print)
     with pytest.raises(build_mod.SplitConflict, match="changed split"):
         build_mod.check_base([dict(docs[0], split="validation")], {"a": "train"}, {}, [], print)
+
+
+# ------------------------------------------------------------------------------ semANT
+
+
+def _chunks(n, lang="ces"):
+    return [(f"Řádek {i} české stránky, který je dost dlouhý na to, aby se počítal. " * 3, lang) for i in range(n)]
+
+
+def _two_samples(tmp_path):
+    _semant_fixture(tmp_path, [
+        ("a1", {"stratum_class": "periodical", "title": "Národní listy", "title_group": "nl",
+                "record_type": "periodicalitem", "start_date": "1888-05-01"}, _chunks(70)),
+        ("a2", {"stratum_class": "periodical", "title": "Národní listy", "title_group": "nl",
+                "record_type": "periodicalitem", "start_date": "1889-05-01"}, _chunks(70)),
+        ("b1", {"stratum_class": "book", "title": "Kniha", "title_group": "kniha", "start_date": "1900"},
+         _chunks(30)),
+    ])
+    (tmp_path / "s").rename(tmp_path / "s2")
+    (tmp_path / "s.metadata.jsonl").rename(tmp_path / "s2.metadata.jsonl")
+    (tmp_path / "x").mkdir()
+    _semant_fixture(tmp_path / "x", [("c1", {"stratum_class": "book", "title": "Jiná", "title_group": "jina",
+                                             "start_date": "1920"}, _chunks(50))])
+    (tmp_path / "x" / "s").rename(tmp_path / "s3")
+    (tmp_path / "x" / "s.metadata.jsonl").rename(tmp_path / "s3.metadata.jsonl")
+
+
+def test_semant_first_excerpt_is_the_single_excerpt_and_more_do_not_overlap(tmp_path):
+    _two_samples(tmp_path)
+    one = {d.source_id: d.to_json() for d in semant.iter_documents(
+        {"input_dir": str(tmp_path), "sample": "s2", "excerpt_chunks": 12})}
+    many = [d for d in semant.iter_documents({"input_dir": str(tmp_path), "samples": ["s2", "s3"],
+                                              "excerpt_chunks": 12, "max_excerpts_per_document": 4})]
+    by_doc = {}
+    for d in many:
+        by_doc.setdefault(d.provenance["kramerius_uuid"], []).append(d)
+    assert set(by_doc) == {"uuid:a1", "uuid:a2", "uuid:b1", "uuid:c1"}
+    for u, ds in by_doc.items():
+        assert len({d.group_id for d in ds}) == 1
+        spans = sorted(tuple(d.provenance["chunk_orders"]) for d in ds)
+        assert all(a[1] < b[0] for a, b in zip(spans, spans[1:]))            # no overlap
+        assert all(e - s == 11 for s, e in spans)
+    assert len(by_doc["uuid:a1"]) == 4 and len(by_doc["uuid:b1"]) == 2       # 30 chunks: two windows
+    first = [d for d in many if d.meta["excerpt_index"] == 0 and d.meta["sample"] == "s2"]
+    assert {d.source_id: d.text for d in first} == {k: v["text"] for k, v in one.items()}
+
+
+def test_semant_caps(tmp_path):
+    _two_samples(tmp_path)
+    cfg = {"input_dir": str(tmp_path), "samples": ["s2", "s3"], "excerpt_chunks": 12,
+           "max_excerpts_per_document": 5, "max_excerpts_per_title_group": 3}
+    docs = list(semant.iter_documents(cfg))
+    nl = [d for d in docs if d.collection == "nl"]
+    assert len(nl) == 3                                     # a1 and a2 share the title group
+    # the first sample's first excerpts are kept even beyond the caps (the base version has them)
+    tiny = list(semant.iter_documents({**cfg, "max_chars_total": 1}))
+    assert {(d.meta["sample"], d.meta["excerpt_index"]) for d in tiny} == {("s2", 0)}
+    assert len(tiny) == 3

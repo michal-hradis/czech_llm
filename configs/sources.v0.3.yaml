@@ -1,0 +1,101 @@
+# Source configuration of dataset v0.3 (#127). configs/sources.yaml is the v0.2 configuration
+# and stays as it was; v0.3 is built next to v0.2 and contains every v0.2 document unchanged.
+#
+#   uv run czech-corpus --config configs/sources.v0.3.yaml prepare semant wikipedia wikisource psp
+#   uv run czech-corpus --config configs/sources.v0.3.yaml build --version v0.3
+#
+# Prepared sources go to $CZECH_CORPUS_DATA/sources/v0.3/ (sources_dir), never over the v0.2
+# inputs in $CZECH_CORPUS_DATA/sources/. A source that is not prepared again (ud, wmt) is read
+# from $CZECH_CORPUS_DATA/sources/.
+#
+# Targets (#127): about 150-250k documents and 0.6-1.0G characters, at least 40 % of the text
+# from before 1990, and no period x genre cell smaller than in v0.2.
+#
+# Concentration limits (v0.3 result in brackets): semANT at most 8 excerpts per document (max
+# 0.01 % of all characters), 60 per title group (max title 0.16 %), 45M characters per period x
+# genre cell; BUT-LCC per-part quotas (largest part, idnes_comments, 5.3 %).
+
+sources_dir: v0.3
+
+wikipedia:
+  seed: 0
+  sample_rate: 0.12        # v0.2: 0.04 (the v0.2 articles are a subset: same seeded hash)
+  min_chars: 1500
+  max_chars: 60000
+
+wikisource:
+  seed: 0
+  min_chars: 600
+  max_pages_per_work: 60   # v0.2: 20
+  encyclopedia_sample_rate: 0.40  # v0.2: 0.15 (Ottův slovník naučný entries)
+
+ud:
+  seed: 0
+  min_chars: 300
+  sample_rate: 1.0
+
+psp:
+  seed: 0
+  sessions_per_term: 24             # v0.2: 8 (the v0.2 sessions come first: same seeded order)
+  sessions_per_term_before_1945: 40 # v0.2: 16
+  pages_per_session: 8              # v0.2: 4
+  min_chars: 800
+  min_czech_fraction: 0.2
+  delay: 1.0                        # seconds between requests (be polite)
+  cache_only: false                 # v0.2 replayed the cache (terms up to 1993-96); v0.3 crawls all terms
+  tolerate_errors: true             # skip pages that keep failing (a rerun retries them)
+  skip_terms_regex: "(snr|\\d{4}nr|ssr|ssk)$"
+
+butlcc:
+  # Gated Hugging Face dataset: HF_TOKEN=... uv run czech-corpus --config configs/sources.v0.3.yaml
+  # prepare butlcc (token in the environment of that one command only, never stored). v0.3 was
+  # built from BUT-LCC prepared freshly with these quotas (sources/v0.3/butlcc.jsonl.gz); without
+  # it the build falls back to the v0.2 records in $CZECH_CORPUS_DATA/sources/butlcc.jsonl.gz.
+  shards: [train_0, train_1, train_2, train_3]
+  max_records_scanned: 6000000
+  min_chars: 800
+  max_chars: 50000
+  min_prose_fraction: 0.75
+  quotas:                    # v0.2 quotas in comments; news, discussions and historical OCR first
+    CulturaX: 6000           # 3000
+    hplt: 6000               # 3000
+    TenTen-cs-2017: 6000     # 3000
+    bubing-crawl-cz-20200901: 3000   # 1500
+    bubing-crawl-cz-20230224: 3000   # 1500
+    cs_media: 12000          # 3000
+    idnes_comments: 6000     # 3000 (12000 gave 10 % of all v0.3 characters from one comment site)
+    historical: 6000         # 1500
+    cswiki-20230101: 0
+
+semant:
+  seed: 0
+  input_dir: raw/semant
+  # both stratified samples (raw/semant/sample.cz.README.md); sample.cz.3 is disjoint from .2
+  samples: [sample.cz.2, sample.cz.3]
+  excerpt_chunks: 12        # one excerpt is 12 contiguous OCR chunks (~10k chars), as in v0.2
+  # The first excerpt of a sample.cz.2 document is exactly the v0.2 one (same seeded window);
+  # further excerpts are non-overlapping windows of the same document. Allocation goes round by
+  # round (one more excerpt per document per round, documents in seeded order) within the caps.
+  max_excerpts_per_document: 8
+  max_excerpts_per_title_group: 60   # a periodical title or a book (title_group of the sampler)
+  max_chars_per_cell: 45000000       # per period x genre cell
+  max_chars_total: 420000000
+  min_window_czech_fraction: 0.9
+  min_document_czech_fraction: 0.5
+  public_domain_before_year: 1900
+  min_chars: 1000
+
+wmt:
+  years: [2019, 2020]
+
+build:
+  seed: 2026
+  test_fraction: 0.03
+  validation_fraction: 0.02
+  min_chars: 300
+  minhash_threshold: 0.8
+  # v0.3 contains every v0.2 document unchanged, in its v0.2 split; new documents linked to a v0.2
+  # component inherit its split (czech_corpus/build.py, docs/dataset.md)
+  base_version: v0.2
+  # benchmark exclusions carried over to v0.3 (written to splits/v0.3/)
+  benchmarks: [bench-0.1, bench-0.2]

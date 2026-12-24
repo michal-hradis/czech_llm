@@ -67,12 +67,16 @@ class PoliteSession:
     """requests.Session with a disk cache and a minimum delay between requests."""
 
     def __init__(self, cache_dir: Path, delay: float = 1.0, encoding: str | None = None,
-                 cache_only: bool = False):
+                 cache_only: bool = False, tolerate_errors: bool = False):
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.delay = delay
         self.encoding = encoding
         self.cache_only = cache_only  # never touch the network; uncached pages count as missing
+        # a long crawl skips a page that keeps failing (not cached, so a rerun retries it)
+        # instead of aborting; the count is in ``failures``
+        self.tolerate_errors = tolerate_errors
+        self.failures = 0
         self.session = requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
         self._last = 0.0
@@ -104,6 +108,9 @@ class PoliteSession:
             if r.status_code >= 500 or r.status_code == 429:
                 time.sleep(10 * (attempt + 1))
                 continue
+            if r.status_code >= 400 and self.tolerate_errors:
+                self.failures += 1
+                return None
             r.raise_for_status()
             if self.encoding:
                 r.encoding = self.encoding
@@ -112,6 +119,9 @@ class PoliteSession:
             with gzip.open(cached, "wt", encoding="utf-8") as f:
                 f.write(text)
             return text
+        if self.tolerate_errors:
+            self.failures += 1
+            return None
         raise RuntimeError(f"failed to fetch {url}")
 
 

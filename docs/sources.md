@@ -4,7 +4,7 @@ What each source of the Czech source-text dataset contributes (periods, genres, 
 how it is accessed, and its terms of use; also the sources that were assessed and not used. Read
 it before adding a source or publishing anything derived from the texts. How the dataset is
 built from these sources is in [dataset.md](dataset.md); the document format in
-[format.md](format.md); the v0.2 numbers in [stats.md](stats.md).
+[format.md](format.md); the v0.2 numbers in [stats.md](stats.md) (v0.3: `$CZECH_CORPUS_DATA/dataset/v0.3/stats.md`).
 
 **Access does not imply redistribution rights.** Every document carries a `license` record with a
 `redistribution` value (`allowed`, `noncommercial`, `restricted`, `unknown`). Filter on it before
@@ -12,15 +12,15 @@ publishing source text or generated data that quotes it.
 
 ## Sources in use
 
-| Source | v0.2 docs | Periods | Genres | Text origin | Access | Terms / redistribution |
+| Source | v0.2 docs (v0.3) | Periods | Genres | Text origin | Access | Terms / redistribution |
 |---|---|---|---|---|---|---|
-| **semANT** (Kramerius digital libraries: periodicals, books, a few maps and prints) | 9,443 excerpts | 1500s–2020s; 197 docs before 1800, 1,357 1800–49, 2,752 1850–99, 2,761 1900–44, 1,333 1945–89, 965 after 1989, 78 undated | periodical, news (by periodical title), nonfiction (all books, see below), other | uncorrected OCR (real OCR errors, historical orthography, line breaks, hyphenation) | stratified document sample `sample.cz.2` drawn from the semANT collection (see below); one excerpt of 12 contiguous chunks (~10k chars) per document | All documents are public in at least one Kramerius library. Marked `unknown` before 1900 (likely public domain) and `restricted` from 1900 or undated (a crude cut-off, see below). Internal research use. |
-| **psp.cz** – parliamentary stenographic records (Bohemian Diet 1861–1913, Czechoslovak and Czech parliaments 1918–today) | 1,280 | 1861–1995 (later terms not crawled) | administrative (debates, i.e. formal spoken language) | OCR before 1993, born-digital after | polite crawl (1 request/s) of a sample: 8 sessions per term (16 before 1945), 4 pages per session; stops early on scan-only terms; Slovak legislatures skipped. The crawl was stopped after the term 1993–96; v0.1 and v0.2 replay the page cache (`cache_only: true`). | Official works, not protected by copyright (§3 zák. 121/2000 Sb.): `allowed` |
-| **Czech Wikisource** | 11,549 | 1500s–1940s, mostly 1850–1945; some modern translations | fiction, nonfiction, encyclopedic (Ottův slovník naučný 1888–1909), laws, Havlíček's journalism | manual transcription of historical editions (orthography of the edition, no OCR errors) | full dump (90 MB); at most 20 pages per work; Ottův slovník entries sampled at 15 % | Mostly public domain; `allowed`. Pages with an unusual licence are `unknown`. |
-| **Czech Wikipedia** (snapshot 2023-11-01) | 9,919 | 2023 (contemporary) | encyclopedic | born-digital | HF `wikimedia/wikipedia` parquet; 4 % hash sample of articles with 1.5k–60k characters | CC BY-SA 4.0: `allowed` with attribution and share-alike |
+| **semANT** (Kramerius digital libraries: periodicals, books, a few maps and prints) | 9,443 excerpts (40,937) | 1500s–2020s; 197 docs before 1800, 1,357 1800–49, 2,752 1850–99, 2,761 1900–44, 1,333 1945–89, 965 after 1989, 78 undated | periodical, news (by periodical title), nonfiction (all books, see below), other | uncorrected OCR (real OCR errors, historical orthography, line breaks, hyphenation) | stratified document samples `sample.cz.2` and (v0.3) `sample.cz.3` drawn from the semANT collection (see below); v0.2: one excerpt of 12 contiguous chunks (~10k chars) per document; v0.3: up to 8 non-overlapping excerpts per document within caps | All documents are public in at least one Kramerius library. Marked `unknown` before 1900 (likely public domain) and `restricted` from 1900 or undated (a crude cut-off, see below). Internal research use. |
+| **psp.cz** – parliamentary stenographic records (Bohemian Diet 1861–1913, Czechoslovak and Czech parliaments 1918–today) | 1,280 (6,463) | v0.2: 1861–1995; v0.3: all 46 Czech and Czechoslovak terms 1848–2025 | administrative (debates, i.e. formal spoken language) | OCR before 1993, born-digital after | polite crawl (1 request/s) of a sample: 8 sessions per term (16 before 1945), 4 pages per session; stops early on scan-only terms; Slovak legislatures skipped. The v0.2 crawl was stopped after the term 1993–96 and v0.1/v0.2 replay the page cache (`cache_only: true`). v0.3 crawled all terms (2 h 10 min, ~7.8k new pages): 24 sessions per term (40 before 1945), 8 pages per session. | Official works, not protected by copyright (§3 zák. 121/2000 Sb.): `allowed` |
+| **Czech Wikisource** | 11,549 (17,432) | 1500s–1940s, mostly 1850–1945; some modern translations | fiction, nonfiction, encyclopedic (Ottův slovník naučný 1888–1909), laws, Havlíček's journalism | manual transcription of historical editions (orthography of the edition, no OCR errors) | full dump (90 MB); at most 20 pages per work (v0.3: 60); Ottův slovník entries sampled at 15 % (v0.3: 40 %) | Mostly public domain; `allowed`. Pages with an unusual licence are `unknown`. |
+| **Czech Wikipedia** (snapshot 2023-11-01) | 9,919 (29,938) | 2023 (contemporary) | encyclopedic | born-digital | HF `wikimedia/wikipedia` parquet; 4 % hash sample (v0.3: 12 %, a superset) of articles with 1.5k–60k characters | CC BY-SA 4.0: `allowed` with attribution and share-alike |
 | **UD Czech treebanks** (PDT-C, CAC, CLTT, FicTree, PUD) | 8,761 | 1970s–80s (CAC), 1990s (PDT news), 2000s+ | news, business weekly, popular science, administrative/legal, fiction, **spoken dialogues (PDTSC)**, translated WSJ | born-digital / transcribed; **manual morphological and syntactic annotation** | git clone; all documents; the CoNLL-U annotation is referenced from `meta.ud` | PDT-C and FicTree: CC BY-NC-SA 4.0 (`noncommercial`); CAC, CLTT, PUD: CC BY-SA 4.0 (`allowed`) |
 | **WMT19/20 news test sets** | 355 | 2018–2020 (WMT19 en–cs and cs–de share their Czech side and are merged: Czech + English + German) | news (**document-level parallel** cs–en, cs–de; Czech original or translation is marked) | born-digital | 9 MB tarballs | Released for research and evaluation; the articles themselves are copyrighted: `unknown`. Public benchmarks, so teachers may have seen them; benchmark-only (never used for training). |
-| **BUT-LCC** (HF `BUT-FIT/BUT-LCC`, ~150 GB gz, 177M records) | 19,498 | mostly 2015–2023 | web (CulturaX, HPLT, csTenTen17, BUT crawls), **news** (`cs_media`), **online discussions** (`idnes_comments` → `spoken`), undated historical OCR | born-digital; `historical` is OCR | **selective**: shards streamed from the start, reading stops once the per-part quotas are filled (at most 1.5M of the 177M records, `max_records_scanned`); boilerplate filter (prose fraction ≥ 0.75); `ugly` records dropped | Packaging CC0; texts belong to their authors and sub-corpus licences apply (CulturaX, HPLT, NLP Centre licence for TenTen): `restricted` (the Wikipedia part would be `allowed` but is not sampled) |
+| **BUT-LCC** (HF `BUT-FIT/BUT-LCC`, ~150 GB gz, 177M records) | 19,498 (47,991) | mostly 2015–2023 | web (CulturaX, HPLT, csTenTen17, BUT crawls), **news** (`cs_media`), **online discussions** (`idnes_comments` → `spoken`), undated historical OCR | born-digital; `historical` is OCR | **selective**: shards streamed from the start, reading stops once the per-part quotas are filled (at most 1.5M of the 177M records, `max_records_scanned`; v0.3: shards train_0–3, at most 6M records, doubled quotas, 12k `cs_media`, 6k `idnes_comments`); boilerplate filter (prose fraction ≥ 0.75); `ugly` records dropped | Packaging CC0; texts belong to their authors and sub-corpus licences apply (CulturaX, HPLT, NLP Centre licence for TenTen): `restricted` (the Wikipedia part would be `allowed` but is not sampled) |
 
 ## Assessed but not used
 
@@ -65,7 +65,7 @@ publishing source text or generated data that quotes it.
   Kramerius uuids recorded on both sides (`meta.kramerius_uuids`, `provenance.kramerius_uuid`,
   the BUT-LCC historical record id) also link documents; none of them coincide in v0.2.
 
-## semANT sample (`sample.cz.2`)
+## semANT samples (`sample.cz.2`, `sample.cz.3`)
 
 The sample was drawn from the semANT collection of OCR'd Kramerius documents (486k documents
 with per-chunk language tags), by a separate sampler whose description is kept with the data in
@@ -95,3 +95,27 @@ are skipped, and the build's quality filter removes 46 more, mostly tables.
   (`meta.year_semantics`). Some old books are misdated in the catalogue.
 * **Grouping:** volumes of one multi-volume book share a `group_id`. Issues of one periodical
   volume share a parent Kramerius uuid and so land in the same split.
+
+### v0.3: `sample.cz.3` and several excerpts per document
+
+`sample.cz.3` is a second stratified sample by the same sampler (seed 43; 9,862 documents,
+~1.9G chars, disjoint from `sample.cz.2`; README in `raw/semant/sample.cz.README.md`). It has
+books 1850–1945 only (the other book strata were used up by `sample.cz.2`) and periodicals spread
+evenly 1850–1990+ over 827 title groups.
+
+The v0.3 adapter (`configs/sources.v0.3.yaml`, `semant:`) takes several excerpts per document:
+
+* Excerpt 0 of every document is the v0.2 excerpt (same seeded window), so the v0.2 semANT
+  documents keep their ids and texts exactly. Further excerpts are complete windows of 12 chunks
+  on the grid aligned to it (non-overlapping), at least 90 % Czech, in seeded order.
+* Allocation goes round by round (one more excerpt per document per round), documents in seeded
+  order, `sample.cz.2` first, within the caps: 8 excerpts per document, 60 per title group (a
+  periodical title or a book), 45M chars per period × genre cell and 420M chars in total. The
+  first excerpts of `sample.cz.2` are always taken (v0.2 has them).
+* All excerpts of a document share its `group_id`, so they share a split. `meta.excerpt_index`
+  and `meta.sample` record which excerpt and sample a document is.
+* Result: 40,937 excerpts and 410M chars after the build (v0.2: 9,443, 92.5M). New text:
+  150M chars from `sample.cz.2`, 168M from `sample.cz.3`. Five cells hit the 45M cap
+  (periodicals 1850–1989, nonfiction 1850–1944). New excerpts: median letter ratio 0.79 (p10
+  0.73), window Czech share ≥ 0.9 by construction. The largest periodical title holds 0.16 % of
+  all v0.3 characters, a single document at most 0.01 %.

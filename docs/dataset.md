@@ -5,7 +5,42 @@ rebuild or extend it (`czech_corpus/`, `czech-corpus`). The sources themselves a
 [sources.md](sources.md), the document fields in [format.md](format.md) and the numbers of the
 current release in [stats.md](stats.md).
 
-## Current release: v0.2
+## Current release: v0.3
+
+`$CZECH_CORPUS_DATA/dataset/v0.3` (#127): **151,877 documents, 151.4M words, 960.5M characters**.
+Splits: 143,964 train, 2,859 validation, 5,054 test. It contains every v0.2 document unchanged and
+in its v0.2 split (see [below](#building-a-version-on-top-of-another-v03)). Text from before 1990
+is 56 % of the characters and uncorrected OCR is 52 %. No period × genre cell is smaller than in
+v0.2. The split membership and the benchmark exclusions carried to v0.3 are committed in
+`splits/v0.3/`.
+
+| source | v0.2 docs | v0.2 chars | v0.3 docs | v0.3 chars | what changed |
+|---|---:|---:|---:|---:|---|
+| semANT | 9,443 | 92.5M | 40,937 | 410.2M | `sample.cz.3`; up to 8 excerpts per document, capped per title and cell ([sources.md](sources.md#v03-samplecz3-and-several-excerpts-per-document)) |
+| BUT-LCC | 19,498 | 72.9M | 47,991 | 166.1M | prepared freshly: 4 shards, doubled quotas, more news and discussions |
+| Wikipedia | 9,919 | 43.9M | 29,938 | 132.4M | 12 % hash sample (v0.2: 4 %, a subset) |
+| Wikisource | 11,549 | 105.6M | 17,432 | 136.8M | 60 pages per work (20), 40 % of Ottův slovník (15 %) |
+| psp.cz | 1,280 | 20.3M | 6,463 | 91.4M | all 46 terms 1848–2025 crawled; more sessions and pages |
+| UD, WMT | 9,116 | 23.5M | 9,116 | 23.5M | unchanged (v0.2 inputs) |
+
+New text by period (M chars): pre-1800 6.0, 1800–49 40.7, 1850–99 113.8, 1900–44 103.0,
+1945–89 90.0, 1990–2009 44.2, 2010+ 187.1, unknown 16.9; by origin: OCR 382, born-digital 189,
+transcription 31. Concentration (`configs/sources.v0.3.yaml`): one semANT document ≤ 0.01 % of
+the characters, the largest periodical title 0.16 %, BUT-LCC `cs_media` 3.4 %
+and `idnes_comments` 5.3 % (the largest part).
+
+Build: 6 min 40 s, 6.7 GB peak memory (12 cores). 58 new documents were left out because they
+would have joined components of two v0.2 splits.
+
+Checks (`build.json` `base.checks`): all 60,805 v0.2 documents are in their v0.2 splits and no
+component spans splits. bench-0.1 and bench-0.2: every benchmark document is present, in its
+v0.2 split (bench-0.2: 771 test, plus the 55 train and 1 validation `non_test_documents` that the
+exclusions list by id); 937 new documents joined bench-0.2 components (605 for bench-0.1), all in
+test; no new document in a benchmark component is in train.
+
+Generation on v0.3: `dataset_version: v0.3` with `exclusions: splits/v0.3/exclusions/bench-0.2.json`.
+
+### v0.2
 
 `$CZECH_CORPUS_DATA/dataset/v0.2`: **60,805 documents, 56.7M words, 359M characters** from
 semANT, BUT-LCC, Wikisource, Wikipedia, UD, psp.cz and WMT. Splits: 57,624 train, 1,163
@@ -86,6 +121,18 @@ Raise a sampling rate or quota in the config and rebuild (as a new version) if a
 cell is too thin for the task catalogue.
 
 ## Building the dataset
+
+v0.3 (inputs in `$CZECH_CORPUS_DATA/sources/v0.3/`, the v0.2 inputs stay in `sources/`):
+
+```
+C=configs/sources.v0.3.yaml
+uv run czech-corpus --config $C prepare wikipedia wikisource semant   # ~6 min
+uv run czech-corpus --config $C prepare psp       # polite crawl of all terms, ~2 h (resumable: cached pages are reused)
+HF_TOKEN=... uv run czech-corpus --config $C prepare butlcc   # token in the environment of this command only
+uv run czech-corpus --config $C build --version v0.3          # needs dataset/v0.2; ~7 min, ~7 GB
+```
+
+v0.2 and earlier:
 
 ```
 scripts/download_public.sh                       # Wikipedia, Wikisource, UD, WMT (~1.1 GB raw)
@@ -183,6 +230,18 @@ Caveats:
   the OCR'd semANT and psp.cz material.
 * UD keeps its own train, dev and test labels in `meta.ud_split`. Our split ignores them, because
   documents are the unit here.
+
+## Known limitations (v0.3)
+
+* The v0.3 BUT-LCC file was cut from a prepare with `idnes_comments: 12000` to the quotas of the
+  config (`derived` in its manifest). Parts are filled first-come in shard order, so this equals
+  a prepare with those quotas; the longer file is kept in `sources/v0.3/superseded/`.
+* `splits/v0.3/dropped_duplicates.tsv` lists the duplicates dropped in v0.3 only; those dropped
+  in v0.2 are in `splits/v0.2/` and are skipped again.
+* semANT `title_group` is empty for most books, so the per-title cap applies to periodicals; books
+  are capped per document (8 excerpts) and per cell.
+* psp.cz sessions are a sample per term; a page that kept failing during the crawl is skipped
+  (`tolerate_errors`) and fetched by the next run.
 
 ## Known limitations (v0.2)
 
