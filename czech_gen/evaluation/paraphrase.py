@@ -23,9 +23,16 @@ Labels are known by construction (the catalogue's minimal pairs):
 * topic_neighbour: text_b is a neighbouring passage of the same document (the sentences right
   after or before text_a, sharing a content word with it): není parafráze.
 
-The reason (label_with_reason) names the changed property and quotes the changed wording of
-text_b. No judge confirms the label (the catalogue's judge step); the graded mode (STS 0-5) needs
-a teacher and a judge and is not generated.
+A construction does not guarantee the meaning: a teacher paraphrase may omit or change
+something, a claim may not carry the whole sentence, a neighbouring passage may say the same. So
+one blind verification call (`paraphrase_verifier`) sees only the displayed pair and judges
+whether each text conveys everything the other does; the record is kept only when its verdict
+(equivalent / non-equivalent) equals the constructed label. Disagreements and ambiguous answers
+are skipped, never retried towards the expected label. Labels are silver
+(`generation.label_quality`); `generation.upstream` names the upstream record.
+
+The target keeps a reason (`explanation`) naming the changed property and quoting the changed
+wording of text_b. The graded mode (STS 0-5) is not generated.
 """
 
 from __future__ import annotations
@@ -36,14 +43,15 @@ from difflib import SequenceMatcher
 from czech_bench.text import words
 
 from .. import units
-from ..det.common import rechecked
-from ..interfaces import LocalGenerator, Reject, Sampler
+from ..answers import parse_json
+from ..interfaces import LocalGenerator, Reject, Sampler, Skip, TeacherGenerator
 from ..sample import SpecError
 from ..schema import make_instance, source_ref
+from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, fill
 from .claims import _annotation, _generated
 from .injected import WORD, _plain, apply, modality_edits, negation_edits, number_edits, overlap
 
-VERSION = "1"
+VERSION = "2"
 YES, NO = "parafráze", "není parafráze"
 LABEL_SET = [YES, NO]
 ROUTES = {"rewrite": "rw.paraphrase", "claims": "ext.atomic_claims"}
@@ -354,6 +362,126 @@ class ParaphraseLabel(LocalGenerator):
         return p
 
 
+VERIFY_PROMPT = """Compare the meaning of two Czech texts (training data for Czech language models).
+
+Judge both directions separately:
+- "a_in_b": does text B convey everything text A says (every fact, number, date, name, negation
+  and degree of certainty), so that B could replace A without losing or changing information?
+- "b_in_a": does text A convey everything text B says, without B adding anything?
+Answer "yes", "no", or "unclear" (the texts are too vague, garbled or context-dependent to decide).
+Ignore spelling errors, typos, word order, style and register as long as the meaning is the same.
+
+TEXT A:
+<<<
+{text_a}
+>>>
+
+TEXT B:
+<<<
+{text_b}
+>>>
+
+JSON: {"a_in_b": "yes|no|unclear", "b_in_a": "yes|no|unclear"}"""
+ANSWERS = ("yes", "no", "unclear")
+
+
+def verdict(a_in_b: str, b_in_a: str) -> str:
+    """equivalent (both directions yes), non_equivalent (any no), ambiguous (otherwise)."""
+    if a_in_b == b_in_a == "yes":
+        return "equivalent"
+    if "no" in (a_in_b, b_in_a):
+        return "non_equivalent"
+    return "ambiguous"
+
+
+VERDICT_LABEL = {"equivalent": YES, "non_equivalent": NO}
+
+
+class ParaphraseVerifier(TeacherGenerator):
+    """The constructed label (ParaphraseLabel, recomputed from the recorded derivation) kept only
+    when one blind teacher call on the displayed pair agrees: both directions judged, equivalent
+    or non-equivalent. Disagreement and ambiguous answers skip the record."""
+    name = "paraphrase_verifier"
+    version = VERSION
+    prompt_version = "paraphrase-verify-1"
+    max_output_tokens = 100
+    SUPPORTED = {"mode": ("binary",)}
+    checks = ("the constructed label and reason are recomputed from the recorded derivation (paraphrase_label: "
+              "the upstream paraphrase / claim / contradicting edit, the recorded edit gives text_b)",
+              "valid JSON with yes / no / unclear for both directions",
+              "the blind verdict on the displayed pair (both directions yes: equivalent; any no: non-equivalent) "
+              "equals the constructed label, otherwise the record is skipped; ambiguous answers are skipped")
+    limitations = ("one teacher's judgement of equivalence, no second annotator",
+                   "typos and stylistic flaws of teacher paraphrases remain in positive pairs",
+                   "binary mode only; no graded scores, no entity or role swaps")
+
+    def __init__(self, pool=None):
+        super().__init__(pool)
+        self._label = ParaphraseLabel(pool)
+
+    def generation(self):
+        return {**super().generation(), "label_quality": "silver"}
+
+    def generation_for(self, inst):
+        self._label.records = self.records
+        g = self._label.generation_for(inst)
+        return {**self.generation(), "upstream": g["upstream"]}
+
+    def prompt_template(self):
+        return VERIFY_PROMPT
+
+    def construction(self, inst):
+        self._label.records = self.records
+        return self._label.target(inst)
+
+    def request(self, inst):
+        prompt = fill(VERIFY_PROMPT, text_a=inst["input"]["text_a"], text_b=inst["input"]["text_b"])
+        return {"messages": [{"role": "system", "content": SYSTEM_JSON}, {"role": "user", "content": prompt}],
+                "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
+                "temperature": self.temperature}
+
+    def parse(self, inst, output):
+        d, notes = parse_json(output)
+        for n in notes:
+            self.note(n)
+        got = {k: str(d.get(k, "")).strip().lower() for k in ("a_in_b", "b_in_a")}
+        if any(v not in ANSWERS for v in got.values()):
+            raise Reject('"a_in_b" and "b_in_a" must each be "yes", "no" or "unclear"')
+        return got
+
+    def combine(self, inst, values):
+        try:
+            t = self.construction(inst)
+        except Reject as e:                 # not the teacher's answer: no retry
+            raise Skip(f"the construction does not recompute: {e}") from None
+        got = values["main"]
+        v = verdict(got["a_in_b"], got["b_in_a"])
+        if v == "ambiguous":
+            raise Skip("the verifier finds the pair ambiguous")
+        if VERDICT_LABEL[v] != t["labels"][0]:
+            raise Skip(f"the verifier's blind verdict ({v}) differs from the construction ({t['labels'][0]})")
+        return {**t, "verifier": {**got, "verdict": v}}
+
+    def validate(self, rec, target):
+        p = []
+        try:
+            t = self.construction(rec)
+        except Reject as e:
+            return [f"the construction does not recompute: {e}"]
+        if target.get("labels") != t["labels"] or target.get("explanation") != t["explanation"] or \
+                target.get("label_set") != t["label_set"]:
+            p.append("the target is not the recomputed construction")
+        ver = target.get("verifier") or {}
+        if any(ver.get(k) not in ANSWERS for k in ("a_in_b", "b_in_a")) or \
+                ver.get("verdict") != verdict(ver.get("a_in_b"), ver.get("b_in_a")):
+            p.append("no consistent verifier answer")
+        elif VERDICT_LABEL.get(ver["verdict"]) != t["labels"][0]:
+            p.append("the verifier's verdict is not the constructed label")
+        if rec["input"]["text_a"] == rec["input"]["text_b"]:
+            p.append("the two texts are the same")
+        return p
+
+
 SAMPLERS = [ParaphrasePairs()]
-GENERATORS = [rechecked(ParaphraseLabel)]
-TASKS = {"sem.paraphrase_identify": ("paraphrase_pairs", "paraphrase_label")}
+GENERATORS = [ParaphraseVerifier]
+TASKS = {"sem.paraphrase_identify": ("paraphrase_pairs", "paraphrase_verifier")}

@@ -1,13 +1,13 @@
-# Paraphrase identification (#36): sem.paraphrase_identify from accepted records, no new label
-# inference. Pairs reuse the accepted paraphrases (rw.paraphrase) and claim annotations
+# Paraphrase identification (#36): sem.paraphrase_identify from accepted records. Pairs reuse the accepted paraphrases (rw.paraphrase) and claim annotations
 # (ext.atomic_claims) of earlier smoke runs (upstream_runs) plus a small batch of new paraphrases
 # with the sentence count kept (Gemma 4 31B IT, Apache 2.0, through OpenRouter, thinking off).
-# Labels are known by construction (czech_gen/evaluation/paraphrase.py); no judge.
+# Labels are known by construction (czech_gen/evaluation/paraphrase.py) and kept only when one
+# blind verification call on the displayed pair agrees (both directions; ambiguous: skipped).
 #
 #   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_paraphrase.yaml --out DIR
 #   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/eval_paraphrase.yaml --out DIR
 #   uv run czech-gen sample   ...     # the pairs from the accepted paraphrases and claims
-#   uv run czech-gen generate ...
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run ...   # the blind verification
 #   uv run czech-gen validate ...
 name: eval-paraphrase
 mode: smoke                    # a temporary teacher configuration: never production data
@@ -39,7 +39,7 @@ tasks:
     n: 120
     from_task: [rw.paraphrase, ext.atomic_claims]
     sampler: paraphrase_pairs
-    generator: paraphrase_label
+    generator: paraphrase_verifier
     length_words: [6, 80]
     labels: {parafráze: 1, není parafráze: 1}
     perturbations: {negation: 1, quantity: 1, date: 1, modality: 1, name: 1, temporal: 1, topic_neighbour: 2}

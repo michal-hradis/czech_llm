@@ -302,7 +302,7 @@ class TeacherJobs:
                     if isinstance(v, (int, float)) and v is not None:
                         usage[k] += v
         notes = sorted({n for r in res for n in r.get("notes") or []})
-        g = {**self.gen.generation(), **{k: first.get(k) for k in RUNNER_FIELDS},
+        g = {**self.gen.generation_for(inst), **{k: first.get(k) for k in RUNNER_FIELDS},
              "request_sha256": shas.get("main") if list(shas) == ["main"] else sha16(shas),
              "attempts": state["attempts"], "teacher_profile": self.settings.get("profile"),
              "usage": {k: round(v, 6) for k, v in usage.items()} or None}
