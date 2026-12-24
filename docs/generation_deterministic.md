@@ -925,15 +925,20 @@ modality and certainty; negation of complex sentences and negative concord; nume
 ## Lexical resources, inflection and derivation (#127)
 
 **Resources.** `czech-gen resources fetch [NAME ...]` downloads MorfFlex, DeriNet and the Czech
-Wiktionary dump into `$CZECH_CORPUS_DATA/resources/<name>/` (never into the repository) and
-writes `manifest.json` (title, version, handle, url, licence, date, size and sha256 of every
-file); `czech-gen resources verify` recomputes the checksums (`czech_gen/lexres.py`).
+Wiktionary dump into `$CZECH_CORPUS_DATA/resources/<name>/` (never into the repository) and, on
+the first install, writes `manifest.json` (title, version, handle, url, licence, date, size and
+sha256 of every file); `czech-gen resources verify` recomputes the checksums
+(`czech_gen/lexres.py`). A later `fetch` checks the files against the manifest and fails on any
+difference; an intentional replacement is `fetch --rebaseline NAME` (the old manifest is kept).
+Each process checks a resource file against its manifest once before using it (MorfFlex before
+loading the dictionary, DeriNet before using or building the index cache); the cache records the
+TSV's sha256 and is rebuilt when it is from another file or corrupt.
 
 | Resource | Version | Size | Licence | Use |
 |---|---|---|---|---|
 | morfflex | MorfFlex CZ 2.0 in the MorphoDiTa Czech models 220710 (hdl 11234/1-4794) | 99 MB zip, 3.7 MB dictionary | CC BY-NC-SA 4.0 | `lexres.MorfFlex`: lemma + tag pattern → forms, form → (lemma, tag), via ufal.morphodita (extra `morph`), no guesser |
-| derinet | DeriNet 2.3, 2025-01-29 (hdl 11234/1-5846) | 439 MB TSV | CC BY-NC-SA | `lexres.derinet_index()`: lemma → nodes, parent, children, relation type, semantic label, corpus count; built once (~30 s, 1.3 GB peak) and cached as a 13 MB pickle in `generation/cache/` keyed by the TSV checksum (loads in 2 s) |
-| wiktionary | cswiktionary pages-articles dump of 2026-12-01 | 49 MB bz2 | CC BY-SA 4.0 | downloaded only; no loader yet |
+| derinet | DeriNet 2.3, 2025-01-29 (hdl 11234/1-5846) | 439 MB TSV | CC BY-NC-SA | `lexres.derinet_index()`: lemma → nodes, parent, children, relation type, semantic label, corpus count; built once (~30 s, 1.3 GB peak) and cached as a 13 MB pickle in `generation/cache/` (verify and load: ~3.5 s) |
+| wiktionary | cswiktionary pages-articles dump 20261201 (pinned) | 49 MB bz2 | CC BY-SA 4.0 | downloaded only; no loader yet |
 
 No resource needed an interactive licence acceptance. Generated targets do not inherit the
 licence of a lexicon (project decision); every record names the resource, version and checksum in
@@ -944,36 +949,46 @@ DeriNet file, never excerpts of either.
 
 - noun_phrase / proper_name: a noun with 0–2 adjectives directly before it (amod, positive,
   affirmative); a noun with dual forms (oči, ruce) without adjectives; proper names in the
-  singular only;
+  singular only, place, person and nationality names only (UD NameType; organisation names such
+  as Federal are often indeclinable), not parts of multi-word or foreign names (Det Norske
+  Veritas); a capitalised
+  adjective is part of a name (Česká republika), so the noun is then used alone;
 - adjective: an adjective alone, inflected for a sampled gender, number and case;
 - verb: present tense (imperfective and biaspectual verbs) and imperative.
 
 Every word's MorfFlex lemma is found by analysing its form: the lemma without MorfFlex's technical
 suffixes (pes_^(zvíře), Praha_;G, oko-1) is the UD lemma and the tag agrees with the UD case and
 number; homonymous lemmas are used only when they give the same forms. Nouns go to the requested
-case and number, adjectives to the noun's gender, number and case. MorfFlex's variant mark
-decides the variants: standard_only takes the basic form ("-") and drops a cell with two basic
-forms; all_standard_variants adds the standard variants ("1", člověku / člověkovi) joined with
-" / " (verbs with such a variant in the cell are not used: MorfFlex lists "pones" as a variant of
-"nes"); marks 2–9 are never used.
+case and number, adjectives to the noun's gender, number and case.
+
+**Variants.** MorfFlex's basic mark ("-") is not a stylistic ranking: můžu is basic and the
+neutral mohu a variant ("1"). A cell's standard forms are its basic form and its "1" variants,
+the latter trusted only for known standard alternations: noun dative and locative (člověku /
+člověkovi, zákoně / zákonu) and present-tense verbs (mohu / můžu, musejí / musí). A "1" variant
+anywhere else (a genitive "zákonu", the imperative "pones" of nést) makes the cell uncertain and it
+is not used; marks 2–9 (bookish, archaic, colloquial) are never used. standard_only uses only
+cells with exactly one standard form, so exact match is safe; all_standard_variants lists every
+standard form in Czech alphabetical order joined with " / ", and the instruction says so.
 
 | Mode | Input | Target |
 |---|---|---|
 | single_form | phrase (base form) + form ("7. pád množného čísla", "2. pád jednotného čísla, rod ženský", "2. osoba množného čísla rozkazovacího způsobu") | one record {tvar}; a requested form equal to the base form is mostly skipped |
 | paradigm | phrase; the scope is stated | 7 or 14 records {pad, cislo, tvar}, 6 {osoba, cislo, tvar} (present) or 3 (imperative) |
-| in_context | the UD sentence with "___ (base form)" in place of the phrase (not sentence-initial); the base form has the number of the phrase in the sentence | the original form, used only when MorfFlex generates it for the UD case and number (the basic form in standard_only) |
+| in_context | the UD sentence with "___ (base form)" in place of the phrase (not sentence-initial); the base form has the number of the phrase in the sentence | the original (attested) form, used only when it is the one standard form of its UD case and number, whatever `variants`: the instruction asks for the single form the sentence needs |
 
 **Empty answers:** the singular of a plurale tantum (UD lemma a plural form, no singular form
 under any MorfFlex lemma of that spelling): dveře, kalhoty, noviny.
 
 **lex.derivation** (`czech_gen/det/derivation.py`, route `derinet`). The word is a lower-case
-noun, adjective or verb lemma of a UD sentence, one DeriNet lemma of that part of speech (no
-homonyms) and a MorfFlex lemma. Only DeriNet derivation and conversion edges are followed.
+noun, adjective or verb lemma of a UD sentence, exactly one DeriNet lemma and a MorfFlex lemma of
+that part of speech only: the student sees only the word, so homographs (stát noun / verb) are
+not used. Only DeriNet derivation and conversion edges are followed. DeriNet's labels are
+evidence, not ground truth, so the uncertain relations are conservative.
 
 | Relation | Items |
 |---|---|
-| base_word / root | the parent / the tree root (DeriNet's etymological roots can be remote: ohrožený → hrůza) |
-| diminutive | label Diminutive, or a same-gender noun child ending in -ek, -ko, -eček, -íček, -ečka, -ička, -ečko, -íčko (not -ík: zákoník; a plain -ka only with the label: částka, informatika). DeriNet labels only part of them (domek is unlabelled) |
+| base_word / root | the parent / the tree root, only when the base's stem is visible in the word (DeriNet's etymological roots such as obchodník → jít, ohrožený → hrůza, spor → přít are not used; some transparent alternations such as domeček → dům are lost too) |
+| diminutive | a same-gender noun child with a lower count than the word: labelled Diminutive with a diminutive suffix, or unlabelled ending in -ek, -ko, -eček, -íček, -ečka, -ička, -ečko, -íčko (not -ík: zákoník; a plain -ka only with the label); a list of labelled non-diminutives is excluded (částka, choutka, informatika, pondělek, ...). DeriNet labels only part of them (domek is unlabelled) |
 | female | label Female, or a feminine noun child of a masculine animate noun ending in -ka, -ice, -ová, -yně, -kyně |
 | possessive | label Possessive |
 | aspect_counterpart | label Aspect, in either direction; prefixed perfectives (udělat) are not labelled and not given |
@@ -987,28 +1002,33 @@ Svoboda), have a DeriNet corpus count of at least `min_count` (default 1000; Der
 come from a large reference corpus, so the catalogue's "≥ 3 occurrences in the dataset" is not
 used), are MorfFlex lemmas, distinct, ordered by count and cut to max_items.
 
-**Empty answers** only for diminutive and female, when the word has no child of that kind in
-DeriNet at all, whatever its count (a looser suffix list for diminutives, any feminine noun
-child for female). Possessive, agent and adjective derivatives are productive, so their absence
-in DeriNet is not evidence: never empty.
+**Empty answers** only where they are reliable: a diminutive of an abstract or action noun (-ost,
+-ství, -ení, -ání, -tí, -ence, -ance, -ismus, -ita, -ace, -ika) with no diminutive-like child in
+DeriNet at all, whatever its count. Absence from DeriNet alone is not evidence (female,
+possessive and agent nouns are productive), so no other relation is ever empty.
 
 **Checks.** Validation re-derives the phrase or word from the treebank sentence, MorfFlex and
 DeriNet and recomputes the target.
 
 **Smoke runs** (v0.2 train, n 200 each, `det-inflect` and `det-derivation` on internal storage,
-with `samples.md`): both 200 accepted, 0 rejected, 264 documents tried (64 without a usable
-phrase or word). morph.inflect: 135 single_form, 32 paradigm, 31 in_context, 2 empty (the
-plurale tantum yield is lower than the 5 % share); 110 noun phrase, 36 adjective, 32 verb, 22
-proper name; 2 records with variants. lex.derivation: 44 base_word, 29 adjective, 28
-all_derivatives, 19 root, 19 diminutive, 18 female, 15 abstract_noun, 11 aspect_counterpart, 9
-possessive, 8 agent_noun; 6 empty; 31 with more than one item. Reading the samples: DeriNet's
-labels decide some debatable items (částka and choutka are labelled diminutives); MorfFlex
-2.0 makes some colloquial-leaning forms basic (moci: můžu, můžou), so standard_only can reject
-mohu.
+with `samples.md`), after the #130 review: both 200 accepted, 0 rejected; 272 and 264 documents
+tried. morph.inflect: 137 single_form, 31 paradigm, 31 in_context, 1 empty (peníze); 113 noun
+phrase, 36 adjective, 33 verb, 18 proper name; 1 record with two standard forms (musejí / musí).
+lex.derivation: 44 base_word, 29 adjective, 28 all_derivatives, 19 root, 19 diminutive, 18
+female, 15 abstract_noun, 11 aspect_counterpart, 9 possessive, 8 agent_noun; 6 empty (all
+diminutives of abstract or action nouns); 29 with more than one item.
+
+**Manual check** (stratified by mode × part of speech and by relation, all empty targets). Before
+the last fixes: inflection 2 of 48 wrong (a name's capitalised adjective lower-cased: česká
+republika, jižní Afrika), derivation 5 of 63 doubtful (DeriNet's etymological roots: obchodník →
+jít ×2, zbraň → bránit; nabízet → nabídnout). After them: inflection 0 of 40 plus all 18 proper
+names correct; derivation 1 of 56 doubtful (zpráva → root pravý: visible, but remote); the 6
+empty diminutives (bilance, budoucnost, pravost, zamyšlení, zvýšení, žurnalistika) are reliable.
 
 **Not done:** pronouns, numerals, past tense, past/all scopes, adjective paradigms and names
 with titles (morph.inflect); the UDPipe re-analysis and the Wiktionary cross-check of the
-catalogue; benchmark lemma disjointness.
+catalogue; benchmark lemma disjointness. DeriNet's tree directions are kept (all_derivatives of
+nabízet includes nabídnout).
 
 ## Not generated here, and other limits
 

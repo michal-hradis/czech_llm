@@ -8,7 +8,11 @@ are used only when they give the same forms):
 
 * noun_phrase: a common noun with 0-2 agreeing adjectives directly before it (amod, positive
   degree, not negated): "nový zákon", "Česká národní banka";
-* proper_name: the same with a proper noun as the head (Praha, Salinger), singular forms only
+* proper_name: the same with a proper noun as the head (Praha, Salinger), singular forms only;
+  place, person and nationality names (UD NameType Geo, Giv, Sur, Nat; not organisation and other
+  names, often foreign and indeclinable: Federal), not part of a multi-word or foreign name (Det
+  Norske Veritas); a capitalised adjective is part of a name (Česká republika), so the noun is
+  then used alone
   (a possessive adjective such as Karlův is not a regular adjective: "Karlův most" gives "most");
 * adjective: an adjective alone, inflected for a requested gender, number and case;
 * verb: a verb (present tense, imperative).
@@ -21,19 +25,23 @@ nominative singular (the nominative plural of a noun with no singular forms; in_
 nominative of the number the phrase has in the sentence).
 
 **Variants.** MorfFlex marks variant forms in tag position 15: "-" the basic form, "1" a
-standard variant (člověku / člověkovi), 2-9 bookish, archaic, colloquial or rare forms (never
-used). standard_only: the basic form, and a cell with more than one basic form is not used;
-all_standard_variants: the basic and standard-variant forms, joined with " / " (a phrase: every
-combination, at most four). Verbs with a standard variant in a requested cell are not used in
-all_standard_variants mode (MorfFlex lists prefixed forms such as "pones" as variants of "nes").
+standard variant, 2-9 bookish, archaic, colloquial or rare forms (never used). The basic mark is
+not a ranking (můžu is "-", the stylistically neutral mohu "1"), so a cell's standard forms are
+its basic form and its "1" variants, the latter trusted only for the known alternations (noun
+dative and locative: člověku / člověkovi, zákoně / zákonu; present-tense verbs: mohu / můžu); a
+"1" variant elsewhere (a noun genitive "zákonu", imperative "pones") makes the cell uncertain and
+it is not used. standard_only: only cells with exactly one standard form (unambiguous for exact
+match); all_standard_variants: every standard form, alphabetically, joined with " / " (a phrase:
+every combination, at most four; the instruction states the order).
 
 **Modes.** single_form: phrase + the requested form (case and number; for an adjective also
 gender; for a verb person and number of the present tense or imperative); paradigm: all cells
 of the scope (singular, plural or both: 7 cases each; present: 6 persons; imperative: 2nd
 singular, 1st and 2nd plural) as records {pad, cislo, tvar} or {osoba, cislo, tvar};
 in_context: the UD sentence with the phrase replaced by "___ (base form)", the target is the
-original form, used only when MorfFlex generates it for the UD case and number (and it is the
-basic form in standard_only mode). Present tense only of imperfective (and biaspectual) verbs.
+original (attested) form, used only when it is the one standard form MorfFlex has for its UD case
+and number (whatever `variants`: a single, exact answer). Present tense only of imperfective (and
+biaspectual) verbs.
 
 **Empty answers** (the catalogue's edge case, `empty_share`): the singular of a plurale tantum,
 a noun that UD lemmatises as a plural form (dveře, kalhoty, noviny) and that MorfFlex has no
@@ -57,7 +65,7 @@ from . import ud
 from .agreement import passage_tokens
 from .common import DetSampler, configured_values
 
-VERSION = "1"
+VERSION = "2"
 
 CASE = {"Nom": "1", "Gen": "2", "Dat": "3", "Acc": "4", "Voc": "5", "Loc": "6", "Ins": "7"}
 NUMBER = {"Sing": "S", "Plur": "P", "Dual": "P"}
@@ -75,6 +83,8 @@ IMPERATIVE = [("2", "S"), ("1", "P"), ("2", "P")]
 WORD = re.compile(r"^[^\W\d_]+(-[^\W\d_]+)?$")
 MAX_COMBINATIONS = 4
 GAP = "___"
+NAME_TYPES = ("Geo", "Giv", "Sur", "Nat")   # places, persons, nationalities (not organisations: often indeclinable)
+TRUSTED_CASES = "36"            # noun cases whose MorfFlex "1" variants are standard alternatives
 
 _LEX = None
 
@@ -102,13 +112,41 @@ def allowed_variants(variants: str) -> tuple[str, ...]:
     return ("-",) if variants == "standard_only" else lexres.STANDARD_VARIANTS
 
 
-def pick(cands: list[tuple[str, str]], allowed: tuple[str, ...]) -> list[str] | None:
-    """The forms of a cell: the basic form (one only), then the standard variants if allowed."""
+_ALPHABET = "a b c č d ď e f g h ch i j k l m n ň o p q r ř s š t ť u v w x y z ž".split()
+_RANK = {c: k for k, c in enumerate(_ALPHABET)}
+_BASE = str.maketrans("áéěíóúůý", "aeeiouuy")
+
+
+def czech_key(text: str) -> tuple:
+    """Czech alphabetical order (ch after h; č, ř, š, ž, ď, ť, ň separate letters; the vowel
+    lengths and ě sort as the plain vowel, then break ties)."""
+    t = text.lower()
+    base, prim, k = t.translate(_BASE), [], 0
+    while k < len(base):
+        if base.startswith("ch", k):
+            prim.append(_RANK["ch"])
+            k += 2
+            continue
+        prim.append(_RANK.get(base[k], 100 + ord(base[k])))
+        k += 1
+    return tuple(prim), t
+
+
+def pick(cands: list[tuple[str, str]], allowed: tuple[str, ...], trusted: bool) -> list[str] | None:
+    """The standard forms of a cell, alphabetically, or None if the cell is uncertain.
+
+    MorfFlex's basic form ("-", exactly one) and its standard variants ("1"). A "1" variant is
+    taken as an equally valid standard form only where `trusted` (the known alternations: noun
+    dative / locative -u / -ovi / -ě, present-tense verbs: člověku / člověkovi, mohu / můžu);
+    elsewhere it makes the cell uncertain. MorfFlex's basic mark is not a ranking of the
+    variants (mohu is "1", můžu "-"), so standard_only uses only cells with one standard form."""
     basic = sorted({f for f, t in cands if t[14] == "-"})
     if len(basic) != 1:
         return None
-    rest = sorted({f for f, t in cands if t[14] in allowed and t[14] != "-"} - set(basic))
-    return basic + rest
+    var1 = sorted({f for f, t in cands if t[14] == "1"} - set(basic))
+    if var1 and (not trusted or "1" not in allowed):
+        return None
+    return sorted(basic + var1, key=czech_key)
 
 
 # ----------------------------------------------------------------------------- nominal cells
@@ -142,7 +180,7 @@ def word_forms(word: list, gender: str, number: str, case: str, allowed) -> list
     out = None
     for lem in ids:
         c = noun_cands(lem, number, case) if kind == "N" else adj_cands(lem, gender, number, case)
-        forms = pick(c, allowed)
+        forms = pick(c, allowed, kind == "N" and case in TRUSTED_CASES)
         if forms is None or (out is not None and forms != out):
             return None
         out = forms
@@ -162,7 +200,7 @@ def phrase_cell(words: list, number: str, case: str, allowed) -> list[str] | Non
     per_word = [word_forms(w, gender, number, case, allowed) for w in words]
     if any(f is None for f in per_word):
         return None
-    combos = [" ".join(c) for c in itertools.product(*per_word)]
+    combos = sorted((" ".join(c) for c in itertools.product(*per_word)), key=czech_key)
     if len(combos) > MAX_COMBINATIONS:
         return None
     return combos
@@ -198,11 +236,9 @@ def verb_cell(ids: list[str], kind: str, person: str, number: str, allowed) -> l
                  and t[10] == "A" and t[11] == "A"]
         else:
             c = [(f, t) for f, t in p if t[1] == "i" and t[3] == number and t[7] == person and t[10] == "A"]
-        forms = pick(c, allowed)
+        forms = pick(c, allowed, kind == "present")      # imperative variants (pones) are not trusted
         if forms is None or (out is not None and forms != out):
             return None
-        if len(allowed) > 1 and len(forms) > 1:
-            return None           # verbs: no standard variants (see the module docstring)
         out = forms
     return out
 
@@ -296,6 +332,15 @@ def noun_phrases(toks: list[dict]) -> list[dict]:
                 and toks[j]["udeprel"] == "amod" and _plain(toks[j]) and toks[j]["end"] < t["start"]:
             mods.insert(0, j)
             j -= 1
+        if any(toks[m]["form"][:1].isupper() for m in mods if m > 0):
+            mods = []                 # a capitalised adjective is part of a name (Česká republika, Jižní Afrika)
+        if mods and mods[0] == 0 and toks[mods[0]]["lemma"][:1].isupper():
+            mods = []
+        if t["upos"] == "PROPN" and (t["udeprel"] == "flat" or (t.get("feats") or {}).get("NameType") not in NAME_TYPES
+                                     or any(x["h"] == k and (x["udeprel"] == "flat" or
+                                                             (x.get("feats") or {}).get("Foreign") == "Yes")
+                                            for x in toks)):
+            continue                  # a part of a multi-word or foreign name (Det Norske Veritas), an organisation
         words = [["A", adj_ids(toks[m])] for m in mods] + [["N", ids]]
         if any(not w[1] for w in words):
             words, mods = [["N", ids]], []
@@ -369,14 +414,19 @@ def plan_target(plan: dict, params: dict) -> dict:
             return adjective_cell(words[0][1], cell[2], cell[0], cell[1], allowed)
         return verb_cell(words[0][1], cell[0], cell[1], cell[2], allowed)
 
-    if mode in ("single_form", "in_context"):
+    if mode == "in_context":
+        # the attested form, and only where it is the one standard form of its cell, so the
+        # single answer asked for is exact
+        allowed = ("-",)
+        forms = one(tuple(plan["cell"]))
+        if forms != [plan["original"]]:
+            raise Reject("the original form is not the one standard form of its case and number")
+        return {"fields": {"tvar": {"type": "str"}}, "records": [{"tvar": plan["original"]}]}
+    if mode == "single_form":
         forms = one(tuple(plan["cell"]))
         if forms is None:
             raise Reject("the requested form cannot be generated unambiguously")
         recs = [{"tvar": " / ".join(forms)}] if forms else []
-        if mode == "in_context":
-            if not forms or plan["original"] not in forms:
-                raise Reject("the original form is not the generated form of its case and number")
         return {"fields": {"tvar": {"type": "str"}}, "records": recs}
     rows = []
     for cell in cells(pos, params["paradigm_scope"]):

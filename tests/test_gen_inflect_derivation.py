@@ -45,13 +45,19 @@ PRESENT = [("S", "1", "nesu"), ("S", "2", "neseš"), ("S", "3", "nese"), ("P", "
            ("P", "3", "nesou")]
 LEXICON = dict([
     _noun("zákon", "I", "zákon zákona zákonu zákon zákone zákonu zákonem".split(),
-          "zákony zákonů zákonům zákony zákony zákonech zákony".split(), [("zákoně", "S", "6", "1")]),
+          "zákony zákonů zákonům zákony zákony zákonech zákony".split(), [("zákoně", "S", "6", "1"), ("zákonu", "S", "2", "1")]),
     _noun("dveře", "F", None, "dveře dveří dveřím dveře dveře dveřích dveřmi".split()),
     _noun("Praha_;G", "F", "Praha Prahy Praze Prahu Praho Praze Prahou".split(), None),
     _noun("dům", "I", "dům domu domu dům dome domě domem".split(), None),
     _noun("domek", "I", ["domek"], None), _noun("domeček", "I", ["domeček"], None),
     _noun("učitel", "M", ["učitel"], None), _noun("učitelka", "F", ["učitelka"], None),
     _noun("pes_^(zvíře)", "M", "pes psa psovi psa pse psovi psem".split(), None),
+    _noun("existence", "F", ["existence"], None), _noun("pojišťovna", "F", ["pojišťovna"], None),
+    _noun("Veritas", "I", ["Veritas", "Veritas"], None), _noun("certifikace", "F", ["certifikace"] * 7, None),
+    _adj("český", {("F", "S"): "česká české české českou česká české českou".split()}), _noun("část", "F", ["část"], None),
+    _noun("částka", "F", ["částka"], None), _noun("stát-1", "I", ["stát"], None),
+    ("stát-2", [("stát", "Vf--------A-I--")]),
+    ("moci", [("můžu", "VB-S---1P-AAI--"), ("mohu", "VB-S---1P-AAI-1"), ("může", "VB-S---3P-AAI--")]),
     _adj("nový", NOVY), _adj("učitelův", {("M", "S"): ["učitelův"] * 7}), _adj("psí", {("M", "S"): ["psí"] * 7}),
     ("nést", [(f, f"VB-{n}---{p}P-AAI--") for n, p, f in PRESENT]
      + [("nes", "Vi-S---2--A-I--"), ("nesme", "Vi-P---1--A-I--"), ("neste", "Vi-P---2--A-I--"),
@@ -95,13 +101,25 @@ SENTS = {
     "i3": ("Muži nesou kufry.", [
         ("Muži", "muž", "NOUN", "Case=Nom|Number=Plur", 2, "nsubj"), ("nesou", "nést", "VERB", "Number=Plur|Person=3", 0, "root"),
         ("kufry", "kufr", "NOUN", "Case=Acc|Number=Plur", 2, "obj"), (".", ".", "PUNCT", "_", 2, "punct")]),
+    "i5": ("Firma prošla certifikací Det Norske Veritas a Česká pojišťovna také.", [
+        ("Firma", "firma", "NOUN", "Case=Nom|Number=Sing", 2, "nsubj"), ("prošla", "projít", "VERB", "_", 0, "root"),
+        ("certifikací", "certifikace", "NOUN", "Case=Ins|Number=Sing", 2, "obl"),
+        ("Det", "Det", "PROPN", "Foreign=Yes", 3, "nmod"), ("Norske", "Norske", "PROPN", "Foreign=Yes", 4, "flat"),
+        ("Veritas", "Veritas", "PROPN", "Case=Gen|NameType=Oth|Number=Sing", 4, "flat"), ("a", "a", "CCONJ", "_", 9, "cc"),
+        ("Česká", "český", "ADJ", "Case=Nom|Gender=Fem|Number=Sing|Degree=Pos|Polarity=Pos", 9, "amod"),
+        ("pojišťovna", "pojišťovna", "NOUN", "Case=Nom|Gender=Fem|Number=Sing", 2, "conj"),
+        ("také", "také", "ADV", "_", 9, "advmod"), (".", ".", "PUNCT", "_", 2, "punct")]),
     "i4": ("Bydlíme v Praze.", [
         ("Bydlíme", "bydlet", "VERB", "_", 0, "root"), ("v", "v", "ADP", "_", 3, "case"),
-        ("Praze", "Praha", "PROPN", "Case=Loc|Gender=Fem|Number=Sing", 1, "obl"), (".", ".", "PUNCT", "_", 1, "punct")]),
+        ("Praze", "Praha", "PROPN", "Case=Loc|Gender=Fem|NameType=Geo|Number=Sing", 1, "obl"), (".", ".", "PUNCT", "_", 1, "punct")]),
     "d1": ("Učitel má dům a psa.", [
         ("Učitel", "učitel", "NOUN", "Case=Nom|Number=Sing", 2, "nsubj"), ("má", "mít", "VERB", "_", 0, "root"),
         ("dům", "dům", "NOUN", ACC_SG_I, 2, "obj"), ("a", "a", "CCONJ", "_", 5, "cc"),
         ("psa", "pes", "NOUN", "Animacy=Anim|Case=Acc|Gender=Masc|Number=Sing", 3, "conj"), (".", ".", "PUNCT", "_", 2, "punct")]),
+    "d2": ("Část existence státu.", [
+        ("Část", "část", "NOUN", "Case=Nom|Number=Sing", 0, "root"),
+        ("existence", "existence", "NOUN", "Case=Gen|Number=Sing", 1, "nmod"),
+        ("státu", "stát", "NOUN", "Case=Gen|Number=Sing", 2, "nmod"), (".", ".", "PUNCT", "_", 1, "punct")]),
 }
 FILE = "cs_lx-ud-train.conllu"
 
@@ -117,6 +135,12 @@ DERINET = [  # id, lemma, pos, feats, parent, rel, count
     ("2.4", "učitelová", "NOUN", "Gender=Fem", "2.1", "SemanticLabel=Female&Type=Derivation", 90),
     ("3.0", "pes", "NOUN", "Gender=Masc&Animacy=Anim", "", "", 500000),
     ("3.1", "psí", "ADJ", "", "3.0", "Type=Derivation", 90000),
+    ("4.0", "existence", "NOUN", "Gender=Fem", "", "", 250000),
+    ("4.1", "existenční", "ADJ", "", "4.0", "Type=Derivation", 30000),
+    ("5.0", "část", "NOUN", "Gender=Fem", "", "", 900000),
+    ("5.1", "částka", "NOUN", "Gender=Fem", "5.0", "SemanticLabel=Diminutive&Type=Derivation", 400000),
+    ("6.0", "stát", "NOUN", "Gender=Masc&Animacy=Inan", "", "", 900000),
+    ("7.0", "stát", "VERB", "", "", "", 800000),
 ]
 
 
@@ -185,10 +209,35 @@ def test_phrase_cells_and_variants(lx):
     w = c["words"]
     assert IF.phrase_base(w) == "nový zákon"
     assert IF.phrase_cell(w, "P", "7", ("-",)) == ["novými zákony"]
-    assert IF.phrase_cell(w, "S", "6", ("-",)) == ["novém zákonu"]
-    assert IF.phrase_cell(w, "S", "6", ("-", "1")) == ["novém zákonu", "novém zákoně"]
+    # two standard locatives (a trusted alternation): not a single answer, both listed alphabetically
+    assert IF.phrase_cell(w, "S", "6", ("-",)) is None
+    assert IF.phrase_cell(w, "S", "6", ("-", "1")) == ["novém zákoně", "novém zákonu"]
+    # a "1" variant outside the trusted alternations (genitive zákonu) makes the cell uncertain
+    assert IF.phrase_cell(w, "S", "2", ("-",)) is None and IF.phrase_cell(w, "S", "2", ("-", "1")) is None
+    # MorfFlex marks the neutral mohu as a variant of můžu: never one "basic" answer
+    assert IF.verb_cell(["moci"], "present", "1", "S", ("-",)) is None
+    assert IF.verb_cell(["moci"], "present", "1", "S", ("-", "1")) == ["mohu", "můžu"]
+    assert IF.verb_cell(["moci"], "present", "3", "S", ("-",)) == ["může"]
     assert IF.nominal_label("P", "7") == "7. pád množného čísla"
     assert IF.adjective_cell(["nový"], "M", "P", "1", ("-",)) == ["noví"]
+
+
+def test_name_parts_are_not_inflected_as_common_phrases(lx):
+    cs = IF.noun_phrases(_toks("i5"))
+    # Veritas: part of a flat foreign name; Česká pojišťovna: the capitalised adjective is not used
+    assert not any(c["pos"] == "proper_name" for c in cs)
+    assert all(len(c["toks"]) == 1 for c in cs)
+
+
+def test_in_context_is_the_single_attested_form(lx):
+    w = [["A", ["nový"]], ["N", ["zákon"]]]
+    for variants in ("standard_only", "all_standard_variants"):
+        p = {"mode": "in_context", "pos": "noun_phrase", "variants": variants}
+        t = IF.plan_target({"words": w, "cell": ["P", "7"], "original": "novými zákony"}, p)
+        assert t["records"] == [{"tvar": "novými zákony"}]
+        # several valid dictionary forms (zákoně / zákonu): no exact single answer, not used
+        with pytest.raises(IF.Reject):
+            IF.plan_target({"words": w, "cell": ["S", "6"], "original": "novém zákonu"}, p)
 
 
 def test_plurale_tantum_is_empty_and_verbs(lx):
@@ -261,12 +310,19 @@ def test_derinet_index_and_relations(lx):
     assert DV.items(_node("učitelka"), "root", "direct", 1, 1000) == ["učit"]
     assert DV.items(uc, "possessive", "direct", 3, 1000) == ["učitelův"]
     assert DV.items(_node("pes"), "female", "direct", 3, 1000) == []
-    assert DV.DerivationUdWords._empty_ok(_node("pes"), "female")
+    assert not DV.DerivationUdWords._empty_ok(_node("pes"), "female")        # absence is not evidence
     assert not DV.DerivationUdWords._empty_ok(dum, "diminutive")
+    assert DV.DerivationUdWords._empty_ok(_node("existence"), "diminutive")   # an abstract noun
+    assert DV.items(_node("část"), "diminutive", "direct", 3, 1000) == []      # a labelled non-diminutive
+    toks = _toks("d2")
+    assert DV.node_of(toks[2], 1000) is None                                   # stát: noun and verb
+    # root / base word only when visible in the word (not DeriNet's deep etymology)
+    assert DV.visible("náročný", "nárok") and DV.visible("prodat", "dát")
+    assert not DV.visible("obchodník", "jít") and not DV.visible("ohrožený", "hrůza")
 
 
 def test_derivation_records_validate_and_present(lx, tmp_path):
-    docs = [_udoc(500 + k, ["d1"]) for k in range(12)]
+    docs = [_udoc(500 + k, ["d1"] if k % 2 else ["d2"]) for k in range(12)]
     pool = SourcePool(docs, Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
     pres = Presenter(CAT, load_spec(), {"default_share": 0.4})
     tid = "lex.derivation"
@@ -285,7 +341,8 @@ def test_derivation_records_validate_and_present(lx, tmp_path):
         seen += acc
     got = {(r["parameters"]["relation"], r["input"]["word"], tuple(r["target"]["items"])) for r in seen}
     assert ("base_word", "učitel", ("učit",)) in got
-    assert ("female", "učitel", ("učitelka",)) in got and ("female", "pes", ()) in got
+    assert ("female", "učitel", ("učitelka",)) in got and ("diminutive", "existence", ()) in got
+    assert not any(not items and rel != "diminutive" for rel, _w, items in got)
     assert any(rel == "diminutive" and w == "dům" for rel, w, _ in got)
     r = next(r for r in seen if r["target"]["items"])
     assert g.validate(r, {"items": ["x", "x"]})

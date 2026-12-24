@@ -586,12 +586,14 @@ tasks:
         when: {mode: [in_context]}
         note: the gap and the phrase in parentheses
         text: ["Výraz v závorce za mezerou (___) dej do tvaru, který věta vyžaduje, a napiš jen tento tvar.", "Doplň do mezery (___) výraz ze závorky ve správném tvaru; odpověz jen doplněným tvarem."]
+      # in_context asks for the one form the sentence needs (the gap clause); records whose
+      # cell has two standard forms are never made in standard_only mode
       - param: variants
-        when: {variants: [all_standard_variants]}
-        text: ["Má-li tvar více spisovných podob, uveď všechny a odděl je lomítkem („ / “).", "Pokud existuje více spisovných variant tvaru, napiš všechny, oddělené lomítkem („ / “)."]
+        when: {variants: [all_standard_variants], mode: [single_form, paradigm]}
+        text: ["Má-li tvar více spisovných podob, uveď všechny v abecedním pořadí a odděl je lomítkem („ / “).", "Pokud existuje více spisovných podob tvaru, napiš všechny, seřazené abecedně a oddělené lomítkem („ / “)."]
       - param: variants
-        when: {variants: [standard_only]}
-        text: ["Uveď jen základní spisovný tvar, bez variant.", "Stačí základní spisovná podoba, varianty neuváděj."]
+        when: {variants: [standard_only], mode: [single_form, paradigm]}
+        text: ["Uveď spisovný tvar.", "Tvar napiš ve spisovné podobě."]
     unstated: {pos: the phrase shows it}
     supported: {pos: [noun_phrase, proper_name, adjective, verb],
                 paradigm_scope: [singular, plural, both, present, imperative]}
@@ -601,8 +603,9 @@ tasks:
     input: [{field: sentence, kind: sentence}]
 
   lex.derivation:
-    # only diminutive and female answers can be empty (no such derivative in DeriNet at all)
-    empty: {relation: [diminutive, female]}
+    # only diminutive answers can be empty (abstract and action nouns), so the clause is added to
+    # every diminutive request and does not give the answer away
+    empty: {relation: [diminutive]}
     partition: {}
     input_placeholders: [word]
     stated:
