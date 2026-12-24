@@ -101,6 +101,14 @@ seeds:
     0: {when: {length: [short_paragraph]}, states: [length]}
     1: {when: {length: [one_sentence]}, states: [length]}
     2: {exclude: "a village chronicle from notes; the records are books and periodicals"}
+  gen.minimal_pairs:
+    0: {when: {property: [negation], n_sentences: [1]}, states: [property, keep]}
+    1: {when: {property: [date]}, states: [keep, omit]}
+    2: {exclude: "number of the subject is not generated (negation, date and quantity only)"}
+    3: {states: [keep, pair]}
+    4: {states: [keep]}
+    5: {states: [keep]}
+    6: {when: {property: [negation]}, states: [property, keep]}
   gen.question_for_answer:
     0: {when: {mode: [question]}, states: [answer]}
     1: {when: {mode: [multiple_choice], n_distractors: [3]}, states: [answer, mode, n_distractors]}

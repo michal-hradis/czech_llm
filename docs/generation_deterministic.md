@@ -73,6 +73,7 @@ and article-split routes (`prod2_local*.yaml`, `prod2_teacher.yaml`;
 | `morph.text_restore` (route `tool_silver`) | `text_restore_from_lemmas` → `restore_from_tool_lemmas` | Derived from tool-route `morph.lemmatize` records; features from the same stored annotation; no OCR. | as the UD route |
 | `morph.word_extract`, `ext.lexical_match` any_form (route `tool_silver`) | `tool_word_passages` → `tool_word_spans`, `tool_lexical_passages` → `tool_lexical_spans` | The UD-route plans over the stored tool annotation (predicted UPOS, features, relations, lemmas); silver. | as the UD routes |
 | `morph.agreement_transform` (route `ud_gold`) | `agreement_ud_passages` → `agreement_rules` | 1–5 UD sentences narrated in the first person singular; the narrator's gendered words (l-participles, past být, predicative adjectives and passive participles) get the other gender. Every new form must be attested ≥ 2 times in the UD treebanks with ≥ 95 % of its lemma+features (otherwise the passage goes to the teacher route). See [Agreement transforms](#agreement-transforms-28).<br>**Unchanged:** 7 % (fem->masc of an already masculine passage, or the reverse). **Config:** `configs/generation/det_agreement_ud.yaml`. | category gender; direction masc->fem / fem->masc |
+| `gen.minimal_pairs` (route `ud_gold`) | `minimal_pair_passages` → `minimal_pair_rules` | 1–3 UD sentences of one paragraph changed in one property by rule (see [Minimal pairs](#minimal-pairs-28)): negation of the predicate of one-clause sentences (form attested in the UD treebanks), an explicit new date / year or every year shifted, a number in digits replaced within its agreement class or ×10. The target is {puvodni, zmenena} per sentence with the property; every changed sentence is re-analysed with UDPipe.<br>**Empty:** 10 % of date and quantity instances have no sentence with the property (`[]`). **Config:** `configs/generation/det_minimal_pairs.yaml`. | property negation / date / quantity; n_sentences 1–3 |
 | `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
 | `rw.entity_replace` | `person_mentions` → `rename_target` | The instruction names one person (first name and surname) and a new name of the same gender. Template sentences (all seven cases, prepositions, agreeing verbs, titles, addresses) mention the person n_mentions times and 0–3 distractor people: another person, the same first name, a family member of the other gender (Nováková next to Novák), a similar surname (Nováček), the same surname with another first name. Names come from an explicit declension table (12 + 12 first names, 22 surname families; see [Renaming a person](#renaming-a-person-58)). **Synthetic:** the sentences with 0–3 neutral fillers form the passage (the sampled document is only the sampling unit). **Insertion:** the sentences go, in order, after sentence ends of a clean contemporary passage that holds no surname form of the table. The target replaces each mention of the person by the new name in the same case and form. Run config `configs/generation/det_entity_rename.yaml` (#58). | gender male / female; mention_style full_name / full_and_surname; n_mentions 0–6 |
 | `rw.register_transfer` (route `colloquial_injection`, target_register `standard_from_colloquial`) | `colloquial_forms` → `standard_original` | 1–4 standard sentences of the UD Czech treebanks get common colloquial forms (obecná čeština) in a seeded 50–90 % of the words a rule applies to, chosen by the manual UPOS, lemma and features: adjective endings -ej / -ýho / -ýmu / -ým / -ejch / -ejm / -ejma / -ý for -é, instrumental plural -ama / -ema, sem / sme / ste, the protetic v- (von, vokno, vobchod), bejt, mlíko, polívka. The original span is the target; only the injected forms differ (keep_vocabulary true). A share (`unchanged_share`) is already standard and stays unchanged. Run config `configs/generation/det_colloquial.yaml` (#34). | sentences 1–4; unchanged_share |
@@ -885,6 +886,39 @@ Unchanged instances (7 %): the direction asks for the gender the narrator alread
 **Not generated** (deferred): person changes (2nd ↔ 3rd, several referents), present ->
 past/future (aspect choice, perfective future), feminine and neuter subjects for number, pronominal
 subjects, každý → všichni rewrites, named subjects for number, and passages with mixed narrators.
+
+## Minimal pairs (#28)
+
+`czech_gen/det/minimal_pairs.py` makes gen.minimal_pairs from the manual annotation of the UD Czech
+treebanks (route `ud_gold`): 1–3 consecutive sentences of one paragraph (5–40 words, no direct
+speech) and a requested change (`property`, given text); one record {puvodni, zmenena} per
+sentence that has the property. MorfFlex is not available, so only properties whose change is a
+form of the same lemma attested in the treebanks, or a number, are made.
+
+| Property | Change | Passages refused |
+|---|---|---|
+| negation (`zápor`) | every sentence negated at its predicate: the finite verb or l-participle (podpořil → nepodpořil, by přišel → by nepřišel), the future auxiliary (bude → nebude), the copula (je → není) or the passive auxiliary; the new form is the lemma+UPOS+features form with Polarity=Neg attested ≥ 2 times and ≥ 95 % | another clause (advcl, ccomp, csubj, acl, parataxis), coordinated predicates, an existing negation, an imperative, a question or exclamation, interrogative and relative words, words whose meaning or form changes under negation (někdo → nikdo, každý, všichni, už, ještě, také, jen, až, …), a lemma without an attested negative form |
+| date | day-month dates (12. května [1920]) and years after roku / v roce / rok / r.: an explicit new date or year for a one-sentence instance (`datum na 14. května 1920`, new days 1–28; `rok na 1925`, ±20 years), or every year shifted by 1–10 years (`každý letopočet o 3 roky později`) | a numeric date (12. 5.), a year range, any other four-digit number 1000–2099, a day-month date without a year in a shift instance |
+| quantity | a number in digits counting a following noun (UD nummod): an explicit new number of the same agreement class for a one-sentence instance (`počet na 85`; 2–4 stays 2–4, five and more stays five and more, not ending in 1–4 above 20; within a factor of about three), or every number ten times larger (no 2–4 then) | a numeral in words, a decimal or separated number, an ordinal, a number of thousands or millions (300 tisíc), a number that does not count a following noun (linka 900), 1 or a number ending in 1–4 above 20 |
+
+**Empty answers.** `edge_share` (0.1) of the date and quantity instances have no sentence with the
+property (the target is []); negation instances change every sentence.
+
+**Checks.** Validation recomputes the target from the treebank and the recorded change. Every
+changed sentence is re-analysed with UDPipe (the #52 model, spec `annotation`): the same number of
+words, changed words only those of the property (a negated word keeps its lemma with
+Polarity=Neg, by the tool or by a UD treebank reading of the form; a date: a day, month or year; a
+quantity: a number).
+
+**Smoke run** (v0.2 train, n 240, `det-minimal-pairs-smoke` on internal storage): 240 accepted, 0
+rejected by the UDPipe re-check, 817 documents tried; 117 negation, 58 date (11 empty), 65 quantity
+(5 empty); 201 one-sentence instances. Yield per tried passage is lowest for quantity (most numbers
+are in words, decimals or thousands) and dates (few explicit dates), hence the config's property
+weights. Reading 26 records: the changes are grammatical; negation of a sentence with a manner
+adverb in front can sound odd (Skvěle nevstoupil …).
+
+**Not generated** (the catalogue's teacher or MorfFlex cases): number, tense, person_name, place,
+modality and certainty; negation of complex sentences and negative concord; numerals in words.
 
 ## Not generated here, and other limits
 
