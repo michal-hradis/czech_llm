@@ -305,7 +305,7 @@ tasks:
       - {name: text, description: one or more sentences (each is changed separately)}
       - {name: property, description: "the property to change and, if relevant, the new value (e.g. 'zápor', 'datum na 14. května', 'jistota -> nejistota')"}
     sources:
-      resources: [dataset_contemporary, dataset_historical, udpipe, morfflex, teacher_llm, judge_llm]
+      resources: [dataset_contemporary, dataset_historical, ud_czech, udpipe, morfflex, teacher_llm, judge_llm]
       select: {text_origin: [born_digital, transcription, ocr_corrected]}
       unit: sentence
       length_words: [5, 40]
@@ -332,6 +332,36 @@ tasks:
         quantities (value replacement with inflection of the governing noun). Modality, certainty,
         and irregular cases (negative concord: "někdo" -> "nikdo") by the teacher.
       resources: [udpipe, morfflex, teacher_llm, judge_llm]
+      routes:
+        ud_gold:
+          method: annotation
+          description: >-
+            Negation, date and quantity on 1-3 consecutive sentences of a UD Czech treebank
+            paragraph (no direct speech), each by rule from the manual annotation
+            (czech_gen.det.minimal_pairs). Negation: the predicate of a one-clause sentence
+            (finite verb or l-participle, future auxiliary bude, copula, passive auxiliary) gets
+            the form of its lemma, UPOS and features with Polarity=Neg attested in the UD
+            treebanks (at least twice, one form for 95 %; MorfFlex is not installed); sentences
+            with another clause, coordinated predicates, an existing negation, an imperative or a
+            word whose meaning or form changes under negation (někdo, každý, všichni, už, ještě,
+            také, jen, ...) are not used, and every sentence of the instance is negated. Date:
+            day-month dates (12. května [1920]) and years after roku / v roce / rok / r.; an
+            explicit new date or year for one sentence ("datum na 14. května 1920", "rok na
+            1925"; new days 1-28) or every year shifted by 1-10 years; a numeric date, a year
+            range or any other four-digit number 1000-2099 makes the passage unusable. Quantity:
+            a number in digits counting a noun (nummod), replaced within its agreement class
+            (2-4, or five and more not ending in 1-4 above 20) so that nothing else changes: an
+            explicit new number for one sentence ("počet na 85") or every number ten times
+            larger. edge_share (0.1) of date and quantity instances have no sentence with the
+            property (target []). Every changed sentence is re-analysed with UDPipe. Number,
+            tense, names, place, modality and certainty are not generated.
+          resources: [ud_czech, udpipe]
+          select: {requires: [ud_annotation]}
+          length_words: [5, 40]
+          validation:
+            - the target is recomputed from the treebank and the recorded change
+            - every negated word is the attested Polarity=Neg form of the same lemma, UPOS and features
+            - "UDPipe re-analysis: the same number of words, changed words only the property's (a negated word: the same lemma with Polarity=Neg; date: day, month or year; quantity: a number)"
     validation:
       evaluation: {approach: [reference, judge], notes: "automatic diff check; judge for semantic properties"}
       target: ["UDPipe diff: changed tokens are only those carrying the property (+ agreement)", lemmas unchanged except for the property word, judge confirms the meaning differs exactly in the property]
@@ -345,6 +375,10 @@ tasks:
       - {text: "Změň větu tak, aby vyjadřovala opak (zápor). Ostatní slova ponech.", style: terse}
       - {text: "Pozměň v každé větě pouze datum; vše ostatní musí zůstat beze změny. Věty bez data vynech.", style: descriptive}
       - {text: "Odpověz pouze polem JSON objektů s klíči \"puvodni\" a \"zmenena\": u každé věty změň jen gramatické číslo podmětu.", style: explicit_output, representation: json}
+      - {text: "Proveď v textu požadovanou změnu a uveď každou dotčenou větu v původním i změněném znění. Nic jiného neměň.", style: descriptive}
+      - {text: "Uprav věty podle zadání tak, aby se lišily jen v jediném požadovaném údaji.", style: terse}
+      - {text: "Potřebuji k těmto větám jejich pozměněné verze: změň v nich jen to, co uvádím, a zbytek nech beze změny.", style: user_request}
+      - {text: "Převeď každou z vět do záporu, ostatní slova ponech.", style: terse}
     examples:
       - input: {text: "Ministr návrh zákona podpořil.", property: "zápor"}
         parameters: {property: negation, n_sentences: 1}
