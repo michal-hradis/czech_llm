@@ -507,6 +507,12 @@ preset also needs `--extra train-qwen35`.
 
 Current throughput is in [Optimized path](#optimized-path).
 
+**Production runs (#120, 2026-12-23/24):** four one-epoch runs of Qwen3-0.6B-Base on
+`prod-export-v3` with the fast preset (learning rate 2e-5 / 5e-5 × effective batch 64 / 128), each
+about 5.2 h on one RTX PRO 6000, with validation, checkpoints, export, ClearML reporting and the
+bench-0.2 evaluation. Results, intervals and the selected model are in
+[experiments/120/report.md](experiments/120/report.md).
+
 ## Known limits
 
 * The 24 GB preset is verified on an RTX 4090 with the local part of the pilot, not the full pilot
