@@ -128,18 +128,25 @@ resources:
     use: [train, benchmark]
 
   # ---- lexical resources ----
+  # Installed under $CZECH_CORPUS_DATA/resources/<name>/ with a manifest (url, version, sha256,
+  # licence): `czech-gen resources fetch|verify` (czech_gen/lexres.py, #127). Generated targets
+  # do not inherit the licence of a lexicon; records name the version and checksum (provenance).
   morfflex:
     kind: lexicon
-    description: MorfFlex CZ 2.0 - Czech morphological dictionary (lemma -> all forms with tags)
+    description: MorfFlex CZ 2.0 - Czech morphological dictionary (lemma -> all forms with tags), as the dictionary of the MorphoDiTa Czech models 220710 (MorfFlex CZ 2.0 + PDT-C 1.0; MorfFlex itself is http://hdl.handle.net/11234/1-3186)
+    version: "MorfFlex CZ 2.0, models 220710"
     licence: CC BY-NC-SA 4.0
     use: [train, benchmark]
     url: http://hdl.handle.net/11234/1-4794
+    installed: resources/morfflex (czech-morfflex2.0-220710.dict, read with ufal.morphodita, extra morph)
   derinet:
     kind: lexicon
-    description: DeriNet 2.x - Czech derivational network (~1M lemmas)
-    licence: CC BY-NC-SA 3.0
+    description: DeriNet 2.3 - Czech derivational network (~1.04M lemmas, semantic labels, corpus counts)
+    version: "2.3 (2025-01-29)"
+    licence: CC BY-NC-SA (the release page lists 3.0 and 4.0)
     use: [train, benchmark]
     url: http://hdl.handle.net/11234/1-5846
+    installed: resources/derinet (derinet-2-3.tsv; index cached in generation/cache/)
   czech_wordnet:
     kind: lexicon
     description: Czech WordNet (synonyms, hypernyms, antonyms); coverage is small and partly dated
@@ -151,6 +158,8 @@ resources:
     description: Czech Wiktionary - definitions, synonyms, antonyms, idioms (slovní spojení), archaic markers, inflection tables
     licence: CC BY-SA 4.0
     use: [train, benchmark]
+    url: https://dumps.wikimedia.org/cswiktionary/
+    installed: resources/wiktionary (pages-articles dump; no loader yet)
   abbreviation_list:
     kind: lexicon
     description: Abbreviation lists (Wiktionary, Internetová jazyková příručka) extended from abbreviations observed in the dataset

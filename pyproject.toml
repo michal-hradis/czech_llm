@@ -28,7 +28,7 @@ train = [
     "transformers>=5",
 ]
 # The tool-silver morphology route (#52): UDPipe 1 (MPL 2.0; Czech models CC BY-NC-SA, not bundled)
-morph = ["ufal.udpipe>=1.3"]
+morph = ["ufal.udpipe>=1.3", "ufal.morphodita>=1.11"]
 # The Qwen3.5 preset's recurrent layers (gated delta net); with --extra train
 train-qwen35 = ["flash-linear-attention>=0.6"]
 
