@@ -499,7 +499,20 @@ tasks:
       supported: [per_item_lines, label_only, json, label_with_reason]
     generation:
       method: hybrid
-      description: Cue-based rule labels for single-cue clauses (deterministic from the UD parse); teacher labels for the rest; a judge must agree with either. Statements are written by a teacher as the bare content of the clause and checked for no added information.
+      description: >-
+        Cue-based rule labels for single-cue clauses (deterministic from the UD parse); teacher labels for the rest; a
+        judge must agree with either. Statements are written by a teacher as the bare content of the clause and checked
+        for no added information.
+        Implemented route (#36, czech_gen.evaluation.assertion: assertion_statements +
+        assertion_status_teacher): the cue-rule part only. Statements are made by code from
+        sentences with exactly one cue (regular expressions, no UD parse): a verb of saying with
+        "že", "Y, řekl X", prý / údajně (tvrzení připsané jinému); one hedge word or "Je možné, že"
+        (pouze možnost); "Pokud/Jestliže X, Y" and "Y, pokud X" (pouze podmínka nebo
+        předpoklad); one negated verb of a short table, the statement in the affirmative (text to
+        popírá); sentences without any cue (text to tvrdí). Each statement is a recorded transform
+        of its source span. A blind teacher labels all statements; label_from agreement (default)
+        keeps the instance only when it agrees with every rule label. Not generated: "názor"
+        constructions, minimal pairs, teacher-written statements.
       resources: [udpipe, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver]}

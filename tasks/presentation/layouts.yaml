@@ -39,6 +39,7 @@ labels:
   version_b: {labels: [Druhá verze, Verze 2, Text 2], tag: verze2}
   data: {labels: [Údaje, Fakta, Podklady], tag: udaje}
   claims: {labels: [Tvrzení, Referenční tvrzení, Body ke kontrole], tag: tvrzeni}
+  statements: {labels: [Tvrzení, Výroky, Posuzovaná tvrzení], tag: tvrzeni}
   sentences: {labels: [Věty odpovědi, Odpověď po větách, Věty], tag: vety}
   text_a: {labels: [Text A, První text, Text 1], tag: text_a}
   text_b: {labels: [Text B, Druhý text, Text 2], tag: text_b}
