@@ -36,6 +36,7 @@ JSEM = "Aspect=Imp|Mood=Ind|Number=Sing|Person=1|Polarity=Pos|Tense=Pres|VerbFor
 ADJ_M = "Animacy=Anim|Case=Nom|Degree=Pos|Gender=Masc|Number=Sing|Polarity=Pos"
 ADJ_F = "Case=Nom|Degree=Pos|Gender=Fem|Number=Sing|Polarity=Pos"
 NOUN_M = "Animacy=Anim|Case=Nom|Gender=Masc|Number=Sing"
+MU = "Case=Dat|Gender=Masc,Neut|Number=Sing|Person=3|PronType=Prs|Variant=Short"
 INAN_ACC = "Animacy=Inan|Case=Acc|Gender=Masc|Number=Sing"
 
 # sent_id -> (text, [(form, lemma, upos, feats, head, deprel)])
@@ -66,6 +67,18 @@ SENTS = {
             ("seděl", "sedět", "VERB", PART_M, 0, "root"), ("doma", "doma", "ADV", "_", 4, "advmod"),
             ("a", "a", "CCONJ", "_", 7, "cc"), ("četl", "číst", "VERB", PART_M, 4, "conj"),
             ("knihu", "kniha", "NOUN", "Case=Acc|Gender=Fem|Number=Sing", 7, "obj"), (".", ".", "PUNCT", "_", 4, "punct")]),
+    "c1": ("Mladí nadaní studenti a učitelé přišli.",
+           [("Mladí", "mladý", "ADJ", "Animacy=Anim|Case=Nom|Degree=Pos|Gender=Masc|Number=Plur|Polarity=Pos", 3, "amod"),
+            ("nadaní", "nadaný", "ADJ", "Animacy=Anim|Case=Nom|Degree=Pos|Gender=Masc|Number=Plur|Polarity=Pos", 3, "amod"),
+            ("studenti", "student", "NOUN", "Animacy=Anim|Case=Nom|Gender=Masc|Number=Plur", 6, "nsubj"),
+            ("a", "a", "CCONJ", "_", 5, "cc"), ("učitelé", "učitel", "NOUN", "Animacy=Anim|Case=Nom|Gender=Masc|Number=Plur", 3, "conj"),
+            ("přišli", "přijít", "VERB", PERF_M.replace("Sing", "Plur"), 0, "root"), (".", ".", "PUNCT", "_", 6, "punct")]),
+    "p1": ("Starý student čekal, až mu přinesou oběd.",
+           [("Starý", "starý", "ADJ", ADJ_M, 2, "amod"), ("student", "student", "NOUN", NOUN_M, 3, "nsubj"),
+            ("čekal", "čekat", "VERB", PART_M, 0, "root"), (",", ",", "PUNCT", "_", 7, "punct"),
+            ("až", "až", "SCONJ", "_", 7, "mark"), ("mu", "on", "PRON", MU, 7, "iobj"),
+            ("přinesou", "přinést", "VERB", "Aspect=Perf|Mood=Ind|Number=Plur|Person=3|Polarity=Pos|Tense=Pres|VerbForm=Fin|Voice=Act", 3, "advcl"),
+            ("oběd", "oběd", "NOUN", "Animacy=Inan|Case=Acc|Gender=Masc|Number=Sing", 7, "obj"), (".", ".", "PUNCT", "_", 3, "punct")]),
     # the other gender's forms, twice each (the lexicon of the deterministic route); not in the pool
     "x1": ("Pracovala jsem, byla jsem unavená a šla jsem.",
            [("Pracovala", "pracovat", "VERB", PART_F, 0, "root"), ("jsem", "být", "AUX", JSEM, 1, "aux"),
@@ -98,7 +111,7 @@ def ud_doc(i: int, ids: list[str]) -> dict:
 def treebank(tmp_path, monkeypatch):
     tb = tmp_path / "ud" / "UD_Czech-Agr"
     tb.mkdir(parents=True)
-    (tb / "cs_agr-ud-train.conllu").write_text(conllu(["g1", "g2", "n1", "n2", "t1"]), encoding="utf-8")
+    (tb / "cs_agr-ud-train.conllu").write_text(conllu(["g1", "g2", "n1", "n2", "t1", "c1", "p1"]), encoding="utf-8")
     (tb / "cs_agr-ud-dev.conllu").write_text(conllu(["x1", "x2"]), encoding="utf-8")
     monkeypatch.setattr(ud, "UD_DIR", tmp_path / "ud")
     ud._MEMO.clear()
@@ -172,6 +185,8 @@ def test_past_chain_imperfective_only(treebank):
     toks = tokens_of(ud_doc(3, ["t1"]))
     a, why = A.past_chain(toks)
     assert why == "" and [toks[i]["form"] for i in a["chain"]] == ["seděl", "četl"]
+    # the person of "jsem seděl", and of the conjunct "četl" sharing its subject
+    assert sorted(a["persons"].values()) == [("1", "Sing"), ("1", "Sing")]
     assert A.past_chain(tokens_of(ud_doc(2, ["n1", "n2"])))[1].startswith("a perfective")
     t = [dict(x) for x in toks]
     t[4] = {**t[4], "lemma": "včera"}
@@ -248,6 +263,15 @@ ANALYSES = {   # form -> (lemma, upos, feats, deprel) for the stand-in tool
     "pracoval": ("pracovat", "VERB", PART_M, "root"), "pracuji": ("pracovat", "VERB", JSEM, "root"),
     "Byl": ("být", "AUX", BYL_M, "cop"), "Jsem": ("být", "AUX", JSEM, "cop"), "unavený": ("unavený", "ADJ", ADJ_M, "root"),
     "šel": ("jít", "VERB", PART_M, "conj"), "jdu": ("jít", "VERB", JSEM, "conj"),
+    "sedí": ("sedět", "VERB", JSEM.replace("Person=1", "Person=3"), "root"),
+    "čte": ("číst", "VERB", JSEM.replace("Person=1", "Person=3"), "conj"),
+    "student": ("student", "NOUN", NOUN_M, "nsubj"),
+    "studenti": ("student", "NOUN", "Animacy=Anim|Case=Nom|Gender=Masc|Number=Plur", "nsubj"),
+    "čekal": ("čekat", "VERB", PART_M, "root"), "čekali": ("čekat", "VERB", PART_M.replace("Sing", "Plur"), "root"),
+    "mu": ("on", "PRON", MU, "iobj"), "jim": ("on", "PRON", "Case=Dat|Number=Plur|Person=3|PronType=Prs", "iobj"),
+    "nám": ("my", "PRON", "Case=Dat|Number=Plur|Person=1|PronType=Prs", "iobj"),
+    "až": ("až", "SCONJ", "_", "mark"), "oběd": ("oběd", "NOUN", "Animacy=Inan|Case=Acc|Gender=Masc|Number=Sing", "obj"),
+    "přinesou": ("přinést", "VERB", "Aspect=Perf|Mood=Ind|Number=Plur|Person=3|Tense=Pres|VerbForm=Fin", "advcl"),
 }
 
 
@@ -256,11 +280,19 @@ class FakeUdpipe:
         pass
 
     def __call__(self, text, offset=0):
-        lines, i = [], 0
+        lines, i, prev = [], 0, None
         for m in re.finditer(r"\w+|[^\w\s]", text):
             i += 1
             lemma, upos, feats, rel = ANALYSES.get(m.group(), (m.group().lower(), "X" if m.group().isalpha() else "PUNCT", "_", "dep"))
-            lines.append(f"{i}\t{m.group()}\t{lemma}\t{upos}\t_\t{feats}\t0\t{rel}\t_\tTokenRange={m.start()}:{m.end()}")
+            # an auxiliary: the preceding participle (šel jsem) or the next word (jsem seděl, Byl jsem
+            # unavený); a copula: the adjective after the auxiliary
+            head = 0
+            if m.group() == "jsem":
+                head = i - 1 if prev and prev[0] == "VERB" and "Tense=Past" in prev[1] else i + 1
+            elif rel == "cop":
+                head = i + 2
+            prev = (upos, feats)
+            lines.append(f"{i}\t{m.group()}\t{lemma}\t{upos}\t_\t{feats}\t{head}\t{rel}\t_\tTokenRange={m.start()}:{m.end()}")
             if m.group() == ".":
                 lines.append("")
                 i = 0
@@ -343,3 +375,47 @@ def test_check_transform_problems(tool):
     assert "sentences" in p[0]
     with pytest.raises(Reject):
         AT.check_transform(tl, src, "Staří sousedé přišli pozdě.", "sg->pl", [[0, 3, "Sta"]])
+
+
+# ----------------------------------------------------------------------------- review regressions
+
+def _chain(text, words):
+    out, cur = [], 0
+    for w in words:
+        k = text.index(w, cur)
+        out.append([k, k + len(w), w])
+        cur = k + len(w)
+    return out
+
+
+def test_tense_keeps_the_person(tool):
+    tl = FakeUdpipe(None)
+    src = "Celý den jsem seděl doma a četl knihu."
+    chain = _chain(src, ["seděl", "četl"])
+    persons = [[s, e, "1", "Sing"] for s, e, _f in chain]
+    assert AT.check_transform(tl, src, "Celý den sedím doma a čtu knihu.", "past->present", chain, persons) == []
+    p = AT.check_transform(tl, src, "Celý den sedí doma a čte knihu.", "past->present", chain, persons)
+    assert len(p) == 2 and all("person" in x for x in p), p
+
+
+def test_number_excludes_coordinated_subjects(treebank):
+    assert A.subject_chain(tokens_of(ud_doc(5, ["c1"]))) == (None, "a coordinated subject")
+
+
+def test_number_pronouns_keep_person_and_case(treebank, tool):
+    toks = tokens_of(ud_doc(6, ["p1"]))
+    a, why = A.subject_chain(toks)
+    assert why == "" and [toks[i]["form"] for i in a["chain"]] == ["Starý", "student", "čekal", "mu"]
+    tl = FakeUdpipe(None)
+    src = "Starý student čekal, až mu přinesou oběd."
+    chain = _chain(src, ["Starý", "student", "čekal", "mu"])
+    assert AT.check_transform(tl, src, "Staří studenti čekali, až jim přinesou oběd.", "sg->pl", chain) == []
+    p = AT.check_transform(tl, src, "Staří studenti čekali, až nám přinesou oběd.", "sg->pl", chain)
+    assert p and "„nám“ is not a form of the same word as „mu“" in p[0]
+    # outside the chain a pronoun never changes
+    p = AT.check_transform(tl, src, "Staří studenti čekali, až jim přinesou oběd.", "sg->pl", chain[:3])
+    assert p and "„mu“ was changed" in p[0]
+    # a pronoun with another possible antecedent before it
+    t = [dict(x) for x in toks]
+    t[4] = {**t[4], "upos": "NOUN", "lemma": "soused", "form": "soused", "feats": {"Number": "Sing"}}
+    assert A.subject_chain(t)[1].startswith("a pronoun with another possible antecedent")

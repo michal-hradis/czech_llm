@@ -770,18 +770,21 @@ tasks:
             general-corpus passages through the stored UDPipe annotation of #52), number of a
             masculine animate subject noun (sg->pl, pl->sg; the noun is the referent named in the
             instruction; its occurrences, modifiers, predicates and later participles without a
-            subject form the chain; passages with another subject of the same number, a subject noun
-            with a name (one named person), a pronominal or possibly impersonal subject or a
-            quantifier are not used) and tense past->present
-            (every past-tense verb imperfective by its UD lemma aspect; no conditional, complement
-            clause, past time adverb or future form). The teacher rewrites the passage with the chain
+            subject, and 3rd person pronouns after its first mention with no other possible antecedent
+            before them, form the chain; passages with another subject of the same number, a
+            coordinated subject, a subject noun with a name (one named person), a relative clause on
+            the noun, a pronominal or possibly impersonal subject or a quantifier are not used) and tense past->present
+            (every past-tense verb imperfective by its UD lemma aspect, with the person and number its
+            present form keeps from its auxiliary, subject or first conjunct; no conditional,
+            complement clause, past time adverb, future form or uncertain person). The teacher rewrites the passage with the chain
             words as a hint; UDPipe parses the input and the answer: the same sentences and words one
             to one (the 1st/2nd person past auxiliary may disappear), changed words keep their lemma
-            (personal, possessive and relative pronouns excepted) and negation and differ only in the
+            (a chain pronoun only within its class, keeping person and case: mu -> jim, never nám),
+            negation, and for tense the recorded person and number, and differ only in the
             category's features (Aspect not compared; the tool's analysis or a UD treebank reading of
             the new form), every chain word changes to the requested value unless its form is
-            syncretic, other words are unchanged (for number and tense they may change only as
-            another form of themselves in the requested direction). Silver
+            syncretic, other words are unchanged (for number and tense an agreeing dependent of a
+            chain word may change as another form of itself in the requested direction). Silver
             (czech_gen.teacher_ext.agreement_transform).
           resources: [ud_czech, udpipe, dataset_contemporary, teacher_llm]
           select:
@@ -789,7 +792,7 @@ tasks:
           length_words: [8, 120]
           validation:
             - UDPipe re-parse of input and answer, word-by-word alignment, lemmas and changed features as described
-            - every chain word changes unless syncretic; other words unchanged, or for number and tense other forms of themselves in the requested direction
+            - every chain word changes unless syncretic; tense keeps each verb's person and number; other words unchanged except agreeing dependents of chain words
             - unchanged instances need no teacher request and have the input as the target
     validation:
       evaluation: {approach: [silver, judge], notes: "exact match to silver reference first; judge only for non-matching outputs"}

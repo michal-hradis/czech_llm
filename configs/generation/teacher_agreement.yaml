@@ -27,7 +27,7 @@ teacher: {profile: gemma-31b-or, max_attempts: 3}
 
 tasks:
   morph.agreement_transform:
-    n: 45
+    n: 48
     route: teacher
     sampler: agreement_teacher_passages
     generator: agreement_teacher
@@ -40,7 +40,11 @@ tasks:
     sentences: [1, 5]
     min_chain: 2
     unchanged_share: 0.07
-    select: {text_origin: [born_digital], genre: [news, web, fiction, nonfiction]}
-    mixture: {by: source, weights: {ud: 1, butlcc: 1, wikipedia: 0}}
+    # contemporary born-digital text and clean transcriptions of contemporary books (Wikisource
+    # fiction and nonfiction, 1990+); no OCR, no spoken transcripts
+    select: {text_origin: [born_digital, transcription], genre: [news, web, fiction, nonfiction]}
+    # by genre, news down-weighted: news subjects are mostly named persons (excluded for number),
+    # so sg->pl comes mostly from web, fiction and nonfiction passages (review of #121)
+    mixture: {by: genre, weights: {web: 3, nonfiction: 2, fiction: 2, news: 1}}
     parameters:
-      category: {choice: {gender: 1, number: 1, tense: 1}}
+      category: {choice: {gender: 1, number: 2, tense: 1}}   # number tried first more often (fewer eligible passages)

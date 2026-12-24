@@ -57,7 +57,7 @@ from . import ud
 from .common import DetSampler, configured_values
 from .morphology import _tokens_in, _usable
 
-VERSION = "1"
+VERSION = "2"
 CATEGORY_OF = {"masc->fem": "gender", "fem->masc": "gender", "sg->pl": "number", "pl->sg": "number",
                "past->present": "tense"}
 # direction -> (UD feature, source value, target value)
@@ -259,17 +259,22 @@ def subject_chain(toks: list[dict]) -> tuple[dict | None, str]:
             return None, f"another subject of the same number ({t['form']})"
     if any(t["lemma"] in QUANTIFIERS or t["upos"] == "NUM" for t in toks):
         return None, "a quantifying word"
+    # coordinated subjects (studenti a učitelé přišli): the predicate agrees with the coordination
+    if any(t["udeprel"] == "conj" and t["h"] is not None and toks[t["h"]]["udeprel"] == "nsubj" for t in toks):
+        return None, "a coordinated subject"
     chain = set()
     preds = []
     for t in toks:
         if t["lemma"] == lemma and t["upos"] == "NOUN":
             if vals(t["feats"], "Number") != {number}:
                 return None, "the noun in both numbers"
-            # a noun with a name (ministr Günter Rexrodt, mistr světa Lewis Hamilton) is a named
+            # a capital inside a sentence is a title (Nezávislý Hlasatel); a noun with a name
+            # (ministr Günter Rexrodt, mistr světa Lewis Hamilton) is a named
             # person: in the plural the name would be wrong, and another occurrence with another
             # name (s ministrem ... Vladimírem Dlouhým) is another person
             near = [x for x in toks[max(0, t["i"] - 1): t["i"] + 4] if x["sent"] == t["sent"]]
-            if any(x["upos"] == "PROPN" for x in near) or \
+            if (t["form"][:1].isupper() and t["i"] > 0 and toks[t["i"] - 1]["sent"] == t["sent"]) or \
+                    any(x["upos"] == "PROPN" for x in near) or \
                     any(k["upos"] == "PROPN" for k in kids[t["i"]]) or \
                     (t["h"] is not None and toks[t["h"]]["upos"] == "PROPN" and t["udeprel"] in ("appos", "nmod", "flat")):
                 return None, "a subject noun with a name (a named person)"
@@ -312,9 +317,55 @@ def subject_chain(toks: list[dict]) -> tuple[dict | None, str]:
                 continue
             if number in vals(m["feats"], "Number") and m["upos"] in ("VERB", "AUX", "ADJ"):
                 chain.add(m["i"])
+    pron, why = _subject_pronouns(toks, kids, lemma, number)
+    if pron is None:
+        return None, why
+    chain |= pron
     if len(chain) < 3:
         return None, "the number is marked on fewer than three words"
     return {"value": number, "lemma": lemma, "chain": sorted(chain)}, ""
+
+
+def _third_person(t: dict, number: str) -> str | None:
+    """'prs' for a 3rd person personal pronoun (on, mu, jim; not reflexive) and 'poss' for a
+    possessive one (jeho, jejich) that could refer to a masculine noun of `number`; else None."""
+    f = t["feats"]
+    if t["upos"] not in ("PRON", "DET") or f.get("PronType") != "Prs" or f.get("Reflex") == "Yes":
+        return None
+    if f.get("Poss") == "Yes":
+        if vals(f, "Number[psor]") == {number} and (not vals(f, "Gender[psor]") or "Masc" in vals(f, "Gender[psor]")):
+            return "poss"
+        return None
+    if "3" in vals(f, "Person") and number in vals(f, "Number") and \
+            (not vals(f, "Gender") or "Masc" in vals(f, "Gender")):
+        return "prs"
+    return None
+
+
+def _subject_pronouns(toks, kids, lemma, number) -> tuple[set | None, str]:
+    """Indices of the 3rd person pronouns referring to the subject noun (they change with it), or
+    (None, reason) when a reference is not certain: a pronoun before the noun's first mention, a
+    pronoun with another possible antecedent before it (a noun of the same number other than the
+    subject noun; dative and possessive pronouns cover neuter and inanimate nouns too), or a
+    relative clause on the subject noun (jenž, jejichž)."""
+    first = min((t["i"] for t in toks if t["lemma"] == lemma and t["upos"] == "NOUN"), default=None)
+    out = set()
+    for t in toks:
+        if t["upos"] == "PRON" and t["feats"].get("PronType") == "Rel" or t["lemma"] in ("jenž", "jehož", "jejíž", "jejichž"):
+            h = t["h"]
+            while h is not None and toks[h]["udeprel"] != "acl":
+                h = toks[h]["h"]
+            if h is not None and toks[h]["h"] is not None and toks[toks[h]["h"]]["lemma"] == lemma:
+                return None, "a relative clause on the subject noun"
+        if _third_person(t, number) is None:
+            continue
+        if first is None or t["i"] < first:
+            return None, f"a pronoun before the subject noun ({t['form']})"
+        for o in toks[:t["i"]]:
+            if o["upos"] in ("NOUN", "PROPN") and o["lemma"] != lemma and number in vals(o["feats"], "Number"):
+                return None, f"a pronoun with another possible antecedent ({t['form']}: {o['form']})"
+        out.add(t["i"])
+    return out, ""
 
 
 def past_chain(toks: list[dict]) -> tuple[dict | None, str]:
@@ -345,10 +396,66 @@ def past_chain(toks: list[dict]) -> tuple[dict | None, str]:
         elif f.get("Tense") == "Pres" and f.get("VerbForm") == "Fin" and t["deprel"] != "aux":
             present += 1
     if chain:
-        return {"value": "Past", "chain": chain}, ""
+        persons = {}
+        for i in chain:
+            pn = verb_person(toks, kids, i)
+            if pn is None:
+                return None, f"the person of „{toks[i]['form']}“ is not certain"
+            persons[i] = pn
+        return {"value": "Past", "chain": chain, "persons": persons}, ""
     if present >= 2:
         return {"value": "Pres", "chain": []}, ""
     return None, "no past-tense verb"
+
+
+def verb_person(toks: list[dict], kids: dict, i: int, depth: int = 0) -> tuple[str, str] | None:
+    """(Person, Number) the present-tense form of the past verb toks[i] must have, or None if not
+    certain. A copula or passive být takes its predicate's. Then: a 1st/2nd person auxiliary
+    (jsem seděl: 1st), a personal pronoun subject (my plnili: 1st plural), any other subject (3rd),
+    a conjunct without its own subject or auxiliary takes its first conjunct's (jsem seděl a četl),
+    otherwise the 3rd person (pro-drop: 1st and 2nd need the auxiliary). The auxiliary and the
+    subject must agree; a polite plural auxiliary with a singular participle (vy jste byl) is
+    not certain."""
+    t = toks[i]
+    if depth > 5:
+        return None
+    if t["udeprel"] in ("cop", "aux") and t["h"] is not None:
+        # the person from the predicate, the number from the form itself (byly součástí: plural)
+        pn = verb_person(toks, kids, t["h"], depth + 1)
+        own = vals(t["feats"], "Number")
+        if pn is None or len(own) != 1:
+            return None
+        return pn[0], next(iter(own))
+    own_num = vals(t["feats"], "Number")
+    aux = [k for k in kids[i] if k["udeprel"] == "aux" and k["lemma"] == "být" and k["i"] != i and
+           k["feats"].get("Tense") == "Pres"]
+    subj = [k for k in kids[i] if k["udeprel"] == "nsubj"]
+    person = None
+    if aux:
+        ps, ns = vals(aux[0]["feats"], "Person"), vals(aux[0]["feats"], "Number")
+        if len(ps) != 1 or len(ns) != 1:
+            return None
+        person, num = ps.pop(), ns.pop()
+        if own_num and num not in own_num:
+            return None
+    if subj:
+        s = subj[0]
+        sp = vals(s["feats"], "Person") if s["upos"] == "PRON" and s["feats"].get("PronType") == "Prs" else {"3"}
+        if len(sp) != 1:
+            return None
+        sp = sp.pop()
+        if person is not None and sp != person:
+            return None
+        person = sp
+    if person is None and t["udeprel"] == "conj" and t["h"] is not None and not subj:
+        return verb_person(toks, kids, t["h"], depth + 1)
+    if person is None:
+        if any(k["udeprel"] in ("csubj", "expl") for k in kids[i]):
+            return None
+        person = "3"
+    if len(own_num) != 1:
+        return None
+    return person, next(iter(own_num))
 
 
 ANALYZE = {"gender": narrator_chain, "number": subject_chain, "tense": past_chain}
@@ -411,8 +518,11 @@ def instance(ctx, task, spec, doc, stratum, span, params, toks, cat, direction, 
         params["referent"] = a["lemma"]
     else:
         params.pop("referent", None)
+    persons = {}
+    if a.get("persons"):     # tense: the person and number each changed verb must keep
+        persons = {"persons": [[toks[i]["start"], toks[i]["end"], p, n] for i, (p, n) in sorted(a["persons"].items())]}
     strata = {**stratum, "construction": construction, "route": route,
-              "agreement": {"value": a["value"], "chain": chain_offsets(toks, a["chain"]),
+              "agreement": {"value": a["value"], "chain": chain_offsets(toks, a["chain"]), **persons,
                             **({"lemma": a["lemma"]} if cat == "number" else {}), **(extra or {})}}
     return make_instance(task_id=task["id"], parameters=params, input={"text": text},
                          sources=[source_ref(doc, span, "main", "text")], sampler=sampler.info(), seed=ctx.seed,

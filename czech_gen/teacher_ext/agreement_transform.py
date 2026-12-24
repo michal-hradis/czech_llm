@@ -13,25 +13,30 @@ The answer is checked mechanically by parsing the input and the answer with UDPi
 the annotation store; spec `annotation`, its `model`):
 
 * the same number of sentences, and the same words one to one in the same order (for tense the
-  first- and second-person past auxiliary "jsem / jsi / jsme / jste" may disappear);
-* a changed word keeps its lemma (personal, possessive and relative pronouns may change their
-  lemma: mu -> jim, jeho -> jejich, jejichž -> jehož), keeps its negation (the prefix ne-) and
-  differs only in the features the category may change (gender: Gender, Animacy; number: Number,
-  Gender, Animacy, and the possessor's features of pronouns; tense: Tense, VerbForm, Mood, Person,
-  Gender, Animacy, Voice), with the requested value where it has the feature; features the tool
-  leaves out or lists with several values, and Aspect (lexical, compared through the lemma), do
-  not count as different. When the tool's analysis of the new form fails this, any reading of the
-  form in the UD treebanks that passes is accepted (the tool's lemma or features of one word can
-  be wrong in a new context: provází, zaskočená);
+  first- and second-person auxiliary "jsem / jsi / jsme / jste" of a chain verb may disappear);
+* a changed word keeps its lemma and its negation (the prefix ne-) and differs only in the
+  features the category may change (gender: Gender, Animacy; number: Number, Gender, Animacy;
+  tense: Tense, VerbForm, Mood, Gender, Animacy, Voice), with the requested value where it has
+  the feature; features the tool leaves out or lists with several values, and Aspect (lexical,
+  compared through the lemma), do not count as different. When the tool's analysis of the new
+  form fails this, any reading of the form in the UD treebanks that passes is accepted (the
+  tool's lemma or features of one word can be wrong in a new context: provází, zaskočená);
+* tense: each chain verb's present form has the person and number recorded at sampling from the
+  original auxiliary, subject or first conjunct (jsem seděl a četl -> sedím a čtu, never sedí a
+  čte); passages where it is not certain are not sampled;
+* number: a pronoun of the chain (a 3rd person personal or possessive pronoun after the subject
+  noun with no other possible antecedent before it) keeps its person and case and may change its
+  lemma only within its class (mu -> jim, jeho -> jejich; never mu -> nám); for a possessive the
+  possessor's number changes;
 * every chain word changes, unless its form is the same with the requested value (syncretism:
   aktivní, nesouhlasí in both numbers; by the tool's analysis of the answer or a UD reading);
-* every other word is unchanged; for number and tense another word may change if it is another
-  form of itself in the requested direction (a pronoun or an agreeing word the chain missed),
-  never for gender (only the narrator's words), and never a noun.
+* every other word is unchanged, except (number, tense) an agreeing dependent of a chain word in
+  the tool's parse (an adjective, determiner or auxiliary the chain missed) as another form of
+  itself in the requested direction; never a noun or a pronoun outside the chain, never for
+  gender (only the narrator's words).
 
 No judge. The labels are silver: the chain and the checks are only as good as the annotation and
-the tool, and a word the chain misses may stay unchanged (a pronoun referring to the subject is
-allowed to change but not required to). A share of the instances (`unchanged_share`, default
+the tool. A share of the instances (`unchanged_share`, default
 0.07) asks for the form the passage already has (narrator of that gender, subject already in that
 number, a passage in the present tense): the target is the input, without a teacher request.
 
@@ -54,10 +59,11 @@ from ..det.common import DetSampler, configured_values
 from ..sample import SpecError
 from ..teacher_tasks import SYSTEM, fill
 
-VERSION = "1"
+VERSION = "2"
 ALLOWED = {"gender": {"Gender", "Animacy"},
            "number": {"Number", "Gender", "Animacy"},
-           "tense": {"Tense", "VerbForm", "Mood", "Person", "Gender", "Animacy", "Voice"}}
+           # Person: the l-participle has none; the present form's is checked against the recorded one
+           "tense": {"Tense", "VerbForm", "Mood", "Gender", "Animacy", "Voice"}}
 PRONOUN_LEMMAS = {"on", "ona", "ono", "oni", "jeho", "její", "jejich", "svůj"}
 
 
@@ -157,14 +163,17 @@ TRANSFORM_EN = {
     "sg->pl": "The noun \"{referent}\" becomes plural (several of them instead of one): change every "
               "occurrence of that noun into the plural, together with every word that agrees with it: its "
               "adjectives and determiners, the verbs it is the subject of (also in later clauses and "
-              "sentences where it is the unexpressed subject), and the pronouns referring to it.",
+              "sentences where it is the unexpressed subject), and the pronouns referring to it (keep their "
+              "person and case: \"mu\" -> \"jim\").",
     "pl->sg": "The noun \"{referent}\" becomes singular (one of them instead of several): change every "
               "occurrence of that noun into the singular, together with every word that agrees with it: its "
               "adjectives and determiners, the verbs it is the subject of (also in later clauses and "
-              "sentences where it is the unexpressed subject), and the pronouns referring to it.",
+              "sentences where it is the unexpressed subject), and the pronouns referring to it (keep their "
+              "person and case: \"jim\" -> \"mu\").",
     "past->present": "Change the text from the past tense into the present tense: every past-tense verb "
                      "becomes the present tense of the same verb (\"šel jsem\" -> \"jdu\", \"byl\" -> \"je\", "
-                     "\"byly prováděny\" -> \"jsou prováděny\").",
+                     "\"byly prováděny\" -> \"jsou prováděny\"), in the same person and number (\"jsme měli\" -> "
+                     "\"máme\", never \"mají\").",
 }
 PROMPT = """Rewrite the Czech text below with exactly one grammatical change.
 
@@ -185,8 +194,8 @@ TEXT:
 
 
 def parse_tokens(tool, text: str) -> tuple[list[dict], int]:
-    """UDPipe tokens of a text ({form, lemma, upos, feats, deprel, start, end, sent}) and the
-    number of sentences."""
+    """UDPipe tokens of a text ({form, lemma, upos, feats, deprel, start, end, sent, h}; h the
+    index of the head in the list, None for a root) and the number of sentences."""
     sents, dropped = tool(text)
     if dropped:
         raise Reject("the tool could not align the text")
@@ -194,24 +203,38 @@ def parse_tokens(tool, text: str) -> tuple[list[dict], int]:
     for si, (_s, _e, rows, mwts) in enumerate(sents):
         if mwts:
             raise Reject("a contracted form (abych, kdyby, naň) the tool splits into two words")
+        base = len(out)
         for r in rows:
             feats = dict(kv.split("=", 1) for kv in r[4].split("|") if "=" in kv) if r[4] != "_" else {}
+            h = int(r[5]) if str(r[5]).isdigit() else 0
             out.append({"form": r[0], "lemma": r[1], "upos": r[2], "feats": harmonize(r[2], feats),
-                        "deprel": r[6], "start": r[7], "end": r[8], "sent": si})
+                        "deprel": r[6], "start": r[7], "end": r[8], "sent": si,
+                        "h": base + h - 1 if 0 < h <= len(rows) else None})
     return out, len(sents)
 
 
-def _dropped_aux(t: dict) -> bool:
-    return t["upos"] == "AUX" and t["lemma"] == "být" and t["deprel"] == "aux" and \
-        A.vals(t["feats"], "Person") & {"1", "2"} and t["feats"].get("Tense") == "Pres"
+def _dropped_aux(t: dict, toks: list[dict], chain: set) -> bool:
+    """A 1st/2nd person present auxiliary of a chain verb (jsem seděl -> sedím) or of a predicate
+    whose copula is in the chain (byl jsem unavený -> jsem unavený: the copula takes its place)."""
+    if not (t["upos"] == "AUX" and t["lemma"] == "být" and t["deprel"] == "aux" and t["h"] is not None and
+            bool(A.vals(t["feats"], "Person") & {"1", "2"}) and t["feats"].get("Tense") == "Pres"):
+        return False
+    h = t["h"]
+    return (toks[h]["start"], toks[h]["end"]) in chain or \
+        any(k["h"] == h and k["deprel"] == "cop" and (k["start"], k["end"]) in chain for k in toks)
 
 
 # features not compared: Aspect is lexical (the lemma is compared) and the tool often guesses it
 # differently for two forms of one verb; Polarity is compared by the forms (the prefix ne-)
 UNCOMPARED = {"Aspect", "Polarity"}
-# word classes outside the chain that may change with it (never a noun: „sirotků“ -> „sirotka“)
-AGREEING = {"number": {"ADJ", "DET", "VERB", "AUX"}, "tense": {"VERB", "AUX"}, "gender": set()}
-PRONOUN_FEATS = {"PronType", "Poss", "Person", "Number[psor]", "Gender[psor]"}
+# a word outside the chain may change only as an agreeing dependent of a chain word (an
+# adjective or auxiliary the chain missed), never a noun or a pronoun (sirotků -> sirotka, mu -> nám)
+AGREEING = {"number": {"ADJ", "DET", "VERB", "AUX"}, "tense": {"AUX"}, "gender": set()}
+AGREEING_RELS = {"amod", "det", "aux", "aux:pass", "cop", "xcomp"}
+# a pronoun of the chain may change its lemma only within its class (on -> oni, jeho -> jejich);
+# its person and case are always kept
+PRONOUN_CLASSES = ({"on", "ona", "ono", "oni"}, {"jeho", "její", "jejich"})
+POSS_ALLOWED = {"Number[psor]", "Gender[psor]"}
 
 
 def _differ(fa: dict, fb: dict) -> set[str]:
@@ -225,22 +248,42 @@ def _negated(t: dict) -> bool:
     return f.startswith("ne") and not lem.startswith("ne")
 
 
-def _form_ok(ta: dict, tb: dict, allowed: set, feat: str, dv: str, pron: bool) -> str | None:
-    """Why tb is not a form of ta's word differing only in `allowed` features with feat=dv, or
-    None. The tool's analysis of tb first; if it disagrees, any reading of tb's form in the UD
-    treebanks (the tool's lemma or features of one form can be wrong in a new context)."""
+def _pronoun(t: dict) -> str | None:
+    """'poss' for a possessive personal pronoun, 'prs' for another personal or relative one."""
+    if t["upos"] not in ("PRON", "DET"):
+        return None
+    if t["feats"].get("PronType") not in ("Prs", "Rel") and t["lemma"] not in PRONOUN_LEMMAS:
+        return None
+    return "poss" if t["feats"].get("Poss") == "Yes" else "prs"
+
+
+def _same_word(la: str, lb: str, pron: str | None) -> bool:
+    la, lb = la.lower(), lb.lower()
+    return la == lb or (pron is not None and any(la in c and lb in c for c in PRONOUN_CLASSES))
+
+
+def _form_ok(ta: dict, tb: dict, allowed: set, feat: str, dv: str, pron: str | None,
+             person: tuple[str, str] | None = None) -> str | None:
+    """Why tb is not a form of ta's word differing only in `allowed` features with feat=dv (and,
+    with `person`, of that person and number), or None. The tool's analysis of tb first; if it
+    disagrees, any reading of tb's form in the UD treebanks (the tool's lemma or features of one
+    form can be wrong in a new context)."""
     if _negated(ta) != _negated(tb) and ta["upos"] in ("VERB", "AUX", "ADJ", "ADV"):
         return f"„{ta['form']}“ -> „{tb['form']}“ changes the negation"
-    extra = PRONOUN_FEATS if pron else set()
 
     def fits(lemma, upos, feats) -> str | None:
-        if lemma.lower() != ta["lemma"].lower() and not pron:
+        if not _same_word(ta["lemma"], lemma, pron):
             return f"„{tb['form']}“ is not a form of the same word as „{ta['form']}“"
-        bad = _differ(ta["feats"], feats) - allowed - extra
+        bad = _differ(ta["feats"], feats) - allowed
         if bad:
             return f"„{ta['form']}“ -> „{tb['form']}“ also changes {', '.join(sorted(bad))}"
         if feats.get(feat) and dv not in A.vals(feats, feat):
             return f"„{tb['form']}“ does not have {feat}={dv}"
+        if person is not None:
+            p, n = person
+            if p not in A.vals(feats, "Person") or n not in A.vals(feats, "Number"):
+                return (f"„{tb['form']}“ must keep the person and number of „{ta['form']}“ "
+                        f"({p}. person {'singular' if n == 'Sing' else 'plural'})")
         return None
 
     why = fits(tb["lemma"], tb["upos"], tb["feats"])
@@ -252,8 +295,10 @@ def _form_ok(ta: dict, tb: dict, allowed: set, feat: str, dv: str, pron: bool) -
     return why
 
 
-def check_transform(tool, src: str, out: str, direction: str, chain: list[list]) -> list[str]:
-    """Problems of a rewrite `out` of `src` (see the module docstring); [] if none."""
+def check_transform(tool, src: str, out: str, direction: str, chain: list[list],
+                    persons: list[list] | None = None) -> list[str]:
+    """Problems of a rewrite `out` of `src` (see the module docstring); [] if none. `persons`
+    (tense): [start, end, Person, Number] the present form of each chain verb must have."""
     cat = A.CATEGORY_OF[direction]
     feat, _sv, dv = A.DIRECTION[direction]
     a, na = parse_tokens(tool, src)
@@ -261,37 +306,44 @@ def check_transform(tool, src: str, out: str, direction: str, chain: list[list])
     problems = []
     if na != nb:
         problems.append(f"the text has {na} sentences; keep them all, the answer has {nb}")
-    if cat == "tense":
-        a = [t for t in a if not _dropped_aux(t)]
-        b = [t for t in b if not _dropped_aux(t)]
-    if len(a) != len(b):
-        return problems + [f"words were added or removed ({len(a)} -> {len(b)} words): change only word forms, "
-                           "keep all other words and their order"]
     want = {(s, e) for s, e, _f in chain}
     found = {(t["start"], t["end"]) for t in a} & want
     if found != want:
         raise Reject("the chain words are not tokens of the tool's parse of the input")
-    allowed = ALLOWED[cat]
+    person = {(s, e): (p, n) for s, e, p, n in (persons or [])}
+    if cat == "tense":
+        if not want <= set(person):
+            raise Reject("the person of a chain verb is not recorded")
+        a = [t for t in a if not _dropped_aux(t, a, want)]
+    if len(a) != len(b):
+        return problems + [f"words were added or removed ({len(a)} -> {len(b)} words): change only word forms, "
+                           "keep all other words and their order"]
     for ta, tb in zip(a, b):
-        in_chain = (ta["start"], ta["end"]) in want
+        key = (ta["start"], ta["end"])
+        in_chain = key in want
+        pron = _pronoun(ta)
+        allowed, f = ALLOWED[cat], feat
+        if pron == "poss":                  # jeho -> jejich: the possessor's number
+            allowed, f = POSS_ALLOWED, f"{feat}[psor]"
         if ta["form"] == tb["form"]:
             # a syncretic form (aktivní, nesouhlasí: the same in both numbers) may stay
-            if in_chain and dv not in A.vals(tb["feats"], feat) and \
-                    not any(l == ta["lemma"] and dv in A.vals(dict(fk), feat) for l, _u, fk in A.readings(tb["form"])):
-                problems.append(f"„{ta['form']}“ must change ({feat} {dv})")
+            if in_chain and dv not in A.vals(tb["feats"], f) and \
+                    not any(l == ta["lemma"] and dv in A.vals(dict(fk), f) for l, _u, fk in A.readings(tb["form"])):
+                problems.append(f"„{ta['form']}“ must change ({f} {dv})")
+            elif in_chain and key in person and tb["feats"].get("Tense") != "Pres":
+                problems.append(f"„{ta['form']}“ must change to the present tense")
             continue
-        pron = ta["upos"] in ("PRON", "DET") and (ta["feats"].get("PronType") in ("Prs", "Rel") or
-                                                   ta["lemma"] in PRONOUN_LEMMAS)
-        why = _form_ok(ta, tb, allowed, feat, dv, pron)
-        if not in_chain and cat == "gender":
-            problems.append(f"„{ta['form']}“ was changed to „{tb['form']}“: change only the words that "
-                            "refer to the narrator")
-        elif not in_chain and (why is not None or not (pron or ta["upos"] in AGREEING[cat])):
-            # number and tense: another agreeing word (a pronoun, an adjective the chain missed) may
-            # change, but only as another form of itself in the requested direction
-            problems.append(f"„{ta['form']}“ was changed to „{tb['form']}“: change only the words that "
-                            "agree with the changed category")
-        elif why is not None:
+        if not in_chain:
+            head = a[ta["h"]] if ta["h"] is not None and ta["h"] < len(a) else None
+            agreeing = pron is None and ta["upos"] in AGREEING[cat] and ta["deprel"] in AGREEING_RELS and \
+                head is not None and (head["start"], head["end"]) in want
+            why = _form_ok(ta, tb, allowed, f, dv, None) if agreeing else "not agreeing"
+            if why is not None:
+                problems.append(f"„{ta['form']}“ was changed to „{tb['form']}“: change only the words that "
+                                + ("refer to the narrator" if cat == "gender" else "agree with the changed category"))
+            continue
+        why = _form_ok(ta, tb, allowed, f, dv, pron, person.get(key))
+        if why is not None:
             problems.append(why)
     return problems
 
@@ -301,19 +353,19 @@ class AgreementTeacher(TeacherGenerator):
     instances need no request."""
     name = "agreement_teacher"
     version = VERSION
-    prompt_version = "agreement-1"
+    prompt_version = "agreement-2"
     route = "teacher"
     max_output_tokens = 600
     SUPPORTED = {"scope": ("whole_text",)}
     checks = ("UDPipe parse of input and answer: same sentences and words one to one in order (tense: the 1st/2nd "
               "person past auxiliary may disappear)",
               "a changed word keeps its lemma and negation and differs only in the category's features (the "
-              "tool's analysis or a UD treebank reading of the form); pronouns may change their lemma (number)",
-              "every chain word changes (unless syncretic) to the requested value; other words unchanged, or for "
-              "number and tense only other forms of themselves in the requested direction",
+              "tool's analysis or a UD treebank reading of the form); a pronoun of the chain keeps its person and "
+              "case (on -> oni, jeho -> jejich); a tense change keeps each verb's recorded person and number",
+              "every chain word changes (unless syncretic) to the requested value; other words unchanged, except "
+              "an agreeing dependent of a chain word (adjective, determiner, auxiliary) in the requested direction",
               "unchanged instances (the passage already has the requested form): the input, without a request")
     limitations = ("the chain and the checks are only as good as the annotation and UDPipe (silver)",
-                   "a pronoun referring to the subject may change but is not required to",
                    "person, present->past, future, feminine/neuter number, named_subject: not generated")
     tool = None
     conf: dict | None = None
@@ -363,7 +415,7 @@ class AgreementTeacher(TeacherGenerator):
         if text == inst["input"]["text"].strip():
             raise Reject("the text is unchanged: apply the requested change")
         problems = check_transform(self._tool(), inst["input"]["text"], text, inst["parameters"]["direction"],
-                                   inst["strata"]["agreement"]["chain"])
+                                   inst["strata"]["agreement"]["chain"], inst["strata"]["agreement"].get("persons"))
         if problems:
             raise Reject("; ".join(problems[:8]))
         return {"text": text}
@@ -378,7 +430,8 @@ class AgreementTeacher(TeacherGenerator):
         if st.get("construction") == "unchanged":
             return [] if text == rec["input"]["text"] else ["an unchanged instance whose target differs from the input"]
         try:
-            return check_transform(self._tool(), rec["input"]["text"], text, p["direction"], st["agreement"]["chain"])
+            return check_transform(self._tool(), rec["input"]["text"], text, p["direction"], st["agreement"]["chain"],
+                                   st["agreement"].get("persons"))
         except Reject as e:
             return [str(e)]
 
