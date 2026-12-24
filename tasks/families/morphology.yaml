@@ -834,7 +834,8 @@ tasks:
         nmod, det, nummod and non-finite acl; advmod particles (PART, advmod:emph) are not
         příslovečné určení and are stripped from phrase edges; a span inside another of the
         same label is not listed (full_phrase). Clauses: heads of advcl, ccomp, csubj,
-        acl:relcl and finite acl, and coordinated verbs with their own subject or conjunction;
+        acl:relcl and finite acl, and coordinated verbs with their own subject or conjunction or
+        with another person, number or gender (an unexpressed other subject);
         a clause minus its embedded clauses, without edge punctuation, must be contiguous.
         Unusable sentences (appos, dep, orphan, obl:agent, numeral heads, transgressives and
         other non-finite clauses, parataxis, adverbial or numeral copulas, abbreviations,

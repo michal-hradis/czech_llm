@@ -18,6 +18,7 @@ from czech_tasks.render import anchor_tokens
 from test_gen_det import CAT, accepted, run_tasks
 
 PART = "VerbForm=Part|Voice=Act|Tense=Past"
+SG_PART = "Animacy=Anim|Gender=Masc|Number=Sing|Tense=Past|VerbForm=Part|Voice=Act"
 SENTS = {
     "s1": ("Starý mlynář prodal svůj mlýn sousední obci.", [
         ("Starý", "starý", "ADJ", "_", 2, "amod"), ("mlynář", "mlynář", "NOUN", "_", 3, "nsubj"),
@@ -69,6 +70,19 @@ SENTS = {
         ("Čekal", "čekat", "VERB", PART, 0, "root"), ("také", "také", "ADV", "_", 4, "advmod:emph"),
         ("na", "na", "ADP", "_", 4, "case"), ("syna", "syn", "NOUN", "_", 1, "obl:arg"),
         (".", ".", "PUNCT", "_", 1, "punct")]),
+    "s12": ("Když prší, Petr zůstává doma a večer mu zavolám.", [
+        ("Když", "když", "SCONJ", "_", 2, "mark"), ("prší", "pršet", "VERB", "VerbForm=Fin|Person=3|Number=Sing", 5, "advcl"),
+        (",", ",", "PUNCT", "_", 2, "punct"), ("Petr", "Petr", "PROPN", "_", 5, "nsubj"),
+        ("zůstává", "zůstávat", "VERB", "VerbForm=Fin|Person=3|Number=Sing", 0, "root"),
+        ("doma", "doma", "ADV", "_", 5, "advmod"), ("a", "a", "CCONJ", "_", 10, "cc"),
+        ("večer", "večer", "ADV", "_", 10, "advmod"), ("mu", "on", "PRON", "_", 10, "obl:arg"),
+        ("zavolám", "zavolat", "VERB", "VerbForm=Fin|Person=1|Number=Sing", 5, "conj"),
+        (".", ".", "PUNCT", "_", 5, "punct")]),
+    "s13": ("Petr přišel domů a lehl si.", [
+        ("Petr", "Petr", "PROPN", "_", 2, "nsubj"), ("přišel", "přijít", "VERB", SG_PART, 0, "root"),
+        ("domů", "domů", "ADV", "_", 2, "advmod"), ("a", "a", "CCONJ", "_", 5, "cc"),
+        ("lehl", "lehnout", "VERB", SG_PART, 2, "conj"), ("si", "se", "PRON", "_", 5, "expl:pv"),
+        (".", ".", "PUNCT", "_", 2, "punct")]),
 }
 FILE = "cs_sx-ud-train.conllu"
 
@@ -151,6 +165,16 @@ def test_clauses(sx):
         "hlavní věta": ["zjistili jsme"], "vedlejší věta": ["Když jsme přišli domů", "že někdo vypil všechno mléko"]}
     assert texts("s1", syntax.clauses(toks("s1"))) == {"hlavní věta": [SENTS["s1"][0][:-1]], "vedlejší věta": []}
     assert syntax.n_clauses(toks("s2")) == 3 and syntax.n_clauses(toks("s1")) == 1
+    # a coordinated predicate with another, unexpressed subject (1st person) is a clause of its own
+    assert texts("s12", syntax.clauses(toks("s12"))) == {
+        "hlavní věta": ["Petr zůstává doma", "a večer mu zavolám"], "vedlejší věta": ["Když prší"]}
+    # a genuinely shared subject: one clause with a multiple predicate
+    assert texts("s13", syntax.clauses(toks("s13"))) == {"hlavní věta": ["Petr přišel domů a lehl si"],
+                                                         "vedlejší věta": []}
+    # the subject features of a coordinated predicate cannot be read: not used
+    t = toks("s13")
+    t[4] = dict(t[4], feats={"VerbForm": "Inf"})
+    assert "cannot be determined" in syntax.clauses(t)
     # the main clause of s7 is interrupted by the relative clause: usable only for vedlejší věta
     assert texts("s7", syntax.clauses(toks("s7"), ["vedlejší věta"]))["vedlejší věta"] == ["který přišel"]
     assert "not contiguous" in syntax.clauses(toks("s7"), ["hlavní věta"])
@@ -167,6 +191,10 @@ def test_requests_are_worded():
     assert "podměty a přísudky" in d and "řídící slovo" in d and "Nevyjádřený podmět" in d and "zvlášť" in d
     d = syntax.describe({"constituents": ["vedlejší věta"], "extent": "full_phrase", "v": 1})
     assert "Spojovací výraz" in d and "čárky" in d and "Souřadicí" not in d
+    # clause requests never presuppose a complex sentence (the empty request is a simple one)
+    assert not any("souvětí" in syntax.describe({"constituents": list(c), "extent": "full_phrase", "v": v})
+                   for c in syntax.CLAUSE_SETS for v in (0, 1))
+    assert "nevyjádřeným podmětem" in d
 
 
 def _udoc(i: int, sids: list[str]) -> dict:

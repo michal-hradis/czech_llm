@@ -722,8 +722,12 @@ sentences whose analysis the mapping does not decide are skipped, never labelled
     26.8k obl, FicTree 4.9k vs 9.8k, PDT 79k vs 169k), so předmět vs příslovečné určení follows
     the treebank's valency decision; the request defines předmět as a required complement.
 - **Clauses:** heads of advcl, ccomp, csubj, acl:relcl and finite acl are subordinate; a verb
-  coordinated with a clause head is a clause of its own only with its own subject or
-  conjunction (otherwise a multiple predicate, one clause, as the request says). A clause is its
+  coordinated with a clause head is a clause of its own with its own subject or conjunction, or
+  when its person, number or gender (with its auxiliary) differs from the head's, so its
+  unexpressed subject is another one ("Petr zůstává doma | a večer mu zavolám"); otherwise it is
+  a multiple predicate, one clause, as the request says. A coordinated predicate whose subject
+  features cannot be read (an infinitive, an imperative) makes the sentence unusable. Clause
+  requests are worded neutrally ("v následujícím textu"), never presupposing a souvětí. A clause is its
   words minus embedded clauses, without separating commas; the subordinating conjunction or
   relative word belongs to it, a coordinating conjunction to the clause it introduces. Requests
   with an answer use sentences of at least two clauses; the empty request asks a simple
@@ -741,10 +745,10 @@ sentences whose analysis the mapping does not decide are skipped, never labelled
   for head_word a head of a multiword name (flat, fixed, compound).
 - **Yield:** of the 18,929 PDT-C dev sentences of 4-40 words, 22 % are usable for members (the
   main losses: quotation marks or a colon 12 %, abbreviations 10 %, coordinated predicates 9 %,
-  relative and other clauses 18 %, adverbial copulas 6 %) and 61 % for subordinate clauses.
-- **Smoke** (`det_syntax.yaml`, 200 records, v0.2 train, 8,317 eligible UD documents): 339
-  documents tried, 139 without a usable sentence; 200 accepted, 0 rejected; 150 member and 50
-  clause requests (30 head_word), 27 empty answers; sampling took 32 s; 200 exported examples (grouped, span_list,
+  relative and other clauses 18 %, adverbial copulas 6 %) and 60 % for subordinate clauses.
+- **Smoke** (`det_syntax.yaml`, 200 records, v0.2 train, 8,317 eligible UD documents): 337
+  documents tried, 137 without a usable sentence; 200 accepted, 0 rejected; 150 member and 50
+  clause requests (30 head_word), 27 empty answers; sampling took 29 s; 200 exported examples (grouped, span_list,
   json_records; inline_tags is excluded because most labels are not valid tag names). A
   reading of 40 random records found the answers consistent with school analysis except where
   the treebank's attachment differs from it (a locative attached to a noun object: "má sídlo v

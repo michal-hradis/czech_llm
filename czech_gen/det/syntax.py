@@ -32,8 +32,11 @@ verbal or copular predicate without coordinated predicates):
 
 Clauses (`hlavní věta`, `vedlejší věta`): a clause head is the root (a main clause), the head of
 advcl, ccomp, csubj(:pass), acl:relcl or of a finite acl (a subordinate clause), or a verb
-coordinated with a clause head that has its own subject or subordinating conjunction (a clause of
-the same kind; without them it shares the clause: a multiple predicate). Every subordinate head
+coordinated with a clause head that has its own subject or subordinating conjunction, or whose
+person, number or gender (with its auxiliary) differs from the head's (an unexpressed other
+subject: "Petr zůstává doma a večer mu zavolám"), is a clause of the same kind; otherwise it
+shares the clause (a multiple predicate). A coordinated predicate whose subject features cannot
+be read (an infinitive, an imperative) makes the sentence unusable. Every subordinate head
 must be finite (a finite verb, an l-participle, or with an auxiliary or copula; "než nemít
 souseda" is not a clause) and introduced by a subordinating conjunction or a relative / interrogative word in
 its first two words ("o kterém"); otherwise (transgressive phrases, reported speech without
@@ -215,6 +218,29 @@ def members(toks: list[dict], extent: str) -> dict[str, list[tuple[int, int]]] |
     return {lab: sorted(set(v)) for lab, v in out.items()}
 
 
+def agreement(tree: Tree, h: int) -> dict | None:
+    """Person, number and gender of a predicate as its unexpressed subject requires them: from
+    the finite verb or the auxiliary / copula (jsem, bych, byl), an l-participle or passive
+    participle without a person-marking auxiliary being 3rd person; None for a predicate whose
+    subject features cannot be read (an infinitive, a nominal predicate without a copula)."""
+    words = [c for c in tree.kids[h] if tree.rel(c) in ("aux", "aux:pass", "cop")]
+    if tree.toks[h]["upos"] in ("VERB", "AUX") or tree.toks[h]["feats"].get("VerbForm") == "Part":
+        words.append(h)          # a nominal predicate's own number is not the subject's ("jsme lidé")
+    out: dict[str, str] = {}
+    for k in words:
+        f = tree.toks[k]["feats"]
+        for x in ("Person", "Number"):
+            if x in f and x not in out:
+                out[x] = f[x]
+        if f.get("VerbForm") == "Part" and "Gender" in f:
+            out.setdefault("Gender", f["Gender"] + f.get("Animacy", ""))
+    f = tree.toks[h]["feats"]
+    if "Number" not in out or f.get("VerbForm") in ("Inf", "Conv") or f.get("Mood") == "Imp":
+        return None
+    out.setdefault("Person", "3")
+    return out
+
+
 def introduced(tree: Tree, h: int) -> bool:
     """A subordinate clause has a subordinating conjunction (mark) or begins with a relative or
     interrogative word (který, kde, co, proč); a clause without one ("…, nastal čas, říká") is
@@ -248,6 +274,15 @@ def clauses(toks: list[dict], requested=CLAUSES) -> dict[str, list[tuple[int, in
             sub = rel in SUB_RELS or (rel == "acl" and tree.finite(c))
             own = rel == "conj" and h in kind and tree.predicate(c) and \
                 any(tree.rel(x) in ("nsubj", "nsubj:pass", "csubj", "mark") for x in tree.kids[c])
+            if rel == "conj" and h in kind and tree.predicate(c) and not own:
+                # a coordinated predicate without its own subject: one clause (a multiple
+                # predicate) only if it agrees with the head's predicate in person, number and
+                # gender; otherwise its unexpressed subject is another one ("Petr zůstává doma
+                # a večer mu zavolám"): a clause of its own
+                a, b = agreement(tree, h), agreement(tree, c)
+                if a is None or b is None:
+                    return "a coordinated predicate whose subject cannot be determined"
+                own = any(a[f] != b[f] for f in a if f in b)
             if not (sub or own):
                 continue
             if sub and not tree.finite(c):
@@ -310,16 +345,19 @@ def describe(plan: dict) -> str:
     labs, v = plan["constituents"], plan.get("v", 0)
     names = [PLURAL[x] for x in labs]
     if labs[0] in CLAUSES:
-        head = [f"Urči v souvětí {_join(names)} a vypiš je v přesném znění, jak jsou v textu.",
-                f"Vypiš z tohoto souvětí všechny {_join(names)}, každou v přesném znění."][v % 2]
-        rules = ["Oddělovací čárky k větám nepatří."]
+        # neutral: the input may be a simple sentence (the empty request), so no "souvětí"
+        head = [f"Vypiš všechny {_join(names)} v následujícím textu, každou v přesném znění.",
+                f"Najdi v textu {_join(names)} a vypiš je přesně tak, jak jsou napsány."][v % 2]
+        rules = ["Oddělovací čárky ani koncová interpunkce k větám nepatří.",
+                 "Slovesa se stejným podmětem spojená do několikanásobného přísudku tvoří jednu větu; "
+                 "sloveso s jiným, i nevyjádřeným podmětem tvoří větu samostatnou."]
         if "vedlejší věta" in labs:
-            rules.append("Spojovací výraz (že, když, aby, který …) je součástí vedlejší věty; vedlejší věta, "
-                         "která je uvnitř jiné vedlejší věty nebo na ni navazuje, se uvádí zvlášť a z té "
-                         "druhé se vynechá.")
+            rules.append("Spojovací výraz (že, když, aby, který …, i s předložkou: o kterém) je součástí "
+                         "vedlejší věty; vedlejší věta, která je uvnitř jiné vedlejší věty nebo na ni navazuje, "
+                         "se uvádí zvlášť a z té druhé se vynechá.")
         if "hlavní věta" in labs:
-            rules.append("Souřadicí spojka (a, ale, nebo …) patří k větě, kterou uvozuje. Slovesa se "
-                         "společným podmětem spojená do několikanásobného přísudku tvoří jednu větu.")
+            rules.append("Souřadicí spojka (a, ale, nebo …) patří k větě, kterou uvozuje; hlavní věta je to, co "
+                         "zbude po vynechání vedlejších vět.")
         return " ".join([head] + rules)
     head = [f"Proveď větný rozbor této věty a vypiš z ní všechny {_join(names)}.",
             f"Najdi ve větě {_join(names)} a vypiš je přesně tak, jak jsou napsány v textu."][v % 2]
@@ -330,7 +368,8 @@ def describe(plan: dict) -> str:
             prep = ", i s předložkou a" if set(labs) - {"podmět", "přísudek"} else " i"
             rules.append(f"{_join(nonpred).capitalize()} uváděj celé{prep} se slovy, která je "
                          "rozvíjejí; několikanásobný člen uveď jako jeden celek i se spojkou. Člen, který je "
-                         "součástí jiného členu stejného druhu, neuváděj zvlášť.")
+                         "součástí jiného členu stejného druhu, neuváděj zvlášť. Částice a interpunkce na "
+                         "začátku nebo konci členu (také, jen, i) k němu nepatří.")
         else:
             rules.append(f"U členů ({_join(nonpred)}) uveď jen jejich řídící slovo, bez předložky a bez "
                          "rozvíjejících slov; u několikanásobného členu řídící slovo každé jeho části.")
