@@ -273,6 +273,42 @@ tasks:
     core_placeholders: [[command]]        # a core quotes the command
     input: [{field: data, kind: text}]
 
+  gen.minimal_pairs:
+    # sentences without a date / number are left out, possibly all of them; negation changes every sentence
+    empty: {property: [date, quantity]}
+    partition: {}
+    input_placeholders: [property]
+    stated:
+      - param: property
+        when: {property: [negation]}
+        text: ["Každou větu převeď do záporu, aby tvrdila opak: zápor vyjádři u přísudku (ne-).", "Každou větu změň na zápornou záporem slovesa v přísudku.", "Všechny věty změň na záporné; zápor patří k přísudku."]
+      - param: property
+        when: {property: [date]}
+        text: ["Požadovaná změna: {property}.", "Změň v textu: {property}.", "Požadovaná úprava: {property}."]
+      - param: property
+        when: {property: [quantity]}
+        text: ["Požadovaná změna: {property}.", "Změň v textu: {property}.", "Požadovaná úprava: {property}."]
+      - param: what
+        when: {property: [date]}
+        note: what counts as a date (the rules of the generator)
+        text: ["Datem se rozumí den a měsíc (např. 12. května) nebo rok zapsaný číslicemi.", "Za datum považuj údaj typu „12. května“ nebo letopočet psaný číslicemi."]
+      - param: what
+        when: {property: [quantity]}
+        note: a number in digits counting something
+        text: ["Počtem se rozumí číslo zapsané číslicemi, které udává počet něčeho.", "Jde o počty zapsané číslicemi."]
+      - param: omit
+        when: {property: [date, quantity]}
+        note: sentences without the property are left out
+        text: ["Věty, ve kterých takový údaj není, vynech.", "Věty bez tohoto údaje do odpovědi nezařazuj."]
+      - param: keep
+        note: nothing else changes
+        text: ["Ostatní slova ani interpunkci neměň.", "Kromě toho nic neměň.", "Zbytek vět ponech beze změny."]
+      - param: pair
+        note: each record is the original sentence and the changed one
+        text: ["U každé změněné věty uveď její původní a nové znění.", "Ke každé větě napiš původní i změněnou podobu."]
+    unstated: {n_sentences: the input shows it}
+    input: [{field: text, kind: text}]
+
   # ------------------------------------------------------------------ classification
   cls.period_estimate:
     partition: {}
