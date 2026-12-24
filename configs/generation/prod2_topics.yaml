@@ -1,0 +1,67 @@
+# Additional production dataset (#108): document-free query bundles from topic seeds (no passage
+# in the query prompt), with their rewrite, clarification and classification projections.
+# Teacher and endpoint as prod2_teacher.
+# Commands (docs/production2.md): scripts/gen_chain.sh configs/generation/prod2_topics.yaml $G/prod2-topics "" 2
+# n is the number of instances; a short pool gives fewer (the sampler reports cells left short).
+
+name: prod2-topics
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits:
+- train
+seed: 108
+source_rules:
+- wikipedia_body
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 384
+teacher:
+  profile: gemma-31b-fp8
+  max_attempts: 3
+
+tasks:
+  # from rag_query_topics.yaml; no psp: its catalogue title is an id (1 % check)
+  ret.query_generate:
+    n: 8000
+    sampler: topic_seed
+    generator: topic_bundle
+    route: document_free
+    length_words: [60, 250]
+    parameters:
+      n_queries: 2
+      style:
+        choice: {question: 2, keywords: 1, mixed: 1}
+      query_intent:
+        choice: {discovery: 1, known_document: 1, mixed: 1}
+    mixture:
+      by: source
+      weights: {wikisource: 1, semant: 1, wikipedia: 1}
+    max_per_component: 3
+  # from rag_query_topics.yaml
+  ret.query_rewrite:
+    n: 6000
+    from_task: ret.query_generate
+    sampler: rewrite_from_bundle
+    generator: rewrite_from_bundle
+    parameters:
+      goal:
+        choice: {retrieval_keywords: 1, clarity: 1, resolve_context: 2, to_czech: 1}
+    unchanged_share: 0.12
+    max_per_component: 1000
+  # from rag_query_topics.yaml; clarifications add catalogue facts (1 % check)
+  ret.query_clarify: {n: 1500, from_task: ret.query_generate, sampler: clarify_from_bundle, generator: clarify_from_bundle,
+    clear_share: 0.4, max_per_component: 1000}
+  # from rag_query_topics.yaml
+  ret.query_classify:
+    n: 4000
+    from_task: ret.query_generate
+    sampler: classify_from_bundle
+    generator: classify_teacher
+    parameters:
+      dimension:
+        choice: {intent: 3, specificity: 1}
+      multi_label: false
+      taxonomy: default
+    max_per_component: 1000

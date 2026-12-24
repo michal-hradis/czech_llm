@@ -1,0 +1,126 @@
+# Additional production dataset (#108), top-up: more of the clean local routes whose pools prod2_local
+# left with room (same specs and seed; continues prod2-local, so new documents only). CPU only.
+# Commands (docs/production2.md): scripts/gen_chain.sh configs/generation/prod2_local_c.yaml $G/prod2-local-c "" 1
+# n is the number of instances; a short pool gives fewer (the sampler reports cells left short).
+
+name: prod2-local-c
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits:
+- train
+seed: 108
+source_rules:
+- wikipedia_body
+continues:
+- pilot-local
+- pilot-local-2
+- prod-local
+- prod2-local
+
+tasks:
+  # from det_capitalization.yaml
+  corr.capitalization_restore:
+    n: 5000
+    sampler: case_corruption
+    generator: restore_case
+    length_words: [10, 250]
+    parameters:
+      corruption:
+        choice: {lowercase: 4, uppercase: 1, sentence_start: 2, names: 2, mixed: 3, none: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 4
+    max_per_component: 3
+  # from det_grammar.yaml
+  corr.grammar_correct:
+    n: 5000
+    sampler: grammar_corruption
+    generator: grammar_inverse
+    select:
+      requires: [ud_annotation]
+    length_words: [5, 150]
+    sentences: [1, 3]
+    max_errors: 5
+    unchanged_share: 0.15
+    parameters:
+      error_source: synthetic
+      also_spelling:
+        choice: {false: 1, true: 1}
+    passages_per_document: 4
+  # from det_abbreviations.yaml
+  corr.abbreviation_expand:
+    n: 2000
+    sampler: abbreviate_full_forms
+    generator: expand_abbreviations
+    select:
+      period: [1990-2009, 2010+]
+    length_words: [10, 200]
+    max_abbreviations: 6
+    unchanged_keep: 0.04
+    parameters: {scope: all, inflect: true}
+    passages_per_document: 3
+  # from det_lexical.yaml
+  ext.lexical_match:
+    n: 3000
+    sampler: lexical_passages
+    generator: lexical_spans
+    length_words: [60, 300]
+    parameters:
+      operation:
+        choice: {occurrences: 3, context: 2, quote_source: 1, boolean: 2, proximity: 2, delimited: 2}
+      matching:
+        choice: {exact_word: 4, exact_string: 1, ignore_case: 2, ignore_case_diacritics: 1}
+      occurrence:
+        choice: {all: 4, first: 1, second: 1, third: 0.5, last: 1}
+      unit:
+        choice: {sentence: 3, paragraph: 1}
+      condition:
+        choice: {and: 1, or: 1, and_not: 1}
+      distance:
+        choice: {1: 1, 2: 1, 3: 1, 5: 1}
+      include_delimiters:
+        choice: {false: 3, true: 1}
+      result:
+        choice: {nonempty: 6, empty: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3
+  # from det_ud_extract.yaml
+  morph.word_extract:
+    n: 3000
+    sampler: ud_word_passages
+    generator: ud_word_spans
+    length_words: [8, 60]
+    parameters:
+      criterion:
+        choice: {upos: 2, feature: 2, deprel: 2}
+      result:
+        choice: {nonempty: 6, empty: 1}
+    passages_per_document: 4
+  # from det_align.yaml
+  seg.unit_align:
+    n: 4000
+    sampler: align_versions
+    generator: aligned_units
+    length_words: [20, 400]
+    n_units: [3, 8]
+    parameters:
+      segmentation:
+        choice: {same: 1, resegmented: 2, lines: 2}
+      noise:
+        choice: {none: 2, ocr: 2, diacritics: 1}
+      reordered:
+        choice: {false: 2, true: 1}
+      allow_unaligned:
+        choice: {true: 2, false: 1}
+      unit:
+        choice: {sentence: 3, paragraph: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3

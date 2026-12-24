@@ -344,7 +344,10 @@ class CitationsFromVerbalized(_FromVerbalized):
         odoc, ospan = other
         passages = {main_id: doc["text"][span[0]:span[1]], other_id: odoc["text"][ospan[0]:ospan[1]]}
         passages = dict(sorted(passages.items()))
-        params = ctx.parameters(task, spec, doc, n_errors=sum(v != "doloženo" for v in labels.values()))
+        n_errors = sum(v != "doloženo" for v in labels.values())
+        if n_errors > 4:                     # the catalogue's range (0-4): another record fills the slot
+            return None
+        params = ctx.parameters(task, spec, doc, n_errors=n_errors)
         derived = [_generated(rec, f"sentences.{k}", [f"passages.{main_id}"]) for k in shown]
         sources = [source_ref(doc, span, "main", f"passages.{main_id}"),
                    source_ref(odoc, ospan, "distractor", f"passages.{other_id}")]

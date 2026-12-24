@@ -209,24 +209,85 @@ def provenance_problem(rec: dict, require: dict | None) -> str | None:
     return None
 
 
+def _strings(x):
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for v in x.values():
+            yield from _strings(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _strings(v)
+
+
 def content_problem(rec: dict, exclude: list[str] | None) -> str | None:
     """Why an accepted record is left out of training by a configured content rule (`exclude`):
 
     contradicted_facts   gen.data_to_text (route claims) whose fact list has a deliberately
                          contradicted claim (made for eval.claim_coverage): the text would state
-                         a false fact about a real entity. The coverage records stay."""
+                         a false fact about a real entity. The coverage records stay.
+    stale_highlight_instruction
+                         a response-evaluation record embedding a ret.relevant_span_highlight
+                         JSON instruction that asked for "typ": null while the answer has
+                         "relevantní" (presentation before the #7 fix; prod-eval-r2).
+    (conflicting_sufficiency is decided across records: see accepted.)"""
     if "contradicted_facts" in (exclude or []) and rec["task_id"] == "gen.data_to_text":
         facts = (((rec.get("strata") or {}).get("plan") or {}).get("facts")) or []
         if any(f.get("origin") == "contradiction" for f in facts):
             return "contradicted_facts"
+    if ("stale_highlight_instruction" in (exclude or [])
+            and (rec.get("sampler") or {}).get("name") in RESPONSE_SAMPLERS
+            and str((rec.get("strata") or {}).get("from_record", "")).startswith("ret.relevant_span_highlight/")
+            and any('"typ" je vždy null' in s for s in _strings(rec.get("input")))):
+        return "stale_highlight_instruction"
     return None
+
+
+CONTENT_RULES = ("contradicted_facts",)          # rules whose records must not be shown as a correct answer
+# samplers that show an accepted upstream record's answer as a response, taken as correct (refined
+# target, compliance labels, the clean side of injected errors): eval.response_errors, eval.refine,
+# eval.instruction_compliance. Tasks built on the excluded records on purpose (eval.claim_coverage,
+# eval.citation_check, sem.shared_unique) use other samplers and stay.
+RESPONSE_SAMPLERS = ("flawed_response", "compliance_response")
+
+
+def upstream_problem(rec: dict, excluded: set[str]) -> str | None:
+    """A response-evaluation record whose upstream answer a content rule keeps out of training."""
+    if (rec.get("sampler") or {}).get("name") in RESPONSE_SAMPLERS:
+        up = (rec.get("strata") or {}).get("from_record") or ((rec.get("generation") or {}).get("upstream") or {}).get("record_id")
+        if up in excluded:
+            return "upstream_excluded"
+    return None
+
+
+def conflicting_sufficiency(recs: dict[str, dict]) -> list[str]:
+    """ret.evidence_sufficiency records that share task, input and parameters with another one
+    of a different decision: the teacher ones (#108's route over #9 bundles), keeping the
+    original projections. Groups where every record is a teacher one lose all of them."""
+    def key(r):
+        return json.dumps([r["input"], r["parameters"]], sort_keys=True, ensure_ascii=False)
+
+    def decision(r):
+        return json.dumps([x.get("rozhodnuti") for x in (r["target"].get("records") or [])], ensure_ascii=False)
+
+    groups: dict[str, list[dict]] = {}
+    for r in recs.values():
+        if r["task_id"] == "ret.evidence_sufficiency":
+            groups.setdefault(key(r), []).append(r)
+    out = []
+    for g in groups.values():
+        if len({decision(r) for r in g}) > 1:
+            out += [r["record_id"] for r in g if r["generation"].get("method") == "teacher"]
+    return sorted(out)
 
 
 def accepted(runs: list[str | Path], require: dict | None = None, rejected: Counter | None = None,
              exclude: list[str] | None = None) -> list[dict]:
     """Accepted records of the runs that have the required provenance (rejected ones counted
-    by reason)."""
+    by reason). Response-evaluation records whose upstream record a content rule excludes go too
+    (`upstream_excluded`; the upstream run must be among `runs`)."""
     recs = {}
+    excluded: set[str] = set()
     for d in runs:
         for rid, r in read_records(d).items():
             if r["validation"]["status"] != "accepted" or r.get("target") is None:
@@ -236,8 +297,20 @@ def accepted(runs: list[str | Path], require: dict | None = None, rejected: Coun
             if why:
                 if rejected is not None:
                     rejected[why] += 1
+                if why in CONTENT_RULES:
+                    excluded.add(rid)
                 continue
             recs[rid] = r
+    if "conflicting_sufficiency" in (exclude or []):
+        for rid in conflicting_sufficiency(recs):
+            del recs[rid]
+            excluded.add(rid)
+            if rejected is not None:
+                rejected["conflicting_sufficiency"] += 1
+    for rid in [k for k, r in recs.items() if upstream_problem(r, excluded)]:
+        del recs[rid]
+        if rejected is not None:
+            rejected["upstream_excluded"] += 1
     return [recs[k] for k in sorted(recs)]
 
 

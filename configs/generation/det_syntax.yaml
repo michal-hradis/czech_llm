@@ -1,0 +1,25 @@
+# School sentence constituents and clauses (morph.syntax_constituents, #28) from the manual
+# dependencies of the UD Czech treebanks (czech_gen.det.syntax, docs/generation_deterministic.md):
+# one UD sentence and a request for 1-3 members (podmět, přísudek, předmět, příslovečné určení,
+# přívlastek; whole phrases or head words) or for the main / subordinate clauses. No teacher, so
+# a production run.
+#
+#   uv run czech-gen sample   --config configs/generation/det_syntax.yaml --out data/generation/det-28-syntax
+#   uv run czech-gen generate --config configs/generation/det_syntax.yaml --out data/generation/det-28-syntax
+#   uv run czech-gen validate --config configs/generation/det_syntax.yaml --out data/generation/det-28-syntax
+name: det-syntax
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 2841
+tasks:
+  morph.syntax_constituents:
+    n: 200
+    sampler: ud_syntax_sentences
+    generator: ud_syntax_spans
+    length_words: [4, 40]
+    kinds: {members: 3, clauses: 1}
+    empty_share: 0.12
+    parameters:
+      extent: {choice: {full_phrase: 3, head_word: 1}}

@@ -1,0 +1,113 @@
+# Additional production dataset (#108), top-up: more of the teacher tasks that filled their prod2_teacher
+# quota with room left in the pool and clean 1 % checks (same specs and seed; continues prod2-teacher).
+# Teacher and endpoint as prod2_teacher.
+# Commands (docs/production2.md): scripts/gen_chain.sh configs/generation/prod2_teacher_c.yaml $G/prod2-teacher-c "" 2
+# n is the number of instances; a short pool gives fewer (the sampler reports cells left short).
+
+name: prod2-teacher-c
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits:
+- train
+seed: 108
+source_rules:
+- wikipedia_body
+continues:
+- pilot-teacher
+- pilot-teacher-2
+- prod-teacher
+- prod2-teacher
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 384
+teacher:
+  profile: gemma-31b-fp8
+  max_attempts: 3
+
+tasks:
+  # from teacher_ext_rewriting.yaml; strong paraphrases down-weighted (1 % check)
+  rw.paraphrase:
+    n: 5000
+    sampler: rewrite_passage
+    generator: paraphrase_teacher
+    length_words: [15, 150]
+    keep_share: 0.25
+    parameters:
+      degree:
+        choice: {strong: 1, light: 2}
+      keep_sentence_count:
+        choice: {false: 3, true: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_ext_rewriting.yaml
+  rw.simplify:
+    n: 6000
+    sampler: rewrite_passage
+    generator: simplify_teacher
+    length_words: [40, 220]
+    parameters:
+      audience:
+        choice: {general_public: 2, children_10_12: 1, non_native_b1: 1, plain_language_official: 1}
+      terms:
+        choice: {explain: 3, replace: 1, keep: 1}
+      may_split_sentences:
+        choice: {true: 4, false: 1}
+    passages_per_document: 2
+  # from teacher_ext_rewriting.yaml
+  rw.register_transfer:
+    n: 6000
+    sampler: rewrite_passage
+    generator: register_teacher
+    length_words: [15, 150]
+    parameters:
+      target_register:
+        choice: {formal: 2, informal: 2, journalistic: 1, scientific: 1, administrative: 1}
+      keep_vocabulary: false
+    passages_per_document: 2
+  # from teacher_ext_labels.yaml
+  cls.sentiment_stance:
+    n: 3000
+    sampler: label_passage
+    generator: sentiment_teacher
+    length_words: [20, 250]
+    parameters:
+      dimension:
+        choice: {sentiment: 4, emotion: 1, rhetorical_intent: 2}
+      granularity:
+        choice: {with_mixed: 2, 3_way: 1}
+    mixture:
+      by: genre
+      weights: {spoken: 3, web: 2, news: 1, periodical: 1, administrative: 1}
+    passages_per_document: 2
+  # from teacher_ext_extract.yaml
+  ext.events:
+    n: 4000
+    sampler: events_passage
+    generator: events_teacher
+    length_words: [40, 350]
+    hint_share: 0.75
+    plain_share: 0.05
+    field_sets: {udalost datum misto citace: 3, udalost datum misto ucastnici vysledek citace: 2, udalost datum citace: 1}
+    parameters:
+      event_filter:
+        choice: {none: 3, type: 1}
+      n_documents: 1
+    mixture:
+      by: period_group
+      weights: {contemporary: 1, historical: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_ext_translation.yaml
+  tr.constrained_translate:
+    n: 6000
+    sampler: constrained_passage
+    generator: constrained_translate_teacher
+    length_words: [20, 250]
+    parameters:
+      constraint:
+        choice: {markup: 1, layout_lines: 1, translate_only_marked: 1, keep_quotations_original: 3}
+      direction:
+        choice: {cs-en: 3, cs-de: 1}
+    passages_per_document: 2

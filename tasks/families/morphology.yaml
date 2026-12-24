@@ -854,6 +854,8 @@ tasks:
     feasibility: high
     inputs:
       - {name: text, description: one sentence (compound/complex sentences for clause mode)}
+      - {name: command, description: "the Czech request, derived in code from the plan; states the requested constituents and the conventions of the answer; part of the instruction"}
+      - {name: plan, description: "the requested constituents and extent (JSON) the request and the target follow from; never shown to the student"}
     sources:
       resources: [ud_czech, udpipe, dataset_contemporary, dataset_historical]
       select: {requires: [ud_annotation]}
@@ -882,11 +884,34 @@ tasks:
       supported: [grouped, span_list, json_records, inline_tags, marked_source]
     generation:
       method: annotation
-      description: Deterministic conversion of UD dependencies to school constituents with the mapping above. UDPipe parses of unannotated text are used only for training items and only when two UDPipe models agree.
+      description: >-
+        Deterministic conversion of UD dependencies to school constituents with the mapping
+        above. UDPipe parses of unannotated text are used only for training items and only when
+        two UDPipe models agree. Implemented route ud_gold (czech_gen.det.syntax, #28): one UD sentence (4-40 words, without
+        multiword tokens, quotation marks or a colon) and a plan sampled in code: 1-3 members
+        (podmět, přísudek, předmět, příslovečné určení, přívlastek) with an extent, or the main
+        and/or subordinate clauses. The Czech request (`command`) names them and states the
+        conventions of the answer (preposition and dependents in full_phrase, the parts of the
+        predicate, předmět = a required complement, particles are not adverbials, separating
+        commas and conjunctions of clauses). Members only in simple sentences (one clause, a
+        verbal or nominal-copular predicate, no coordinated predicates, no xcomp other than the
+        infinitive of a modal or phase verb, which belongs to the predicate); přívlastek = amod,
+        nmod, det, nummod and non-finite acl; advmod particles (PART, advmod:emph) are not
+        příslovečné určení and are stripped from phrase edges; a span inside another of the
+        same label is not listed (full_phrase). Clauses: heads of advcl, ccomp, csubj,
+        acl:relcl and finite acl, and coordinated verbs with their own subject or conjunction or
+        with another person, number or gender (an unexpressed other subject);
+        a clause minus its embedded clauses, without edge punctuation, must be contiguous.
+        Unusable sentences (appos, dep, orphan, obl:agent, numeral heads, transgressives and
+        other non-finite clauses, parataxis, adverbial or numeral copulas, abbreviations,
+        reported speech without a conjunction, a discontinuous requested span) are skipped. An empty
+        answer (pro-drop subject, a simple sentence asked for subordinate clauses) is
+        `empty_share` of the instances. No tool_silver route: one UDPipe model only, so the
+        catalogue's two-parser agreement is not available.
       resources: [ud_czech, udpipe]
     validation:
       evaluation: {approach: [reference]}
-      target: [spans contiguous and in source, mapping excluded constructions are dropped, cross-model agreement for UDPipe items]
+      target: [spans contiguous and in source, mapping excluded constructions are dropped, cross-model agreement for UDPipe items, "recomputed from the treebank dependencies of the source sentence", the command is the one the plan gives]
       format: [representation checks]
       metric: [span F1 per label (exact), head-word accuracy for extent=head_word]
     edge_cases:
@@ -894,6 +919,7 @@ tasks:
       share: 0.12
     benchmark: {initial: false}
     instructions:
+      - {text: "{command}", style: terse}
       - {text: "Urči ve větě podmět, přísudek a předmět.", style: terse}
       - {text: "Vypiš všechny vedlejší věty, které jsou součástí tohoto souvětí, v přesném znění. Spojovací výraz je součástí vedlejší věty, oddělovací čárky ne.", style: descriptive}
       - {text: "Jaký je ve větě podmět? Pokud podmět není vyjádřen, napiš „Žádné“.", style: explicit_output}

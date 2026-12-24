@@ -136,6 +136,10 @@ seeds:
     0: {when: {mode: [all_words]}}
     1: {when: {mode: [all_words], tag_names: [upos_codes], include_punctuation: [false]}, states: [tag_names, include_punctuation], renderings: [word_slash], format: own}
     2: {when: {mode: [selected]}}
+  morph.syntax_constituents:
+    1: {exclude: "names fixed constituents and none of the conventions; the generated request is the command input (seed 0)"}
+    2: {exclude: "names fixed constituents; the generated request is the command input (seed 0)"}
+    3: {exclude: "names a fixed constituent and its own empty answer; the generated request is the command input (seed 0)"}
   hist.archaism_explain:
     1: {when: {mode: [given_expressions]}}
   rw.paraphrase:

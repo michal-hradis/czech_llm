@@ -32,13 +32,14 @@ _UPSTREAM: dict = {}
 
 def upstream_by_doc(runs: list[str], task_id: str, mode: str | None) -> dict[str, list[dict]]:
     """Accepted records of `task_id` in `runs` by primary document (a production run sees only
-    production upstream records)."""
-    from pathlib import Path
+    production upstream records). Run paths may name environment variables
+    ($CZECH_CORPUS_DATA/generation/...); a missing run directory is an error, not an empty run."""
+    from .responses import run_path
     key = (tuple(runs), task_id, mode)
     if key not in _UPSTREAM:
         idx: dict[str, list[dict]] = {}
         for run in runs:
-            for rec in read_records(Path(run)).values():
+            for rec in read_records(run_path(run)).values():
                 if rec["task_id"] != task_id or rec["validation"]["status"] != "accepted":
                     continue
                 if mode == "production" and (rec.get("provenance") or {}).get("mode") != "production":
