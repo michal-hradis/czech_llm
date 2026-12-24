@@ -17,6 +17,40 @@ membership is committed in `splits/v0.2/` (document ids per split, gzipped, and 
 duplicates; no text), so it can be checked without the data. Do not rebuild v0.2 in place; a new
 build is a new version. v0.1 is superseded.
 
+## Building a version on top of another (v0.3)
+
+A later version keeps an earlier one's splits, so benchmarks built from the earlier version stay
+valid on training data drawn from the later one. `configs/sources.v0.3.yaml` sets
+`build.base_version: v0.2`:
+
+* Every v0.2 document is carried into v0.3 **unchanged and in its v0.2 split** (with
+  `base: {version, split, component}` recording its v0.2 component). It is never re-filtered or
+  dropped as a duplicate: a new document duplicating it is dropped instead. A new document with
+  the id of a v0.2 document, or of a duplicate v0.2 dropped, is skipped.
+* A new document joined to a v0.2 component (group, Kramerius uuid, exact or near duplicate,
+  partial overlap) **inherits that component's split**. Components with no v0.2 document are
+  split by hash as before.
+* If a new document would join v0.2 components of different splits, the new documents of that
+  component are left out (`base.new_documents_removed_for_split_conflicts` in `build.json`).
+  Two v0.2 documents of different splits in one component fail the build.
+* **Fail-closed checks** after the split (`build.json` `base.checks`): every v0.2 document is
+  present in its v0.2 split, no component spans two splits, and for each benchmark in
+  `build.benchmarks` (bench-0.1, bench-0.2) every benchmark document is present and no new
+  document sharing a component with a benchmark document or an excluded v0.2 component is in
+  train. Counts of new documents joined to benchmark components are reported per split.
+* **Benchmark exclusions carried over:** the build writes `exclusions/<bench>.json` next to the
+  data. It keeps the benchmark's documents, splits and sources, lists this version's components
+  that contain an excluded document or a document of an excluded v0.2 component, and records
+  the original file's SHA-256 (`projected_from`) and this build's `build.json` SHA-256.
+  `czech_gen` loads it like the original (`exclusions: <dataset>/exclusions/bench-0.2.json`) and
+  fails closed if the original changed or the carried copy excludes less. A document carried
+  from v0.2 is also excluded by its v0.2 component (`base.component`). The frozen files in
+  `benchmark/` are not modified. Committed copies are in `splits/v0.3/`.
+* **Prepared sources are versioned:** with `sources_dir: v0.3` in the config, `prepare` writes
+  `sources/v0.3/<source>.jsonl.gz` and leaves the v0.2 inputs in `sources/` as they were; the
+  build reads `sources/v0.3/` first and falls back to `sources/` for a source not prepared again
+  (UD, WMT, BUT-LCC without the token). `build.json` records the file of each source.
+
 ## Purpose and target volume
 
 The dataset is **source material** for task generation and for the benchmark, not pre-training

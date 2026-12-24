@@ -18,6 +18,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = ("benchmark_version", "dataset_version", "splits", "sources", "components", "documents")
 REQUIRED_SOURCES = ("wmt",)
 LIST_FIELDS = ("splits", "sources", "components", "documents", "non_test_documents")          # benchmark-only sources: never training material
@@ -43,6 +44,10 @@ class Exclusions:
     benchmark_version: str | None = None
     dataset_build_sha256: str | None = None   # from the benchmark manifest next to the exclusions
     fixture_only: bool = False         # an explicit test fixture (allowed only in smoke runs)
+    # exclusions carried to a later dataset version (czech_corpus build, base_version): the
+    # components of the version the benchmark was built from; a carried document records its
+    # component there (``base.component``)
+    base_components: frozenset = frozenset()
     extra: dict = field(default_factory=dict, compare=False)
 
     @classmethod
@@ -52,6 +57,8 @@ class Exclusions:
             raise ExclusionError(f"exclusion manifest {path} not found; production generation needs the "
                                  "definitive manifest of the benchmark (#4)")
         data = json.loads(path.read_text(encoding="utf-8"))
+        if "projected_from" in data:
+            return cls._load_projected(path, data)
         missing = [k for k in REQUIRED if k not in data]
         if missing:
             raise ExclusionError(f"{path}: missing {missing}")
@@ -70,6 +77,39 @@ class Exclusions:
                    documents=frozenset(data["documents"]) | frozenset(data.get("non_test_documents", [])),
                    origin=str(path), sha256=file_sha256(path),
                    benchmark_version=data.get("benchmark_version"), dataset_build_sha256=build_sha)
+
+    @classmethod
+    def _load_projected(cls, path: Path, data: dict) -> "Exclusions":
+        """Exclusions carried to a later dataset version (``dataset/<v>/exclusions/<bench>.json``,
+        committed under ``splits/<v>/``). The original manifest must exist unchanged (its sha256)
+        and pass its own checks; the carried one must exclude at least everything it does, and
+        names the build it was computed for (``dataset_build_sha256``, checked by the pool)."""
+        src = data["projected_from"]
+        base_path = REPO_ROOT / src["path"]
+        if not base_path.exists():
+            raise ExclusionError(f"{path}: the original exclusions {base_path} are missing")
+        if file_sha256(base_path) != src.get("sha256"):
+            raise ExclusionError(f"{path}: {base_path} changed since the exclusions were carried over")
+        base = cls.load(base_path)
+        if src.get("dataset_version") != base.dataset_version:
+            raise ExclusionError(f"{path}: carried from {src.get('dataset_version')}, the original is for "
+                                 f"{base.dataset_version}")
+        for k in ("splits", "sources", "documents", "components", "dataset_build_sha256", "dataset_version"):
+            if k not in data:
+                raise ExclusionError(f"{path}: missing {k}")
+        for k in LIST_FIELDS:
+            v = data.get(k, [])
+            if not isinstance(v, list) or not all(isinstance(x, str) and x for x in v):
+                raise ExclusionError(f"{path}: {k} must be a list of non-empty strings")
+        docs = frozenset(data["documents"]) | frozenset(data.get("non_test_documents", []))
+        if not base.splits <= set(data["splits"]) or not base.sources <= set(data["sources"]) \
+                or not base.documents <= docs or set(data.get("base_components", [])) != base.components:
+            raise ExclusionError(f"{path}: excludes less than the original {base_path}")
+        return cls(dataset_version=data["dataset_version"], splits=frozenset(data["splits"]),
+                   sources=frozenset(data["sources"]), components=frozenset(data["components"]),
+                   documents=docs, origin=str(path), sha256=file_sha256(path),
+                   benchmark_version=data.get("benchmark_version"),
+                   dataset_build_sha256=data["dataset_build_sha256"], base_components=base.components)
 
     @staticmethod
     def _check_manifest(path: Path, data: dict) -> str:
@@ -123,6 +163,8 @@ class Exclusions:
             return "document"
         if doc["component"] in self.components:
             return "component"
+        if self.base_components and (doc.get("base") or {}).get("component") in self.base_components:
+            return "base_component"
         return None
 
     def summary(self) -> dict:

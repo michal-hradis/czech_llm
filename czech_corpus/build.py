@@ -33,7 +33,8 @@ from pathlib import Path
 from datasketch import LeanMinHash, MinHash, MinHashLSH
 
 from .stats import write_stats
-from .utils import DATASET_DIR, SOURCES_DIR, guess_language, language_scores, read_jsonl, stable_unit, write_jsonl
+from .utils import (DATASET_DIR, REPO_ROOT, SOURCES_DIR, guess_language, language_scores, read_jsonl,
+                    stable_unit, write_jsonl)
 
 SPLITS = ("train", "validation", "test")
 DEFAULTS = {
@@ -190,37 +191,146 @@ def jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / max(1, len(a | b))
 
 
+def source_files(config: dict, sources: list[str] | None) -> list[Path]:
+    """Prepared source files: from ``sources/<sources_dir>/`` when the config names one (v0.3),
+    else, or for a source not prepared there, from ``sources/`` (the v0.1/v0.2 inputs)."""
+    found = {f.name.split(".")[0]: f for f in SOURCES_DIR.glob("*.jsonl.gz")}
+    sub = config.get("sources_dir")
+    if sub:
+        found.update({f.name.split(".")[0]: f for f in (SOURCES_DIR / sub).glob("*.jsonl.gz")})
+    return [found[k] for k in sorted(found) if not sources or k in sources]
+
+
+def load_base(base: str) -> tuple[list[dict], dict[str, str]]:
+    """The documents of the base version (every split) and its dropped duplicates (id -> kept)."""
+    root = DATASET_DIR / base
+    if not (root / "build.json").exists():
+        raise SystemExit(f"base version {base} not found at {root}")
+    docs = [d for split in SPLITS for d in read_jsonl(root / f"{split}.jsonl.gz")]
+    dropped = {}
+    tsv = root / "splits" / "dropped_duplicates.tsv"
+    if tsv.exists():
+        for line in tsv.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                k, v = line.split("\t")
+                dropped[k] = v
+    return docs, dropped
+
+
+class SplitConflict(RuntimeError):
+    pass
+
+
+def components(nodes: dict[str, list[str]], edges: list[tuple[str, str, str | None]],
+               removed: set[str]) -> UnionFind:
+    """Union-find over each kept document's own nodes and the relationship edges; a removed
+    document and every edge it introduced are left out."""
+    uf = UnionFind()
+    for doc_id, ns in nodes.items():
+        if doc_id in removed:
+            continue
+        for n in ns:
+            uf.union("doc:" + doc_id, n)
+    for a, b, owner in edges:
+        if owner is None or owner not in removed:
+            uf.union(a, b)
+    return uf
+
+
+def assign_with_base(docs: list[dict], nodes: dict[str, list[str]], edges: list, base_split: dict[str, str],
+                     new_ids: set[str], log) -> tuple[UnionFind, set[str]]:
+    """Every base document keeps its split. A component with base documents of two splits gets
+    no new documents: the new documents in it are removed (they would join a train and a test
+    component) and the components are recomputed. A conflict among base documents alone fails."""
+    removed: set[str] = set()
+    for _ in range(20):
+        uf = components(nodes, edges, removed)
+        splits_of: dict[str, set[str]] = defaultdict(set)
+        members: dict[str, list[str]] = defaultdict(list)
+        for doc_id in nodes:
+            if doc_id in removed:
+                continue
+            r = uf.find("doc:" + doc_id)
+            members[r].append(doc_id)
+            if doc_id in base_split:
+                splits_of[r].add(base_split[doc_id])
+        bad = [r for r, sp in splits_of.items() if len(sp) > 1]
+        if not bad:
+            return uf, removed
+        drop = {d for r in bad for d in members[r] if d in new_ids}
+        if not drop:
+            raise SplitConflict(f"base documents of different splits share a component: {bad[:3]}")
+        log(f"{len(bad)} components would join base documents of different splits; "
+            f"removing the {len(drop)} new documents in them")
+        removed |= drop
+    raise SplitConflict("split conflicts did not resolve")
+
+
+def project_exclusions(bench_dir: Path, docs: list[dict], base_component: dict[str, str]) -> dict:
+    """The benchmark's exclusions (written for the base version) carried to this version: the
+    same splits, sources and documents, and every component of this version that contains an
+    excluded document or a document of an excluded base component."""
+    ex = json.loads((bench_dir / "exclusions.json").read_text(encoding="utf-8"))
+    listed = set(ex["documents"]) | set(ex.get("non_test_documents", []))
+    comps = set(ex["components"])
+    hit = {d["component"] for d in docs
+           if d["id"] in listed or base_component.get(d["id"]) in comps}
+    return {"ex": ex, "components": sorted(hit)}
+
+
 def build(version: str, sources: list[str] | None, config: dict) -> Path:
     cfg = {**DEFAULTS, **(config.get("build") or {})}
     out_dir = DATASET_DIR / version
-    files = sorted(SOURCES_DIR.glob("*.jsonl.gz"))
-    if sources:
-        files = [f for f in files if f.name.split(".")[0] in sources]
+    files = source_files(config, sources)
     log = lambda *a: print("[build]", *a, file=sys.stderr)  # noqa: E731
-    log("sources:", [f.name for f in files])
+    log("sources:", [str(f.relative_to(SOURCES_DIR)) for f in files])
+    base = cfg.get("base_version")
+
+    # 0) base version: every document carried over unchanged, in its split ---------------
+    base_docs: list[dict] = []
+    base_dropped: dict[str, str] = {}
+    if base:
+        base_docs, base_dropped = load_base(base)
+        log(f"base {base}: {len(base_docs)} documents carried over")
+    base_split = {d["id"]: d["split"] for d in base_docs}
+    base_component = {d["id"]: d["component"] for d in base_docs}
 
     # 1) load + quality filter --------------------------------------------------
     docs: list[dict] = []
     rejected: Counter = Counter()
+    carried: Counter = Counter()
     for f in files:
         for d in read_jsonl(f):
+            if d["id"] in base_split or d["id"] in base_dropped:
+                carried["in_base" if d["id"] in base_split else "dropped_in_base"] += 1
+                continue
             reason = quality_reason(d, cfg)
             if reason:
                 rejected[f"{d['source']}/{reason}"] += 1
             else:
                 docs.append(d)
-    log(f"{len(docs)} docs pass quality filter; rejected {sum(rejected.values())}")
+    log(f"{len(docs)} new docs pass quality filter; rejected {sum(rejected.values())}")
 
-    # All relationships (group membership, exact and near duplicates) are recorded in the
-    # union-find over *every* document before anything is dropped, so a removed duplicate still
-    # links the groups it belonged to and they end up in one split component.
+    # All relationships (group membership, exact and near duplicates) are recorded for *every*
+    # document before anything is dropped, so a removed duplicate still links the groups it
+    # belonged to and they end up in one split component. Base documents come first, so a new
+    # document is the one dropped as a duplicate of a base document, never the reverse.
     prio = {s: i for i, s in enumerate(cfg["source_priority"])}
     docs.sort(key=lambda d: (prio.get(d["source"], 99), d["id"]))
-    uf = UnionFind()
+    for d in base_docs:
+        for k in ("split", "component", "dedup", "base"):
+            d.pop(k, None)
+    base_docs.sort(key=lambda d: (prio.get(d["source"], 99), d["id"]))
+    new_ids = {d["id"] for d in docs}
+    docs = base_docs + docs
+    nodes: dict[str, list[str]] = {}
     for d in docs:
-        uf.union("doc:" + d["id"], "group:" + (d.get("group_id") or d["id"]))
-        for u in kramerius_uuids(d):
-            uf.union("doc:" + d["id"], "kramerius:" + u)
+        nodes[d["id"]] = ["group:" + (d.get("group_id") or d["id"])] + \
+                         ["kramerius:" + u for u in sorted(kramerius_uuids(d))]
+    edges: list[tuple[str, str, str | None]] = []     # (node, node, the new document that made it)
+
+    def owner(*ids: str) -> str | None:
+        return next((i for i in ids if i in new_ids), None)
 
     # 2) exact duplicates (normalized text) ----------------------------------------
     seen: dict[bytes, str] = {}
@@ -229,9 +339,10 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
     for d in docs:
         h = hashlib.sha1(normalize_for_hash(d["text"]).encode("utf-8")).digest()
         if h in seen:
-            exact_dups[d["source"]] += 1
-            dropped[d["id"]] = seen[h]
-            uf.union("doc:" + d["id"], "doc:" + seen[h])
+            edges.append(("doc:" + d["id"], "doc:" + seen[h], owner(d["id"], seen[h])))
+            if d["id"] in new_ids:
+                exact_dups[d["source"]] += 1
+                dropped[d["id"]] = seen[h]
         else:
             seen[h] = d["id"]
     candidates = [d for d in docs if d["id"] not in dropped]
@@ -260,8 +371,9 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
             if jaccard(shingles(d["id"]), shingles(other)) < cfg["minhash_threshold"]:
                 unverified += 1
                 continue
-            uf.union("doc:" + d["id"], "doc:" + other)
-            if same_origin is None and by_id[other]["text_origin"] == d["text_origin"]:
+            edges.append(("doc:" + d["id"], "doc:" + other, owner(d["id"], other)))
+            if same_origin is None and by_id[other]["text_origin"] == d["text_origin"] \
+                    and d["id"] in new_ids:
                 same_origin = other
             else:
                 near[d["id"]].add(other)
@@ -271,7 +383,9 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
             near_dups[d["source"]] += 1
         else:
             lsh.insert(d["id"], m)
+        shingle_cache.pop(d["id"], None)
     shingle_cache.clear()
+    del sigs, lsh
     docs = [d for d in candidates if d["id"] not in dropped]
     log(f"{len(docs)} docs after near-dup removal ({sum(near_dups.values())} dropped, "
         f"{unverified} LSH candidates rejected by exact Jaccard)")
@@ -281,7 +395,7 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
     n_links = 0
     for i, j, _ in containment_links([d["text"] for d in docs], cfg):
         a, b = docs[i], docs[j]
-        uf.union("doc:" + a["id"], "doc:" + b["id"])
+        edges.append(("doc:" + a["id"], "doc:" + b["id"], owner(a["id"], b["id"])))
         if (a.get("group_id") or a["id"]) != (b.get("group_id") or b["id"]):
             overlaps[a["id"]].add(b["id"])
             overlaps[b["id"]].add(a["id"])
@@ -289,6 +403,13 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
     log(f"{n_links} partial-overlap links across groups")
 
     # 4) split assignment per component ------------------------------------------------
+    removed: set[str] = set()
+    if base:
+        uf, removed = assign_with_base(docs, nodes, edges, base_split, new_ids, log)
+    else:
+        uf = components(nodes, edges, set())
+    docs = [d for d in docs if d["id"] not in removed]
+
     def split_of(root: str) -> str:
         u = stable_unit(cfg["seed"], "split", root)
         if u < cfg["test_fraction"]:
@@ -297,14 +418,25 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
             return "validation"
         return "train"
 
+    pinned: dict[str, str] = {}
+    for d in docs:
+        if d["id"] in base_split:
+            pinned[uf.find("doc:" + d["id"])] = base_split[d["id"]]
     by_split: dict[str, list[dict]] = {s: [] for s in SPLITS}
     for d in docs:
         root = uf.find("doc:" + d["id"])
-        d["split"] = split_of(root)
+        d["split"] = pinned.get(root) or split_of(root)
         d["component"] = root
         d["dedup"] = {"near_duplicates": sorted(near.get(d["id"], ()))[:20],
                       "overlaps": sorted(overlaps.get(d["id"], ()))[:20]}
+        if d["id"] in base_component:
+            d["base"] = {"version": base, "split": base_split[d["id"]], "component": base_component[d["id"]]}
         by_split[d["split"]].append(d)
+
+    # 4b) base compatibility and benchmark checks (fail closed) ------------------------------
+    checks = {}
+    if base:
+        checks = check_base(docs, base_split, base_component, cfg.get("benchmarks") or [], log)
 
     # 5) write -------------------------------------------------------------------
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -322,7 +454,9 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
     for f in files:
         mf = f.with_suffix("").with_suffix(".manifest.json")
         if mf.exists():
-            manifests[f.name.split(".")[0]] = json.loads(mf.read_text(encoding="utf-8"))
+            m = json.loads(mf.read_text(encoding="utf-8"))
+            m["file"] = str(f.relative_to(SOURCES_DIR))
+            manifests[f.name.split(".")[0]] = m
     from .cli import git_commit
     build_info = {
         "version": version,
@@ -335,7 +469,102 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
                       "lsh_candidates_rejected": unverified,
                       "partial_overlap_links": n_links},
     }
+    if base:
+        build_info["base"] = {"version": base, "documents": len(base_split),
+                              "build_sha256": hashlib.sha256((DATASET_DIR / base / "build.json").read_bytes()).hexdigest(),
+                              "already_in_base": dict(carried),
+                              "new_documents_removed_for_split_conflicts": len(removed),
+                              "checks": checks}
     (out_dir / "build.json").write_text(json.dumps(build_info, ensure_ascii=False, indent=2),
                                         encoding="utf-8")
+    if base:
+        write_projected_exclusions(out_dir, version, docs, base_component, cfg.get("benchmarks") or [], log)
     write_stats(out_dir)
     return out_dir
+
+
+def check_base(docs: list[dict], base_split: dict[str, str], base_component: dict[str, str],
+               benchmarks: list[str], log) -> dict:
+    """Fail closed unless every base document is present in its base split, every component that
+    holds a base document has that document's split, and every benchmark document (and every
+    document sharing a component with one) stays out of train."""
+    present = {d["id"]: d for d in docs}
+    missing = [i for i in base_split if i not in present]
+    if missing:
+        raise SplitConflict(f"{len(missing)} base documents are missing, e.g. {missing[:3]}")
+    moved = [i for i, s in base_split.items() if present[i]["split"] != s]
+    if moved:
+        raise SplitConflict(f"{len(moved)} base documents changed split, e.g. {moved[:3]}")
+    comp_split: dict[str, set[str]] = defaultdict(set)
+    for d in docs:
+        comp_split[d["component"]].add(d["split"])
+    mixed = [c for c, s in comp_split.items() if len(s) > 1]
+    if mixed:
+        raise SplitConflict(f"{len(mixed)} components span splits, e.g. {mixed[:3]}")
+    new = [d for d in docs if d["id"] not in base_split]
+    out = {"base_documents_in_place": len(base_split),
+           "new_documents": len(new),
+           "new_documents_by_split": dict(Counter(d["split"] for d in new)),
+           "benchmarks": {}}
+    test_comps = {present[i]["component"] for i, s in base_split.items() if s == "test"}
+    out["new_documents_in_base_test_components"] = sum(1 for d in new if d["component"] in test_comps)
+    for b in benchmarks:
+        ex = json.loads((REPO_ROOT / "benchmark" / b / "exclusions.json").read_text(encoding="utf-8"))
+        listed = set(ex["documents"]) | set(ex.get("non_test_documents", []))
+        comps = set(ex["components"])
+        absent = [i for i in listed if i not in present]
+        if absent:
+            raise SplitConflict(f"{b}: {len(absent)} benchmark documents are not in the dataset, e.g. {absent[:3]}")
+        test_docs = set(ex["documents"])
+        bench_comps = {present[i]["component"] for i in test_docs} | \
+                      {d["component"] for d in docs if base_component.get(d["id"]) in comps}
+        in_train = [d["id"] for d in docs if d["component"] in bench_comps and d["split"] == "train"
+                    and d["id"] not in base_split]
+        if in_train:
+            raise SplitConflict(f"{b}: {len(in_train)} new documents share a component with benchmark "
+                                f"documents and are in train, e.g. {in_train[:3]}")
+        out["benchmarks"][b] = {
+            "documents": len(listed),
+            "documents_by_split": dict(Counter(present[i]["split"] for i in listed)),
+            "components_now": len(bench_comps),
+            "new_documents_joined": sum(1 for d in new if d["component"] in bench_comps),
+            "new_documents_joined_by_split": dict(Counter(d["split"] for d in new if d["component"] in bench_comps)),
+        }
+        log(f"{b}: {out['benchmarks'][b]}")
+    return out
+
+
+def write_projected_exclusions(out_dir: Path, version: str, docs: list[dict], base_component: dict[str, str],
+                               benchmarks: list[str], log) -> None:
+    """``<out_dir>/exclusions/<benchmark>.json``: the benchmark's exclusions carried to this
+    version (czech_gen.exclusions loads them: ``projected_from`` names the original manifest,
+    whose checks still run, and ``dataset_build_sha256`` this build)."""
+    build_sha = hashlib.sha256((out_dir / "build.json").read_bytes()).hexdigest()
+    (out_dir / "exclusions").mkdir(exist_ok=True)
+    for b in benchmarks:
+        path = REPO_ROOT / "benchmark" / b / "exclusions.json"
+        p = project_exclusions(path.parent, docs, base_component)
+        ex = p["ex"]
+        listed = set(ex["documents"]) | set(ex.get("non_test_documents", []))
+        out = {
+            "benchmark_version": ex["benchmark_version"],
+            "dataset_version": version,
+            "dataset_build_sha256": build_sha,
+            "projected_from": {"path": f"benchmark/{b}/exclusions.json",
+                               "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                               "dataset_version": ex["dataset_version"]},
+            "rule": ex.get("rule", "") + f" Carried to {version}: the components are this version's "
+                    f"components that contain an excluded document or a document of an excluded "
+                    f"{ex['dataset_version']} component.",
+            "splits": ex["splits"],
+            "sources": ex["sources"],
+            "components": p["components"],
+            "documents": ex["documents"],
+            "non_test_documents": ex.get("non_test_documents", []),
+            "base_components": ex["components"],
+            "counts": {"documents": len(listed), "components": len(p["components"]),
+                       "documents_in_components": sum(1 for d in docs if d["component"] in set(p["components"]))},
+        }
+        (out_dir / "exclusions" / f"{b}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1),
+                                                          encoding="utf-8")
+        log(f"{b}: exclusions carried to {version}: {out['counts']}")
