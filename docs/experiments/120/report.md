@@ -7,22 +7,31 @@ bench-0.2 with the unmodified Qwen3-0.6B (instruct).
 
 **Result**
 
-- **Fine-tuning works on every task.** All four models beat the instruct baseline on every bench-0.2
-  task, by intervals far from zero. Format compliance rises from 70.5 % to 99.9–100 %.
+- **Fine-tuning works on every automatic task.** All four models beat the instruct baseline on all
+  14 automatic bench-0.2 tasks, by intervals far from zero, and format compliance rises from 70.5 %
+  to 99.9–100 %. On the judged summaries and modernizations most metrics improve, but not all: the
+  share of fully faithful summaries, for one, is not significantly better ([LLM judge](#llm-judge-30-cases-per-task)).
 - **The learning rate is the main factor.** 5e-5 beats 2e-5 at both batch sizes, more so at batch
   128. Batch size matters only at 2e-5, where batch 128 is worse.
 - **B (5e-5, batch 64) and D (5e-5, batch 128) tie on validation loss:** 0.14281 against 0.14278.
-  The paired difference is −0.00002 [−0.00044, +0.00040]: indistinguishable. Every other
+  The paired difference is −0.00002 [−0.00042, +0.00041]: indistinguishable. Every other
   pairwise difference is significant.
 - **Bench-0.2 doesn't separate B, D and A.** Their mean-rank intervals overlap. C (2e-5, batch 128)
-  is last on validation loss and on bench, with probability above 98 % against each other run.
-- **B often fails to translate into Czech.** In 19 of 30 English→Czech cases it returned the
-  English source almost unchanged. D did so in 5, A in 1 and C in none.
-- **Selected model: D**, `qwen3-0.6b-prod-v3-lr5e-5-b128-s0` (final checkpoint, step 10,822). It
-  has the lowest validation loss, tied with B, and doesn't share B's translation failure. The
-  margin is small: see [Limits](#limits).
-- **Next:** batch 128 at a higher learning rate (1e-4), plus a second seed of D to measure seed
-  variance ([recommendation](#recommendation)).
+  is last on validation loss and on bench: its mean rank is worse than each other run's in about
+  98 % or more of the bootstrap replicates.
+- **The 5e-5 runs fall back to copying when translating into Czech.** In 19 of 30 English→Czech
+  cases B returned the English source almost unchanged; D did so in 5, A in 1 and C in none.
+  Training contains no English→Czech translation, only translation from Czech.
+- **Selected model: D**, `qwen3-0.6b-prod-v3-lr5e-5-b128-s0` (final checkpoint, step 10,822).
+  - It ties B on overall validation loss and has a significantly lower validation loss on
+    translation (D − B = −0.016 [−0.020, −0.012]).
+  - It shares B's copying failure, but to a lesser degree.
+  - The margin is small: see [Limits](#limits).
+- **Next:**
+  - batch 128 at higher learning rates (7e-5, 1e-4), with a limit on the en→cs copy rate;
+  - a second seed of D to measure seed variance, which first needs a split seed separate from the
+    training seed;
+  - en→cs translation data ([recommendation](#recommendation)).
 
 Run outputs (models, predictions, judgements, per-case scores) are in `$CZECH_CORPUS_DATA` and are
 not committed: they contain restricted source texts.
@@ -77,7 +86,8 @@ checkpoints and the exported final model in `$CZECH_CORPUS_DATA/training/runs/<n
 
 ![Training loss](train_loss.svg)
 
-The validation loss falls until the end of the epoch in every run, as the cosine schedule anneals.
+The validation loss falls until the last tenth of the epoch in every run, then flattens as the cosine
+schedule anneals.
 
 - **2e-5 against 5e-5:** at 2e-5 the loss is lower early in the epoch. At 5e-5 it starts higher
   but falls faster as the learning rate decays. D overtakes C at about 45 % of the epoch, B
@@ -103,26 +113,26 @@ understate the uncertainty, because examples from one document are correlated.
 
 | run | validation loss [95 %] | trainer's `eval_loss` |
 |---|---|---:|
-| A 2e-5/64 | 0.14770 [0.13876, 0.15736] | 0.14771 |
-| B 5e-5/64 | 0.14280 [0.13421, 0.15230] | 0.14281 |
-| C 2e-5/128 | 0.15323 [0.14417, 0.16320] | 0.15320 |
-| D 5e-5/128 | 0.14278 [0.13415, 0.15217] | 0.14278 |
+| A 2e-5/64 | 0.14770 [0.13855, 0.15698] | 0.14771 |
+| B 5e-5/64 | 0.14280 [0.13377, 0.15186] | 0.14281 |
+| C 2e-5/128 | 0.15323 [0.14393, 0.16279] | 0.15320 |
+| D 5e-5/128 | 0.14278 [0.13385, 0.15160] | 0.14278 |
 
 The absolute intervals are wide (about ±0.009) because whole documents differ in difficulty. The
 paired differences are much narrower, since all models see the same clusters:
 
 | comparison | difference [95 %] | share of replicates in which the first is lower |
 |---|---|---:|
-| B − A (learning rate, batch 64) | −0.00490 [−0.00544, −0.00438] | 100 % |
-| D − C (learning rate, batch 128) | −0.01045 [−0.01113, −0.00982] | 100 % |
-| C − A (batch, 2e-5) | +0.00553 [+0.00516, +0.00594] | 0 % |
-| D − B (batch, 5e-5) | −0.00002 [−0.00044, +0.00040] | 56 % |
-| D − A | −0.00492 [−0.00535, −0.00451] | 100 % |
-| C − B | +0.01043 [+0.00974, +0.01121] | 0 % |
+| B − A (learning rate, batch 64) | −0.00490 [−0.00545, −0.00439] | 100 % |
+| D − C (learning rate, batch 128) | −0.01045 [−0.01114, −0.00982] | 100 % |
+| C − A (batch, 2e-5) | +0.00553 [+0.00516, +0.00593] | 0 % |
+| D − B (batch, 5e-5) | −0.00002 [−0.00042, +0.00041] | 54 % |
+| D − A | −0.00492 [−0.00537, −0.00451] | 100 % |
+| C − B | +0.01043 [+0.00973, +0.01120] | 0 % |
 
 - **Significant:** every difference except D − B, including the batch-size effect at 2e-5
   (C − A, +0.0055).
-- **D − B:** −0.00002 with an interval of ±0.0004; D is lower in 56 % of the replicates. On
+- **D − B:** −0.00002 with an interval of ±0.0004; D is lower in 54 % of the replicates. On
   validation loss the two are indistinguishable.
 
 Validation loss by task family (point estimates; examples per family in the second column):
@@ -150,7 +160,8 @@ Validation loss by task family (point estimates; examples per family in the seco
 
 ## bench-0.2
 
-865 cases (all main cases; bench-0.2 has no format variants in this run). Same serving and inference settings as
+The 865 main cases of bench-0.2; its 230 format-robustness variants are not in the default request set
+and were not run. Same serving and inference settings as
 [training.md](../../training.md#evaluating-a-student): vLLM, greedy decoding, `czech-bench score`,
 LLM judge `openai/gpt-6.2-sol` (OpenRouter) for the 30 summaries and 30 modernizations. Every judge
 task is complete: 0 invalid or missing judgements. The baseline is `Qwen/Qwen3-0.6B` (instruct,
@@ -233,7 +244,8 @@ paired bootstrap of the mean rank, `czech_bench.selection.rank_bootstrap`):
 | C | 3.07 | [2.68, 3.36] | 0 % |
 
 - **B against the others:** B ranks above D in 68 % of the replicates and above A in 72 %.
-- **C against the others:** C ranks below each of the others in more than 98 %.
+- **C against the others:** C ranks below B, D and A in 99.3 %, 98.7 % and 98.0 % of the
+  replicates.
 - **Weighting:** the mean rank weights every task equally and ignores effect sizes, so B's
   4.6-point translation loss counts as much as a 0.001 gain in lemma accuracy.
 
@@ -246,17 +258,39 @@ B's translation deficit is in English→Czech only. cs→en is 59.7–60.5 chrF 
 | chrF cs→en (30 cases) | 45.6 | 60.3 | 60.5 | 59.7 | 60.2 |
 | chrF en→cs (30 cases) | 13.2 | 39.9 | 31.2 | 43.2 | 40.7 |
 | output in the target language (all 60) | 88 % | 95 % | 68 % | 100 % | 90 % |
-| en→cs output ≥ 80 % similar to the English source | – | 1 | **19** | 0 | 5 |
+| en→cs copies of the English source | 4 | 1 | **19** | 0 | **5** |
+| cs→en copies of the Czech source | 3 | 0 | 0 | 0 | 0 |
 
-B's typical failure: the output is the English source, lightly edited (an article dropped, for
-example).
+A copy is an output whose difflib similarity ratio to the source is at least 0.8 (whole texts;
+`scripts/copies.py bench`). B's typical copy is the English source lightly edited, with an article
+dropped, for example. D has the same failure, less often.
 
-- **Most likely cause:** copying the input is the right answer for many training tasks: correction,
-  normalisation and span extraction. The run with the most aggressive updates per example (5e-5,
-  batch 64) learned to fall back to it on en→cs.
-- **Not proven:** whether this is a property of that configuration or of one seed is unknown
-  ([Limits](#limits)).
-- **Follow-up:** the first check is the share of copies in a second seed and at 1e-4.
+**en→cs is not in the training data.** The 50,475 translation examples of `prod-export-v3`
+(`tr.translate` and `tr.constrained_translate`) are all from Czech: cs→en 37,156, cs→de 12,514,
+cs→sk 805. The bench-0.2 en→cs cases therefore test a direction the students never saw.
+
+- **Where the models copy:** they translate English into Czech reasonably (C 43.2 chrF) but fall
+  back to copying the input in that unseen direction. Copying the input is the right answer for
+  many training tasks: correction, normalisation and span extraction.
+- **By learning rate:** 24 of 60 en→cs outputs are copies at 5e-5 (B and D) against 1 of 60 at 2e-5
+  (A and C). The learning rate is the more obvious suspect, though with one seed per configuration
+  this is not proven ([Limits](#limits)).
+- **On validation there is no difference.** The four models translate the 394 validation
+  translation examples (cs→en, cs→de, cs→sk) equally well, without copying beyond the noise floor
+  (`scripts/copies.py val`).
+
+| validation, generated (greedy) | references | A | B | C | D |
+|---|---:|---:|---:|---:|---:|
+| chrF cs→en (301) | 100 | 78.3 | **78.7** | 77.5 | **78.7** |
+| chrF cs→de (85) | 100 | 68.4 | **70.4** | 65.3 | 69.7 |
+| copies cs→en / cs→de | 1 / 1 | 1 / 1 | 2 / 1 | 1 / 1 | 1 / 1 |
+
+The references row calibrates the criterion: a few sources are mostly names and numbers, so even a
+correct translation counts as a copy. cs→sk (8 examples) is left out, because Slovak is close enough
+to Czech that 7 of the 8 references pass the threshold.
+
+The en→cs gap belongs in the data, not in the training configuration. Adding X→cs translation, at
+least en→cs, to the generator would make the direction a trained task and measurable on validation.
 
 ### LLM judge (30 cases per task)
 
@@ -277,8 +311,11 @@ No model ever reached `no_omission` or `no_archaism_left`: 0 for all five.
   - summary language errors (−7.5 to −8.6 per 100 words) and omissions (−0.4 to −0.7);
   - modernization meaning preservation (+0.30 to +0.37) and unnecessary changes (−0.43 to −0.50).
 
-  The summary hallucination rate improves significantly for A (−0.13) and D (−0.14), not for B
-  or C.
+  The summary hallucination rate improves significantly for A (−0.13) and D (−0.14).
+- **Not significantly better than the baseline** (paired interval includes zero):
+  - summary `faithful`, all four runs (D: +0.07 [−0.10, +0.27]);
+  - summary hallucination rate, B and C;
+  - modernization archaisms left and language errors, A and B (C and D improve both).
 - **Between runs:** with 30 cases no difference is significant except two:
   - D leaves fewer archaisms than A (−1.5 per 100 words [−2.6, −0.5]) and than B (−1.2 [−2.3, −0.2]);
   - B omits more than A (+0.23 [0.00, 0.47]; borderline, the lower bound is at zero).
@@ -308,19 +345,34 @@ clean throughput measurements:
 
 ## Selection
 
-By the rule of #120, the model is selected by **validation loss**. D and B tie: 0.14278 against
-0.14281, with a paired difference of −0.00002 [−0.00044, +0.00040]. Validation loss alone doesn't
-choose between them.
+By the rule of #120, the model is selected by **validation loss**. Overall, D and B tie: 0.14278
+against 0.14281, with a paired difference of −0.00002 [−0.00042, +0.00041].
 
-On bench-0.2 B has the better mean rank, but its interval overlaps D's. B's lead comes from many
-small, mostly non-significant differences, and it carries the one large, significant defect: the
-en→cs copying.
+The tie-break also uses validation data: the family where the two differ most. On the 394
+validation translation examples D has the lower loss:
+
+| `tr.translate` validation loss (394 examples, 297 clusters) | loss [95 %] |
+|---|---|
+| A | 0.5153 [0.4835, 0.5469] |
+| B | 0.5168 [0.4853, 0.5485] |
+| C | 0.5317 [0.4994, 0.5640] |
+| D | **0.5008** [0.4698, 0.5322] |
+| D − B, paired | −0.0160 [−0.0202, −0.0119]; D lower in 100 % of the replicates |
+
+Two further results are consistent with this choice but don't decide it:
+
+- **Validation translations:** the generated translations of B and D are equally good (see
+  [above](#translation-into-czech)).
+- **bench-0.2:** B has the better mean rank, but its interval overlaps D's. Its lead comes from many
+  small, mostly non-significant differences. B also copies the source in 19 of 30 en→cs cases
+  against D's 5, in a direction neither model was trained on.
 
 **Selected: D**, `qwen3-0.6b-prod-v3-lr5e-5-b128-s0`, final model at step 10,822,
 `$CZECH_CORPUS_DATA/training/runs/qwen3-0.6b-prod-v3-lr5e-5-b128-s0/final`.
 
-The final model was used for every run. The validation loss was still falling at the last
-evaluation in every run, so no intermediate checkpoint is better.
+The final model was used for every run. The validation loss is flat over the last evaluations of
+every run (A: 0.147700 at 97 % of the epoch, 0.147705 at the end), so no intermediate checkpoint is
+meaningfully better.
 
 ## Recommendation
 
@@ -328,12 +380,20 @@ evaluation in every run, so no intermediate checkpoint is better.
    - **Why:** 5e-5 beat 2e-5 at both batch sizes, more so at batch 128, and the 5e-5 runs don't yet
      show the late-epoch damage of a too-high rate. Batch 128 costs the same wall time as 64 and
      halves the optimizer steps.
-   - **What to watch:** the en→cs copy rate, besides validation loss and bench.
-   - **Optional:** add 7e-5 if a third GPU is free.
-2. **A second seed of D** (`seed: 1`, the same split: the split seed is `data`'s, not the training
-   seed).
+   - **Also 7e-5.** It separates the effect of the rate from the copying risk better than a single
+     larger step.
+   - **Acceptance limit:** besides validation loss and bench, accept a configuration only if its
+     bench-0.2 en→cs copy rate is at most D's: 5 of 30, by `scripts/copies.py bench`. While en→cs is
+     absent from training, this is the only check of the fallback.
+2. **A second seed of D, on the same validation split.**
    - **Why:** the differences between B and D, and most differences between runs on bench-0.2, are
      smaller than what a seed change could plausibly produce. It is not measured yet.
+   - **Prerequisite:** `seed` also sets the split. `czech_train.data` passes `cfg["seed"]` to
+     `assign_split` and to the cache key, so a plain `seed: 1` run would move most of the current
+     validation examples into training. Its validation loss would not be comparable with D's, and
+     the paired bootstrap would not apply. Before the run, either:
+     - add a separate split seed, defaulting to `seed` so that existing caches stay valid; or
+     - pass the current validation set explicitly.
    - **Cost:** one more 5-hour run, in parallel with 1.
 3. **Not yet: more epochs.** The loss at the end of one epoch reflects the annealed schedule, not a
    plateau. Before a two-epoch run, the learning-rate question (1) should be settled.
@@ -341,6 +401,10 @@ evaluation in every run, so no intermediate checkpoint is better.
    training (16,693 examples). The 100 inspected query-based titles of model B are fluent but
    sometimes vague or over length (7 of 100 exceed the word limit). A small title task in the next
    bench version would make this measurable.
+5. **Separately: X→cs translation data.** Training has translation from Czech only, so bench-0.2's
+   en→cs cases test an untrained direction. Adding en→cs (and possibly de→cs) to the generator would
+   make the direction trainable and visible on validation. This is a dataset change for its own
+   issue, not part of the next training runs.
 
 ## Limits
 
@@ -388,5 +452,9 @@ The analysis scripts of this report (`scripts/`), run from the repository root w
 | `fetch.py OUT.json` | clearml, `~/clearml.conf` | ClearML scalars (`scalars.json`) |
 | `curves.py scalars.json docs/experiments/120` | – | `val_loss.svg`, `train_loss.svg` |
 | `vloss.py OUT.npz runs/*/final` | training environment, one GPU (about 4 min per model) | per-example validation losses (`vloss.npz`) |
-| `vboot.py vloss.npz OUT.json` | training environment | validation-loss intervals (`vboot.json`) |
+| `vboot.py vloss.npz OUT.json` | training environment | validation-loss intervals, overall and for `tr.translate` (`vboot.json`) |
 | `boot.py OUT.json` | main environment | bench-0.2 intervals, paired differences, mean rank (`boot.json`) |
+| `copies.py bench` | main environment | source copies in the bench-0.2 translations |
+| `val_translate.py vloss.npz OUT.jsonl` | main environment | the validation translation examples with direction and source (`val_translate.jsonl`) |
+| `copies.py generate val_translate.jsonl OUT.jsonl MODEL` | vLLM environment, one GPU | greedy validation translations of one model (`val_translate_out/`) |
+| `copies.py val val_translate.jsonl DIR` | main environment | validation copies and chrF per direction |
