@@ -185,6 +185,134 @@ def test_check_base_fails_closed(area):
         build_mod.check_base([dict(docs[0], split="validation")], {"a": "train"}, {}, [], print)
 
 
+# ------------------------------------------------------- review of #128: components and exclusions
+
+
+def test_new_document_linked_through_a_dropped_base_duplicate(area):
+    """The base dropped D as a duplicate of K (another group). A new page of D's group belongs to
+    K's component and split, although D itself is not in the base."""
+    base_docs = [make_doc(i, random_text(i), group=f"g{i}") for i in range(60)]
+    base_docs.append(make_doc("D", base_docs[0].text, group="gD"))           # exact copy of 0
+    _write_source(area / "sources", "wikipedia", base_docs)
+    base = _rows(build_mod.build("v1", None, CFG))
+    assert "wikipedia:D" not in base
+    k = base["wikipedia:0"]
+    new = [make_doc(f"D{j}", random_text(800 + j), group="gD") for j in range(8)]
+    _write_source(area / "sources" / "v9", "wikipedia", new)
+    rows = _rows(build_mod.build("v2", None, {**CFG, "sources_dir": "v9",
+                                              "build": {**CFG["build"], "base_version": "v1"}}))
+    for j in range(8):
+        assert rows[f"wikipedia:D{j}"]["split"] == k["split"]
+        assert rows[f"wikipedia:D{j}"]["component"] == rows["wikipedia:0"]["component"]
+    info = json.loads((area / "dataset" / "v2" / "build.json").read_text())["base"]
+    assert info["dropped_duplicates_linked"] == 1
+
+
+def test_dropped_base_duplicate_missing_from_the_inputs_fails(area):
+    base_docs = [make_doc(i, random_text(i), group=f"g{i}") for i in range(20)]
+    base_docs.append(make_doc("D", base_docs[0].text, group="gD"))
+    _write_source(area / "sources", "wikipedia", base_docs)
+    build_mod.build("v1", None, CFG)
+    _write_source(area / "sources", "wikipedia", base_docs[:-1])             # the input changed
+    with pytest.raises(build_mod.SplitConflict, match="not in its inputs"):
+        build_mod.build("v2", None, {**CFG, "build": {**CFG["build"], "base_version": "v1"}})
+
+
+def _fake_base(area, docs, version="v1"):
+    """A base version written directly: ``docs`` are (id, split, component, group, text)."""
+    ds = area / "dataset" / version
+    (ds / "splits").mkdir(parents=True)
+    rows = []
+    for i, split, comp, group, text in docs:
+        r = make_doc(i, text, group=group).to_json()
+        r.update(split=split, component=comp, dedup={"near_duplicates": [], "overlaps": []})
+        rows.append(r)
+    for split in build_mod.SPLITS:
+        with gzip.open(ds / f"{split}.jsonl.gz", "wt", encoding="utf-8") as f:
+            for r in rows:
+                if r["split"] == split:
+                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    (ds / "splits" / "dropped_duplicates.tsv").write_text("")
+    (ds / "build.json").write_text(json.dumps({"version": version, "source_manifests": {}}))
+    return {r["id"]: r for r in rows}
+
+
+def test_base_component_stays_whole_without_its_edge(area):
+    """A and B formed one base component through an edge the new build no longer sees (here: none
+    of their texts or groups link them). They stay one component, so a new page of B's group is
+    in A's component, and a benchmark excluding A's component excludes it."""
+    _fake_base(area, [("A", "test", "comp-AB", "gA", random_text(1)),
+                      ("B", "test", "comp-AB", "gB", random_text(2))] +
+               [(f"t{k}", "train", f"c{k}", f"gt{k}", random_text(100 + k)) for k in range(10)])
+    _write_source(area / "sources" / "v9", "wikipedia", [make_doc("N", random_text(3), group="gB")])
+    rows = _rows(build_mod.build("v2", None, {**CFG, "sources_dir": "v9",
+                                              "build": {**CFG["build"], "base_version": "v1"}}))
+    a, b, n = rows["wikipedia:A"], rows["wikipedia:B"], rows["wikipedia:N"]
+    assert a["component"] == b["component"] == n["component"] and n["split"] == "test"
+
+
+def test_projected_exclusions_must_be_complete_for_the_build(area):
+    from czech_gen.pool import SourcePool
+    base = _base(area)
+    test = _bench(area, base)
+    t = base[test[0]]
+    _write_source(area / "sources" / "v9", "wikipedia",
+                  [make_doc("joined", random_text(950), group=t["group_id"])] +
+                  [make_doc(f"n{k}", random_text(1100 + k), group=f"new{k}") for k in range(30)])
+    out = build_mod.build("v2", None, {**CFG, "sources_dir": "v9",
+                                       "build": {**CFG["build"], "base_version": "v1", "benchmarks": ["bench-x"]}})
+    path = out / "exclusions" / "bench-x.json"
+    assert len(SourcePool.from_dataset("v2", Exclusions.load(path), dataset_dir=area / "dataset")) > 0
+    data = json.loads(path.read_text())
+    data["components"] = [c for c in data["components"] if c != _rows(out)["wikipedia:joined"]["component"]]
+    path.write_text(json.dumps(data))
+    with pytest.raises(ExclusionError, match="miss 1 components"):
+        SourcePool.from_dataset("v2", Exclusions.load(path), dataset_dir=area / "dataset")
+
+
+def test_non_test_benchmark_documents_and_their_components_stay_out_of_the_pool(area):
+    """A benchmark document labelled train (WMT in bench-0.2) keeps its split, but it, and a new
+    document joined to its component, are never in the generation pool."""
+    from czech_gen.pool import SourcePool
+    base = _base(area)
+    test = _bench(area, base)
+    tr = next(i for i, r in base.items() if r["split"] == "train")
+    ex_path = area / "benchmark" / "bench-x" / "exclusions.json"
+    ex = json.loads(ex_path.read_text())
+    ex["non_test_documents"] = [tr]
+    ex_path.write_text(json.dumps(ex))
+    _write_source(area / "sources" / "v9", "wikipedia",
+                  [make_doc("mate", random_text(960), group=base[tr]["group_id"])] +
+                  [make_doc(f"n{k}", random_text(1200 + k), group=f"new{k}") for k in range(20)])
+    out = build_mod.build("v2", None, {**CFG, "sources_dir": "v9",
+                                       "build": {**CFG["build"], "base_version": "v1", "benchmarks": ["bench-x"]}})
+    rows = _rows(out)
+    assert rows[tr]["split"] == "train" and rows["wikipedia:mate"]["split"] == "train"
+    pool = SourcePool.from_dataset("v2", Exclusions.load(out / "exclusions" / "bench-x.json"),
+                                   dataset_dir=area / "dataset")
+    assert tr not in pool and "wikipedia:mate" not in pool
+    assert all(f"wikipedia:n{k}" in pool for k in range(20) if rows[f"wikipedia:n{k}"]["split"] == "train")
+
+
+def test_v02_exclusions_are_refused_for_a_later_version(area):
+    from czech_gen.pool import SourcePool
+    base = _base(area)
+    _bench(area, base)
+    _write_source(area / "sources" / "v9", "wikipedia", [make_doc("x", random_text(5))])
+    build_mod.build("v2", None, {**CFG, "sources_dir": "v9", "build": {**CFG["build"], "base_version": "v1"}})
+    with pytest.raises(ExclusionError, match="not v2"):
+        SourcePool.from_dataset("v2", Exclusions.load(area / "benchmark" / "bench-x" / "exclusions.json"),
+                                dataset_dir=area / "dataset")
+
+
+def test_frozen_versions_are_never_rebuilt(area):
+    _base(area)
+    with pytest.raises(SystemExit, match="frozen"):
+        build_mod.build("v1", None, {**CFG, "build": {**CFG["build"], "base_version": "v1"}})
+    with pytest.raises(SystemExit, match="frozen"):
+        build_mod.build("v0.2", None, CFG)
+
+
 # ------------------------------------------------------------------------------ semANT
 
 

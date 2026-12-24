@@ -39,6 +39,7 @@ from .utils import (DATASET_DIR, REPO_ROOT, SOURCES_DIR, guess_language, languag
 SPLITS = ("train", "validation", "test")
 DEFAULTS = {
     "seed": 2026,
+    "frozen_versions": ["v0.1", "v0.2"],   # released versions; a build never overwrites them
     "test_fraction": 0.03,
     "validation_fraction": 0.02,
     "min_chars": 300,
@@ -221,6 +222,42 @@ class SplitConflict(RuntimeError):
     pass
 
 
+def base_aliases(base: str, dropped: dict[str, str], base_split: dict[str, str]) -> dict[str, tuple[str, list[str]]]:
+    """The documents the base version dropped as duplicates: ``{dropped id: (kept id, nodes)}``,
+    with each one's group and Kramerius nodes read from the frozen inputs the base was built from
+    (its build.json manifests; ``sources/<source>.jsonl.gz`` for v0.1/v0.2). A dropped duplicate
+    may be what linked two groups in the base, so the new build keeps that link. Fails if a
+    dropped document cannot be found."""
+    if not dropped:
+        return {}
+    info = json.loads((DATASET_DIR / base / "build.json").read_text(encoding="utf-8"))
+    manifests = info.get("source_manifests") or {}
+    files = [SOURCES_DIR / (m.get("file") or f"{name}.jsonl.gz") for name, m in sorted(manifests.items())] \
+        if manifests else sorted(SOURCES_DIR.glob("*.jsonl.gz"))
+    want = set(dropped)
+    out: dict[str, tuple[str, list[str]]] = {}
+    for f in files:
+        if not f.exists():
+            continue
+        for d in read_jsonl(f):
+            if d["id"] in want:
+                kept = dropped[d["id"]]
+                seen = {d["id"]}
+                while kept not in base_split and kept in dropped and kept not in seen:
+                    seen.add(kept)
+                    kept = dropped[kept]
+                out[d["id"]] = (kept, ["group:" + (d.get("group_id") or d["id"])] +
+                                ["kramerius:" + u for u in sorted(kramerius_uuids(d))])
+    missing = sorted(want - set(out))
+    if missing:
+        raise SplitConflict(f"{len(missing)} documents {base} dropped as duplicates are not in its inputs "
+                            f"(needed to keep their links), e.g. {missing[:3]}")
+    bad = [k for k, (kept, _) in out.items() if kept not in base_split]
+    if bad:
+        raise SplitConflict(f"the kept copies of {len(bad)} duplicates {base} dropped are not in it, e.g. {bad[:3]}")
+    return out
+
+
 def components(nodes: dict[str, list[str]], edges: list[tuple[str, str, str | None]],
                removed: set[str]) -> UnionFind:
     """Union-find over each kept document's own nodes and the relationship edges; a removed
@@ -238,9 +275,13 @@ def components(nodes: dict[str, list[str]], edges: list[tuple[str, str, str | No
 
 
 def assign_with_base(docs: list[dict], nodes: dict[str, list[str]], edges: list, base_split: dict[str, str],
-                     new_ids: set[str], log) -> tuple[UnionFind, set[str]]:
+                     new_ids: set[str], log, aliases: dict[str, tuple[str, list[str]]] | None = None
+                     ) -> tuple[UnionFind, set[str]]:
     """Every base document keeps its split. The base documents and the edges among them are
     joined first (two base documents of different splits in one component fail the build). Then
+    the duplicates the base dropped (``aliases``) join their kept copies, with their groups and
+    uuids. The nodes of a base document include its base component, so the base components stay
+    whole even where an edge that formed them is gone. Then
     the new documents are added one at a time, in the order of ``nodes`` (each edge belongs to
     the later of its new documents): a new document whose own nodes and edges would join
     components of two different base splits is left out, with its edges; the rest stay."""
@@ -266,6 +307,8 @@ def assign_with_base(docs: list[dict], nodes: dict[str, list[str]], edges: list,
             if pin.get(root, base_split[doc_id]) != base_split[doc_id]:
                 raise SplitConflict(f"base document {doc_id} joins a component of another split")
             pin[root] = base_split[doc_id]
+    for dropped_id, (kept, ns) in sorted((aliases or {}).items()):
+        join(["doc:" + kept, "doc:" + dropped_id, *ns])     # a duplicate the base dropped
     owned: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for x, y, owner in edges:
         if owner is None:
@@ -308,6 +351,10 @@ def project_exclusions(bench_dir: Path, docs: list[dict], base_component: dict[s
 def build(version: str, sources: list[str] | None, config: dict) -> Path:
     cfg = {**DEFAULTS, **(config.get("build") or {})}
     out_dir = DATASET_DIR / version
+    frozen = set(cfg.get("frozen_versions") or []) | ({cfg["base_version"]} if cfg.get("base_version") else set())
+    if version in frozen:
+        raise SystemExit(f"dataset {version} is frozen (build.frozen_versions or the base version): "
+                         f"build a new version instead")
     files = source_files(config, sources)
     log = lambda *a: print("[build]", *a, file=sys.stderr)  # noqa: E731
     log("sources:", [str(f.relative_to(SOURCES_DIR)) for f in files])
@@ -321,6 +368,9 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
         log(f"base {base}: {len(base_docs)} documents carried over")
     base_split = {d["id"]: d["split"] for d in base_docs}
     base_component = {d["id"]: d["component"] for d in base_docs}
+    aliases = base_aliases(base, base_dropped, base_split) if base else {}
+    if aliases:
+        log(f"{len(aliases)} duplicates dropped in {base} keep their links (from its inputs)")
 
     # 1) load + quality filter --------------------------------------------------
     docs: list[dict] = []
@@ -353,7 +403,8 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
     nodes: dict[str, list[str]] = {}
     for d in docs:
         nodes[d["id"]] = ["group:" + (d.get("group_id") or d["id"])] + \
-                         ["kramerius:" + u for u in sorted(kramerius_uuids(d))]
+                         ["kramerius:" + u for u in sorted(kramerius_uuids(d))] + \
+                         (["base:" + base_component[d["id"]]] if d["id"] in base_component else [])
     edges: list[tuple[str, str, str | None]] = []     # (node, node, the new document that made it)
 
     order = {d["id"]: i for i, d in enumerate(docs)}
@@ -437,7 +488,7 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
     # 4) split assignment per component ------------------------------------------------
     removed: set[str] = set()
     if base:
-        uf, removed = assign_with_base(docs, nodes, edges, base_split, new_ids, log)
+        uf, removed = assign_with_base(docs, nodes, edges, base_split, new_ids, log, aliases)
     else:
         uf = components(nodes, edges, set())
     docs = [d for d in docs if d["id"] not in removed]
@@ -505,6 +556,7 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
         build_info["base"] = {"version": base, "documents": len(base_split),
                               "build_sha256": hashlib.sha256((DATASET_DIR / base / "build.json").read_bytes()).hexdigest(),
                               "already_in_base": dict(carried),
+                              "dropped_duplicates_linked": len(aliases),
                               "new_documents_removed_for_split_conflicts": len(removed),
                               "checks": checks}
     (out_dir / "build.json").write_text(json.dumps(build_info, ensure_ascii=False, indent=2),

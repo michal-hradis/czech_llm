@@ -62,6 +62,11 @@ valid on training data drawn from the later one. `configs/sources.v0.3.yaml` set
   `base: {version, split, component}` recording its v0.2 component). It is never re-filtered or
   dropped as a duplicate: a new document duplicating it is dropped instead. A new document with
   the id of a v0.2 document, or of a duplicate v0.2 dropped, is skipped.
+* **v0.2 components stay whole.** Each v0.2 document carries its v0.2 component as a node, so
+  its members stay in one component even where an edge that formed it is no longer seen. Each
+  document v0.2 dropped as a duplicate (`splits/v0.2/dropped_duplicates.tsv`) joins its kept
+  copy with its own group and Kramerius uuids, read from the frozen v0.2 inputs; the build fails
+  if one is missing. So a new page of a dropped duplicate's work joins the kept copy's component.
 * A new document joined to a v0.2 component (group, Kramerius uuid, exact or near duplicate,
   partial overlap) **inherits that component's split**. Components with no v0.2 document are
   split by hash as before.
@@ -80,9 +85,15 @@ valid on training data drawn from the later one. `configs/sources.v0.3.yaml` set
   that contain an excluded document or a document of an excluded v0.2 component, and records
   the original file's SHA-256 (`projected_from`) and this build's `build.json` SHA-256.
   `czech_gen` loads it like the original (`exclusions: <dataset>/exclusions/bench-0.2.json`) and
-  fails closed if the original changed or the carried copy excludes less. A document carried
+  fails closed if the original changed or the carried copy excludes less. Before a generation
+  pool is built from it, `czech_gen.pool` checks it against the dataset: every benchmark
+  document (test and `non_test_documents`) is present, and every component holding one, or
+  holding a document of an excluded v0.2 component, is listed. The v0.2 exclusions are refused
+  for v0.3 (dataset version and build hash). A document carried
   from v0.2 is also excluded by its v0.2 component (`base.component`). The frozen files in
   `benchmark/` are not modified. Committed copies are in `splits/v0.3/`.
+* **Frozen versions are not rebuilt:** `build.frozen_versions` (v0.1, v0.2) and the base
+  version are refused as build targets.
 * **Prepared sources are versioned:** with `sources_dir: v0.3` in the config, `prepare` writes
   `sources/v0.3/<source>.jsonl.gz` and leaves the v0.2 inputs in `sources/` as they were; the
   build reads `sources/v0.3/` first and falls back to `sources/` for a source not prepared again

@@ -86,6 +86,31 @@ def matches(doc: dict, select: dict) -> bool:
     return all(has_flag(doc, f) for f in select.get("requires") or [])
 
 
+def check_projection(root: Path, exclusions: Exclusions) -> None:
+    """Exclusions carried to a later dataset version must be complete for that build: every
+    benchmark document (test and non-test) is in the dataset, and every component holding one,
+    or holding a document of an excluded base component, is listed. Fails closed."""
+    present: set[str] = set()
+    required: set[str] = set()
+    for split in ("train", "validation", "test"):
+        with gzip.open(root / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
+            for line in f:
+                d = json.loads(line)
+                if d["id"] in exclusions.documents:
+                    present.add(d["id"])
+                    required.add(d["component"])
+                elif (d.get("base") or {}).get("component") in exclusions.base_components:
+                    required.add(d["component"])
+    missing_docs = exclusions.documents - present
+    if missing_docs:
+        raise ExclusionError(f"{len(missing_docs)} benchmark documents are not in {root}, "
+                             f"e.g. {sorted(missing_docs)[:3]}")
+    missing = required - exclusions.components
+    if missing:
+        raise ExclusionError(f"the exclusions {exclusions.origin} miss {len(missing)} components of {root} "
+                             f"that hold benchmark documents, e.g. {sorted(missing)[:3]}")
+
+
 class SourcePool:
     def __init__(self, docs: Iterable[dict], exclusions: Exclusions, splits: Iterable[str] = ("train",),
                  dataset_version: str | None = None, dataset_build_sha256: str | None = None):
@@ -127,6 +152,8 @@ class SourcePool:
                 raise ExclusionError(f"dataset build {build_sha[:12]} differs from the one the benchmark "
                                      f"was built from ({exclusions.dataset_build_sha256[:12]})")
         keep = set(sources) if sources else None
+        if exclusions.projected:
+            check_projection(root, exclusions)
 
         def read() -> Iterator[dict]:
             for split in splits:
