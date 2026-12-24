@@ -1,0 +1,55 @@
+# Structured search requests (#35) on dataset v0.3 (#127): a small smoke batch of
+# configs/generation/rag_search.yaml (which stays on v0.2) with the bench-0.2 exclusions carried
+# to v0.3. Teacher: Gemma 4 31B IT through OpenRouter (smoke teacher, Apache 2.0).
+#
+#   uv run czech-gen sample   --config configs/generation/rag_search_v0.3_smoke.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config ... --out DIR
+#   uv run czech-gen validate --config ... --out DIR
+name: rag-search-v0.3-smoke
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits:
+- train
+seed: 35
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher:
+  profile: gemma-or
+  max_attempts: 3
+tasks:
+  ret.query_generate:
+    n: 5
+    sampler: generic_text
+    generator: search_bundle
+    length_words:
+    - 50
+    - 200
+    parameters:
+      n_queries: 2
+      style: question
+    select:
+      genre:
+      - news
+      - periodical
+      - encyclopedic
+      - administrative
+      - nonfiction
+      - scientific
+    mixture:
+      by: period_group
+      weights:
+        historical: 1
+        contemporary: 1
+  ret.search_request:
+    n: 5
+    from_task: ret.query_generate
+    sampler: search_request_from_bundle
+    generator: search_request_from_bundle
+    parameters:
+      form:
+        choice:
+          query: 2
+          history: 1
+    template_share: 0.2
