@@ -45,6 +45,7 @@ modality, certainty; negative concord; numerals in words.
 
 from __future__ import annotations
 
+import calendar
 import re
 
 from ..interfaces import LocalGenerator, Reject
@@ -54,7 +55,7 @@ from . import ud
 from .agreement import MIN_ATTESTED, MIN_SHARE, lexicon, passage_tokens, readings, runs
 from .common import DetSampler, configured_values
 
-VERSION = "1"
+VERSION = "2"
 PROPERTIES = ("negation", "date", "quantity")
 MONTHS = ("ledna", "února", "března", "dubna", "května", "června", "července", "srpna", "září", "října",
           "listopadu", "prosince")
@@ -270,6 +271,17 @@ def analyse(toks: list[dict], prop: str) -> tuple[list[dict] | None, str]:
     return out, ""
 
 
+def _valid_shift(d: dict, k: int) -> bool:
+    """The date `d` (a year, or a day-month date with a year) shifted by k years is still a date."""
+    y = int(d["year"][2]) + k
+    if not 1000 <= y <= 2099:
+        return False
+    if d["kind"] != "daymonth":
+        return True
+    month = MONTHS.index(d["month"][2].lower()) + 1
+    return int(d["day"][2]) <= calendar.monthrange(y, month)[1]
+
+
 def draw_change(prop: str, sents: list[dict], rng) -> tuple[dict | None, str]:
     """The change of an instance (part of the plan) and the property text shown, or None."""
     found = [s for s in sents if s["found"]]
@@ -293,9 +305,12 @@ def draw_change(prop: str, sents: list[dict], rng) -> tuple[dict | None, str]:
                 return {"kind": "set_year", "year": new}, f"rok na {new}"
         if any(d["year"] is None for s in found for d in s["found"]):
             return None, "a day-month date without a year (a year shift would not change it)"
-        k = rng.randint(1, 10) * rng.choice((1, -1))
-        if any(not 1000 <= int(d["year"][2]) + k <= 2099 for s in found for d in s["found"]):
-            return None, "a shifted year out of range"
+        # a shift every date survives: the years in range, and each full date a calendar date in
+        # its new year (29. února only to leap years); never a changed day or month
+        shifts = [k for k in range(-10, 11) if k and all(_valid_shift(d, k) for s in found for d in s["found"])]
+        if not shifts:
+            return None, "no year shift keeps every date valid"
+        k = rng.choice(shifts)
         word = "později" if k > 0 else "dříve"
         return {"kind": "shift_years", "by": k}, f"každý letopočet o {_cz_years(abs(k))} {word}"
     # quantity
@@ -477,7 +492,10 @@ class MinimalPairRules(LocalGenerator):
         ana, why = analyse(toks, prop)
         if ana is None:
             raise Reject(f"the passage is not usable for {prop}: {why}")
-        return apply_change(inst["input"]["text"], ana, inst["strata"]["change"])
+        change = inst["strata"]["change"]
+        if change["kind"] == "shift_years" and not all(_valid_shift(d, change["by"]) for x in ana for d in x["found"]):
+            raise Reject("the year shift makes a date that does not exist (e.g. 29. února in a non-leap year)")
+        return apply_change(inst["input"]["text"], ana, change)
 
     def _check(self, prop: str, recs: list[dict]) -> list[str]:
         tool = _tool(self.conf)

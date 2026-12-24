@@ -175,3 +175,23 @@ def test_records_validate_and_present(mp, tmp_path):
     r = next(r for r in acc if r["target"]["records"])
     bad = dict(r["target"], records=[dict(r["target"]["records"][0], zmenena="Něco jiného.")])
     assert g.validate(r, bad)
+
+
+def test_year_shifts_keep_calendar_dates():
+    """Review of #125: 29. února shifts only to leap years; day and month never change."""
+    import random
+    leap = {"kind": "daymonth", "day": [0, 2, "29"], "month": [4, 9, "února"], "year": [10, 14, "2020"]}
+    assert M._valid_shift(leap, 4) and M._valid_shift(leap, -8)          # 2024, 2012
+    assert not M._valid_shift(leap, 1) and not M._valid_shift(leap, -1)   # 2021, 2019
+    assert M._valid_shift(dict(leap, day=[0, 2, "28"]), 1)
+    assert M._valid_shift({"kind": "year", "year": [0, 4, "2020"]}, 1)
+    sents = [{"start": 0, "end": 40, "found": [leap]}, {"start": 41, "end": 60, "found": []}]
+    for seed in range(60):                       # two sentences: always a shift of every year
+        change, shown = M.draw_change("date", sents, random.Random(seed))
+        assert change["kind"] == "shift_years" and change["by"] % 4 == 0, change
+    text = "Dne 29. února 2020 se konala schůze."
+    rec = M.apply_change(text, [{"start": 0, "end": len(text), "found": [
+        {"kind": "daymonth", "day": [4, 6, "29"], "month": [8, 13, "února"], "year": [14, 18, "2020"]}]}],
+        {"kind": "shift_years", "by": 4})
+    assert rec[0]["zmenena"] == "Dne 29. února 2024 se konala schůze."
+    assert "shift_years" in M.draw_change("date", sents, random.Random(0))[0]["kind"]
