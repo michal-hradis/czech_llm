@@ -55,6 +55,17 @@ tasks:
         judge; graded scores from a teacher with an STS-style rubric, averaged with a judge score
         and rounded; pairs where they differ by more than 1 are dropped. The reason (on request)
         names the differing property, taken from the perturbation metadata.
+        Implemented route (#36, czech_gen.evaluation.paraphrase: paraphrase_pairs +
+        paraphrase_verifier), binary mode only: text_a is a verbatim span; text_b
+        is the paraphrase of an accepted rw.paraphrase record (the whole passage, or 1-3 sentences
+        paired by position when the sentence count was kept) or the claim of an accepted
+        ext.atomic_claims record whose sentence states exactly that claim alone. Negatives: one
+        checked edit of the paraphrase (negation, quantity, date, modality; the edit primitives of
+        sem.version_diff), the claims teacher's contradicting edits of the claim (also name and
+        temporal), or the next or previous sentences of the same paragraph sharing a content word
+        (topic_neighbour). One blind teacher call on the displayed pair judges equivalence in both
+        directions; the record is kept only when its verdict equals the constructed label (ambiguous
+        answers and disagreements are skipped). Silver. The graded mode is not generated.
       resources: [teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver], notes: "labels known by construction for minimal pairs"}
