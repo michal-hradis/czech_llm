@@ -45,6 +45,8 @@ uv run czech-train export $CZECH_CORPUS_DATA/training/runs/qwen3-0.6b-pilot-fast
   expanded after overrides) and give the run its own `--set name=...`. `prod-export-v2` is the
   corrected export of #65 ([production.md](production.md#corrected-export-65)), with its token
   statistics for the Qwen3-0.6B tokenizer; the first `prod-export` has mixed-address instructions.
+  `prod-export-v3` adds the second production dataset (1.40M examples;
+  [production2.md](production2.md)).
 * Any config value can be overridden with `--set key.path=value` (repeatable; the value is parsed as
   YAML, e.g. `--set training.learning_rate=1e-5 --set clearml.tags=[a,b]`).
 * ClearML reads `~/clearml.conf` (or `CLEARML_CONFIG_FILE`, or `CLEARML_API_*` variables). Without

@@ -134,6 +134,10 @@ def test_scaled_batches_extend_the_same_run(det_pool, tmp_path):  # noqa: F811
 def test_from_runs_expands_environment_variables(monkeypatch, tmp_path):
     from czech_gen.evaluation.responses import run_path
     monkeypatch.setenv("CZECH_CORPUS_DATA", str(tmp_path))
+    with pytest.raises(ValueError, match="no records"):           # a typo would give no upstream records
+        run_path("$CZECH_CORPUS_DATA/generation/r")
+    (tmp_path / "generation" / "r").mkdir(parents=True)
+    (tmp_path / "generation" / "r" / "records.jsonl").write_text("")
     assert run_path("$CZECH_CORPUS_DATA/generation/r") == tmp_path / "generation" / "r"
     monkeypatch.delenv("CZECH_CORPUS_DATA")
     with pytest.raises(ValueError, match="unset"):

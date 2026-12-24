@@ -1,0 +1,382 @@
+# Additional production dataset (#108), teacher tasks merged after #9: rewriting, classification
+# (two agreeing runs), extraction, mentions, schemas, generation, translation (constrained; a
+# sentence-per-line pivot with alignment and cross-lingual summaries), topic segmentation, section
+# types and article splitting. Teacher: the FP8 Gemma 4 31B of #9 (docs/production.md), one data-parallel endpoint:
+#
+#   GPUS=1,3,6 DP=3 PORT=8016 MODEL=RedHatAI/gemma-4-31B-it-FP8-block MAX_LEN=16384 GPU_UTIL=0.92 \
+#       MAX_SEQS=256 REVISION=5f5219032b1eff7a928d54a3f89c363ec6d3f57e VLLM=../vllm-venv/bin/vllm \
+#       scripts/serve_vllm.sh --reasoning-parser gemma4 --limit-mm-per-prompt '{"image": 0, "video": 0}'
+# Not here: hist.archaism_explain (poor glosses), the teacher OCR routes (opt-in), query expansion (dropped in #9).
+# Commands (docs/production2.md): scripts/gen_chain.sh configs/generation/prod2_teacher.yaml $G/prod2-teacher "" 2
+# n is the number of instances; a short pool gives fewer (the sampler reports cells left short).
+
+name: prod2-teacher
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits:
+- train
+seed: 108
+source_rules:
+- wikipedia_body
+continues:
+- pilot-teacher
+- pilot-teacher-2
+- prod-teacher
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 384
+teacher:
+  profile: gemma-31b-fp8
+  max_attempts: 3
+
+tasks:
+  # from teacher_ext_rewriting.yaml; strong paraphrases down-weighted (1 % check)
+  rw.paraphrase:
+    n: 20000
+    sampler: rewrite_passage
+    generator: paraphrase_teacher
+    length_words: [15, 150]
+    keep_share: 0.25
+    parameters:
+      degree:
+        choice: {strong: 1, light: 2}
+      keep_sentence_count:
+        choice: {false: 3, true: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_ext_rewriting.yaml
+  rw.simplify:
+    n: 12000
+    sampler: rewrite_passage
+    generator: simplify_teacher
+    length_words: [40, 220]
+    parameters:
+      audience:
+        choice: {general_public: 2, children_10_12: 1, non_native_b1: 1, plain_language_official: 1}
+      terms:
+        choice: {explain: 3, replace: 1, keep: 1}
+      may_split_sentences:
+        choice: {true: 4, false: 1}
+    passages_per_document: 2
+  # from teacher_ext_rewriting.yaml
+  rw.register_transfer:
+    n: 12000
+    sampler: rewrite_passage
+    generator: register_teacher
+    length_words: [15, 150]
+    parameters:
+      target_register:
+        choice: {formal: 2, informal: 2, journalistic: 1, scientific: 1, administrative: 1}
+      keep_vocabulary: false
+    passages_per_document: 2
+  # from teacher_ext_rewriting.yaml; no direct_to_indirect / passive_to_active: inputs without real direct speech or passive (1 % check)
+  rw.speech_perspective:
+    n: 5000
+    sampler: rewrite_passage
+    generator: perspective_teacher
+    length_words: [15, 120]
+    absent_share: 0.0
+    parameters:
+      transformation:
+        choice: {indirect_to_direct: 2, first_to_third_person: 1, ty_to_vy: 1, vy_to_ty: 1, active_to_passive: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_ext_labels.yaml; register / document type
+  cls.genre_register:
+    n: 8000
+    sampler: label_passage
+    generator: genre_register_teacher
+    length_words: [40, 250]
+    hint_share: 0.7
+    parameters:
+      dimension:
+        choice: {register: 1, document_type: 1}
+      label_source: teacher
+      label_names: czech_default
+    mixture:
+      by: genre
+      weights: {news: 1, periodical: 1, fiction: 1, nonfiction: 1, scientific: 1, administrative: 1, spoken: 1, encyclopedic: 1,
+        web: 1}
+    passages_per_document: 2
+  # from teacher_ext_labels.yaml
+  cls.sentiment_stance:
+    n: 6000
+    sampler: label_passage
+    generator: sentiment_teacher
+    length_words: [20, 250]
+    parameters:
+      dimension:
+        choice: {sentiment: 4, emotion: 1, rhetorical_intent: 2}
+      granularity:
+        choice: {with_mixed: 2, 3_way: 1}
+    mixture:
+      by: genre
+      weights: {spoken: 3, web: 2, news: 1, periodical: 1, administrative: 1}
+    passages_per_document: 2
+  # from teacher_ext_labels.yaml
+  cls.text_type:
+    n: 6000
+    sampler: text_type_items
+    generator: text_type_teacher
+    length_words: [10, 400]
+    item_words: [10, 150]
+    extra_share: 0.3
+    parameters:
+      n_items:
+        choice: {1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+      multi_label:
+        choice: {false: 3, true: 1}
+    mixture:
+      by: genre
+      weights: {periodical: 2, news: 2, web: 1, spoken: 1}
+    passages_per_document: 2
+  # from teacher_ext_extract.yaml
+  ext.custom_entities:
+    n: 12000
+    sampler: custom_entities_passage
+    generator: custom_entities_teacher
+    length_words: [30, 300]
+    random_share: 0.15
+    parameters:
+      n_categories:
+        choice: {1: 3, 2: 2, 3: 1, 4: 1}
+      category_source:
+        choice: {open_category: 1, role_constraint: 1}
+      exclusion:
+        choice: {none: 1, explicit: 1}
+      allow_nested: false
+    mixture:
+      by: period_group
+      weights: {contemporary: 2, historical: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_ext_extract.yaml
+  ext.events:
+    n: 8000
+    sampler: events_passage
+    generator: events_teacher
+    length_words: [40, 350]
+    hint_share: 0.75
+    plain_share: 0.05
+    field_sets: {udalost datum misto citace: 3, udalost datum misto ucastnici vysledek citace: 2, udalost datum citace: 1}
+    parameters:
+      event_filter:
+        choice: {none: 3, type: 1}
+      n_documents: 1
+    mixture:
+      by: period_group
+      weights: {contemporary: 1, historical: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_ext_extract.yaml
+  ext.relations:
+    n: 6000
+    sampler: relations_passage
+    generator: relations_teacher
+    length_words: [30, 300]
+    relation_set_size: [2, 6]
+    random_share: 0.15
+    parameters:
+      mode:
+        choice: {relations_between_entities: 2, attributes_of_entity: 1}
+    mixture:
+      by: period_group
+      weights: {contemporary: 2, historical: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_ext_mentions.yaml; the weakest teacher route in the 1 % check
+  ext.coreference:
+    n: 5000
+    sampler: coref_passage
+    generator: coref_teacher
+    length_words: [40, 300]
+    min_mentions: 3
+    absent_share: 0.08
+    parameters:
+      mode:
+        choice: {given_entity: 3, clusters: 1}
+      include_pronouns:
+        choice: {true: 3, false: 1}
+      include_descriptions:
+        choice: {true: 3, false: 1}
+    mixture:
+      by: period_group
+      weights: {contemporary: 2, historical: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_ext_mentions.yaml; no indirect-only setting: reported thought taken as quotes
+  ext.quotations:
+    n: 6000
+    sampler: quotation_passage
+    generator: quotation_teacher
+    length_words: [30, 350]
+    plain_share: 0.05
+    parameters:
+      quote_type:
+        choice: {both: 2, direct: 2}
+      with_speaker:
+        choice: {true: 3, false: 1}
+    mixture:
+      by: period_group
+      weights: {contemporary: 2, historical: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_ext_schema.yaml
+  ext.schema_records:
+    n: 6000
+    sampler: schema_passage
+    generator: schema_teacher
+    length_words: [30, 400]
+    hint_min_hits: 3
+    parameters:
+      n_fields:
+        choice: {2: 1, 3: 2, 4: 2, 5: 1}
+      schema_style:
+        choice: {field_list: 2, json_schema: 1, table_header: 1}
+      verbatim_policy:
+        choice: {verbatim: 2, normalized: 1}
+    mixture:
+      by: period_group
+      weights: {contemporary: 1, historical: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_ext_generate.yaml; catalogue records; short records padded (1 % check)
+  gen.data_to_text:
+    n: 2500
+    sampler: data_record
+    generator: data_to_text_teacher
+    min_fields: 3
+    null_share: 0.2
+    parameters:
+      input_format:
+        choice: {key_value_lines: 2, json: 1, table_row: 1, fact_list: 1}
+      length:
+        choice: {one_sentence: 2, short_paragraph: 1}
+      style:
+        choice: {neutral: 2, encyclopedic: 1, news: 1}
+    mixture:
+      by: source
+      weights: {wikisource: 3, semant: 2}
+    max_per_component: 3
+  # from teacher_ext_generate.yaml
+  gen.question_for_answer:
+    n: 12000
+    sampler: answer_passage
+    generator: question_teacher
+    length_words: [20, 200]
+    confusable_share: 0.3
+    name_only_skip: 0.85
+    parameters:
+      mode:
+        choice: {question: 2, multiple_choice: 1}
+      n_distractors:
+        choice: {2: 1, 3: 2, 4: 1}
+      paraphrased:
+        choice: {false: 1, true: 1}
+    mixture:
+      by: period_group
+      weights: {contemporary: 2, historical: 1}
+    passages_per_document: 2
+    max_per_component: 3
+  # from teacher_ext_translation.yaml
+  tr.constrained_translate:
+    n: 8000
+    sampler: constrained_passage
+    generator: constrained_translate_teacher
+    length_words: [20, 250]
+    parameters:
+      constraint:
+        choice: {markup: 1, layout_lines: 1, translate_only_marked: 1, keep_quotations_original: 3}
+      direction:
+        choice: {cs-en: 3, cs-de: 1}
+    passages_per_document: 2
+  # from teacher_ext_translation.yaml; sentence-per-line pivot; continues #9's translations
+  tr.translate:
+    n: 15000
+    sampler: sentence_lines
+    generator: translate
+    length_words: [60, 300]
+    n_sentences: [4, 15]
+    parameters:
+      direction:
+        choice: {cs-en: 3, cs-de: 1}
+    mixture:
+      by: source
+      weights: {wikipedia: 3, butlcc: 1}
+    passages_per_document: 2
+  # from teacher_ext_translation.yaml
+  tr.align:
+    n: 12000
+    from_task: tr.translate
+    sampler: pivot_align
+    generator: pivot_alignment
+    parameters:
+      allow_unaligned:
+        choice: {true: 3, false: 1}
+    max_per_component: 1000
+  # from teacher_ext_translation.yaml; small factual slips (1 % check)
+  tr.crosslingual_summary:
+    n: 6000
+    from_task: tr.translate
+    sampler: pivot_summary
+    generator: crosslingual_summary_teacher
+    length_words: [50, 800]
+    parameters:
+      length:
+        choice: {one_sentence: 1, 2-3_sentences: 1, max_80_words: 1}
+    max_per_component: 1000
+  # from teacher_ext_segments.yaml; pool: Wikisource pages with headings
+  seg.topic_segment:
+    n: 2000
+    sampler: topic_sections
+    generator: topic_titles_teacher
+    length_words: [100, 1000]
+    max_title_words: 8
+    n_sections: [2, 6]
+    single_share: 0.07
+    parameters:
+      titles:
+        choice: {generated: 2, original: 2, none: 1}
+      n_segments:
+        choice: {free: 3, given: 1}
+      paragraph_breaks:
+        choice: {kept: 1, removed: 1}
+    mixture:
+      by: source
+      weights: {wikisource: 4, wikipedia: 1}
+    max_per_component: 3
+  # from teacher_ext_segments.yaml
+  seg.section_type:
+    n: 2000
+    sampler: typed_blocks
+    generator: markup_block_types
+    length_words: [60, 800]
+    n_blocks: [3, 12]
+    plain_share: 0.08
+    omit_share: 0.2
+    parameters:
+      label_set_kind:
+        choice: {default_pool_subset: 2, user_defined: 1}
+      multi_label: false
+    max_per_component: 3
+  # from teacher_ext_segments.yaml
+  seg.article_split:
+    n: 5000
+    sampler: page_fragments
+    generator: page_articles
+    length_words: [100, 900]
+    n_fragments: [2, 6]
+    single_share: 0.08
+    short_share: 0.5
+    dash_share: 0.3
+    parameters:
+      page_kind: synthetic
+      titles: none
+      include_ads:
+        choice: {true: 1, false: 1}
+    mixture:
+      by: period
+      weights: {1850-1899: 1, 1900-1944: 1, 1945-1989: 1}
+    max_per_component: 3

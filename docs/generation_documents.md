@@ -10,18 +10,18 @@ presentation: [instructions.md](instructions.md); no instruction pools exist for
 
 ## Overview
 
-| Task | Sampler → generator | Code | Smoke config | In `prod_local.yaml` |
+| Task | Sampler → generator | Code | Smoke config | Production |
 |---|---|---|---|---|
-| `corr.artifact_cleanup` | `page_furniture` → `artifact_removal` | `det/documents.py` | `det_documents.yaml` | yes |
-| `corr.duplicate_remove` | `duplicate_units` → `duplicate_removal` | `det/documents.py` | `det_documents.yaml` | yes |
-| `seg.discontinuity` | `line_defects` → `defect_spans` | `det/documents.py` | `det_documents.yaml` | yes |
-| `corr.ocr_select` | `ocr_hypotheses` → `best_hypothesis` | `det/hypotheses.py` | `det_ocr_hypotheses.yaml` | yes (3k) |
-| `corr.ocr_consolidate` | `ocr_hypotheses` → `consolidated_text` | `det/hypotheses.py` | `det_ocr_hypotheses.yaml` | yes |
-| `seg.structure_restore` | `structure_passages` → `markdown_structure` | `det/structure.py` | `det_structure.yaml` | yes |
-| `ext.text_diff` | `text_versions` → `version_changes` | `det/versions.py` | `det_versions.yaml` | yes |
-| `rw.selective_edit` (pattern operations) | `selective_edits` → `selective_target` | `det/selective.py` | `det_versions.yaml` | yes |
-| `rw.selective_edit` (commands) | `selective_edits` → `selective_target` | `det/selective.py`, `det/commands.py` | `det_commands.yaml` | no |
-| `rw.apply_inline_edits` | `inline_tags` → `inline_applied` | `det/inline.py` | `det_inline.yaml` | no |
+| `corr.artifact_cleanup` | `page_furniture` → `artifact_removal` | `det/documents.py` | `det_documents.yaml` | prod |
+| `corr.duplicate_remove` | `duplicate_units` → `duplicate_removal` | `det/documents.py` | `det_documents.yaml` | prod |
+| `seg.discontinuity` | `line_defects` → `defect_spans` | `det/documents.py` | `det_documents.yaml` | prod |
+| `corr.ocr_select` | `ocr_hypotheses` → `best_hypothesis` | `det/hypotheses.py` | `det_ocr_hypotheses.yaml` | prod (3k) |
+| `corr.ocr_consolidate` | `ocr_hypotheses` → `consolidated_text` | `det/hypotheses.py` | `det_ocr_hypotheses.yaml` | prod |
+| `seg.structure_restore` | `structure_passages` → `markdown_structure` | `det/structure.py` | `det_structure.yaml` | prod |
+| `ext.text_diff` | `text_versions` → `version_changes` | `det/versions.py` | `det_versions.yaml` | prod |
+| `rw.selective_edit` (pattern operations) | `selective_edits` → `selective_target` | `det/selective.py` | `det_versions.yaml` | prod |
+| `rw.selective_edit` (commands) | `selective_edits` → `selective_target` | `det/selective.py`, `det/commands.py` | `det_commands.yaml` | prod2 (`prod2_local.yaml`) |
+| `rw.apply_inline_edits` | `inline_tags` → `inline_applied` | `det/inline.py` | `det_inline.yaml` | prod2 (`prod2_local.yaml`) |
 | `inline_edit_markup` representation | rendering of existing records | `czech_tasks/inline_edits.py` | – | – |
 
 Pure layout transforms (`page_furniture`, `line_defects`, `ocr_variant`, `flatten_structure`,
@@ -40,7 +40,8 @@ uv run czech-gen validate --config $C --out $D
 ```
 
 The smoke configs use v0.2 train with the bench-0.2 exclusions and take under a minute.
-Production batch sizes and weights are in `prod_local.yaml` ([production.md](production.md)).
+Production batch sizes and weights: **prod** = `prod_local.yaml` ([production.md](production.md)),
+**prod2** = the second production dataset (#108, [production2.md](production2.md)).
 
 **Source passages.** Inputs start from clean text: contemporary edited text or a historical
 transcription (`clean_kind`, see [generation_deterministic.md](generation_deterministic.md)).

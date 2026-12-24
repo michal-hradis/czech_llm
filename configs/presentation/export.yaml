@@ -4,8 +4,10 @@ presentations: 1             # presentations per record (epochs of the rendering
 require:                     # provenance of exported records (smoke/fixture records only with --allow-smoke)
   dataset_version: v0.2
   benchmark_version: bench-0.2
-exclude: [contradicted_facts]   # content rules (export.content_problem): verbalized fact lists with a
-                                # deliberately false claim stay out of training (#108)
+exclude:                     # content rules (export.content_problem, export.accepted); records stay in their runs
+- contradicted_facts           # verbalized fact lists with a deliberately false claim (#108)
+- stale_highlight_instruction  # eval records embedding the pre-#7 highlight JSON instruction ("typ": null)
+- conflicting_sufficiency      # teacher evidence-sufficiency records contradicting the #9 decision on the same input
 demonstrations: false        # with_demonstration style (a worked example from another record of the export: same
                              # task, stated parameters and rendering, another source component; never for an
                              # instruction naming input-specific words, types or items). Off for the first

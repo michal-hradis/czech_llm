@@ -1,0 +1,376 @@
+# Additional production dataset (#108), local tasks merged after #9: deterministic and gold-annotation
+# routes, and projections of accepted #9 records (upstream_runs; no teacher call): mixed-language
+# spans of #9 translations, injected summary / modernization / translation errors, text restoration
+# from UD lemmas. CPU only.
+# Commands (docs/production2.md): scripts/gen_chain.sh configs/generation/prod2_local.yaml $G/prod2-local "" 1
+# n is the number of instances; a short pool gives fewer (the sampler reports cells left short).
+
+name: prod2-local
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits:
+- train
+seed: 108
+source_rules:
+- wikipedia_body
+continues:
+- pilot-local
+- pilot-local-2
+- prod-local
+upstream_runs:
+- $CZECH_CORPUS_DATA/generation/prod-local
+- $CZECH_CORPUS_DATA/generation/prod-teacher
+
+tasks:
+  # from det_capitalization.yaml
+  corr.capitalization_restore:
+    n: 20000
+    sampler: case_corruption
+    generator: restore_case
+    length_words: [10, 250]
+    parameters:
+      corruption:
+        choice: {lowercase: 4, uppercase: 1, sentence_start: 2, names: 2, mixed: 3, none: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 4
+    max_per_component: 3
+  # from det_grammar.yaml
+  corr.grammar_correct:
+    n: 15000
+    sampler: grammar_corruption
+    generator: grammar_inverse
+    select:
+      requires: [ud_annotation]
+    length_words: [5, 150]
+    sentences: [1, 3]
+    max_errors: 5
+    unchanged_share: 0.15
+    parameters:
+      error_source: synthetic
+      also_spelling:
+        choice: {false: 1, true: 1}
+    passages_per_document: 4
+  # from det_numeric.yaml
+  corr.numeric_normalize:
+    n: 10000
+    sampler: numeric_normalize_passages
+    generator: numeric_normalize
+    length_words: [10, 200]
+    synthetic_share: 0.35
+    parameters:
+      target_form:
+        choice: {iso_date: 2, digits: 3, words: 2}
+      expression_types:
+        choice: {dates: 2, numbers: 2, currency: 1, units: 1, all: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3
+  # from det_numeric.yaml
+  ext.temporal_expressions:
+    n: 12000
+    sampler: temporal_passages
+    generator: temporal_spans
+    length_words: [10, 300]
+    synthetic_share: 0.35
+    parameters:
+      resolve_relative:
+        choice: {true: 2, false: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3
+  # from det_abbreviations.yaml
+  corr.abbreviation_expand:
+    n: 8000
+    sampler: abbreviate_full_forms
+    generator: expand_abbreviations
+    select:
+      period: [1990-2009, 2010+]
+    length_words: [10, 200]
+    max_abbreviations: 6
+    unchanged_keep: 0.04
+    parameters: {scope: all, inflect: true}
+    passages_per_document: 3
+  # from det_lexical.yaml
+  ext.lexical_match:
+    n: 12000
+    sampler: lexical_passages
+    generator: lexical_spans
+    length_words: [60, 300]
+    parameters:
+      operation:
+        choice: {occurrences: 3, context: 2, quote_source: 1, boolean: 2, proximity: 2, delimited: 2}
+      matching:
+        choice: {exact_word: 4, exact_string: 1, ignore_case: 2, ignore_case_diacritics: 1}
+      occurrence:
+        choice: {all: 4, first: 1, second: 1, third: 0.5, last: 1}
+      unit:
+        choice: {sentence: 3, paragraph: 1}
+      condition:
+        choice: {and: 1, or: 1, and_not: 1}
+      distance:
+        choice: {1: 1, 2: 1, 3: 1, 5: 1}
+      include_delimiters:
+        choice: {false: 3, true: 1}
+      result:
+        choice: {nonempty: 6, empty: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3
+  # from det_ud_extract.yaml
+  morph.word_extract:
+    n: 8000
+    sampler: ud_word_passages
+    generator: ud_word_spans
+    length_words: [8, 60]
+    parameters:
+      criterion:
+        choice: {upos: 2, feature: 2, deprel: 2}
+      result:
+        choice: {nonempty: 6, empty: 1}
+    passages_per_document: 4
+  # from det_metadata.yaml; scarce: few documents show their catalogue values
+  ext.metadata:
+    n: 3000
+    sampler: metadata_start
+    generator: catalogue_metadata
+    min_fields: 2
+    mixture:
+      by: source
+      weights: {semant: 3, wikisource: 1}
+    max_per_component: 3
+  # from det_records.yaml
+  gen.format_convert:
+    n: 8000
+    route: catalogue_metadata
+    sampler: catalogue_records
+    generator: catalogue_records
+    parameters:
+      from_format:
+        choice: {text: 2, bullets: 2, markdown_table: 2, json: 1, key_value_lines: 2, flat_cells: 1, aligned_columns: 1}
+      to_format:
+        choice: {markdown_table: 3, json: 2}
+      type_normalization:
+        choice: {none: 6, numbers: 1, dates: 1}
+    mixture:
+      by: source
+      weights: {wikisource: 3, semant: 2, psp: 1}
+    max_per_component: 3
+  # from det_record_ops.yaml
+  gen.record_operations:
+    n: 8000
+    route: catalogue_metadata
+    sampler: record_operations
+    generator: record_operations
+    parameters:
+      operation:
+        choice: {filter: 3, sort: 2, project: 1, group_count: 2, join: 2, filter_sort: 3, filter_project_sort: 2,
+          project_deduplicate: 2, filter_group_count: 1, filter_in: 1, filter_text: 1, filter_bool: 2, group_multi: 1,
+          group_aggregate: 1, deduplicate_key: 1, filter_bool_project: 1, deduplicate_key_sort: 1}
+      from_format:
+        choice: {bullets: 2, markdown_table: 3, json: 3, key_value_lines: 2}
+      to_format:
+        choice: {markdown_table: 3, json: 2}
+      result:
+        choice: {nonempty: 9, empty: 1}
+    mixture:
+      by: source
+      weights: {wikisource: 3, semant: 2, psp: 1}
+    max_per_component: 3
+  # from det_anonymize.yaml
+  rw.anonymize:
+    n: 8000
+    sampler: identifier_insertion
+    generator: anonymize_target
+    length_words: [20, 200]
+    parameters:
+      mode:
+        choice: {placeholder: 3, marker: 1, mask: 1}
+    n_types: {1: 3, 2: 2, 3: 1}
+    n_targets: {0: 1, 1: 2, 2: 3, 3: 3, 4: 2, 5: 1, 6: 1}
+    max_distractors: 3
+    repeat_share: 0.25
+    block_share: 0.3
+    synthetic_share: 0.35
+    empty_share: 0.3
+    passages_per_document: 3
+  # from det_inline.yaml
+  rw.apply_inline_edits:
+    n: 10000
+    sampler: inline_tags
+    generator: inline_applied
+    length_words: [30, 300]
+    operations: {delete: 2, insert: 2, replace: 2, uppercase: 1, lowercase: 1}
+    empty_share: 0.1
+    adjacent_share: 0.2
+    literal_share: 0.1
+    parameters:
+      n_edits:
+        choice: {0: 1, 1: 2, 2: 3, 3: 3, 4: 2, 5: 1, 6: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+    passages_per_document: 3
+    max_per_component: 3
+  # from det_commands.yaml; commands; continues prod-local's pattern route
+  rw.selective_edit:
+    n: 12000
+    sampler: selective_edits
+    generator: selective_target
+    length_words: [40, 300]
+    pattern_kinds: {word: 2, phrase: 1, name: 1}
+    distractor_share: 0.5
+    max_removed_share: 0.5
+    guard_share: 0.25
+    string_share: 0.2
+    units: {sentence: 2, paragraph: 1}
+    selectors: {pattern: 2, unit: 2, whole: 0.5}
+    case_modes: {upper: 2, lower: 1, capitalize_words: 1}
+    delims: {quotes: 1, parentheses: 1, brackets: 1, asterisks: 1}
+    chars: {digits: 1, punctuation: 1, comma: 1, quotes: 1, parentheses: 1, dashes: 1}
+    regroup_sizes: {2: 1, 3: 1}
+    parameters:
+      operation:
+        choice: {replace: 1, remove: 1, redact: 0.5, remove_sentence: 0.5, case: 2, wrap: 1, remove_chars: 1, replace_chars: 1,
+          remove_unit: 1, swap_units: 1, move_unit: 1, duplicate_unit: 1, number_paragraphs: 1, regroup: 1, compound: 1.5}
+      occurrence:
+        choice: {all: 3, first: 1, second: 1, last: 1}
+      matching:
+        choice: {exact_word: 3, exact_string: 1}
+      n_matches:
+        choice: {0: 1, 1: 3, 2: 3, 3: 2}
+      n_commands:
+        choice: {2: 3, 3: 1}
+      sequencing:
+        choice: {independent: 1, sequential: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+    passages_per_document: 3
+    max_per_component: 3
+  # from det_entity_rename.yaml
+  rw.entity_replace:
+    n: 6000
+    sampler: person_mentions
+    generator: rename_target
+    length_words: [20, 200]
+    parameters:
+      gender:
+        choice: {male: 1, female: 1}
+      mention_style:
+        choice: {full_name: 1, full_and_surname: 1}
+    n_mentions: {0: 1, 1: 2, 2: 3, 3: 3, 4: 2, 5: 1}
+    n_distractors: {0: 1, 1: 3, 2: 3, 3: 1}
+    distractors: {other: 2, same_first: 1, family: 2, similar_surname: 2, same_surname: 1}
+    pair_share: 0.3
+    surname_share: 0.6
+    synthetic_share: 0.5
+    passages_per_document: 2
+  # from det_align.yaml
+  seg.unit_align:
+    n: 12000
+    sampler: align_versions
+    generator: aligned_units
+    length_words: [20, 400]
+    n_units: [3, 8]
+    parameters:
+      segmentation:
+        choice: {same: 1, resegmented: 2, lines: 2}
+      noise:
+        choice: {none: 2, ocr: 2, diacritics: 1}
+      reordered:
+        choice: {false: 2, true: 1}
+      allow_unaligned:
+        choice: {true: 2, false: 1}
+      unit:
+        choice: {sentence: 3, paragraph: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3
+  # from det_align.yaml
+  seg.continuation_select:
+    n: 12000
+    sampler: continuation_candidates
+    generator: original_continuation
+    length_words: [30, 500]
+    n_candidates: [2, 5]
+    none_share: 0.15
+    parameters:
+      distractors:
+        choice: {other_documents: 1, same_document: 1, mixed: 2, similar_documents: 2}
+      may_be_none:
+        choice: {true: 3, false: 1}
+      unit:
+        choice: {sentences: 3, paragraph: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3
+  # from det_morph_inverse.yaml; from prod-local's UD lemmas
+  morph.text_restore:
+    n: 8000
+    from_task: morph.lemmatize
+    sampler: text_restore_from_lemmas
+    generator: restore_from_lemmas
+    unchanged_share: 0.1
+    parameters:
+      mode:
+        choice: {all_words: 2, selected: 2}
+      features:
+        choice: {none: 2, given: 1}
+    max_per_component: 1000
+  # from det_mixed_language.yaml; from #9 cs-en / cs-de translations (no cs-sk)
+  ext.language_spans:
+    n: 8000
+    from_task: tr.translate
+    sampler: mixed_language_from_translations
+    generator: language_spans
+    length_words: [25, 300]
+    parameters:
+      n_runs:
+        choice: {0: 1, 1: 3, 2: 2}
+    max_per_component: 1000
+  # from eval_injected.yaml; from #9 summaries
+  sum.faithfulness_check:
+    n: 10000
+    from_task: sum.abstractive
+    sampler: summary_with_errors
+    generator: faithfulness_errors
+    parameters:
+      n_errors:
+        choice: {0: 1, 1: 2, 2: 2, 3: 1}
+      check_omissions: false
+    max_per_component: 1000
+  # from eval_injected.yaml; from #9 modernizations
+  sem.version_diff:
+    n: 5000
+    from_task: hist.modernize
+    sampler: version_with_edits
+    generator: version_differences
+    parameters:
+      n_differences:
+        choice: {0: 1, 1: 2, 2: 2, 3: 1, 4: 1}
+    max_per_component: 1000
+  # from eval_injected.yaml; from #9 translations
+  tr.error_detect:
+    n: 8000
+    from_task: tr.translate
+    sampler: translation_with_errors
+    generator: translation_corrections
+    parameters:
+      n_errors:
+        choice: {0: 1, 1: 2, 2: 2, 3: 1}
+      error_types:
+        choice: {all: 4, number: 1, negation: 1, omission: 1}
+    max_per_component: 1000

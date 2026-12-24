@@ -140,23 +140,31 @@ _UPSTREAM: dict[tuple, dict[str, list[dict]]] = {}
 
 def run_path(run: str) -> Path:
     """A from_runs entry: a path, in which environment variables are expanded (e.g.
-    $CZECH_CORPUS_DATA/generation/prod-local); an unset variable is an error."""
+    $CZECH_CORPUS_DATA/generation/prod-local); an unset variable or a directory without records
+    is an error (it would silently give no upstream records)."""
     expanded = os.path.expandvars(run)
     if "$" in expanded:
         raise ValueError(f"from_runs: {run!r} names an unset environment variable")
+    if not (Path(expanded) / "records.jsonl").exists():
+        raise ValueError(f"from_runs: {expanded} has no records.jsonl")
     return Path(expanded)
 
 
 def upstream_index(runs: list[str], tasks: list[str] | None, presenter,
                    mode: str | None = None) -> dict[str, list[dict]]:
     """Accepted upstream records the presenter can show, by primary document. A production run
-    (`mode`) sees only production upstream records, so it never samples one it must reject."""
+    (`mode`) sees only production upstream records, so it never samples one it must reject.
+    Records a content rule keeps out of training (present/export.py) are never taken: their
+    answer would be the correct one of a response-evaluation record."""
+    from ..present.export import CONTENT_RULES, content_problem
     key = (tuple(runs), tuple(tasks or ()), id(presenter), mode)
     if key not in _UPSTREAM:
         idx: dict[str, list[dict]] = {}
         for run in runs:
             for rec in read_records(run_path(run)).values():
                 if rec["validation"]["status"] != "accepted" or (tasks and rec["task_id"] not in tasks):
+                    continue
+                if content_problem(rec, list(CONTENT_RULES)):   # never shown as a correct answer
                     continue
                 if not presenter.supported(rec):
                     continue

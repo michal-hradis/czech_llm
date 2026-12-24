@@ -1403,7 +1403,7 @@ tasks:
 
   ret.relevant_span_highlight:
     empty: true
-    fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: '; "typ" je vždy null', typ_value: "null"}
+    fill: {span_noun: úsek, span_noun_pl: úseky, typ_note: '; "typ" je vždy "relevantní"', typ_value: '"relevantní"'}
     partition: {}
     stated:
       - param: max_spans

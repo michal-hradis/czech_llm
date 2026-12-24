@@ -1,0 +1,127 @@
+# Additional production dataset (#108): teacher tasks over accepted #9 records (upstream_runs and
+# from_runs; the upstream answers are not generated again): facts verbalized from #9 atomic
+# claims with coverage / citation / shared-claim projections (a fact list with a deliberately
+# contradicted claim is not exported as data-to-text training, configs/presentation/export.yaml), summaries of retrieved relevant passages, need facets of queries, cross-lingual relevance,
+# evidence sufficiency decisions, extended search requests. Teacher and endpoint as prod2_teacher.
+# Commands (docs/production2.md): scripts/gen_chain.sh configs/generation/prod2_derived.yaml $G/prod2-derived "" 2
+# n is the number of instances; a short pool gives fewer (the sampler reports cells left short).
+
+name: prod2-derived
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits:
+- train
+seed: 108
+source_rules:
+- wikipedia_body
+upstream_runs:
+- $CZECH_CORPUS_DATA/generation/prod-teacher-ext
+- $CZECH_CORPUS_DATA/generation/prod-rag
+- $CZECH_CORPUS_DATA/generation/prod-search
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 384
+teacher:
+  profile: gemma-31b-fp8
+  max_attempts: 3
+
+tasks:
+  # from eval_claims_verbalized.yaml; route claims, #9 claims
+  gen.data_to_text:
+    n: 7000
+    route: claims
+    sampler: claims_to_facts
+    generator: facts_verbalizer
+    from_runs: [$CZECH_CORPUS_DATA/generation/prod-teacher-ext]
+    max_per_component: 1000
+    keep: [2, 6]
+    unstated: {0: 2, 1: 2, 2: 1}
+    contradictions: {0: 1, 1: 1}
+    parameters:
+      input_format: fact_list
+      length: short_paragraph
+      style:
+        choice: {neutral: 2, news: 1, encyclopedic: 1}
+  # from eval_claims_verbalized.yaml
+  eval.claim_coverage:
+    n: 7000
+    from_task: gen.data_to_text
+    sampler: coverage_from_verbalized
+    generator: coverage_projection
+    max_per_component: 1000
+    missing: {0: 1, 1: 2, 2: 2, 3: 1}
+  # from eval_claims_verbalized.yaml
+  eval.citation_check:
+    n: 7000
+    from_task: gen.data_to_text
+    sampler: citations_from_verbalized
+    generator: citation_projection
+    max_per_component: 1000
+    wrong_citations: {0: 2, 1: 2, 2: 1}
+  # from eval_claims_verbalized.yaml
+  sem.shared_unique:
+    n: 5000
+    from_task: gen.data_to_text
+    sampler: shared_from_verbalized
+    generator: shared_projection
+    max_per_component: 1000
+    parameters:
+      mode:
+        choice: {shared: 1, unique_to_b: 1}
+  # from rag_selection.yaml; from #9 relevance grades
+  comp.retrieve_summarize:
+    n: 8000
+    from_task: ret.relevance_classify
+    sampler: retrieve_summarize_from_relevance
+    generator: retrieve_summarize_teacher
+    empty_share: 0.15
+    parameters:
+      max_sentences:
+        choice: {2: 1, 3: 2, 4: 1}
+    max_per_component: 6
+  # from rag_facets.yaml; need facets of #9 query bundles
+  ret.query_decompose:
+    n: 8000
+    from_task: ret.query_generate
+    sampler: facets_from_bundle
+    generator: facets_teacher
+    parameters: {mode: need_facets}
+    max_per_component: 6
+  # from rag_selection.yaml; from #9 query bundles
+  ret.crosslingual_relevance:
+    n: 6000
+    from_task: ret.query_generate
+    sampler: crosslingual_from_bundle
+    generator: crosslingual_grades
+    route: translated_query
+    length_words: [20, 200]
+    retrieval_docs: 8000
+    parameters:
+      n_candidates:
+        choice: {2: 1, 3: 2}
+      label_set:
+        choice: {binary: 1, graded: 1}
+    max_per_component: 6
+  # from rag_sufficiency.yaml; teacher decisions over #9 grounded answers
+  ret.evidence_sufficiency:
+    n: 5000
+    from_task: [ret.grounded_answer, sem.multi_passage_qa]
+    sampler: sufficiency_teacher_input
+    generator: sufficiency_teacher
+    underspecified_share: 0.3
+    history_share: 0.3
+    max_per_component: 6
+  # from rag_search_ext.yaml; from #9 search bundles
+  ret.search_request:
+    n: 4000
+    from_task: ret.query_generate
+    sampler: search_request_ext
+    generator: search_request_ext
+    parameters:
+      form:
+        choice: {query: 2, history: 1}
+      variant:
+        choice: {metadata: 3, boolean: 3, multi: 2, unsupported: 2}
+    max_per_component: 6

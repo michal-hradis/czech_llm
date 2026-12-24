@@ -17,27 +17,28 @@ are also listed by `czech-gen coverage`. SQL generation is out of scope.
 Method: **teacher** (one request per record), **projection** (computed from an upstream record,
 no teacher call; `generation.method: deterministic` with `generation.upstream`), **deterministic
 + teacher terms** (exact mapping of a sampled spec; only search terms are the teacher's).
-Production configs are described in [production.md](production.md).
+Production configs are described in [production.md](production.md) and, for `prod2_*.yaml` (#108),
+[production2.md](production2.md).
 
 | Task (route / mode) | Method | Sampler → generator | Smoke config | Production |
 |---|---|---|---|---|
 | `ret.query_generate` (bundle) | teacher | `generic_text` → `query_bundle` | `rag_query.yaml` | `prod_rag.yaml`, `prod_rag_focus.yaml` |
-| `ret.query_generate` (`document_free`) | teacher | `topic_seed` → `topic_bundle` | `rag_query_topics.yaml` | no |
+| `ret.query_generate` (`document_free`) | teacher | `topic_seed` → `topic_bundle` | `rag_query_topics.yaml` | prod2 (`prod2_topics.yaml`) |
 | `ret.query_rewrite` | projection | `rewrite_from_bundle` → `rewrite_from_bundle` | `rag_query.yaml` | `prod_rag.yaml` |
 | `ret.query_decompose` (`subqueries`) | projection | `decompose_from_bundle` → `decompose_from_bundle` | `rag_query.yaml` | `prod_rag.yaml` |
-| `ret.query_decompose` (`need_facets`) | teacher | `facets_from_bundle` → `facets_teacher` | `rag_facets.yaml` | no |
+| `ret.query_decompose` (`need_facets`) | teacher | `facets_from_bundle` → `facets_teacher` | `rag_facets.yaml` | prod2 (`prod2_derived.yaml`) |
 | `ret.query_clarify` | projection | `clarify_from_bundle` → `clarify_from_bundle` | `rag_query.yaml` | `prod_rag.yaml` |
 | `ret.query_expansion` (query-only) | teacher | `expansion_from_bundle` → `expansion_teacher` | `rag_query.yaml` | no (dropped) |
 | `ret.query_expansion` (corpus-informed) | teacher | `expansion_corpus_from_bundle` → `expansion_corpus_teacher` | `rag_expansion_corpus.yaml` | no |
 | `ret.query_classify` | teacher | `classify_from_bundle` → `classify_teacher` | `rag_query.yaml` | `prod_rag.yaml` |
 | `ret.search_request` (basic) | deterministic + teacher terms | `search_request_from_bundle` (both); bundles from `search_bundle` | `rag_search.yaml` | `prod_search.yaml` |
-| `ret.search_request` (extended) | deterministic + teacher terms | `search_request_ext` (both); bundles from `search_bundle` | `rag_search_ext.yaml` | no |
+| `ret.search_request` (extended) | deterministic + teacher terms | `search_request_ext` (both); bundles from `search_bundle` | `rag_search_ext.yaml` | prod2 (`prod2_derived.yaml`) |
 | `ret.grounded_answer` | teacher | `grounded_from_bundle` → `grounded_answer_teacher` | `rag_evidence.yaml` | `prod_rag.yaml` |
 | `sem.multi_passage_qa` (`aggregation`) | teacher | `multi_passage_from_bundle` → `grounded_answer_teacher` | `rag_evidence.yaml` | `prod_rag.yaml` |
 | `ret.evidence_sufficiency` (projection) | projection | `sufficiency_from_grounded` (both) | `rag_evidence.yaml` | `prod_rag.yaml` |
-| `ret.evidence_sufficiency` (teacher) | teacher | `sufficiency_teacher_input` → `sufficiency_teacher` | `rag_sufficiency.yaml` | no |
-| `comp.retrieve_summarize` | teacher | `retrieve_summarize_from_relevance` → `retrieve_summarize_teacher` | `rag_selection.yaml` | no |
-| `ret.crosslingual_relevance` (`translated_query`) | teacher | `crosslingual_from_bundle` → `crosslingual_grades` | `rag_selection.yaml` | no |
+| `ret.evidence_sufficiency` (teacher) | teacher | `sufficiency_teacher_input` → `sufficiency_teacher` | `rag_sufficiency.yaml` | prod2 (`prod2_derived.yaml`) |
+| `comp.retrieve_summarize` | teacher | `retrieve_summarize_from_relevance` → `retrieve_summarize_teacher` | `rag_selection.yaml` | prod2 (`prod2_derived.yaml`) |
+| `ret.crosslingual_relevance` (`translated_query`) | teacher | `crosslingual_from_bundle` → `crosslingual_grades` | `rag_selection.yaml` | prod2 (`prod2_derived.yaml`) |
 | `sum.focused` | teacher | `focus_from_bundle` → `focused_teacher` | `rag_focused.yaml`, `rag_focused_exact.yaml` | `prod_rag_focus.yaml` (exact 2 or 3) |
 | `ret.query_title` (`generate_title`) | teacher | `title_from_bundle` → `query_title_teacher` | `rag_focused.yaml` | `prod_rag_focus.yaml` |
 
