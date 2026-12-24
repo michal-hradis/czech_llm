@@ -45,18 +45,87 @@ def test_derinet_index(tmp_path):
 
 # ----------------------------------------------------------------------------- resources
 
-def test_manifest_and_verify(tmp_path, monkeypatch):
-    monkeypatch.setattr(lexres, "RES_DIR", tmp_path)
-    d = tmp_path / "derinet"
-    d.mkdir()
-    (d / lexres.RESOURCES["derinet"]["file"]).write_text(_derinet_tsv(), encoding="utf-8")
+@pytest.fixture
+def res(tmp_path, monkeypatch):
+    """An installed synthetic DeriNet under a temporary data root (no download)."""
+    monkeypatch.setattr(lexres, "RES_DIR", tmp_path / "resources")
+    monkeypatch.setattr(lexres, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setattr(lexres, "_last_modified", lambda url: None)
+    monkeypatch.setattr(lexres, "_download", lambda url, dest: pytest.fail(f"unexpected download of {url}"))
+    monkeypatch.setattr(lexres, "_CHECKED", {})
+    lexres.derinet_index.cache_clear()
+    d = tmp_path / "resources" / "derinet"
+    d.mkdir(parents=True)
+    (d / lexres.RESOURCES["derinet"]["file"]).write_text(_derinet_tsv(), encoding="utf-8")
+    yield d
+    lexres.derinet_index.cache_clear()
+
+
+def test_first_install_writes_the_manifest(res):
     man = lexres.fetch(["derinet"], log=lambda m: None)["derinet"]      # the file exists: no download
     assert man["licence"].startswith("CC BY-NC-SA") and man["files"]["derinet-2-3.tsv"]["sha256"]
     assert lexres.verify(["derinet"]) == {"derinet": []}
-    (d / "derinet-2-3.tsv").write_text("changed", encoding="utf-8")
-    assert "sha256 mismatch" in lexres.verify(["derinet"])["derinet"][0]
     assert lexres.verify(["wiktionary"])["wiktionary"] == ["no manifest (run `czech-gen resources fetch`)"]
+
+
+def test_a_mutated_resource_is_never_rebaselined(res):
+    lexres.fetch(["derinet"], log=lambda m: None)
+    before = (res / "manifest.json").read_text()
+    assert lexres.fetch(["derinet"], log=lambda m: None)["derinet"]["files"]      # repeated fetch: checked, kept
+    (res / "derinet-2-3.tsv").write_text(_derinet_tsv().replace("domek", "domik"), encoding="utf-8")
+    assert "sha256 mismatch" in lexres.verify(["derinet"])["derinet"][0]
+    with pytest.raises(lexres.ResourceError, match="--rebaseline derinet"):
+        lexres.fetch(["derinet"], log=lambda m: None)
+    assert (res / "manifest.json").read_text() == before                         # not rewritten
+    with pytest.raises(lexres.ResourceError, match="sha256 mismatch"):
+        lexres.derinet_index()                                                    # nor used
+    # an intentional replacement is explicit, and keeps the old manifest
+    man = lexres.fetch(["derinet"], log=lambda m: None, rebaseline=True)["derinet"]
+    assert man["files"]["derinet-2-3.tsv"]["sha256"] != json.loads(before)["files"]["derinet-2-3.tsv"]["sha256"]
+    assert len(list(res.glob("manifest.*.json"))) == 1 and lexres.verify(["derinet"]) == {"derinet": []}
+
+
+def test_resource_checked_once_per_process(res, monkeypatch):
+    lexres.fetch(["derinet"], log=lambda m: None)
+    path = res / "derinet-2-3.tsv"
+    sha = lexres.checked("derinet", path)
+    calls = []
+    monkeypatch.setattr(lexres, "sha256", lambda p: calls.append(p) or sha)
+    assert lexres.checked("derinet", path) == sha and calls == []
+    assert lexres.provenance("derinet").endswith(sha[:12])
+    with pytest.raises(lexres.ResourceError, match="no manifest"):
+        lexres.checked("morfflex", lexres.res_dir("morfflex") / lexres.MORFFLEX_DICT)
+
+
+def test_morfflex_dictionary_checked_before_loading(res):
+    d = lexres.res_dir("morfflex")
+    (d / lexres.MORFFLEX_DICT).parent.mkdir(parents=True)
+    (d / lexres.MORFFLEX_DICT).write_bytes(b"not a dictionary")
+    man = {"files": {lexres.MORFFLEX_DICT: {"bytes": 3, "sha256": "0" * 64}}, "title": "x"}
+    (d / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
+    pytest.importorskip("ufal.morphodita")
+    with pytest.raises(lexres.ResourceError, match="sha256 mismatch"):
+        lexres.MorfFlex()
+
+
+def test_stale_or_corrupt_cache_is_rebuilt(res):
+    import gzip
+    import pickle
+
+    lexres.fetch(["derinet"], log=lambda m: None)
+    idx = lexres.derinet_index()
+    cache = next(lexres.CACHE_DIR.glob("derinet-index-*.pkl.gz"))
+    # a cache whose recorded source is another file (same name): not used
+    fake = {"nodes": [("x", "NOUN", "", "", 1, -1, "", "")], "children": [[]], "by_lemma": {"x": [0]}}
+    with gzip.open(cache, "wb") as f:
+        pickle.dump({"source_sha256": "f" * 64, "format": lexres.INDEX_FORMAT, "index": fake}, f)
+    lexres.derinet_index.cache_clear()
+    assert lexres.derinet_index() == idx
+    cache.write_bytes(b"truncated")                       # a corrupt cache: rebuilt
+    lexres.derinet_index.cache_clear()
+    assert lexres.derinet_index() == idx
+    with gzip.open(cache, "rb") as f:
+        assert pickle.load(f)["source_sha256"] == lexres.checked("derinet", res / "derinet-2-3.tsv")
 
 
 @pytest.mark.skipif(not lexres.morfflex_available(), reason="MorfFlex is not installed")

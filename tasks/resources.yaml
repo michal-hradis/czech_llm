@@ -159,7 +159,7 @@ resources:
     licence: CC BY-SA 4.0
     use: [train, benchmark]
     url: https://dumps.wikimedia.org/cswiktionary/
-    installed: resources/wiktionary (pages-articles dump; no loader yet)
+    installed: resources/wiktionary (pages-articles dump 20261201, pinned; no loader yet)
   abbreviation_list:
     kind: lexicon
     description: Abbreviation lists (Wiktionary, Internetová jazyková příručka) extended from abbreviations observed in the dataset

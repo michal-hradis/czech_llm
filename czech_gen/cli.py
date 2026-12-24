@@ -15,7 +15,7 @@
     czech-gen tool-agreement  --config C --out DIR     UDPipe on the sampled UD sentences vs. the gold (#52)
     czech-gen annotate        --config C [--workers N] [--refresh]  fill the tool annotation store of the tool_silver
                                                         routes in advance (#52; sampling annotates on demand)
-    czech-gen resources fetch|verify [NAME ...]   lexical resources (MorfFlex, DeriNet, Wiktionary; #127)
+    czech-gen resources fetch|verify [NAME ...] [--rebaseline]   lexical resources (MorfFlex, DeriNet, Wiktionary; #127)
                                                         under $CZECH_CORPUS_DATA/resources, with sha256 manifests
     czech-gen pools generate|judge|build --config C --out DIR    instruction core pools (#24)
     czech-gen export          --runs DIR ... --out D   training messages of accepted records (#24)
@@ -210,8 +210,13 @@ def cmd_resources(args) -> None:
     unknown = [n for n in names if n not in lexres.RESOURCES]
     if unknown:
         sys.exit(f"unknown resource(s): {', '.join(unknown)} (known: {', '.join(lexres.RESOURCES)})")
+    if args.rebaseline and (args.action != "fetch" or not args.names):
+        sys.exit("--rebaseline needs `fetch` and the resource names to replace")
     if args.action == "fetch":
-        lexres.fetch(names, log=lambda m: print(m, file=sys.stderr))
+        try:
+            lexres.fetch(names, log=lambda m: print(m, file=sys.stderr), rebaseline=args.rebaseline)
+        except lexres.ResourceError as e:
+            sys.exit(str(e))
     rep = lexres.verify(names)
     _print({n: {"ok": not p, "problems": p, "manifest": str(lexres.res_dir(n) / "manifest.json")} for n, p in rep.items()})
     if any(rep.values()):
@@ -334,6 +339,8 @@ def main(argv=None) -> None:
     p = sub.add_parser("resources", help="lexical resources: download with manifests, or verify sha256 (#127)")
     p.add_argument("action", choices=["fetch", "verify"])
     p.add_argument("names", nargs="*", help="morfflex, derinet, wiktionary (default: all)")
+    p.add_argument("--rebaseline", action="store_true",
+                   help="fetch: an intentional replacement; rewrite the manifests of the named resources from their files")
     p.set_defaults(fn=cmd_resources)
     p = sub.add_parser("coverage")
     p.set_defaults(fn=cmd_coverage)
