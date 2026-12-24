@@ -1,0 +1,45 @@
+# Paraphrase identification (#36): sem.paraphrase_identify from accepted records, no new label
+# inference. Pairs reuse the accepted paraphrases (rw.paraphrase) and claim annotations
+# (ext.atomic_claims) of earlier smoke runs (upstream_runs) plus a small batch of new paraphrases
+# with the sentence count kept (Gemma 4 31B IT, Apache 2.0, through OpenRouter, thinking off).
+# Labels are known by construction (czech_gen/evaluation/paraphrase.py); no judge.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_paraphrase.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/eval_paraphrase.yaml --out DIR
+#   uv run czech-gen sample   ...     # the pairs from the accepted paraphrases and claims
+#   uv run czech-gen generate ...
+#   uv run czech-gen validate ...
+name: eval-paraphrase
+mode: smoke                    # a temporary teacher configuration: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 3636
+upstream_runs:                 # siblings of the output directory (smoke runs of #34 and #36)
+  - teacher-34-rewriting
+  - eval-36-claims
+
+teachers:
+  gemma-31b-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b-or, max_attempts: 3}
+
+tasks:
+  rw.paraphrase:
+    n: 40
+    sampler: rewrite_passage
+    generator: paraphrase_teacher
+    length_words: [20, 120]
+    select: {genre: [news, encyclopedic, periodical, administrative, nonfiction]}
+    parameters:
+      degree: {choice: {strong: 1, light: 1}}
+      keep_sentence_count: true
+  sem.paraphrase_identify:
+    n: 120
+    from_task: [rw.paraphrase, ext.atomic_claims]
+    sampler: paraphrase_pairs
+    generator: paraphrase_label
+    length_words: [6, 80]
+    labels: {parafráze: 1, není parafráze: 1}
+    perturbations: {negation: 1, quantity: 1, date: 1, modality: 1, name: 1, temporal: 1, topic_neighbour: 2}

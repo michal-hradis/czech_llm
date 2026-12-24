@@ -344,6 +344,9 @@ seeds:
     2: {when: {mode: [unique_to_b]}, states: [mode]}
   sem.nli:
     2: {states: [_labels], renderings: [label_only], format: own}
+  sem.paraphrase_identify:
+    0: {states: [_labels], renderings: [label_only], format: own}
+    1: {exclude: "graded mode (0-5), not generated"}
   eval.instruction_compliance:
     3: {states: [_labels]}
   sem.multi_passage_qa:
