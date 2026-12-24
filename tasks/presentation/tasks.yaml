@@ -1780,6 +1780,22 @@ tasks:
     renderings:
       exclude: {label_with_reason: no format clauses for a reason yet (the target keeps the explanation)}
 
+  sem.assertion_status:
+    partition: {}
+    stated:
+      - param: _labels
+        note: the status names are part of the output specification
+        text: ["U každého tvrzení uveď jeden ze statusů: {label_set}.", "Použij tato označení: {label_set}."]
+      - param: _outermost
+        note: the rule that decides combined statuses
+        text: ["Rozhoduje nejvnější výhrada: co text připisuje někomu jinému, je „tvrzení připsané jinému“, i když jde o možnost nebo názor.",
+               "Pokud text tvrzení někomu připisuje, je to „tvrzení připsané jinému“, i kdyby šlo jen o možnost nebo názor."]
+    unstated: {n_statements: the input shows it}
+    input: [{field: text, kind: text}, {field: statements, kind: statements}]
+    renderings:
+      exclude: {label_with_reason: no format clauses for a reason yet (the target keeps the explanation),
+                label_only: per-item targets keep their identifiers (one statement too)}
+
   # ------------------------------------------------------------------ evaluation (#36)
   eval.response_errors:
     empty: true

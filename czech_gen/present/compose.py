@@ -36,7 +36,7 @@ from .register import match, register
 
 PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
 ITEM_KINDS = ("items", "candidates", "requirements", "passages", "options", "version_a", "version_b", "claims",
-              "sentences", "source_sentences", "translated_sentences", "texts", "documents")
+              "sentences", "source_sentences", "translated_sentences", "texts", "documents", "statements")
 LANG_TO = {"cs": "do češtiny", "en": "do angličtiny", "de": "do němčiny", "sk": "do slovenštiny", "pl": "do polštiny"}
 LANG_NAME = {"cs": "čeština", "en": "angličtina", "de": "němčina", "sk": "slovenština", "pl": "polština"}
 LANG_FROM = {"cs": "z češtiny", "en": "z angličtiny", "de": "z němčiny", "sk": "ze slovenštiny", "pl": "z polštiny"}

@@ -1,0 +1,33 @@
+# Assertion status (#36): sem.assertion_status. Statements are made by cue rules from single-cue
+# sentences (czech_gen/evaluation/assertion.py); a blind teacher (Gemma 4 31B IT, Apache 2.0,
+# through OpenRouter, thinking off) labels them and must agree with every rule label
+# (label_from: agreement). A smoke run (mode: smoke).
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_assertion.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/eval_assertion.yaml --out DIR
+#   uv run czech-gen validate ...
+name: eval-assertion
+mode: smoke                    # a temporary teacher configuration: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 3637
+
+teachers:
+  gemma-31b-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b-or, max_attempts: 3}
+
+tasks:
+  sem.assertion_status:
+    n: 80
+    sampler: assertion_statements
+    generator: assertion_status_teacher
+    label_from: agreement
+    length_words: [15, 150]
+    plain_share: 0.15
+    select: {genre: [news, periodical, administrative, nonfiction]}   # spoken transcripts: too noisy for the cue rules
+    mixture: {by: period_group, weights: {contemporary: 3, historical: 1}}
+    parameters:
+      n_statements: {choice: {1: 1, 2: 1, 3: 2, 4: 1, 5: 1}}
