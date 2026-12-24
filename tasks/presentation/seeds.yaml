@@ -155,6 +155,20 @@ seeds:
     1: {exclude: "names fixed constituents and none of the conventions; the generated request is the command input (seed 0)"}
     2: {exclude: "names fixed constituents; the generated request is the command input (seed 0)"}
     3: {exclude: "names a fixed constituent and its own empty answer; the generated request is the command input (seed 0)"}
+  morph.inflect:
+    0: {when: {mode: [single_form]}, states: [form, phrase]}
+    1: {when: {mode: [paradigm], paradigm_scope: [both]}, states: [phrase, paradigm_scope]}
+    2: {when: {mode: [paradigm], paradigm_scope: [present]}, states: [paradigm_scope], renderings: [markdown_table], format: own}
+    3: {when: {mode: [in_context]}, states: [gap]}
+    4: {when: {mode: [single_form]}, states: [form, phrase]}
+    5: {when: {mode: [paradigm]}, states: [phrase]}
+    6: {when: {mode: [in_context]}, states: [gap]}
+  lex.derivation:
+    0: {when: {relation: [base_word]}, states: [word, relation]}
+    1: {when: {relation: [diminutive]}, states: [word, relation]}
+    2: {when: {relation: [adjective], max_items: [1]}, states: [word, relation, max_items], renderings: [comma_separated], format: own}
+    3: {when: {relation: [all_derivatives]}, states: [word, relation]}
+    4: {states: [word]}
   hist.archaism_explain:
     1: {when: {mode: [given_expressions]}}
   rw.paraphrase:

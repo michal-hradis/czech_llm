@@ -526,7 +526,9 @@ class Presenter:
             parts.append(match(fmt["empty"][empty_k], reg["register"]))
         instruction = " ".join(p.strip() for p in parts if p and p.strip())
         block, labels = self._input_block(rec, shown, layout)
-        if layout["position"] == "after":
+        if not block.strip():          # every input is in the instruction (a word, a phrase)
+            content = instruction
+        elif layout["position"] == "after":
             content = f"{block}\n\n{instruction}"
         else:
             content = f"{instruction}\n\n{block}"

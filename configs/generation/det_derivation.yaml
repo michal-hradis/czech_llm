@@ -1,0 +1,31 @@
+# Derivationally related words (lex.derivation, #127), route derinet: a noun, adjective or verb
+# lemma of a UD Czech treebank sentence and its base word, root or derivatives of a requested
+# type from DeriNet 2.3, items checked against MorfFlex (czech_gen.det.derivation,
+# docs/generation_deterministic.md). Needs DeriNet and MorfFlex (uv run czech-gen resources
+# fetch derinet morfflex; uv sync --extra morph). The first run builds the DeriNet index cache
+# (generation/cache/, ~30 s, ~1.3 GB peak). No teacher, so a production run.
+#
+#   D=$CZECH_CORPUS_DATA/generation/det-derivation
+#   uv run czech-gen sample   --config configs/generation/det_derivation.yaml --out $D
+#   uv run czech-gen generate --config configs/generation/det_derivation.yaml --out $D
+#   uv run czech-gen validate --config configs/generation/det_derivation.yaml --out $D --complete
+name: det-derivation
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 1127
+tasks:
+  lex.derivation:
+    n: 200
+    route: derinet
+    sampler: derivation_ud_words
+    generator: derivation_derinet
+    length_words: [1, 1]
+    min_count: 1000              # DeriNet corpus count of the word and of every item
+    empty_share: 0.1             # diminutive / female instances with no such derivative
+    parameters:
+      relation: {choice: {base_word: 3, root: 1, diminutive: 2, female: 1, adjective: 2, abstract_noun: 1,
+                          agent_noun: 1, possessive: 1, aspect_counterpart: 1, all_derivatives: 2}}
+      depth: {choice: {direct: 3, all: 1}}
+      max_items: {choice: {1: 1, 2: 1, 3: 2, 4: 1, 5: 1, 6: 1}}

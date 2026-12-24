@@ -546,6 +546,119 @@ tasks:
     core_placeholders: [[command]]
     input: [{field: text, kind: text}]
 
+  morph.inflect:
+    # the singular of a plurale tantum has no form; the clause is added to every single form and
+    # paradigm, so it does not give the answer away
+    empty: {mode: [single_form, paradigm]}
+    partition: {mode: [single_form, paradigm, in_context]}
+    input_placeholders: [phrase, form]
+    stated:
+      - param: phrase
+        when: {mode: [single_form, paradigm]}
+        text: ["Výraz: „{phrase}“.", "Jde o výraz „{phrase}“.", "Zadaný výraz: „{phrase}“."]
+      - param: form
+        when: {mode: [single_form]}
+        text: ["Požadovaný tvar: {form}.", "Uveď tento tvar: {form}."]
+      - param: paradigm_scope
+        when: {paradigm_scope: [singular]}
+        text: ["Uveď všech sedm pádů jednotného čísla.", "Vyskloňuj ho v jednotném čísle (1. až 7. pád)."]
+      - param: paradigm_scope
+        when: {paradigm_scope: [plural]}
+        text: ["Uveď všech sedm pádů množného čísla.", "Vyskloňuj ho v množném čísle (1. až 7. pád)."]
+      - param: paradigm_scope
+        when: {paradigm_scope: [both]}
+        text: ["Uveď všech sedm pádů jednotného i množného čísla.", "Vyskloňuj ho v obou číslech, 1. až 7. pád."]
+      - param: paradigm_scope
+        when: {paradigm_scope: [present]}
+        text: ["Uveď tvary přítomného času ve všech třech osobách obou čísel.", "Vyčasuj ho v přítomném čase (1. až 3. osoba jednotného i množného čísla)."]
+      - param: paradigm_scope
+        when: {paradigm_scope: [imperative]}
+        text: ["Uveď tvary rozkazovacího způsobu: 2. osobu jednotného čísla a 1. a 2. osobu množného čísla.", "Napiš rozkazovací způsob (2. osoba jednotného, 1. a 2. osoba množného čísla)."]
+      - param: order
+        when: {mode: [paradigm], pos: [noun_phrase, proper_name]}
+        note: cells in the order of cases, singular first
+        text: ["Pády uváděj v pořadí od 1. do 7., nejdřív jednotné a potom množné číslo.", "Dodrž pořadí pádů 1.–7.; jednotné číslo před množným."]
+      - param: order
+        when: {mode: [paradigm], pos: [verb]}
+        note: cells in the order of persons, singular first
+        text: ["Tvary uváděj v pořadí osob, nejdřív jednotné a potom množné číslo.", "Dodrž pořadí osob; jednotné číslo před množným."]
+      - param: gap
+        when: {mode: [in_context]}
+        note: the gap and the phrase in parentheses
+        text: ["Výraz v závorce za mezerou (___) dej do tvaru, který věta vyžaduje, a napiš jen tento tvar.", "Doplň do mezery (___) výraz ze závorky ve správném tvaru; odpověz jen doplněným tvarem."]
+      - param: variants
+        when: {variants: [all_standard_variants]}
+        text: ["Má-li tvar více spisovných podob, uveď všechny a odděl je lomítkem („ / “).", "Pokud existuje více spisovných variant tvaru, napiš všechny, oddělené lomítkem („ / “)."]
+      - param: variants
+        when: {variants: [standard_only]}
+        text: ["Uveď jen základní spisovný tvar, bez variant.", "Stačí základní spisovná podoba, varianty neuváděj."]
+    unstated: {pos: the phrase shows it}
+    supported: {pos: [noun_phrase, proper_name, adjective, verb],
+                paradigm_scope: [singular, plural, both, present, imperative]}
+    renderings:
+      require: {lines: {mode: [single_form, in_context]}, markdown_table: {mode: [paradigm]}}
+    fill: {line_template: "„tvar“ (jen samotný tvar, bez popisu)"}
+    input: [{field: sentence, kind: sentence}]
+
+  lex.derivation:
+    # only diminutive and female answers can be empty (no such derivative in DeriNet at all)
+    empty: {relation: [diminutive, female]}
+    partition: {}
+    input_placeholders: [word]
+    stated:
+      - param: word
+        text: ["Slovo: „{word}“.", "Jde o slovo „{word}“."]
+      - param: relation
+        when: {relation: [base_word]}
+        text: ["Uveď slovo, od kterého je „{word}“ přímo odvozeno (slovo základové).", "Napiš základové slovo, od něhož je „{word}“ přímo utvořeno."]
+      - param: relation
+        when: {relation: [root]}
+        text: ["Uveď výchozí slovo celé slovotvorné řady, ke které „{word}“ patří (slovo, které už samo odvozené není).", "Napiš neodvozené slovo, z něhož celá řada příbuzných slov včetně „{word}“ vychází."]
+      - param: relation
+        when: {relation: [diminutive]}
+        text: ["Uveď zdrobněliny slova „{word}“.", "Napiš zdrobnělá slova odvozená od „{word}“."]
+      - param: relation
+        when: {relation: [female]}
+        text: ["Uveď ženský protějšek (přechýlené slovo) ke slovu „{word}“.", "Napiš, jak se ke slovu „{word}“ tvoří ženská podoba."]
+      - param: relation
+        when: {relation: [adjective]}
+        text: ["Uveď přídavná jména odvozená od slova „{word}“ (např. příponou -ský, -ní, -ový), ne přivlastňovací.", "Napiš přídavná jména utvořená od slova „{word}“ (typu -ský, -ní, -ový; přivlastňovací ne)."]
+      - param: relation
+        when: {relation: [abstract_noun]}
+        text: ["Uveď podstatná jména vyjadřující vlastnost, odvozená od přídavného jména „{word}“ (např. -ost, -ství).", "Napiš abstraktní podstatná jména utvořená od přídavného jména „{word}“ (typu -ost, -ství, -ota)."]
+      - param: relation
+        when: {relation: [agent_noun]}
+        text: ["Uveď podstatná jména označující toho, kdo činnost vykonává, odvozená od slovesa „{word}“ (např. -tel, -č, -ník).", "Napiš názvy činitele utvořené od slovesa „{word}“ (typu -tel, -č, -ník)."]
+      - param: relation
+        when: {relation: [possessive]}
+        text: ["Uveď přivlastňovací přídavné jméno odvozené od slova „{word}“.", "Napiš přivlastňovací přídavné jméno (typu -ův, -in) od slova „{word}“."]
+      - param: relation
+        when: {relation: [aspect_counterpart]}
+        text: ["Uveď vidový protějšek slovesa „{word}“ utvořený příponou nebo změnou kmene (ne pouhou předponou).", "Napiš sloveso opačného vidu ke slovesu „{word}“, které se od něj liší příponou nebo kmenem, ne předponou."]
+      - param: relation
+        when: {relation: [all_derivatives]}
+        text: ["Uveď slova odvozená od slova „{word}“.", "Napiš slova, která jsou utvořena od slova „{word}“."]
+      - param: depth
+        when: {relation: [diminutive], depth: [all]}
+        text: ["Uveď i zdrobněliny utvořené od zdrobnělin (např. domek – domeček).", "Patří sem i zdrobněliny dalšího stupně (domek, domeček)."]
+      - param: depth
+        when: {relation: [diminutive], depth: [direct]}
+        text: ["Jen zdrobněliny prvního stupně, ne zdrobněliny zdrobnělin.", "Zdrobněliny dalšího stupně (od zdrobnělin) neuváděj."]
+      - param: depth
+        when: {relation: [all_derivatives], depth: [all]}
+        text: ["Uveď i slova odvozená od těchto odvozenin.", "Patří sem i slova utvořená od odvozených slov."]
+      - param: depth
+        when: {relation: [all_derivatives], depth: [direct]}
+        text: ["Jen slova odvozená přímo od něj, ne od jeho odvozenin.", "Uváděj jen přímé odvozeniny."]
+      - param: max_items
+        when: {relation: [diminutive, female, adjective, abstract_noun, agent_noun, possessive, aspect_counterpart, all_derivatives]}
+        text: ["Uveď nejvýše {max_items}, nejběžnější jako první.", "Počet slov: nejvýše {max_items}, od nejběžnějšího."]
+      - param: lemma
+        note: items in their base form, only words in actual use
+        text: ["Slova uveď v základním tvaru.", "Každé slovo napiš v základním tvaru."]
+    unstated: {}
+    input: []
+
   ext.text_diff:
     empty: true
     partition: {unit: [word, sentence]}
