@@ -39,6 +39,7 @@ out of production on purpose. All configs are in `configs/generation/`.
 | `sum.keywords_generate` | `generic_text` → `keywords_teacher` | text_list | `teacher_ext_keywords.yaml` | prod |
 | `cls.topic` | `topic_passage` → `topic_teacher` | labels | `teacher_ext_keywords.yaml` | prod |
 | `cls.custom_categories` | `category_items` → `categories_teacher` | per-paragraph labels | `teacher_ext_keywords.yaml` | prod |
+| `cls.taxonomy_generate` (route `teacher`) | `taxonomy_collection` → `taxonomy_teacher` | records (categories, descriptions, item ids) | `teacher_taxonomy.yaml` | smoke |
 | `cls.genre_register` (register, document_type) | `label_passage` → `genre_register_teacher` | label, two agreeing runs | `teacher_ext_labels.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `cls.sentiment_stance` | `label_passage` → `sentiment_teacher` | label, two agreeing runs | `teacher_ext_labels.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
 | `cls.text_type` | `text_type_items` → `text_type_teacher` | per-paragraph labels, two agreeing runs | `teacher_ext_labels.yaml` | prod2 (`prod2_teacher.yaml`) |
@@ -235,6 +236,33 @@ are full sentences, not terse fragments.
   fill the cores' `{categories}`.
 - **One teacher call** labels all numbered paragraphs (no source genre shown). Gates: each paragraph
   labelled once, labels from the set, single vs multi label, `jiné` / `nelze rozhodnout` only alone.
+
+### Category proposals (`cls.taxonomy_generate`, route `teacher`)
+
+- **Collection:** 5–12 passages of 15–80 words (`item_words`, `n_items`), each from another
+  document and split component of the news, periodical, encyclopedic, web and administrative
+  pool. The keyword hints of `cls.topic` build `n_categories` (2–6) clusters of at least two
+  passages: a passage's hinted topic needs ≥ 3 hint words and twice as many as any other topic.
+  In `stray_share` (0.15) one passage without any hint word is added. The hints only build the
+  collection (strata `hints`); they are not a reference grouping and never enter the target.
+- **One teacher call** names exactly `n_categories` categories (≤ 4 words, a one-line
+  description) and assigns every numbered passage to one of them or to an extra `jiné`.
+  Gates: every passage exactly once; exactly n named categories, each with a passage; distinct
+  non-empty names of ≤ 4 words; no catch-all name (ostatní, různé …: those must be `jiné`); a
+  description; `jiné` for at most a quarter of the passages. Records are ordered by their first
+  passage, `jiné` last; the presenter keeps that order for the shuffled ids (field type `ids`),
+  and the instruction states it (with `jiné` last as the exception).
+- **assign_items false:** names and descriptions only (no `jiné`, which validation rejects); the
+  assignment is still required from the teacher and checked. The instruction asks for no order:
+  without item ids the presenter cannot follow shuffled items.
+- **Stray passage:** counted in `n_items` (never more than its maximum).
+- **Diagnostic:** adjusted Rand index of the teacher's grouping against the hint clusters (a note).
+- **Smoke** (v0.2 train, 24 collections, Gemma 4 31B, prompt `tax-3`): 22 accepted, 2 rejected
+  after 3 attempts (passages left out, too many in `jiné`); 29 calls, $0.008; ARI vs hints 0.78 on
+  average. Names are broad newspaper rubrics (Sport, Politika, Ekonomika a finance, Kultura a
+  umění); with a noisy collection the exact count can force a joined name (Právo a politika).
+- **Not generated:** two-level taxonomies, ranges of n_categories, known groupings (Wikipedia
+  categories, rubrics: not in the v0.2 pool), judge of names.
 
 ### Labels from two agreeing runs (`cls.genre_register`, `cls.sentiment_stance`, `cls.text_type`)
 

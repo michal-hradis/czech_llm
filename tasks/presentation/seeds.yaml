@@ -79,6 +79,13 @@ seeds:
     0: {when: {label_mode: [single]}, states: [label_set, label_mode, other]}
     1: {when: {label_mode: [multi]}, states: [label_mode]}
     2: {when: {label_mode: [single]}, states: [label_set]}
+  cls.taxonomy_generate:
+    0: {when: {assign_items: [true], n_categories: [2, 3, 4]}, states: [n_categories, assign_items]}
+    1: {exclude: "names and item numbers only: the target has descriptions"}
+    2: {when: {assign_items: [true]}, states: [n_categories, names, assign_items]}
+    3: {when: {assign_items: [false], n_categories: [2, 3, 4]}, states: [n_categories]}
+    4: {when: {assign_items: [true]}, states: [n_categories, assign_items]}
+    5: {when: {assign_items: [true]}, states: [assign_items]}
   cls.custom_categories:
     0: {when: {multi_label: [true]}, states: [categories, multi_label, other]}
     1: {states: [categories]}

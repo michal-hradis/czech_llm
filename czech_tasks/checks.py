@@ -839,6 +839,7 @@ _FIELD_TYPES = {
     "date": (lambda v: isinstance(v, str) and bool(_DATE_RE.match(v)), "a date YYYY[-MM[-DD]]"),
     "enum": (lambda v: isinstance(v, str), "a string"),
     "list": (lambda v: isinstance(v, list), "a list"),
+    "ids": (lambda v: isinstance(v, list), "a list of item ids"),
 }
 
 
