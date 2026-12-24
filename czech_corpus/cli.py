@@ -1,6 +1,7 @@
 """Command line entry point.
 
     czech-corpus prepare wikipedia wikisource ...   # adapters -> data/sources/<name>.jsonl.gz
+    czech-corpus --config configs/sources.v0.3.yaml prepare semant   # -> data/sources/v0.3/semant.jsonl.gz
     czech-corpus build --version v0.2               # filter, dedup, split, stats -> $CZECH_CORPUS_DATA/dataset/v0.2
     czech-corpus stats $CZECH_CORPUS_DATA/dataset/v0.2   # recompute statistics
 """
@@ -36,6 +37,14 @@ def load_config(path: Path = CONFIG) -> dict:
         return yaml.safe_load(f)
 
 
+def sources_dir(cfg_all: dict) -> Path:
+    """Where prepared sources go: ``$CZECH_CORPUS_DATA/sources`` (v0.1, v0.2), or the config's
+    ``sources_dir`` below it (``sources/v0.3``), so a new version never overwrites the inputs an
+    earlier version was built from."""
+    sub = cfg_all.get("sources_dir")
+    return SOURCES_DIR / sub if sub else SOURCES_DIR
+
+
 def cmd_prepare(args) -> None:
     cfg_all = load_config(Path(args.config))
     for name in args.sources:
@@ -44,7 +53,7 @@ def cmd_prepare(args) -> None:
             k, v = kv.split("=", 1)
             cfg[k] = yaml.safe_load(v)
         adapter = get_adapter(name)
-        out = SOURCES_DIR / f"{name}.jsonl.gz"
+        out = sources_dir(cfg_all) / f"{name}.jsonl.gz"
         t0 = time.time()
         seen: set[str] = set()
 
