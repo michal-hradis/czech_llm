@@ -37,7 +37,7 @@ Status: **prod** = in a production config of the first dataset ([production.md](
 | `sum.faithfulness_check` | `summary_with_errors` → `faithfulness_errors` | hybrid (errors injected in code) | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
 | `sem.version_diff` | `version_with_edits` → `version_differences` | hybrid | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
 | `tr.error_detect` | `translation_with_errors` → `translation_corrections` | hybrid | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
-| `sem.paraphrase_identify` (binary) | `paraphrase_pairs` → `paraphrase_label` | hybrid (labels by construction) | `eval_paraphrase.yaml` | smoke |
+| `sem.paraphrase_identify` (binary) | `paraphrase_pairs` → `paraphrase_verifier` | hybrid (construction + blind teacher agreement) | `eval_paraphrase.yaml` | smoke |
 
 Inputs and targets:
 
@@ -252,7 +252,7 @@ Not covered: entity and role swaps, word sense, false friends.
 ## Paraphrase identification (`sem.paraphrase_identify`)
 
 `paraphrase.py`, `eval_paraphrase.yaml`. Binary mode only; labels are known by construction and
-no new label inference is made. A derived task over accepted records (`from_task:
+confirmed by one blind teacher call. A derived task over accepted records (`from_task:
 [rw.paraphrase, ext.atomic_claims]`, also through `upstream_runs`):
 
 | Route | Positive (parafráze) | Negatives (není parafráze) |
@@ -266,10 +266,18 @@ output, the edits) or, for `topic_neighbour`, an extracted span (role distractor
 dropped when text_a is no standalone sentence (a fragment, a heading) or text_b says more than
 text_a: a capitalized word or an added source ("autor", "podle") whose stem text_a lacks (claims
 often name their subject from the context), more than two new content stems for claims. The
-target is recomputed (`rechecked`): the recorded edits applied to the upstream wording must give
-text_b. The target keeps a reason (`explanation`) that names the property and quotes text_b's
+construction is recomputed: the recorded edits applied to the upstream wording must give text_b.
+
+A construction does not guarantee the meaning (a teacher paraphrase may omit or change something,
+a claim need not carry the whole sentence, a neighbouring passage may say the same), so
+`paraphrase_verifier` sends the displayed pair alone to the teacher, which answers for each
+direction whether the other text conveys everything (yes / no / unclear; typos and style
+ignored). Both yes: equivalent; any no: non-equivalent; otherwise ambiguous. The record is kept
+only when the verdict equals the constructed label; disagreements and ambiguous answers are
+skipped, never retried towards the label. Records are silver (`generation.label_quality`) and
+name the upstream record (`generation.upstream`); the answers are in `target.verifier`. The target keeps a reason (`explanation`) that names the property and quotes text_b's
 changed wording; `label_with_reason` is not presented yet (no format clauses).
-Not generated: the graded mode (instruction seed 1, excluded), judge confirmation.
+Not generated: the graded mode (instruction seed 1, excluded), entity and role swaps.
 
 ## Checks and presentation
 
@@ -317,8 +325,8 @@ Tests: `tests/test_eval_{responses,compliance,claims,verbalized,injected,paraphr
 - **Compliance** covers only format, empty answer, count, length and line breaks; commentary
   detection uses the known preamble/epilogue lists.
 - **Injected facts are easy to spot:** added sentences come from unrelated documents.
-- **Paraphrase pairs inherit the upstream quality:** a paraphrase with a typo or a slightly
-  shifted meaning is still a positive; no judge confirms it.
+- **Paraphrase pairs inherit the upstream style:** typos of a teacher paraphrase stay in
+  positives; meaning changes are filtered only as far as one blind verifier catches them.
 - **Silver stays silver:** a teacher upstream record makes the record silver. Claim decomposition,
   kinds and sentence labels are one teacher's; the second verifier covers only verification and
   removes only disagreements.

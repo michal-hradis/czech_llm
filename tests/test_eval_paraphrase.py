@@ -7,6 +7,8 @@ import json
 import random
 import re
 
+import pytest
+
 from czech_gen.evaluation import paraphrase as para
 from czech_gen.evaluation.injected import apply
 from czech_gen.interfaces import Reject
@@ -22,7 +24,7 @@ SPECS = {
     "ext.atomic_claims": {"n": 6, "sampler": "generic_text", "generator": "claims_teacher",
                           "length_words": [40, 200]},
     "sem.paraphrase_identify": {"n": 12, "from_task": ["rw.paraphrase", "ext.atomic_claims"],
-                                "sampler": "paraphrase_pairs", "generator": "paraphrase_label",
+                                "sampler": "paraphrase_pairs", "generator": "paraphrase_verifier",
                                 "length_words": [6, 80], "labels": {"parafráze": 1, "není parafráze": 2},
                                 "max_per_component": 4},
 }
@@ -33,8 +35,36 @@ def _reworded(s: str) -> str:
     return s.replace(" a ", " i ", 1) if " a " in s else s.rstrip(".")
 
 
-def teacher(req, attempt):
-    c = req["messages"][-1]["content"]
+def _same(a: str, b: str) -> bool:
+    norm = lambda t: " ".join(t.lower().replace(" i ", " a ").rstrip(".").split())  # noqa: E731
+    return norm(a) == norm(b)
+
+
+def verifier(flip=None, unclear=False):
+    """Blind verifier: equivalent iff the texts are the same up to the mock rewordings; `flip`
+    ("yes" / "no") reverses verdicts that would be that answer; `unclear` answers unclear."""
+    def answer(a, b):
+        if unclear:
+            return "unclear", "yes"
+        yes = _same(a, b)
+        if flip == ("yes" if yes else "no"):
+            yes = not yes
+        return ("yes", "yes") if yes else ("yes", "no")
+    return answer
+
+
+def make_teacher(verify=verifier()):
+    def teacher(req, attempt):
+        c = req["messages"][-1]["content"]
+        if c.startswith("Compare the meaning of two Czech texts"):
+            blocks = re.findall(r"<<<\n(.*?)\n>>>", c, re.S)
+            ab, ba = verify(blocks[0], blocks[1])
+            return json.dumps({"a_in_b": ab, "b_in_a": ba})
+        return _upstream(req, c)
+    return teacher
+
+
+def _upstream(req, c):
     if c.startswith("Paraphrase the Czech text"):
         return _text_of(req).upper()                  # every character n-gram changes; digits and length kept
     if "Decompose the Czech passage" in c:
@@ -49,20 +79,21 @@ def teacher(req, attempt):
     raise AssertionError(c[:60])
 
 
-def _run(pool, tmp_path, specs=SPECS):  # noqa: F811
+def _run(pool, tmp_path, specs=SPECS, teacher=None):  # noqa: F811
     run = Run(config(specs), pool, CAT)
     out = tmp_path / "run"
+    mock = Mock(teacher or make_teacher())
     with run.open(out, "s") as st:
         run.sample(st)
-        run.teacher_run(st, out / "teacher", send=Mock(teacher))
+        run.teacher_run(st, out / "teacher", send=mock)
         run.sample(st)
-        run.generate(st)
+        run.teacher_run(st, out / "teacher", send=mock)
         recs = list(st.records().values())
-    return run, recs
+    return run, recs, mock
 
 
 def test_pairs_chain(pool, tmp_path):  # noqa: F811
-    run, recs = _run(pool, tmp_path)
+    run, recs, mock = _run(pool, tmp_path)
     pairs = [r for r in recs if r["task_id"] == "sem.paraphrase_identify"]
     assert pairs and {r["validation"]["status"] for r in pairs} == {"accepted"}, [r["validation"] for r in pairs]
     routes = {r["strata"]["route"] for r in pairs}
@@ -80,29 +111,74 @@ def test_pairs_chain(pool, tmp_path):  # noqa: F811
         if r["parameters"]["perturbation"] not in ("none", "topic_neighbour"):
             b = re.search(r"„(.*)“", t["explanation"]).group(1)
             assert b and b in r["input"]["text_b"], (t["explanation"], r["input"]["text_b"])
-        assert r["generation"]["upstream"]["task_id"] in ("rw.paraphrase", "ext.atomic_claims") or \
-            r["parameters"]["perturbation"] == "topic_neighbour"
+        assert r["generation"]["upstream"]["task_id"] in ("rw.paraphrase", "ext.atomic_claims")
+        assert r["generation"]["upstream"]["record_id"] == r["strata"]["from_record"]
+        assert r["generation"]["label_quality"] == "silver" and r["generation"]["model"]
+        assert t["verifier"]["verdict"] == ("equivalent" if t["labels"] == ["parafráze"] else "non_equivalent")
         ex = p.example(r, seed=0, epoch=0)
         assert ex is not None
         assert ex["messages"][-1]["content"].split("\n")[0] in ("parafráze", "není parafráze"), ex["messages"][-1]
 
 
+def test_the_verifier_is_blind(pool, tmp_path):  # noqa: F811
+    run, recs, mock = _run(pool, tmp_path)
+    asks = [c["messages"][-1]["content"] for c in mock.calls if "Compare the meaning" in c["messages"][-1]["content"]]
+    assert asks
+    for c in asks:                       # only the displayed pair: no label, perturbation or reason
+        assert c.split("TEXT A:", 1)[0] == para.VERIFY_PROMPT.split("TEXT A:", 1)[0]
+        assert not re.search(r"parafráze|negation|topic_neighbour|perturbation|Druhý text", c.split("TEXT A:", 1)[1])
+
+
+@pytest.mark.parametrize("flip", ["yes", "no"])
+def test_disagreeing_verdicts_are_skipped_not_retried(pool, tmp_path, flip):  # noqa: F811
+    run, recs, mock = _run(pool, tmp_path, teacher=make_teacher(verifier(flip=flip)))
+    pairs = [r for r in recs if r["task_id"] == "sem.paraphrase_identify"]
+    flipped = [r for r in pairs if r["validation"]["status"] == "skipped"]
+    kept = [r for r in pairs if r["validation"]["status"] == "accepted"]
+    gone = "parafráze" if flip == "yes" else "není parafráze"    # the constructions the verifier contradicts
+    assert flipped and all("differs from the construction" in " ".join(r["validation"]["problems"]) for r in flipped)
+    assert kept and all(r["target"]["labels"] != [gone] for r in kept)
+    assert not any("~a2" in c["id"] for c in mock.calls if "Compare the meaning" in c["messages"][-1]["content"])
+
+
+def test_ambiguous_verdicts_are_skipped(pool, tmp_path):  # noqa: F811
+    run, recs, mock = _run(pool, tmp_path, teacher=make_teacher(verifier(unclear=True)))
+    pairs = [r for r in recs if r["task_id"] == "sem.paraphrase_identify"]
+    assert pairs and {r["validation"]["status"] for r in pairs} == {"skipped"}
+    assert all("ambiguous" in " ".join(r["validation"]["problems"]) for r in pairs)
+
+
+def test_validation_catches_a_label_the_verifier_did_not_give(pool, tmp_path):  # noqa: F811
+    run, recs, mock = _run(pool, tmp_path)
+    gen = run.generators["sem.paraphrase_identify"]
+    for label in ("parafráze", "není parafráze"):
+        r = next(r for r in recs if r["task_id"] == "sem.paraphrase_identify" and r["target"]["labels"] == [label])
+        assert gen.validate(r, r["target"]) == []
+        wrong = json.loads(json.dumps(r["target"]))
+        wrong["labels"] = ["není parafráze" if label == "parafráze" else "parafráze"]
+        assert gen.validate(r, wrong)
+        wrong = json.loads(json.dumps(r["target"]))
+        wrong["verifier"] = {"a_in_b": "yes", "b_in_a": "no" if label == "parafráze" else "yes"}
+        wrong["verifier"]["verdict"] = "non_equivalent" if label == "parafráze" else "equivalent"
+        assert any("verdict is not the constructed label" in x for x in gen.validate(r, wrong))
+
+
 def test_label_recomputation_catches_a_wrong_edit(pool, tmp_path):  # noqa: F811
-    run, recs = _run(pool, tmp_path)
+    run, recs, mock = _run(pool, tmp_path)
     gen = run.generators["sem.paraphrase_identify"]
     edited = next(r for r in recs if r["task_id"] == "sem.paraphrase_identify" and r["strata"]["route"] == "rewrite"
                   and r["parameters"]["perturbation"] not in ("none", "topic_neighbour"))
     bad = json.loads(json.dumps(edited))
     bad["input"]["text_b"] = bad["input"]["text_b"] + " Navíc."
     try:
-        gen.target(bad)
+        gen.construction(bad)
         raise AssertionError("an input that the recorded edit does not give must be refused")
     except Reject:
         pass
     swapped = json.loads(json.dumps(edited))
     swapped["parameters"]["perturbation"] = "none"
     try:
-        gen.target(swapped)
+        gen.construction(swapped)
         raise AssertionError("a perturbation that disagrees with the construction must be refused")
     except Reject:
         pass
