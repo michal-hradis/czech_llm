@@ -154,3 +154,31 @@ def test_label_from_is_checked(pool, tmp_path):  # noqa: F811
     spec = {"sem.assertion_status": {**SPEC["sem.assertion_status"], "label_from": "judge"}}
     with pytest.raises(SpecError):
         Run(config(spec), pool, CAT)
+
+
+@pytest.mark.parametrize("label_from", ["agreement", "verifier"])
+def test_validation_rebuilds_per_item_from_the_selected_annotation(pool, tmp_path, label_from):  # noqa: F811
+    spec = {"sem.assertion_status": {**SPEC["sem.assertion_status"], "label_from": label_from}}
+    run, recs = _run(pool, tmp_path, Teacher(opinion_for="Výtěžek" if label_from == "verifier" else None), spec)
+    gen = run.generators["sem.assertion_status"]
+    rs = [r for r in recs if r["task_id"] == "sem.assertion_status" and r["validation"]["status"] == "accepted"]
+    assert rs
+    for r in rs:
+        assert gen.validate(r, r["target"]) == []
+        for k, v in r["target"]["per_item"].items():      # a wrong but otherwise valid label
+            wrong = json.loads(json.dumps(r["target"]))
+            wrong["per_item"][k] = ["text to popírá" if v != ["text to popírá"] else "text to tvrdí"]
+            assert any("per_item is not the labels" in x for x in gen.validate(r, wrong)), (k, wrong)
+        wrong = json.loads(json.dumps(r["target"]))
+        wrong["per_item"].pop(next(iter(wrong["per_item"])))
+        assert gen.validate(r, wrong)
+        wrong = json.loads(json.dumps(r["target"]))
+        wrong["verifier"][next(iter(wrong["verifier"]))] = "unknown"
+        assert gen.validate(r, wrong)
+    # the reported case: construction and verifier asserted, per_item denied
+    if any("asserted" in r["target"]["verifier"].values() for r in rs):
+        r = next(r for r in rs if "asserted" in r["target"]["verifier"].values())
+        k = next(k for k, v in r["target"]["verifier"].items() if v == "asserted")
+        wrong = json.loads(json.dumps(r["target"]))
+        wrong["per_item"][k] = ["text to popírá"]
+        assert gen.validate(r, wrong)

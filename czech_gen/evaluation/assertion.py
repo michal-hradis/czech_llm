@@ -38,7 +38,7 @@ from ..schema import make_instance, source_ref
 from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, fill
 from .injected import FLIP, NEG, NEGATIVE_WORDS
 
-VERSION = "1"
+VERSION = "2"
 STATUS = {"asserted": "text to tvrdí", "denied": "text to popírá", "possible": "pouze možnost",
           "conditional": "pouze podmínka nebo předpoklad", "opinion": "názor",
           "attributed": "tvrzení připsané jinému"}
@@ -378,7 +378,7 @@ class AssertionStatusTeacher(TeacherGenerator):
         if inst["strata"].get("label_from", "agreement") == "agreement" and not agree:
             diff = [k for k in cons if got[k] != cons[k]]
             raise Skip(f"the teacher's labels differ from the cue rules for statement(s) {', '.join(diff)}")
-        final = cons if agree else got
+        final = cons if inst["strata"].get("label_from", "agreement") == "agreement" else got
         t = {"per_item": {k: [STATUS[final[k]]] for k in inst["input"]["statements"]},
              "label_set": list(LABEL_SET), "construction": cons, "verifier": got}
         if len(cons) == 1 and agree:
@@ -387,17 +387,37 @@ class AssertionStatusTeacher(TeacherGenerator):
         return t
 
     def validate(self, rec, target):
+        """The final per_item labels must be exactly those of the annotation label_from selects
+        (agreement: the construction, which the verifier must equal; verifier: the teacher's),
+        rebuilt here for every statement id; the construction must be the instance's and the
+        recorded statements the cue rules' (with the pool)."""
         p = []
         items = rec["strata"].get("construction") or {}
-        if sorted(target["per_item"]) != sorted(rec["input"]["statements"]):
-            p.append("not every statement is labelled exactly once")
-        if any(v not in ([s] for s in LABEL_SET) for v in target["per_item"].values()):
-            p.append("a label outside the label set")
-        if target.get("construction") != {k: v["status"] for k, v in items.items()}:
+        ids = sorted(rec["input"]["statements"])
+        cons = {k: v["status"] for k, v in items.items()}
+        if sorted(cons) != ids or any(v not in STATUS for v in cons.values()):
+            p.append("the instance's construction does not give one known status per statement")
+        if target.get("construction") != cons:
             p.append("the recorded construction is not the instance's")
+        ver = target.get("verifier")
+        if not isinstance(ver, dict) or sorted(ver) != ids or any(v not in STATUS for v in ver.values()):
+            p.append("the verifier labels are not one known status per statement")
+            ver = {}
         mode = rec["strata"].get("label_from", "agreement")
-        if mode == "agreement" and target.get("verifier") != target.get("construction"):
+        if mode == "agreement" and ver != cons:
             p.append("label_from agreement: the teacher's labels are not the construction")
+        chosen = cons if mode == "agreement" else ver
+        want = {k: [STATUS[chosen[k]]] for k in ids if chosen.get(k) in STATUS}
+        per_item = target.get("per_item")
+        if not isinstance(per_item, dict) or sorted(per_item) != ids:
+            p.append("not every statement is labelled exactly once")
+        elif any(v not in ([s] for s in LABEL_SET) for v in per_item.values()):
+            p.append("a label outside the label set")
+        elif per_item != want:
+            p.append(f"per_item is not the labels of the {'construction' if mode == 'agreement' else 'verifier'} "
+                     "(label_from)")
+        if target.get("label_set") != LABEL_SET:
+            p.append("the label set is not the catalogue's")
         if self.pool is not None:
             for k, c in items.items():
                 src = next((s for s in rec["sources"] if s["field"] == f"statements.{k}"), None)
