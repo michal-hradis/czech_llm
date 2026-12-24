@@ -72,6 +72,7 @@ and article-split routes (`prod2_local*.yaml`, `prod2_teacher.yaml`;
 | `morph.lemmatize`, `morph.pos_tag`, `morph.feature_identify` (route `tool_silver`) | `tool_sentences` → `tool_annotation` | The same tasks on general-corpus passages (contemporary, historical, OCR) from one stored UDPipe annotation; silver. See [Tool-silver morphology](#tool-silver-morphology-52). Config `configs/generation/morph_tool.yaml`. | as above; period contemporary / historical; lemma_convention dictionary |
 | `morph.text_restore` (route `tool_silver`) | `text_restore_from_lemmas` → `restore_from_tool_lemmas` | Derived from tool-route `morph.lemmatize` records; features from the same stored annotation; no OCR. | as the UD route |
 | `morph.word_extract`, `ext.lexical_match` any_form (route `tool_silver`) | `tool_word_passages` → `tool_word_spans`, `tool_lexical_passages` → `tool_lexical_spans` | The UD-route plans over the stored tool annotation (predicted UPOS, features, relations, lemmas); silver. | as the UD routes |
+| `morph.agreement_transform` (route `ud_gold`) | `agreement_ud_passages` → `agreement_rules` | 1–5 UD sentences narrated in the first person singular; the narrator's gendered words (l-participles, past být, predicative adjectives and passive participles) get the other gender. Every new form must be attested ≥ 2 times in the UD treebanks with ≥ 95 % of its lemma+features (otherwise the passage goes to the teacher route). See [Agreement transforms](#agreement-transforms-28).<br>**Unchanged:** 7 % (fem->masc of an already masculine passage, or the reverse). **Config:** `configs/generation/det_agreement_ud.yaml`. | category gender; direction masc->fem / fem->masc |
 | `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
 | `rw.entity_replace` | `person_mentions` → `rename_target` | The instruction names one person (first name and surname) and a new name of the same gender. Template sentences (all seven cases, prepositions, agreeing verbs, titles, addresses) mention the person n_mentions times and 0–3 distractor people: another person, the same first name, a family member of the other gender (Nováková next to Novák), a similar surname (Nováček), the same surname with another first name. Names come from an explicit declension table (12 + 12 first names, 22 surname families; see [Renaming a person](#renaming-a-person-58)). **Synthetic:** the sentences with 0–3 neutral fillers form the passage (the sampled document is only the sampling unit). **Insertion:** the sentences go, in order, after sentence ends of a clean contemporary passage that holds no surname form of the table. The target replaces each mention of the person by the new name in the same case and form. Run config `configs/generation/det_entity_rename.yaml` (#58). | gender male / female; mention_style full_name / full_and_surname; n_mentions 0–6 |
 | `rw.register_transfer` (route `colloquial_injection`, target_register `standard_from_colloquial`) | `colloquial_forms` → `standard_original` | 1–4 standard sentences of the UD Czech treebanks get common colloquial forms (obecná čeština) in a seeded 50–90 % of the words a rule applies to, chosen by the manual UPOS, lemma and features: adjective endings -ej / -ýho / -ýmu / -ým / -ejch / -ejm / -ejma / -ý for -é, instrumental plural -ama / -ema, sem / sme / ste, the protetic v- (von, vokno, vobchod), bejt, mlíko, polívka. The original span is the target; only the injected forms differ (keep_vocabulary true). A share (`unchanged_share`) is already standard and stays unchanged. Run config `configs/generation/det_colloquial.yaml` (#34). | sentences 1–4; unchanged_share |
@@ -858,13 +859,40 @@ German and Slovak only (no stop-word check for Polish or a Latin translator); th
 Slovak can keep a Czech word (`chytrém telefóne`), which the profile does not catch; real mixed
 documents stay with #14.
 
+## Agreement transforms (#28)
+
+`czech_gen/det/agreement.py` finds agreement chains in UD-annotated passages for
+morph.agreement_transform; the deterministic route `ud_gold` rewrites the simplest of them, and the
+teacher route (`czech_gen/teacher_ext/agreement_transform.py`,
+[teacher_generation_ext.md](teacher_generation_ext.md#agreement-transforms-morphagreement_transform))
+the rest. Passages are 1–5 consecutive sentences in one paragraph, 8–120 words, without direct
+speech (quotation marks, a dash opening a sentence). MorfFlex is not available, so the only form
+lexicon is the manual annotation of all UD Czech treebanks: (lemma, UPOS, features) → forms, and
+a verb lemma → its aspects.
+
+| Category | Chain | Directions | Passages refused |
+|---|---|---|---|
+| gender | the narrator: verbs with a 1st person singular auxiliary or subject já, their auxiliaries, copulas, passive participles, predicative adjectives (and xcomp adjectives), conjuncts without a subject of their own | masc->fem, fem->masc | a nominal predicate (jsem učitel), another nominative dependent, dependents of já, a verb of saying with another subject (…, říká Ivanov: an interview quoted without marks), neuter or mixed genders |
+| number | one masculine animate common noun as the subject: its occurrences with their adjectives and determiners, its predicates (with auxiliaries, copulas, xcomp adjectives, conjuncts), later pro-drop past participles and 3rd person personal and possessive pronouns after its first mention with no other possible antecedent before them (mu -> jim, jeho -> jejich); ≥ 3 words | sg->pl, pl->sg; the instruction names the noun (`referent`, its lemma) | another subject of the same number, a coordinated subject (studenti a učitelé), a pronoun before the noun or with another possible antecedent, a relative clause on the noun, a subject noun with a name nearby (ministr Günter Rexrodt: one named person; another occurrence may be another person), relative or interrogative subjects, quantifiers and numerals (každý, několik), an impersonal present-tense pro-drop verb |
+| tense | the past l-participles and past forms of být (copula, passive) of imperfective verbs, each with the person and number its present form must keep (from its auxiliary, a pronoun subject, any other subject: 3rd, the first conjunct for a conjunct without its own subject, otherwise 3rd) | past->present | a verb whose person is not certain (auxiliary and subject disagree, polite vy jste byl), a time adverb (včera, loni, tehdy, příští …), a conditional, a future form, a clausal complement or subject (reported speech, sequence of tenses), a perfective or unknown aspect, a modal past, past perfect |
+
+**Deterministic route (`ud_gold`, gender only).** Every chain word gets the form of its lemma
+with the other gender (Animacy dropped or, for the masculine, Anim/Inan/none tried), which must
+be attested ≥ 2 times and be ≥ 95 % of that lemma+features' forms; capitals are kept. Otherwise
+the passage is left to the teacher route. Validation recomputes the target from the treebank.
+Unchanged instances (7 %): the direction asks for the gender the narrator already has.
+
+**Not generated** (deferred): person changes (2nd ↔ 3rd, several referents), present ->
+past/future (aspect choice, perfective future), feminine and neuter subjects for number, pronominal
+subjects, každý → všichni rewrites, named subjects for number, and passages with mixed narrators.
+
 ## Not generated here, and other limits
 
 Each of the following is a known gap. For each one, the sampler refuses a configuration it
 doesn't make, rather than mislabelling it.
 
-- **Catalogue tasks without a generator** (no config in `configs/generation/`): morph.inflect,
-  morph.agreement_transform and lex.derivation need MorfFlex or DeriNet;
+- **Catalogue tasks without a generator** (no config in `configs/generation/`): morph.inflect
+  needs MorfFlex and lex.derivation DeriNet;
   corr.asr_cleanup needs spoken-style source text. Teacher-side tasks that use deterministic
   parts (cls.topic, tr.align, tr.error_detect, discourse labels) are in the teacher and
   evaluation docs.

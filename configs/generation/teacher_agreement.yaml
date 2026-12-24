@@ -1,0 +1,50 @@
+# Agreement-preserving transformations with a teacher (morph.agreement_transform, route teacher;
+# czech_gen/teacher_ext/agreement_transform.py): gender of a first-person narrator (UD passages the
+# UD lexicon cannot inflect, other passages through the stored UDPipe annotation of #52), number of
+# a masculine animate subject noun (sg->pl, pl->sg) and past->present of imperfective verbs. The
+# chain words come from the annotation; the teacher rewrites the passage; UDPipe parses input and
+# answer and checks the alignment, lemmas, changed features and unchanged words. Silver records.
+# unchanged_share asks for the form the passage already has (no teacher request).
+#
+# The UDPipe model and the shared annotation store as in morph_tool.yaml (uv sync --extra morph).
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   D=$CZECH_CORPUS_DATA/generation/teacher-agreement-smoke
+#   uv run czech-gen sample --config configs/generation/teacher_agreement.yaml --out $D
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run --config configs/generation/teacher_agreement.yaml --out $D
+#   uv run czech-gen validate --config configs/generation/teacher_agreement.yaml --out $D --complete
+name: teacher-agreement-smoke
+mode: smoke                    # temporary teacher endpoint: never production data
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 28
+
+teachers:
+  gemma-31b-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 8
+teacher: {profile: gemma-31b-or, max_attempts: 3}
+
+tasks:
+  morph.agreement_transform:
+    n: 48
+    route: teacher
+    sampler: agreement_teacher_passages
+    generator: agreement_teacher
+    annotation:
+      store: generation/annotations/udpipe-czech-pdt-2.5-v0.2     # relative to the data root
+      model: resources/udpipe/czech-pdt-ud-2.5-191206.udpipe
+      parse: true
+      window_chars: 6000
+    length_words: [8, 120]
+    sentences: [1, 5]
+    min_chain: 2
+    unchanged_share: 0.07
+    # contemporary born-digital text and clean transcriptions of contemporary books (Wikisource
+    # fiction and nonfiction, 1990+); no OCR, no spoken transcripts
+    select: {text_origin: [born_digital, transcription], genre: [news, web, fiction, nonfiction]}
+    # by genre, news down-weighted: news subjects are mostly named persons (excluded for number),
+    # so sg->pl comes mostly from web, fiction and nonfiction passages (review of #121)
+    mixture: {by: genre, weights: {web: 3, nonfiction: 2, fiction: 2, news: 1}}
+    parameters:
+      category: {choice: {gender: 1, number: 2, tense: 1}}   # number tried first more often (fewer eligible passages)

@@ -311,6 +311,42 @@ tasks:
         selected_answer: {_selected: [1]}
       options: [{set: {field: lemma}}]
 
+  morph.agreement_transform:
+    partition: {}
+    param_placeholders: [referent]
+    stated:
+      - param: direction
+        when: {direction: [masc->fem]}
+        text: ["Mluvčím textu (tím, kdo říká „já“) má být žena, ne muž: tvary slov, které se k mluvčímu vztahují, převeď do ženského rodu.",
+               "Přepiš text tak, aby o sobě mluvila žena: slova vztahující se k mluvčímu dej do ženského rodu.",
+               "Vypravěč v první osobě se mění na vypravěčku; uprav podle toho rod příslušných slov."]
+      - param: direction
+        when: {direction: [fem->masc]}
+        text: ["Mluvčím textu (tím, kdo říká „já“) má být muž, ne žena: tvary slov, které se k mluvčímu vztahují, převeď do mužského rodu.",
+               "Přepiš text tak, aby o sobě mluvil muž: slova vztahující se k mluvčímu dej do mužského rodu.",
+               "Vypravěčka v první osobě se mění na vypravěče; uprav podle toho rod příslušných slov."]
+      - param: direction
+        when: {direction: [sg->pl]}
+        text: ["Převeď slovo „{referent}“ všude v textu do množného čísla a uprav všechna slova, která se s ním shodují (přívlastky, slovesa, zájmena).",
+               "Místo jednoho „{referent}“ ať jde o více: slovo „{referent}“ a všechno, co se s ním shoduje nebo na něj odkazuje, dej do množného čísla."]
+      - param: direction
+        when: {direction: [pl->sg]}
+        text: ["Slovo „{referent}“ je v textu v množném čísle; převeď ho všude do jednotného čísla a uprav všechna slova, která se s ním shodují (přívlastky, slovesa, zájmena).",
+               "Místo více osob či věcí označených slovem „{referent}“ ať jde jen o jednu: dej to slovo a vše, co se s ním shoduje nebo na ně odkazuje, do jednotného čísla."]
+      - param: direction
+        when: {direction: [past->present]}
+        text: ["Převeď text z minulého času do přítomného.", "Slovesa v minulém čase převeď do přítomného času."]
+      - param: keep
+        when: {keep: {contains: tense}}
+        text: ["Čas sloves zachovej.", "Slovesný čas neměň."]
+      - param: keep
+        text: ["Jiná slova, jejich pořadí ani význam textu neměň; pokud už text požadovaný tvar má, vrať ho beze změny.",
+               "Ostatní slova a jejich pořadí ponech; když je text už v požadovaném tvaru, opiš ho beze změny.",
+               "Měň jen tvary slov, které to vyžaduje, pořadí slov zachovej. Je-li text už v požadovaném tvaru, ponech ho, jak je."]
+    unstated: {category: follows from the stated direction, referent: "named in the sg->pl / pl->sg clause"}
+    supported: {scope: [whole_text]}
+    input: [{field: text, kind: text}]
+
   morph.text_restore:
     partition: {mode: [all_words, selected]}
     stated:

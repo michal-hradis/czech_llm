@@ -430,6 +430,41 @@ foreign text is a teacher translation of a contemporary Czech original (silver);
   teacher summarizes the Czech original, never seeing the translation. Gates: length (one sentence,
   2–3 sentences, ≤ 80 words), plain paragraph, language id not the input's. `mode: summary` only.
 
+## Agreement transforms (`morph.agreement_transform`)
+
+`agreement_transform.py`, route `teacher`; chains and exclusions are those of the deterministic
+route ([generation_deterministic.md](generation_deterministic.md#agreement-transforms-28)). UD
+documents use their manual annotation; other contemporary passages (BUT-LCC web and news,
+Wikisource fiction and nonfiction transcriptions of 1990+) the stored UDPipe annotation (#52).
+The smoke config samples by genre with news down-weighted (news subjects are mostly named
+persons, excluded for number). Gender passages that the deterministic route can rewrite
+are left to it. The prompt names the direction (and for number the subject noun), lists the
+chain words as a hint and asks for only the rewritten text. Unchanged instances (7 %, the
+direction asks for the value the text already has) need no request.
+
+The answer is re-parsed by UDPipe and accepted only if:
+
+* it has the same number of sentences and, after the 1st/2nd person present auxiliaries of chain
+  verbs a tense change drops (jsem seděl -> sedím), the same number of tokens, aligned one to one;
+* a changed word keeps its lemma and its negation, and differs only in the category's features,
+  with the requested value; when the tool's analysis of the new form fails this, a reading of
+  the form in the UD treebanks that passes is accepted (Aspect is not compared: the tool often
+  guesses it differently for two forms of one verb);
+* tense: each present form has the person and number recorded at sampling (from the auxiliary,
+  the subject or the first conjunct: jsem seděl a četl -> sedím a čtu, never sedí a čte);
+* number: a chain pronoun (3rd person, after the noun, no other possible antecedent before it)
+  keeps its person and case and changes its lemma only within its class (mu -> jim, never nám;
+  jeho -> jejich, the possessor's number);
+* every chain word changes, unless its form is the same with the requested value (aktivní,
+  nesouhlasí);
+* any other word is unchanged, except (number, tense) an agreeing dependent of a chain word in
+  the tool's parse (an adjective, determiner or auxiliary) as another form of itself in the
+  requested direction; never a noun or a pronoun outside the chain, never for gender.
+
+Problems are sent back to the teacher (up to three attempts). Targets are silver
+(`label_quality`), with the UDPipe model identity in `generation.tools`; no judge.
+Config: `configs/generation/teacher_agreement.yaml`.
+
 ## Composite tasks (#107)
 
 `select_extract.py`. The composition is code over component targets of the same run; a teacher
