@@ -37,6 +37,7 @@ Status: **prod** = in a production config of the first dataset ([production.md](
 | `sum.faithfulness_check` | `summary_with_errors` → `faithfulness_errors` | hybrid (errors injected in code) | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
 | `sem.version_diff` | `version_with_edits` → `version_differences` | hybrid | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
 | `tr.error_detect` | `translation_with_errors` → `translation_corrections` | hybrid | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
+| `sem.paraphrase_identify` (binary) | `paraphrase_pairs` → `paraphrase_verifier` | hybrid (construction + blind teacher agreement) | `eval_paraphrase.yaml` | smoke |
 
 Inputs and targets:
 
@@ -56,6 +57,7 @@ Inputs and targets:
 | `sum.faithfulness_check` | a source passage and a summary with 0–3 injected errors | records typ (zkresleno / přidáno / vynecháno), uryvek, v_textu |
 | `sem.version_diff` | version A (period passage) and B (its modernization) with 0–4 differences | records A, B |
 | `tr.error_detect` | source (teacher's en / de translation) and a Czech translation with 0–3 errors | text_edit: the original Czech passage |
+| `sem.paraphrase_identify` | text_a (a source span) and text_b | parafráze / není parafráze; the differing property as the reason |
 
 ## Flawed responses (`eval.response_errors`, `eval.refine`)
 
@@ -245,9 +247,37 @@ differ from its source.
   The target is the original passage; an omission is restored by an insertion after the preceding
   token.
 
-Not covered: entity and role swaps, word sense, false friends; `sem.paraphrase_identify` (the
-`rw.paraphrase` teacher records of [teacher_generation_ext.md](teacher_generation_ext.md) are not
-yet used as positive pairs).
+Not covered: entity and role swaps, word sense, false friends.
+
+## Paraphrase identification (`sem.paraphrase_identify`)
+
+`paraphrase.py`, `eval_paraphrase.yaml`. Binary mode only; labels are known by construction and
+confirmed by one blind teacher call. A derived task over accepted records (`from_task:
+[rw.paraphrase, ext.atomic_claims]`, also through `upstream_runs`):
+
+| Route | Positive (parafráze) | Negatives (není parafráze) |
+|---|---|---|
+| `rewrite` (from `rw.paraphrase`) | the teacher's paraphrase of the whole passage (6–80 words), or 1–3 sentences paired by position when the sentence count was kept (equal numbers, every sentence overlapping its counterpart most, word ratio 0.6–1.6) | one edit of the paraphrase with the primitives above: negation, number (quantity), date, modality |
+| `claims` (from `ext.atomic_claims`) | an explicit claim that is the only claim of its sentence, its evidence the whole sentence, not verbatim | the claims teacher's contradicting edits of that claim (negation, quantity, name, date, temporal, modality) |
+| both | | `topic_neighbour`: the next or previous 1–3 sentences of the same paragraph sharing a content word (< 50 % overlap) |
+
+text_a is always a verbatim source span; text_b is a recorded `generated` field (the upstream
+output, the edits) or, for `topic_neighbour`, an extracted span (role distractor). Pairs are
+dropped when text_a is no standalone sentence (a fragment, a heading) or text_b says more than
+text_a: a capitalized word or an added source ("autor", "podle") whose stem text_a lacks (claims
+often name their subject from the context), more than two new content stems for claims. The
+construction is recomputed: the recorded edits applied to the upstream wording must give text_b.
+
+A construction does not guarantee the meaning (a teacher paraphrase may omit or change something,
+a claim need not carry the whole sentence, a neighbouring passage may say the same), so
+`paraphrase_verifier` sends the displayed pair alone to the teacher, which answers for each
+direction whether the other text conveys everything (yes / no / unclear; typos and style
+ignored). Both yes: equivalent; any no: non-equivalent; otherwise ambiguous. The record is kept
+only when the verdict equals the constructed label; disagreements and ambiguous answers are
+skipped, never retried towards the label. Records are silver (`generation.label_quality`) and
+name the upstream record (`generation.upstream`); the answers are in `target.verifier`. The target keeps a reason (`explanation`) that names the property and quotes text_b's
+changed wording; `label_with_reason` is not presented yet (no format clauses).
+Not generated: the graded mode (instruction seed 1, excluded), entity and role swaps.
 
 ## Checks and presentation
 
@@ -281,7 +311,7 @@ The deterministic configs (`eval_responses*`, `eval_compliance*`) need only acce
 ([teacher_generation.md](teacher_generation.md#running)) before `generate` for the projections.
 `eval_claims_second_verifier.yaml` and `eval_claims_verbalized.yaml` read an earlier
 `eval_claims_teacher.yaml` run. Production: `prod_eval.yaml` runs after all other production runs.
-Tests: `tests/test_eval_{responses,compliance,claims,verbalized,injected}.py`.
+Tests: `tests/test_eval_{responses,compliance,claims,verbalized,injected,paraphrase}.py`.
 
 ## Limitations
 
@@ -295,6 +325,8 @@ Tests: `tests/test_eval_{responses,compliance,claims,verbalized,injected}.py`.
 - **Compliance** covers only format, empty answer, count, length and line breaks; commentary
   detection uses the known preamble/epilogue lists.
 - **Injected facts are easy to spot:** added sentences come from unrelated documents.
+- **Paraphrase pairs inherit the upstream style:** typos of a teacher paraphrase stay in
+  positives; meaning changes are filtered only as far as one blind verifier catches them.
 - **Silver stays silver:** a teacher upstream record makes the record silver. Claim decomposition,
   kinds and sentence labels are one teacher's; the second verifier covers only verification and
   removes only disagreements.

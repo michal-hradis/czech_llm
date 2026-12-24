@@ -1738,6 +1738,18 @@ tasks:
       exclude: {label_with_reason: the canonical target has no reason}
     input: [{field: premise, kind: premise}, {field: hypothesis, kind: hypothesis}]
 
+  sem.paraphrase_identify:
+    partition: {}
+    stated:
+      - param: _labels
+        note: the label names are part of the output specification
+        text: ["Odpověz „parafráze“, nebo „není parafráze“.", "Možnosti: {label_set}."]
+    unstated: {perturbation: metadata of the construction}
+    supported: {mode: [binary]}
+    input: [{field: text_a, kind: text_a}, {field: text_b, kind: text_b}]
+    renderings:
+      exclude: {label_with_reason: no format clauses for a reason yet (the target keeps the explanation)}
+
   # ------------------------------------------------------------------ evaluation (#36)
   eval.response_errors:
     empty: true
