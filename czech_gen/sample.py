@@ -62,6 +62,7 @@ class SampleCtx:
         self.pool, self.cat, self.seed, self.mode = pool, cat, seed, mode     # mode: the run's
 
         self.pass_index = 0
+        self.state: dict = {}       # a sampler's run state (shared by the passes): e.g. words already used
 
     def for_pass(self, k: int) -> "SampleCtx":
         """The context of pass k over the candidates (passages_per_document): pass 0 is this
@@ -70,6 +71,7 @@ class SampleCtx:
             return self
         other = SampleCtx(self.pool, self.cat, self.seed, self.mode)
         other.pass_index = k
+        other.state = self.state
         return other
 
     def _salt(self, parts: tuple) -> tuple:

@@ -1103,24 +1103,21 @@ tasks:
             A noun, adjective or verb lemma of a UD Czech treebank sentence (manual lemma),
             exactly one DeriNet 2.3 lemma and a MorfFlex lemma of that part of speech only (the
             student sees only the word, so homographs such as stát noun / verb are not used;
-            czech_gen.det.derivation). DeriNet derivation and conversion edges only: base_word
-            the parent, root the tree root; diminutive, female, possessive and aspect_counterpart
-            children with DeriNet's semantic label, diminutive and female also by suffix
-            (diminutives of the same gender and lower count, labelled ones with a diminutive suffix
-            and minus a list of labelled non-diminutives such as částka, unlabelled ones by
-            -ek/-ko/-eček/-ička/..., not -ík or a plain -ka; female
-            -ka/-ice/-ová/-yně of a masculine animate noun); adjective (-ský/-cký/-ní/-ný/-ový of
-            a noun, not possessive), abstract_noun (-ost/-ství/-ota of an adjective) and
-            agent_noun (-tel/-č/-ník/-ec/-ař, masculine animate, of a verb) by suffix; a child found by its suffix begins with the word's first letter (no prefixed words);
-            all_derivatives every child. Aspect pairs are the labelled ones only (prefixed
-            perfectives such as udělat are not given). depth all follows diminutive chains
+            czech_gen.det.derivation). DeriNet is the authority: its links and labels are taken
+            as they are, not corrected (DeriNet-level noise is acceptable for pre-training data),
+            and nothing is guessed on an unlabelled link. Derivation and conversion edges only:
+            base_word the parent; diminutive, female and possessive the children with that
+            DeriNet semantic label; aspect_counterpart the verb children labelled Aspect and the
+            parent of a word labelled Aspect; all_derivatives every child. Disabled on this route:
+            root (DeriNet tree roots are mostly etymology) and adjective, abstract_noun and
+            agent_noun (DeriNet has no label for them). depth all follows diminutive chains
             (domek -> domeček) and the whole subtree for all_derivatives; other relations are
-            direct. The frequency filter is DeriNet's corpus count (min_count, default 1000;
-            DeriNet's counts come from a large reference corpus, not the dataset); items are
-            MorfFlex lemmas, ordered by count and cut to max_items. Empty answers
-            (empty_share) only where reliable: a diminutive of an abstract or action noun
+            direct. Each (word, relation) once a run. The frequency filter is DeriNet's corpus
+            count (min_count, default 1000; DeriNet's counts come from a large reference corpus,
+            not the dataset); items are MorfFlex lemmas, ordered by count and cut to max_items.
+            Empty answers (empty_share) only for a diminutive of an abstract or action noun
             (-ost, -ství, -ení, -ance, -ence, -ace, ...) with no diminutive-like child in DeriNet
-            at all; absence from DeriNet alone is not evidence.
+            at all.
           resources: [derinet, morfflex, ud_czech]
           select: {requires: [ud_annotation]}
           length_words: [1, 1]

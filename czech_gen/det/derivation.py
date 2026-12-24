@@ -1,45 +1,35 @@
-"""Derivationally related words (lex.derivation, #127): route `derinet`, the base word, the root or
-derivatives of a requested type from DeriNet 2.3 (czech_gen.lexres.derinet_index), for a lemma of
-a UD Czech treebank sentence.
+"""Derivationally related words (lex.derivation, #127): route `derinet`, the base word or
+derivatives of a labelled type from DeriNet 2.3 (czech_gen.lexres.derinet_index), for a lemma of a
+UD Czech treebank sentence.
 
 **The word.** A noun, adjective or verb of a UD sentence (manual lemma), lower case, whose lemma
 is exactly one DeriNet lemma, of that part of speech, and a MorfFlex lemma of that part of speech
 only: the student sees only the word, so homographs (stát noun / verb) are not used. Its corpus
-count (DeriNet's `corpus_stats.absolute_count`) is at least `min_count`.
+count (DeriNet's `corpus_stats.absolute_count`) is at least `min_count`. A run gives each (word,
+relation) once.
 
-**Relations** (DeriNet derivation and conversion edges only; compounding and variant links are
-not followed):
+**Relations.** DeriNet is the authority: its links and semantic labels are taken as they are, not
+corrected, and nothing is guessed on an unlabelled link (DeriNet-level noise is acceptable for
+pre-training data). Derivation and conversion edges only; compounding and variant links are not
+followed.
 
-* base_word: the parent; root: the root of the derivational tree (not the word itself); both
-  only when the base's stem is visible in the word (DeriNet's etymological roots such as
-  obchodník -> jít or ohrožený -> hrůza are not used);
-* diminutive: a noun child of the same gender and lower count than the word, labelled Diminutive
-  (with a diminutive suffix) or unlabelled with a reliable suffix (-ek, -ko, -eček, -íček, -ečka,
-  -ička, -ečko, -íčko; not -ík or a plain -ka); DeriNet labels are evidence, not ground truth: a
-  list of labelled non-diminutives is excluded (částka, choutka, pondělek, ...);
-* female: a feminine noun child of a masculine animate noun, labelled Female or ending in -ka,
-  -ice, -ová, -yně, -kyně;
-* possessive: an adjective child labelled Possessive (-ův, -in);
-* aspect_counterpart: a verb child labelled Aspect, or the parent of a verb labelled Aspect
-  (prefixed perfectives such as udělat are not labelled and not given);
-* adjective: an adjective child of a noun ending in -ský, -cký, -ní, -ný, -ový (not possessive);
-* abstract_noun: a noun child of an adjective ending in -ost, -ství, -ota;
-* agent_noun: a masculine animate noun child of a verb ending in -tel, -č, -ník, -ec, -ař;
+* base_word: the DeriNet parent;
+* diminutive, female, possessive: the children DeriNet labels Diminutive, Female, Possessive;
+* aspect_counterpart: the verb children labelled Aspect, and the parent of a word labelled Aspect;
 * all_derivatives: every child.
 
-Every child found by its suffix (not by a DeriNet label) begins with the word's first letter: a
-suffix, not a prefix (přídomek is not a diminutive of dům, nezměrný not an adjective of míra).
+Disabled (in RELATIONS, the catalogue and the configs): root (DeriNet's tree roots are mostly
+etymology), and adjective, abstract_noun and agent_noun (DeriNet has no label for them; they
+needed suffix guesses on unlabelled links).
 
 depth all follows chains of the same relation (diminutive: domek -> domeček) or the whole
 subtree (all_derivatives); other relations are direct only. Items have a corpus count of at least
-`min_count`, are lower-case MorfFlex lemmas (no proper names), distinct, ordered by count (most frequent first) and cut to
-max_items.
+`min_count`, are lower-case MorfFlex lemmas (no proper names), distinct, ordered by count (most
+frequent first) and cut to max_items.
 
-**Empty answers** (`empty_share`, the catalogue's edge case): only reliable negatives, a
-diminutive of an abstract or action noun (-ost, -ství, -ení, -ání, -tí, -ence, -ance, -ismus,
--ita, -ace, -ika) with no diminutive-like child in DeriNet at all. Absence from DeriNet alone is
-not evidence (female, possessive and agent nouns can be formed productively), so no other
-relation is ever empty.
+**Empty answers** (`empty_share`, the catalogue's edge case): only a diminutive of an abstract or
+action noun (-ost, -ství, -ení, -ání, -tí, -ence, -ance, -ismus, -ita, -ace, -ika) with no
+diminutive-like child in DeriNet at all. No other relation is ever empty.
 """
 
 from __future__ import annotations
@@ -54,26 +44,19 @@ from .agreement import passage_tokens
 from . import inflect
 from .common import DetSampler
 
-VERSION = "2"
+VERSION = "3"
 
-# not -ík (zákoník, malík) and not a plain -ka (částka, informatika, choutka): labelled ones only
-DIM = ("eček", "íček", "ečka", "ička", "ečko", "íčko", "ek", "ko")
-LOOSE_DIM = DIM + ("ka", "ík", "ínek", "átko", "e")      # an empty answer needs no such child at all (koník, kuře)
-FEMALE = ("kyně", "yně", "ová", "ice", "ka")
-ADJ = ("ský", "cký", "ní", "ný", "ový")
-ABSTRACT = ("ost", "ství", "ota")
-AGENT = ("tel", "č", "ník", "ec", "ař")
+# diminutive-like endings: an empty answer needs no noun child with one at all (koník, kuře)
+LOOSE_DIM = ("eček", "íček", "ečka", "ička", "ečko", "íčko", "ek", "ko", "ka", "ík", "ínek", "átko", "e")
 CHAIN = ("diminutive", "all_derivatives")
 EMPTY_OK = ("diminutive",)
-# DeriNet-labelled "diminutives" whose meaning is not one (labels are evidence, not ground truth)
-NOT_DIMINUTIVE = {"částka", "choutka", "informatika", "zákoník", "malík", "dílka", "kolečko",
-                  "náměstíčko", "přídomek", "podomek", "stolice", "stolička", "nedělka", "pondělek",
-                  "rohlík", "pivko"}
+LABELS = {"diminutive": "Diminutive", "female": "Female", "possessive": "Possessive"}
 # nouns that cannot form a diminutive: abstract and action nouns by suffix (the only reliable
 # empty answers; absence from DeriNet alone is not evidence)
 NO_DIMINUTIVE = ("ost", "ství", "ení", "ání", "tí", "ence", "ance", "ismus", "ita", "ace", "ika")
-RELATIONS = ("base_word", "root", "diminutive", "female", "adjective", "abstract_noun", "agent_noun",
-             "possessive", "aspect_counterpart", "all_derivatives")
+# disabled: root (DeriNet roots are mostly etymology); adjective, abstract_noun, agent_noun (no
+# DeriNet label: they needed suffix guesses on unlabelled links)
+RELATIONS = ("base_word", "diminutive", "female", "possessive", "aspect_counterpart", "all_derivatives")
 WORD = re.compile(r"^[a-záčďéěíňóřšťúůýž]+$")
 
 _INDEX = None
@@ -96,85 +79,30 @@ def _kids(i):
     return index()["children"][i]
 
 
-def _initial(i: int, c: int) -> bool:
-    """The child begins with the word's first letter (a suffix, not a prefix: přídomek, nezměrný)."""
-    return _n(c)[0][:1].lower() == _n(i)[0][:1].lower()
-
-
-def _same_gender(a, b) -> bool:
-    return _n(a)[2] == _n(b)[2] and _n(a)[3] == _n(b)[3]
-
-
-def is_diminutive(i: int, c: int) -> bool:
-    """A same-gender noun child, rarer than the word, not a known false diminutive, labelled
-    Diminutive with a diminutive suffix or unlabelled with a reliable one."""
-    n, k = _n(i), _n(c)
-    if k[1] != "NOUN" or n[1] != "NOUN" or not _same_gender(i, c) or k[0] in NOT_DIMINUTIVE or k[4] >= n[4]:
-        return False
-    if k[7] == "Diminutive":
-        return k[0].endswith(LOOSE_DIM)
-    return k[0].endswith(DIM) and _initial(i, c)
-
-
-def is_female(i: int, c: int) -> bool:
-    n, k = _n(i), _n(c)
-    return n[1] == "NOUN" and n[2] == "Masc" and n[3] == "Anim" and k[1] == "NOUN" and k[2] == "Fem" and \
-        (k[7] == "Female" or (k[0].endswith(FEMALE) and _initial(i, c)))
-
-
-_PLAIN = str.maketrans("áčďéěíňóřšťúůýž", "acdeeinorstuuyz")
-
-
-def stem(lemma: str) -> str:
-    """A rough visible stem: no diacritics, no infinitive -t / -ti, no last letter of a longer word
-    (nárok -> naro, bránit -> bran, jít -> ji)."""
-    s = lemma.lower().translate(_PLAIN)
-    for end in ("ti", "t"):
-        if len(s) > len(end) + 1 and s.endswith(end):
-            s = s[: -len(end)]
-            break
-    return s[:-1] if len(s) >= 4 else s
-
-
-def visible(word: str, base: str) -> bool:
-    """The base's stem is visible in the word (obchodník -> jít, ohrožený -> hrůza are DeriNet's
-    etymology, not a base a reader can see)."""
-    return stem(base) in word.lower().translate(_PLAIN)
+def is_labelled(c: int, relation: str) -> bool:
+    """A child DeriNet labels with the relation (the label as it is)."""
+    return _n(c)[7] == LABELS[relation]
 
 
 def related(i: int, relation: str, depth: str = "direct") -> list[int]:
     """Node indices of the relation (no frequency filter)."""
     n = _n(i)
     if relation == "base_word":
-        return [n[5]] if n[5] >= 0 and visible(n[0], _n(n[5])[0]) else []
-    if relation == "root":
-        r = i
-        while _n(r)[5] >= 0:
-            r = _n(r)[5]
-        return [r] if r != i and visible(n[0], _n(r)[0]) else []
+        return [n[5]] if n[5] >= 0 else []
     if relation == "aspect_counterpart":
         out = [c for c in _kids(i) if _n(c)[7] == "Aspect" and _n(c)[1] == "VERB"]
         return out + ([n[5]] if n[7] == "Aspect" and n[5] >= 0 and _n(n[5])[1] == "VERB" else [])
-    test = {
-        "diminutive": lambda c: is_diminutive(i, c),
-        "female": lambda c: is_female(i, c),
-        "possessive": lambda c: _n(c)[7] == "Possessive" and _n(c)[1] == "ADJ",
-        "adjective": lambda c: n[1] == "NOUN" and _n(c)[1] == "ADJ" and _n(c)[7] != "Possessive"
-        and _n(c)[0].endswith(ADJ) and _initial(i, c),
-        "abstract_noun": lambda c: n[1] == "ADJ" and _n(c)[1] == "NOUN" and _n(c)[0].endswith(ABSTRACT)
-        and _initial(i, c),
-        "agent_noun": lambda c: n[1] == "VERB" and _n(c)[1] == "NOUN" and _n(c)[2] == "Masc"
-        and _n(c)[3] == "Anim" and _n(c)[0].endswith(AGENT) and _initial(i, c),
-        "all_derivatives": lambda c: True,
-    }[relation]
-    out = [c for c in _kids(i) if test(c)]
+    if relation == "all_derivatives":
+        test = lambda j, c: True
+    else:
+        test = lambda j, c: is_labelled(c, relation)
+    out = [c for c in _kids(i) if test(i, c)]
     if depth == "all" and relation in CHAIN:
         seen, todo = set(out), list(out)
         while todo:
             j = todo.pop()
-            more = [c for c in _kids(j) if relation == "all_derivatives" or is_diminutive(j, c)]
-            for c in more:
-                if c not in seen:
+            for c in _kids(j):
+                if c not in seen and test(j, c):
                     seen.add(c)
                     out.append(c)
                     todo.append(c)
@@ -246,12 +174,13 @@ class DerivationUdWords(DetSampler):
         params["relation"] = rel
         if rel not in CHAIN:
             params["depth"] = "direct"
-        if rel in ("base_word", "root"):
+        if rel == "base_word":
             params["max_items"] = 1
         params["max_items"] = int(params.get("max_items", 3))
         min_count = int(spec.get("min_count", 1000))
         empty = rel in EMPTY_OK and ctx.u(task["id"], "empty", doc["id"]) < float(spec.get("empty_share", 0.1))
         rng = ctx.rng(task["id"], "derivation", doc["id"])
+        seen = ctx.state.setdefault(("derivation", task["id"]), set())     # (word, relation) once a run
         order = list(range(len(sents)))
         rng.shuffle(order)
         for si in order[:40]:
@@ -262,6 +191,8 @@ class DerivationUdWords(DetSampler):
             ks = list(range(len(toks)))
             rng.shuffle(ks)
             for k in ks:
+                if (toks[k]["lemma"], rel) in seen:
+                    continue
                 i = node_of(toks[k], min_count)
                 if i is None:
                     continue
@@ -271,6 +202,7 @@ class DerivationUdWords(DetSampler):
                         continue
                 elif not tgt["items"]:
                     continue
+                seen.add((toks[k]["lemma"], rel))
                 return self._instance(ctx, task, doc, stratum, span, params, toks[k], tgt, empty, min_count)
         return None
 

@@ -125,8 +125,8 @@ FILE = "cs_lx-ud-train.conllu"
 
 DERINET = [  # id, lemma, pos, feats, parent, rel, count
     ("1.0", "dům", "NOUN", "Gender=Masc&Animacy=Inan", "", "", 900000),
-    ("1.1", "domek", "NOUN", "Gender=Masc&Animacy=Inan", "1.0", "Type=Derivation", 200000),
-    ("1.2", "domeček", "NOUN", "Gender=Masc&Animacy=Inan", "1.1", "Type=Derivation", 50000),
+    ("1.1", "domek", "NOUN", "Gender=Masc&Animacy=Inan", "1.0", "SemanticLabel=Diminutive&Type=Derivation", 200000),
+    ("1.2", "domeček", "NOUN", "Gender=Masc&Animacy=Inan", "1.1", "SemanticLabel=Diminutive&Type=Derivation", 50000),
     ("1.3", "přídomek", "NOUN", "Gender=Masc&Animacy=Inan", "1.0", "Type=Derivation", 7000),
     ("2.0", "učit", "VERB", "", "", "", 800000),
     ("2.1", "učitel", "NOUN", "Gender=Masc&Animacy=Anim", "2.0", "Type=Derivation", 500000),
@@ -303,22 +303,21 @@ def test_derinet_index_and_relations(lx):
     idx = DV.index()
     assert len(idx["nodes"]) == len(DERINET)
     dum, uc = _node("dům"), _node("učitel")
-    assert DV.items(dum, "diminutive", "direct", 3, 1000) == ["domek"]          # přídomek: a prefix
+    assert DV.items(dum, "diminutive", "direct", 3, 1000) == ["domek"]          # přídomek: unlabelled
     assert DV.items(dum, "diminutive", "all", 3, 1000) == ["domek", "domeček"]
     assert DV.items(uc, "female", "direct", 3, 1000) == ["učitelka"]            # učitelová: below min_count
     assert DV.items(uc, "base_word", "direct", 1, 1000) == ["učit"]
-    assert DV.items(_node("učitelka"), "root", "direct", 1, 1000) == ["učit"]
+    # DeriNet is the authority: disabled relations (no label, or etymological roots)
+    assert not {"root", "adjective", "abstract_noun", "agent_noun"} & set(DV.RELATIONS)
     assert DV.items(uc, "possessive", "direct", 3, 1000) == ["učitelův"]
     assert DV.items(_node("pes"), "female", "direct", 3, 1000) == []
     assert not DV.DerivationUdWords._empty_ok(_node("pes"), "female")        # absence is not evidence
     assert not DV.DerivationUdWords._empty_ok(dum, "diminutive")
     assert DV.DerivationUdWords._empty_ok(_node("existence"), "diminutive")   # an abstract noun
-    assert DV.items(_node("část"), "diminutive", "direct", 3, 1000) == []      # a labelled non-diminutive
+    assert DV.items(_node("část"), "diminutive", "direct", 3, 1000) == ["částka"]  # DeriNet's label as it is
+    assert DV.items(_node("pes"), "all_derivatives", "direct", 3, 1000) == ["psí"]
     toks = _toks("d2")
     assert DV.node_of(toks[2], 1000) is None                                   # stát: noun and verb
-    # root / base word only when visible in the word (not DeriNet's deep etymology)
-    assert DV.visible("náročný", "nárok") and DV.visible("prodat", "dát")
-    assert not DV.visible("obchodník", "jít") and not DV.visible("ohrožený", "hrůza")
 
 
 def test_derivation_records_validate_and_present(lx, tmp_path):
@@ -346,4 +345,16 @@ def test_derivation_records_validate_and_present(lx, tmp_path):
     assert any(rel == "diminutive" and w == "dům" for rel, w, _ in got)
     r = next(r for r in seen if r["target"]["items"])
     assert g.validate(r, {"items": ["x", "x"]})
+
+
+def test_derivation_gives_each_word_and_relation_once(lx, tmp_path):
+    docs = [_udoc(600 + k, ["d1"]) for k in range(10)]
+    pool = SourcePool(docs, Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
+    tid = "lex.derivation"
+    tasks = {tid: {"n": 10, "route": "derinet", "sampler": "derivation_ud_words", "generator": "derivation_derinet",
+                   "length_words": [1, 1], "min_count": 1000, "empty_share": 0.0,
+                   "parameters": {"relation": "diminutive", "depth": "direct", "max_items": 3}}}
+    _run, _sample, _gen, recs = run_tasks(pool, tmp_path, tasks, seed=3, name="dd")
+    words = [(r["input"]["word"], r["parameters"]["relation"]) for r in accepted(recs, tid)]
+    assert words == [("dům", "diminutive")]          # ten documents with the same sentence: one instance
 
