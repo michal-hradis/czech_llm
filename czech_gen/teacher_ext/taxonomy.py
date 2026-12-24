@@ -54,7 +54,7 @@ class TaxonomyCollection(Sampler):
     """5-12 passages of different documents (different split components) in 2-6 hinted topic
     clusters of at least `min_cluster` passages; the anchor document gives the first cluster."""
     name = "taxonomy_collection"
-    version = "1"
+    version = "2"
     TRIES = 400
 
     def __init__(self):
@@ -88,7 +88,10 @@ class TaxonomyCollection(Sampler):
         k = p.get("n_categories")
         k = int(k) if k is not None else rng.randint(2, 6)
         lo, hi = spec.get("n_items", [5, 12])
-        n = rng.randint(max(lo, 2 * k), max(hi, 2 * k))
+        stray = rng.random() < float(spec.get("stray_share", 0.15))
+        if max(lo, 2 * k) + stray > max(hi, 2 * k):    # with the stray passage, still at most n_items
+            stray = False
+        n = rng.randint(max(lo, 2 * k), max(hi, 2 * k) - stray)
         sizes = [2] * k
         for _ in range(n - 2 * k):
             sizes[rng.randrange(k)] += 1
@@ -97,7 +100,6 @@ class TaxonomyCollection(Sampler):
         chosen = [(doc, first[0], first[1], topics[0])]
         comps = {doc["component"]}
         docs = self._candidates(ctx, task, spec)
-        stray = rng.random() < float(spec.get("stray_share", 0.15))
         for _ in range(self.TRIES):
             if sum(want.values()) == 0 and len(want) == k and not stray:
                 break
@@ -170,7 +172,7 @@ def _norm(s: str) -> str:
 
 class TaxonomyTeacher(TeacherGenerator):
     name = "taxonomy_teacher"
-    version = "1"
+    version = "2"
     prompt_version = "tax-3"
     max_output_tokens = 700
     route = "teacher"
@@ -312,6 +314,8 @@ class TaxonomyTeacher(TeacherGenerator):
         if list(target["fields"]) != want or any(list(r) != want for r in target["records"]):
             p.append(f"fields {want}")
             return p
+        if "polozky" not in want and any(_norm(r["kategorie"]) == OTHER for r in target["records"]):
+            p.append("names only: jiné is not a category of the taxonomy")
         if "polozky" in want:
             recs = target["records"]
             if recs != self._target(rec, [dict(r, polozky=list(r["polozky"])) for r in recs])["records"]:

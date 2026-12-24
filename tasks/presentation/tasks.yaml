@@ -1253,9 +1253,12 @@ tasks:
         when: {assign_items: [true]}
         note: jiné for a passage that fits no category, not counted
         text: ["Text, který se nehodí do žádné kategorie, zařaď do kategorie „jiné“; ta se do počtu nepočítá.", "Co nepatří nikam, dej do zvláštní kategorie „jiné“, která se nepočítá."]
+      # names only: the target keeps no assignment, so no order can be stated (the presenter
+      # cannot reorder records without item ids)
       - param: order
-        note: categories ordered by their first passage
-        text: ["Kategorie uváděj v pořadí, v jakém se v textech objevují poprvé.", "Kategorie seřaď podle prvního textu, který do nich patří."]
+        when: {assign_items: [true]}
+        note: categories ordered by their first passage, jiné last
+        text: ["Kategorie uváděj v pořadí, v jakém se v textech objevují poprvé; „jiné“ dej vždy až na konec.", "Kategorie seřaď podle prvního textu, který do nich patří, jen „jiné“ patří na konec."]
     unstated: {structure: flat only (two_level is not generated)}
     supported: {structure: [flat]}
     input: [{field: items, kind: items}]

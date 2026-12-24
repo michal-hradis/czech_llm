@@ -177,3 +177,57 @@ def test_ids_are_remapped_and_records_follow_the_presentation_order():
 def test_ari():
     assert ari(["a", "a", "b", "b"], [1, 1, 2, 2]) == 1.0
     assert ari(["a", "a", "b", "b"], [1, 2, 1, 2]) < 0
+
+
+def test_presented_order_with_shuffled_items(tmp_path):
+    """Review of #126: with assignments, the answer lists categories by the first displayed text
+    (jiné last) and the instruction says so; names only, no order is asked for."""
+    pool = _pool()
+    run = Run(config(TASKS), pool, CAT)
+    with run.open(tmp_path / "run", "s") as st:
+        run.sample(st)
+        run.teacher_run(st, tmp_path / "run" / "teacher", send=Mock(taxonomy_teacher))
+        recs = [r for r in st.records().values() if r["validation"]["status"] == "accepted"]
+    order_clauses = ["v jakém se v textech objevují poprvé", "podle prvního textu", "objevují poprvé"]
+    pres = Presenter(CAT)
+    seen = {True: 0, False: 0}
+    for r in recs:
+        assign = r["parameters"]["assign_items"]
+        for epoch in range(12):
+            ex = pres.example(r, seed=0, epoch=epoch)
+            if ex is None:
+                continue
+            user, answer = ex["messages"][0]["content"], ex["messages"][1]["content"]
+            if not assign:
+                assert not any(c in user for c in order_clauses), user
+                assert "jiné" not in answer
+                seen[False] += 1
+                continue
+            pos = {k: user.index(t) for k, t in r["input"]["items"].items()}
+            cats = r["target"]["records"]
+            want = sorted(cats, key=lambda c: (c["kategorie"] == "jiné", min(pos[k] for k in c["polozky"])))
+            got = sorted(cats, key=lambda c: answer.index(c["kategorie"]))
+            assert [c["kategorie"] for c in got] == [c["kategorie"] for c in want], (user, answer)
+            if "objevují poprvé" in user or "podle prvního textu" in user:
+                assert "jiné" in user.split("poprvé")[-1] or "jen „jiné“ patří na konec" in user
+            seen[True] += 1
+    assert seen[True] and seen[False]
+
+
+def test_names_only_rejects_jine_and_stray_respects_the_item_limit(tmp_path):
+    t = TaxonomyTeacher(None)
+    inst = _inst(assign=False)
+    good = {"fields": {"kategorie": {"type": "str"}, "popis": {"type": "str"}},
+            "records": [{"kategorie": "Sport", "popis": "zápasy"}, {"kategorie": "Školství", "popis": "školy"}]}
+    assert t.validate(inst, good) == []
+    bad = dict(good, records=good["records"] + [{"kategorie": "jiné", "popis": "ostatní"}])
+    assert any("jiné" in p for p in t.validate(inst, bad))
+    # every collection, the stray passage included, within n_items
+    tasks = {"cls.taxonomy_generate": dict(TASKS["cls.taxonomy_generate"], n=8, n_items=[4, 5], stray_share=1.0,
+                                           parameters={"structure": "flat", "n_categories": 2, "assign_items": True})}
+    run = Run(config(tasks), _pool(), CAT)
+    with run.open(tmp_path / "run", "s") as st:
+        run.sample(st)
+    insts = [json.loads(x) for x in (tmp_path / "run" / "instances.jsonl").read_text().splitlines()]
+    assert insts and all(len(i["input"]["items"]) <= 5 for i in insts)
+    assert any(None in i["strata"]["hints"].values() for i in insts)          # stray passages were added

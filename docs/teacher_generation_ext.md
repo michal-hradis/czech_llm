@@ -250,9 +250,12 @@ are full sentences, not terse fragments.
   Gates: every passage exactly once; exactly n named categories, each with a passage; distinct
   non-empty names of ≤ 4 words; no catch-all name (ostatní, různé …: those must be `jiné`); a
   description; `jiné` for at most a quarter of the passages. Records are ordered by their first
-  passage, `jiné` last; the presenter keeps that order for the shuffled ids (field type `ids`).
-- **assign_items false:** names and descriptions only (no `jiné`); the assignment is still
-  required from the teacher and checked.
+  passage, `jiné` last; the presenter keeps that order for the shuffled ids (field type `ids`),
+  and the instruction states it (with `jiné` last as the exception).
+- **assign_items false:** names and descriptions only (no `jiné`, which validation rejects); the
+  assignment is still required from the teacher and checked. The instruction asks for no order:
+  without item ids the presenter cannot follow shuffled items.
+- **Stray passage:** counted in `n_items` (never more than its maximum).
 - **Diagnostic:** adjusted Rand index of the teacher's grouping against the hint clusters (a note).
 - **Smoke** (v0.2 train, 24 collections, Gemma 4 31B, prompt `tax-3`): 22 accepted, 2 rejected
   after 3 attempts (passages left out, too many in `jiné`); 29 calls, $0.008; ARI vs hints 0.78 on
