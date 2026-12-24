@@ -124,6 +124,9 @@ def join_chunks(chunks: list[dict]) -> str:
     return "".join(pieces).strip()
 
 
+STATS: dict = {}   # of the last plan_excerpts (the prepare manifest records it as adapter_stats)
+
+
 def extra_windows(chunks: list[dict], n: int, first: int, min_czech: float) -> list[tuple[int, int, float]]:
     """Non-overlapping windows of ``n`` chunks besides the first excerpt ``[first, first + n)``:
     the grid aligned to it (first + k*n), complete windows only, Czech share >= ``min_czech``."""
@@ -200,6 +203,8 @@ def plan_excerpts(cfg: dict, input_dir: Path, samples: list[str]) -> dict[tuple[
     taken: dict[tuple[str, str], list[tuple]] = {}
     groups: Counter = Counter()
     cells: Counter = Counter()
+    forced_groups: Counter = Counter()
+    forced_cells: Counter = Counter()
     total = 0
     rounds = max((len(d[6]) for d in docs), default=0)
     for r in range(rounds):
@@ -208,15 +213,31 @@ def plan_excerpts(cfg: dict, input_dir: Path, samples: list[str]) -> dict[tuple[
                 continue
             s, e, share, chars = wins[r]
             forced = r == 0 and si == 0
-            if not forced and (groups[(sample, group)] >= per_group or cells[cell] + chars > per_cell
+            if not forced and (groups[group] >= per_group or cells[cell] + chars > per_cell
                                or total + chars > total_cap):
                 continue
             if r > 0 and (sample, did) not in taken:
                 continue
             taken.setdefault((sample, did), []).append((s, e, share, r))
-            groups[(sample, group)] += 1
+            groups[group] += 1      # a title group is capped across all samples
             cells[cell] += chars
             total += chars
+            if forced:
+                forced_groups[group] += 1
+                forced_cells[cell] += chars
+    # the base version's excerpts are kept even where they alone exceed a cap: report them
+    STATS.clear()
+    STATS.update({
+        "documents": len(taken),
+        "excerpts": sum(len(v) for v in taken.values()),
+        "chars": total,
+        "largest_title_groups": dict(Counter({str(k): v for k, v in groups.items()}).most_common(5)),
+        "title_groups_over_cap_by_base_excerpts": {str(k): v for k, v in sorted(forced_groups.items())
+                                                   if v > per_group},
+        "cells_over_cap_by_base_excerpts": {f"{p} {g}": v for (p, g), v in sorted(forced_cells.items())
+                                            if v > per_cell},
+        "cells_at_cap": sorted(f"{p} {g}" for (p, g), v in cells.items() if v + 20000 > per_cell),
+    })
     return taken
 
 

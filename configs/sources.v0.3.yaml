@@ -97,5 +97,8 @@ build:
   # v0.3 contains every v0.2 document unchanged, in its v0.2 split; new documents linked to a v0.2
   # component inherit its split (czech_corpus/build.py, docs/dataset.md)
   base_version: v0.2
+  # prepared anew for v0.3: the build fails if one is missing from sources/v0.3/ (only UD and
+  # WMT are read from the v0.2 inputs)
+  versioned_sources: [semant, butlcc, wikipedia, wikisource, psp]
   # benchmark exclusions carried over to v0.3 (written to splits/v0.3/)
   benchmarks: [bench-0.1, bench-0.2]

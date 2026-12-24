@@ -77,6 +77,8 @@ class PoliteSession:
         # instead of aborting; the count is in ``failures``
         self.tolerate_errors = tolerate_errors
         self.failures = 0
+        self.uncached = 0       # cache_only: pages not in the cache (failed or never fetched)
+        self.fetched = 0
         self.session = requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
         self._last = 0.0
@@ -89,7 +91,10 @@ class PoliteSession:
         if cached.exists():
             with gzip.open(cached, "rt", encoding="utf-8") as f:
                 return f.read()
-        if missing.exists() or self.cache_only:
+        if missing.exists():
+            return None
+        if self.cache_only:
+            self.uncached += 1
             return None
         for attempt in range(4):
             wait = self.delay - (time.monotonic() - self._last)
@@ -114,10 +119,13 @@ class PoliteSession:
             r.raise_for_status()
             if self.encoding:
                 r.encoding = self.encoding
-            text = r.text
+            # newlines as a read from the cache gives them (gzip text mode), so a crawl and a
+            # replay of its cache see the same text
+            text = r.text.replace("\r\n", "\n").replace("\r", "\n")
             cached.parent.mkdir(parents=True, exist_ok=True)
             with gzip.open(cached, "wt", encoding="utf-8") as f:
                 f.write(text)
+            self.fetched += 1
             return text
         if self.tolerate_errors:
             self.failures += 1

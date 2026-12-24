@@ -369,3 +369,60 @@ def test_semant_caps(tmp_path):
     tiny = list(semant.iter_documents({**cfg, "max_chars_total": 1}))
     assert {(d.meta["sample"], d.meta["excerpt_index"]) for d in tiny} == {("s2", 0)}
     assert len(tiny) == 3
+
+
+def test_semant_title_group_cap_spans_both_samples(tmp_path):
+    """A periodical title in both samples is capped once, across them; the first sample's
+    first excerpts are kept even past the cap, and reported."""
+    _two_samples(tmp_path)
+    meta = tmp_path / "s3.metadata.jsonl"
+    rows = [json.loads(x) for x in meta.read_text().splitlines()]
+    rows[0]["title_group"] = "nl"                                   # c1 shares the title of a1, a2
+    meta.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    cfg = {"input_dir": str(tmp_path), "samples": ["s2", "s3"], "excerpt_chunks": 12,
+           "max_excerpts_per_document": 5, "max_excerpts_per_title_group": 3}
+    nl = [d for d in semant.iter_documents(cfg) if d.collection == "nl"]
+    assert len(nl) == 3
+    # round 0: a1, a2 (s2, kept) and c1 (s3); the cap of 3 then stops further rounds
+    assert sorted((d.meta["sample"], d.meta["excerpt_index"]) for d in nl) == [("s2", 0), ("s2", 0), ("s3", 0)]
+    assert semant.STATS["largest_title_groups"]["nl"] == 3
+    tight = list(semant.iter_documents({**cfg, "max_excerpts_per_title_group": 1}))
+    assert {d.provenance["kramerius_uuid"] for d in tight if d.collection == "nl"} == {"uuid:a1", "uuid:a2"}
+    assert semant.STATS["title_groups_over_cap_by_base_excerpts"] == {"nl": 2}
+
+
+def test_versioned_sources_must_be_prepared(area):
+    _write_source(area / "sources", "wikipedia", [make_doc(1, random_text(1))])
+    _write_source(area / "sources", "ud", [make_doc(2, random_text(2), source="ud")])
+    cfg = {"sources_dir": "v9", "build": {"versioned_sources": ["wikipedia"]}}
+    with pytest.raises(SystemExit, match="wikipedia"):
+        build_mod.source_files(cfg, None)
+    _write_source(area / "sources" / "v9", "wikipedia", [make_doc(3, random_text(3))])
+    files = build_mod.source_files(cfg, None)
+    assert [str(f.relative_to(area / "sources")) for f in files] == ["ud.jsonl.gz", "v9/wikipedia.jsonl.gz"]
+
+
+def test_polite_session_counts_pages_missing_from_the_cache(tmp_path):
+    from czech_corpus.utils import PoliteSession
+    s = PoliteSession(tmp_path, cache_only=True)
+    assert s.get_text("https://example.invalid/a") is None and s.uncached == 1 and s.failures == 0
+
+
+def test_polite_session_live_text_equals_the_cached_text(tmp_path, monkeypatch):
+    """A page fetched live reads the same as its replay from the cache (no CR left), so a crawl
+    and a cache-only rerun of it give the same documents."""
+    from czech_corpus.utils import PoliteSession
+
+    class R:
+        status_code = 200
+        encoding = None
+        text = "první\r\nřádek\r\n\r\ndruhý\rodstavec"
+
+        def raise_for_status(self):
+            pass
+
+    s = PoliteSession(tmp_path, delay=0)
+    monkeypatch.setattr(s.session, "get", lambda url, timeout: R())
+    live = s.get_text("https://example.invalid/p")
+    replay = PoliteSession(tmp_path, cache_only=True).get_text("https://example.invalid/p")
+    assert live == replay == "první\nřádek\n\ndruhý\nodstavec"

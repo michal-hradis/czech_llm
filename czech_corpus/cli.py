@@ -74,6 +74,9 @@ def cmd_prepare(args) -> None:
             "seconds": round(time.time() - t0, 1),
             "git_commit": git_commit(),
         }
+        stats = getattr(adapter, "STATS", None)   # what the adapter reports about its run
+        if stats:
+            manifest["adapter_stats"] = stats
         out.with_suffix("").with_suffix(".manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"{name}: {n} documents -> {out}", file=sys.stderr)
