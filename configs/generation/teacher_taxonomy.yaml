@@ -1,0 +1,36 @@
+# Category proposals for a collection of passages (cls.taxonomy_generate, #34), route teacher:
+# 5-12 short passages of different documents in 2-6 keyword-hint clusters; one teacher call names
+# exactly n_categories categories and assigns every passage (czech_gen.teacher_ext.taxonomy,
+# docs/teacher_generation_ext.md). A smoke run (mode: smoke): Gemma 4 31B IT (Apache 2.0) through
+# OpenRouter, thinking off. Labels are silver (no judge).
+#
+#   D=$CZECH_CORPUS_DATA/generation/teacher-taxonomy-smoke
+#   uv run czech-gen sample      --config configs/generation/teacher_taxonomy.yaml --out $D
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_taxonomy.yaml --out $D
+name: teacher-taxonomy
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 3434
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  cls.taxonomy_generate:
+    n: 24
+    route: teacher
+    sampler: taxonomy_collection
+    generator: taxonomy_teacher
+    item_words: [15, 80]             # one passage
+    n_items: [5, 12]                 # at least two per category
+    stray_share: 0.15                # one passage without hint words (a candidate for jiné)
+    parameters:
+      structure: flat
+      n_categories: {choice: {2: 1, 3: 2, 4: 2, 5: 1, 6: 1}}
+      assign_items: {choice: {true: 3, false: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}

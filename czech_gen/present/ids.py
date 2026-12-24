@@ -83,10 +83,24 @@ def remap_target(ttype: str, target: dict, view: IdView) -> dict:
             t["per_item"] = {s(c): per[c] for c in view.order if c in per}
     elif ttype == "records":                  # fields that name an item (a document id)
         idf = [k for k, v in (t.get("fields") or {}).items() if isinstance(v, dict) and v.get("type") == "id"]
+        # fields listing items (cls.taxonomy_generate): ids in presentation order, records by their first item
+        lists = [k for k, v in (t.get("fields") or {}).items() if isinstance(v, dict) and v.get("type") == "ids"]
         for r in t.get("records") or []:
             for k in idf:
                 if r.get(k) is not None and str(r[k]) in view.to_shown:
                     r[k] = s(r[k])
+            for k in lists:
+                if isinstance(r.get(k), list):
+                    r[k] = sorted((str(x) for x in r[k]), key=lambda c: pos.get(c, len(pos)))
+        if lists:
+            k0 = lists[0]
+            first = lambda r: min((pos.get(c, len(pos)) for c in r.get(k0) or []), default=len(pos))
+            t["records"] = sorted(t.get("records") or [], key=lambda r: (str(r.get("kategorie", "")).casefold() == "jiné",
+                                                                          first(r)))
+            for r in t["records"]:
+                for k in lists:
+                    if isinstance(r.get(k), list):
+                        r[k] = [s(x) if x in view.to_shown else x for x in r[k]]
     elif ttype in ("spans", "verdict"):
         key = "spans" if ttype == "spans" else "evidence"
         for sp in t.get(key) or []:

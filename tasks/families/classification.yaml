@@ -449,6 +449,28 @@ tasks:
         assignment. The judge checks that names are distinct, cover their items and do not
         overlap.
       resources: [wikipedia_markup, teacher_llm, judge_llm]
+      routes:
+        teacher:
+          method: teacher
+          description: >-
+            Collections without a known grouping (no Wikipedia categories or rubrics in the v0.2
+            pool), czech_gen.teacher_ext.taxonomy: 5-12 passages of 15-80 words from different
+            documents and split components (news, periodical, encyclopedic, web, administrative),
+            chosen so that the keyword hints of cls.topic form n_categories (2-6) clusters of at
+            least two passages; in 15 % of the collections one passage without any hint word is
+            added. The hints only build the collection (kept as a diagnostic, never in the target).
+            One teacher call names exactly n_categories categories (at most four words, a one-line
+            description) and assigns every passage to one of them or to an extra "jiné". Flat
+            taxonomies only; with assign_items false the target keeps names and descriptions.
+            Silver: no judge.
+          select: {genre: [news, periodical, encyclopedic, web, administrative]}
+          length_words: [80, 1200]
+          resources: [dataset_contemporary, dataset_historical, teacher_llm]
+          validation:
+            - every passage in exactly one category (jiné for at most a quarter of them)
+            - exactly n_categories named categories, each with a passage
+            - names distinct, non-empty, at most four words; a one-line description
+            - records ordered by their first passage, jiné last
     validation:
       evaluation: {approach: [reference, judge], notes: "grouping vs. known sources automatic; category names by judge"}
       target: [every item assigned exactly once, number of categories as requested, judge accepts names and descriptions, names <= 4 words]
@@ -461,6 +483,10 @@ tasks:
     instructions:
       - {text: "Navrhni pro tyto texty {n_categories} kategorie, krátce každou popiš a uveď, které texty do ní patří.", style: descriptive}
       - {text: "Jak bys tyhle články rozdělil do skupin? Stačí pár krátkých názvů skupin a čísla článků.", style: user_request}
+      - {text: "Rozděl tyto texty do {n_categories} skupin. Každou skupinu pojmenuj nejvýše čtyřmi slovy, jednou větou ji popiš a uveď, které texty do ní patří.", style: descriptive}
+      - {text: "Navrhni {n_categories} kategorie, do kterých by se dalo roztřídit těchto několik textů, a ke každé připoj krátký popis.", style: terse}
+      - {text: "Jaké kategorie by se pro tuhle sbírku textů hodily? Potřebuju jich {n_categories}, každou s krátkým popisem a se seznamem textů, které do ní patří.", style: user_request}
+      - {text: "Navrhni pro následující texty rubriky: ke každé název, stručný popis a texty, které do ní patří.", style: terse}
     examples:
       - input:
           items: {"1": "Obecná škola v Lhotě bude rozšířena o třetí třídu.", "2": "V noci na pondělí vyhořela stodola rolníka Jana Hájka.", "3": "Výroční trh v Chrudimi se letos koná 12. října.", "4": "Okresní školní rada jmenovala nového řídícího učitele v Kostelci.", "5": "Požár v Bystřici zničil tři stavení; škoda se odhaduje na 8 000 K."}

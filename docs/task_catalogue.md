@@ -6468,6 +6468,7 @@ Propose a small set of category labels (a flat or two-level taxonomy) for a coll
 | Canonical target | `records` – One record per category - kategorie (name), popis (one-line description), polozky (list of item ids); every item in exactly one category (or in jiné). |
 | Representations | **json** (default), lines, markdown_table |
 | Generation | **hybrid** – For collections with a known grouping the partition is deterministic and the teacher only names and describes the groups; otherwise the teacher proposes the taxonomy and the assignment. The judge checks that names are distinct, cover their items and do not overlap. |
+| Route `teacher` | **teacher** – Collections without a known grouping (no Wikipedia categories or rubrics in the v0.2 pool), czech_gen.teacher_ext.taxonomy: 5-12 passages of 15-80 words from different documents and split components (news, periodical, encyclopedic, web, administrative), chosen so that the keyword hints of cls.topic form n_categories (2-6) clusters of at least two passages; in 15 % of the collections one passage without any hint word is added. The hints only build the collection (kept as a diagnostic, never in the target). One teacher call names exactly n_categories categories (at most four words, a one-line description) and assigns every passage to one of them or to an extra "jiné". Flat taxonomies only; with assign_items false the target keeps names and descriptions. Silver: no judge. |
 | Evaluation | reference, judge – grouping vs. known sources automatic; category names by judge |
 | Benchmark candidate | no |
 
@@ -6481,6 +6482,10 @@ Propose a small set of category labels (a flat or two-level taxonomy) for a coll
 
 - „Navrhni pro tyto texty {n_categories} kategorie, krátce každou popiš a uveď, které texty do ní patří.“ *(descriptive)*
 - „Jak bys tyhle články rozdělil do skupin? Stačí pár krátkých názvů skupin a čísla článků.“ *(user_request)*
+- „Rozděl tyto texty do {n_categories} skupin. Každou skupinu pojmenuj nejvýše čtyřmi slovy, jednou větou ji popiš a uveď, které texty do ní patří.“ *(descriptive)*
+- „Navrhni {n_categories} kategorie, do kterých by se dalo roztřídit těchto několik textů, a ke každé připoj krátký popis.“ *(terse)*
+- „Jaké kategorie by se pro tuhle sbírku textů hodily? Potřebuju jich {n_categories}, každou s krátkým popisem a se seznamem textů, které do ní patří.“ *(user_request)*
+- „Navrhni pro následující texty rubriky: ke každé název, stručný popis a texty, které do ní patří.“ *(terse)*
 
 **Example 1** (representation `json`; structure: flat; n_categories: 3; assign_items: True):
 

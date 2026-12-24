@@ -1198,6 +1198,33 @@ tasks:
     input: [{field: items, kind: items}]
     shuffle: true
 
+  cls.taxonomy_generate:
+    partition: {assign_items: [true, false]}
+    input_placeholders: [n_categories]
+    stated:
+      - param: n_categories
+        text: ["Kategorií má být přesně {n_categories}.", "Počet kategorií: {n_categories}."]
+      - param: names
+        note: a name of at most four words, a one-line description
+        text: ["Každou kategorii pojmenuj nejvýše čtyřmi slovy a popiš jedním řádkem.", "Název kategorie má mít nejvýše čtyři slova, popis jeden řádek."]
+      - param: assign_items
+        when: {assign_items: [true]}
+        text: ["U každé kategorie uveď označení textů, které do ní patří; každý text patří právě do jedné.", "Ke každé kategorii vypiš texty, které do ní patří, každý text právě jednou."]
+      - param: assign_items
+        when: {assign_items: [false]}
+        text: ["Texty do kategorií nepřiřazuj, stačí názvy a popisy.", "Stačí názvy kategorií s popisem, bez přiřazení textů."]
+      - param: other
+        when: {assign_items: [true]}
+        note: jiné for a passage that fits no category, not counted
+        text: ["Text, který se nehodí do žádné kategorie, zařaď do kategorie „jiné“; ta se do počtu nepočítá.", "Co nepatří nikam, dej do zvláštní kategorie „jiné“, která se nepočítá."]
+      - param: order
+        note: categories ordered by their first passage
+        text: ["Kategorie uváděj v pořadí, v jakém se v textech objevují poprvé.", "Kategorie seřaď podle prvního textu, který do nich patří."]
+    unstated: {structure: flat only (two_level is not generated)}
+    supported: {structure: [flat]}
+    input: [{field: items, kind: items}]
+    shuffle: true
+
   tr.translate:
     partition: {}
     stated:
