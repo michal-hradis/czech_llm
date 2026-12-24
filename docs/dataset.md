@@ -30,9 +30,11 @@ valid on training data drawn from the later one. `configs/sources.v0.3.yaml` set
 * A new document joined to a v0.2 component (group, Kramerius uuid, exact or near duplicate,
   partial overlap) **inherits that component's split**. Components with no v0.2 document are
   split by hash as before.
-* If a new document would join v0.2 components of different splits, the new documents of that
-  component are left out (`base.new_documents_removed_for_split_conflicts` in `build.json`).
-  Two v0.2 documents of different splits in one component fail the build.
+* New documents are added one at a time (in source-priority and id order). A new document whose
+  own group, Kramerius uuid or links would join components of two different v0.2 splits is left
+  out, with its links; the other new documents of its work stay
+  (`base.new_documents_removed_for_split_conflicts` in `build.json`). Two v0.2 documents of
+  different splits in one component fail the build.
 * **Fail-closed checks** after the split (`build.json` `base.checks`): every v0.2 document is
   present in its v0.2 split, no component spans two splits, and for each benchmark in
   `build.benchmarks` (bench-0.1, bench-0.2) every benchmark document is present and no new

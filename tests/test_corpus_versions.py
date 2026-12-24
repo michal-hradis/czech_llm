@@ -65,7 +65,7 @@ def test_base_documents_keep_their_splits_and_new_ones_inherit(area):
         make_doc("same-group", random_text(901), group=t["group_id"]),                 # joins a test group
         make_doc("near", tr["text"] + " Krátký dodatek na konci.", group="other", origin="ocr"),
         # in a second test document's group and a near copy of a train document: it would join a
-        # test and a train component, so it is left out (with any new document in that component)
+        # test and a train component, so it is left out (and only it)
         make_doc("bridge", base[train[1]]["text"] + " Jiný konec.", group=base[test[1]]["group_id"],
                  origin="ocr"),
     ] + [make_doc(f"n{k}", random_text(1000 + k), group=f"new{k}") for k in range(60)]
@@ -78,10 +78,32 @@ def test_base_documents_keep_their_splits_and_new_ones_inherit(area):
     assert rows["wikipedia:same-group"]["split"] == "test"
     assert rows["wikipedia:near"]["split"] == tr["split"]
     assert "wikipedia:bridge" not in rows          # would join a train and a test component
+    assert rows["wikipedia:same-group"]["split"] == "test"
     assert {rows[f"wikipedia:n{k}"]["split"] for k in range(60)} == {"train", "validation", "test"}
     info = json.loads((area / "dataset" / "v2" / "build.json").read_text())["base"]
-    assert info["new_documents_removed_for_split_conflicts"] >= 1
+    assert info["new_documents_removed_for_split_conflicts"] == 1
     assert info["checks"]["base_documents_in_place"] == len(base)
+
+
+def test_only_the_bridging_document_is_left_out(area):
+    """A work with new pages: one page also overlaps a document of another split. Only that page
+    is left out; the other new pages of the work keep the work's split."""
+    base = _base(area)
+    t = next(r for r in base.values() if r["split"] == "test")
+    tr = next(r for r in base.values() if r["split"] == "train")
+    new = [make_doc(f"p{k}", random_text(700 + k), group=t["group_id"]) for k in range(5)]
+    new.append(make_doc("p9", tr["text"] + " Jiný konec stránky.", group=t["group_id"], origin="ocr"))
+    _write_source(area / "sources" / "v9", "wikipedia", new)
+    rows = _rows(build_mod.build("v2", None, {**CFG, "sources_dir": "v9",
+                                              "build": {**CFG["build"], "base_version": "v1"}}))
+    assert "wikipedia:p9" not in rows
+    assert all(rows[f"wikipedia:p{k}"]["split"] == "test" for k in range(5))
+
+
+def test_conflict_between_base_documents_fails():
+    nodes = {"a": ["group:g"], "b": ["group:g"]}
+    with pytest.raises(build_mod.SplitConflict):
+        build_mod.assign_with_base([], nodes, [], {"a": "train", "b": "test"}, set(), print)
 
 
 def test_new_duplicate_of_a_base_document_is_dropped_not_the_base(area):

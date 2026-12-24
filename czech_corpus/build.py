@@ -239,31 +239,58 @@ def components(nodes: dict[str, list[str]], edges: list[tuple[str, str, str | No
 
 def assign_with_base(docs: list[dict], nodes: dict[str, list[str]], edges: list, base_split: dict[str, str],
                      new_ids: set[str], log) -> tuple[UnionFind, set[str]]:
-    """Every base document keeps its split. A component with base documents of two splits gets
-    no new documents: the new documents in it are removed (they would join a train and a test
-    component) and the components are recomputed. A conflict among base documents alone fails."""
+    """Every base document keeps its split. The base documents and the edges among them are
+    joined first (two base documents of different splits in one component fail the build). Then
+    the new documents are added one at a time, in the order of ``nodes`` (each edge belongs to
+    the later of its new documents): a new document whose own nodes and edges would join
+    components of two different base splits is left out, with its edges; the rest stay."""
+    uf = UnionFind()
+    pin: dict[str, str] = {}
+
+    def join(keys: list[str]) -> None:
+        split = None
+        for k in keys:
+            sp = pin.pop(uf.find(k), None)
+            if sp and split and sp != split:
+                raise SplitConflict(f"base documents of different splits share a component: {keys[:4]}")
+            split = sp or split
+        for k in keys[1:]:
+            uf.union(keys[0], k)
+        if split:
+            pin[uf.find(keys[0])] = split
+
+    for doc_id, ns in nodes.items():
+        if doc_id in base_split:
+            join(["doc:" + doc_id, *ns])
+            root = uf.find("doc:" + doc_id)
+            if pin.get(root, base_split[doc_id]) != base_split[doc_id]:
+                raise SplitConflict(f"base document {doc_id} joins a component of another split")
+            pin[root] = base_split[doc_id]
+    owned: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for x, y, owner in edges:
+        if owner is None:
+            join([x, y])
+        else:
+            owned[owner].append((x, y))
     removed: set[str] = set()
-    for _ in range(20):
-        uf = components(nodes, edges, removed)
-        splits_of: dict[str, set[str]] = defaultdict(set)
-        members: dict[str, list[str]] = defaultdict(list)
-        for doc_id in nodes:
-            if doc_id in removed:
-                continue
-            r = uf.find("doc:" + doc_id)
-            members[r].append(doc_id)
-            if doc_id in base_split:
-                splits_of[r].add(base_split[doc_id])
-        bad = [r for r, sp in splits_of.items() if len(sp) > 1]
-        if not bad:
-            return uf, removed
-        drop = {d for r in bad for d in members[r] if d in new_ids}
-        if not drop:
-            raise SplitConflict(f"base documents of different splits share a component: {bad[:3]}")
-        log(f"{len(bad)} components would join base documents of different splits; "
-            f"removing the {len(drop)} new documents in them")
-        removed |= drop
-    raise SplitConflict("split conflicts did not resolve")
+    n_conflicts = 0
+    for doc_id, ns in nodes.items():
+        if doc_id not in new_ids:
+            continue
+        own = [(x, y) for x, y in owned.get(doc_id, ())
+               if x[4:] not in removed and y[4:] not in removed]
+        keys = ["doc:" + doc_id, *ns, *(k for e in own for k in e)]
+        splits = {pin[r] for r in {uf.find(k) for k in keys} if r in pin}
+        if len(splits) > 1:
+            removed.add(doc_id)
+            n_conflicts += 1
+            continue
+        join(["doc:" + doc_id, *ns])
+        for x, y in own:
+            join([x, y])
+    if removed:
+        log(f"{n_conflicts} new documents would join components of different base splits; left out")
+    return uf, removed
 
 
 def project_exclusions(bench_dir: Path, docs: list[dict], base_component: dict[str, str]) -> dict:
@@ -329,8 +356,13 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
                          ["kramerius:" + u for u in sorted(kramerius_uuids(d))]
     edges: list[tuple[str, str, str | None]] = []     # (node, node, the new document that made it)
 
+    order = {d["id"]: i for i, d in enumerate(docs)}
+
     def owner(*ids: str) -> str | None:
-        return next((i for i in ids if i in new_ids), None)
+        """The document an edge belongs to: the later new document (assign_with_base adds new
+        documents in this order), None for an edge between base documents."""
+        new = [i for i in ids if i in new_ids]
+        return max(new, key=order.__getitem__) if new else None
 
     # 2) exact duplicates (normalized text) ----------------------------------------
     seen: dict[bytes, str] = {}
