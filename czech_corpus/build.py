@@ -194,11 +194,19 @@ def jaccard(a: set[str], b: set[str]) -> float:
 
 def source_files(config: dict, sources: list[str] | None) -> list[Path]:
     """Prepared source files: from ``sources/<sources_dir>/`` when the config names one (v0.3),
-    else, or for a source not prepared there, from ``sources/`` (the v0.1/v0.2 inputs)."""
+    else, or for a source not prepared there, from ``sources/`` (the v0.1/v0.2 inputs). A source
+    in ``build.versioned_sources`` must be in ``sources/<sources_dir>/``."""
     found = {f.name.split(".")[0]: f for f in SOURCES_DIR.glob("*.jsonl.gz")}
     sub = config.get("sources_dir")
     if sub:
-        found.update({f.name.split(".")[0]: f for f in (SOURCES_DIR / sub).glob("*.jsonl.gz")})
+        versioned = {f.name.split(".")[0]: f for f in (SOURCES_DIR / sub).glob("*.jsonl.gz")}
+        # sources this version prepares anew must not silently fall back to the old inputs
+        required = set((config.get("build") or {}).get("versioned_sources") or [])
+        missing = sorted(k for k in required - set(versioned) if not sources or k in sources)
+        if missing:
+            raise SystemExit(f"prepared sources missing from {SOURCES_DIR / sub}: {missing} "
+                             f"(build.versioned_sources; prepare them first)")
+        found.update(versioned)
     return [found[k] for k in sorted(found) if not sources or k in sources]
 
 
@@ -539,6 +547,7 @@ def build(version: str, sources: list[str] | None, config: dict) -> Path:
         if mf.exists():
             m = json.loads(mf.read_text(encoding="utf-8"))
             m["file"] = str(f.relative_to(SOURCES_DIR))
+            m["sha256"] = hashlib.sha256(f.read_bytes()).hexdigest()
             manifests[f.name.split(".")[0]] = m
     from .cli import git_commit
     build_info = {

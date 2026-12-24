@@ -120,6 +120,12 @@ def _iso_date(date_s: str | None, fallback_year: int) -> tuple[int, str | None]:
     return fallback_year, None
 
 
+# of the last run (the prepare manifest records it as adapter_stats): requests_failed counts
+# pages skipped after repeated errors (tolerate_errors), pages_not_in_cache the pages a cache_only
+# replay could not find (a failed page of the crawl, or one never fetched)
+STATS: dict = {}
+
+
 def iter_documents(cfg: dict) -> Iterator[Document]:
     seed = cfg.get("seed", 0)
     sessions_per_term = int(cfg.get("sessions_per_term", 6))
@@ -130,7 +136,8 @@ def iter_documents(cfg: dict) -> Iterator[Document]:
     max_empty_pages = int(cfg.get("max_empty_pages", 3))
     max_empty_sessions = int(cfg.get("max_empty_sessions", 3))
     s = PoliteSession(RAW_DIR / "psp" / "http_cache", delay=float(cfg.get("delay", 1.0)),
-                      encoding="cp1250", cache_only=bool(cfg.get("cache_only", False)))
+                      encoding="cp1250", cache_only=bool(cfg.get("cache_only", False)),
+                      tolerate_errors=bool(cfg.get("tolerate_errors", False)))
     terms = _terms(s)
     only = cfg.get("terms")
     if only:
@@ -138,6 +145,8 @@ def iter_documents(cfg: dict) -> Iterator[Document]:
     # Slovak legislatures (SNR, NR SR, Slovak Diet 1939) record debates in Slovak
     skip = re.compile(cfg.get("skip_terms_regex", r"(snr|\d{4}nr|ssr|ssk)$"))
     terms = [t for t in terms if not skip.search(t)]
+    STATS.clear()
+    STATS.update(terms=len(terms), pages_fetched=0, requests_failed=0, pages_not_in_cache=0)
     for term in terms:
         term_year = int(term[:4])
         sessions = [sess for idx in _stenprot_indexes(s, term) for sess in _sessions(s, idx)]
@@ -193,3 +202,5 @@ def iter_documents(cfg: dict) -> Iterator[Document]:
                 used_sessions += 1
             elif no_text:
                 empty_sessions += 1
+        STATS.update(terms=len(terms), pages_fetched=s.fetched, requests_failed=s.failures,
+                     pages_not_in_cache=s.uncached)
