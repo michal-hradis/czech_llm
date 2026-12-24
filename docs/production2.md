@@ -231,10 +231,10 @@ false`; responses cut at the template's `<|im_end|>` 151645 and ended with `data
 | export | examples | prompt | response | total | p50 / p95 / p99 / max total | over 4,096 |
 |---|---:|---:|---:|---:|---|---:|
 | prod2-export | 485,568 | 226,426,501 | 63,023,213 | 289,449,714 | 510 / 1,271 / 1,701 / 5,676 | 19 (16 topic segmentation, 2 article split, 1 events) |
-| prod-export-v3 | 1,403,612 | 630,839,271 | 177,073,311 | 807,912,582 | 482 / 1,283 / 1,755 / 15,734 | 173 |
+| prod-export-v3 | 1,403,100 | 630,471,829 | 177,053,301 | 807,525,130 | 482 / 1,283 / 1,755 / 15,734 | 173 |
 
-After the length filter: prod2 485,549 examples and 289,359,875 tokens; v3 1,403,439 examples
-and 806,988,312 tokens.
+After the length filter: prod2 485,549 examples and 289,359,875 tokens; v3 1,402,927 examples
+and 806,600,860 tokens.
 
 | family | examples | prompt tokens | response tokens | total | share of tokens |
 |---|---:|---:|---:|---:|---:|
