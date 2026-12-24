@@ -18,15 +18,17 @@
                  (stated, format, empty) and a response that breaks 0-2 of them
 * paraphrase.py  sem.paraphrase_identify: pairs from accepted paraphrases (rw.paraphrase) and
                  claims (ext.atomic_claims), negatives by known edits or a neighbouring passage
+* assertion.py   sem.assertion_status: statements made from single-cue sentences by cue rules,
+                 labelled blind by a teacher that must agree
 
 The shared perturbation primitives are in czech_gen/perturb.py. See docs/generation_evaluation.md.
 """
 
 from __future__ import annotations
 
-from . import claims, compliance, injected, paraphrase, responses, second, verbalized
+from . import assertion, claims, compliance, injected, paraphrase, responses, second, verbalized
 
-MODULES = (responses, claims, compliance, second, verbalized, injected, paraphrase)
+MODULES = (responses, claims, compliance, second, verbalized, injected, paraphrase, assertion)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

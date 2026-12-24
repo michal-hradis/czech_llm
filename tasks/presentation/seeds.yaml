@@ -355,6 +355,8 @@ seeds:
   sem.paraphrase_identify:
     0: {states: [_labels], renderings: [label_only], format: own}
     1: {exclude: "graded mode (0-5), not generated"}
+  sem.assertion_status:
+    1: {when: {n_statements: [1]}}
   eval.instruction_compliance:
     3: {states: [_labels]}
   sem.multi_passage_qa:

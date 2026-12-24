@@ -38,6 +38,7 @@ Status: **prod** = in a production config of the first dataset ([production.md](
 | `sem.version_diff` | `version_with_edits` → `version_differences` | hybrid | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
 | `tr.error_detect` | `translation_with_errors` → `translation_corrections` | hybrid | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
 | `sem.paraphrase_identify` (binary) | `paraphrase_pairs` → `paraphrase_verifier` | hybrid (construction + blind teacher agreement) | `eval_paraphrase.yaml` | smoke |
+| `sem.assertion_status` | `assertion_statements` → `assertion_status_teacher` | hybrid (cue rules + blind teacher agreement) | `eval_assertion.yaml` | smoke |
 
 Inputs and targets:
 
@@ -58,6 +59,7 @@ Inputs and targets:
 | `sem.version_diff` | version A (period passage) and B (its modernization) with 0–4 differences | records A, B |
 | `tr.error_detect` | source (teacher's en / de translation) and a Czech translation with 0–3 errors | text_edit: the original Czech passage |
 | `sem.paraphrase_identify` | text_a (a source span) and text_b | parafráze / není parafráze; the differing property as the reason |
+| `sem.assertion_status` | a passage (1–6 sentences) and 1–5 numbered statements | one of six statuses per statement |
 
 ## Flawed responses (`eval.response_errors`, `eval.refine`)
 
@@ -279,6 +281,31 @@ name the upstream record (`generation.upstream`); the answers are in `target.ver
 changed wording; `label_with_reason` is not presented yet (no format clauses).
 Not generated: the graded mode (instruction seed 1, excluded), entity and role swaps.
 
+## Assertion status (`sem.assertion_status`)
+
+`assertion.py`, `eval_assertion.yaml`. The catalogue's cue-rule route; the teacher is a blind
+labeller that must agree with the rules (`label_from: agreement`, the default; `verifier` takes
+its labels and keeps the construction as a diagnostic).
+
+| Status | Rule (exactly one cue in the sentence, regular expressions) | Statement |
+|---|---|---|
+| tvrzení připsané jinému | "X uvedl / řekl / tvrdí ..., že Y."; "Y, řekl X."; prý / údajně | Y; the sentence without the word |
+| pouze možnost | one of možná, pravděpodobně, zřejmě, snad, nejspíš(e), patrně; "Je možné / pravděpodobné, že Y." | the sentence without the word; Y |
+| pouze podmínka nebo předpoklad | "Pokud / Jestliže / Jestli X, (pak) Y."; "Y, pokud X." (Y in the indicative, affirmative) | Y |
+| text to popírá | one negated verb of the table above (no negated modals, no contrast "ale / nýbrž / jen", no "zatím / dosud") | the affirmative sentence |
+| text to tvrdí | no cue at all (no negation, hedge, condition, conditional mood, modal, attribution, quotation) | the sentence |
+| názor | no rule: the teacher's "opinion" for an asserted sentence is a disagreement | |
+
+Sentences are not used when they are questions, contain quotations, start a clause with a verb,
+clitic or a discourse word (A, Ale, To, On ...), speak in the first or second person, or end in a
+short reporting tag. The hedge / negation must lie before the first comma (not in a relative
+clause). Each statement is a `replace_spans` transform of its source span, so instance validation
+recomputes it; the generator re-runs the rules on the source sentence. A passage is 1–6 sentences
+of one paragraph with at least one cued statement (or, at `plain_share`, only asserted ones);
+`n_statements` is fixed to the number found (≤ the configured one). With one statement and
+agreement, the target keeps a reason naming the cue (not presented yet, as above). Not generated: "názor" constructions, minimal pairs,
+teacher-written statements of multi-cue clauses, the UD-parse route.
+
 ## Checks and presentation
 
 On top of the common record checks ([generation.md](generation.md#validation)):
@@ -311,7 +338,7 @@ The deterministic configs (`eval_responses*`, `eval_compliance*`) need only acce
 ([teacher_generation.md](teacher_generation.md#running)) before `generate` for the projections.
 `eval_claims_second_verifier.yaml` and `eval_claims_verbalized.yaml` read an earlier
 `eval_claims_teacher.yaml` run. Production: `prod_eval.yaml` runs after all other production runs.
-Tests: `tests/test_eval_{responses,compliance,claims,verbalized,injected,paraphrase}.py`.
+Tests: `tests/test_eval_{responses,compliance,claims,verbalized,injected,paraphrase,assertion}.py`.
 
 ## Limitations
 
@@ -327,6 +354,8 @@ Tests: `tests/test_eval_{responses,compliance,claims,verbalized,injected,paraphr
 - **Injected facts are easy to spot:** added sentences come from unrelated documents.
 - **Paraphrase pairs inherit the upstream style:** typos of a teacher paraphrase stay in
   positives; meaning changes are filtered only as far as one blind verifier catches them.
+- **Assertion status covers clean single-cue sentences** and skews towards asserted and attributed
+  statements; most passages have one or two statements.
 - **Silver stays silver:** a teacher upstream record makes the record silver. Claim decomposition,
   kinds and sentence labels are one teacher's; the second verifier covers only verification and
   removes only disagreements.
