@@ -1,0 +1,35 @@
+# Minimal pairs (gen.minimal_pairs, #28/#33), route ud_gold: 1-3 consecutive sentences of a UD
+# Czech treebank paragraph changed in exactly one property by rule from the manual annotation
+# (czech_gen.det.minimal_pairs, docs/generation_deterministic.md):
+#   negation   the predicate of a one-clause sentence negated with a form attested in the UD treebanks
+#   date       an explicit new date / year (one sentence) or every year shifted by 1-10 years
+#   quantity   a number in digits replaced within its agreement class, or every number x10
+# Every changed sentence is re-analysed with UDPipe (the #52 model; uv sync --extra morph). No
+# teacher, so a production run.
+#
+#   D=$CZECH_CORPUS_DATA/generation/det-minimal-pairs
+#   uv run czech-gen sample   --config configs/generation/det_minimal_pairs.yaml --out $D
+#   uv run czech-gen generate --config configs/generation/det_minimal_pairs.yaml --out $D
+#   uv run czech-gen validate --config configs/generation/det_minimal_pairs.yaml --out $D --complete
+name: det-minimal-pairs
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 2833
+tasks:
+  gen.minimal_pairs:
+    n: 240
+    route: ud_gold
+    sampler: minimal_pair_passages
+    generator: minimal_pair_rules
+    length_words: [5, 40]
+    max_sentences: 3
+    edge_share: 0.1
+    annotation:                  # the UDPipe re-check (the store itself is not read)
+      store: generation/annotations/udpipe-czech-pdt-2.5-v0.2     # relative to the data root
+      model: resources/udpipe/czech-pdt-ud-2.5-191206.udpipe
+    parameters:
+      # drawn per document; a document without a usable date or number gives no instance, so the
+      # weights compensate (v0.2 train: about 45 % negation, 30 % date, 25 % quantity accepted)
+      property: {choice: {negation: 2, date: 3, quantity: 5}}
