@@ -127,6 +127,8 @@ class Run:
                 raise ValueError(f"{tid}: unknown sampler {spec.get('sampler')!r}")
             ups = from_tasks(spec)
             for up in ups:
+                if up == tid and cfg.get("upstream_runs"):
+                    continue          # the task's records of earlier runs (tr.translate reversed)
                 if up in self.specs:
                     if list(self.specs).index(up) >= list(self.specs).index(tid):
                         raise ValueError(f"{tid}: from_task {up!r} must be a task listed before it")
@@ -255,11 +257,16 @@ class Run:
         data to earlier runs (e.g. with another teacher, which a run directory cannot change)
         without using a document twice for a task, or, with passages_per_document > 1, without
         using a span of it twice. The continued runs must share the dataset build, the exclusions
-        and the mode."""
+        and the mode; a run on a later dataset version may also continue runs on its base version
+        (`build.base_version`), whose documents it contains unchanged under the same ids, if its
+        exclusions are the base run's carried over."""
         dirs = self.cfg.get("continues")
         if not dirs:
             return None
         mine = self.fingerprint_parts()
+        b = self.pool.base
+        base = {"dataset_version": b["version"], "dataset_build_sha256": b["build_sha256"],
+                "exclusions_sha256": self.pool.exclusions.base_sha256} if b else None
         used: dict[str, dict[str, list]] = {}
         for d in dirs:
             root = Path(d) if Path(d).is_absolute() else store.root.parent / d
@@ -267,8 +274,9 @@ class Run:
             if not run_json.exists():
                 raise StoreError(f"continues: {root} is not a run directory")
             theirs = json.loads(run_json.read_text(encoding="utf-8"))["fingerprint_parts"]
+            on_base = base is not None and all(theirs.get(k) == v for k, v in base.items())
             for k in ("dataset_version", "dataset_build_sha256", "exclusions_sha256", "mode", "splits", "purpose"):
-                if theirs.get(k) != mine.get(k):
+                if theirs.get(k) != mine.get(k) and not (on_base and k in base):
                     raise StoreError(f"continues: {root} has another {k} ({theirs.get(k)!r}, this run {mine.get(k)!r})")
             for inst in read_instances(root):
                 src = primary_source(inst)

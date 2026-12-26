@@ -301,6 +301,10 @@ their runs and are counted under `not_exported`:
   `conflicting_sufficiency` are dropped too (`upstream_excluded`). The response samplers also
   skip records that a content rule excludes, so new runs never take such an answer as correct.
 
+**Single records** can be left out with `drop_records` in the export config: the path of a JSON file
+`{record id: reason}`, kept with the runs. They are counted under `not_exported` by reason
+(`configs/presentation/export_prod3.yaml`).
+
 **No semantic filter at export.** Records come in validated by generation. The export enforces
 only format, identifier and grounding constraints, through the renderer and the catalogue's
 format checks in the displayed context, so an invalid presentation is never written.

@@ -120,7 +120,7 @@ Tests need no data (synthetic corpus in `tests/gen_corpus.py`): `uv run pytest t
 | [generation_evaluation.md](generation_evaluation.md) | evaluation, verification and refinement tasks (`czech_gen/evaluation/`, `perturb.py`) |
 | [generation_heldout.md](generation_heldout.md) | held-out compositions: evaluation routes and the guards that keep them out of training (`heldout.py`, `heldout_tasks.py`) |
 | [instructions.md](instructions.md) | presentation, instruction pools and the training export (`czech_gen/present/`) |
-| [pilot.md](pilot.md), [production.md](production.md), [production2.md](production2.md) | the generated datasets, their configs and reports |
+| [pilot.md](pilot.md), [production.md](production.md), [production2.md](production2.md), [production3.md](production3.md) | the generated datasets, their configs and reports |
 | [training.md](training.md) | student training on an export |
 
 `uv run czech-gen coverage` lists what is registered; `configs/generation/` holds one config
@@ -302,7 +302,9 @@ tasks:
   use a new directory. Teacher profiles are not part of it (records are pinned to their teacher).
 * **Continuation runs.** `continues: [other-run]` (sibling directory or path) makes each task skip
   the documents those runs sampled (with `passages_per_document > 1`: their spans), while still
-  counting them towards the cap. The runs must share build, exclusions, mode and splits. With the
+  counting them towards the cap. The runs must share build, exclusions, mode and splits, except that a
+  run on a later dataset version may continue runs on its base version (`build.json` `base`) when its
+  exclusions are the base's carried over. With the
   same specs and seed this adds exactly what a larger `n` would. Derived tasks draw on their
   parent's records, so a passage can recur across runs.
 * **Upstream runs.** `upstream_runs: [run, ...]` (top level; a path in which environment
@@ -311,7 +313,8 @@ tasks:
   repeating its upstream task (#108: language spans from #9 translations, inverse lemmatization
   from #9 teacher lemmas). Each upstream run must share this run's dataset version, build,
   exclusions, mode and splits; a missing run, an unset variable or a mismatch is an error. A
-  `from_task` must name a task listed earlier in the config or present in an upstream run.
+  `from_task` must name a task listed earlier in the config or present in an upstream run; with
+  `upstream_runs` it may be the task itself (reversed translations, `prod3_reverse.yaml`).
   The upstream runs are part of the fingerprint. `validate` resolves derived records against
   them too.
 * **Source rules.** `source_rules: [wikipedia_body]` cuts Wikipedia appendix sections (Odkazy,

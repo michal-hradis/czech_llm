@@ -1,0 +1,473 @@
+# Top-up of existing deterministic tasks from dataset v0.3 (#133). No teacher.
+# Task settings are those of the earlier production configs; passages those runs used are skipped (`continues`).
+name: prod3-topup-local
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1341
+source_rules: [wikipedia_body]
+continues: [pilot-local, pilot-local-2, prod-local, prod2-local, prod2-local-b, prod2-local-c]
+tasks:
+  corr.diacritics_restore:
+    n: 8000
+    sampler: strip_diacritics
+    generator: restore_diacritics
+    max_per_component: 3
+    length_words: [20, 150]
+    passages_per_document: 8
+    parameters:
+      removal:
+        choice: {full: 6, partial: 3, none: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+  corr.whitespace_hyphenation:
+    n: 8000
+    sampler: layout_reflow
+    generator: restore_layout
+    max_per_component: 3
+    length_words: [30, 200]
+    passages_per_document: 8
+    parameters:
+      operations:
+        choice: {all: 3, word_boundaries: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+  corr.spelling_correct:
+    n: 10000
+    sampler: spelling_noise
+    generator: spelling_inverse
+    length_words: [20, 150]
+    passages_per_document: 2
+    parameters:
+      error_types:
+        choice: {all: 4, typos: 1, orthography: 2, capitalization: 1}
+      n_errors:
+        choice: {0: 1, 1: 2, 2: 2, 3: 2, 4: 1, 6: 1}
+    mixture:
+      by: source
+      weights: {wikipedia: 1, butlcc: 1, ud: 1}
+  corr.punctuation_restore:
+    n: 8000
+    sampler: punctuation_strip
+    generator: restore_punctuation
+    length_words: [20, 150]
+    passages_per_document: 2
+    parameters:
+      scope:
+        choice: {commas_only: 1, all_punctuation: 1, punctuation_and_case: 2}
+  corr.ocr_correct:
+    n: 10000
+    sampler: ocr_passages
+    generator: ocr_reference
+    max_per_component: 4
+    length_words: [30, 200]
+    passages_per_document: 8
+    synthetic_from: transcription
+    parameters:
+      noise_level:
+        choice: {clean: 1, light: 3, medium: 3, heavy: 1}
+    mixture:
+      by: text_origin
+      weights: {transcription: 1}
+  corr.ocr_flag:
+    n: 5000
+    sampler: ocr_passages
+    generator: ocr_reference
+    max_per_component: 4
+    length_words: [30, 200]
+    passages_per_document: 8
+    synthetic_from: transcription
+    noise_levels: {clean: 1, light: 3, medium: 3}
+    mixture:
+      by: text_origin
+      weights: {transcription: 1}
+  corr.artifact_cleanup:
+    n: 6000
+    sampler: page_furniture
+    generator: artifact_removal
+    max_per_component: 3
+    length_words: [150, 400]
+    passages_per_document: 2
+    unchanged_share: 0.15
+    parameters:
+      artifact_types:
+        choice: {all: 6, running_head: 1, page_number: 1, catchword: 1, footnote_marker: 1}
+      return:
+        choice: {clean_text: 3, removed_lines: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+  corr.duplicate_remove:
+    n: 3000
+    sampler: duplicate_units
+    generator: duplicate_removal
+    passages_per_document: 3
+    max_per_component: 3
+    length_words: [60, 300]
+    parameters:
+      unit:
+        choice: {line: 1, sentence: 1, paragraph: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+  corr.ocr_select:
+    n: 4000
+    sampler: ocr_hypotheses
+    generator: best_hypothesis
+    passages_per_document: 3
+    max_per_component: 4
+    length_words: [60, 320]
+    n_hypotheses: [2, 4]
+    parameters:
+      misreadings:
+        choice: {any: 2, nonwords: 1}
+      margin:
+        choice: {clear: 2, small: 1}
+  corr.ocr_consolidate:
+    n: 4000
+    sampler: ocr_hypotheses
+    generator: consolidated_text
+    passages_per_document: 3
+    max_per_component: 4
+    length_words: [60, 320]
+    n_hypotheses: [2, 4]
+    redundant_share: 0.1
+    parameters:
+      misreadings:
+        choice: {any: 1, nonwords: 1}
+  seg.reorder:
+    n: 6000
+    sampler: reorder_units
+    generator: document_order_v2
+    max_per_component: 3
+    passages_per_document: 8
+    parameters:
+      unit:
+        choice: {sentence: 3, paragraph: 1, line: 1}
+      n_items:
+        choice: {3: 1, 4: 1, 5: 1, 6: 1, 7: 1}
+      id_style:
+        choice: {letters: 2, numbers: 1}
+    mixture:
+      by: text_origin
+      weights: {ocr: 1, transcription: 2, born_digital: 2}
+  seg.split:
+    n: 6000
+    sampler: split_units
+    generator: gold_segments
+    length_words: [20, 200]
+    passages_per_document: 2
+    parameters:
+      unit:
+        choice: {sentence: 3, paragraph: 1}
+  seg.intruder:
+    n: 4000
+    sampler: intruder_items
+    generator: inserted_item
+    max_per_component: 3
+    passages_per_document: 8
+    parameters:
+      may_be_none:
+        choice: {true: 1, false: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+  seg.insertion_point:
+    n: 4000
+    sampler: insertion_gaps
+    generator: removed_gap
+    max_per_component: 3
+    passages_per_document: 8
+    parameters:
+      may_be_none:
+        choice: {true: 1, false: 2}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+  seg.discontinuity:
+    n: 4000
+    sampler: line_defects
+    generator: defect_spans
+    max_per_component: 3
+    length_words: [60, 300]
+    passages_per_document: 2
+    parameters:
+      defect_types:
+        choice: {all: 4, duplicate: 1, gap: 1, swap: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+  ext.text_diff:
+    n: 5000
+    sampler: text_versions
+    generator: version_changes
+    max_per_component: 3
+    length_words: [40, 250]
+    passages_per_document: 2
+    lexicon_share: 0.5
+    parameters:
+      unit:
+        choice: {word: 1, sentence: 1}
+      n_changes:
+        choice: {0: 2, 1: 3, 2: 4, 3: 3, 4: 2, 5: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+  gen.infill:
+    n: 8000
+    sampler: infill_gaps
+    generator: masked_original
+    max_per_component: 3
+    length_words: [30, 250]
+    passages_per_document: 8
+    parameters:
+      gap_unit:
+        choice: {word: 3, sentence: 2, paragraph: 1}
+      n_gaps:
+        choice: {1: 3, 2: 1, 3: 1}
+      output_scope:
+        choice: {gap_only: 3, full_text: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+  cls.period_estimate:
+    n: 6000
+    sampler: period_passage
+    generator: metadata_period
+    max_per_component: 3
+    length_words: [30, 200]
+    passages_per_document: 2
+    parameters:
+      granularity:
+        choice: {period: 3, coarse: 1, decade: 1}
+      years_masked:
+        choice: {true: 4, false: 1}
+    mixture:
+      by: period
+      weights: {1800-1849: 1, 1850-1899: 1, 1900-1944: 1, 1945-1989: 1, 1990-2009: 1, 2010+: 1}
+  corr.capitalization_restore:
+    n: 4000
+    sampler: case_corruption
+    generator: restore_case
+    length_words: [10, 250]
+    parameters:
+      corruption:
+        choice: {lowercase: 4, uppercase: 1, sentence_start: 2, names: 2, mixed: 3, none: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 4
+    max_per_component: 3
+  corr.grammar_correct:
+    n: 8000
+    sampler: grammar_corruption
+    generator: grammar_inverse
+    select:
+      requires: [ud_annotation]
+    length_words: [5, 150]
+    sentences: [1, 3]
+    max_errors: 5
+    unchanged_share: 0.15
+    parameters:
+      error_source: synthetic
+      also_spelling:
+        choice: {false: 1, true: 1}
+    passages_per_document: 4
+  corr.numeric_normalize:
+    n: 5000
+    sampler: numeric_normalize_passages
+    generator: numeric_normalize
+    length_words: [10, 200]
+    synthetic_share: 0.35
+    parameters:
+      target_form:
+        choice: {iso_date: 2, digits: 3, words: 2}
+      expression_types:
+        choice: {dates: 2, numbers: 2, currency: 1, units: 1, all: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3
+  ext.temporal_expressions:
+    n: 6000
+    sampler: temporal_passages
+    generator: temporal_spans
+    length_words: [10, 300]
+    synthetic_share: 0.35
+    parameters:
+      resolve_relative:
+        choice: {true: 2, false: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3
+  corr.abbreviation_expand:
+    n: 3000
+    sampler: abbreviate_full_forms
+    generator: expand_abbreviations
+    select:
+      period: [1990-2009, 2010+]
+    length_words: [10, 200]
+    max_abbreviations: 6
+    unchanged_keep: 0.04
+    parameters: {scope: all, inflect: true}
+    passages_per_document: 3
+  ext.lexical_match:
+    n: 3000
+    sampler: lexical_passages
+    generator: lexical_spans
+    length_words: [60, 300]
+    parameters:
+      operation:
+        choice: {occurrences: 3, context: 2, quote_source: 1, boolean: 2, proximity: 2, delimited: 2}
+      matching:
+        choice: {exact_word: 4, exact_string: 1, ignore_case: 2, ignore_case_diacritics: 1}
+      occurrence:
+        choice: {all: 4, first: 1, second: 1, third: 0.5, last: 1}
+      unit:
+        choice: {sentence: 3, paragraph: 1}
+      condition:
+        choice: {and: 1, or: 1, and_not: 1}
+      distance:
+        choice: {1: 1, 2: 1, 3: 1, 5: 1}
+      include_delimiters:
+        choice: {false: 3, true: 1}
+      result:
+        choice: {nonempty: 6, empty: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3
+  gen.format_convert:
+    n: 6000
+    route: catalogue_metadata
+    sampler: catalogue_records
+    generator: catalogue_records
+    parameters:
+      from_format:
+        choice: {text: 2, bullets: 2, markdown_table: 2, json: 1, key_value_lines: 2, flat_cells: 1, aligned_columns: 1}
+      to_format:
+        choice: {markdown_table: 3, json: 2}
+      type_normalization:
+        choice: {none: 6, numbers: 1, dates: 1}
+    mixture:
+      by: source
+      weights: {wikisource: 3, semant: 2, psp: 1}
+    max_per_component: 3
+  gen.record_operations:
+    n: 3000
+    route: catalogue_metadata
+    sampler: record_operations
+    generator: record_operations
+    parameters:
+      operation:
+        choice: {filter: 3, sort: 2, project: 1, group_count: 2, join: 2, filter_sort: 3, filter_project_sort: 2,
+          project_deduplicate: 2, filter_group_count: 1, filter_in: 1, filter_text: 1, filter_bool: 2, group_multi: 1,
+          group_aggregate: 1, deduplicate_key: 1, filter_bool_project: 1, deduplicate_key_sort: 1}
+      from_format:
+        choice: {bullets: 2, markdown_table: 3, json: 3, key_value_lines: 2}
+      to_format:
+        choice: {markdown_table: 3, json: 2}
+      result:
+        choice: {nonempty: 9, empty: 1}
+    mixture:
+      by: source
+      weights: {wikisource: 3, semant: 2, psp: 1}
+    max_per_component: 3
+  rw.anonymize:
+    n: 4000
+    sampler: identifier_insertion
+    generator: anonymize_target
+    length_words: [20, 200]
+    parameters:
+      mode:
+        choice: {placeholder: 3, marker: 1, mask: 1}
+    n_types: {1: 3, 2: 2, 3: 1}
+    n_targets: {0: 1, 1: 2, 2: 3, 3: 3, 4: 2, 5: 1, 6: 1}
+    max_distractors: 3
+    repeat_share: 0.25
+    block_share: 0.3
+    synthetic_share: 0.35
+    empty_share: 0.3
+    passages_per_document: 3
+  rw.apply_inline_edits:
+    n: 3000
+    sampler: inline_tags
+    generator: inline_applied
+    length_words: [30, 300]
+    operations: {delete: 2, insert: 2, replace: 2, uppercase: 1, lowercase: 1}
+    empty_share: 0.1
+    adjacent_share: 0.2
+    literal_share: 0.1
+    parameters:
+      n_edits:
+        choice: {0: 1, 1: 2, 2: 3, 3: 3, 4: 2, 5: 1, 6: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 1}
+    passages_per_document: 3
+    max_per_component: 3
+  rw.entity_replace:
+    n: 3000
+    sampler: person_mentions
+    generator: rename_target
+    length_words: [20, 200]
+    parameters:
+      gender:
+        choice: {male: 1, female: 1}
+      mention_style:
+        choice: {full_name: 1, full_and_surname: 1}
+    n_mentions: {0: 1, 1: 2, 2: 3, 3: 3, 4: 2, 5: 1}
+    n_distractors: {0: 1, 1: 3, 2: 3, 3: 1}
+    distractors: {other: 2, same_first: 1, family: 2, similar_surname: 2, same_surname: 1}
+    pair_share: 0.3
+    surname_share: 0.6
+    synthetic_share: 0.5
+    passages_per_document: 2
+  seg.unit_align:
+    n: 3000
+    sampler: align_versions
+    generator: aligned_units
+    length_words: [20, 400]
+    n_units: [3, 8]
+    parameters:
+      segmentation:
+        choice: {same: 1, resegmented: 2, lines: 2}
+      noise:
+        choice: {none: 2, ocr: 2, diacritics: 1}
+      reordered:
+        choice: {false: 2, true: 1}
+      allow_unaligned:
+        choice: {true: 2, false: 1}
+      unit:
+        choice: {sentence: 3, paragraph: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3
+  seg.continuation_select:
+    n: 3000
+    sampler: continuation_candidates
+    generator: original_continuation
+    length_words: [30, 500]
+    n_candidates: [2, 5]
+    none_share: 0.15
+    parameters:
+      distractors:
+        choice: {other_documents: 1, same_document: 1, mixed: 2, similar_documents: 2}
+      may_be_none:
+        choice: {true: 3, false: 1}
+      unit:
+        choice: {sentences: 3, paragraph: 1}
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+    passages_per_document: 3
+    max_per_component: 3

@@ -48,6 +48,7 @@ class Exclusions:
     # components of the version the benchmark was built from; a carried document records its
     # component there (``base.component``)
     base_components: frozenset = frozenset()
+    base_sha256: str | None = None     # sha256 of the original manifest these were carried from
     projected: bool = False            # carried to a later version: SourcePool checks it is complete
     extra: dict = field(default_factory=dict, compare=False)
 
@@ -111,7 +112,7 @@ class Exclusions:
                    documents=docs, origin=str(path), sha256=file_sha256(path),
                    benchmark_version=data.get("benchmark_version"),
                    dataset_build_sha256=data["dataset_build_sha256"], base_components=base.components,
-                   projected=True)
+                   base_sha256=base.sha256, projected=True)
 
     @staticmethod
     def _check_manifest(path: Path, data: dict) -> str:

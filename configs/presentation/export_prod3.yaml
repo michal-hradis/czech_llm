@@ -1,0 +1,25 @@
+# Export of the #133 runs, alone or with the runs of prod-export-v3: export.yaml with both dataset
+# versions and the list of records dropped after the sanity check (docs/production3.md).
+#   czech-gen export --config configs/presentation/export_prod3.yaml --runs DIR ... --out D
+seed: 0
+presentations: 1             # presentations per record (epochs of the rendering API); 1 = one example per record
+require:                     # provenance of exported records (smoke/fixture records only with --allow-smoke)
+  dataset_version: [v0.2, v0.3]
+  benchmark_version: bench-0.2
+drop_records: $CZECH_CORPUS_DATA/generation/prod3-logs/drop_records.json      # {record id: reason}
+exclude:                     # content rules (export.content_problem, export.accepted); records stay in their runs
+- contradicted_facts           # verbalized fact lists with a deliberately false claim (#108)
+- stale_highlight_instruction  # eval records embedding the pre-#7 highlight JSON instruction ("typ": null)
+- conflicting_sufficiency      # teacher evidence-sufficiency records contradicting the #9 decision on the same input
+demonstrations: false        # with_demonstration style (a worked example from another record of the export: same
+                             # task, stated parameters and rendering, another source component; never for an
+                             # instruction naming input-specific words, types or items). Off for the first
+                             # experiments: longer contexts, benefit for small models not established
+presenter:
+  default_share: 0.4         # share of examples shown in the task's default rendering (when it applies)
+projections:                 # exact projections of existing annotations (no teacher call)
+  morph.lemmatize: {share: 0.5, max_words: 3}    # all_words -> selected (1..max_words words)
+  morph.pos_tag: {share: 0.5}                    # all_words -> selected (one word)
+  ext.ner: {share: 0.5, max_types: 3}            # all -> subset of the entity types
+  ret.relevance_classify: {share: 0.25}          # several passages -> one passage and its grade (#65)
+  ret.rerank: {share: 0.25}                      # listwise -> two passages of different grades (#65)

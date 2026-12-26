@@ -34,7 +34,8 @@ inference runner ─► teacher selection ─► training-data generation ─►
    given provenance and rendered into chat examples. The production export has about 905k
    examples ([docs/production.md](docs/production.md)); its corrected re-rendering (#65) has 918k.
    A second production dataset over the newly merged tasks adds 486k
-   ([docs/production2.md](docs/production2.md)); the combined export has 1.40M.
+   ([docs/production2.md](docs/production2.md)); that combined export has 1.40M.
+   A third, from dataset v0.3, adds 493k ([docs/production3.md](docs/production3.md)): 1.90M in all.
 7. **Student training:** full-parameter SFT of small causal LMs on an export, on one GPU or with
    DDP.
 
@@ -75,7 +76,7 @@ Teacher steps need a model server. vLLM runs from its own virtual environment
 | add or change a task's training data | [docs/generation.md](docs/generation.md) (the pipeline's entry point), then the task-family doc below |
 | evaluate a model | [docs/benchmark.md](docs/benchmark.md), [docs/inference.md](docs/inference.md) |
 | train a student | [docs/training.md](docs/training.md) |
-| know what the current dataset contains | [docs/production.md](docs/production.md), [docs/production2.md](docs/production2.md) |
+| know what the current dataset contains | [docs/production.md](docs/production.md), [docs/production2.md](docs/production2.md), [docs/production3.md](docs/production3.md) |
 
 ## Repository map
 
@@ -178,6 +179,7 @@ In pipeline order. GitHub issue numbers point to the design discussion.
 | [pilot.md](docs/pilot.md) | the pilot dataset (~95k examples): findings, and the `czech-gen report` analysis tool |
 | [production.md](docs/production.md) | the production dataset (~905k examples): mixture, quality check, counts, cost, reproduction |
 | [production2.md](docs/production2.md) | the second production dataset (#108, ~486k examples of the newly merged tasks) and the combined export |
+| [production3.md](docs/production3.md) | the third production dataset (#133, ~493k examples from dataset v0.3) and the current combined export |
 
 **Student training** (`czech-train`)
 
