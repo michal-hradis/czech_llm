@@ -180,6 +180,7 @@ In pipeline order. GitHub issue numbers point to the design discussion.
 | [production.md](docs/production.md) | the production dataset (~905k examples): mixture, quality check, counts, cost, reproduction |
 | [production2.md](docs/production2.md) | the second production dataset (#108, ~486k examples of the newly merged tasks) and the combined export |
 | [production3.md](docs/production3.md) | the third production dataset (#133, ~493k examples from dataset v0.3) and the current combined export |
+| [dataset_statistics.md](docs/dataset_statistics.md) | statistics of the current training export per family, task and source |
 
 **Student training** (`czech-train`)
 

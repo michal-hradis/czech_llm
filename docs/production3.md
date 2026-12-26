@@ -50,6 +50,12 @@ Tokens (Qwen3-0.6B tokenizer, before the length filter):
 | prod3-export | 492,630 | 235,082,493 | 72,067,587 | 307,150,080 |
 | prod-export-v4 | 1,895,730 | 865,554,322 | 249,120,888 | 1,114,675,210 |
 
+Examples, documents, instruction variety and lengths per task: [dataset_statistics.md](dataset_statistics.md).
+
+**Training split:** do not use the trainer's `val_fraction` on this export. v0.3 records name a carried
+document's group `base:<group>`, v0.2 records `<group>`, so one document can land in both splits. Use the
+files in `$CZECH_CORPUS_DATA/training/splits/prod-export-v4-s0` (#135).
+
 ## Sanity check, filtered and dropped
 
 All finished runs went through automatic checks (exclusions, held-out compositions, duplicates, empty
