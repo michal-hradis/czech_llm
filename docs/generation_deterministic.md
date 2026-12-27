@@ -60,6 +60,8 @@ and article-split routes (`prod2_local*.yaml`, `prod2_teacher.yaml`;
 | `seg.section_type` | `typed_blocks` → `markup_block_types` | 3–12 consecutive blocks of a Wikisource page with marked headings or list items; the type of each from the markup (nadpis, položka seznamu shown with its "•" or number, hlavní text). The label set adds 1–3 distractor types that never occur in a transcription (popisek, inzerát, …) and ends with `jiné`; a present type left out (`omit_share` 0.2) makes its blocks `jiné`. | label_set_kind default_pool_subset / user_defined (other wordings with definitions); 8 % blocks of one type |
 | `seg.article_split` | `page_fragments` → `page_articles` | A synthetic page: OCR line runs of 2–6 semANT periodical documents (different components, same period, genre and text origin) joined in reading order. The first may start and the last may end inside a sentence; the others start and end at sentence ends; runs with a blank line, a separator, a headline-like or list-like line inside are refused; some items end with " —". The fragments are the segments. | page_kind synthetic; titles none; 8 % one fragment |
 | `seg.continuation_select` | `continuation_candidates` → `original_continuation` | 2–5 sentences of a paragraph as the context; the next 1–2 sentences are the original continuation among 2–5 candidates of as many sentences and 0.6–1.6 times its length, from other documents of the same kind and/or other places of the same document (not adjacent). The target is the candidate whose span starts right after the context. With `unit` paragraph (#14) the context is 1–2 paragraphs and the candidates whole paragraphs; `similar_documents` draws BM25-ranked hard distractors. | distractors other_documents / same_document / mixed / similar_documents; unit sentences / paragraph; may_be_none with a share (none_share 0.15) without the continuation |
+| `gen.continue` | `continuation_prefix` → `source_continuation` | The beginning of a run of prose paragraphs (30–300 words) and its original continuation: the next 1–2 sentences, the rest of the paragraph (at least 20 words) or the next one, or 150–450 words of whole paragraphs. With `cut` mid_sentence the input stops inside a sentence. Wikipedia, BUT-LCC news and web, Wikisource transcriptions; not UD (headlines are merged into the text). See [Open-ended writing](#open-ended-writing-137). Run config `configs/generation/prod4_writing.yaml`. | length sentence / paragraph / long; cut sentence_end / mid_sentence |
+| `gen.text_from_brief` | `brief_from_document` → `source_text` | A document split into its brief and the text the brief introduces: a news headline (the first line, or the catalogue title) and optionally its perex → the article; a Wikipedia entry title → its lead; an entry title and a section heading → the section; a web page title without the site name → the page text. The target is whole prose paragraphs of 40–450 words; `length` is its word count class. See [Open-ended writing](#open-ended-writing-137). | text_type news_article / encyclopedia_lead / encyclopedia_section / web_article; given title / title_lead (news); length short / medium / long |
 | `gen.infill` | `infill_gaps` → `masked_original` | Gaps that the context constrains: a repeated word or a connective, a non-initial sentence, or a middle paragraph. The target is the removed text or the full passage. | gap_unit word / sentence / paragraph; n_gaps 1–3; output_scope |
 | `cls.genre_register` (dimension genre) | `genre_passage` → `metadata_genre` | The label is the document's genre where it is fixed per source or sub-source: psp.cz, Wikipedia, Wikisource (by category), BUT-LCC news / discussions / web, UD by treebank (not Faust). semANT genres (guessed from periodical titles, defaulted for books) and `other` are not used. The label set is drawn without looking at the gold genre, so the offered labels say nothing about the answer: one of the fixed menus of 4 genres no two of which are easily confused (news / periodical / web, web / discussion, discussion / parliament, nonfiction / encyclopedic / scientific / periodical are never offered together), in a third of the records with one genre left out, and `jiné`. The answer is the gold genre if offered, `jiné` if it is left out and not confusable with any offered genre; otherwise the passage is not used. Run config `configs/generation/det_genre.yaml` (#34). | label_names czech_default / paraphrased |
 | `cls.period_estimate` | `period_passage` → `metadata_period` | The label is the bucket of the document's year. Only documents whose year dates the language are used (the benchmark rule). Years and dates are masked. The label set is a `given` input. | granularity period / coarse / decade; years_masked |
@@ -1032,6 +1034,48 @@ empty diminutives (bilance, budoucnost, pravost, zamyšlení, zvýšení, žurna
 with titles (morph.inflect); the UDPipe re-analysis and the Wiktionary cross-check of the
 catalogue; benchmark lemma disjointness. DeriNet's tree directions are kept (all_derivatives of
 nabízet includes nabídnout).
+
+## Open-ended writing (#137)
+
+Every other task maps an input to an output derived from it, and a student trained on them copies or
+restates its input when asked to write ([experiments/137/report.md](experiments/137/report.md)).
+`gen.continue` and `gen.text_from_brief` (`czech_gen/det/writing.py`) take human-written targets from
+real documents instead. Nothing is generated: the target is a verbatim source span, so validation
+recomputes it.
+
+- **Prose only.** A paragraph is a line of the text; it is prose when it has at least 6 words, final
+  punctuation and no markup (`is_prose`). Headings, list items, navigation and short lines end a run, so
+  a target never contains them. Quotation marks and brackets must be balanced in the target (the
+  sentence splitter can cut inside a quotation).
+- **gen.continue** cuts a run into a beginning and its continuation. The beginning starts at a paragraph
+  start (or a sentence start of its first paragraph) and has 30–300 words. `long` continuations start at
+  a paragraph and are whole paragraphs; `mid_sentence` cuts a sentence of at least 8 words at 40–70 % of
+  its words.
+- **gen.text_from_brief.** News (BUT-LCC `cs_media`): the first line is the headline when the catalogue
+  title starts with it, otherwise the catalogue title is used (75 % of the texts have no headline line);
+  `title_lead` gives the first paragraph (12–90 words) as the perex and asks for the rest. Wikipedia: the
+  lead is the prose before the first heading and must name the entry; a section is a heading line (not
+  Odkazy, Literatura and similar) and the prose under it. Web (TenTen, HPLT, CulturaX, BUT crawls,
+  `prose_fraction` ≥ 0.9): the catalogue title before a separator (" | ", " – ", " - "), 3–15 words; the
+  text starts after the title line if the page repeats it, and its first paragraphs must share a content
+  word with the title. Texts that open with their own title or heading are not used, since the
+  instructions ask not to repeat it. A catalogue title is a `generated` input (rule recorded) whose
+  context is the target span.
+- **Corpus quality** (`quality` in the task spec). `scripts/corpus_quality.py` scores the non-OCR train
+  documents with Qwen3-0.6B-Base: the negative log-likelihood of consecutive 512-token windows (up to 8
+  per document), each scored on its own. A span is used only when every scored window it overlaps lies
+  between the given quantiles (10th and 98th percentile in `prod4_writing.yaml`) of the window
+  perplexity of its source group (BUT-LCC per collection, other sources per text origin) and the span lies inside
+  the scored part of the document. The low tail is template text (Wikipedia stubs with a missing
+  number, formulaic notices); the windows around the 85th–95th percentile are mostly lively, colloquial
+  text and are kept. Windows under 64 tokens (a document's end, starting inside a word) are ignored:
+  their perplexity is meaningless and they made up most of the top tail. The scores are in
+  `$CZECH_CORPUS_DATA/resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz`.
+
+Limits: the targets are one good answer among many, and `gen.text_from_brief` targets contain facts
+that the brief does not give, so the student also learns to supply plausible details (see the catalogue
+limitations). Wikipedia and web text may be in the base model's pre-training data. Documents used by
+`prod-export-v4` for other tasks are not avoided.
 
 ## Not generated here, and other limits
 

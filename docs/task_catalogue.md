@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**125 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**127 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -18,13 +18,13 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 7 | 3 | 2 |
 | [translation](#translation) | 5 | 1 | 1 |
-| [generation](#generation) | 7 | 0 | 0 |
+| [generation](#generation) | 9 | 2 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 5 | 4 | 0 |
 
-Generation method: annotation 7, deterministic 30, hybrid 72, teacher 15, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 42, reference+judge 10, reference+silver 8, silver 40, silver+judge 9.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 13, `text` 21, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 7, deterministic 32, hybrid 72, teacher 15, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 42, reference+judge 12, reference+silver 8, silver 40, silver+judge 9.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 13, `text` 23, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -6936,6 +6936,8 @@ Generation that is tightly constrained by the input: filling gaps in real text, 
 | [`gen.minimal_pairs`](#genminimal_pairs--minimální-dvojice) | Minimální dvojice | 2 | `records` | hybrid |  |
 | [`gen.format_convert`](#genformat_convert--převod-mezi-textem-seznamem-tabulkou-a-záznamy) | Převod mezi textem, seznamem, tabulkou a záznamy | 2 | `records` | hybrid |  |
 | [`gen.record_operations`](#genrecord_operations--operace-se-záznamy-výběr-řazení-seskupení-spojení) | Operace se záznamy (výběr, řazení, seskupení, spojení) | 2 | `records` | deterministic |  |
+| [`gen.continue`](#gencontinue--pokračování-textu) | Pokračování textu | 1 | `text` | deterministic |  |
+| [`gen.text_from_brief`](#gentext_from_brief--text-podle-zadání-titulek-heslo-oddíl) | Text podle zadání (titulek, heslo, oddíl) | 1 | `text` | deterministic |  |
 
 ### `gen.infill` – Doplnění vynechaného textu
 
@@ -7405,6 +7407,112 @@ Output:
 **Limitations:** Text fields are compared by exact equality, membership in a list, or a case-sensitive substring / whole word, and are not sorted: Czech alphabetical order (ch after h) is not stated to the student and differs from code-point order. Aggregates are computed only over numeric fields where they make sense (no sum of years). Numbers and dates are compared as values (the PSP date by its ISO form). Selecting records by a semantic condition from running text is a different task (comp.filter_sort_extract, ext.schema_records); this task is exact operations on given records.
 
 Related: `gen.format_convert`, `ext.schema_records`, `comp.filter_sort_extract`
+
+### `gen.continue` – Pokračování textu
+
+Continue a passage of real Czech text in its own style and topic - one or two sentences, a paragraph, or several paragraphs - writing new text rather than repeating the input.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `text`: the beginning of a passage (30-300 words), ending at a sentence end or, for cut=mid_sentence, inside a sentence |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `sentence_splitter`; select: text_origin: born_digital, transcription; unit: passage; length: 30–300 words. Edited contemporary text (Wikipedia, BUT-LCC news and web, written UD) and historical Wikisource transcriptions; no discussions, no uncorrected OCR (the target would teach OCR errors). Only runs of prose paragraphs (at least 6 words, final punctuation, no markup); headings, lists and short lines end a run. With a corpus quality file, every scored window of the prefix and the continuation lies inside the source group's perplexity band (base model scores, scripts/corpus_quality.py), which drops broken, boilerplate and repetitive text. |
+| Canonical target | `text` – The original continuation, verbatim (its paragraph breaks kept). It is one good answer among many: the content of a continuation is not determined by its beginning. |
+| Representations | **plain** (default) |
+| Generation | **deterministic** – Cut a run of prose paragraphs into a beginning and its continuation (czech_gen.det.writing). The continuation is the source text after the cut, of the requested length. |
+| Evaluation | reference, judge – the original continuation is a reference only; a judge rates coherence, style and fluency |
+| Benchmark candidate | no |
+
+**Parameters:** `length` (sentence, paragraph, long) – sentence = the next 1-2 sentences of the paragraph; paragraph = the rest of the paragraph (at least 20 words) or the next whole paragraph; long = the following whole paragraphs, 150-450 words; `cut` (sentence_end, mid_sentence) – mid_sentence = the input stops inside a sentence and the answer starts with its rest (sentence and paragraph lengths only)
+
+**Validation:** target – the target is the source span that starts right after the input (only whitespace between); length: sentence 1-2 sentences, paragraph within one paragraph, long 150-450 words in whole paragraphs. Format – non-empty; does not repeat the input. Metric – judge (coherence with the beginning; style; fluency; no repetition of the input); perplexity of the reference under the model; repetition rate.
+
+**Empty / no-change cases:** The beginning stops inside a sentence (cut=mid_sentence); the answer starts with the rest of that sentence, not with a new one. (share 0.2)
+
+**Instruction seeds:**
+
+- „Pokračuj v textu.“ *(terse)*
+- „Napiš, jak text pokračuje. Navaž přesně tam, kde končí, a drž se jeho tématu i stylu.“ *(descriptive)*
+- „Dopiš pokračování textu. Úvodní část neopakuj, vypiš jen to, co následuje.“ *(explicit_output)*
+- „Tady je začátek textu. Jak by mohl pokračovat?“ *(user_request)*
+- „Navaž na následující text tak, aby pokračování působilo jako jeho přirozená součást.“ *(descriptive)*
+- „Text je useknutý. Napiš jeho pokračování.“ *(terse)*
+- „Pokračuj v psaní tohoto textu ve stejném stylu. Odpověz jen pokračováním.“ *(explicit_output)*
+- „Potřebuji dopsat tenhle text, napíšeš, jak by mohl pokračovat?“ *(user_request, held out)*
+
+**Example 1** (representation `plain`; length: sentence; cut: sentence_end):
+
+```text
+Lípa srdčitá patří k nejrozšířenějším stromům českých měst a vesnic. Její vonné květy se odedávna sbírají na čaj.
+```
+
+Output:
+
+```text
+Lipový čaj se používá hlavně při nachlazení a horečce.
+```
+
+**Limitations:** The original continuation is one of many good ones, so loss on it rewards the source's own choices of content; that is the point of the task (fluent new text), not faithfulness. Wikipedia and web text may be in the base model's pre-training data. Historical transcriptions keep their period spelling, so the expected continuation is in period style.
+
+Related: `gen.infill`, `seg.continuation_select`, `gen.text_from_brief`
+
+### `gen.text_from_brief` – Text podle zadání (titulek, heslo, oddíl)
+
+Write a whole text from a short brief - a news article from its headline (and perex), the opening of an encyclopedia entry or one of its sections from the title and heading, a web article from its title - in the expected genre, register and length.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `title`: headline, encyclopedia entry title or web page title; `section`: optional: heading of the encyclopedia section to write; `lead`: optional: the article's perex (news, given=title_lead) |
+| Sources | resources: `dataset_contemporary`, `wikipedia_markup`; select: text_origin: born_digital; genre: news, encyclopedic, web; unit: document_excerpt; length: 1–80 words. Found pairs of real documents: BUT-LCC news (cs_media) and UD newspaper documents, whose first line is the headline and whose second paragraph is the perex; Wikipedia articles (title from the catalogue record, lead = the paragraphs before the first heading, sections = a heading line and the prose paragraphs under it); BUT-LCC web pages (TenTen, HPLT, CulturaX, crawls) whose catalogue title, without a site name after " \| " or " – ", names the text. The target is the human-written text after the brief, in whole prose paragraphs; navigation lines, lists and headings end it. length_words is the brief's length. With a corpus quality file, the target's scored windows lie inside the perplexity band. |
+| Canonical target | `text` – The original text, verbatim, in whole paragraphs (paragraph breaks kept). One good answer among many: facts in it beyond the brief cannot be inferred and are not checked. |
+| Representations | **plain** (default) |
+| Generation | **deterministic** – Split a real document into its brief (headline, perex, entry title, section heading, page title) and the text it introduces (czech_gen.det.writing). Nothing is generated. |
+| Evaluation | reference, judge – the original text is a reference only; a judge rates fit to the brief, genre, fluency and length |
+| Benchmark candidate | no |
+
+**Parameters:** `text_type` (news_article, encyclopedia_lead, encyclopedia_section, web_article); `given` (title, title_lead) – title_lead (news only): the perex is given and the answer is the article body after it; `length` (short, medium, long) – always stated; from the target's word count: short <= 120, medium 121-250, long 251-450 words
+
+**Validation:** target – the target is the source span after the brief; in whole prose paragraphs; the brief's text is not repeated; the length class matches the target's word count. Format – non-empty; no heading line repeated at the start. Metric – judge (fit to the brief; genre and register; fluency; length); perplexity of the reference; repetition rate.
+
+**Empty / no-change cases:** A web page title names the site's section rather than the text; such pages are dropped when the text's first paragraph shares no content word with the title. (share 0.0)
+
+**Instruction seeds:**
+
+- „Napiš novinový článek s titulkem „{title}“.“ *(user_request)*
+- „Napiš zpravodajský článek, který vyjde pod titulkem „{title}“. Piš věcně, jako novinář.“ *(descriptive)*
+- „Titulek: {title}
+Napiš k němu text zprávy.“ *(terse)*
+- „Napiš text článku, který má tento titulek a perex. Perex neopakuj, pokračuj rovnou dalším textem článku.
+Titulek: {title}“ *(explicit_output)*
+- „Mám titulek a perex článku „{title}“. Napiš zbytek článku, který na perex naváže.“ *(user_request)*
+- „Napiš úvodní část encyklopedického hesla „{title}“.“ *(terse)*
+- „Co je {title}? Odpověz jako úvod encyklopedického hesla.“ *(user_request)*
+- „Napiš stručný encyklopedický úvod k heslu „{title}“: co to je, čím je významné a základní fakta. Piš věcně a neutrálně.“ *(descriptive)*
+- „Napiš oddíl „{section}“ encyklopedického hesla „{title}“.“ *(terse)*
+- „Do encyklopedického článku „{title}“ chybí oddíl s nadpisem „{section}“. Napiš jeho text. Nadpis neopakuj.“ *(explicit_output)*
+- „Napiš text na web s nadpisem „{title}“.“ *(user_request)*
+- „Napiš článek na webové stránky. Nadpis: {title}“ *(terse)*
+- „Připrav text webového článku s názvem „{title}“. Nadpis už neopakuj a piš srozumitelně pro běžného čtenáře.“ *(explicit_output)*
+- „Potřebuju napsat článek „{title}“. Můžeš mi ho napsat?“ *(user_request, held out)*
+
+**Example 1** (representation `plain`; text_type: news_article; given: title; length: short):
+
+```text
+{
+ "title": "V Lhotě otevřeli zrekonstruovanou knihovnu"
+}
+```
+
+Output:
+
+```text
+Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářům. Oprava stála čtyři miliony korun a knihovna nově nabízí dětský koutek i bezbariérový vstup.
+```
+
+**Limitations:** The target contains facts that the brief does not give (names, numbers, dates); the model learns genre, structure and fluency from them, but also to supply plausible details. Use it together with the grounded tasks (rw.expand_notes, gen.data_to_text) and measure invented facts on the fluency prompts. Wikipedia text may be in the base model's pre-training data.
+
+Related: `gen.continue`, `rw.expand_notes`, `gen.data_to_text`, `sum.title`
 
 ## composite
 

@@ -621,3 +621,148 @@ tasks:
       semantic condition from running text is a different task (comp.filter_sort_extract,
       ext.schema_records); this task is exact operations on given records.
     related: [gen.format_convert, ext.schema_records, comp.filter_sort_extract]
+
+  - id: gen.continue
+    name: Pokračování textu
+    purpose: Continue a passage of real Czech text in its own style and topic - one or two sentences, a paragraph, or several paragraphs - writing new text rather than repeating the input.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "the beginning of a passage (30-300 words), ending at a sentence end or, for cut=mid_sentence, inside a sentence"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, sentence_splitter]
+      select: {text_origin: [born_digital, transcription]}
+      unit: passage
+      length_words: [30, 300]
+      notes: >-
+        Edited contemporary text (Wikipedia, BUT-LCC news and web, written UD) and historical
+        Wikisource transcriptions; no discussions, no uncorrected OCR (the target would teach OCR
+        errors). Only runs of prose paragraphs (at least 6 words, final punctuation, no markup);
+        headings, lists and short lines end a run. With a corpus quality file, every scored window
+        of the prefix and the continuation lies inside the source group's perplexity band (base
+        model scores, scripts/corpus_quality.py), which drops broken, boilerplate and repetitive text.
+    parameters:
+      - {name: length, values: [sentence, paragraph, long], default: paragraph, description: "sentence = the next 1-2 sentences of the paragraph; paragraph = the rest of the paragraph (at least 20 words) or the next whole paragraph; long = the following whole paragraphs, 150-450 words"}
+      - {name: cut, values: [sentence_end, mid_sentence], default: sentence_end, description: "mid_sentence = the input stops inside a sentence and the answer starts with its rest (sentence and paragraph lengths only)"}
+    canonical_target:
+      type: text
+      notes: >-
+        The original continuation, verbatim (its paragraph breaks kept). It is one good answer
+        among many: the content of a continuation is not determined by its beginning.
+    representations:
+      default: plain
+      supported: [plain]
+    generation:
+      method: deterministic
+      description: >-
+        Cut a run of prose paragraphs into a beginning and its continuation (czech_gen.det.writing).
+        The continuation is the source text after the cut, of the requested length.
+      resources: [sentence_splitter]
+    validation:
+      evaluation: {approach: [reference, judge], notes: "the original continuation is a reference only; a judge rates coherence, style and fluency"}
+      target: [the target is the source span that starts right after the input (only whitespace between), "length: sentence 1-2 sentences, paragraph within one paragraph, long 150-450 words in whole paragraphs"]
+      format: [non-empty, does not repeat the input]
+      metric: [judge (coherence with the beginning, style, fluency, no repetition of the input), perplexity of the reference under the model, repetition rate]
+    edge_cases:
+      description: The beginning stops inside a sentence (cut=mid_sentence); the answer starts with the rest of that sentence, not with a new one.
+      share: 0.2
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Pokračuj v textu.", style: terse}
+      - {text: "Napiš, jak text pokračuje. Navaž přesně tam, kde končí, a drž se jeho tématu i stylu.", style: descriptive}
+      - {text: "Dopiš pokračování textu. Úvodní část neopakuj, vypiš jen to, co následuje.", style: explicit_output}
+      - {text: "Tady je začátek textu. Jak by mohl pokračovat?", style: user_request}
+      - {text: "Navaž na následující text tak, aby pokračování působilo jako jeho přirozená součást.", style: descriptive}
+      - {text: "Text je useknutý. Napiš jeho pokračování.", style: terse}
+      - {text: "Pokračuj v psaní tohoto textu ve stejném stylu. Odpověz jen pokračováním.", style: explicit_output}
+      - {text: "Potřebuji dopsat tenhle text, napíšeš, jak by mohl pokračovat?", style: user_request, heldout: true}
+    examples:
+      - input: {text: "Lípa srdčitá patří k nejrozšířenějším stromům českých měst a vesnic. Její vonné květy se odedávna sbírají na čaj."}
+        parameters: {length: sentence, cut: sentence_end}
+        target: {text: "Lipový čaj se používá hlavně při nachlazení a horečce."}
+        representation: plain
+        output: "Lipový čaj se používá hlavně při nachlazení a horečce."
+    limitations: >-
+      The original continuation is one of many good ones, so loss on it rewards the source's own
+      choices of content; that is the point of the task (fluent new text), not faithfulness.
+      Wikipedia and web text may be in the base model's pre-training data. Historical
+      transcriptions keep their period spelling, so the expected continuation is in period style.
+    related: [gen.infill, seg.continuation_select, gen.text_from_brief]
+
+  - id: gen.text_from_brief
+    name: Text podle zadání (titulek, heslo, oddíl)
+    purpose: Write a whole text from a short brief - a news article from its headline (and perex), the opening of an encyclopedia entry or one of its sections from the title and heading, a web article from its title - in the expected genre, register and length.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: title, description: "headline, encyclopedia entry title or web page title"}
+      - {name: section, description: "optional: heading of the encyclopedia section to write"}
+      - {name: lead, description: "optional: the article's perex (news, given=title_lead)"}
+    sources:
+      resources: [dataset_contemporary, wikipedia_markup]
+      select: {text_origin: [born_digital], genre: [news, encyclopedic, web]}
+      unit: document_excerpt
+      length_words: [1, 80]
+      notes: >-
+        Found pairs of real documents: BUT-LCC news (cs_media) and UD newspaper documents, whose
+        first line is the headline and whose second paragraph is the perex; Wikipedia articles
+        (title from the catalogue record, lead = the paragraphs before the first heading,
+        sections = a heading line and the prose paragraphs under it); BUT-LCC web pages (TenTen,
+        HPLT, CulturaX, crawls) whose catalogue title, without a site name after " | " or " – ",
+        names the text. The target is the human-written text after the brief, in whole prose
+        paragraphs; navigation lines, lists and headings end it. length_words is the brief's length.
+        With a corpus quality file, the target's scored windows lie inside the perplexity band.
+    parameters:
+      - {name: text_type, values: [news_article, encyclopedia_lead, encyclopedia_section, web_article], default: news_article}
+      - {name: given, values: [title, title_lead], default: title, description: "title_lead (news only): the perex is given and the answer is the article body after it"}
+      - {name: length, values: [short, medium, long], default: medium, description: "always stated; from the target's word count: short <= 120, medium 121-250, long 251-450 words"}
+    canonical_target:
+      type: text
+      notes: >-
+        The original text, verbatim, in whole paragraphs (paragraph breaks kept). One good answer
+        among many: facts in it beyond the brief cannot be inferred and are not checked.
+    representations:
+      default: plain
+      supported: [plain]
+    generation:
+      method: deterministic
+      description: >-
+        Split a real document into its brief (headline, perex, entry title, section heading, page
+        title) and the text it introduces (czech_gen.det.writing). Nothing is generated.
+      resources: [wikipedia_markup]
+    validation:
+      evaluation: {approach: [reference, judge], notes: "the original text is a reference only; a judge rates fit to the brief, genre, fluency and length"}
+      target: [the target is the source span after the brief, in whole prose paragraphs, the brief's text is not repeated, the length class matches the target's word count]
+      format: [non-empty, no heading line repeated at the start]
+      metric: [judge (fit to the brief, genre and register, fluency, length), perplexity of the reference, repetition rate]
+    edge_cases:
+      description: A web page title names the site's section rather than the text; such pages are dropped when the text's first paragraph shares no content word with the title.
+      share: 0.0
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Napiš novinový článek s titulkem „{title}“.", style: user_request}
+      - {text: "Napiš zpravodajský článek, který vyjde pod titulkem „{title}“. Piš věcně, jako novinář.", style: descriptive}
+      - {text: "Titulek: {title}\nNapiš k němu text zprávy.", style: terse}
+      - {text: "Napiš text článku, který má tento titulek a perex. Perex neopakuj, pokračuj rovnou dalším textem článku.\nTitulek: {title}", style: explicit_output}
+      - {text: "Mám titulek a perex článku „{title}“. Napiš zbytek článku, který na perex naváže.", style: user_request}
+      - {text: "Napiš úvodní část encyklopedického hesla „{title}“.", style: terse}
+      - {text: "Co je {title}? Odpověz jako úvod encyklopedického hesla.", style: user_request}
+      - {text: "Napiš stručný encyklopedický úvod k heslu „{title}“: co to je, čím je významné a základní fakta. Piš věcně a neutrálně.", style: descriptive}
+      - {text: "Napiš oddíl „{section}“ encyklopedického hesla „{title}“.", style: terse}
+      - {text: "Do encyklopedického článku „{title}“ chybí oddíl s nadpisem „{section}“. Napiš jeho text. Nadpis neopakuj.", style: explicit_output}
+      - {text: "Napiš text na web s nadpisem „{title}“.", style: user_request}
+      - {text: "Napiš článek na webové stránky. Nadpis: {title}", style: terse}
+      - {text: "Připrav text webového článku s názvem „{title}“. Nadpis už neopakuj a piš srozumitelně pro běžného čtenáře.", style: explicit_output}
+      - {text: "Potřebuju napsat článek „{title}“. Můžeš mi ho napsat?", style: user_request, heldout: true}
+    examples:
+      - input: {title: "V Lhotě otevřeli zrekonstruovanou knihovnu"}
+        parameters: {text_type: news_article, given: title, length: short}
+        target: {text: "Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářům. Oprava stála čtyři miliony korun a knihovna nově nabízí dětský koutek i bezbariérový vstup."}
+        representation: plain
+        output: "Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářům. Oprava stála čtyři miliony korun a knihovna nově nabízí dětský koutek i bezbariérový vstup."
+    limitations: >-
+      The target contains facts that the brief does not give (names, numbers, dates); the model
+      learns genre, structure and fluency from them, but also to supply plausible details. Use it
+      together with the grounded tasks (rw.expand_notes, gen.data_to_text) and measure invented
+      facts on the fluency prompts. Wikipedia text may be in the base model's pre-training data.
+    related: [gen.continue, rw.expand_notes, gen.data_to_text, sum.title]
