@@ -7,10 +7,12 @@ Qwen3-0.6B-Base (D's starting point) and Qwen3-0.6B, Qwen's instruct model.
 
 ## Summary
 
-- **D has not lost Czech as a language model.** When held-out text is scored as an assistant answer,
-  the format D was trained in, D predicts it better than the base model on every source and period:
-  −0.145 nats per token on clean text [−0.151, −0.139]. Scored as raw text, D's loss rises by +0.52. That
-  is a format effect, close to the +0.42 of Qwen's own instruct model.
+- **In the assistant format, D predicts held-out Czech better than the base model.** When held-out
+  text is scored as an assistant answer, the format D was trained in, D beats the base model on every
+  source and period: −0.145 nats per token on clean text [−0.151, −0.139]. Scored as raw text, D is
+  substantially worse: its loss rises by +0.52. Qwen's own instruct model degrades similarly in raw
+  format (+0.42). That is consistent with a format effect, but this check cannot show that the raw
+  degradation is only a format effect, nor rule out some loss of language modelling.
 - **D cannot generate open-ended text.** It treats every request as a transformation of its input:
   - **No source text (26 prompts):** answers have a median of 37 tokens. 10 of them repeat the request
     word for word or restate it. This includes all four story continuations and three of four advice
@@ -19,15 +21,20 @@ Qwen3-0.6B-Base (D's starting point) and Qwen3-0.6B, Qwen's instruct model.
     instead of simplifying it, explaining it, or writing an e-mail or an opinion from it.
   - Only 1 of 32 requests was fully met (a news item from given facts, which is a trained task);
     8 more were partly met.
-- **When D writes, its Czech is mostly correct:** 21 of 32 greedy answers have no language error,
-  7 minor errors, 4 broken sentences. It never loops and never switches language, and it always stops.
+- **D's Czech in its own new text is less clean than the overall counts suggest.** Across all 32 greedy
+  outputs, 21 have no language error. But 15 of them copy the passage or restate the request, and
+  correct Czech in a copy is not evidence of generative fluency. In the 17 outputs with substantive new
+  text: 7 have no error, 6 minor errors, 4 broken sentences. The sample is small. D never loops and
+  never switches language. It stops in 30 of 32 greedy outputs; the 2 that reach the token limit are
+  copies of a passage.
 - **The instruct model** tries to answer, but its Czech is broken in 27 of 32 answers, and 19 end in a
   repetition loop. Two answers switch language (English, Cyrillic). D is far ahead on language and
   far behind on doing what was asked.
-- **Conclusion:** the problem is behaviour, not language. D has never been trained on an output that is
+- **Conclusion:** the main problem is behaviour, not language. D has never been trained on an output that is
   not derived from its input. This supports sections 2 and 3 of #137 (outputs written from
   scratch, human-written targets) and #138 (more varied requests), for a reason other than forgetting.
-  Continued pretraining (section 4) would not fix this.
+  Continued pretraining (section 4) is not the first lever for this behaviour, though this check does
+  not show that it could not help.
 
 ## 1. Perplexity of held-out Czech
 
@@ -57,8 +64,9 @@ Clean text (born-digital and transcriptions, 1,969 documents, 1.68M tokens):
 - Full tables by source, origin and period: [ppl_raw.md](ppl_raw.md), [ppl_chat.md](ppl_chat.md).
 
 **Reading:** with the template, D models Czech better than its starting point. Without it, D pays
-about as much as ordinary post-training costs. Mixing plain text into training to prevent
-forgetting (#137 section 3) is therefore not needed for D. The base model's Czech still limits what
+about as much as ordinary post-training costs. This supports keeping LM replay (#137 section 3) at low
+priority for D; it does not rule replay out, because the raw-format degradation is large and its
+cause is not separated from forgetting here. The base model's Czech still limits what
 fine-tuning can reach: its perplexity is about 12–14 on contemporary text and 20–27 on 19th-century text.
 
 ## 2. Open-ended generation
@@ -127,6 +135,17 @@ whole passage, cut at the token limit.
 | no errors | 21 | 2 |
 | minor errors | 7 | 2 |
 | broken | 4 | 27 |
+
+Czech in the outputs with substantive new text (behaviour "answers the request"):
+
+| Czech | D (17) | instruct (10) |
+|---|---:|---:|
+| no errors | 7 | 0 |
+| minor errors | 6 | 2 |
+| broken | 4 | 8 |
+
+The other 15 D outputs copy or restate the prompt (14 of them without errors); they say nothing
+about D's ability to write Czech.
 
 | task done | D | instruct |
 |---|---:|---:|
@@ -209,12 +228,13 @@ case; D does it reasonably:
    training data, a 0.6B model will get facts wrong. If the students are meant only for text
    processing, this group can stay out of scope, but a request outside the catalogue should still get
    a sensible short answer or an honest refusal, not a copy of the request.
-4. **No action on forgetting is needed** (section 1). LM replay stays low priority.
+4. **LM replay and continued pretraining stay low priority** (section 1), not ruled out.
 
 ## Limits
 
-- One model, D. E and F of #135 use more data and a higher learning rate, and should be checked the
-  same way.
+- One model, D. E and F of #135 use more data and a higher learning rate; checking them the same way
+  is a follow-up under #137.
+- Perplexity compares formats but does not separate a format effect from forgetting in raw text.
 - 32 prompts, one sample per decoding setting. The behaviour is consistent across both settings, but
   the counts are small.
 - The manual labels come from one non-native annotator (Claude), not a speaker panel.
