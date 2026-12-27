@@ -27,9 +27,10 @@ import unicodedata
 from collections import Counter
 from difflib import SequenceMatcher
 
-from czech_bench.text import split_sentences, words
+from czech_bench.text import words
 
 from ..answers import plain_text
+from ..units import count_sentences, gate_sentences
 from ..interfaces import GenericSampler, Reject, TeacherGenerator
 from ..schema import make_instance
 from ..teacher_tasks import SYSTEM, _missing_numbers, _numbers, diagnose, fill
@@ -85,7 +86,7 @@ def word_overlap(a: str, b: str) -> float:
 
 
 def mean_sentence_length(text: str) -> float:
-    sents = split_sentences(text)
+    sents = gate_sentences(text)
     return len(words(text)) / max(1, len(sents))
 
 
@@ -265,7 +266,7 @@ TEXT:
 
 class ParaphraseTeacher(TeacherGenerator):
     name = "paraphrase_teacher"
-    version = "1"
+    version = "2"           # 2: sentence counts by units.gate_sentences (#66)
     prompt_version = "paraphrase-1"
     max_output_tokens = 700
     COPY_MAX = {"strong": 0.75, "light": 0.9}
@@ -316,7 +317,7 @@ class ParaphraseTeacher(TeacherGenerator):
                 if m.group(1).strip() not in text:
                     problems.append(f"the quotation „{m.group(1).strip()}“ must stay verbatim")
         if p.get("keep_sentence_count"):
-            a, b = len(split_sentences(src)), len(split_sentences(text))
+            a, b = count_sentences(src), count_sentences(text)
             if a != b:
                 problems.append(f"the paraphrase has {b} sentences; the text has {a}: keep the number of sentences")
         c = chrf(_without_kept(text, src, keep), _without_kept(src, src, keep))
@@ -360,7 +361,7 @@ TEXT:
 
 class SimplifyTeacher(TeacherGenerator):
     name = "simplify_teacher"
-    version = "1"
+    version = "2"           # 2: sentence counts by units.gate_sentences (#66)
     prompt_version = "simplify-1"
     max_output_tokens = 900
     checks = ("non-empty text; digit groups of the input kept and none added; no letters of another script or outside the Czech alphabet (unless in the input)",
@@ -405,7 +406,7 @@ class SimplifyTeacher(TeacherGenerator):
                 problems.append(f"sentences are on average {b:.0f} words long, the text's {a:.0f}: use shorter "
                                 "sentences")
         else:
-            n_src, n_out = len(split_sentences(src)), len(split_sentences(text))
+            n_src, n_out = count_sentences(src), count_sentences(text)
             if abs(n_out - n_src) >= max(2, 0.2 * n_src):      # clearly split or joined, not a splitter slip
                 problems.append(f"{n_out} sentences for the text's {n_src}: keep the sentence boundaries, do not "
                                 "split or join sentences")

@@ -962,3 +962,19 @@ def test_summary_and_query_prompt_clarifications():
         c = g.request(inst("ret.query_generate", n_queries=2, style="mixed"))["messages"][1]["content"]
         assert '"kdo vedl stavbu Karlova mostu" has the evidence ["Stavbu vedl' in c
         assert "never the query" in c and "do not reverse who did what to whom" in c
+
+
+def test_gate_sentence_counter_ignores_dates_roman_numerals_and_name_abbreviations():
+    """#66: false splits that rejected one-sentence summaries ("3. 9. 2011", "Karel IV.",
+    "Fr. Mikurda"); real sentence ends still count."""
+    from czech_gen.teacher_tasks import SummaryTeacher
+    for text, n in (("TJ Sokol uspořádal 3. 9. 2011 Loučení s prázdninami a výlet.", 1),
+                    ("Karel IV. Lucemburský založil univerzitu.", 1),
+                    ("Zpívali Fr. Mikurda a Jos. Krkoška z Kyjova.", 1),
+                    ("Smlouva z 12. 3. 1991 platí. Další den odešli.", 2),
+                    ("Přišlo jich 10. Další den odešli.", 2),
+                    ("Narodil se roku 1890. Zemřel v Praze.", 2)):
+        assert units.count_sentences(text) == n, text
+    gen = SummaryTeacher()
+    rec = {"parameters": {"length": "one_sentence"}, "input": {"text": "x"}}
+    assert gen.validate(rec, {"text": "TJ Sokol uspořádal 3. 9. 2011 Loučení s prázdninami."}) == []

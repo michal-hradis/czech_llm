@@ -31,7 +31,7 @@ from __future__ import annotations
 import re
 
 from czech_bench.silver import BM25, terms
-from czech_bench.text import split_sentences, words
+from czech_bench.text import words
 from czech_corpus.utils import guess_language
 
 from . import units
@@ -112,7 +112,7 @@ def _paragraphs(text: str) -> list[str]:
 
 
 def _sentences(text: str) -> int:
-    return len(split_sentences(text))
+    return units.count_sentences(text)
 
 
 # ============================================================================ ext.ner
