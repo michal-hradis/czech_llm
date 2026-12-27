@@ -652,6 +652,58 @@ def test_loose_anchoring_over_ocr_line_breaks():
     assert spans[0]["text"] == "Shakes-\npearem"
 
 
+def test_shared_normalization_is_reversible_and_not_fuzzy():
+    """#66: one normalization for every verbatim anchor, with an offset map to the exact source."""
+    from czech_gen.anchor import find, normalize, source_span
+    src = "kupec p. Pach=\nner, z Wlassj⸗\nmi a Frýdek-\n  Místek, po\u00advodňo-\nvých  vod"
+    norm, idx = normalize(src)
+    assert norm == "kupec p. Pachner, z Wlassjmi a FrýdekMístek, povodňových vod"
+    a = norm.index("Pachner")
+    assert src[slice(*source_span(idx, a, a + 7))] == "Pach=\nner"
+    assert "z Wlassj-mi a Frýdek-Místek" in normalize(src, "hyphen")[0]
+    for m, want in (("Pachner", "Pach=\nner"), ("Pach=ner", "Pach=\nner"), ("Wlassjmi", "Wlassj⸗\nmi"),
+                    ("Frýdek-Místek", "Frýdek-\n  Místek"), ("povodňových vod", "po\u00advodňo-\nvých  vod")):
+        assert [src[x:y] for x, y in find(src, m)] == [want], m
+    for wrong in ("Pachnér", "pachner", "Frýdek Místek", "Wlassjm", "povodnovych"):
+        assert find(src, wrong) == [], wrong
+    assert find("a - b", "a b") == [] and find("ab-\ncd", "ab cd") == []   # no hyphen without a line break
+
+
+def test_glued_ocr_tokens_only_as_a_last_resort():
+    from czech_gen.anchor import find
+    src = "o lasagníchThe Graham Norton Show\nHezky. Praha :Návrat,c2007 vyd.; reklamy31.7.2011 - konec"
+    for m in ("The Graham Norton Show", "2007", "31.7.2011"):
+        (a, b), = find(src, m)
+        assert src[a:b] == m
+    assert find(src, "lasag") == [] and find(src, "Grah") == []   # inside a word: never a boundary
+    assert find("Nováková a Novák", "Novák") == [(11, 16)]   # an exact match at word boundaries wins
+
+
+def test_ner_occurrences_counted_per_entity_resolve_only_when_unambiguous():
+    src = "Sídlo je v Praze 10, ne v Praze. Rusko a Rusko. Do Ruska jel. Rusko se bránilo."
+    sents = units.sentence_spans(src)
+    # per entity: "Praze" occurrence 1 means the standalone one (the first is inside "Praze 10")
+    sp = anchor_located(src, sents, [{"text": "Praze 10", "label": "místo", "sentence": 0},
+                                     {"text": "Praze", "label": "místo", "sentence": 0, "occurrence": 1}])
+    assert [(s["start"], s["text"]) for s in sp] == [(11, "Praze 10"), (src.rindex("Praze."), "Praze")]
+    sp = anchor_located(src, sents, [{"text": "Praze 10", "label": "místo", "sentence": 0},
+                                     {"text": "Praze", "label": "místo", "sentence": 0}])
+    assert [s["text"] for s in sp] == ["Praze 10", "Praze"]
+    with pytest.raises(Reject, match="ambiguous"):      # with nesting both readings are possible
+        anchor_located(src, sents, [{"text": "Praze 10", "label": "místo", "sentence": 0},
+                                    {"text": "Praze", "label": "místo", "sentence": 0}], allow_nested=True)
+    # numbered over the whole text: the 3rd "Rusko" is the one in sentence 4
+    sp = anchor_located(src, sents, [{"text": "Rusko", "label": "místo", "sentence": 3, "occurrence": 3}])
+    assert [s["start"] for s in sp] == [src.rindex("Rusko")]
+    # the only occurrence in its sentence, listed once: the number does not matter
+    one = "Byl v Rusku. Pak zase v Rusku."
+    sp = anchor_located(one, units.sentence_spans(one), [{"text": "Rusku", "label": "místo", "sentence": 1,
+                                                           "occurrence": 2}])
+    assert [s["start"] for s in sp] == [one.rindex("Rusku")]
+    with pytest.raises(Reject, match="no occurrence 3"):  # two in the sentence, 3rd globally elsewhere
+        anchor_located(src, sents, [{"text": "Rusko", "label": "místo", "sentence": 1, "occurrence": 3}])
+
+
 def test_span_across_a_line_break_is_kept_in_other_renderings(pool, tmp_path):
     run = Run(config({"ext.ner": dict(NER["ext.ner"], n=1, length_words=[110, 200])}), pool, CAT)
     out = tmp_path / "run"

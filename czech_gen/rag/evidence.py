@@ -342,13 +342,15 @@ class GroundedAnswerTeacher(TeacherGenerator):
     (strata.construction) is a sampling control: a mismatch is a diagnostic, never a rejection
     or a retry towards an expected answerability."""
     name = "grounded_answer_teacher"
-    version = "2"
+    version = "3"
     prompt_version = "grounded-1"
     max_output_tokens = 700
     SUPPORTED = {"reasoning": ("aggregation",)}
     checks = ("every quote is located in the passage it names (exact or up to whitespace) and is at most one "
               "sentence of at most 60 words; the stored evidence is the passage's own text",
-              "answer_type=span: the answer occurs in a quote (stored as the passage text); short_free: at most 15 words",
+              "answer_type=span: the answer occurs in a quote (stored as the passage text; across an OCR line break "
+              "or line-break hyphen as the teacher's one-line reading, answer_is_span false, with answer_source "
+              "pointing at the exact passage span); short_free: at most 15 words",
               "a null answer has no evidence; an answer has evidence")
     diagnostics = ("construction mismatch: removed_source or missing_part answered (the answer may be present "
                    "elsewhere), answerable or complete not answered",
@@ -402,7 +404,7 @@ class GroundedAnswerTeacher(TeacherGenerator):
                 self.note(f"diagnostic: construction {cons} not answered")
             return {"answer": None, "answer_is_span": False, "answerable": False, "evidence": []}
         ans = one_line(ans, "answer")
-        problems, evidence = [], []
+        problems, evidence, starts = [], [], []
         for e in ev:
             if not isinstance(e, dict) or not isinstance(e.get("quote"), str) or not e["quote"].strip():
                 problems.append('every evidence item needs "passage" and a non-empty "quote"')
@@ -426,18 +428,28 @@ class GroundedAnswerTeacher(TeacherGenerator):
             item = {"source_id": ids[k], "text": text[a:b]}
             if item not in evidence:
                 evidence.append(item)
+                starts.append(a)
         if not evidence and not problems:
             problems.append("an answer needs evidence quotes")
         at = self._answer_type(inst)
         if n_words(ans) > MAX_ANSWER_WORDS[at]:
             problems.append(f"the answer is too long (at most {MAX_ANSWER_WORDS[at]} words)")
-        is_span = False
-        for e in evidence:
+        is_span, anchor = False, None
+        for e, start in zip(evidence, starts):
             hits = find(e["text"], ans)
             if hits:
-                ans, is_span = e["text"][hits[0][0]:hits[0][1]], True
+                x, y = hits[0]
+                exact = e["text"][x:y]
+                anchor = {"source_id": e["source_id"], "start": start + x, "end": start + y}
+                if "\n" in exact or exact != ans:
+                    # matched up to whitespace or OCR line-break hyphenation (#66): the answer is the
+                    # teacher's single-line reading, the exact source text stays recoverable
+                    ans = " ".join(ans.split())
+                    is_span = ans == exact
+                else:
+                    ans, is_span = exact, True
                 break
-        if at == "span" and evidence and not is_span:
+        if at == "span" and evidence and anchor is None:
             problems.append("the answer must be copied exactly from one of the quotes")
         if problems:
             raise Reject("; ".join(problems))
@@ -450,7 +462,10 @@ class GroundedAnswerTeacher(TeacherGenerator):
             self.note("diagnostic: the evidence does not cite the question's own passage")
         if cons == "complete" and not set(inst["strata"]["part_ids"]) <= cited:
             self.note("diagnostic: construction complete, not every part cited")
-        return {"answer": ans, "answer_is_span": is_span, "answerable": True, "evidence": evidence}
+        out = {"answer": ans, "answer_is_span": is_span, "answerable": True, "evidence": evidence}
+        if anchor is not None:
+            out["answer_source"] = anchor
+        return out
 
 
 # ============================================================================ ret.evidence_sufficiency

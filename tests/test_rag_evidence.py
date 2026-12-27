@@ -167,7 +167,9 @@ def test_grounded_answer_checks():
     t = gen.parse(inst, json.dumps({"answer": "12. května 1891",
                                     "evidence": [{"passage": 1, "quote": "zasedala 12. května 1891 v radnici"}]}))
     assert t == {"answer": "12. května 1891", "answer_is_span": True, "answerable": True,
-                 "evidence": [{"source_id": "kA", "text": "zasedala 12. května 1891\nv radnici"}]}
+                 "evidence": [{"source_id": "kA", "text": "zasedala 12. května 1891\nv radnici"}],
+                 "answer_source": {"source_id": "kA", "start": 21, "end": 36}}
+    assert ps["kA"][21:36] == "12. května 1891"
     for out, why in (({"answer": "v květnu", "evidence": [{"passage": 1, "quote": "zasedala 12. května 1891"}]},
                       "copied exactly"),
                      ({"answer": "1891", "evidence": [{"passage": 2, "quote": "zasedala 12. května 1891"}]}, "not in passage 2"),
@@ -191,6 +193,31 @@ def test_grounded_answer_checks():
     missing = _inst("sem.multi_passage_qa", ps, "missing_part", n_passages=2, reasoning="aggregation")
     assert gen.parse(missing, json.dumps({"answer": "1891", "evidence": [{"passage": 1, "quote": "1891"}]}))["answerable"]
     assert gen.parse(missing, json.dumps({"answer": None, "evidence": []}))["answerable"] is False
+
+
+def test_grounded_answer_over_ocr_line_breaks():
+    """#66: an answer across an OCR line break or line-break hyphen is the one-line reading, not
+    the source text with its "-\\n"; the exact span stays recoverable; quotes match through
+    "=" (Fraktur) hyphenation as well."""
+    gen = GroundedAnswerTeacher(None)
+    ps = {"kA": "Sbor zvolil předsedou Jana Pach=\nnera z Hořic a jednatelem tera-\npeuta Nováka.",
+          "kB": "Jiný text."}
+    inst = _inst("ret.grounded_answer", ps, "answerable", answer_type="span", n_passages=2)
+    t = gen.parse(inst, json.dumps({"answer": "Jana Pachnera",
+                                    "evidence": [{"passage": 1, "quote": "Sbor zvolil předsedou Jana Pachnera z Hořic"}]},
+                                   ensure_ascii=False))
+    assert t["answer"] == "Jana Pachnera" and t["answer_is_span"] is False
+    src = t["answer_source"]
+    assert ps[src["source_id"]][src["start"]:src["end"]] == "Jana Pach=\nnera"
+    assert t["evidence"][0]["text"] == "Sbor zvolil předsedou Jana Pach=\nnera z Hořic"
+    multi = _inst("sem.multi_passage_qa", ps, "complete", n_passages=2, reasoning="aggregation")
+    t = gen.parse(multi, json.dumps({"answer": "terapeut Novák",
+                                     "evidence": [{"passage": 1, "quote": "jednatelem terapeuta Nováka"}]},
+                                    ensure_ascii=False))
+    assert t["evidence"][0]["text"] == "jednatelem tera-\npeuta Nováka"
+    with pytest.raises(Reject, match="not in passage 1"):         # a different word is never matched
+        gen.parse(multi, json.dumps({"answer": "x", "evidence": [{"passage": 1, "quote": "jednatelem terapeutem"}]},
+                                    ensure_ascii=False))
 
 
 def test_follow_up_query_uses_only_the_question():
