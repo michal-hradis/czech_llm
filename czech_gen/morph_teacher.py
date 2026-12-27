@@ -461,7 +461,7 @@ class MorphTeacherUd(MorphTeacher):
     """MorphTeacher with the UD Czech conventions stated (prompt morph-3, #52): the same tokens,
     checks and canonical target; only the guide and the feature note differ."""
     name = "morph_teacher_ud"
-    version = "1"
+    version = "2"           # 2: features nested under the selected token accepted (#66)
     prompt_version = "morph-3"
 
     def prompt_template(self):
