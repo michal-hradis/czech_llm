@@ -18,6 +18,17 @@ teacher call (they are the same canonical target restricted to a subset):
     several -> single       ret.relevance_classify: the grade of one of the graded passages
     listwise -> pairwise    ret.rerank: two passages of different grades, in their order
 
+Variants (#136) replace a configured share of records by the same record with another stated
+parameter value whose target follows exactly from the annotation (no added records):
+
+    ret.rerank              cutoff relevant_only (the candidates graded >= 1) or top_k (k at a grade boundary)
+    seg.reorder             anchor_first (the instruction names the first item; the order is unchanged)
+    morph.pos_tag           tag_names upos_codes, include_punctuation (the same tokens, rendered so)
+    ret.relevance_classify  label_set binary (only records without a "částečně relevantní" grade)
+
+A balancing step (`balance`, #136) can then cap the share of a label (or of empty answers) per
+task; every record it leaves out is counted in the manifest (`balance`, `not_exported`).
+
 Only production records are exported by default: provenance mode production, the configured
 dataset version and the definitive benchmark exclusions (`require` in the config); smoke and
 fixture records need allow_smoke (--allow-smoke), for training-infrastructure tests. Records of a
@@ -44,6 +55,7 @@ from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 
 from ..heldout import training_problem
 from ..store import read_records
+from ..teacher_tasks import cut_ranking, rerank_problems, top_k_values
 from .compose import Presenter
 
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "presentation" / "export.yaml"
@@ -189,6 +201,181 @@ def projections(records: list[dict], cfg: dict, seed: int) -> list[dict]:
                 if x:
                     out.append(x)
     return out
+
+
+# ----------------------------------------------------------------------------- variants (#136)
+
+def variant_cutoff(rec: dict, cutoff: str, rng: random.Random) -> dict | None:
+    """A complete listwise ret.rerank ranking (cutoff none) restated with a cutoff: relevant_only
+    keeps the candidates graded at least 1 (possibly none), top_k the first k for a k at a grade
+    boundary (None when all candidates share one grade)."""
+    t, p = rec["target"], rec["parameters"]
+    if p.get("mode") != "listwise" or p.get("cutoff", "none") != "none" or not t.get("grades"):
+        return None
+    out = copy.deepcopy(rec)
+    out["parameters"]["cutoff"] = cutoff
+    if cutoff == "top_k":
+        ks = top_k_values(t["grades"])
+        if not ks:
+            return None
+        out["parameters"]["k"] = rng.choice(ks)
+    out["target"]["ranked"] = cut_ranking(t["ranked"], t["grades"], cutoff, out["parameters"].get("k"))
+    out["target"]["cutoff"] = out["parameters"].get("k")
+    return out if not rerank_problems(out, out["target"]) else None
+
+
+def variant_anchor_first(rec: dict) -> dict | None:
+    """seg.reorder with the first item named in the instruction (the target is unchanged)."""
+    if rec["parameters"].get("anchor_first") is not False:
+        return None
+    out = copy.deepcopy(rec)
+    out["parameters"]["anchor_first"] = True
+    return out
+
+
+def variant_pos(rec: dict, rule: str) -> dict | None:
+    """morph.pos_tag with UD codes (upos_codes) and/or punctuation (include_punctuation, whole
+    texts only): the same tokens, rendered by the stated parameters."""
+    p = rec["parameters"]
+    out = copy.deepcopy(rec)
+    for r in rule.split("+"):
+        if r == "upos_codes" and p.get("tag_names") == "czech":
+            out["parameters"]["tag_names"] = "upos_codes"
+        elif r == "include_punctuation" and p.get("include_punctuation") is False and p.get("mode") == "all_words" \
+                and any(t.get("upos") == "PUNCT" for t in rec["target"]["tokens"]):
+            out["parameters"]["include_punctuation"] = True
+        else:
+            return None
+    return out
+
+
+def variant_binary(rec: dict) -> dict | None:
+    """ret.relevance_classify on the binary scale, only for graded records without a "částečně
+    relevantní" grade: relevantní and nerelevantní keep their meaning on the binary scale."""
+    per = rec["target"].get("per_item") or {}
+    if rec["parameters"].get("label_set") != "graded" or not per or \
+            any(v != ["relevantní"] and v != ["nerelevantní"] for v in per.values()):
+        return None
+    out = copy.deepcopy(rec)
+    out["parameters"]["label_set"] = "binary"
+    out["target"]["label_set"] = ["relevantní", "nerelevantní"]
+    return out
+
+
+VARIANTS = {
+    "ret.rerank": {"relevant_only": lambda r, rng: variant_cutoff(r, "relevant_only", rng),
+                   "top_k": lambda r, rng: variant_cutoff(r, "top_k", rng)},
+    "seg.reorder": {"anchor_first": lambda r, rng: variant_anchor_first(r)},
+    "morph.pos_tag": {k: (lambda r, rng, _k=k: variant_pos(r, _k))
+                      for k in ("upos_codes", "include_punctuation", "upos_codes+include_punctuation")},
+    "ret.relevance_classify": {"binary": lambda r, rng: variant_binary(r)},
+}
+
+
+def variants(records: list[dict], cfg: dict, seed: int, counts: Counter | None = None) -> list[dict]:
+    """The records with the configured share replaced by a variant (`variants`: {task: {rule:
+    share}}; the rules of a task are exclusive, drawn with one number per record). A record for
+    which the drawn rule does not apply stays as it is."""
+    vc = cfg.get("variants") or {}
+    for t, rules in vc.items():
+        for r in rules:
+            if r not in VARIANTS.get(t, {}):
+                raise ValueError(f"variants: unknown rule {t}:{r}")
+    out = []
+    for rec in records:
+        rules = vc.get(rec["task_id"])
+        new = None
+        if rules:
+            u = stable_unit(seed, rec["record_id"], "variant")
+            acc = 0.0
+            for rule, share in rules.items():
+                acc += float(share)
+                if u < acc:
+                    rng = random.Random(stable_hash(seed, rec["record_id"], "variant", rule))
+                    new = VARIANTS[rec["task_id"]][rule](rec, rng)
+                    if new is not None:
+                        new["record_id"] = f"{rec['record_id']}~{rule}"
+                        new["generation"] = dict(new["generation"], variant={"from": rec["record_id"], "rule": rule})
+                        if counts is not None:
+                            counts[f"{rec['task_id']}:{rule}"] += 1
+                    break
+        out.append(new or rec)
+    return out
+
+
+# ----------------------------------------------------------------------------- balance (#136)
+
+def balance_key(rec: dict, key: str = "label") -> str:
+    """What a balancing cap counts for a record:
+
+    label        "empty" for an empty target (no spans, records, labels or selected items), else
+                 the one label of the record (the labels of a single-label target, of every
+                 item, or the enum values of every record row when they agree), else "mixed"
+    field:NAME   the value of field NAME of the record rows when they agree ("empty" without
+                 rows, "mixed" otherwise)"""
+    t = rec.get("target") or {}
+    if key.startswith("field:"):
+        rows = t.get("records") or []
+        vals = {str(r.get(key[6:])) for r in rows}
+        return "empty" if not rows else vals.pop() if len(vals) == 1 else "mixed"
+    for k in ("spans", "records", "selected"):
+        if k in t and isinstance(t[k], list):
+            if not t[k]:
+                return "empty"
+            if k == "records":
+                enums = [f for f, d in (t.get("fields") or {}).items() if isinstance(d, dict) and d.get("enum")]
+                vals = {str(r.get(f)) for r in t[k] for f in enums}
+                return vals.pop() if len(vals) == 1 else "mixed"
+            return "mixed"
+    labels = []
+    if isinstance(t.get("labels"), list):
+        labels += t["labels"]
+    if isinstance(t.get("per_item"), dict):
+        for v in t["per_item"].values():
+            labels += v if isinstance(v, list) else [v]
+    if isinstance(t.get("labels"), list) and not labels:
+        return "empty"
+    vals = set(map(str, labels))
+    return vals.pop() if len(vals) == 1 else "mixed" if vals else "other"
+
+
+def balance(records: list[dict], cfg: dict, seed: int) -> tuple[list[dict], dict]:
+    """Cap the share of a key per task (`balance`: {task: {key: label | field:NAME, max_share:
+    {value: share}}}). Of the records over a cap, a stable random subset is left out so that the
+    value's share of the task's records after balancing is at most the cap. Returns the kept
+    records and a report {task: {value: {before, after}}, "total": {before, after}} per task; the
+    caller counts the left-out records under not_exported (nothing is dropped silently)."""
+    bc = cfg.get("balance") or {}
+    if not bc:
+        return records, {}
+    groups: dict[str, dict[str, list[dict]]] = {}
+    for r in records:
+        if r["task_id"] in bc:
+            groups.setdefault(r["task_id"], {}).setdefault(balance_key(r, bc[r["task_id"]].get("key", "label")), []).append(r)
+    drop: set[str] = set()
+    report = {}
+    for t, by in sorted(groups.items()):
+        caps = {str(k): float(v) for k, v in (bc[t].get("max_share") or {}).items()}
+        n = sum(len(v) for v in by.values())
+        keep_n = {k: len(v) for k, v in by.items()}
+        # iterate: dropping one value's records raises every other value's share
+        for _ in range(10):
+            total = sum(keep_n.values())
+            changed = False
+            for k, cap in caps.items():
+                if k in keep_n and keep_n[k] > cap * total + 1e-9:
+                    rest = total - keep_n[k]
+                    keep_n[k] = int(cap * rest / (1 - cap)) if cap < 1 else keep_n[k]
+                    changed = True
+            if not changed:
+                break
+        for k, rs in by.items():
+            if keep_n[k] < len(rs):
+                rs = sorted(rs, key=lambda r: stable_unit(seed, r["record_id"], "balance"))
+                drop.update(r["record_id"] for r in rs[keep_n[k]:])
+        report[t] = {"key": bc[t].get("key", "label"), "total": {"before": n, "after": sum(keep_n.values())},
+                     "values": {k: {"before": len(by[k]), "after": keep_n[k]} for k in sorted(by)}}
+    return [r for r in records if r["record_id"] not in drop], report
 
 
 # ----------------------------------------------------------------------------- export
@@ -345,12 +532,19 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
     not_exported: Counter = Counter()
     records = accepted(runs, None if allow_smoke else cfg["require"], not_exported, cfg.get("exclude"),
                        _dropped(cfg.get("drop_records")))
+    counts: dict[str, Counter] = {k: Counter() for k in ("task", "rendering", "style", "core_origin", "scheme",
+                                                          "wrapper", "skipped", "demonstration", "projection",
+                                                          "variant", "core")}
+    records = variants(records, cfg, seed, counts["variant"])
     records = records + projections(records, cfg, seed)
+    records, balanced = balance(records, cfg, seed)
+    for t, rep in balanced.items():
+        for k, v in rep["values"].items():
+            if v["after"] < v["before"]:
+                not_exported[f"balance:{t}:{k}"] += v["before"] - v["after"]
     records.sort(key=lambda r: r["record_id"])
     demos = records if cfg.get("demonstrations", False) else None
     out.mkdir(parents=True, exist_ok=True)
-    counts: dict[str, Counter] = {k: Counter() for k in ("task", "rendering", "style", "core_origin", "scheme",
-                                                          "wrapper", "skipped", "demonstration", "projection")}
     h = hashlib.sha256()
     n = 0
     with open(out / "train.jsonl", "w", encoding="utf-8") as f:
@@ -366,6 +560,8 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                 if rec["generation"].get("projection"):
                     m["projection"] = rec["generation"]["projection"]
                     counts["projection"][rec["task_id"]] += 1
+                if rec["generation"].get("variant"):
+                    m["variant"] = rec["generation"]["variant"]
                 line = json.dumps(ex, ensure_ascii=False, sort_keys=True) + "\n"
                 f.write(line)
                 h.update(line.encode())
@@ -376,12 +572,14 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                 counts["core_origin"][m["core"]["origin"]] += 1
                 counts["scheme"][(m.get("ids") or {}).get("scheme", "none")] += 1
                 counts["wrapper"][m["layout"]["wrapper"]] += 1
+                counts["core"][f"{rec['task_id']}:{m['core']['id']}"] += 1
                 if m.get("demonstration"):
                     counts["demonstration"][rec["task_id"]] += 1
     manifest = {
         "examples": n, "records": len(records),
         "projected_records": sum(1 for r in records if r["generation"].get("projection")), "sha256": h.hexdigest(), "config": cfg, "allow_smoke": allow_smoke,
         "not_exported": dict(sorted(not_exported.items())),
+        "balance": balanced,
         "presentation_version": p.spec.version,
         "pools": {t: p.pool_version(t) for t in sorted({r["task_id"] for r in records})},
         "runs": [_run_info(d) for d in runs],

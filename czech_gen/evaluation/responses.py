@@ -208,13 +208,12 @@ def _apply(ttype, tgt, ops, pctx) -> dict | None:
         return None
 
 
-def format_clause(presenter, ex: dict) -> str | None:
+def format_clause(presenter, rec: dict, ex: dict) -> str | None:
     """The format clause the example's instruction contains (None: omitted, or in the core)."""
     f = ex["meta"]["format"]
     if f.get("own") or f.get("omitted") or f.get("clause") is None:
         return None
-    ttype = presenter.cat.task(ex["meta"]["task_id"])["canonical_target"]["type"]
-    return presenter.spec.formats[f"{ttype}.{ex['meta']['rendering']}"]["clauses"][f["clause"]]
+    return presenter.format_spec(rec, ex["meta"]["rendering"])["clauses"][f["clause"]]
 
 
 def flawed_answer(presenter, rec: dict, ex: dict, n_errors: int, rng: random.Random,
@@ -233,7 +232,7 @@ def flawed_answer(presenter, rec: dict, ex: dict, n_errors: int, rng: random.Ran
     allowed, settings = task_policy(rec["task_id"], silver)
     pctx = perturb.Ctx(source=shown["input"].get("text"), items=shown["input"].get(items_field) if items_field else None,
                        label_set=ls if isinstance(ls, list) else None, params=rec["parameters"], **settings)
-    bare = perturb.bare_clause(format_clause(presenter, ex))
+    bare = perturb.bare_clause(format_clause(presenter, rec, ex))
     for _ in range(tries):
         content = perturb.content_ops(ttype, tgt, pctx, rng, allowed)
         fmts = perturb.format_ops(rendering, correct, rng, bare)

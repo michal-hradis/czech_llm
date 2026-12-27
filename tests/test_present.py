@@ -744,3 +744,134 @@ def test_export_of_two_dataset_versions_and_dropped_records(tmp_path, monkeypatc
     assert [r["record_id"] for r in got] == ["t/1", "t/2"]
     assert out == {"lost_formulas": 1, "dataset 'v0.9'": 1}
     assert exp._dropped(None) == {}
+
+
+# ----------------------------------------------------------------------------- variants and balance (#136)
+
+def _graded_rerank(records, grades):
+    rr = copy.deepcopy(by_task(records, "ret.rerank", mode="listwise")[0])
+    ids = list(rr["input"]["candidates"])
+    rr["target"]["grades"] = {i: g for i, g in zip(ids, grades)}
+    rr["target"]["ranked"] = sorted(ids, key=lambda c: -rr["target"]["grades"][c])
+    return rr
+
+
+def test_rerank_cutoff_variants(cat, presenter, records):
+    rr = _graded_rerank(records, [2, 1, 0])
+    rel = exp.variant_cutoff(rr, "relevant_only", random.Random(0))
+    ids = list(rr["input"]["candidates"])
+    assert rel["target"]["ranked"] == ids[:2] and rel["parameters"]["cutoff"] == "relevant_only"
+    seen_k = set()
+    for k in range(10):
+        top = exp.variant_cutoff(rr, "top_k", random.Random(k))
+        seen_k.add(top["parameters"]["k"])
+        assert top["target"]["ranked"] == ids[:top["parameters"]["k"]] == ids[:top["target"]["cutoff"]]
+    assert seen_k == {1, 2}
+    # no grade boundary: no top_k; nothing relevant: an empty relevant_only answer
+    assert exp.variant_cutoff(_graded_rerank(records, [0, 0, 0]), "top_k", random.Random(0)) is None
+    none = exp.variant_cutoff(_graded_rerank(records, [0, 0, 0]), "relevant_only", random.Random(0))
+    assert none["target"]["ranked"] == []
+    for rec, empty in ((rel, False), (top, False), (none, True)):
+        for e in range(EPOCHS):
+            ex = presenter.example(rec, epoch=e)
+            assert ex is not None, rec["parameters"]
+            core = next(c for c in presenter.cores("ret.rerank") if c["id"] == ex["meta"]["core"]["id"])
+            assert (core.get("when") or {}).get("cutoff") == [rec["parameters"]["cutoff"]]
+            user, answer = ex["messages"][0]["content"], ex["messages"][1]["content"]
+            f = ex["meta"]["format"]
+            if f["clause"] is not None and not f["omitted"]:        # the cutoff wording of the format clause
+                clause = presenter.format_spec(rec, ex["meta"]["rendering"])["clauses"][f["clause"]]
+                assert "vybran" in clause and "všech" not in clause
+            if rec["parameters"]["cutoff"] == "top_k":
+                assert exp.top_k_values(rec["target"]["grades"]) and "nejrelevantněj" in user
+            if empty:
+                assert answer in ("Žádná", "[]")
+    # a cutoff-none record never gets a cutoff core
+    for e in range(EPOCHS):
+        ex = presenter.example(rr, epoch=e)
+        core = next(c for c in presenter.cores("ret.rerank") if c["id"] == ex["meta"]["core"]["id"])
+        assert "cutoff" not in (core.get("when") or {})
+
+
+def test_rerank_cutoff_generation_rule():
+    from czech_gen.teacher_tasks import cut_ranking, rerank_problems, top_k_values
+    g = {"a": 2, "b": 2, "c": 1, "d": 0}
+    assert top_k_values(g) == [2, 3] and top_k_values({"a": 1, "b": 1}) == []
+    assert cut_ranking(["a", "b", "c", "d"], g, "relevant_only") == ["a", "b", "c"]
+    assert cut_ranking(["a", "b", "c", "d"], g, "top_k", 2) == ["a", "b"]
+    with pytest.raises(ValueError):
+        cut_ranking(["a", "b", "c", "d"], g, "top_k", 1)          # inside a grade: ambiguous
+    rec = {"input": {"candidates": dict.fromkeys(g, "x")}, "parameters": {"cutoff": "top_k", "k": 2}}
+    assert rerank_problems(rec, {"ranked": ["a", "b"], "grades": g, "cutoff": 2}) == []
+    assert rerank_problems(rec, {"ranked": ["a", "c"], "grades": g, "cutoff": 2})
+    rec["parameters"] = {"cutoff": "relevant_only"}
+    assert rerank_problems(rec, {"ranked": ["a", "b"], "grades": g, "cutoff": None})
+
+
+def test_anchor_pos_and_binary_variants(cat, presenter, records):
+    ro = by_task(records, "seg.reorder")[0]
+    v = exp.variant_anchor_first(ro)
+    assert v["parameters"]["anchor_first"] is True and v["target"] == ro["target"]
+    for e in range(EPOCHS):
+        ex = presenter.example(v, epoch=e)
+        first = ex["meta"]["ids"]["shown"][v["target"]["order"][0]]
+        assert first in ex["messages"][0]["content"].split("\n\n")[0] or first in ex["messages"][0]["content"]
+        assert ex["meta"]["demonstration"] if "demonstration" in ex["meta"] else True
+    pos = by_task(records, "morph.pos_tag", mode="all_words")[0]
+    up = exp.variant_pos(pos, "upos_codes+include_punctuation")
+    assert up["parameters"]["tag_names"] == "upos_codes" and up["parameters"]["include_punctuation"] is True
+    outs = {presenter.example(up, epoch=e)["messages"][1]["content"] for e in range(EPOCHS)}
+    assert any("PUNCT" in o for o in outs) and not any("podstatné jméno" in o for o in outs)
+    rel = [r for r in by_task(records, "ret.relevance_classify", label_set="graded")
+           if all(v in (["relevantní"], ["nerelevantní"]) for v in r["target"]["per_item"].values())][0]
+    b = exp.variant_binary(rel)
+    assert b["parameters"]["label_set"] == "binary" and b["target"]["label_set"] == ["relevantní", "nerelevantní"]
+    for e in range(EPOCHS):
+        ex = presenter.example(b, epoch=e)
+        assert "částečně" not in ex["messages"][0]["content"]
+    part = copy.deepcopy(rel)
+    next(iter(part["target"]["per_item"].values()))[0] = "částečně relevantní"
+    assert exp.variant_binary(part) is None
+
+
+def test_variants_replace_records_and_are_counted(records):
+    cfg = {"variants": {"seg.reorder": {"anchor_first": 1.0}, "morph.pos_tag": {"upos_codes": 0.5}}}
+    counts = Counter()
+    out = exp.variants(records, cfg, 0, counts)
+    assert len(out) == len(records)
+    ro = [r for r in out if r["task_id"] == "seg.reorder"]
+    assert ro and all(r["parameters"]["anchor_first"] and r["record_id"].endswith("~anchor_first")
+                      and r["generation"]["variant"]["rule"] == "anchor_first" for r in ro)
+    assert counts["seg.reorder:anchor_first"] == len(ro)
+    with pytest.raises(ValueError):
+        exp.variants(records, {"variants": {"seg.reorder": {"nonsense": 1}}}, 0)
+
+
+def test_balance_caps_a_label_and_reports_it(records):
+    def rec(i, label):
+        return {"record_id": f"cls.text_type/{i:04d}", "task_id": "cls.text_type",
+                "target": {"per_item": {"k1": [label]}, "labels": None}}
+    recs = [rec(i, "zpráva") for i in range(80)] + [rec(100 + i, "názor") for i in range(20)]
+    kept, rep = exp.balance(recs, {"balance": {"cls.text_type": {"max_share": {"zpráva": 0.5}}}}, 0)
+    n = Counter(exp.balance_key(r) for r in kept)
+    assert n["názor"] == 20 and n["zpráva"] == 20
+    assert rep["cls.text_type"]["values"]["zpráva"] == {"before": 80, "after": 20}
+    assert rep["cls.text_type"]["total"] == {"before": 100, "after": 40}
+    assert exp.balance(recs, {}, 0) == (recs, {})
+    # keys: empty answers, a field of record rows, mixed labels
+    assert exp.balance_key({"target": {"records": [], "fields": {}}}) == "empty"
+    assert exp.balance_key({"target": {"spans": []}}) == "empty"
+    assert exp.balance_key({"target": {"records": [{"rozhodnuti": "odpovědět"}]}}, "field:rozhodnuti") == "odpovědět"
+    assert exp.balance_key({"target": {"labels": ["a", "b"]}}) == "mixed"
+
+
+def test_export_reports_variants_and_balance(tmp_path, records):
+    cfg = exp.load_config()
+    cfg = {**cfg, "variants": {"seg.reorder": {"anchor_first": 1.0}},
+           "balance": {"ret.relevance_classify": {"max_share": {"nerelevantní": 0.3}}}}
+    exp.export([FIX], tmp_path / "a", config=cfg, allow_smoke=True)
+    man = json.loads((tmp_path / "a" / "manifest.json").read_text())
+    assert man["counts"]["variant"].get("seg.reorder:anchor_first")
+    b = man["balance"]["ret.relevance_classify"]
+    dropped = sum(v["before"] - v["after"] for v in b["values"].values())
+    assert dropped == sum(v for k, v in man["not_exported"].items() if k.startswith("balance:ret.relevance_classify:"))

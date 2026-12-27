@@ -396,7 +396,6 @@ def test_malformed_targets_and_inputs_are_rejected(det_pool, tmp_path):
 # ----------------------------------------------------------------------------- configured parameters
 
 @pytest.mark.parametrize("tid,spec,why", [
-    ("seg.intruder", {"parameters": {"difficulty": "hard"}}, "difficulty"),
     ("seg.intruder", {"parameters": {"unit": "paragraph"}}, "unit"),
     ("seg.reorder", {"parameters": {"unit": "section"}}, "unit"),
     ("corr.ocr_correct", {"parameters": {"keep_line_breaks": False}}, "keep_line_breaks"),
@@ -421,7 +420,7 @@ def test_configured_settings_are_respected(det_pool, tmp_path):
                     mixture={"by": "text_origin", "weights": {"ocr": 1, "transcription": 1}}),
              **task("gen.infill", 6, length_words=[30, 250],
                     parameters={"gap_unit": {"choice": {"word": 1, "sentence": 1}}, "n_gaps": 2}),
-             # unconfigured: the catalogue default (hard) is not generated, the record says easy
+             # unconfigured: easy, although the catalogue default is hard (hard must be configured, #136)
              **task("seg.intruder", 2, n_items=[3, 4])}
     _, _, _, recs = run_tasks(det_pool, tmp_path, tasks)
     reorder = accepted(recs, "seg.reorder")
@@ -520,3 +519,76 @@ def test_synthetic_ocr_from_any_transcription(det_pool, tmp_path):
                               name="any")
     got = accepted(recs, "corr.ocr_correct")
     assert got and all(r["sources"][0]["doc_id"] == "ws-late" for r in got)
+
+
+# ----------------------------------------------------------------------------- hard intruders (#136)
+
+def test_intruder_problems():
+    from czech_gen.det.segmentation import intruder_problems
+    host = ["Obecní zastupitelstvo v Lhotě schválilo stavbu nové školy na návsi.",
+            "Stavbu školy provede zednický mistr z Chrudimě podle schválených plánů.",
+            "Náklad na školu uhradí obec z obecní pokladny a z příspěvku okresu."]
+    assert intruder_problems(host, "V Kostelci se ve staré škole vyučovalo ve třech třídách a stavba nové se odkládala.") == []
+    assert "off the topic" in intruder_problems(host, "Včera večer hrála v sále dechová hudba až do půlnoci.")
+    assert "repeats four words of the host" in intruder_problems(
+        host, "V Kostelci provede zednický mistr z Chrudimě opravu fary.")
+    assert "a near-copy of a host sentence" in intruder_problems(
+        host, "Obecní zastupitelstvo v Lhotce schválilo stavbu nové školy na návsi.")
+
+
+TOPICS = [   # invented reports of one kind (school building), one paragraph each, for topical neighbours
+    ["Obecní zastupitelstvo v Lhotě schválilo stavbu nové školy na návsi.",
+     "Stavbu školy provede zednický mistr z Chrudimě podle schválených plánů.",
+     "Náklad na školu uhradí obec z obecní pokladny a z příspěvku okresu.",
+     "Vyučování v nové budově má začít příštího podzimu.",
+     "Starý dům, kde se dosud učilo, bude prodán v dražbě."],
+    ["V Kostelci se ve staré škole vyučovalo ve třech třídách a stavba nové se odkládala.",
+     "Řídící učitel si stěžoval, že děti sedí v tmavých a vlhkých místnostech.",
+     "Okresní školní rada proto nařídila obci, aby do roka opatřila stavební místo.",
+     "Obecní výbor slíbil, že o věci rozhodne na nejbližší schůzi.",
+     "Mnozí rolníci se však obávali vysokých přirážek k daním."],
+    ["Ve Skalici byla slavnostně otevřena nová obecná škola se čtyřmi třídami.",
+     "Budovu vysvětil děkan za účasti okresního hejtmana a mnoha hostů.",
+     "Žáci zazpívali několik písní a starosta poděkoval všem dárcům.",
+     "Stavba stála přes dvacet tisíc zlatých a byla dokončena za jediný rok.",
+     "Odpoledne se konala zahradní slavnost ve prospěch školní knihovny."],
+    ["Obec Lipnice dlouho jednala o stavbě nové školy pro své děti.",
+     "Učitel Hruška upozornil obecní výbor, že stará škola je přeplněná.",
+     "Stavbu nakonec převzal stavitel z Pardubic za nejnižší nabídku.",
+     "Nová škola má dvě světlé třídy a byt pro učitele.",
+     "Děti se do ní nastěhovaly hned po vánočních prázdninách."],
+    ["V Dubé se letos začalo stavět novou školní budovu u kostela.",
+     "Obecní zastupitelé se přeli, zda má mít škola dvě, nebo tři třídy.",
+     "Okresní rada nakonec doporučila stavbu se třemi třídami.",
+     "Na náklady stavby přispěla i místní spořitelna.",
+     "Učitelé doufají, že stavba bude hotová do podzimu."],
+]
+
+
+def test_hard_intruders(det_pool, tmp_path):
+    from czech_gen.det.segmentation import intruder_problems
+    topical = [_with_sha(dict(gen_corpus._doc(120 + i, "train", period="1850-1899", year=1880, genre="periodical",
+                                              text_origin="transcription"), text=" ".join(t[:4])))
+               for i, t in enumerate(TOPICS)]
+    pool = SourcePool([*det_pool.docs(), *topical], Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
+    tasks = task("seg.intruder", 30, n_items=[4, 4], length_words=[40, 200],
+                 parameters={"may_be_none": False, "difficulty": "hard"})
+    _, _, _, recs = run_tasks(pool, tmp_path, tasks)
+    hard = accepted(recs, "seg.intruder")
+    assert hard
+    for r in hard:
+        assert r["parameters"]["difficulty"] == "hard"
+        host = next(s for s in r["sources"] if s["role"] == "main")
+        intr = next(s for s in r["sources"] if s["role"] == "distractor")
+        assert intr["component"] != host["component"] and intr["source"] == host["source"]
+        x = r["target"]["selected"][0]
+        items = r["input"]["items"]
+        assert intruder_problems([v for k, v in items.items() if k != x], items[x]) == []
+    # the validator recomputes the checks: a record whose intruder fits in is rejected
+    r = hard[0]
+    x = r["target"]["selected"][0]
+    other = next(k for k in r["input"]["items"] if k != x)
+    bad = json.loads(json.dumps(r))
+    bad["input"]["items"][x] = bad["input"]["items"][other]
+    from czech_gen.det.segmentation import InsertedItem
+    assert any("hard intruder" in p for p in InsertedItem.validate(None, bad, r["target"]))

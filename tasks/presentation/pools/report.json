@@ -14,6 +14,7 @@
   "cls.period_estimate": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 162,
    "generated": 160,
    "seeds": 2,
@@ -41,9 +42,70 @@
     "fixed": 4
    }
   },
+  "cls.topic": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 47,
+   "generated": 44,
+   "seeds": 3,
+   "heldout": 12,
+   "by_cell": {
+    "label_mode=single": 25,
+    "label_mode=multi": 22
+   },
+   "by_style": {
+    "explicit_output": 12,
+    "terse": 11,
+    "user_request": 10,
+    "descriptive": 14
+   },
+   "candidates": 106,
+   "checks_rejected": {
+    "format_wording": 2,
+    "near_duplicate": 2
+   },
+   "judge_rejected": {
+    "unnatural": 23,
+    "meaning": 9,
+    "over_quota": 11,
+    "fixed": 3
+   }
+  },
+  "corr.capitalization_restore": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 46,
+   "generated": 41,
+   "seeds": 5,
+   "heldout": 5,
+   "by_cell": {
+    "-": 46
+   },
+   "by_style": {
+    "terse": 12,
+    "explicit_output": 11,
+    "descriptive": 15,
+    "user_request": 8
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "heldout_paraphrase": 1,
+    "near_duplicate": 2
+   },
+   "judge_rejected": {
+    "unnatural": 18,
+    "specific": 2,
+    "hint": 2,
+    "meaning": 3,
+    "over_quota": 9
+   }
+  },
   "corr.diacritics_restore": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 152,
    "generated": 150,
    "seeds": 2,
@@ -72,6 +134,7 @@
   "corr.ocr_correct": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 134,
    "generated": 132,
    "seeds": 2,
@@ -100,6 +163,7 @@
   "corr.ocr_flag": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 74,
    "generated": 72,
    "seeds": 2,
@@ -129,6 +193,7 @@
   "corr.punctuation_restore": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 89,
    "generated": 87,
    "seeds": 2,
@@ -160,6 +225,7 @@
   "corr.spelling_correct": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 143,
    "generated": 141,
    "seeds": 2,
@@ -187,6 +253,7 @@
   "corr.whitespace_hyphenation": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 118,
    "generated": 116,
    "seeds": 2,
@@ -217,9 +284,74 @@
     "fixed": 10
    }
   },
+  "eval.response_errors": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 53,
+   "generated": 50,
+   "seeds": 3,
+   "heldout": 8,
+   "by_cell": {
+    "-": 53
+   },
+   "by_style": {
+    "descriptive": 16,
+    "terse": 15,
+    "user_request": 10,
+    "explicit_output": 12
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 2,
+    "not_czech": 1
+   },
+   "judge_rejected": {
+    "meaning": 17,
+    "unnatural": 24,
+    "over_quota": 2,
+    "specific": 1,
+    "format": 1
+   }
+  },
+  "ext.lexical_match": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 35,
+   "generated": 31,
+   "seeds": 4,
+   "heldout": 4,
+   "by_cell": {
+    "-": 35
+   },
+   "by_style": {
+    "terse": 4,
+    "explicit_output": 12,
+    "user_request": 5,
+    "descriptive": 14
+   },
+   "candidates": 142,
+   "checks_rejected": {
+    "command_frame": 1,
+    "command_register": 2,
+    "heldout_paraphrase": 1,
+    "length": 7,
+    "near_duplicate": 25,
+    "not_czech": 3
+   },
+   "judge_rejected": {
+    "unnatural": 18,
+    "meaning": 33,
+    "over_quota": 15,
+    "format": 2,
+    "hint": 1
+   }
+  },
   "ext.ner": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 134,
    "generated": 133,
    "seeds": 1,
@@ -249,6 +381,7 @@
   "gen.infill": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 90,
    "generated": 88,
    "seeds": 2,
@@ -286,6 +419,7 @@
   "hist.modernize": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 135,
    "generated": 133,
    "seeds": 2,
@@ -314,6 +448,7 @@
   "morph.feature_identify": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 151,
    "generated": 149,
    "seeds": 2,
@@ -344,6 +479,7 @@
   "morph.lemmatize": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 154,
    "generated": 151,
    "seeds": 3,
@@ -374,6 +510,7 @@
   "morph.pos_tag": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 78,
    "generated": 75,
    "seeds": 3,
@@ -401,9 +538,70 @@
     "over_quota": 10
    }
   },
+  "morph.syntax_constituents": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 37,
+   "generated": 36,
+   "seeds": 1,
+   "heldout": 3,
+   "by_cell": {
+    "-": 37
+   },
+   "by_style": {
+    "terse": 12,
+    "descriptive": 14,
+    "explicit_output": 3,
+    "user_request": 8
+   },
+   "candidates": 202,
+   "checks_rejected": {
+    "command_frame": 2,
+    "command_register": 3,
+    "near_duplicate": 34,
+    "not_czech": 3
+   },
+   "judge_rejected": {
+    "meaning": 28,
+    "unnatural": 50,
+    "hint": 10,
+    "over_quota": 33
+   }
+  },
+  "ret.grounded_answer": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 45,
+   "generated": 43,
+   "seeds": 2,
+   "heldout": 7,
+   "by_cell": {
+    "-": 45
+   },
+   "by_style": {
+    "explicit_output": 14,
+    "terse": 9,
+    "descriptive": 15,
+    "user_request": 7
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "format_wording": 2,
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "unnatural": 21,
+    "meaning": 16,
+    "over_quota": 11,
+    "specific": 5
+   }
+  },
   "ret.query_generate": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 144,
    "generated": 143,
    "seeds": 1,
@@ -429,9 +627,44 @@
     "fixed": 23
    }
   },
+  "ret.query_rewrite": {
+   "priority": 2,
+   "target": 60,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 80,
+   "generated": 74,
+   "seeds": 6,
+   "heldout": 10,
+   "by_cell": {
+    "goal=retrieval_keywords": 20,
+    "goal=clarity": 17,
+    "goal=spelling": 17,
+    "goal=resolve_context": 14,
+    "goal=to_czech": 13
+   },
+   "by_style": {
+    "terse": 20,
+    "descriptive": 27,
+    "explicit_output": 18,
+    "user_request": 15
+   },
+   "candidates": 175,
+   "checks_rejected": {
+    "format_wording": 1
+   },
+   "judge_rejected": {
+    "specific": 12,
+    "unnatural": 27,
+    "meaning": 35,
+    "over_quota": 11,
+    "format": 4,
+    "hint": 1
+   }
+  },
   "ret.relevance_classify": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 160,
    "generated": 158,
    "seeds": 2,
@@ -462,6 +695,7 @@
   "ret.relevant_span_highlight": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 120,
    "generated": 118,
    "seeds": 2,
@@ -491,37 +725,186 @@
   "ret.rerank": {
    "priority": 1,
    "target": 120,
-   "training_cores": 148,
-   "generated": 146,
-   "seeds": 2,
-   "heldout": 18,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 252,
+   "generated": 249,
+   "seeds": 3,
+   "heldout": 27,
    "by_cell": {
-    "mode=listwise": 63,
-    "mode=pairwise": 85
+    "mode=listwise": 167,
+    "mode=pairwise": 85,
+    "mode=listwise,cutoff=relevant_only": 56,
+    "mode=listwise,cutoff=top_k": 48
    },
    "by_style": {
-    "terse": 46,
-    "descriptive": 45,
-    "explicit_output": 29,
-    "user_request": 28
+    "terse": 55,
+    "explicit_output": 72,
+    "descriptive": 95,
+    "user_request": 30
    },
-   "candidates": 314,
+   "candidates": 628,
    "checks_rejected": {
-    "format_wording": 8,
-    "near_duplicate": 6,
+    "format_wording": 10,
+    "near_duplicate": 15,
     "unterminated": 19
    },
    "judge_rejected": {
-    "unnatural": 70,
-    "meaning": 16,
-    "over_quota": 23,
-    "specific": 8,
-    "format": 1
+    "unnatural": 132,
+    "meaning": 123,
+    "over_quota": 30,
+    "specific": 10,
+    "format": 4,
+    "hint": 1,
+    "fixed": 9
+   }
+  },
+  "rw.paraphrase": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 30,
+   "generated": 27,
+   "seeds": 3,
+   "heldout": 6,
+   "by_cell": {
+    "-": 30
+   },
+   "by_style": {
+    "descriptive": 13,
+    "terse": 6,
+    "user_request": 1,
+    "explicit_output": 10
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "meaning": 7,
+    "unnatural": 31,
+    "over_quota": 1,
+    "fixed": 7,
+    "specific": 2
+   }
+  },
+  "rw.register_transfer": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 47,
+   "generated": 43,
+   "seeds": 4,
+   "heldout": 3,
+   "by_cell": {
+    "-": 47
+   },
+   "by_style": {
+    "descriptive": 15,
+    "terse": 13,
+    "explicit_output": 10,
+    "user_request": 9
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "near_duplicate": 2
+   },
+   "judge_rejected": {
+    "fixed": 13,
+    "unnatural": 10,
+    "specific": 2,
+    "over_quota": 9
+   }
+  },
+  "rw.shorten": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 37,
+   "generated": 35,
+   "seeds": 2,
+   "heldout": 1,
+   "by_cell": {
+    "-": 37
+   },
+   "by_style": {
+    "descriptive": 19,
+    "terse": 4,
+    "explicit_output": 12,
+    "user_request": 2
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "length": 9,
+    "near_duplicate": 8
+   },
+   "judge_rejected": {
+    "specific": 15,
+    "unnatural": 14,
+    "fixed": 15,
+    "over_quota": 2,
+    "meaning": 7
+   }
+  },
+  "rw.simplify": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 45,
+   "generated": 41,
+   "seeds": 4,
+   "heldout": 6,
+   "by_cell": {
+    "-": 45
+   },
+   "by_style": {
+    "descriptive": 16,
+    "terse": 9,
+    "explicit_output": 12,
+    "user_request": 8
+   },
+   "candidates": 122,
+   "checks_rejected": {
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "unnatural": 27,
+    "meaning": 8,
+    "specific": 2,
+    "over_quota": 36,
+    "fixed": 1
+   }
+  },
+  "rw.speech_perspective": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 44,
+   "generated": 40,
+   "seeds": 4,
+   "heldout": 7,
+   "by_cell": {
+    "-": 44
+   },
+   "by_style": {
+    "descriptive": 15,
+    "terse": 10,
+    "explicit_output": 12,
+    "user_request": 7
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "not_czech": 1
+   },
+   "judge_rejected": {
+    "unnatural": 15,
+    "over_quota": 9,
+    "meaning": 10
    }
   },
   "seg.insertion_point": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 83,
    "generated": 81,
    "seeds": 2,
@@ -554,6 +937,7 @@
   "seg.intruder": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 86,
    "generated": 84,
    "seeds": 2,
@@ -586,6 +970,7 @@
   "seg.reorder": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 143,
    "generated": 141,
    "seeds": 2,
@@ -617,6 +1002,7 @@
   "seg.split": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 83,
    "generated": 80,
    "seeds": 3,
@@ -643,9 +1029,65 @@
     "meaning": 2
    }
   },
+  "sem.multi_passage_qa": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 36,
+   "generated": 34,
+   "seeds": 2,
+   "heldout": 7,
+   "by_cell": {
+    "-": 36
+   },
+   "by_style": {
+    "descriptive": 12,
+    "explicit_output": 11,
+    "terse": 10,
+    "user_request": 3
+   },
+   "candidates": 82,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "unnatural": 9,
+    "over_quota": 9,
+    "meaning": 16,
+    "specific": 4,
+    "format": 3
+   }
+  },
+  "sem.paraphrase_identify": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 38,
+   "generated": 37,
+   "seeds": 1,
+   "heldout": 4,
+   "by_cell": {
+    "-": 38
+   },
+   "by_style": {
+    "explicit_output": 11,
+    "descriptive": 12,
+    "terse": 12,
+    "user_request": 3
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "format_wording": 2,
+    "near_duplicate": 2
+   },
+   "judge_rejected": {
+    "unnatural": 19,
+    "meaning": 8,
+    "over_quota": 10
+   }
+  },
   "sum.abstractive": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 118,
    "generated": 115,
    "seeds": 3,
@@ -674,9 +1116,66 @@
     "specific": 1
    }
   },
+  "sum.faithfulness_check": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 48,
+   "generated": 46,
+   "seeds": 2,
+   "heldout": 4,
+   "by_cell": {
+    "-": 48
+   },
+   "by_style": {
+    "descriptive": 18,
+    "explicit_output": 13,
+    "terse": 5,
+    "user_request": 12
+   },
+   "candidates": 165,
+   "checks_rejected": {
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "meaning": 56,
+    "hint": 1,
+    "unnatural": 43,
+    "over_quota": 11,
+    "format": 1,
+    "fixed": 2
+   }
+  },
+  "tr.error_detect": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 37,
+   "generated": 35,
+   "seeds": 2,
+   "heldout": 6,
+   "by_cell": {
+    "-": 37
+   },
+   "by_style": {
+    "descriptive": 13,
+    "explicit_output": 10,
+    "terse": 10,
+    "user_request": 4
+   },
+   "candidates": 82,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "unnatural": 24,
+    "over_quota": 4,
+    "hint": 7,
+    "meaning": 6
+   }
+  },
   "tr.translate": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 109,
    "generated": 106,
    "seeds": 3,

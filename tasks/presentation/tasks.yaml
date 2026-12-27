@@ -39,6 +39,9 @@
 #   param_placeholders  scalar parameters whose value fills a {placeholder} of cores and stated clauses
 #   input_placeholders  given input texts (not shown as input fields) that fill a {placeholder}
 #   fixed_ids   identifiers are part of the input text (insertion markers): no display scheme
+#   core_defaults  {param: [values]}: a core without a condition on param presupposes these values
+#               (other values need cores of their own: `extra_cells`, generated cells of the pool)
+#   extra_cells [{param: value}]: pool cells beyond the partition combinations (core_defaults values)
 #   empty       true, or a condition: the answer may be empty / unchanged, so the format's
 #               `empty` clause (what to answer then) is added
 
@@ -1610,9 +1613,17 @@ tasks:
 
   ret.rerank:
     partition: {mode: [pairwise, listwise]}
-    stated: []
+    # a core without a cutoff condition orders every passage (cutoff none); the cells of the
+    # listwise cutoffs have their own cores (#136: relevant_only = only passages graded >= 1,
+    # possibly none; top_k = the k best, k stated)
+    core_defaults: {cutoff: [none]}
+    extra_cells: [{mode: listwise, cutoff: relevant_only}, {mode: listwise, cutoff: top_k}]
+    empty: {cutoff: [relevant_only]}
+    stated:
+      - param: k
+        when: {cutoff: [top_k]}
+        text: ["Uveď jen {top_k_phrase}.", "Vyber {top_k_phrase}, ostatní vynech.", "Zajímá mě jen {top_k_phrase}."]
     unstated: {n_candidates: the input shows it}
-    supported: {cutoff: [none]}               # relevant_only / top_k would have to be stated
     input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
     shuffle: true
     renderings:

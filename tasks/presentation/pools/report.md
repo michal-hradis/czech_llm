@@ -7,43 +7,61 @@ Generator: `google/gemma-4-31b-it`; judge (filter only): `anthropic/claude-sonne
 | task | prio | target | training | seeds | generated | held out | candidates | check rejects | judge rejects | min/max per cell |
 |---|---|---|---|---|---|---|---|---|---|---|
 | cls.period_estimate | 1 | 120 | 162 | 2 | 160 | 21 | 313 | 19 | 114 | 162/162 |
+| cls.topic | 1 | 40 | 47 | 3 | 44 | 12 | 106 | 4 | 46 | 22/25 |
+| corr.capitalization_restore | 2 | 30 | 46 | 5 | 41 | 5 | 82 | 3 | 34 | 46/46 |
 | corr.diacritics_restore | 1 | 120 | 152 | 2 | 150 | 19 | 313 | 51 | 94 | 152/152 |
 | corr.ocr_correct | 1 | 120 | 134 | 2 | 132 | 12 | 313 | 34 | 136 | 134/134 |
 | corr.ocr_flag | 2 | 60 | 74 | 2 | 72 | 19 | 157 | 6 | 60 | 74/74 |
 | corr.punctuation_restore | 2 | 60 | 89 | 2 | 87 | 4 | 159 | 8 | 60 | 29/30 |
 | corr.spelling_correct | 1 | 120 | 143 | 2 | 141 | 18 | 313 | 46 | 109 | 143/143 |
 | corr.whitespace_hyphenation | 1 | 120 | 118 | 2 | 116 | 11 | 408 | 34 | 248 | 19/41 |
+| eval.response_errors | 1 | 40 | 53 | 3 | 50 | 8 | 105 | 3 | 45 | 53/53 |
+| ext.lexical_match | 2 | 30 | 35 | 4 | 31 | 4 | 142 | 39 | 69 | 35/35 |
 | ext.ner | 1 | 120 | 134 | 1 | 133 | 12 | 313 | 64 | 105 | 134/134 |
 | gen.infill | 2 | 60 | 90 | 2 | 88 | 6 | 202 | 10 | 99 | 9/15 |
 | hist.modernize | 1 | 120 | 135 | 2 | 133 | 15 | 313 | 18 | 148 | 135/135 |
 | morph.feature_identify | 1 | 120 | 151 | 2 | 149 | 21 | 313 | 57 | 86 | 151/151 |
 | morph.lemmatize | 1 | 120 | 154 | 3 | 151 | 27 | 314 | 39 | 98 | 77/77 |
 | morph.pos_tag | 2 | 60 | 78 | 3 | 75 | 10 | 164 | 31 | 48 | 36/42 |
+| morph.syntax_constituents | 2 | 30 | 37 | 1 | 36 | 3 | 202 | 42 | 121 | 37/37 |
+| ret.grounded_answer | 1 | 40 | 45 | 2 | 43 | 7 | 105 | 3 | 53 | 45/45 |
 | ret.query_generate | 1 | 120 | 144 | 1 | 143 | 18 | 313 | 27 | 126 | 144/144 |
+| ret.query_rewrite | 2 | 60 | 80 | 6 | 74 | 10 | 175 | 1 | 90 | 13/20 |
 | ret.relevance_classify | 1 | 120 | 160 | 2 | 158 | 18 | 314 | 26 | 113 | 76/84 |
 | ret.relevant_span_highlight | 1 | 120 | 120 | 2 | 118 | 10 | 313 | 34 | 152 | 120/120 |
-| ret.rerank | 1 | 120 | 148 | 2 | 146 | 18 | 314 | 33 | 118 | 63/85 |
+| ret.rerank | 1 | 120 | 252 | 3 | 249 | 27 | 628 | 44 | 309 | 48/167 |
+| rw.paraphrase | 2 | 30 | 30 | 3 | 27 | 6 | 82 | 1 | 48 | 30/30 |
+| rw.register_transfer | 2 | 30 | 47 | 4 | 43 | 3 | 82 | 2 | 34 | 47/47 |
+| rw.shorten | 1 | 40 | 37 | 2 | 35 | 1 | 105 | 17 | 53 | 37/37 |
+| rw.simplify | 2 | 30 | 45 | 4 | 41 | 6 | 122 | 1 | 74 | 45/45 |
+| rw.speech_perspective | 2 | 30 | 44 | 4 | 40 | 7 | 82 | 1 | 34 | 44/44 |
 | seg.insertion_point | 2 | 60 | 83 | 2 | 81 | 10 | 164 | 12 | 61 | 41/42 |
 | seg.intruder | 2 | 60 | 86 | 2 | 84 | 10 | 164 | 4 | 66 | 43/44 |
 | seg.reorder | 1 | 120 | 143 | 2 | 141 | 18 | 315 | 8 | 149 | 39/54 |
 | seg.split | 2 | 60 | 83 | 3 | 80 | 14 | 164 | 4 | 66 | 39/44 |
+| sem.multi_passage_qa | 2 | 30 | 36 | 2 | 34 | 7 | 82 | 0 | 41 | 36/36 |
+| sem.paraphrase_identify | 2 | 30 | 38 | 1 | 37 | 4 | 82 | 4 | 37 | 38/38 |
 | sum.abstractive | 1 | 120 | 118 | 3 | 115 | 15 | 313 | 16 | 168 | 118/118 |
+| sum.faithfulness_check | 1 | 40 | 48 | 2 | 46 | 4 | 165 | 1 | 114 | 48/48 |
+| tr.error_detect | 2 | 30 | 37 | 2 | 35 | 6 | 82 | 0 | 41 | 37/37 |
 | tr.translate | 1 | 120 | 109 | 3 | 106 | 17 | 473 | 201 | 150 | 109/109 |
-| **total** | | | 2808 | 49 | 2759 | 343 | 6442 | 782 | 2574 | |
+| **total** | | | 3617 | 98 | 3519 | 445 | 8557 | 915 | 3699 | |
 
-Check rejections (first problem of a candidate): near_duplicate 592, format_wording 103, unterminated 40, not_czech 33, length 7, digits 6, request_failed 1
+Check rejections (first problem of a candidate): near_duplicate 682, format_wording 112, not_czech 41, unterminated 40, length 23, digits 6, command_register 5, command_frame 3, heldout_paraphrase 2, request_failed 1
 
-Judge rejections (first problem): unnatural 1340, meaning 395, over_quota 336, fixed 278, specific 152, format 71, hint 2
+Judge rejections (first problem): unnatural 1775, meaning 761, over_quota 526, fixed 328, specific 199, format 85, hint 25
 
 ## Cells
 
+* `cls.topic`: label_mode=single 25, label_mode=multi 22
 * `corr.punctuation_restore`: scope=punctuation_and_case 30, scope=commas_only 30, scope=all_punctuation 29
 * `corr.whitespace_hyphenation`: operations=join_lines 25, operations=word_boundaries 41, operations=all 19, operations=dehyphenate 33
 * `gen.infill`: gap_unit=word,_gaps=one 15, gap_unit=word,_gaps=several 12, gap_unit=phrase,_gaps=one 9, gap_unit=phrase,_gaps=several 12, gap_unit=sentence,_gaps=one 12, gap_unit=sentence,_gaps=several 13, gap_unit=paragraph,_gaps=one 12, gap_unit=paragraph,_gaps=several 9
 * `morph.lemmatize`: mode=all_words 77, mode=selected 77
 * `morph.pos_tag`: mode=all_words 36, mode=selected 42
+* `ret.query_rewrite`: goal=retrieval_keywords 20, goal=clarity 17, goal=spelling 17, goal=resolve_context 14, goal=to_czech 13
 * `ret.relevance_classify`: _single=false 76, _single=true 84
-* `ret.rerank`: mode=listwise 63, mode=pairwise 85
+* `ret.rerank`: mode=listwise 167, mode=pairwise 85, mode=listwise,cutoff=relevant_only 56, mode=listwise,cutoff=top_k 48
 * `seg.insertion_point`: unit=sentence 42, unit=paragraph 41
 * `seg.intruder`: unit=sentence 43, unit=paragraph 44
 * `seg.reorder`: unit=sentence 54, unit=line 39, unit=paragraph 52
@@ -52,25 +70,41 @@ Judge rejections (first problem): unnatural 1340, meaning 395, over_quota 336, f
 ## Styles
 
 * `cls.period_estimate`: descriptive 50, explicit_output 42, terse 37, user_request 33
+* `cls.topic`: descriptive 14, explicit_output 12, terse 11, user_request 10
+* `corr.capitalization_restore`: descriptive 15, explicit_output 11, terse 12, user_request 8
 * `corr.diacritics_restore`: descriptive 49, explicit_output 40, terse 28, user_request 35
 * `corr.ocr_correct`: descriptive 45, explicit_output 35, terse 25, user_request 29
 * `corr.ocr_flag`: descriptive 19, explicit_output 21, terse 19, user_request 15
 * `corr.punctuation_restore`: descriptive 28, explicit_output 21, terse 23, user_request 17
 * `corr.spelling_correct`: descriptive 49, explicit_output 39, terse 28, user_request 27
 * `corr.whitespace_hyphenation`: descriptive 25, explicit_output 35, terse 32, user_request 26
+* `eval.response_errors`: descriptive 16, explicit_output 12, terse 15, user_request 10
+* `ext.lexical_match`: descriptive 14, explicit_output 12, terse 4, user_request 5
 * `ext.ner`: descriptive 46, explicit_output 31, terse 36, user_request 21
 * `gen.infill`: descriptive 32, explicit_output 20, terse 21, user_request 17
 * `hist.modernize`: descriptive 33, explicit_output 41, terse 27, user_request 34
 * `morph.feature_identify`: descriptive 50, explicit_output 40, terse 33, user_request 28
 * `morph.lemmatize`: descriptive 47, explicit_output 39, terse 41, user_request 27
 * `morph.pos_tag`: descriptive 24, explicit_output 21, terse 19, user_request 14
+* `morph.syntax_constituents`: descriptive 14, explicit_output 3, terse 12, user_request 8
+* `ret.grounded_answer`: descriptive 15, explicit_output 14, terse 9, user_request 7
 * `ret.query_generate`: descriptive 44, explicit_output 35, terse 40, user_request 25
+* `ret.query_rewrite`: descriptive 27, explicit_output 18, terse 20, user_request 15
 * `ret.relevance_classify`: descriptive 47, explicit_output 41, terse 43, user_request 29
 * `ret.relevant_span_highlight`: descriptive 32, explicit_output 27, terse 39, user_request 22
-* `ret.rerank`: descriptive 45, explicit_output 29, terse 46, user_request 28
+* `ret.rerank`: descriptive 95, explicit_output 72, terse 55, user_request 30
+* `rw.paraphrase`: descriptive 13, explicit_output 10, terse 6, user_request 1
+* `rw.register_transfer`: descriptive 15, explicit_output 10, terse 13, user_request 9
+* `rw.shorten`: descriptive 19, explicit_output 12, terse 4, user_request 2
+* `rw.simplify`: descriptive 16, explicit_output 12, terse 9, user_request 8
+* `rw.speech_perspective`: descriptive 15, explicit_output 12, terse 10, user_request 7
 * `seg.insertion_point`: descriptive 24, explicit_output 20, terse 24, user_request 15
 * `seg.intruder`: descriptive 27, explicit_output 23, terse 21, user_request 15
 * `seg.reorder`: descriptive 37, explicit_output 43, terse 32, user_request 31
 * `seg.split`: descriptive 24, explicit_output 22, terse 22, user_request 15
+* `sem.multi_passage_qa`: descriptive 12, explicit_output 11, terse 10, user_request 3
+* `sem.paraphrase_identify`: descriptive 12, explicit_output 11, terse 12, user_request 3
 * `sum.abstractive`: descriptive 31, explicit_output 40, terse 30, user_request 17
+* `sum.faithfulness_check`: descriptive 18, explicit_output 13, terse 5, user_request 12
+* `tr.error_detect`: descriptive 13, explicit_output 10, terse 10, user_request 4
 * `tr.translate`: descriptive 49, explicit_output 14, terse 16, user_request 30

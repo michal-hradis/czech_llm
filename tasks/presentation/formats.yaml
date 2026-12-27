@@ -7,6 +7,8 @@
 # `empty`: clauses that say what to answer when there is nothing to report; added when the
 # record's task allows an empty answer (tasks.yaml `empty`). `optional: true`: the clause may be
 # left out in terse and user_request styles because the output is unambiguous (plain text).
+# `variants`: [{when, clauses, empty}] replace the clauses for records whose parameters match
+# (the first matching variant; #136 ranking cutoffs).
 
 version: 1
 
@@ -228,10 +230,22 @@ renderings:
     clauses:
       - "Odpověz pouze identifikátory všech pasáží seřazenými od nejrelevantnější po nejméně relevantní, oddělenými čárkou."
       - "Vypiš označení všech pasáží od nejrelevantnější po nejméně relevantní, oddělená čárkou."
+    variants:                  # a cutoff (#136): only the chosen passages are listed
+      - when: {cutoff: [relevant_only, top_k]}
+        clauses:
+          - "Odpověz pouze identifikátory vybraných pasáží seřazenými od nejrelevantnější, oddělenými čárkou."
+          - "Vypiš jen označení vybraných pasáží od nejrelevantnější, oddělená čárkou."
+        empty: ["Pokud žádná pasáž relevantní není, napiš „Žádná“.", "Když není relevantní žádná, odpověz „Žádná“."]
   ranking.json_ids:
     clauses:
       - "Odpověz pouze polem JSON s identifikátory všech pasáží seřazenými od nejrelevantnější."
       - "Vrať JSON pole identifikátorů všech pasáží, nejrelevantnější první."
+    variants:
+      - when: {cutoff: [relevant_only, top_k]}
+        clauses:
+          - "Odpověz pouze polem JSON s identifikátory vybraných pasáží seřazenými od nejrelevantnější."
+          - "Vrať JSON pole identifikátorů vybraných pasáží, nejrelevantnější první."
+        empty: ["Pokud žádná pasáž relevantní není, vrať prázdné pole []."]
   ranking.graded_lines:
     clauses:
       - "Neřaď je: pro každou pasáž v pořadí, v jakém jsou uvedeny, napiš na řádek její identifikátor, dvojtečku a hodnocení ({grade_names})."
@@ -240,6 +254,12 @@ renderings:
     clauses:
       - "Vypiš všechny pasáže v plném znění, seřazené od nejrelevantnější po nejméně relevantní."
       - "Zopakuj všechny pasáže v plném znění (i ty nerelevantní), seřazené od nejrelevantnější."
+    variants:
+      - when: {cutoff: [relevant_only, top_k]}
+        clauses:
+          - "Vypiš vybrané pasáže v plném znění, seřazené od nejrelevantnější."
+          - "Zopakuj jen vybrané pasáže v plném znění, nejrelevantnější první."
+        empty: ["Pokud žádná pasáž relevantní není, napiš „Žádná“."]
 
   segmentation.line_per_segment:
     clauses:

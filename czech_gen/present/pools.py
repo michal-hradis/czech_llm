@@ -38,8 +38,10 @@ from czech_tasks import catalogue as catmod
 
 from ..answers import Reject, parse_json
 from .compose import PRESENTATION_DIR, load_spec, matches, seed_cores
+from .register import register
 
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
+COMMAND_FRAME = re.compile(r"^(?:|.*[.:!?]\s)\{command\}(?:|\s+[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ].*)$")
 ENGLISH = re.compile(r"\b(the|and|please|of|with|which|translate|sentence|missing|instruction|output)\b", re.I)
 CZECH_LETTERS = set("áčďéěíňóřšťúůýž")
 FORMS = [                      # grammatical variety asked for, one per request (rotated)
@@ -59,10 +61,13 @@ def load_config(path: str | Path) -> dict:
 
 
 def cells(spec_task: dict) -> list[dict]:
-    """The cells of a task: every combination of its partition values ({} for no partition)."""
+    """The cells of a task: every combination of its partition values ({} for no partition), then
+    its `extra_cells` (#136: cells of a core_defaults parameter's other values, e.g. ret.rerank
+    listwise with a cutoff; the partition cells keep their keys, so their stored answers stay valid)."""
     part = spec_task.get("partition") or {}
     keys = list(part)
-    return [dict(zip(keys, combo)) for combo in itertools.product(*(part[k] for k in keys))]
+    return [dict(zip(keys, combo)) for combo in itertools.product(*(part[k] for k in keys))] + \
+        [dict(c) for c in spec_task.get("extra_cells") or []]
 
 
 def cell_key(cell: dict) -> str:
@@ -73,15 +78,36 @@ def cell_when(cell: dict) -> dict:
     return {k: [v] for k, v in cell.items()}
 
 
+def target_of(cfg: dict, cat, task_id: str) -> int:
+    """Training cores wanted for a task: its own `target`, else the target of its priority."""
+    return cfg["tasks"][task_id].get("target") or cfg["targets"][cat.task(task_id)["priority"]]
+
+
+def n_base_cells(spec_task: dict) -> int:
+    """The partition cells a task's target is divided among; an extra cell gets the quota of a
+    partition cell (so adding one leaves the quotas of the others, and their requests, as they are)."""
+    return max(1, len(cells(spec_task)) - len(spec_task.get("extra_cells") or []))
+
+
 def quota(cfg: dict, cat, task_id: str, n_cells: int, style: str) -> int:
     """Training cores wanted for one (cell, style)."""
-    target = cfg["targets"][cat.task(task_id)["priority"]]
-    return max(2, math.ceil(target / n_cells * cfg["styles"][style]["share"]))
+    return max(2, math.ceil(target_of(cfg, cat, task_id) / n_cells * cfg["styles"][style]["share"]))
+
+
+def judge_of(cfg: dict, task_id: str, cell: str | None = None) -> str:
+    """The judge config of a task's cell: `judge_cells` of the task (cells added later, e.g. judged
+    by a cheaper model), else the task's own `judge`, else the pool's."""
+    t = cfg["tasks"][task_id]
+    return (t.get("judge_cells") or {}).get(cell) or t.get("judge") or cfg["judge"]
 
 
 # ----------------------------------------------------------------------------- generation
 
 def _describe_cell(tcfg: dict, cell: dict) -> str:
+    """The cell's meaning for the generator and judge: a whole-cell description
+    (`cell_descriptions` by cell key, e.g. for an extra cell), else one per partition value."""
+    if cell_key(cell) in (tcfg.get("cell_descriptions") or {}):
+        return tcfg["cell_descriptions"][cell_key(cell)]
     out = []
     for k, v in cell.items():
         d = ((tcfg.get("cells") or {}).get(k) or {})
@@ -94,7 +120,11 @@ def _input_desc(spec_task: dict) -> str:
     kinds = {"text": "a text", "items": "a list of parts, each with an identifier",
              "candidates": "a list of passages, each with an identifier", "query": "a search query",
              "sentence": "the removed unit", "passages": "retrieved passages, each with an identifier",
-             "history": "an earlier user message", "schema": "the description of a search interface"}
+             "history": "an earlier user message", "schema": "the description of a search interface",
+             "summary": "a summary of the text", "text_a": "a first sentence or passage",
+             "text_b": "a second sentence or passage", "translation_source": "the original (source) text",
+             "translation": "its translation into Czech", "request": "a task request given to an assistant",
+             "response": "the assistant's response to it"}
     return ", ".join(kinds[f["kind"]] for f in spec_task["input"])
 
 
@@ -152,12 +182,14 @@ def _rev(cfg: dict, task_id: str) -> str:
     return f"r{r}." if r else ""
 
 
-def _seed_examples(cfg: dict, task_id: str, seeds: list[dict], cell: dict) -> list[str]:
-    """Seeds shown to the generator: those that state nothing and fit the cell."""
+def _seed_examples(cfg: dict, task_id: str, seeds: list[dict], cell: dict, defaults: dict | None = None) -> list[str]:
+    """Seeds shown to the generator: those that state nothing and fit the cell (a seed without a
+    condition on a core_defaults parameter fits only its default values)."""
     ph = set(cfg["tasks"][task_id].get("placeholders") or [])
     return [s["text"] for s in seeds if not s.get("states") and not s.get("format")
             and not set(PLACEHOLDER.findall(s["text"])) - ph
-            and (not s.get("when") or matches({k: v for k, v in s["when"].items() if k in cell}, cell))]
+            and (not s.get("when") or matches({k: v for k, v in s["when"].items() if k in cell}, cell))
+            and all(k in (s.get("when") or {}) or matches({k: d}, cell) for k, d in (defaults or {}).items() if k in cell)]
 
 
 def generation_requests(cfg: dict, cat=None, tasks: list[str] | None = None) -> list[dict]:
@@ -171,9 +203,9 @@ def generation_requests(cfg: dict, cat=None, tasks: list[str] | None = None) -> 
         cs = cells(st)
         seeds = [c for c in seed_cores(cat, spec, task_id) if not c.get("heldout")]
         for cell in cs:
-            ex = _seed_examples(cfg, task_id, seeds, cell)
+            ex = _seed_examples(cfg, task_id, seeds, cell, st.get("core_defaults"))
             for style in cfg["styles"]:
-                need = math.ceil(quota(cfg, cat, task_id, len(cs), style) * cfg["oversample"])
+                need = math.ceil(quota(cfg, cat, task_id, n_base_cells(st), style) * cfg["oversample"])
                 k = 0
                 while need > 0:
                     n = min(cfg["per_request"], need)
@@ -189,7 +221,7 @@ def generation_requests(cfg: dict, cat=None, tasks: list[str] | None = None) -> 
         slots = [(cell, style) for cell in cs for style in cfg["styles"]]
         for j in range(extra):
             cell, style = slots[stable_hash(cfg["seed"], task_id, "extra", j) % len(slots)]
-            ex = _seed_examples(cfg, task_id, seeds, cell)
+            ex = _seed_examples(cfg, task_id, seeds, cell, st.get("core_defaults"))
             form = FORMS[(stable_hash(task_id, "extra", j)) % len(FORMS)]
             rid = f"gen|{task_id}|{cell_key(cell)}|{style}|{_rev(cfg, task_id)}x{j}"
             reqs.append({"id": rid, "messages": [{"role": "user", "content": generation_prompt(
@@ -234,7 +266,15 @@ def cheap_problems(cfg: dict, task_id: str, text: str) -> list[str]:
         out.append("digits")
     if ENGLISH.search(PLACEHOLDER.sub("", text)) or (words >= 6 and not (set(low) & CZECH_LETTERS)):
         out.append("not_czech")
-    if not re.search(r"[.?!]$", text.strip()):
+    # {command} is a whole sentence (#136): it stands alone, after a finished sentence or a colon,
+    # and is followed only by the end or by another sentence; a core ending with it is terminated
+    if "command" in ph and not COMMAND_FRAME.match(text.strip()):
+        out.append("command_frame")
+    # ... and is written in the informal form of address: a formal frame would mix the two
+    if "command" in ph and register(PLACEHOLDER.sub("", text)) in ("formal", "mixed"):
+        out.append("command_register")
+    # a core ending with {command} is terminated by the command
+    if not re.search(r"[.?!]$", text.strip()) and not text.strip().endswith("{command}"):
         out.append("unterminated")
     return out
 
@@ -384,6 +424,7 @@ def build(cfg: dict, cands: list[dict], judged: dict[str, dict], stats: Counter,
     out_dir.mkdir(parents=True, exist_ok=True)
     report = {"version": cfg["version"], "generator": identity.get("generator"), "judge": identity.get("judge"),
               "tasks": {}}
+    judges = identity.get("judges") or {}
     for task_id in sorted(cfg["tasks"]):
         st = spec.tasks[task_id]
         cs = cells(st)
@@ -400,7 +441,7 @@ def build(cfg: dict, cands: list[dict], judged: dict[str, dict], stats: Counter,
             if not v["ok"]:
                 judge_rej[v["problems"][0]] += 1
                 continue
-            cap = math.ceil(quota(cfg, cat, task_id, len(cs), c["style"]) * cfg.get("cap_factor", 1.5))
+            cap = math.ceil(quota(cfg, cat, task_id, n_base_cells(st), c["style"]) * cfg.get("cap_factor", 1.5))
             if per_cell_style[(c["cell"], c["style"])] >= cap:
                 judge_rej["over_quota"] += 1
                 continue
@@ -412,8 +453,10 @@ def build(cfg: dict, cands: list[dict], judged: dict[str, dict], stats: Counter,
             core["heldout"] = stable_unit(cfg["seed"], c["id"], "heldout") < cfg["heldout_share"]
             cores.append(core)
         pool = {"task_id": task_id, "version": cfg["version"],
-                "generator": identity.get("generator"), "judge": identity.get("judge"),
+                "generator": identity.get("generator"), "judge": judges.get(judge_of(cfg, task_id), identity.get("judge")),
                 "cells": [cell_key(x) for x in cs], "cores": seeds + cores}
+        if cfg["tasks"][task_id].get("judge_cells"):
+            pool["cell_judges"] = {k: judges.get(j, {}) for k, j in cfg["tasks"][task_id]["judge_cells"].items()}
         with open(out_dir / f"{task_id}.yaml", "w", encoding="utf-8") as f:
             f.write(f"# Instruction cores of {task_id} (#24), generated by `czech-gen pools build`; do not edit.\n")
             yaml.safe_dump(pool, f, allow_unicode=True, sort_keys=False, width=1000)
@@ -424,10 +467,13 @@ def build(cfg: dict, cands: list[dict], judged: dict[str, dict], stats: Counter,
                 for x in cs:
                     by_cell[cell_key(x)] += 0
             for x in cs:
-                if matches({k: v for k, v in (c.get("when") or {}).items() if k in x}, x):
+                if matches({k: v for k, v in (c.get("when") or {}).items() if k in x}, x) and \
+                        all(k in (c.get("when") or {}) or matches({k: d}, x)
+                            for k, d in (st.get("core_defaults") or {}).items() if k in x):
                     by_cell[cell_key(x)] += 1
         report["tasks"][task_id] = {
-            "priority": cat.task(task_id)["priority"], "target": cfg["targets"][cat.task(task_id)["priority"]],
+            "priority": cat.task(task_id)["priority"], "target": target_of(cfg, cat, task_id),
+            "judge": judges.get(judge_of(cfg, task_id), identity.get("judge") or {}).get("model"),
             "training_cores": len(train), "generated": len([c for c in cores if not c["heldout"]]),
             "seeds": len([s for s in seeds if not s.get("heldout")]),
             "heldout": len([c for c in seeds + cores if c.get("heldout")]),
@@ -502,28 +548,42 @@ def _generated(cfg: dict, out: Path) -> dict[str, dict]:
     return {k: v for k, v in read_results(out / "generate" / "results.jsonl").items() if k in ids}
 
 
+def _judge_dir(cfg: dict, judge: str, prefix: str) -> str:
+    """The run directory of a judge round: the pool judge's `prefix`, another judge's
+    `prefix-<config stem>` (separate runner outputs, one endpoint each)."""
+    return prefix if judge == cfg["judge"] else f"{prefix}-{Path(judge).stem}"
+
+
 def _judge_rounds(cfg: dict, out: Path, cands: list[dict], send: bool) -> tuple[dict, int]:
     """Verdicts of every round: each round judges the candidates the earlier ones left without a
-    verdict. send=False only reads the stored answers."""
+    verdict. send=False only reads the stored answers. Tasks with their own judge are judged in
+    separate runner directories."""
     from czech_infer.store import read_results
     from ..teacher import run_requests
     v, n = {}, 0
-    for prefix, size in JUDGE_ROUNDS:
-        todo = [c for c in cands if c["id"] not in v]
-        if not todo:
-            break
-        reqs = judge_requests(cfg, todo, size, prefix)
-        n += len(reqs)
-        if send:
-            res = run_requests(_endpoint(cfg["judge"]), reqs, out / prefix, f"pools-{prefix}")
-        else:
-            res = read_results(out / prefix / "results.jsonl")
-        v.update(verdicts(res, reqs))
+    by_judge: dict[str, list[dict]] = defaultdict(list)
+    for c in cands:
+        by_judge[judge_of(cfg, c["task_id"], c["cell"])].append(c)
+    for judge, mine in sorted(by_judge.items()):
+        for prefix, size in JUDGE_ROUNDS:
+            todo = [c for c in mine if c["id"] not in v]
+            if not todo:
+                break
+            reqs = judge_requests(cfg, todo, size, prefix)
+            n += len(reqs)
+            d = out / _judge_dir(cfg, judge, prefix)
+            if send:
+                res = run_requests(_endpoint(judge), reqs, d, f"pools-{_judge_dir(cfg, judge, prefix)}")
+            else:
+                res = read_results(d / "results.jsonl") if (d / "results.jsonl").exists() else {}
+            v.update(verdicts(res, reqs))
     return v, n
 
 
-def stage_judge(cfg: dict, out: Path) -> dict:
+def stage_judge(cfg: dict, out: Path, tasks: list[str] | None = None) -> dict:
+    """Judge the candidates (of `tasks` only, if given; stored verdicts are never asked again)."""
     cands, stats = candidates(cfg, _generated(cfg, out))
+    cands = [c for c in cands if not tasks or c["task_id"] in tasks]
     v, n = _judge_rounds(cfg, out, cands, send=True)
     return {"candidates": len(cands), "judge_requests": n, "judged": len(v),
             "accepted": sum(1 for x in v.values() if x["ok"])}
@@ -536,5 +596,10 @@ def stage_build(cfg: dict, out: Path, pools_dir: Path | None = None) -> dict:
     for k in ("generator", "judge"):
         ep = _endpoint(cfg[k])
         ident[k] = {"model": ep.model, "config": cfg[k], "config_fingerprint": ep.fingerprint()}
+    ident["judges"] = {}
+    for j in sorted({judge_of(cfg, t, c) for t in cfg["tasks"]
+                     for c in [None, *(cfg["tasks"][t].get("judge_cells") or {})]}):
+        ep = _endpoint(j)
+        ident["judges"][j] = {"model": ep.model, "config": j, "config_fingerprint": ep.fingerprint()}
     rep = build(cfg, cands, v, stats, ident, pools_dir or PRESENTATION_DIR / "pools")
     return {t: r["training_cores"] for t, r in rep["tasks"].items()}

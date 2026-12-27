@@ -777,11 +777,35 @@ class RelevanceGrades(TeacherGenerator):
 GRADE_OF = {"relevantní": 2, "částečně relevantní": 1, "nerelevantní": 0}
 
 
+def top_k_values(grades: dict) -> list[int]:
+    """The k of a top_k cutoff that are well defined by the grades (#136): the number of candidates
+    graded at least 2 or at least 1, when it is neither 0 nor all of them. The k-th and the
+    (k+1)-th candidate then differ in grade, so the returned set does not depend on how ties are
+    broken."""
+    n = len(grades)
+    return sorted({k for k in (sum(1 for g in grades.values() if g >= t) for t in (2, 1)) if 0 < k < n})
+
+
+def cut_ranking(ranked: list, grades: dict, cutoff: str, k: int | None = None) -> list:
+    """The ranked ids a cutoff keeps (#136): relevant_only = the candidates graded at least 1
+    (possibly none); top_k = the first k (k from top_k_values, so the set is unambiguous)."""
+    if cutoff == "relevant_only":
+        return [c for c in ranked if grades[c] >= 1]
+    if cutoff == "top_k":
+        if k not in top_k_values(grades):
+            raise ValueError(f"top_k: k={k} does not fall on a grade boundary")
+        return list(ranked[:k])
+    return list(ranked)
+
+
 class RerankFromRelevance(Sampler):
     """ret.rerank instances with the same query and candidates as an accepted graded
-    ret.relevance_classify record (the target is a projection of its grades, no teacher call)."""
+    ret.relevance_classify record (the target is a projection of its grades, no teacher call).
+    A configured cutoff (relevant_only, top_k) applies to listwise items; top_k draws k among
+    the grade boundaries of the graded record (top_k_values) and falls back to no cutoff when
+    there is none (all candidates of one grade)."""
     name = "rerank_from_relevance"
-    version = "1"
+    version = "2"
 
     def make_derived(self, ctx, task, spec, rec, stratum):
         if rec["parameters"].get("label_set") == "binary" or rec["parameters"].get("criteria", "none") != "none":
@@ -793,7 +817,16 @@ class RerankFromRelevance(Sampler):
         mode = "pairwise" if n == 2 else "listwise"
         if not (_allowed(spec, task, "mode", mode) and _allowed(spec, task, "n_candidates", n, explicit=True)):
             return None                           # the record cannot give the configured mode / size
-        params = ctx.parameters(task, spec, doc, mode=mode, n_candidates=n, cutoff="none")
+        params = ctx.parameters(task, spec, doc, mode=mode, n_candidates=n)
+        params.setdefault("cutoff", "none")
+        if mode == "pairwise":
+            params["cutoff"] = "none"
+        if params["cutoff"] == "top_k":
+            ks = top_k_values({c: GRADE_OF[v[0]] for c, v in rec["target"]["per_item"].items()})
+            if ks:
+                params["k"] = ctx.rng(task["id"], "k", rec["record_id"]).choice(ks)
+            else:
+                params["cutoff"] = "none"
         return make_instance(task_id=task["id"], parameters=params, input=rec["input"], sources=rec["sources"],
                              sampler=self.info(), seed=ctx.seed, derived=rec["derived"],
                              strata={**stratum, "from_record": rec["record_id"]})
@@ -801,11 +834,12 @@ class RerankFromRelevance(Sampler):
 
 class RankFromGrades(LocalGenerator):
     """ranked = candidates by grade (2, 1, 0); within a grade in presentation order, which is
-    arbitrary: ties are equally valid orders (the grades are part of the target)."""
+    arbitrary: ties are equally valid orders (the grades are part of the target). With a cutoff,
+    only the candidates it keeps (cut_ranking): relevant_only those graded at least 1, top_k
+    the first k (`cutoff` in the target is k)."""
     name = "rank_from_grades"
-    version = "1"
+    version = "2"
     method = "deterministic"
-    SUPPORTED = {"cutoff": ("none",)}
 
     def generation_for(self, inst):
         """The projection names the graded record and the teacher that graded it."""
@@ -825,13 +859,36 @@ class RankFromGrades(LocalGenerator):
         grades = {cid: GRADE_OF[up["target"]["per_item"][cid][0]] for cid in inst["input"]["candidates"]}
         order = list(inst["input"]["candidates"])
         ranked = sorted(order, key=lambda c: (-grades[c], order.index(c)))
-        return {"ranked": ranked, "grades": grades, "cutoff": None}
+        p = inst["parameters"]
+        try:
+            ranked = cut_ranking(ranked, grades, p.get("cutoff", "none"), p.get("k"))
+        except ValueError as e:
+            raise Reject(str(e)) from None
+        return {"ranked": ranked, "grades": grades, "cutoff": p.get("k") if p.get("cutoff") == "top_k" else None}
 
     def validate(self, rec, target):
-        g = target["grades"]
-        ok = sorted(target["ranked"]) == sorted(rec["input"]["candidates"]) and \
-            all(g[a] >= g[b] for a, b in zip(target["ranked"], target["ranked"][1:]))
-        return [] if ok else ["ranking inconsistent with the grades"]
+        return rerank_problems(rec, target)
+
+
+def rerank_problems(rec: dict, target: dict) -> list[str]:
+    """A ranking consistent with its grades and the record's cutoff (generation and export
+    variants, #136)."""
+    g, ranked, p = target["grades"], target["ranked"], rec["parameters"]
+    cutoff = p.get("cutoff", "none")
+    full = sorted(rec["input"]["candidates"], key=lambda c: -g[c])
+    probs = []
+    if len(set(ranked)) != len(ranked) or not set(ranked) <= set(rec["input"]["candidates"]):
+        probs.append("ranked ids are not distinct candidates")
+    if not all(g[a] >= g[b] for a, b in zip(ranked, ranked[1:])):
+        probs.append("ranking inconsistent with the grades")
+    if cutoff == "none" and sorted(ranked) != sorted(full):
+        probs.append("not every candidate is ranked")
+    if cutoff == "relevant_only" and sorted(ranked) != sorted(c for c in full if g[c] >= 1):
+        probs.append("relevant_only: not exactly the candidates graded at least 1")
+    if cutoff == "top_k" and (p.get("k") not in top_k_values(g) or len(ranked) != p.get("k")
+                              or target.get("cutoff") != p.get("k") or sorted(ranked) != sorted(full[:p["k"]])):
+        probs.append("top_k: k is not a grade boundary, or the ranked ids are not the k best")
+    return probs
 
 
 # ============================================================================ ret.relevant_span_highlight

@@ -17,6 +17,10 @@ heldout_share: 0.1               # generated cores held out from training (instr
 extra_requests:                  # full-size requests added after a first build, spread over cells and styles
   tr.translate: 8                #   (short, similar instructions: many near-duplicates)
   corr.whitespace_hyphenation: 4
+  ext.lexical_match: 3           # #136 top-ups after the first build (judge rejections, wrappers ending with {command})
+  morph.syntax_constituents: 6
+  sum.faithfulness_check: 3
+  rw.simplify: 2
 targets: {1: 120, 2: 60, 3: 30}  # distinct training cores per task by catalogue priority (issue #24: 100–200 /
                                  # 50–100 / 20–50 for frequently sampled / common / specialized tasks)
 styles:                          # share of a cell's cores by style, and what the style means
@@ -166,10 +170,114 @@ tasks:
     fixed: [the relevance scale]
   ret.rerank:
     brief: "Order search results (passages) by their relevance to a query, most relevant first."
+    # #136: cells of the listwise cutoffs (core_defaults in tasks.yaml), added after version 1;
+    # judged by Claude Haiku 5.5 (a cheaper filter; the earlier cells keep their Sonnet verdicts)
+    judge_cells:
+      mode=listwise,cutoff=relevant_only: configs/teachers/claude-haiku-5.5.none.yaml
+      mode=listwise,cutoff=top_k: configs/teachers/claude-haiku-5.5.none.yaml
     cells:
       mode:
         pairwise: "there are exactly two passages; say which one answers the query better (order them)"
         listwise: "there are several passages; order all of them"
+    cell_descriptions:
+      mode=listwise,cutoff=relevant_only: "there are several passages; select only those that are relevant or at least partly relevant to the query and order them, most relevant first; the irrelevant ones are left out (it may be that none is relevant)"
+      mode=listwise,cutoff=top_k: "there are several passages; select only a given number of the most relevant ones and order them, most relevant first (the number is stated in a separate sentence)"
+    # (no `fixed`: it would change the prompts of the version 1 cells; the top_k cell description
+    # says that the number is stated separately)
   ret.relevant_span_highlight:
     brief: "Find the exact parts (sentences) of a text that are relevant to a query, quoted from the text. The text may contain nothing relevant."
     fixed: [one or all relevant parts, sentence granularity]
+  # ---------------------------------------------------------------- #136: tasks that had one dominant
+  # instruction text or a few seeds. `target`: training cores wanted (smaller than the priority
+  # targets); judged by Claude Haiku 5.5 (a cheaper filter; the version 1 tasks keep their Sonnet verdicts).
+  sum.faithfulness_check:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Compare a summary with the original text and list the information the summary distorts or adds without support in the text (and, when asked, important information it leaves out)."
+    fixed: [whether omissions are reported, how each problem is labelled, what to answer when the summary is faithful]
+  morph.syntax_constituents:
+    target: 30
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    revision: 2                  # r1 embedded {command} in a sentence ("Analyzuj větu a {command}.")
+    brief: "Do a syntactic analysis (větný rozbor) of a Czech sentence as requested. The specific request (which sentence members or clauses to find and the conventions) is inserted with the placeholder {command}; every core contains {command} exactly once and frames it (a lead-in before it or a remark after it) without naming any particular sentence member or clause type itself. The placeholder {command} stands for a complete Czech sentence (or several) with its own capital letter and final full stop, e.g. a whole imperative request. So {command} must stand on its own as a separate sentence: either at the very start, followed by another full sentence, or after a finished sentence ending with a full stop or a colon (e.g. 'Mám k textu jeden úkol:' or 'Pracuj jen s textem níže.'), optionally followed by another full sentence. Never embed {command} inside a sentence (not 'Pomoz mi {command}', not 'tak, aby {command}', not 'podle pokynu {command}'), and put no punctuation right after it unless a new sentence follows."
+    placeholders: [command]
+    fixed: [which sentence members or clauses are asked for, how they are written]
+  sem.paraphrase_identify:
+    target: 30
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Decide whether two sentences or short passages express the same meaning (are paraphrases of each other)."
+    fixed: [the answer labels]
+  rw.shorten:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Shorten a Czech text to a stated maximum number of words, keeping its main message and adding nothing new."
+    fixed: [the maximum number of words, which facts must be kept, that nothing new may be added]
+  tr.error_detect:
+    target: 30
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Compare a Czech translation with its original and correct the errors of meaning in the translation (wrong numbers, names, negation, omitted or mistranslated parts) with minimal changes; style is not corrected."
+  rw.speech_perspective:
+    target: 30
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Change exactly one grammatical or narrative property of a text, as requested in a separate sentence (e.g. direct and indirect speech, first and third person, tykání and vykání, active and passive voice), and keep the rest of the wording and style."
+    fixed: [which property is changed and in which direction]
+  sem.multi_passage_qa:
+    target: 30
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Answer a question using only the given passages; the answer requires combining information from more than one passage. The passages may not contain the answer."
+  rw.register_transfer:
+    target: 30
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Rewrite a Czech text into another register or style (the target register is stated in a separate sentence), keeping its content."
+    fixed: [the target register or style, whether the vocabulary must be kept]
+  rw.paraphrase:
+    target: 30
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Rephrase a Czech text with different wording and sentence structure while keeping its meaning exactly."
+    fixed: [how strongly to rephrase, which names, numbers, terms or quotations must stay verbatim, whether the number of sentences is kept]
+  rw.simplify:
+    target: 30
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    revision: 2                  # r1's fixed list made the judge reject generic mentions of "the target reader"
+    brief: "Simplify the vocabulary and sentences of a Czech text for a target reader who is named in a separate sentence, without losing or distorting the facts. An instruction may refer to the reader generically (e.g. 'pro cílového čtenáře') but must not name or describe a particular kind of reader."
+    fixed: [which particular reader or audience it is, whether technical terms are explained, replaced or kept, whether long sentences may be split]
+  corr.capitalization_restore:
+    target: 30
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Restore correct upper and lower case letters in a Czech text whose capitalization is missing or wrong; change only the case of letters, nothing else."
+  ret.query_rewrite:
+    target: 60
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Rewrite a user's search query (an earlier message of the conversation may be shown as context)."
+    cells:
+      goal:
+        spelling: "correct typos and missing diacritics in the query; keep its meaning and wording otherwise"
+        retrieval_keywords: "turn the query into a few keywords for a search engine"
+        clarity: "rewrite a long-winded or unclear query as a short, clear search query with the same meaning"
+        resolve_context: "the query refers to the earlier conversation; rewrite it so that it is understandable on its own"
+        to_czech: "the query is in another language; translate it into a Czech search query"
+  ret.grounded_answer:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Answer a question using only the given evidence passages, without outside knowledge. The passages may not contain the answer."
+    fixed: [whether the answer is a verbatim span or a short free answer]
+  ext.lexical_match:
+    target: 30
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    revision: 2                  # r1 embedded {command} in a sentence ("Pomoz mi v textu {command}.")
+    brief: "Search a text for exactly specified strings as requested. The specific search request (what to find and how matches are counted) is inserted with the placeholder {command}; every core contains {command} exactly once and frames it (a lead-in before it, or a remark after it such as copying matches exactly) without naming any particular string, unit or condition itself. The placeholder {command} stands for a complete Czech sentence (or several) with its own capital letter and final full stop, e.g. a whole imperative request. So {command} must stand on its own as a separate sentence: either at the very start, followed by another full sentence, or after a finished sentence ending with a full stop or a colon (e.g. 'Mám k textu jeden úkol:' or 'Pracuj jen s textem níže.'), optionally followed by another full sentence. Never embed {command} inside a sentence (not 'Pomoz mi {command}', not 'tak, aby {command}', not 'podle pokynu {command}'), and put no punctuation right after it unless a new sentence follows."
+    placeholders: [command]
+  eval.response_errors:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Check an assistant's response to a task request and list the errors of the response (or say it is correct)."
+    fixed: [the error types and the fields to report for each error]
+  cls.topic:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Assign topic categories to a Czech text, choosing from the categories listed after the instruction."
+    cells:
+      label_mode:
+        single: "choose exactly one, the main category"
+        multi: "choose all categories that apply (one or more)"
+    fixed: [the list of categories, what to answer when no category fits]

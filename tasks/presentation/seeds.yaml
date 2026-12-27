@@ -232,7 +232,7 @@ seeds:
   ret.rerank:
     0: {when: {mode: [listwise]}, renderings: [id_list]}
     1: {when: {mode: [pairwise]}}
-    2: {exclude: "cutoff=relevant_only is not generated"}
+    2: {when: {mode: [listwise], cutoff: [relevant_only]}, renderings: [id_list], format: own}
   ret.relevant_span_highlight:
     0: {when: {max_spans: [one]}, states: [max_spans], renderings: [span_list], format: own}
     1: {when: {max_spans: [all], granularity: [sentence]}, states: [granularity], renderings: [span_list]}

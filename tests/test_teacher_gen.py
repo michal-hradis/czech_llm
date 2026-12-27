@@ -268,7 +268,6 @@ def test_unhonoured_parameters_are_refused(pool):
         ("hist.modernize", {"generator": "modernize", "parameters": {"preserve": "quotations"}}),
         ("ret.relevant_span_highlight", {"generator": "highlight_teacher", "parameters": {"granularity": "clause"}}),
         ("ret.relevance_classify", {"generator": "relevance_grades", "parameters": {"criteria": "user_defined"}}),
-        ("ret.rerank", {"generator": "rank_from_grades", "parameters": {"cutoff": "top_k"}}),
         ("ext.ner", {"generator": "ner_teacher", "parameters": {"label_set": "subset"}}),   # needs ner_passage
     ]
     for tid, spec in refused:
@@ -483,6 +482,36 @@ def test_retrieval_chain_derived_instances_and_projection(pool, tmp_path):
     assert rr["generation"]["upstream"]["record_id"] == up["record_id"]
     assert rr["generation"]["upstream"]["model"] == "mock-teacher"
     assert rr["generation"]["upstream"]["config_fingerprint"] == MOCK_FP
+
+
+def test_rerank_with_a_cutoff(pool, tmp_path):
+    """#136: a configured cutoff of the rerank projection (listwise only): relevant_only keeps the
+    candidates graded >= 1, top_k the k best with k at a grade boundary (else no cutoff)."""
+    from czech_gen.teacher_tasks import rerank_problems, top_k_values
+    tasks = {**RET, "ret.rerank": {**RET["ret.rerank"],
+                                   "parameters": {"cutoff": {"choice": {"relevant_only": 1, "top_k": 1}}}}}
+    tasks.pop("ret.relevant_span_highlight")
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    mock = Mock(RetrievalTeacher())
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        run.sample(st)
+        run.generate(st)
+        recs = [r for r in st.records().values() if r["task_id"] == "ret.rerank"]
+    assert recs and {r["validation"]["status"] for r in recs} == {"accepted"}
+    for r in recs:
+        p, t = r["parameters"], r["target"]
+        assert rerank_problems(r, t) == []
+        if p["cutoff"] == "relevant_only":
+            assert t["ranked"] == [c for c in t["ranked"] if t["grades"][c] >= 1]
+        elif p["cutoff"] == "top_k":
+            assert p["k"] in top_k_values(t["grades"]) and len(t["ranked"]) == p["k"] == t["cutoff"]
+        else:                                     # top_k without a grade boundary
+            assert not top_k_values(t["grades"]) and len(t["ranked"]) == len(r["input"]["candidates"])
 
 
 def test_positive_graded_irrelevant_is_the_teachers_call(pool, tmp_path):
