@@ -71,12 +71,28 @@ def _store(spec: dict):
     return store_of(_conf(spec)) if spec.get("annotation") else None
 
 
+def teacher_categories(spec: dict, gold: bool, allowed: list[str]) -> list[str]:
+    """The categories of the configured directions for a document; gender on a document without
+    manual annotation only with spec `silver_gender: true` (see AgreementTeacherPassages)."""
+    conf = configured_values(spec, "category") or ["gender", "number", "tense"]
+    cats = [c for c in ("gender", "number", "tense") if c in conf and any(A.CATEGORY_OF[d] == c for d in allowed)]
+    if not gold and not spec.get("silver_gender"):
+        cats = [c for c in cats if c != "gender"]
+    return cats
+
+
 class AgreementTeacherPassages(DetSampler):
     """Passages with a gender, number or tense chain (czech_gen.det.agreement) for the teacher
     route: UD treebank documents (manual annotation; gender only where ud_gold cannot inflect)
-    and, with spec `annotation`, other documents through the stored UDPipe annotation."""
+    and, with spec `annotation`, other documents through the stored UDPipe annotation.
+
+    Gender on the UDPipe annotation only with spec `silver_gender: true` (#66): in prod-export-v4
+    about one in 25-33 accepted gender records changed a word that does not refer to the narrator
+    (a coordinated or subjectless third-person predicate the parse attached to the narrator, e.g.
+    "mě naskočil Míka" -> "naskočila"); the UDPipe re-parse check accepts these, because the chain
+    itself is wrong. All the inspected errors were on UDPipe-annotated documents."""
     name = "agreement_teacher_passages"
-    version = VERSION
+    version = "3"           # 3: gender on silver annotation only with silver_gender (#66)
     SUPPORTED = {"category": ("gender", "number", "tense"), "direction": tuple(A.DIRECTION), "scope": ("whole_text",)}
 
     def check_spec(self, task, spec):
@@ -100,8 +116,7 @@ class AgreementTeacherPassages(DetSampler):
             return None
         rng = ctx.rng(task["id"], "agreement", doc["id"])
         allowed = configured_values(spec, "direction") or list(A.DIRECTION)
-        conf_cats = configured_values(spec, "category") or ["gender", "number", "tense"]
-        cats = [c for c in ("gender", "number", "tense") if c in conf_cats and any(A.CATEGORY_OF[d] == c for d in allowed)]
+        cats = teacher_categories(spec, gold, allowed)
         weights = (spec.get("parameters") or {}).get("category")
         w = weights.get("choice") if isinstance(weights, dict) else None
         rng.shuffle(cats)

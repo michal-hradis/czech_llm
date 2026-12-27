@@ -419,3 +419,15 @@ def test_number_pronouns_keep_person_and_case(treebank, tool):
     t = [dict(x) for x in toks]
     t[4] = {**t[4], "upos": "NOUN", "lemma": "soused", "form": "soused", "feats": {"Number": "Sing"}}
     assert A.subject_chain(t)[1].startswith("a pronoun with another possible antecedent")
+
+
+def test_teacher_gender_on_silver_annotation_needs_opt_in():
+    """#66: narrator chains from the UDPipe annotation gave wrong gender targets in about 1 of 25-33
+    accepted records; gender on silver documents is drawn only with silver_gender: true."""
+    from czech_gen.det import agreement as A
+    from czech_gen.teacher_ext.agreement_transform import teacher_categories
+    allowed = list(A.DIRECTION)
+    assert teacher_categories({}, True, allowed) == ["gender", "number", "tense"]
+    assert teacher_categories({}, False, allowed) == ["number", "tense"]
+    assert teacher_categories({"silver_gender": True}, False, allowed) == ["gender", "number", "tense"]
+    assert teacher_categories({"parameters": {"category": "gender"}}, False, allowed) == []
