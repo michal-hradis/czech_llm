@@ -113,7 +113,8 @@ def check_projection(root: Path, exclusions: Exclusions) -> None:
 
 class SourcePool:
     def __init__(self, docs: Iterable[dict], exclusions: Exclusions, splits: Iterable[str] = ("train",),
-                 dataset_version: str | None = None, dataset_build_sha256: str | None = None):
+                 dataset_version: str | None = None, dataset_build_sha256: str | None = None,
+                 base: dict | None = None):
         splits = tuple(splits)
         bad = [s for s in splits if s not in ALLOWED_SPLITS]
         if bad:
@@ -122,6 +123,7 @@ class SourcePool:
         self.splits = splits
         self.dataset_version = dataset_version or exclusions.dataset_version
         self.dataset_build_sha256 = dataset_build_sha256
+        self.base = base          # build.json `base`: the version whose documents this one carries unchanged
         self.excluded: Counter = Counter()
         self._docs: dict[str, dict] = {}
         for d in docs:
@@ -162,7 +164,8 @@ class SourcePool:
                         d = json.loads(line)
                         if keep is None or d["source"] in keep:
                             yield d
-        return cls(read(), exclusions, splits, dataset_version, build_sha)
+        base = json.loads(build.read_text(encoding="utf-8")).get("base") if build.exists() else None
+        return cls(read(), exclusions, splits, dataset_version, build_sha, base)
 
     def __len__(self) -> int:
         return len(self._docs)

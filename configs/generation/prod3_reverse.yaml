@@ -1,0 +1,19 @@
+# English / German / Slovak -> Czech translation (#133): the accepted cs -> X translations of #8, #9
+# and #108 reversed. The input is the teacher's translation, the target the Czech original. No
+# inference. It stays on dataset v0.2, because it reads v0.2 runs (`upstream_runs`).
+#   scripts/gen_chain.sh configs/generation/prod3_reverse.yaml $G/prod3-reverse "" 1
+name: prod3-reverse
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 133
+upstream_runs: [pilot-teacher, pilot-teacher-2, prod-teacher, prod2-teacher]
+tasks:
+  tr.translate:
+    n: 40000
+    from_task: tr.translate
+    sampler: reverse_translation
+    generator: czech_original
+    length_words: [10, 400]
+    max_per_component: 20

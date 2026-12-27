@@ -33,6 +33,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import random
 from collections import Counter
 from pathlib import Path
@@ -194,15 +195,16 @@ def projections(records: list[dict], cfg: dict, seed: int) -> list[dict]:
 
 def provenance_problem(rec: dict, require: dict | None) -> str | None:
     """Why a record may not be exported as training data (None: it may). `require`: the
-    production provenance a record must have (dataset_version, benchmark_version); None
-    accepts smoke and fixture records (training-infrastructure tests only)."""
+    production provenance a record must have (dataset_version, one or a list of versions, and
+    benchmark_version); None accepts smoke and fixture records (training-infrastructure tests only)."""
     if require is None:
         return None
     p = rec.get("provenance") or {}
     ex = p.get("exclusions") or {}
     if p.get("mode") != "production":
         return f"mode {p.get('mode')!r}"
-    if p.get("dataset_version") != require["dataset_version"]:
+    versions = require["dataset_version"]
+    if p.get("dataset_version") not in ([versions] if isinstance(versions, str) else versions):
         return f"dataset {p.get('dataset_version')!r}"
     if ex.get("benchmark_version") != require["benchmark_version"] or p.get("exclusions_fixture") is not False:
         return f"exclusions {ex.get('benchmark_version')!r}{' (fixture)' if p.get('exclusions_fixture') else ''}"
@@ -282,10 +284,11 @@ def conflicting_sufficiency(recs: dict[str, dict]) -> list[str]:
 
 
 def accepted(runs: list[str | Path], require: dict | None = None, rejected: Counter | None = None,
-             exclude: list[str] | None = None) -> list[dict]:
+             exclude: list[str] | None = None, drop: dict[str, str] | None = None) -> list[dict]:
     """Accepted records of the runs that have the required provenance (rejected ones counted
-    by reason). Response-evaluation records whose upstream record a content rule excludes go too
-    (`upstream_excluded`; the upstream run must be among `runs`)."""
+    by reason). `drop`: record id -> reason, single records left out after a check of the runs.
+    Response-evaluation records whose upstream record is excluded go too (`upstream_excluded`;
+    the upstream run must be among `runs`)."""
     recs = {}
     excluded: set[str] = set()
     for d in runs:
@@ -293,7 +296,8 @@ def accepted(runs: list[str | Path], require: dict | None = None, rejected: Coun
             if r["validation"]["status"] != "accepted" or r.get("target") is None:
                 continue
             # held-out compositions and held-out evaluation runs: never, whatever `require` is
-            why = training_problem(r) or provenance_problem(r, require) or content_problem(r, exclude)
+            why = (training_problem(r) or provenance_problem(r, require) or content_problem(r, exclude)
+                   or (drop or {}).get(rid))
             if why:
                 if rejected is not None:
                     rejected[why] += 1
@@ -312,6 +316,12 @@ def accepted(runs: list[str | Path], require: dict | None = None, rejected: Coun
         if rejected is not None:
             rejected["upstream_excluded"] += 1
     return [recs[k] for k in sorted(recs)]
+
+
+def _dropped(path: str | None) -> dict[str, str]:
+    """`drop_records` of the export config: a JSON file {record id: reason} (environment variables
+    expanded; it stays with the runs, outside the repository)."""
+    return json.loads(Path(os.path.expandvars(path)).read_text(encoding="utf-8")) if path else {}
 
 
 def epoch_examples(presenter: Presenter, records: list[dict], *, epoch: int = 0, seed: int = 0,
@@ -333,7 +343,8 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
     seed = int(cfg.get("seed", 0))
     p = presenter or Presenter(config=cfg.get("presenter"))
     not_exported: Counter = Counter()
-    records = accepted(runs, None if allow_smoke else cfg["require"], not_exported, cfg.get("exclude"))
+    records = accepted(runs, None if allow_smoke else cfg["require"], not_exported, cfg.get("exclude"),
+                       _dropped(cfg.get("drop_records")))
     records = records + projections(records, cfg, seed)
     records.sort(key=lambda r: r["record_id"])
     demos = records if cfg.get("demonstrations", False) else None

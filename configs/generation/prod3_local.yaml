@@ -1,0 +1,66 @@
+# Third production dataset (#133), dataset v0.3: deterministic and UD-gold tasks. No teacher.
+# Quotas checked with a 2 % trial run (samples read).
+name: prod3-local
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1331
+source_rules: [wikipedia_body]
+continues: [prod-local, prod2-local]
+tasks:
+  morph.agreement_transform:
+    n: 3000
+    route: ud_gold
+    sampler: agreement_ud_passages
+    generator: agreement_rules
+    length_words: [8, 120]
+    sentences: [1, 5]
+    min_chain: 2
+    unchanged_share: 0.07
+    parameters: {category: gender}
+  morph.syntax_constituents:
+    n: 10000
+    sampler: ud_syntax_sentences
+    generator: ud_syntax_spans
+    length_words: [4, 40]
+    kinds: {members: 3, clauses: 1}
+    empty_share: 0.12
+    parameters:
+      extent:
+        choice: {full_phrase: 3, head_word: 1}
+  gen.minimal_pairs:
+    n: 6000
+    route: ud_gold
+    sampler: minimal_pair_passages
+    generator: minimal_pair_rules
+    length_words: [5, 40]
+    max_sentences: 3
+    edge_share: 0.1
+    annotation: {store: generation/annotations/udpipe-czech-pdt-2.5-v0.3, model: resources/udpipe/czech-pdt-ud-2.5-191206.udpipe}
+    parameters:
+      property:
+        choice: {negation: 2, date: 3, quantity: 5}
+  ext.metadata:
+    n: 6000
+    sampler: metadata_start
+    generator: catalogue_metadata
+    min_fields: 2
+    mixture:
+      by: source
+      weights: {semant: 3, wikisource: 1}
+    max_per_component: 3
+  seg.structure_restore:
+    n: 4000
+    sampler: structure_passages
+    generator: markdown_structure
+    max_per_component: 3
+    length_words: [30, 400]
+    passages_per_document: 2
+    max_heading_words: 15
+    parameters:
+      bullets_kept:
+        choice: {true: 3, false: 2}
+    mixture:
+      by: source
+      weights: {wikisource: 3, wikipedia: 1}

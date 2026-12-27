@@ -1,0 +1,30 @@
+# Third production dataset (#133), dataset v0.3: cls.taxonomy_generate, apart from prod3_teacher.yaml because
+# its sampler is slow (up to 400 random passages per collection, one core).
+name: prod3-taxonomy
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1334
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, base_url: "http://127.0.0.1:8017/v1", concurrency: 256}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  cls.taxonomy_generate:
+    n: 1500
+    route: teacher
+    sampler: taxonomy_collection
+    generator: taxonomy_teacher
+    item_words: [15, 80]
+    n_items: [5, 12]
+    stray_share: 0.15
+    parameters:
+      structure: flat
+      n_categories:
+        choice: {2: 1, 3: 2, 4: 2, 5: 1, 6: 1}
+      assign_items:
+        choice: {true: 3, false: 1}
+    mixture:
+      by: period_group
+      weights: {contemporary: 2, historical: 1}

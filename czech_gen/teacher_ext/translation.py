@@ -3,8 +3,8 @@ checked in code), and the Czech-original pivot for tr.align and tr.crosslingual_
 
 WMT is benchmark-only and CzEng / a word aligner are not available, so every foreign text here is a
 teacher translation of a contemporary Czech original (Apache-licensed teacher; the translations
-are silver). Only cs -> en / de is generated: X -> cs needs human or pivot references whose
-foreign side is not translationese.
+are silver). The teacher translates only from Czech; X -> cs comes from reversing those records, so
+its target is the authentic Czech original and only the foreign input is machine-translated.
 
 * **tr.constrained_translate** (`constrained_passage` -> `constrained_translate_teacher`):
   - markup: 1-3 word spans of a Czech paragraph wrapped in <b>/<i> tags (a recorded transform);
@@ -30,6 +30,10 @@ foreign side is not translationese.
 * **tr.crosslingual_summary** (`pivot_summary` -> `crosslingual_summary_teacher`): the upstream
   translation (lines joined into paragraphs) is the foreign input; the teacher summarizes the
   Czech original in Czech (it never sees the translation). mode=summary only.
+* **tr.translate, X -> cs** (`reverse_translation` -> `czech_original`): an accepted cs -> X record
+  reversed, without new inference: the teacher's translation is the input, the Czech original the
+  target. A task reads its own kind of record here, so the config takes them from
+  `upstream_runs` (configs/generation/prod3_reverse.yaml).
 """
 
 from __future__ import annotations
@@ -723,5 +727,53 @@ class CrosslingualSummaryTeacher(TeacherGenerator):
         return problems
 
 
-SAMPLERS = [ConstrainedPassage(), SentenceLines(), PivotAlign(), PivotSummary()]
-GENERATORS = [ConstrainedTranslateTeacher, PivotAlignment, CrosslingualSummaryTeacher]
+# ----------------------------------------------------------------------------- tr.translate, X -> cs
+
+class ReverseTranslation(Sampler):
+    """tr.translate X -> cs from an accepted cs -> X record: its translation is the input. The
+    Czech original is the context source (it is the target, not an input)."""
+    name = "reverse_translation"
+    version = "1"
+
+    def make_derived(self, ctx, task, spec, rec, stratum):
+        src_lang, _, lang = str(rec["parameters"].get("direction", "")).partition("-")
+        if src_lang != "cs" or lang not in spec.get("languages", ("en", "de", "sk")):
+            return None
+        text, czech = (rec.get("target") or {}).get("text") or "", rec["input"]["text"]
+        lo, hi = spec["length_words"]
+        if not lo <= len(words(czech)) <= hi or " ".join(text.split()) == " ".join(czech.split()):
+            return None
+        if lang != "sk" and guess_language(text) == "cs":       # the teacher left it in Czech
+            return None
+        main = next((s for s in rec["sources"] if s["role"] == "main"), None)
+        if main is None:
+            return None
+        doc = ctx.pool.get(main["doc_id"])
+        p = {"direction": f"{lang}-cs", "style": "default"}
+        if rec["parameters"].get("preserve") == ["structure"]:
+            p["preserve"] = ["structure"]
+        return make_instance(task_id=task["id"], parameters=p, input={"text": text},
+                             sources=[source_ref(doc, (main["start"], main["end"]), "context", "text@context")],
+                             sampler=self.info(), seed=ctx.seed,
+                             derived=[generated_input(rec, "text", context_field="text@context")],
+                             strata={**stratum, "from_record": rec["record_id"]})
+
+
+class CzechOriginal(FromRecord):
+    """The Czech original of a reversed translation, read from the upstream record's input."""
+    name = "czech_original"
+    version = "1"
+    tools = {"assembly": "czech_gen.teacher_ext.translation.ReverseTranslation (a cs -> X record reversed)"}
+
+    def target(self, instance):
+        up = self.upstream(instance)
+        if up["parameters"]["direction"].split("-")[::-1] != instance["parameters"]["direction"].split("-"):
+            raise Reject("the direction is not the reverse of the upstream record's")
+        return {"text": up["input"]["text"]}
+
+    def expected_input(self, inst, up):
+        return {"text": up["target"]["text"]}
+
+
+SAMPLERS = [ConstrainedPassage(), SentenceLines(), PivotAlign(), PivotSummary(), ReverseTranslation()]
+GENERATORS = [ConstrainedTranslateTeacher, PivotAlignment, CrosslingualSummaryTeacher, CzechOriginal]

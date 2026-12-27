@@ -145,6 +145,34 @@ def test_pivot_tasks(pool, tmp_path):
     assert sums and all("Line 1 of the text" not in c["messages"][-1]["content"] for c in sums)
 
 
+def test_reversed_translation(pool, tmp_path):
+    """X -> cs from the cs -> X records of an earlier run: the translation is the input, the Czech
+    original the target."""
+    run, recs, _ = _run(pool, tmp_path, {"tr.translate": PIVOT["tr.translate"]})
+    ups = {r["record_id"]: r for r in recs if r["validation"]["status"] == "accepted"}
+    cfg = config({"tr.translate": {"n": 50, "from_task": "tr.translate", "sampler": "reverse_translation",
+                                   "generator": "czech_original", "length_words": [10, 400]}})
+    cfg["upstream_runs"] = ["run"]
+    rev = Run(cfg, pool, CAT)
+    with rev.open(tmp_path / "rev", "s") as st:
+        rev.sample(st)
+        rev.generate(st)
+        out = [r for r in st.records().values()]
+    assert len(out) == len(ups) > 0
+    pres, gen = Presenter(CAT, load_spec(), {"default_share": 0.4}), rev.generators["tr.translate"]
+    gen.records = ups
+    for r in out:
+        up = ups[r["strata"]["from_record"]]
+        assert r["validation"]["status"] == "accepted", r["validation"]
+        assert r["target"]["text"] == up["input"]["text"] and r["input"]["text"] == up["target"]["text"]
+        assert r["parameters"]["direction"] in ("en-cs", "de-cs")
+        assert check_record(r, pool, CAT, gen, rev.expected_provenance()) == []
+        assert "češtin" in json.dumps(pres.example(r, seed=0, epoch=0), ensure_ascii=False) or \
+            "česk" in json.dumps(pres.example(r, seed=0, epoch=0), ensure_ascii=False)
+        assert gen.validate(r, {"text": "Něco jiného."})
+        assert gen.validate(dict(r, input={"text": "Something else."}), r["target"])
+
+
 CONSTRAINED = {"tr.constrained_translate": {
     "n": 24, "sampler": "constrained_passage", "generator": "constrained_translate_teacher", "length_words": [8, 300],
     "parameters": {"constraint": {"choice": {"markup": 1, "layout_lines": 1, "translate_only_marked": 1,

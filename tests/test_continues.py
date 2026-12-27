@@ -142,3 +142,27 @@ def test_from_runs_expands_environment_variables(monkeypatch, tmp_path):
     monkeypatch.delenv("CZECH_CORPUS_DATA")
     with pytest.raises(ValueError, match="unset"):
         run_path("$CZECH_CORPUS_DATA/generation/r")
+
+
+def test_a_later_dataset_version_continues_runs_on_its_base(det_pool, tmp_path):  # noqa: F811
+    """The base version's documents are in the later version unchanged, so its runs' spans are
+    skipped; a run on any other build, or with other original exclusions, is still refused."""
+    import copy
+    import dataclasses
+    _, first = sample(det_pool, tmp_path / "a", task(TID, 3))
+    ex = det_pool.exclusions
+    later = copy.copy(det_pool)
+    later.dataset_version, later.dataset_build_sha256 = "vlater", "f" * 64
+    later.exclusions = dataclasses.replace(ex, sha256="e" * 64, base_sha256=ex.sha256)
+    with pytest.raises(StoreError, match="another dataset_version"):
+        sample(later, tmp_path / "x", task(TID, 3), continues=["a"])
+    later.base = {"version": det_pool.dataset_version, "build_sha256": det_pool.dataset_build_sha256}
+    rep, cont = sample(later, tmp_path / "b", task(TID, 3), continues=["a"])
+    assert len(cont) == 3 and rep[TID]["used_in_continued_runs"] == 3 and not docs(first) & docs(cont)
+    later.base = {"version": det_pool.dataset_version, "build_sha256": "0" * 64}
+    with pytest.raises(StoreError, match="another"):
+        sample(later, tmp_path / "y", task(TID, 3), continues=["a"])
+    later.base = {"version": det_pool.dataset_version, "build_sha256": det_pool.dataset_build_sha256}
+    later.exclusions = dataclasses.replace(later.exclusions, base_sha256="1" * 64)
+    with pytest.raises(StoreError, match="another"):
+        sample(later, tmp_path / "z", task(TID, 3), continues=["a"])

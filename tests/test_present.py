@@ -722,3 +722,25 @@ def test_stale_highlight_instruction_rule():
     other = copy.deepcopy(old)
     other["strata"]["from_record"] = "ext.keyphrases/x@y"
     assert exp.content_problem(other, rule) is None
+
+
+def test_export_of_two_dataset_versions_and_dropped_records(tmp_path, monkeypatch):
+    """#133: `require.dataset_version` may list versions, and `drop_records` leaves single records
+    out after a check of the runs, counted by reason."""
+    from collections import Counter
+    def rec(i, version):
+        return {"record_id": f"t/{i}", "task_id": "corr.diacritics_restore", "input": {"text": "a"},
+                "target": {"text": "a"}, "parameters": {}, "validation": {"status": "accepted"},
+                "provenance": {"mode": "production", "dataset_version": version, "exclusions_fixture": False,
+                               "exclusions": {"benchmark_version": "bench-0.2"}}}
+    recs = {r["record_id"]: r for r in (rec(1, "v0.2"), rec(2, "v0.3"), rec(3, "v0.3"), rec(4, "v0.9"))}
+    monkeypatch.setattr(exp, "read_records", lambda d: recs)
+    cfg = exp.load_config(exp.REPO_ROOT / "configs/presentation/export_prod3.yaml")
+    (tmp_path / "generation/prod3-logs").mkdir(parents=True)
+    (tmp_path / "generation/prod3-logs/drop_records.json").write_text('{"t/3": "lost_formulas"}', encoding="utf-8")
+    monkeypatch.setenv("CZECH_CORPUS_DATA", str(tmp_path))
+    out = Counter()
+    got = exp.accepted(["x"], cfg["require"], out, cfg["exclude"], exp._dropped(cfg["drop_records"]))
+    assert [r["record_id"] for r in got] == ["t/1", "t/2"]
+    assert out == {"lost_formulas": 1, "dataset 'v0.9'": 1}
+    assert exp._dropped(None) == {}
