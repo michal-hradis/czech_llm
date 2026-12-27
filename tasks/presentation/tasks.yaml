@@ -1918,11 +1918,18 @@ tasks:
     partition: {}
     stated:
       - param: _error_types
-        note: the error types and fields are part of the output specification
+        note: the error types and fields are part of the output specification (exact scheme)
+        when: {_generator: [response_errors]}
         text:
           - "Typy chyb: chybějící údaj, nadbytečný údaj, chybná hodnota, chybné pořadí, chybný identifikátor, chybný formát, neopravená chyba, nežádoucí změna. Jako „uryvek“ uveď chybné místo odpovědi doslova, jako „spravne“ to, co tam má být."
           - "Každou chybu zařaď jako chybějící údaj, nadbytečný údaj, chybná hodnota, chybné pořadí, chybný identifikátor, chybný formát, neopravená chyba nebo nežádoucí změna; „uryvek“ je přesné znění chybného místa v odpovědi a „spravne“ jeho správné znění."
-    unstated: {n_errors: the number of errors is what the model finds, source_task: metadata}
+      - param: _error_types
+        note: the semantic error types of the student_teacher route (#36) and the fields
+        when: {_generator: [student_assessment]}
+        text:
+          - "Typy chyb: nepodložené tvrzení, rozpor se zdrojem, chybějící údaj, posun významu, mimo zadání, nadbytečný údaj, chybný formát, jazyková chyba. Jako „uryvek“ uveď chybné místo odpovědi doslova, jako „spravne“ jeho opravené znění (u chybějícího údaje to, co chybí). Jiné správné řešení, než by zvolil autor zadání, není chyba."
+          - "Posuzuj obsah vzhledem k zadání a jeho textům. Každou chybu zařaď jako nepodložené tvrzení, rozpor se zdrojem, chybějící údaj, posun významu, mimo zadání, nadbytečný údaj, chybný formát nebo jazyková chyba; „uryvek“ je přesné znění chybného místa v odpovědi a „spravne“ jeho oprava."
+    unstated: {n_errors: the number of errors is what the model finds, source_task: metadata, candidate: metadata, error_scheme: stated by the error-type clause (_error_types per generator)}
     fill: {json_keys: '"typ", "uryvek" a "spravne"', columns: "typ, uryvek, spravne",
            line_template: "„typ: …; uryvek: …; spravne: …“ (údaj bez hodnoty vynech)"}
     input: [{field: request, kind: request}, {field: response, kind: response}]
@@ -1981,7 +1988,7 @@ tasks:
       - param: feedback
         when: {feedback: [given]}
         text: ["Řiď se připomínkami.", "Připomínky uvádějí, co je v odpovědi špatně.", ""]
-    unstated: {n_errors: the number of errors is what the model finds, source_task: metadata}
+    unstated: {n_errors: the number of errors is what the model finds, source_task: metadata, candidate: metadata, error_scheme: metadata}
     input: [{field: request, kind: request}, {field: response, kind: response}, {field: feedback, kind: feedback}]
 
   eval.claim_coverage:

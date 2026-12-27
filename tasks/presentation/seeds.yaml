@@ -332,7 +332,7 @@ seeds:
   tr.align:
     0: {renderings: [pair_lines], format: own, states: [allow_unaligned]}
   eval.response_errors:
-    3: {states: [_error_types]}
+    3: {when: {_generator: [response_errors]}, states: [_error_types]}
   eval.refine:
     2: {when: {feedback: [given]}, states: [feedback]}
   ext.coreference:

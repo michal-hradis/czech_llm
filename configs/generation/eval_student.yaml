@@ -1,0 +1,49 @@
+# Real student responses with exact errors (#36): eval.response_errors and eval.refine with
+# candidate: student, error_scheme: exact. The candidates are the answers of 0.6B student models
+# (run D and the #137 runs A and B) to presented requests of accepted v0.3 train records of the
+# third production campaign (a stratified sample, scripts/student_candidates.py). Only upstream
+# tasks with one correct answer are used (czech_gen/evaluation/student.py EXACT); the differences
+# from the correct answer are the errors. No teacher. Smoke: a new route, not yet approved for
+# production.
+#
+#   G=$CZECH_CORPUS_DATA/generation
+#   uv run python scripts/student_candidates.py prompts --runs $G/fb36-upstream/prod3-* --per-task 50 --out $G/fb36-candidates
+#   $E/bin/python scripts/student_candidates.py generate --out $G/fb36-candidates D=... A=... B=...
+#   uv run czech-gen sample   --config configs/generation/eval_student.yaml --out $G/fb36-exact
+#   uv run czech-gen generate --config configs/generation/eval_student.yaml --out $G/fb36-exact
+#   uv run czech-gen validate --config configs/generation/eval_student.yaml --out $G/fb36-exact
+name: eval-student
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 36
+source_rules: [wikipedia_body]
+tasks:
+  eval.response_errors:
+    n: 700
+    sampler: student_response
+    generator: response_errors
+    assess: exact
+    from_runs: &upstream
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-local
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-teacher
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-topup-local
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-topup-teacher
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-topup-rag
+    candidates: &candidates [$CZECH_CORPUS_DATA/generation/fb36-candidates/candidates.jsonl]
+    prefer_flawed: true
+    max_errors: 5
+    max_words: 900
+    max_per_component: 10
+  eval.refine:
+    n: 500
+    sampler: student_response
+    generator: refined_response
+    assess: exact
+    from_runs: *upstream
+    candidates: *candidates
+    parameters: {feedback: {choice: {given: 1, none: 1}}}
+    max_errors: 5
+    max_words: 900
+    max_per_component: 10
