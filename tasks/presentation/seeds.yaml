@@ -31,6 +31,10 @@ seeds:
     3: {when: {return: [clean_text]}}
     4: {when: {return: [clean_text], artifact_types: [running_head, page_number]}}
     5: {when: {return: [removed_lines]}}
+  corr.asr_cleanup:
+    0: {when: {correct_words: [true], restore_punctuation: [true], remove_disfluencies: [false]}, states: [correct_words, restore_punctuation, remove_disfluencies]}
+    1: {when: {remove_disfluencies: [true], correct_words: [false]}, states: [remove_disfluencies, correct_words]}
+    2: {when: {correct_words: [true], restore_punctuation: [false]}, states: [correct_words, restore_punctuation]}
   corr.capitalization_restore:
     1: {renderings: [unchanged_marker], format: own}
     3: {when: {corruption: [lowercase]}}

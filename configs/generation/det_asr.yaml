@@ -1,0 +1,31 @@
+# corr.asr_cleanup (#28): synthetic ASR-like noise on clean spoken transcriptions, the
+# transcription is the target (czech_gen/det/asr.py, docs/generation_deterministic.md).
+# PDTSC dialogues of UD Czech-PDT (noncommercial, local only) and born-digital psp.cz speeches.
+# Recognition confusions are checked against MorfFlex: needs the MorfFlex dictionary
+# (czech-gen resources fetch morfflex) and ufal.morphodita (--extra morph). No teacher.
+#
+#   D=$CZECH_CORPUS_DATA/generation/det-asr
+#   uv run --extra morph czech-gen sample   --config configs/generation/det_asr.yaml --out $D
+#   uv run --extra morph czech-gen generate --config configs/generation/det_asr.yaml --out $D
+#   uv run --extra morph czech-gen validate --config configs/generation/det_asr.yaml --out $D
+name: det-asr
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 281
+tasks:
+  corr.asr_cleanup:
+    n: 300
+    sampler: asr_noise
+    generator: asr_transcript
+    length_words: [20, 150]
+    unchanged_share: 0.08
+    substitution_rate: [0.02, 0.08]       # share of words replaced (at most the candidates)
+    disfluency_rate: [0.02, 0.08]         # share of word gaps with an inserted disfluency
+    mixture: {by: source, weights: {ud: 1, psp: 1}}
+    parameters:
+      # an all-false draw gives no instance from that document
+      correct_words: {choice: {true: 3, false: 1}}
+      restore_punctuation: {choice: {true: 3, false: 1}}
+      remove_disfluencies: {choice: {true: 1, false: 1}}

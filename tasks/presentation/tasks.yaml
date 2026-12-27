@@ -122,6 +122,37 @@ tasks:
     stated: []
     input: [{field: text, kind: text}]
 
+  corr.asr_cleanup:
+    empty: true
+    partition: {}
+    stated:
+      - param: correct_words
+        when: {correct_words: [true]}
+        text: ["Oprav špatně rozpoznaná slova a čísla zapiš slovy.", "Chybně rozpoznaná slova oprav, čísla piš slovy.", "Oprav slova, která přepis zachytil chybně, a číslice přepiš na slova."]
+      - param: correct_words
+        when: {correct_words: [false]}
+        text: ["Slova ponech tak, jak je přepis rozpoznal, i když jsou chybná.", "Rozpoznaná slova neopravuj, i kdyby byla chybná.", "Na samotných slovech nic neměň."]
+      - param: restore_punctuation
+        when: {restore_punctuation: [true]}
+        text: ["Doplň interpunkci a velká písmena.", "Doplň čárky, tečky a další interpunkci i velká písmena.", "Doplň interpunkci a velká písmena na začátku vět a u jmen."]
+      - param: restore_punctuation
+        when: {restore_punctuation: [false]}
+        text: ["Interpunkci ani velká písmena nedoplňuj, piš jen malými písmeny.", "Text nech bez interpunkce a malými písmeny."]
+      - param: remove_disfluencies
+        when: {remove_disfluencies: [true]}
+        text: ["Odstraň zaváhání (ehm, hm), opakovaná slova a nedokončené začátky slov.", "Vypusť zaváhání, zopakovaná slova a useknuté začátky slov."]
+      - param: remove_disfluencies
+        when: {remove_disfluencies: [false]}
+        text: ["Zaváhání, opakování i nedokončené začátky slov ponech.", "Zaváhání a opakovaná slova nevypouštěj."]
+      - param: _fragment
+        when: {remove_disfluencies: [false], restore_punctuation: [true]}
+        note: how a kept false start is written in punctuated text
+        text: ["Nedokončený začátek slova zakonči spojovníkem (např. „zá-“).", "Useknutý začátek slova označ spojovníkem, např. „po-“."]
+      - param: _keep
+        note: the speaker's wording, fillers and colloquial forms stay
+        text: ["Jinak formulace řečníka neměň, ani hovorové tvary a slova jako „no“ nebo „jako“.", "Hovorové tvary a slova řečníka ponech."]
+    input: [{field: text, kind: text}]
+
   corr.grammar_correct:
     empty: true
     partition: {}
