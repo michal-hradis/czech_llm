@@ -223,8 +223,10 @@ tasks:
     limitations: >-
       Connectives inevitably add relations (causality, sequence) not in the notes; the judge
       rejects only relations that change facts. Distinct from gen.data_to_text, which starts from
-      structured records rather than free notes.
-    related: [gen.data_to_text, seg.reorder, rw.shorten]
+      structured records rather than free notes. Distinct from gen.text_from_brief_teacher (key
+      points or an outline from a teacher brief, a whole human text as the target that may add
+      facts): this task is the grounded one, the text adds nothing to the notes.
+    related: [gen.data_to_text, gen.text_from_brief_teacher, seg.reorder, rw.shorten]
 
   - id: rw.simplify
     name: Zjednodušení textu pro čtenáře

@@ -438,7 +438,10 @@ class BriefFromDocument(DetSampler):
     SUPPORTED = {"text_type": ("news_article", "encyclopedia_lead", "encyclopedia_section", "web_article"),
                  "given": ("title", "title_lead"), "length": tuple(LENGTH_CLASSES)}
 
-    def make(self, ctx, task, spec, doc, stratum):
+    def select(self, ctx, task, spec, doc):
+        """(text_type, given, length class, brief fields, target span) of the document, or None:
+        the target is balanced and inside the quality band. Shared with the teacher-brief route
+        (czech_gen/teacher_ext/briefs.py)."""
         if doc["text_origin"] != "born_digital":
             return None
         rng = ctx.rng(task["id"], "brief", doc["id"])
@@ -456,9 +459,16 @@ class BriefFromDocument(DetSampler):
             return None
         if made is None:
             return None
-        kind, given, cls, fields, target_span = made
+        target_span = made[4]
         if not balanced(doc["text"][target_span[0]:target_span[1]]) or not quality_ok(spec, doc, [target_span], ctx):
             return None
+        return made
+
+    def make(self, ctx, task, spec, doc, stratum):
+        made = self.select(ctx, task, spec, doc)
+        if made is None:
+            return None
+        kind, given, cls, fields, target_span = made
         params = self.params(ctx, task, spec, doc, text_type=kind, given=given, length=cls)
         if params is None:
             return None

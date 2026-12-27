@@ -2149,3 +2149,36 @@ tasks:
     input_placeholders: [title, section]
     core_placeholders: [title]
     input: [{field: lead, kind: lead}]                # title and section are in the instruction
+
+  # teacher-written briefs, human text as the target (#141); gen.brief_for_text (the upstream
+  # annotation) is not presented
+  gen.text_from_brief_teacher:
+    partition: {brief_style: [key_points, instruction, outline, summary, constraints]}
+    stated:
+      - param: text_type
+        when: {brief_style: [key_points, outline, summary], text_type: [news_article]}
+        text: ["Má to být novinový článek.", "Žánr: zpravodajský článek.", "Piš jako novinovou zprávu."]
+      - param: text_type
+        when: {brief_style: [key_points, outline, summary], text_type: [encyclopedia_lead]}
+        text: ["Má to být úvod encyklopedického hesla.", "Piš jako úvodní část hesla v encyklopedii.", "Žánr: úvod encyklopedického hesla."]
+      - param: text_type
+        when: {brief_style: [key_points, outline, summary], text_type: [encyclopedia_section]}
+        text: ["Má to být jeden oddíl encyklopedického hesla.", "Piš jako oddíl hesla v encyklopedii.", "Žánr: oddíl encyklopedického hesla."]
+      - param: text_type
+        when: {brief_style: [key_points, outline, summary], text_type: [web_article]}
+        text: ["Má to být článek na web.", "Piš jako text na webové stránky.", "Žánr: webový článek."]
+      - param: text_type
+        when: {brief_style: [key_points, outline, summary], text_type: [prose_work]}
+        text: ["Má to být prozaický text ve starším jazyce.", "Piš jako starší prózu."]
+      - param: length
+        when: {length: [short]}
+        text: ["Rozsah: nejvýše 120 slov.", "Stačí krátký text do 120 slov.", "Text má mít nejvýše asi 120 slov."]
+      - param: length
+        when: {length: [medium]}
+        text: ["Rozsah: zhruba 120 až 250 slov.", "Text má mít přibližně 120–250 slov.", "Napiš text o délce asi 120 až 250 slov."]
+      - param: length
+        when: {length: [long]}
+        text: ["Rozsah: zhruba 250 až 450 slov.", "Text má mít přibližně 250–450 slov.", "Napiš delší text, asi 250 až 450 slov."]
+    unstated: {detail: the input shows it}
+    input_placeholders: [brief]                       # instruction / constraints: the brief is the instruction
+    input: [{field: points, kind: points}, {field: outline, kind: outline}, {field: summary, kind: abstract}]

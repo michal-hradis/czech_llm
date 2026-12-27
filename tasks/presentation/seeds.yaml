@@ -411,3 +411,17 @@ seeds:
     11: {when: {text_type: [web_article]}}
     12: {when: {text_type: [web_article]}}
     13: {when: {text_type: [web_article, news_article], given: [title]}}
+  gen.text_from_brief_teacher:
+    0: {when: {brief_style: [instruction, constraints]}}
+    1: {when: {brief_style: [instruction, constraints]}}
+    2: {when: {brief_style: [instruction, constraints]}}
+    3: {when: {brief_style: [instruction, constraints]}, renderings: [plain], format: own}
+    4: {when: {brief_style: [key_points]}}
+    5: {when: {brief_style: [key_points]}}
+    6: {when: {brief_style: [key_points]}}
+    7: {when: {brief_style: [outline]}}
+    8: {when: {brief_style: [outline]}}
+    9: {when: {brief_style: [summary]}}
+    10: {when: {brief_style: [summary]}}
+    11: {when: {brief_style: [summary]}}
+    12: {when: {brief_style: [key_points]}}
