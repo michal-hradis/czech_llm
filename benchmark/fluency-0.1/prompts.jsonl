@@ -165,16 +165,16 @@
 {"id": "s-days", "group": "short answer", "prompt": "Kolik dní má přestupný rok?", "set": "0.1"}
 {"id": "s-planet", "group": "short answer", "prompt": "Která planeta je nejblíže Slunci?", "set": "0.1"}
 {"id": "s-translate", "group": "short answer", "prompt": "Jak se řekne anglicky „nádraží“?", "set": "0.1"}
-{"id": "k-three-tips", "group": "constraints", "prompt": "Napiš přesně tři tipy, jak šetřit vodou. Každý tip na samostatný řádek.", "set": "0.1"}
-{"id": "k-two-sentences", "group": "constraints", "prompt": "Ve dvou větách vysvětli, k čemu slouží kompas.", "set": "0.1"}
+{"id": "k-three-tips", "group": "constraints", "prompt": "Napiš přesně tři tipy, jak šetřit vodou. Každý tip na samostatný řádek.", "set": "0.1", "min_words": 9}
+{"id": "k-two-sentences", "group": "constraints", "prompt": "Ve dvou větách vysvětli, k čemu slouží kompas.", "set": "0.1", "min_words": 8}
 {"id": "k-no-numbers", "group": "constraints", "prompt": "Popiš svůj ideální víkend, ale nepoužij žádná čísla.", "set": "0.1"}
 {"id": "k-formal", "group": "constraints", "prompt": "Napiš formálně: chci se zeptat úřadu, jaké doklady potřebuji k vyřízení nového pasu.", "set": "0.1"}
-{"id": "k-informal", "group": "constraints", "prompt": "Napiš kamarádovi neformální zprávu, že přijdu o půl hodiny později.", "set": "0.1"}
-{"id": "k-list", "group": "constraints", "prompt": "Vyjmenuj pět českých řek a ke každé napiš jedno město, kterým protéká.", "set": "0.1"}
-{"id": "k-50words", "group": "constraints", "prompt": "Napiš text o jaru o délce přibližně padesáti slov.", "set": "0.1"}
-{"id": "k-child", "group": "constraints", "prompt": "Vysvětli pětiletému dítěti, proč si má čistit zuby.", "set": "0.1"}
-{"id": "k-pros-cons", "group": "constraints", "prompt": "Napiš dvě výhody a dvě nevýhody práce z domova.", "set": "0.1"}
-{"id": "k-title", "group": "constraints", "prompt": "Vymysli tři možné názvy pro kavárnu, která je zároveň knihovnou.", "set": "0.1"}
+{"id": "k-informal", "group": "constraints", "prompt": "Napiš kamarádovi neformální zprávu, že přijdu o půl hodiny později.", "set": "0.1", "min_words": 6}
+{"id": "k-list", "group": "constraints", "prompt": "Vyjmenuj pět českých řek a ke každé napiš jedno město, kterým protéká.", "set": "0.1", "min_words": 10}
+{"id": "k-50words", "group": "constraints", "prompt": "Napiš text o jaru o délce přibližně padesáti slov.", "set": "0.1", "min_words": 30}
+{"id": "k-child", "group": "constraints", "prompt": "Vysvětli pětiletému dítěti, proč si má čistit zuby.", "set": "0.1", "min_words": 10}
+{"id": "k-pros-cons", "group": "constraints", "prompt": "Napiš dvě výhody a dvě nevýhody práce z domova.", "set": "0.1", "min_words": 8}
+{"id": "k-title", "group": "constraints", "prompt": "Vymysli tři možné názvy pro kavárnu, která je zároveň knihovnou.", "set": "0.1", "min_words": 3}
 {"id": "en-recipe", "group": "English instruction", "prompt": "Explain in Czech how to make scrambled eggs.", "set": "0.1"}
 {"id": "en-story", "group": "English instruction", "prompt": "Write a short story in Czech about a lost umbrella.", "set": "0.1"}
 {"id": "en-advice", "group": "English instruction", "prompt": "Give me three tips in Czech for staying focused while working from home.", "set": "0.1"}

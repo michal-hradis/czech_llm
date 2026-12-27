@@ -78,6 +78,17 @@ Scoring speed: about 58k tokens/s with vLLM; 140M tokens in total.
 | A `w137-A-v4sub120k` | prod-export-v4 subset (sha1 of record_id) | 120,211 | 70.3M | 0.281 | 63 min |
 | B `w137-B-v4sub120k-writing` | A − 4,567 random + 5,136 writing | 120,800 | 70.3M | 0.481 | 62 min |
 
+Token counts of the training files (Qwen3 tokenizer, chat template; from `mix.json`):
+
+| run | total tokens | supervised (response) tokens | writing response tokens |
+|---|---:|---:|---:|
+| A | 70,672,924 | 16,027,792 | 0 |
+| B | 70,672,414 | 17,018,398 (+6.2 %) | 1,602,902 (9.4 % of B's) |
+
+The runs are matched on total tokens, not on supervised tokens: the writing examples have long
+responses and short prompts, so B trains on 6.2 % more response tokens. Part of any difference may
+come from that larger supervised budget rather than from the task content.
+
 - Both runs start from Qwen3-0.6B-Base, with lr 5e-5, effective batch 128, 940 steps and packing.
 - B's higher train loss comes from its writing targets: free text is far less predictable than the
   structured targets of the other tasks. The two losses cannot be compared directly.
@@ -110,13 +121,49 @@ Scoring speed: about 58k tokens/s with vLLM; 140M tokens in total.
 | text processing | 31 | 12 | 7 | 18 |
 
 How to read the measures:
-- `ok` means no echo, no loop, not too short and stopped. It does not judge content.
+- `ok` means not empty, no echo, no loop, not too short and stopped. It is a behaviour measure, not
+  task success, and it does not judge content or grounding.
+- The tables above were computed before the review fixes of the measures: an empty answer now counts as
+  `empty`; a short answer that names a word of the question is no longer an echo; constraint prompts
+  that ask for something brief carry their own `min_words`. `scripts/fluency_eval.py --summary-only`
+  recomputes them from the stored outputs:
+
+  | model | decoding | ok | empty | echo | loop | short | not stopped |
+  |---|---|---:|---:|---:|---:|---:|---:|
+  | A | greedy | 70 | 0 | 60 | 15 | 77 | 16 |
+  | B | greedy | 76 | 0 | 55 | 23 | 60 | 30 |
+  | D | greedy | 59 | 0 | 64 | 3 | 104 | 7 |
+  | A | sample | 84 | 0 | 57 | 5 | 75 | 11 |
+  | B | sample | 104 | 0 | 40 | 8 | 52 | 8 |
+  | D | sample | 57 | 0 | 67 | 1 | 102 | 7 |
+
+  No output was empty; the changes are 1–3 prompts per row (short answers and constraint prompts),
+  and the A/B differences are unchanged.
 - **Echo dominates for short instructions in every model.** Example: "Za týden mám pracovní pohovor.
   Jak se na něj mám připravit?" is answered by repeating the question.
 - **B's text-processing drop** (12 → 7) is mostly borderline echo flags on answers that copy the
   passage heavily in both models, plus two greedy loops in B.
 - **B's continuations** start new text but are often incoherent ("Vlak se však přestavěl na
   nástupišti…"). Under greedy decoding they also tend to repeat.
+
+## Before production use (review of #140)
+
+- **Split.** Appending writing records (v0.3) to prod-export-v4 must not use the mixed v0.2/v0.3 group
+  hash split that #135 found broken. Use #135's corrected split or explicit validation sets, and verify
+  document, component and group disjointness independently before training. The frozen v4 export is
+  not changed. The local runs here used v4's training split only, with its own validation file, so the
+  question did not arise.
+- **Grounding.** Title-only news and encyclopedic targets reward supplying facts that the prompt does
+  not give. Keep the task, but evaluate invented facts separately: on grounded tasks (summaries, facts
+  to text, processing of a passage) and on explicitly open writing. Grounded processing tasks must not
+  get worse. #141 (teacher-written briefs) makes the brief specific enough to check this.
+- **Regressions to check on the original benchmark.** B's greedy text-processing `ok` fell from 12 to 7
+  of 31, and its greedy loops rose from 15 to 23 of 185. Both should be measured on bench-0.2 as well as
+  fluency-0.1, in the next larger run.
+- **Timing.** The next substantial training run comes after further task additions (#136, #138 and the
+  rest of #137), not right after these two tasks. Initial target: 5–10 % of supervised response tokens
+  for writing, evaluated on a larger student with a judge for fluency, instruction following and
+  grounding.
 
 ## Conclusions and next steps
 

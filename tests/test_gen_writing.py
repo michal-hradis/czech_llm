@@ -120,18 +120,97 @@ def test_brief_records(pool, tmp_path):
         assert ex["messages"][1]["content"] == r["target"]["text"]
 
 
+def _score_file(tmp_path, records, build="b" * 64):
+    q = tmp_path / "q.jsonl.gz"
+    with gzip.open(q, "wt", encoding="utf-8") as f:
+        for r in records:
+            f.write(json.dumps({"source": "wikipedia", "collection": None, "text_origin": "born_digital",
+                                "text_sha1": "0" * 40, **r}) + "\n")
+    writing.manifest_path(q).write_text(json.dumps(
+        {"dataset_version": "vtest", "dataset_build_sha256": build, "split": "train", "model": "m",
+         "revision": "r", "window": 512, "max_windows": 8}), encoding="utf-8")
+    return q
+
+
 def test_quality_band(tmp_path):
     doc = _wiki(0)
-    q = tmp_path / "q.jsonl.gz"
     n = len(doc["text"])
-    with gzip.open(q, "wt", encoding="utf-8") as f:
-        f.write(json.dumps({"id": doc["id"], "source": "wikipedia", "collection": None, "text_origin": "born_digital",
-                            "windows": [[0, n // 2, 100, 100 * 2.3], [n // 2, n, 100, 100 * 5.0], [n, n + 5, 20, 20 * 9.0]]}) + "\n")
-        for k in range(20):                                    # the rest of the group, perplexity e^2..e^3
-            f.write(json.dumps({"id": f"x{k}", "source": "wikipedia", "collection": None,
-                                "text_origin": "born_digital", "windows": [[0, 10, 100, 100 * (2 + k / 20)]]}) + "\n")
+    sha = writing.text_sha1(doc["text"])
+    q = _score_file(tmp_path, [{"id": doc["id"], "text_sha1": sha,
+                                "windows": [[0, n // 2, 100, 100 * 2.3], [n // 2, n, 100, 100 * 5.0],
+                                            [n, n + 5, 20, 20 * 9.0]]}] +
+                    [{"id": f"x{k}", "windows": [[0, 10, 100, 100 * (2 + k / 20)]]} for k in range(20)])
     spec = {"quality": {"file": str(q), "quantiles": [0.0, 0.9]}}         # the top window is out
     assert writing.quality_ok(spec, doc, [(0, 10)])                # first window inside the band
     assert not writing.quality_ok(spec, doc, [(0, n)])             # the second one is far above it
     assert not writing.quality_ok(spec, dict(doc, id="other"), [(0, 10)])     # not scored
+    assert not writing.quality_ok(spec, dict(doc, text=doc["text"] + " "), [(0, 10)])   # text changed
     assert writing.quality_ok({}, doc, [(0, n)])                   # no quality file configured
+
+
+def test_quality_short_windows_and_empty_groups(tmp_path):
+    doc = _wiki(1)
+    n = len(doc["text"])
+    sha = writing.text_sha1(doc["text"])
+    # a group with only short windows (no band) and a span covered only by a short window
+    q = _score_file(tmp_path, [{"id": doc["id"], "text_sha1": sha,
+                                "windows": [[0, 100, 100, 100 * 2.5], [100, n, 30, 30 * 2.5]]},
+                               {"id": "u1", "source": "ud", "text_origin": "transcription",
+                                "windows": [[0, 10, 20, 20 * 2.0]]}] +
+                    [{"id": f"x{k}", "windows": [[0, 10, 100, 100 * (2 + k / 20)]]} for k in range(20)])
+    spec = {"quality": {"file": str(q), "quantiles": [0.0, 1.0]}}
+    assert writing.quality_ok(spec, doc, [(0, 50)])
+    assert not writing.quality_ok(spec, doc, [(200, n)])           # only an ignored short window
+    ud = {"id": "u1", "source": "ud", "text_origin": "transcription", "text": "x" * 10}
+    assert not writing.quality_ok(spec, ud, [(0, 5)])              # no band, no crash
+
+
+def test_quality_provenance(tmp_path):
+    doc = _wiki(2)
+    q = _score_file(tmp_path, [{"id": doc["id"], "text_sha1": writing.text_sha1(doc["text"]),
+                                "windows": [[0, 100, 100, 230.0]]}])
+    spec = {"quality": {"file": str(q), "quantiles": [0.0, 1.0]}}
+
+    class Ctx:
+        class pool:
+            dataset_version, dataset_build_sha256 = "vtest", "c" * 64
+    with pytest.raises(writing.QualityFileError):                  # scored on another build
+        writing.quality_ok(spec, doc, [(0, 50)], Ctx)
+    Ctx.pool.dataset_build_sha256 = "b" * 64
+    assert writing.quality_ok(spec, doc, [(0, 50)], Ctx)
+    writing.manifest_path(q).unlink()
+    writing._quality.cache_clear()
+    with pytest.raises(writing.QualityFileError):                  # no manifest
+        writing.quality_ok(spec, doc, [(0, 50)])
+
+
+def test_continuation_parameters_are_honoured(pool, tmp_path):
+    from czech_gen.sample import SpecError
+    sampler = writing.ContinuationPrefix()
+    t = CAT.task("gen.continue")
+
+    def check(**params):
+        sampler.check_spec(t, task("gen.continue", 4, parameters=params)["gen.continue"])
+
+    with pytest.raises(SpecError):          # long continuations start at a paragraph
+        check(length="long", cut="mid_sentence")
+    with pytest.raises(SpecError):          # mid_sentence has no compatible length
+        check(length="long", cut={"choice": {"sentence_end": 1, "mid_sentence": 1}})
+    check(length={"choice": {"long": 1, "sentence": 1}}, cut={"choice": {"sentence_end": 1, "mid_sentence": 1}})
+    with pytest.raises(SpecError):          # a fixed mid_sentence leaves long ungenerable
+        check(length={"choice": {"sentence": 1, "long": 1}}, cut="mid_sentence")
+    # both vary: incompatible draws are redrawn from compatible pairs, never a silent sentence_end
+    spec = task("gen.continue", 16, length_words=[30, 120],
+                parameters={"length": {"choice": {"sentence": 1, "long": 1}},
+                            "cut": {"choice": {"sentence_end": 1, "mid_sentence": 3}}})
+    _, _, _, recs = run_tasks(pool, tmp_path, spec, name="vary")
+    acc = accepted(recs, "gen.continue")
+    assert acc and not any(r["parameters"]["length"] == "long" and r["parameters"]["cut"] == "mid_sentence"
+                           for r in acc)
+    assert {r["parameters"]["cut"] for r in acc} == {"sentence_end", "mid_sentence"}
+    # fixed mid_sentence with compatible lengths only
+    spec = task("gen.continue", 12, length_words=[30, 120],
+                parameters={"length": {"choice": {"sentence": 1, "paragraph": 1}}, "cut": "mid_sentence"})
+    _, _, _, recs = run_tasks(pool, tmp_path, spec)
+    acc = accepted(recs, "gen.continue")
+    assert acc and all(r["parameters"]["cut"] == "mid_sentence" and r["parameters"]["length"] != "long" for r in acc)

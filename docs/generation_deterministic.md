@@ -1069,8 +1069,19 @@ recomputes it.
   the scored part of the document. The low tail is template text (Wikipedia stubs with a missing
   number, formulaic notices); the windows around the 85th–95th percentile are mostly lively, colloquial
   text and are kept. Windows under 64 tokens (a document's end, starting inside a word) are ignored:
-  their perplexity is meaningless and they made up most of the top tail. The scores are in
-  `$CZECH_CORPUS_DATA/resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz`.
+  their perplexity is meaningless and they made up most of the top tail. Every span must overlap at
+  least one usable window, and a source group with no usable window has no band (its spans are never
+  used). The scores are in `$CZECH_CORPUS_DATA/resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz`.
+- **Score-file provenance.** A manifest next to the file (`*.manifest.json`) names the dataset
+  version and build (sha256 of `build.json`), the split, the model and revision and the window
+  settings; every record carries the `text_sha1` of the scored text. The samplers refuse a file
+  without a manifest or one computed for a build other than the pool's, and skip a document whose
+  text hash differs. The v0.3 file got its manifest and hashes afterwards (`--add-provenance`, which
+  first checks every record's length and window offsets against the dataset text).
+- **Continuation parameters.** `length=long` starts at a paragraph, so it never combines with
+  `cut=mid_sentence`. A spec where some configured value has no compatible partner (for example a
+  fixed `long` with a fixed `mid_sentence`) is refused when the run is set up; when both vary, an
+  incompatible draw is redrawn from the configured compatible pairs by their weights.
 
 Limits: the targets are one good answer among many, and `gen.text_from_brief` targets contain facts
 that the brief does not give, so the student also learns to supply plausible details (see the catalogue

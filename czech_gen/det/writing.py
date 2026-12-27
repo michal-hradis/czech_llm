@@ -16,7 +16,8 @@ headings, list items, navigation and short lines end a run. Optionally (`quality
 every window of the used spans that a base language model scored (scripts/corpus_quality.py) must
 lie inside the perplexity band of its source group: the quantiles `quality.quantiles` of all
 scored windows of that group. Windows under 64 tokens (document ends, starting inside a word) are
-ignored. That drops broken text and code (high perplexity) and boilerplate,
+ignored, and a span must overlap at least one usable window. The score file must carry a manifest
+for the pool's dataset build and the scored text's hash (see `quality_ok`). That drops broken text and code (high perplexity) and boilerplate,
 lists and repetition (low perplexity). Documents without scores are not used then.
 
 The targets are verbatim source spans, so validation recomputes them from the sources. They are
@@ -27,15 +28,18 @@ limitations).
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import math
 import re
 from functools import lru_cache
+from pathlib import Path
 
 from czech_bench.text import looks_clean, words
 
 from .. import units
-from ..interfaces import LocalGenerator, Reject
+from ..interfaces import LocalGenerator, Reject, configured_values as values_or_default
+from ..sample import SpecError
 from ..schema import make_instance, source_ref
 from .common import DetSampler, clean_kind, main_text
 from .tool_annotation import data_path
@@ -106,22 +110,46 @@ def balanced(s: str) -> bool:
 
 # ----------------------------------------------------------------------------- corpus quality
 
+# fields of the score file's manifest that identify what was scored and how
+PROVENANCE = ("dataset_version", "dataset_build_sha256", "split", "model", "revision", "window", "max_windows")
+
+
+class QualityFileError(ValueError):
+    """A score file without provenance, or one computed for another dataset build."""
+
+
+def manifest_path(path: str | Path) -> Path:
+    p = Path(path)
+    return p.with_name(p.name.removesuffix(".jsonl.gz") + ".manifest.json")
+
+
 @lru_cache(maxsize=2)
-def _quality(path: str, q_lo: float, q_hi: float) -> tuple[dict, dict]:
-    """Windows per document and the perplexity band per source group."""
+def _quality(path: str, q_lo: float, q_hi: float) -> tuple[dict, dict, dict]:
+    """Windows and text hash per document, the perplexity band per source group (only groups
+    with usable windows) and the file's manifest."""
+    mp = manifest_path(path)
+    if not mp.exists():
+        raise QualityFileError(f"{path}: no manifest {mp.name} (scripts/corpus_quality.py writes it)")
+    manifest = json.loads(mp.read_text(encoding="utf-8"))
+    missing = [k for k in PROVENANCE if manifest.get(k) in (None, "")]
+    if missing:
+        raise QualityFileError(f"{mp}: no {', '.join(missing)}")
     docs, by_group = {}, {}
     with gzip.open(path, "rt", encoding="utf-8") as f:
         for line in f:
             r = json.loads(line)
+            if not r.get("text_sha1"):
+                raise QualityFileError(f"{path}: record {r['id']} has no text_sha1")
             g = group_of(r)
             ws = [(a, b, math.exp(nll / n) if n >= MIN_WINDOW_TOKENS else None) for a, b, n, nll in r["windows"]]
-            docs[r["id"]] = (g, ws)
+            docs[r["id"]] = (g, ws, r["text_sha1"])
             by_group.setdefault(g, []).extend(p for a, b, p in ws if p is not None)
     bands = {}
     for g, ps in by_group.items():
-        ps.sort()
-        bands[g] = (ps[int(q_lo * (len(ps) - 1))], ps[int(q_hi * (len(ps) - 1))])
-    return docs, bands
+        if ps:                    # a group with no usable window has no band: its spans never pass
+            ps.sort()
+            bands[g] = (ps[int(q_lo * (len(ps) - 1))], ps[int(q_hi * (len(ps) - 1))])
+    return docs, bands, manifest
 
 
 def group_of(d: dict) -> str:
@@ -129,27 +157,47 @@ def group_of(d: dict) -> str:
         f"{d['source']}/{d['text_origin']}"
 
 
-def quality_ok(spec: dict, doc: dict, spans: list[tuple[int, int]]) -> bool:
-    """Every scored window overlapping the spans is inside the group's band, and the spans lie
-    within the scored part of the document. True without a configured quality file."""
+def text_sha1(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
+def quality_ok(spec: dict, doc: dict, spans: list[tuple[int, int]], ctx=None) -> bool:
+    """Every span lies within the scored part of the document, is covered by at least one usable
+    window (64 tokens or more), and every usable window overlapping it is inside the group's band.
+    The document's text must be the one scored (text_sha1). With a context, the file must have
+    been computed for the pool's dataset build (else QualityFileError). True without a
+    configured quality file."""
     q = spec.get("quality")
     if not q:
         return True
     lo_q, hi_q = q.get("quantiles", [0.05, 0.85])
-    docs, bands = _quality(str(data_path(q["file"])), float(lo_q), float(hi_q))
+    path = str(data_path(q["file"]))
+    docs, bands, manifest = _quality(path, float(lo_q), float(hi_q))
+    pool = getattr(ctx, "pool", None)
+    for key in ("dataset_build_sha256", "dataset_version"):
+        want = getattr(pool, key, None)
+        if want is not None and manifest[key] != want:
+            raise QualityFileError(f"{path}: scored on {key} {manifest[key]}, the pool is {want}")
     entry = docs.get(doc["id"])
     if entry is None or not entry[1]:
         return False
-    g, ws = entry
+    g, ws, sha = entry
+    if g not in bands or sha != _doc_sha1(doc["id"], doc["text"]):
+        return False
     lo, hi = bands[g]
     scored_end = ws[-1][1]
     for a, b in spans:
         if b > scored_end:
             return False
-        for wa, wb, p in ws:
-            if p is not None and wa < b and a < wb and not lo <= p <= hi:
-                return False
+        usable = [p for wa, wb, p in ws if p is not None and wa < b and a < wb]
+        if not usable or not all(lo <= p <= hi for p in usable):
+            return False
     return True
+
+
+@lru_cache(maxsize=65536)
+def _doc_sha1(doc_id: str, text: str) -> str:
+    return text_sha1(text)
 
 
 # ----------------------------------------------------------------------------- gen.continue
@@ -158,11 +206,35 @@ def _sentences(text: str, a: int, b: int) -> list[tuple[int, int]]:
     return [s for s in units.sentence_spans(text, a, b) if a <= s[0] and s[1] <= b]
 
 
+def _cont_ok(length: str, cut: str) -> bool:
+    return not (length == "long" and cut == "mid_sentence")
+
+
+def _weights(spec: dict, name: str, drawn: str) -> dict:
+    v = (spec.get("parameters") or {}).get(name, drawn)
+    if isinstance(v, dict) and "choice" in v:
+        return {str(k): float(w) for k, w in v["choice"].items()}
+    return {str(v): 1.0}
+
+
 class ContinuationPrefix(DetSampler):
     """A beginning of a prose run and the original continuation of the requested length."""
     name = "continuation_prefix"
-    version = "1"
+    version = "2"
     SUPPORTED = {"length": ("sentence", "paragraph", "long"), "cut": ("sentence_end", "mid_sentence")}
+
+    def check_spec(self, task, spec):
+        """Long continuations start at a paragraph, so never with cut=mid_sentence: every
+        configured length and cut must have a compatible partner, else the run is refused."""
+        super().check_spec(task, spec)
+        lengths = values_or_default(spec, task, "length") or ["paragraph"]
+        cuts = values_or_default(spec, task, "cut") or ["sentence_end"]
+        for l in lengths:
+            if not any(_cont_ok(l, c) for c in cuts):
+                raise SpecError(f"{task['id']}: length {l} cannot be generated with cut {cuts}")
+        for c in cuts:
+            if not any(_cont_ok(l, c) for l in lengths):
+                raise SpecError(f"{task['id']}: cut {c} cannot be generated with length {lengths}")
 
     def make(self, ctx, task, spec, doc, stratum):
         if clean_kind(doc) is None or doc["source"] == "ud":     # UD news: headline merged into the text
@@ -173,10 +245,17 @@ class ContinuationPrefix(DetSampler):
         params = self.params(ctx, task, spec, doc)
         if params is None:
             return None
-        if params["length"] == "long" and params.get("cut") == "mid_sentence":
-            params["cut"] = "sentence_end"        # long continuations start at a paragraph
         text = doc["text"]
         rng = ctx.rng(task["id"], "cut", doc["id"])
+        params.setdefault("cut", "sentence_end")
+        if not _cont_ok(params["length"], params["cut"]):
+            # drawn independently; an incompatible pair is drawn again from the configured
+            # compatible pairs, weight w(length) * w(cut): the same as rejecting incompatible
+            # draws, and never a value the spec does not configure (check_spec guarantees a pair)
+            lw, cw = _weights(spec, "length", params["length"]), _weights(spec, "cut", params["cut"])
+            pairs = [(l, c) for l in lw for c in cw if _cont_ok(l, c)]
+            length, cut = rng.choices(pairs, [lw[l] * cw[c] for l, c in pairs])[0]
+            params = {**params, "length": length, "cut": cut}
         lo, hi = spec["length_words"]
         options = []
         for run in prose_runs(text, lines(text)):
@@ -205,7 +284,7 @@ class ContinuationPrefix(DetSampler):
                 continue
             if not balanced(cont) or (params.get("cut") != "mid_sentence" and not balanced(prefix)):
                 continue
-            if not quality_ok(spec, doc, [(pa, cont_end)]):
+            if not quality_ok(spec, doc, [(pa, cont_end)], ctx):
                 continue
             return make_instance(task_id=task["id"], parameters=params, input={"text": prefix},
                                  sources=[source_ref(doc, (pa, pb), "main", "text"),
@@ -355,7 +434,7 @@ def length_class(n: int) -> str | None:
 class BriefFromDocument(DetSampler):
     """A document's brief and the text it introduces (see the module docstring)."""
     name = "brief_from_document"
-    version = "1"
+    version = "2"
     SUPPORTED = {"text_type": ("news_article", "encyclopedia_lead", "encyclopedia_section", "web_article"),
                  "given": ("title", "title_lead"), "length": tuple(LENGTH_CLASSES)}
 
@@ -378,7 +457,7 @@ class BriefFromDocument(DetSampler):
         if made is None:
             return None
         kind, given, cls, fields, target_span = made
-        if not balanced(doc["text"][target_span[0]:target_span[1]]) or not quality_ok(spec, doc, [target_span]):
+        if not balanced(doc["text"][target_span[0]:target_span[1]]) or not quality_ok(spec, doc, [target_span], ctx):
             return None
         params = self.params(ctx, task, spec, doc, text_type=kind, given=given, length=cls)
         if params is None:

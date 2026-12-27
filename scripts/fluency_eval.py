@@ -5,19 +5,25 @@ automatic measures per model and prompt group. The measures are those of the #13
 (docs/experiments/137/scripts/fluency_stats.py) plus `short`:
 
 * loop: a word trigram repeated at least 5 times, or fewer than half of the trigrams distinct;
+* empty: no word at all;
 * echo: with a passage, at least half of the output's word 8-grams are in the prompt (a copy);
-  without one, the output is contained in the request or is >= 70 % similar to it;
+  without one, the output is >= 70 % similar to the request, or is contained in it and has at
+  least 5 words and half the request's words (a short answer that names a word of the question,
+  "Praha", is not an echo);
 * other language: Cyrillic or CJK characters, or English function words above 15 % of the words;
-* short: fewer than 15 words in a group that asks for a text (not `short answer`);
+* short: fewer words than the prompt's `min_words`; without one, 15 in a group that asks for a
+  text, none in `short answer` (constraint prompts that ask for something brief set their own);
 * not stopped: no end token within --max-tokens;
-* ok: none of the above.
+* ok: none of the above. These are behaviour measures, not task success: an `ok` answer can be
+  wrong, ungrounded or clumsy, so read the outputs.
 
     python scripts/fluency_eval.py --prompts benchmark/fluency-0.1/prompts.jsonl \\
         --validation $CZECH_CORPUS_DATA/dataset/v0.3/validation.jsonl.gz --out DIR \\
         D=$CZECH_CORPUS_DATA/training/runs/qwen3-0.6b-prod-v3-lr5e-5-b128-s0/final
 
-Writes DIR/outputs.jsonl and DIR/summary.md (appends to existing outputs: models already there
-are skipped). Passages ({doc}) are the first paragraphs of a validation document, about 250
+Writes DIR/outputs.jsonl and DIR/summary.md. Appends to existing outputs: only the (model,
+decoding, prompt) triples not there yet are generated, so a greedy-only run can be followed by
+--sample, and new prompts are filled in. Passages ({doc}) are the first paragraphs of a validation document, about 250
 words, cut at a sentence end. Automatic measures find behaviour failures, not quality: an `ok`
 answer can still be wrong or clumsy, so read the outputs.
 """
@@ -35,6 +41,7 @@ from pathlib import Path
 
 DOC_WORDS = 250
 EN = set("the a an and of to in is are for with on as that this it be by from at or was".split())
+MIN_WORDS_TEXT = 15
 TEXT_GROUPS = {"writing", "explanation", "advice", "continuation", "creative", "English instruction",
                "text processing", "constraints"}
 
@@ -66,35 +73,43 @@ def measures(r: dict) -> dict:
         og = ngrams(w, 8)
         echo = bool(og) and sum(g in pg for g in og) / len(og) >= 0.5
     else:
-        echo = bool(out.strip()) and (out.strip() in prompt or
-                                       SequenceMatcher(None, prompt.lower(), out.lower()).ratio() >= 0.7)
+        pw = words(prompt)
+        contained = out.strip() in prompt and len(w) >= max(5, len(pw) / 2)
+        echo = bool(w) and (contained or SequenceMatcher(None, prompt.lower(), out.lower()).ratio() >= 0.7)
     foreign = bool(re.search(r"[\u0400-\u04ff\u3040-\u30ff\u4e00-\u9fff]", out)) or \
         (len(w) >= 10 and sum(x in EN for x in w) / len(w) > 0.15)
-    short = r["group"] in TEXT_GROUPS and len(w) < 15
-    m = {"loop": loop, "echo": echo, "foreign": foreign, "short": short, "not_stopped": not r["stopped"]}
+    floor = r.get("min_words", MIN_WORDS_TEXT if r["group"] in TEXT_GROUPS else 1)
+    short = bool(w) and len(w) < floor
+    m = {"empty": not w, "loop": loop, "echo": echo, "foreign": foreign, "short": short,
+         "not_stopped": not r["stopped"]}
     m["ok"] = not any(m.values())
     m["tokens"] = r["new_tokens"]
     return m
 
 
-def generate(prompts: list[dict], name: str, path: str, args) -> list[dict]:
+def sampling(mode: str, args, stop: list[int]):
+    from vllm import SamplingParams
+    if mode == "greedy":
+        return SamplingParams(max_tokens=args.max_tokens, temperature=0.0, stop_token_ids=stop)
+    return SamplingParams(max_tokens=args.max_tokens, temperature=0.7, top_p=0.8, top_k=20, seed=0,
+                          stop_token_ids=stop)
+
+
+def generate(todo: dict[str, list[dict]], name: str, path: str, args) -> list[dict]:
+    """Answers of one model: decoding mode -> the prompts still missing for it."""
     from transformers import AutoTokenizer
-    from vllm import LLM, SamplingParams
+    from vllm import LLM
     tok = AutoTokenizer.from_pretrained(path)
     llm = LLM(model=path, dtype="bfloat16", max_model_len=4096, gpu_memory_utilization=args.gpu_memory_utilization,
               seed=0)
     stop = [t for t in (tok.convert_tokens_to_ids("<|endoftext|>"), tok.convert_tokens_to_ids("<|im_end|>"))
             if isinstance(t, int)]
-    texts = [tok.apply_chat_template([{"role": "user", "content": p["text"]}], tokenize=False,
-                                     add_generation_prompt=True, enable_thinking=False) for p in prompts]
-    ids = [tok(t, add_special_tokens=False)["input_ids"] for t in texts]
-    modes = {"greedy": SamplingParams(max_tokens=args.max_tokens, temperature=0.0, stop_token_ids=stop)}
-    if args.sample:
-        modes["sample"] = SamplingParams(max_tokens=args.max_tokens, temperature=0.7, top_p=0.8, top_k=20, seed=0,
-                                         stop_token_ids=stop)
     rows = []
-    for mode, sp in modes.items():
-        outs = llm.generate([{"prompt_token_ids": x} for x in ids], sp, use_tqdm=False)
+    for mode, prompts in todo.items():
+        texts = [tok.apply_chat_template([{"role": "user", "content": p["text"]}], tokenize=False,
+                                         add_generation_prompt=True, enable_thinking=False) for p in prompts]
+        ids = [tok(t, add_special_tokens=False)["input_ids"] for t in texts]
+        outs = llm.generate([{"prompt_token_ids": x} for x in ids], sampling(mode, args, stop), use_tqdm=False)
         for p, o in zip(prompts, outs):
             c = o.outputs[0]
             rows.append({"model": name, "mode": mode, "id": p["id"], "group": p["group"], "doc": p.get("doc"),
@@ -104,8 +119,14 @@ def generate(prompts: list[dict], name: str, path: str, args) -> list[dict]:
     return rows
 
 
+def with_floors(rows: list[dict], prompts: list[dict]) -> list[dict]:
+    """The current prompt file's min_words on the stored rows (a floor can change after generation)."""
+    floors = {p["id"]: p["min_words"] for p in prompts if "min_words" in p}
+    return [dict(r, min_words=floors[r["id"]]) if r["id"] in floors else r for r in rows]
+
+
 def summary(rows: list[dict]) -> str:
-    keys = ("ok", "echo", "loop", "short", "foreign", "not_stopped")
+    keys = ("ok", "empty", "echo", "loop", "short", "foreign", "not_stopped")
     lines = ["| model | decoding | n | " + " | ".join(keys) + " | median tokens |",
              "|---|---|---:|" + "---:|" * (len(keys) + 1)]
     agg = defaultdict(list)
@@ -144,8 +165,8 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     out_path = args.out / "outputs.jsonl"
     rows = [json.loads(x) for x in open(out_path, encoding="utf-8")] if out_path.exists() else []
+    prompts = [json.loads(x) for x in open(args.prompts, encoding="utf-8")]
     if not args.summary_only:
-        prompts = [json.loads(x) for x in open(args.prompts, encoding="utf-8")]
         need = {p["doc"] for p in prompts if p.get("doc")}
         docs = {}
         with gzip.open(args.validation, "rt", encoding="utf-8") as f:
@@ -158,17 +179,21 @@ def main() -> int:
             raise SystemExit(f"passages not in the validation split: {sorted(missing)}")
         for p in prompts:
             p["text"] = p["prompt"].replace("{doc}", docs[p["doc"]]) if p.get("doc") else p["prompt"]
-        done = {r["model"] for r in rows}
+        done = {(r["model"], r["mode"], r["id"]) for r in rows}
+        modes = ["greedy"] + (["sample"] if args.sample else [])
         with open(out_path, "a", encoding="utf-8") as fo:
             for spec in args.models:
                 name, path = spec.split("=", 1)
-                if name in done:
-                    print(f"{name}: already in {out_path}, skipped", file=sys.stderr)
+                todo = {m: [p for p in prompts if (name, m, p["id"]) not in done] for m in modes}
+                todo = {m: ps for m, ps in todo.items() if ps}
+                if not todo:
+                    print(f"{name}: all prompts already in {out_path}, skipped", file=sys.stderr)
                     continue
-                new = generate(prompts, name, path, args)
+                new = generate(todo, name, path, args)
                 for r in new:
                     fo.write(json.dumps(r, ensure_ascii=False) + "\n")
                 rows += new
+    rows = with_floors(rows, prompts)
     (args.out / "summary.md").write_text(summary(rows), encoding="utf-8")
     print(summary(rows))
     return 0
