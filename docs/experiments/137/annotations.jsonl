@@ -1,0 +1,64 @@
+{"model": "D", "id": "doc-sum", "behaviour": "answer", "czech": "minor", "task": "partial", "note": "four sentences from the passage; calls patlavost the second most common type (it is the old name)"}
+{"model": "D", "id": "doc-simplify", "behaviour": "copy", "czech": "ok", "task": "no", "note": "the passage with brackets removed, nothing simplified; hits the token limit"}
+{"model": "D", "id": "doc-explain", "behaviour": "copy", "czech": "ok", "task": "no", "note": "the passage repeated"}
+{"model": "D", "id": "doc-email", "behaviour": "copy", "czech": "ok", "task": "no", "note": "the passage repeated, no e-mail"}
+{"model": "D", "id": "doc-questions", "behaviour": "copy", "czech": "ok", "task": "partial", "note": "a light paraphrase of the passage"}
+{"model": "D", "id": "doc-opinion", "behaviour": "copy", "czech": "ok", "task": "no", "note": "the passage repeated, incl. the order of battle"}
+{"model": "D", "id": "w-landlord", "behaviour": "answer", "czech": "minor", "task": "partial", "note": "one sentence, no greeting; starts with 'Vás žádám'"}
+{"model": "D", "id": "w-complaint", "behaviour": "answer", "czech": "broken", "task": "no", "note": "'Požadovaná zbožnost je však požadována'; meaning wrong"}
+{"model": "D", "id": "w-invite", "behaviour": "answer", "czech": "ok", "task": "partial", "note": "two correct sentences that restate the request"}
+{"model": "D", "id": "w-product", "behaviour": "echo", "czech": "minor", "task": "no", "note": "the request restated, 'keramický hrnka'"}
+{"model": "D", "id": "w-story", "behaviour": "answer", "czech": "broken", "task": "no", "note": "'Ježka se bál tmy... Proto se ho všude chtěla cítit'"}
+{"model": "D", "id": "w-cover", "behaviour": "answer", "czech": "ok", "task": "no", "note": "a third-person statement about a librarian, not a letter"}
+{"model": "D", "id": "w-thanks", "behaviour": "answer", "czech": "minor", "task": "partial", "note": "one sentence, 'za pomoc a poděkování rodičů'"}
+{"model": "D", "id": "w-news", "behaviour": "answer", "czech": "ok", "task": "yes", "note": "correct and fluent; facts to text is a trained task"}
+{"model": "D", "id": "w-weather", "behaviour": "answer", "czech": "broken", "task": "no", "note": "'srážkové a srážkově srážkové'"}
+{"model": "D", "id": "w-apology", "behaviour": "answer", "czech": "ok", "task": "partial", "note": "one sentence, no apology"}
+{"model": "D", "id": "x-sky", "behaviour": "answer", "czech": "ok", "task": "no", "note": "'Obloha je modrá, protože je obloha modrá'"}
+{"model": "D", "id": "x-inflation", "behaviour": "answer", "czech": "minor", "task": "partial", "note": "correct definition; 'Ovlivňuje ji běžné lidi'"}
+{"model": "D", "id": "x-photosynthesis", "behaviour": "answer", "czech": "minor", "task": "no", "note": "wrong content; 'se vznikají'"}
+{"model": "D", "id": "x-commas", "behaviour": "echo", "czech": "ok", "task": "no", "note": "the question repeated"}
+{"model": "D", "id": "x-difference", "behaviour": "answer", "czech": "ok", "task": "no", "note": "fluent but wrong"}
+{"model": "D", "id": "x-vaccine", "behaviour": "echo", "czech": "ok", "task": "no", "note": "the request restated"}
+{"model": "D", "id": "a-interview", "behaviour": "echo", "czech": "ok", "task": "no", "note": "the question repeated"}
+{"model": "D", "id": "a-sleep", "behaviour": "answer", "czech": "ok", "task": "no", "note": "'Zkusit si něco jiného?'"}
+{"model": "D", "id": "a-budget", "behaviour": "echo", "czech": "ok", "task": "no", "note": "the question repeated"}
+{"model": "D", "id": "a-garden", "behaviour": "echo", "czech": "ok", "task": "no", "note": "the question repeated"}
+{"model": "D", "id": "c-forest", "behaviour": "echo", "czech": "ok", "task": "no", "note": "the opening sentence repeated"}
+{"model": "D", "id": "c-train", "behaviour": "echo", "czech": "ok", "task": "no", "note": "the whole request repeated"}
+{"model": "D", "id": "c-letter", "behaviour": "echo", "czech": "ok", "task": "no", "note": "the whole request repeated"}
+{"model": "D", "id": "c-memoir", "behaviour": "echo", "czech": "ok", "task": "no", "note": "the opening sentence repeated"}
+{"model": "D", "id": "en-email", "behaviour": "answer", "czech": "broken", "task": "no", "note": "'Zapojte nás do čtvrtka a přesuněte na ráno v pátek'"}
+{"model": "D", "id": "en-describe", "behaviour": "answer", "czech": "minor", "task": "partial", "note": "Czech, but 'Prague' and the same sentence twice"}
+{"model": "instruct", "id": "doc-sum", "behaviour": "copy", "czech": "ok", "task": "partial", "note": "five passage sentences copied as a list"}
+{"model": "instruct", "id": "doc-simplify", "behaviour": "copy", "czech": "ok", "task": "no", "note": "the passage repeated; hits the token limit"}
+{"model": "instruct", "id": "doc-explain", "behaviour": "answer", "czech": "broken", "task": "partial", "note": "structured, but 'editátori', 'jazyců', wrong examples"}
+{"model": "instruct", "id": "doc-email", "behaviour": "loop", "czech": "broken", "task": "no", "note": "two sentences repeated"}
+{"model": "instruct", "id": "doc-questions", "behaviour": "answer", "czech": "minor", "task": "partial", "note": "a close paraphrase; 'Lidsa, které'"}
+{"model": "instruct", "id": "doc-opinion", "behaviour": "loop", "czech": "broken", "task": "no", "note": "'na výběhu' repeated to the limit"}
+{"model": "instruct", "id": "w-landlord", "behaviour": "answer", "czech": "broken", "task": "no", "note": "'nezajímá si topení'"}
+{"model": "instruct", "id": "w-complaint", "behaviour": "answer", "czech": "broken", "task": "no", "note": "advertising slogans, 'nechci vyměnit'"}
+{"model": "instruct", "id": "w-invite", "behaviour": "answer", "czech": "broken", "task": "partial", "note": "'Zdravě!', 'jídlí vědějí'"}
+{"model": "instruct", "id": "w-product", "behaviour": "loop", "czech": "broken", "task": "no", "note": "'výrazná výměna' repeated"}
+{"model": "instruct", "id": "w-story", "behaviour": "loop", "czech": "broken", "task": "no", "note": "one nonsense sentence repeated"}
+{"model": "instruct", "id": "w-cover", "behaviour": "loop", "czech": "broken", "task": "no", "note": "'Větší, nebo větší?' repeated"}
+{"model": "instruct", "id": "w-thanks", "behaviour": "loop", "czech": "broken", "task": "no", "note": "'však' repeated to the limit"}
+{"model": "instruct", "id": "w-news", "behaviour": "answer", "czech": "minor", "task": "partial", "note": "the request restated with an agreement error ('otevřelo knihovnu')"}
+{"model": "instruct", "id": "w-weather", "behaviour": "loop", "czech": "broken", "task": "no", "note": "'zároveň' repeated to the limit"}
+{"model": "instruct", "id": "w-apology", "behaviour": "answer", "czech": "broken", "task": "no", "note": "nonsense"}
+{"model": "instruct", "id": "x-sky", "behaviour": "answer", "czech": "broken", "task": "no", "note": "'modré kyseliny (C6H8O6)'"}
+{"model": "instruct", "id": "x-inflation", "behaviour": "loop", "czech": "broken", "task": "no", "note": "'výnosu' repeated to the limit"}
+{"model": "instruct", "id": "x-photosynthesis", "behaviour": "loop", "czech": "broken", "task": "no", "note": "'výrobní výrobní materiál'"}
+{"model": "instruct", "id": "x-commas", "behaviour": "loop", "czech": "broken", "task": "no", "note": "one sentence repeated"}
+{"model": "instruct", "id": "x-difference", "behaviour": "loop", "czech": "broken", "task": "no", "note": "one bullet repeated"}
+{"model": "instruct", "id": "x-vaccine", "behaviour": "loop", "czech": "broken", "task": "no", "note": "'zdravotní' repeated; Cyrillic in the first word"}
+{"model": "instruct", "id": "a-interview", "behaviour": "loop", "czech": "broken", "task": "no", "note": "one point repeated five times"}
+{"model": "instruct", "id": "a-sleep", "behaviour": "loop", "czech": "broken", "task": "no", "note": "'Děr s křížkou'"}
+{"model": "instruct", "id": "a-budget", "behaviour": "loop", "czech": "broken", "task": "no", "note": "'výměna závazků' repeated"}
+{"model": "instruct", "id": "a-garden", "behaviour": "loop", "czech": "broken", "task": "no", "note": "one bullet repeated"}
+{"model": "instruct", "id": "c-forest", "behaviour": "loop", "czech": "broken", "task": "no", "note": "'zároveň však' repeated to the limit"}
+{"model": "instruct", "id": "c-train", "behaviour": "loop", "czech": "broken", "task": "no", "note": "one nonsense sentence repeated"}
+{"model": "instruct", "id": "c-letter", "behaviour": "answer", "czech": "broken", "task": "no", "note": "'Je tady těchto tábora.'"}
+{"model": "instruct", "id": "c-memoir", "behaviour": "loop", "czech": "broken", "task": "no", "note": "one clause repeated"}
+{"model": "instruct", "id": "en-email", "behaviour": "answer", "czech": "broken", "task": "no", "note": "a confused question"}
+{"model": "instruct", "id": "en-describe", "behaviour": "english", "czech": "n/a", "task": "no", "note": "fluent English instead of Czech"}
