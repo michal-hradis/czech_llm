@@ -85,9 +85,9 @@ def generate(prompts: list[dict], name: str, path: str, args) -> list[dict]:
               seed=0)
     stop = [t for t in (tok.convert_tokens_to_ids("<|endoftext|>"), tok.convert_tokens_to_ids("<|im_end|>"))
             if isinstance(t, int)]
-    ids = [tok.apply_chat_template([{"role": "user", "content": p["text"]}], tokenize=True,
-                                   add_generation_prompt=True, enable_thinking=False) for p in prompts]
-    ids = [x["input_ids"] if isinstance(x, dict) else list(x) for x in ids]
+    texts = [tok.apply_chat_template([{"role": "user", "content": p["text"]}], tokenize=False,
+                                     add_generation_prompt=True, enable_thinking=False) for p in prompts]
+    ids = [tok(t, add_special_tokens=False)["input_ids"] for t in texts]
     modes = {"greedy": SamplingParams(max_tokens=args.max_tokens, temperature=0.0, stop_token_ids=stop)}
     if args.sample:
         modes["sample"] = SamplingParams(max_tokens=args.max_tokens, temperature=0.7, top_p=0.8, top_k=20, seed=0,
