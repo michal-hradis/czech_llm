@@ -44,6 +44,7 @@ from czech_bench.text import words
 from czech_corpus.utils import guess_language
 
 from .. import units
+from .rewrite import chrf
 from ..answers import parse_json, plain_text
 from ..det.common import DetSampler, clean_kind
 from ..interfaces import Reject, Sampler, Skip, TeacherGenerator
@@ -729,11 +730,39 @@ class CrosslingualSummaryTeacher(TeacherGenerator):
 
 # ----------------------------------------------------------------------------- tr.translate, X -> cs
 
+# the near-copy threshold of a reversed translation (rewrite.chrf, 0-1, against the Czech): on
+# the #9 cs->en/de translations the 99th percentile is 0.66, on the pilot's cs->sk 0.93 (Slovak
+# shares most character n-grams with Czech)
+COPY_CHRF = {"sk": 0.93}
+COPY_CHRF_DEFAULT = 0.8
+CZECH_ONLY = re.compile(r"[řůě]")
+
+
+def left_in_czech(text: str, czech: str, lang: str) -> str | None:
+    """Why a cs -> `lang` translation cannot be the input of a reversed X -> cs instance, or
+    None (#66): a near copy of the Czech (character overlap, not only exact equality), detected
+    Czech for en/de, and for Slovak two or more distinct lower-case words with ř, ů or ě (letters
+    Slovak does not have; capitalized names and titles may keep them)."""
+    if " ".join(text.split()) == " ".join(czech.split()):
+        return "the translation equals the Czech"
+    c = chrf(text, czech)
+    if c > COPY_CHRF.get(lang, COPY_CHRF_DEFAULT):
+        return f"near copy of the Czech (chrF {c:.2f})"
+    if lang != "sk" and guess_language(text) == "cs":
+        return "the translation is Czech"
+    if lang == "sk":
+        czech_words = {w for w in re.findall(r"\w+", text) if w.islower() and CZECH_ONLY.search(w)}
+        if len(czech_words) >= 2:
+            return f"Czech words left in the Slovak: {', '.join(sorted(czech_words)[:5])}"
+    return None
+
+
 class ReverseTranslation(Sampler):
     """tr.translate X -> cs from an accepted cs -> X record: its translation is the input. The
-    Czech original is the context source (it is the target, not an input)."""
+    Czech original is the context source (it is the target, not an input). A translation left
+    (partly) in Czech is not used (`left_in_czech`)."""
     name = "reverse_translation"
-    version = "1"
+    version = "2"           # 2: near copies and Czech left in Slovak are not used (#66)
 
     def make_derived(self, ctx, task, spec, rec, stratum):
         src_lang, _, lang = str(rec["parameters"].get("direction", "")).partition("-")
@@ -741,9 +770,7 @@ class ReverseTranslation(Sampler):
             return None
         text, czech = (rec.get("target") or {}).get("text") or "", rec["input"]["text"]
         lo, hi = spec["length_words"]
-        if not lo <= len(words(czech)) <= hi or " ".join(text.split()) == " ".join(czech.split()):
-            return None
-        if lang != "sk" and guess_language(text) == "cs":       # the teacher left it in Czech
+        if not lo <= len(words(czech)) <= hi or left_in_czech(text, czech, lang):
             return None
         main = next((s for s in rec["sources"] if s["role"] == "main"), None)
         if main is None:
