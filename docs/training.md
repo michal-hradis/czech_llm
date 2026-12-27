@@ -171,15 +171,36 @@ and task (`empty_targets`).
 * longer than `max_length`;
 * split conflicts (`split_straddle`, `validation_overlap`; below).
 
-**Validation split.** The two splits never share a source key: `meta.sources[].component` (the
-export's connected document components), failing that the document id, the record id or a hash of
-the messages.
-* *From `data.train`:* each source key goes to validation with probability `val_fraction` (seeded
-  hash). An example goes to validation if all its keys are held out, to training if none is, and is
-  dropped if it has keys in both (`split_straddle`; 419 of the 95,368 pilot examples, mostly
+**Validation split.** The two splits never share a source document. The split key of a source is
+`meta.sources[].unit` when the export gives it, otherwise its `component` (the dataset's connected
+document component) without a `base:` prefix, failing that the document id; an example without
+sources is keyed by its record id or a hash of the messages. Keys are joined into **split units**
+when some document occurs under both: an export can mix dataset versions, and v0.3 names a
+component carried over from v0.2 `base:<component>` and may join several v0.2 components into one
+(#135: the per-key rule put 799 of the 1,526 validation documents of `prod-export-v4` into
+training as well).
+* *From `data.train`:* a unit goes to validation when any of its keys falls into `val_fraction`
+  (seeded hash of the key), so every key the earlier per-key rule held out is still held out. An
+  example goes to validation if all its units are held out, to training if none is, and is dropped
+  if it has units on both sides (`split_straddle`; 419 of the 95,368 pilot examples, mostly
   multi-document ones).
-* *Separate files:* `data.validation` exports are used whole; training examples sharing any source
-  key with them are dropped (`validation_overlap`).
+* *Separate files:* `data.validation` exports are used whole; training examples sharing a unit
+  with them are dropped (`validation_overlap`).
+
+For a fixed split across runs, write the files once and train with `data.validation`:
+
+```bash
+czech-train split $D/generation/prod-export-v5/train.jsonl --out $D/training/splits/v5-s0 \
+    --fraction 0.01 --seed 0 --fixed-validation $D/training/splits/prod-export-v4-s0/validation.jsonl
+czech-train check-split train=.../train.jsonl validation=.../validation.jsonl validation_new=.../validation_new.jsonl
+```
+
+`split` keeps the examples of an established validation set in `validation.jsonl` (so validation
+loss stays comparable between runs), puts the other examples of held-out units in
+`validation_new.jsonl`, and writes `split.json` (counts, hashes, audit). `check-split` (also run by
+`split`, which fails on a leak) counts documents, components, keys and units that the training
+file shares with each other file; all must be zero. The export writes `unit` per source
+(`czech_gen.present.export.split_unit`).
 
 The cache build records the distinct source keys of each split and their intersection
 (`stats.json` → `sources`, also in `run.json`) and refuses to continue if it is not empty. The
