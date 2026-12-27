@@ -213,6 +213,42 @@ def test_valid_rejected_retry_and_exhausted(pool, tmp_path):
                 r["validation"]["status"] == "rejected"
 
 
+@pytest.mark.parametrize("retry_temperature", [None, 0])
+def test_retry_after_rejection_is_sampled_and_recorded(pool, tmp_path, retry_temperature):
+    """#66: at temperature 0 a retry repeated the rejected answer byte for byte; a retry after a
+    rejection samples (retry_temperature, seed = attempt), the first attempt is unchanged, and the
+    sampling is in the ledger and the record. retry_temperature: 0 keeps greedy retries."""
+    over = {} if retry_temperature is None else {"teacher": {"profile": "mock", "max_attempts": 3,
+                                                             "retry_temperature": retry_temperature}}
+    run = Run(config({"ext.ner": dict(NER["ext.ner"], n=1)}, **over), pool, CAT)
+    out = tmp_path / "run"
+
+    def respond(req, attempt):
+        if attempt < 3:
+            return json.dumps({"entities": [{"text": "Josefa Nováka", "typ": "osoba", "sentence": 1}]})
+        return ner_answer(_text_of(req))
+    mock = Mock(respond)
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        rec = next(iter(st.records().values()))
+    first, second, third = sorted(mock.calls, key=lambda c: c["id"])
+    assert rec["validation"]["status"] == "accepted" and rec["generation"]["attempts"] == 3
+    assert "seed" not in first and first["temperature"] == 0.0
+    ledger = [json.loads(x) for x in (out / "teacher" / "ledger.jsonl").read_text().splitlines()]
+    attempts = [e for e in ledger if e["type"] == "attempt"]
+    if retry_temperature == 0:
+        assert all("seed" not in c and c["temperature"] == 0.0 for c in (second, third))
+        assert "retry_sampling" not in rec["generation"] and not any("sampling" in e for e in attempts)
+        return
+    assert (second["temperature"], second["seed"]) == (0.5, 2) and (third["temperature"], third["seed"]) == (0.5, 3)
+    assert "not found verbatim" in second["messages"][-1]["content"]          # the reason is still stated
+    assert [e.get("sampling") for e in attempts] == [None, {"temperature": 0.5, "seed": 2},
+                                                     {"temperature": 0.5, "seed": 3}]
+    assert rec["generation"]["retry_sampling"] == [{"part": "main", "attempt": 2, "temperature": 0.5, "seed": 2},
+                                                   {"part": "main", "attempt": 3, "temperature": 0.5, "seed": 3}]
+
+
 def test_truncated_failed_stale_and_resume(pool, tmp_path):
     run = Run(config(NER), pool, CAT)
     out = tmp_path / "run"

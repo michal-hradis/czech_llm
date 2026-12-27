@@ -21,7 +21,13 @@ it stopped.
 * `ok`: the answer parses (`parse_part`), and for a one-part job it also passes `combine`, the
   common record validation and the generator's checks;
 * `rejected`: malformed or demonstrably wrong; the retry repeats the request with the previous
-  answer and the list of problems (`feedback`);
+  answer and the list of problems (`feedback`). At temperature 0 a teacher often repeated the
+  rejected answer byte for byte (pilot finding 6, #66), so a retry after a rejection is also
+  sampled: temperature `retry_temperature` (default 0.5; at least the request's own) and seed
+  = the attempt number. The first attempt is unchanged. Both are part of the retry request (and
+  its hash), entered with the attempt in the ledger and listed in the record's
+  `generation.retry_sampling`. Set `retry_temperature: 0` to retry greedily as before (also to
+  resume a run whose retries were issued before this change);
 * `truncated`: the output limit was hit; the retry doubles the output budget (at most
   `budget_cap` times the base budget);
 * `failed` / `no_answer`: a transport failure after the runner's own retries, or an answer with
@@ -71,7 +77,7 @@ def malformed(e: Exception) -> str:
     return f"malformed answer ({type(e).__name__}: {e})"[:300]
 
 
-DEFAULTS = {"max_attempts": 3, "budget_cap": 4}
+DEFAULTS = {"max_attempts": 3, "budget_cap": 4, "retry_temperature": 0.5}
 RUNNER_FIELDS = ("model", "provider", "config_fingerprint", "settings", "response_model", "upstream_provider")
 TERMINAL = ("ok", "exhausted", "skip")
 
@@ -157,11 +163,11 @@ def base_requests(gen: TeacherGenerator, inst: dict) -> dict[str, dict]:
     return out
 
 
-def build_attempt(base: dict, history: list[dict], cap: int) -> dict:
+def build_attempt(base: dict, history: list[dict], cap: int, retry_temperature: float = 0.0) -> dict:
     """The request of the attempt after `history` (earlier attempts with their results)."""
     if not history:
         return copy.deepcopy(base)
-    prev = build_attempt(base, history[:-1], cap)
+    prev = build_attempt(base, history[:-1], cap, retry_temperature)
     res = history[-1]["result"]
     out = res["outcome"]
     if out == "truncated":
@@ -176,6 +182,9 @@ def build_attempt(base: dict, history: list[dict], cap: int) -> dict:
             req.pop("max_output_tokens")
         req["messages"] = base["messages"] + [{"role": "assistant", "content": res["output"]},
                                               {"role": "user", "content": res["feedback"]}]
+        if retry_temperature and retry_temperature > 0:
+            req["temperature"] = max(float(base.get("temperature") or 0.0), float(retry_temperature))
+            req["seed"] = len(history) + 1               # the attempt number: every retry samples anew
         return req
     return prev                                     # failed / no_answer: resend
 
@@ -187,6 +196,7 @@ def job_state(gen: TeacherGenerator, inst: dict, ledger: Ledger, settings: dict,
     attempts of the current base requests."""
     job = job_key(inst["instance_id"], gen, identity)
     cap = int(settings.get("budget_cap", DEFAULTS["budget_cap"]))
+    rt = float(settings.get("retry_temperature", DEFAULTS["retry_temperature"]) or 0.0)
     max_attempts = int(settings.get("max_attempts", DEFAULTS["max_attempts"]))
     parts, total = {}, 0
     try:
@@ -201,17 +211,17 @@ def job_state(gen: TeacherGenerator, inst: dict, ledger: Ledger, settings: dict,
         nxt = (every[-1]["attempt"] + 1) if every else 1
         st = {"base_sha256": base_sha, "attempts": cur}
         if not cur:
-            st.update(state="new", attempt=nxt, request=build_attempt(base, [], cap), reason="new")
+            st.update(state="new", attempt=nxt, request=build_attempt(base, [], cap, rt), reason="new")
         elif cur[-1]["result"] is None:
             last = cur[-1]
-            st.update(state="outstanding", attempt=last["attempt"], request=build_attempt(base, cur[:-1], cap),
+            st.update(state="outstanding", attempt=last["attempt"], request=build_attempt(base, cur[:-1], cap, rt),
                       reason=last["reason"])
         else:
             res = cur[-1]["result"]
             if res["outcome"] in ("ok", "skip"):
                 st.update(state=res["outcome"], result=res)
             elif len(cur) < max_attempts:
-                st.update(state="retry", attempt=nxt, request=build_attempt(base, cur, cap),
+                st.update(state="retry", attempt=nxt, request=build_attempt(base, cur, cap, rt),
                           reason=f"retry:{res['outcome']}")
             else:
                 st.update(state="exhausted", result=res)
@@ -308,6 +318,11 @@ class TeacherJobs:
              "usage": {k: round(v, 6) for k, v in usage.items()} or None}
         if list(shas) != ["main"]:
             g["requests"] = shas
+        sampled = [{"part": p, "attempt": a["attempt"], "temperature": a["sampling"]["temperature"],
+                    "seed": a["sampling"]["seed"]}
+                   for p, s in state["parts"].items() for a in s["attempts"] if a.get("sampling")]
+        if sampled:
+            g["retry_sampling"] = sampled
         if notes:
             g["notes"] = notes
         return g
@@ -364,6 +379,9 @@ class TeacherJobs:
         store.add_record(rec, replace=store.has_record(rec["record_id"]))
         return status
 
+    def _retry_sampled(self) -> bool:
+        return float(self.settings.get("retry_temperature") or 0.0) > 0
+
     # -------------------------------------------------------------- issue
     def issue(self, store: RunStore, ledger: Ledger, insts: list[dict], batch: str) -> list[dict]:
         """The requests to send now: new parts, retries and outstanding attempts (re-sent with the
@@ -390,7 +408,9 @@ class TeacherJobs:
                                        base_sha256=p["base_sha256"], reason=p["reason"], batch=batch,
                                        profile=self.settings.get("profile"),
                                        teacher=self.identity and teacher_of(self.identity),
-                                       max_output_tokens=req.get("max_output_tokens"))
+                                       max_output_tokens=req.get("max_output_tokens"),
+                                       **({"sampling": {"temperature": req.get("temperature"), "seed": req.get("seed")}}
+                                          if p["reason"] == "retry:rejected" and self._retry_sampled() else {}))
                 out.append(req)
         return out
 
@@ -491,7 +511,7 @@ def resolve_settings(cfg: dict, task_id: str, spec: dict) -> dict:
     out = dict(DEFAULTS)
     for layer in (cfg.get("teacher"), (cfg.get("families") or {}).get(family), spec.get("teacher")):
         out.update(as_map(layer))
-    allowed = {"profile", "max_attempts", "budget_cap", "max_output_tokens"}
+    allowed = {"profile", "max_attempts", "budget_cap", "max_output_tokens", "retry_temperature"}
     bad = set(out) - allowed
     if bad:
         raise ValueError(f"{task_id}: unknown teacher settings {sorted(bad)}")
