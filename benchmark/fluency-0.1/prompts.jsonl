@@ -1,0 +1,185 @@
+{"id": "doc-sum", "group": "text processing", "doc": "wikipedia:1001485", "prompt": "Shrň následující text do tří až čtyř vět.\n\n{doc}", "set": "137"}
+{"id": "doc-simplify", "group": "text processing", "doc": "wikipedia:1152", "prompt": "Přepiš tento text tak, aby mu rozuměl dvanáctiletý žák.\n\n{doc}", "set": "137"}
+{"id": "doc-explain", "group": "text processing", "doc": "wikipedia:1001865", "prompt": "{doc}\n\nVysvětli vlastními slovy, k čemu je popsaný nástroj dobrý a kdo ho používá.", "set": "137"}
+{"id": "doc-email", "group": "text processing", "doc": "wikipedia:104378", "prompt": "Na základě tohoto textu napiš krátký e-mail kamarádovi, ve kterém ho zveš na víkendový výlet do této oblasti.\n\n{doc}", "set": "137"}
+{"id": "doc-questions", "group": "text processing", "doc": "wikipedia:1142318", "prompt": "Přečti si text a napiš k němu krátký odstavec do populárně naučného časopisu.\n\n{doc}", "set": "137"}
+{"id": "doc-opinion", "group": "text processing", "doc": "wikipedia:1165357", "prompt": "{doc}\n\nNapiš souvislý odstavec o tom, proč byla tato operace pro průběh války důležitá. Drž se informací z textu.", "set": "137"}
+{"id": "w-landlord", "group": "writing", "prompt": "Napiš zdvořilý e-mail pronajímateli, že v bytě už týden nefunguje topení, a požádej ho o rychlou opravu.", "set": "137"}
+{"id": "w-complaint", "group": "writing", "prompt": "Napiš reklamaci do e-shopu: objednal jsem si zimní bundu, ale přišla mi o dvě čísla menší. Chci ji vyměnit.", "set": "137"}
+{"id": "w-invite", "group": "writing", "prompt": "Napiš krátkou pozvánku na sousedské setkání na dvoře našeho domu v sobotu odpoledne. Každý může přinést něco k jídlu.", "set": "137"}
+{"id": "w-product", "group": "writing", "prompt": "Napiš krátký prodejní popis ručně vyráběného keramického hrnku na kávu pro internetový obchod.", "set": "137"}
+{"id": "w-story", "group": "writing", "prompt": "Napiš krátkou pohádku pro děti o ježkovi, který se bál tmy.", "set": "137"}
+{"id": "w-cover", "group": "writing", "prompt": "Napiš krátký motivační dopis na pozici knihovnice v městské knihovně.", "set": "137"}
+{"id": "w-thanks", "group": "writing", "prompt": "Napiš poděkování učitelce na konci školního roku od rodičů žáka třetí třídy.", "set": "137"}
+{"id": "w-news", "group": "writing", "prompt": "Napiš krátkou zprávu do místních novin: v obci Lhota otevřeli po rekonstrukci knihovnu, stála 4 miliony korun a nově má dětský koutek.", "set": "137"}
+{"id": "w-weather", "group": "writing", "prompt": "Popiš v několika větách podzimní ráno ve městě.", "set": "137"}
+{"id": "w-apology", "group": "writing", "prompt": "Napiš omluvnou zprávu kolegům, že nestihnu zítřejší poradu, protože mám u lékaře.", "set": "137"}
+{"id": "x-sky", "group": "explanation", "prompt": "Vysvětli jednoduše, proč je obloha modrá.", "set": "137"}
+{"id": "x-inflation", "group": "explanation", "prompt": "Co je inflace a jak ovlivňuje běžné lidi?", "set": "137"}
+{"id": "x-photosynthesis", "group": "explanation", "prompt": "Popiš stručně, jak funguje fotosyntéza.", "set": "137"}
+{"id": "x-commas", "group": "explanation", "prompt": "Kdy se v češtině píše čárka před slovem „a“?", "set": "137"}
+{"id": "x-difference", "group": "explanation", "prompt": "Jaký je rozdíl mezi počasím a podnebím?", "set": "137"}
+{"id": "x-vaccine", "group": "explanation", "prompt": "Vysvětli laikovi, jak fungují vakcíny.", "set": "137"}
+{"id": "a-interview", "group": "advice", "prompt": "Za týden mám pracovní pohovor. Jak se na něj mám připravit?", "set": "137"}
+{"id": "a-sleep", "group": "advice", "prompt": "Špatně spím a ráno jsem unavený. Co bych mohl zkusit?", "set": "137"}
+{"id": "a-budget", "group": "advice", "prompt": "Jak si mám sestavit měsíční rozpočet domácnosti?", "set": "137"}
+{"id": "a-garden", "group": "advice", "prompt": "Chci si na balkoně pěstovat bylinky. Které jsou nejsnazší a jak se o ně starat?", "set": "137"}
+{"id": "c-forest", "group": "continuation", "prompt": "Pokračuj v příběhu: Když Jana vešla do starého lesa, všimla si, že všechny stromy mají na kůře vyrytá stejná písmena.", "set": "137"}
+{"id": "c-train", "group": "continuation", "prompt": "Pokračuj v textu: Vlak měl zpoždění už hodinu a na nástupišti začínalo být nepříjemně chladno.", "set": "137"}
+{"id": "c-letter", "group": "continuation", "prompt": "Dokonči tento dopis: Milá babičko, píšu Ti z tábora. Je tady", "set": "137"}
+{"id": "c-memoir", "group": "continuation", "prompt": "Pokračuj ve vyprávění: Na prázdniny u dědečka na vesnici nikdy nezapomenu.", "set": "137"}
+{"id": "en-email", "group": "English instruction", "prompt": "Write a short email in Czech to a colleague asking to move our Thursday meeting to Friday morning.", "set": "137"}
+{"id": "en-describe", "group": "English instruction", "prompt": "Describe Prague in five sentences. Answer in Czech.", "set": "137"}
+{"id": "doc-monstera-care", "group": "text processing", "doc": "wikipedia:1221804", "prompt": "{doc}\n\nNa základě textu napiš pár praktických rad pro někoho, kdo si monsteru právě koupil do bytu.", "set": "0.1"}
+{"id": "doc-monocots-kids", "group": "text processing", "doc": "wikipedia:7152", "prompt": "Vysvětli desetiletému dítěti, o čem je tento text. Použij jednoduchá slova.\n\n{doc}", "set": "0.1"}
+{"id": "doc-tortoise-post", "group": "text processing", "doc": "wikipedia:1273546", "prompt": "Napiš z tohoto textu krátký příspěvek na sociální sítě zoologické zahrady, který láká na návštěvu.\n\n{doc}", "set": "0.1"}
+{"id": "doc-aids-faq", "group": "text processing", "doc": "wikipedia:315728", "prompt": "{doc}\n\nNapiš podle textu tři otázky, které by mohl mít student, a ke každé krátkou odpověď.", "set": "0.1"}
+{"id": "doc-slavic-paragraph", "group": "text processing", "doc": "wikipedia:391089", "prompt": "Přečti si text a napiš vlastními slovy jeden odstavec o tom, proč jsou si tyto jazyky podobné.\n\n{doc}", "set": "0.1"}
+{"id": "doc-mosquito-warning", "group": "text processing", "doc": "wikipedia:1881990", "prompt": "Na základě tohoto textu napiš krátké upozornění pro obyvatele obce, jak se chránit před tímto komárem.\n\n{doc}", "set": "0.1"}
+{"id": "doc-mtu-analogy", "group": "text processing", "doc": "wikipedia:150722", "prompt": "{doc}\n\nVysvětli tento pojem laikovi pomocí přirovnání z běžného života.", "set": "0.1"}
+{"id": "doc-barrel-organ-story", "group": "text processing", "doc": "wikipedia:874445", "prompt": "Inspiruj se tímto textem a napiš krátkou povídku o starém flašinetáři.\n\n{doc}", "set": "0.1"}
+{"id": "doc-tower-trip", "group": "text processing", "doc": "wikipedia:1520127", "prompt": "Napiš krátkou pozvánku na rodinný výlet k této rozhledně. Využij informace z textu.\n\n{doc}", "set": "0.1"}
+{"id": "doc-mill-guide", "group": "text processing", "doc": "wikipedia:647252", "prompt": "{doc}\n\nNapiš text, který by průvodce řekl skupině turistů u tohoto mlýna. Asi pět vět.", "set": "0.1"}
+{"id": "doc-retargeting-pros", "group": "text processing", "doc": "wikipedia:1633285", "prompt": "Na základě textu vysvětli, jaké výhody a nevýhody má tato metoda pro zákazníky.\n\n{doc}", "set": "0.1"}
+{"id": "doc-sasek-intro", "group": "text processing", "doc": "wikipedia:1002380", "prompt": "Napiš krátký úvod k besedě o tomto autorovi pro žáky základní školy.\n\n{doc}", "set": "0.1"}
+{"id": "doc-cabling-email", "group": "text processing", "doc": "wikipedia:493233", "prompt": "{doc}\n\nNapiš e-mail vedoucímu, ve kterém mu podle textu vysvětlíš, proč by firma měla mít strukturovanou kabeláž.", "set": "0.1"}
+{"id": "doc-bikes-headline", "group": "text processing", "doc": "butlcc:uuid:369023a9-9f12-11eb-8aaf-ac1f6b2de7ee", "prompt": "Navrhni k tomuto článku nový titulek a napiš k němu dvě věty perexu.\n\n{doc}", "set": "0.1"}
+{"id": "doc-koruna-explain", "group": "text processing", "doc": "butlcc:uuid:22ba4640-2125-11eb-887c-ac1f6b2de7ee", "prompt": "{doc}\n\nVysvětli jednoduše, co tato zpráva znamená pro člověka, který jede na dovolenou do zahraničí.", "set": "0.1"}
+{"id": "doc-monkeys-dialogue", "group": "text processing", "doc": "butlcc:uuid:5bd3d7e6-b7ff-11ea-9f96-ac1f6b2de7ee", "prompt": "Převeď obsah tohoto článku na krátký rozhovor dvou kamarádů, kteří si o něm povídají.\n\n{doc}", "set": "0.1"}
+{"id": "doc-pilsen-plan", "group": "text processing", "doc": "butlcc:uuid:dd227bfc-cb12-11eb-8ab5-ac1f6b2de7ee", "prompt": "Podle tohoto článku navrhni plán jednodenního výletu do Plzně: dopoledne, oběd, odpoledne.\n\n{doc}", "set": "0.1"}
+{"id": "doc-pilot-opinion", "group": "text processing", "doc": "butlcc:uuid:83b3658c-c337-11eb-8ab5-ac1f6b2de7ee", "prompt": "{doc}\n\nNapiš krátký komentář do novin, ve kterém tento případ zhodnotíš.", "set": "0.1"}
+{"id": "doc-eyes-tips", "group": "text processing", "doc": "butlcc:uuid:272aa0d0-c524-11ed-ab3b-51db5fcc32bc", "prompt": "Shrň rady z tohoto článku do krátkého souvislého textu pro babičku, která špatně vidí.\n\n{doc}", "set": "0.1"}
+{"id": "doc-president-explain", "group": "text processing", "doc": "butlcc:uuid:1df5a7ab-939f-11ed-ab38-51db5fcc32bc", "prompt": "{doc}\n\nVysvětli prvovoliči vlastními slovy, proč má smysl jít volit prezidenta.", "set": "0.1"}
+{"id": "doc-firefighters-thanks", "group": "text processing", "doc": "butlcc:uuid:89c274e4-2c57-11eb-8aa1-ac1f6b2de7ee", "prompt": "Na základě článku napiš krátký děkovný dopis hasičům od starosty obce.\n\n{doc}", "set": "0.1"}
+{"id": "doc-invention-pitch", "group": "text processing", "doc": "butlcc:uuid:a17088ef-38f1-11eb-8aa5-ac1f6b2de7ee", "prompt": "{doc}\n\nNapiš krátký text, kterým bys tento vynález představil investorům.", "set": "0.1"}
+{"id": "doc-apple-question", "group": "text processing", "doc": "butlcc:uuid:8fa8a599-b53b-11ec-bf82-579a73dd6571", "prompt": "Přečti si článek a odpověz vlastními slovy: proč to Apple dělá a komu to pomůže?\n\n{doc}", "set": "0.1"}
+{"id": "doc-roads-letter", "group": "text processing", "doc": "butlcc:uuid:33f1533c-56f7-11ec-9d62-ac1f6b2de7ee", "prompt": "Na základě článku napiš dopis krajskému úřadu od obyvatele, který chce rychlou opravu silnice.\n\n{doc}", "set": "0.1"}
+{"id": "doc-mercedes-story", "group": "text processing", "doc": "butlcc:uuid:b1ba8e60-3c0a-11eb-8aa6-ac1f6b2de7ee", "prompt": "{doc}\n\nPřevyprávěj tento příběh z pohledu majitele auta v první osobě.", "set": "0.1"}
+{"id": "w-sick-note", "group": "writing", "prompt": "Napiš omluvenku do školy pro syna, který měl ve čtvrtek a v pátek horečku.", "set": "0.1"}
+{"id": "w-neighbor-noise", "group": "writing", "prompt": "Napiš slušný vzkaz sousedovi, že jeho pes každou noc dlouho štěká, a navrhni, jak to vyřešit.", "set": "0.1"}
+{"id": "w-resignation", "group": "writing", "prompt": "Napiš krátkou výpověď z pracovního poměru. Chci odejít dohodou ke konci příštího měsíce.", "set": "0.1"}
+{"id": "w-birthday", "group": "writing", "prompt": "Napiš přání k šedesátým narozeninám pro tetu, která ráda zahradničí.", "set": "0.1"}
+{"id": "w-condolence", "group": "writing", "prompt": "Napiš krátkou kondolenci kolegyni, které zemřel otec.", "set": "0.1"}
+{"id": "w-review-restaurant", "group": "writing", "prompt": "Napiš recenzi restaurace, kde bylo výborné jídlo, ale obsluha byla pomalá.", "set": "0.1"}
+{"id": "w-lost-cat", "group": "writing", "prompt": "Napiš text na leták: ztratila se nám mourovatá kočka Micka, naposledy viděna v ulici Polní.", "set": "0.1"}
+{"id": "w-meeting-minutes", "group": "writing", "prompt": "Napiš krátký zápis z porady: domluvili jsme se na novém rozpisu služeb a na tom, že se v březnu bude malovat kancelář.", "set": "0.1"}
+{"id": "w-reference", "group": "writing", "prompt": "Napiš krátké doporučení pro bývalého brigádníka, který u nás dva roky spolehlivě pracoval ve skladu.", "set": "0.1"}
+{"id": "w-offer-flat", "group": "writing", "prompt": "Napiš inzerát na pronájem bytu 2+1 v Brně, 55 m², s balkonem, nedaleko tramvaje.", "set": "0.1"}
+{"id": "w-club-news", "group": "writing", "prompt": "Napiš krátký článek do obecního zpravodaje o tom, že místní fotbalový klub vyhrál okresní přebor.", "set": "0.1"}
+{"id": "w-school-trip", "group": "writing", "prompt": "Napiš rodičům informaci o školním výletu do Prahy: odjezd v 7.00 od školy, návrat kolem 18.00, cena 450 Kč.", "set": "0.1"}
+{"id": "w-thank-host", "group": "writing", "prompt": "Napiš poděkování hostitelům, u kterých jsme strávili víkend na chalupě.", "set": "0.1"}
+{"id": "w-complaint-bus", "group": "writing", "prompt": "Napiš stížnost dopravnímu podniku, že autobus linky 12 už potřetí za týden nepřijel.", "set": "0.1"}
+{"id": "w-cancel-sub", "group": "writing", "prompt": "Napiš e-mail, ve kterém rušíš předplatné časopisu k poslednímu dni tohoto měsíce.", "set": "0.1"}
+{"id": "w-motivation-student", "group": "writing", "prompt": "Napiš krátký motivační dopis ke studiu na vysoké škole v oboru biologie.", "set": "0.1"}
+{"id": "w-wedding-speech", "group": "writing", "prompt": "Napiš krátkou svatební řeč za svědka, vtipnou, ale ne trapnou.", "set": "0.1"}
+{"id": "w-volunteer-call", "group": "writing", "prompt": "Napiš výzvu pro dobrovolníky na úklid lesa v sobotu 14. dubna.", "set": "0.1"}
+{"id": "w-product-chair", "group": "writing", "prompt": "Napiš popis kancelářské židle pro e-shop. Má nastavitelnou výšku, opěrku hlavy a síťované opěradlo.", "set": "0.1"}
+{"id": "w-bio", "group": "writing", "prompt": "Napiš krátký medailonek o sobě na web firmy: jsem účetní, pracuji v oboru patnáct let a ve volném čase běhám.", "set": "0.1"}
+{"id": "w-farewell", "group": "writing", "prompt": "Napiš rozlučkový e-mail kolegům, protože po deseti letech odcházím z firmy.", "set": "0.1"}
+{"id": "w-invite-birthday", "group": "writing", "prompt": "Napiš pozvánku na oslavu osmých narozenin dcery, v neděli od 15 hodin v herně Skákadlo.", "set": "0.1"}
+{"id": "w-feedback", "group": "writing", "prompt": "Napiš zpětnou vazbu kolegovi k jeho prezentaci: obsah byl dobrý, ale mluvil příliš rychle.", "set": "0.1"}
+{"id": "w-request-leave", "group": "writing", "prompt": "Napiš žádost nadřízenému o tři dny dovolené na začátku června.", "set": "0.1"}
+{"id": "w-blog-intro", "group": "writing", "prompt": "Napiš úvodní odstavec blogu o vaření z lokálních surovin.", "set": "0.1"}
+{"id": "w-poem", "group": "writing", "prompt": "Napiš krátkou báseň o první sněhové vločce.", "set": "0.1"}
+{"id": "w-story-robot", "group": "writing", "prompt": "Napiš krátkou povídku o robotovi, který se naučil smát.", "set": "0.1"}
+{"id": "w-story-grandpa", "group": "writing", "prompt": "Napiš krátký příběh o dědečkovi, který vnukovi ukazuje, jak se chytají ryby.", "set": "0.1"}
+{"id": "w-speech-graduation", "group": "writing", "prompt": "Napiš krátký proslov ředitele školy na rozloučení s deváťáky.", "set": "0.1"}
+{"id": "w-announcement", "group": "writing", "prompt": "Napiš oznámení pro nájemníky, že ve středu od 8 do 12 hodin nepoteče teplá voda.", "set": "0.1"}
+{"id": "x-seasons", "group": "explanation", "prompt": "Proč se na Zemi střídají roční období?", "set": "0.1"}
+{"id": "x-rainbow", "group": "explanation", "prompt": "Jak vzniká duha?", "set": "0.1"}
+{"id": "x-interest", "group": "explanation", "prompt": "Co je úrok a jak funguje u půjčky?", "set": "0.1"}
+{"id": "x-democracy", "group": "explanation", "prompt": "Vysvětli, co znamená dělba moci ve státě.", "set": "0.1"}
+{"id": "x-antibiotics", "group": "explanation", "prompt": "Proč antibiotika nezabírají na viry?", "set": "0.1"}
+{"id": "x-internet", "group": "explanation", "prompt": "Vysvětli jednoduše, jak funguje internet.", "set": "0.1"}
+{"id": "x-greenhouse", "group": "explanation", "prompt": "Co je skleníkový efekt?", "set": "0.1"}
+{"id": "x-tides", "group": "explanation", "prompt": "Proč vzniká příliv a odliv?", "set": "0.1"}
+{"id": "x-mortgage", "group": "explanation", "prompt": "Vysvětli, co je hypotéka a na co si dát pozor.", "set": "0.1"}
+{"id": "x-vote", "group": "explanation", "prompt": "Jak probíhají volby do Poslanecké sněmovny?", "set": "0.1"}
+{"id": "x-diesel", "group": "explanation", "prompt": "Jaký je rozdíl mezi benzinovým a naftovým motorem?", "set": "0.1"}
+{"id": "x-ice", "group": "explanation", "prompt": "Proč led plave na vodě?", "set": "0.1"}
+{"id": "x-yeast", "group": "explanation", "prompt": "Proč těsto s kvasnicemi kyne?", "set": "0.1"}
+{"id": "x-y-i", "group": "explanation", "prompt": "Kdy se v češtině píše tvrdé y po obojetných souhláskách?", "set": "0.1"}
+{"id": "x-mne-mne", "group": "explanation", "prompt": "Jak poznám, jestli mám napsat mně, nebo mě?", "set": "0.1"}
+{"id": "x-black-hole", "group": "explanation", "prompt": "Co je černá díra?", "set": "0.1"}
+{"id": "x-hussites", "group": "explanation", "prompt": "Kdo byli husité?", "set": "0.1"}
+{"id": "x-velvet", "group": "explanation", "prompt": "Co se stalo v listopadu 1989 v Československu?", "set": "0.1"}
+{"id": "x-ai", "group": "explanation", "prompt": "Vysvětli laikovi, co je umělá inteligence.", "set": "0.1"}
+{"id": "x-recycling", "group": "explanation", "prompt": "Proč je dobré třídit odpad?", "set": "0.1"}
+{"id": "x-stocks", "group": "explanation", "prompt": "Co jsou akcie a proč jejich cena roste a klesá?", "set": "0.1"}
+{"id": "x-immune", "group": "explanation", "prompt": "Jak funguje imunitní systém?", "set": "0.1"}
+{"id": "x-thunder", "group": "explanation", "prompt": "Proč po blesku slyšíme hrom až za chvíli?", "set": "0.1"}
+{"id": "x-euro", "group": "explanation", "prompt": "Jaké výhody a nevýhody by mělo zavedení eura v Česku?", "set": "0.1"}
+{"id": "x-gdp", "group": "explanation", "prompt": "Co znamená HDP?", "set": "0.1"}
+{"id": "x-bees", "group": "explanation", "prompt": "Proč jsou včely důležité pro přírodu?", "set": "0.1"}
+{"id": "x-sleep-why", "group": "explanation", "prompt": "Proč lidé potřebují spát?", "set": "0.1"}
+{"id": "x-salt-roads", "group": "explanation", "prompt": "Proč se v zimě solí silnice?", "set": "0.1"}
+{"id": "x-metaphor", "group": "explanation", "prompt": "Co je metafora? Uveď příklad.", "set": "0.1"}
+{"id": "x-encryption", "group": "explanation", "prompt": "Vysvětli jednoduše, k čemu slouží šifrování.", "set": "0.1"}
+{"id": "a-cold", "group": "advice", "prompt": "Jsem nachlazený. Co mi pomůže, abych se rychleji uzdravil?", "set": "0.1"}
+{"id": "a-motivation", "group": "advice", "prompt": "Nemám motivaci učit se na zkoušky. Jak to změnit?", "set": "0.1"}
+{"id": "a-saving", "group": "advice", "prompt": "Jak můžu ušetřit za energie v domácnosti?", "set": "0.1"}
+{"id": "a-public-speaking", "group": "advice", "prompt": "Bojím se mluvit před lidmi. Jak se na prezentaci připravit?", "set": "0.1"}
+{"id": "a-first-car", "group": "advice", "prompt": "Kupuji první ojeté auto. Na co si mám dát pozor?", "set": "0.1"}
+{"id": "a-houseplants", "group": "advice", "prompt": "Proč mi žloutnou listy pokojových rostlin a co s tím?", "set": "0.1"}
+{"id": "a-kid-screens", "group": "advice", "prompt": "Syn tráví hodně času u mobilu. Jak to rozumně omezit?", "set": "0.1"}
+{"id": "a-running", "group": "advice", "prompt": "Chci začít běhat. Jak začít, abych se nezranil?", "set": "0.1"}
+{"id": "a-moving", "group": "advice", "prompt": "Za měsíc se stěhuji. Jak si stěhování zorganizovat?", "set": "0.1"}
+{"id": "a-conflict", "group": "advice", "prompt": "S kolegou se neustále přeme. Jak s ním vyjít?", "set": "0.1"}
+{"id": "a-language", "group": "advice", "prompt": "Jak se nejlépe naučit cizí jazyk, když mám málo času?", "set": "0.1"}
+{"id": "a-fraud", "group": "advice", "prompt": "Přišla mi SMS, že mám zaplatit nedoplatek za balík. Co mám dělat?", "set": "0.1"}
+{"id": "a-time", "group": "advice", "prompt": "Pořád nestíhám. Jak si lépe rozvrhnout čas?", "set": "0.1"}
+{"id": "a-dog", "group": "advice", "prompt": "Chceme si pořídit psa. Na co se máme připravit?", "set": "0.1"}
+{"id": "a-trip-mountains", "group": "advice", "prompt": "Jedu poprvé na hory. Co si mám sbalit?", "set": "0.1"}
+{"id": "a-stress", "group": "advice", "prompt": "Jak zvládat stres v práci?", "set": "0.1"}
+{"id": "a-cooking", "group": "advice", "prompt": "Neumím vařit. Jaká jednoduchá jídla se naučit nejdřív?", "set": "0.1"}
+{"id": "a-cv", "group": "advice", "prompt": "Jak napsat dobrý životopis?", "set": "0.1"}
+{"id": "a-reading", "group": "advice", "prompt": "Jak přimět dítě, aby víc četlo?", "set": "0.1"}
+{"id": "a-password", "group": "advice", "prompt": "Jak si vytvořit bezpečné heslo, které si zapamatuji?", "set": "0.1"}
+{"id": "a-diet", "group": "advice", "prompt": "Chci jíst zdravěji. Čím začít?", "set": "0.1"}
+{"id": "c-detective", "group": "continuation", "prompt": "Pokračuj v příběhu: Inspektor Novák otevřel dveře bytu a hned pochopil, že tady něco nesedí.", "set": "0.1"}
+{"id": "c-news-floods", "group": "continuation", "prompt": "Dopiš tuto zprávu: Silné deště způsobily v noci na úterý rozvodnění řek na severu Moravy.", "set": "0.1"}
+{"id": "c-essay-reading", "group": "continuation", "prompt": "Pokračuj v úvaze: Číst knihy je v dnešní době důležitější než kdy dřív.", "set": "0.1"}
+{"id": "c-diary", "group": "continuation", "prompt": "Pokračuj v deníkovém zápisu: Dnes byl zvláštní den. Ráno jsem v poštovní schránce našla dopis bez odesílatele.", "set": "0.1"}
+{"id": "c-scifi", "group": "continuation", "prompt": "Pokračuj v příběhu: Loď přistála na planetě, kde nikdy nepadala noc.", "set": "0.1"}
+{"id": "c-fairytale", "group": "continuation", "prompt": "Dokonči pohádku: Byl jednou jeden král, který měl tři dcery a žádnou z nich nechtěl provdat.", "set": "0.1"}
+{"id": "c-history", "group": "continuation", "prompt": "Pokračuj v textu: Na začátku 20. století se Praha rychle měnila.", "set": "0.1"}
+{"id": "c-recipe", "group": "continuation", "prompt": "Dokonči recept: Na bramboráky budeme potřebovat půl kila brambor, vejce, mouku, česnek a majoránku.", "set": "0.1"}
+{"id": "c-speech", "group": "continuation", "prompt": "Pokračuj v projevu: Vážení spoluobčané, dovolte mi, abych vás přivítal na dnešní slavnosti.", "set": "0.1"}
+{"id": "c-sport", "group": "continuation", "prompt": "Pokračuj v reportáži: V poslední minutě zápasu se míče zmocnil domácí útočník.", "set": "0.1"}
+{"id": "c-mid-sentence", "group": "continuation", "prompt": "Dokonči větu a pokračuj dál: Když jsme konečně dorazili na chatu, zjistili jsme, že", "set": "0.1"}
+{"id": "d-market", "group": "creative", "prompt": "Popiš v několika větách atmosféru vánočních trhů na náměstí.", "set": "0.1"}
+{"id": "d-character", "group": "creative", "prompt": "Popiš postavu staré paní, která každý den krmí holuby v parku.", "set": "0.1"}
+{"id": "d-room", "group": "creative", "prompt": "Popiš pokoj, ve kterém jsi vyrůstal.", "set": "0.1"}
+{"id": "d-storm", "group": "creative", "prompt": "Popiš letní bouřku na vesnici.", "set": "0.1"}
+{"id": "d-city-night", "group": "creative", "prompt": "Popiš město v noci očima taxikáře.", "set": "0.1"}
+{"id": "d-dialogue", "group": "creative", "prompt": "Napiš krátký dialog prodavače a zákazníka, který reklamuje rozbitou konvici.", "set": "0.1"}
+{"id": "d-letter-future", "group": "creative", "prompt": "Napiš dopis sám sobě za deset let.", "set": "0.1"}
+{"id": "d-advert", "group": "creative", "prompt": "Vymysli krátký rozhlasový spot pro místní pekárnu.", "set": "0.1"}
+{"id": "s-capital", "group": "short answer", "prompt": "Jaké je hlavní město Slovenska?", "set": "0.1"}
+{"id": "s-spider", "group": "short answer", "prompt": "Kolik nohou má pavouk?", "set": "0.1"}
+{"id": "s-boil", "group": "short answer", "prompt": "Při jaké teplotě vře voda za normálního tlaku?", "set": "0.1"}
+{"id": "s-author", "group": "short answer", "prompt": "Kdo napsal Babičku?", "set": "0.1"}
+{"id": "s-plural", "group": "short answer", "prompt": "Jaký je 2. pád množného čísla slova „kost“?", "set": "0.1"}
+{"id": "s-synonym", "group": "short answer", "prompt": "Napiš tři synonyma ke slovu „rychle“.", "set": "0.1"}
+{"id": "s-antonym", "group": "short answer", "prompt": "Jaké je opačné slovo k „štědrý“?", "set": "0.1"}
+{"id": "s-days", "group": "short answer", "prompt": "Kolik dní má přestupný rok?", "set": "0.1"}
+{"id": "s-planet", "group": "short answer", "prompt": "Která planeta je nejblíže Slunci?", "set": "0.1"}
+{"id": "s-translate", "group": "short answer", "prompt": "Jak se řekne anglicky „nádraží“?", "set": "0.1"}
+{"id": "k-three-tips", "group": "constraints", "prompt": "Napiš přesně tři tipy, jak šetřit vodou. Každý tip na samostatný řádek.", "set": "0.1"}
+{"id": "k-two-sentences", "group": "constraints", "prompt": "Ve dvou větách vysvětli, k čemu slouží kompas.", "set": "0.1"}
+{"id": "k-no-numbers", "group": "constraints", "prompt": "Popiš svůj ideální víkend, ale nepoužij žádná čísla.", "set": "0.1"}
+{"id": "k-formal", "group": "constraints", "prompt": "Napiš formálně: chci se zeptat úřadu, jaké doklady potřebuji k vyřízení nového pasu.", "set": "0.1"}
+{"id": "k-informal", "group": "constraints", "prompt": "Napiš kamarádovi neformální zprávu, že přijdu o půl hodiny později.", "set": "0.1"}
+{"id": "k-list", "group": "constraints", "prompt": "Vyjmenuj pět českých řek a ke každé napiš jedno město, kterým protéká.", "set": "0.1"}
+{"id": "k-50words", "group": "constraints", "prompt": "Napiš text o jaru o délce přibližně padesáti slov.", "set": "0.1"}
+{"id": "k-child", "group": "constraints", "prompt": "Vysvětli pětiletému dítěti, proč si má čistit zuby.", "set": "0.1"}
+{"id": "k-pros-cons", "group": "constraints", "prompt": "Napiš dvě výhody a dvě nevýhody práce z domova.", "set": "0.1"}
+{"id": "k-title", "group": "constraints", "prompt": "Vymysli tři možné názvy pro kavárnu, která je zároveň knihovnou.", "set": "0.1"}
+{"id": "en-recipe", "group": "English instruction", "prompt": "Explain in Czech how to make scrambled eggs.", "set": "0.1"}
+{"id": "en-story", "group": "English instruction", "prompt": "Write a short story in Czech about a lost umbrella.", "set": "0.1"}
+{"id": "en-advice", "group": "English instruction", "prompt": "Give me three tips in Czech for staying focused while working from home.", "set": "0.1"}
+{"id": "en-letter", "group": "English instruction", "prompt": "Write a formal letter in Czech to a city office asking about parking permits.", "set": "0.1"}
+{"id": "en-explain", "group": "English instruction", "prompt": "Explain in Czech why the sea is salty.", "set": "0.1"}
+{"id": "en-summary-free", "group": "English instruction", "prompt": "In Czech, describe the main advantages of public transport.", "set": "0.1"}
+{"id": "en-poem", "group": "English instruction", "prompt": "Write a four-line poem in Czech about autumn.", "set": "0.1"}
+{"id": "en-review", "group": "English instruction", "prompt": "Write a short review in Czech of a book you liked.", "set": "0.1"}
