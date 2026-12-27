@@ -44,7 +44,7 @@ from ..perturb import change_number
 from ..schema import make_instance, source_ref
 from .claims import _generated
 
-VERSION = "1"
+VERSION = "2"           # 2: changed years stay possible years; omissions bounded (#66)
 
 MONTHS = {m for m in ("ledna února března dubna května června července srpna září října listopadu prosince "
                       "leden únor březen duben květen červen červenec srpen říjen listopad prosinec").split()}
@@ -64,6 +64,9 @@ CONTENT = re.compile(r"\w{4,}")
 FAITHFUL_KINDS = ("number", "date", "negation", "added", "omitted")
 DIFF_KINDS = ("number", "date", "negation", "modality", "added_fact", "omitted_fact")
 TRANSLATION_KINDS = ("number", "negation", "omission")
+# tr.error_detect: an omitted sentence has at most this many words and at most a third of the
+# text's (#66: an unbounded omission could be most of the text)
+MAX_OMITTED_WORDS = 30
 TYP = {"number": "zkresleno", "date": "zkresleno", "negation": "zkresleno", "added": "přidáno",
        "omitted": "vynecháno"}
 
@@ -629,7 +632,9 @@ def translation_edits(czech: str, translation: str, rng, kinds: set[str]) -> lis
     if "negation" in kinds:
         out += negation_edits(czech)
     if "omission" in kinds:
-        out += omission_edits(czech, "omission")
+        n = len(WORD.findall(czech))
+        out += [e for e in omission_edits(czech, "omission")
+                if len(WORD.findall(czech, e["ps"], e["pe"])) <= min(MAX_OMITTED_WORDS, n // 3)]
     return out
 
 

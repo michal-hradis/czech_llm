@@ -76,6 +76,21 @@ def test_version_records_pair_by_unique_wording_and_sentence_index():
         inj.version_records(a, b, [by[("date", "roku 1868")]])
 
 
+def test_changed_years_stay_possible_and_omissions_are_bounded():
+    """#66: a multiplied year (1648 -> 2472 or 824) was trivially detectable; an omission in
+    tr.error_detect could remove most of the text."""
+    from czech_gen.perturb import LATEST_YEAR, change_number
+    for value in ("1648", "1500", "2024", "1020", "2026"):
+        for seed in range(40):
+            new = change_number(value, random.Random(seed))
+            assert new and 1000 <= int(new) <= max(int(value), LATEST_YEAR) and abs(int(new) - int(value)) <= 10
+    assert change_number("1648", random.Random(0), avoid=" ".join(str(y) for y in range(1600, 1700))) == ""
+    long = "Dlouhá " + " ".join(["slovo"] * 40) + "."
+    text = f"Krátká věta je tady. {long} Další krátká věta."
+    omitted = [text[e["ps"]:e["pe"]] for e in inj.translation_edits(text, "x", random.Random(0), {"omission"})]
+    assert omitted == ["Krátká věta je tady.", "Další krátká věta."]
+
+
 def test_translation_corrections_restore_the_reference():
     tr = "The council approved the school on 3 May 2019. Costs: 25 million crowns. The mayor was elected. 12 classes."
     for seed in range(8):
