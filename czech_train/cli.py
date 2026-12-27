@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from pathlib import Path
 
 
 def _config(args):
@@ -50,6 +51,23 @@ def cmd_export(args) -> None:
     print(export_checkpoint(args.checkpoint, args.out))
 
 
+def cmd_split(args) -> None:
+    from .data import make_split
+
+    info = make_split(args.exports, args.out, args.fraction, args.seed, args.fixed_validation)
+    print(json.dumps({k: info[k] for k in ("counts", "fixed_validation_missing", "sha256")}, indent=1))
+    print("disjoint:", info["audit"]["disjoint"])
+
+
+def cmd_check_split(args) -> None:
+    from .data import audit_split
+
+    res = audit_split(dict(f.split("=", 1) if "=" in f else (Path(f).stem, f) for f in args.files))
+    print(json.dumps(res, indent=1))
+    if not res["disjoint"]:
+        raise SystemExit(1)
+
+
 def main(argv=None) -> None:
     # Micro-batch shapes vary; without this the allocator reserves far more than it uses.
     os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
@@ -88,6 +106,19 @@ def main(argv=None) -> None:
     p.add_argument("checkpoint")
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_export)
+
+    p = sub.add_parser("split", help="explicit train/validation files from exports (split units across dataset versions)")
+    p.add_argument("exports", nargs="+")
+    p.add_argument("--out", required=True)
+    p.add_argument("--fraction", type=float, default=0.01)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--fixed-validation", action="append", default=None,
+                   help="an established validation file; its record ids stay in validation (repeatable)")
+    p.set_defaults(func=cmd_split)
+
+    p = sub.add_parser("check-split", help="check that split files share no document, component or split unit")
+    p.add_argument("files", nargs="+", metavar="[NAME=]PATH", help="the training file must be named train")
+    p.set_defaults(func=cmd_check_split)
 
     args = ap.parse_args(argv)
     args.func(args)

@@ -253,6 +253,14 @@ CONTENT_RULES = ("contradicted_facts",)          # rules whose records must not 
 RESPONSE_SAMPLERS = ("flawed_response", "compliance_response")
 
 
+def split_unit(source: dict) -> str | None:
+    """The source's split key, comparable across dataset versions: its component without the
+    ``base:`` prefix that a later version gives a component carried over from its base version
+    (#135). The trainer also joins keys that share a document (czech_train.data.Units)."""
+    k = source.get("component") or source.get("doc_id")
+    return k.removeprefix("base:") if k else None
+
+
 def upstream_problem(rec: dict, excluded: set[str]) -> str | None:
     """A response-evaluation record whose upstream answer a content rule keeps out of training."""
     if (rec.get("sampler") or {}).get("name") in RESPONSE_SAMPLERS:
@@ -361,7 +369,8 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                     counts["skipped"][rec["task_id"]] += 1
                     continue
                 m = ex["meta"]
-                m["sources"] = [{k: s.get(k) for k in ("doc_id", "component", "redistribution")} for s in rec["sources"]]
+                m["sources"] = [{**{k: s.get(k) for k in ("doc_id", "component", "redistribution")},
+                                 "unit": split_unit(s)} for s in rec["sources"]]
                 m["label_quality"] = rec["generation"].get("label_quality")
                 if rec["generation"].get("projection"):
                     m["projection"] = rec["generation"]["projection"]

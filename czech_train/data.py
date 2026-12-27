@@ -27,7 +27,7 @@ import numpy as np
 
 from czech_gen.heldout import compositions as heldout_compositions
 
-CACHE_VERSION = 4
+CACHE_VERSION = 5  # 5: split units joined across dataset versions (#135)
 TRAIN, VALIDATION = 0, 1
 IGNORE = -100
 
@@ -202,15 +202,31 @@ def _unit_hash(text: str, seed: int) -> float:
     return int(hashlib.sha256(f"{seed}|{text}".encode()).hexdigest()[:15], 16) / 16**15
 
 
+BASE_PREFIX = "base:"
+
+
+def unit_key(source: dict) -> str | None:
+    """The split key of one source: its connected document component, without the ``base:`` prefix
+    that a later dataset version puts on a component carried over from the previous version
+    (v0.3 names a carried v0.2 component ``base:<component>``). An export may give the normalised
+    key itself as ``unit``."""
+    k = source.get("unit") or source.get("component") or source.get("doc_id")
+    return k.removeprefix(BASE_PREFIX) if k else None
+
+
 def source_keys(row: dict) -> list[str]:
     meta = row.get("meta") or {}
-    keys = [s.get("component") or s.get("doc_id") for s in meta.get("sources") or []]
+    keys = [unit_key(s) for s in meta.get("sources") or []]
     keys = [k for k in keys if k]
     if keys:
         return keys
     if meta.get("record_id"):
         return [f"record:{meta['record_id']}"]
     return ["messages:" + hashlib.sha256(json.dumps(row.get("messages"), sort_keys=True).encode()).hexdigest()]
+
+
+def source_docs(row: dict) -> list[str]:
+    return [s["doc_id"] for s in (row.get("meta") or {}).get("sources") or [] if s.get("doc_id")]
 
 
 STRADDLE = "split_straddle"
@@ -220,13 +236,71 @@ def assign_split(row: dict, fraction: float, seed: int) -> int | str:
     """TRAIN or VALIDATION by source: each source key (a connected document component when the export
     gives one) is assigned to a partition by a seeded hash; an example whose sources fall in both
     partitions belongs to neither and is dropped (``split_straddle``). So no source key is ever in both
-    splits."""
+    splits. For a whole export use ``split_rows``: it also joins keys that share a document."""
     if fraction <= 0:
         return TRAIN
     held = {_unit_hash(k, seed) < fraction for k in source_keys(row)}
     if len(held) > 1:
         return STRADDLE
     return VALIDATION if held.pop() else TRAIN
+
+
+class Units:
+    """Source keys joined into split units: two keys are one unit when some document is a source
+    under both. That happens when an export mixes dataset versions whose components differ (a
+    v0.3 component can join several v0.2 ones), or when a document lies in two groups."""
+
+    def __init__(self):
+        self.parent: dict[str, str] = {}
+
+    def find(self, k: str) -> str:
+        self.parent.setdefault(k, k)
+        while self.parent[k] != k:
+            self.parent[k] = self.parent[self.parent[k]]
+            k = self.parent[k]
+        return k
+
+    def union(self, a: str, b: str) -> None:
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.parent[max(ra, rb)] = min(ra, rb)
+
+    @classmethod
+    def of(cls, rows) -> "Units":
+        """From (keys, docs) pairs: each document joins the keys it appears under."""
+        u, first = cls(), {}
+        for keys, docs in rows:
+            for k in keys:
+                u.find(k)
+            for k, d in zip(keys, docs):
+                if d in first:
+                    u.union(first[d], k)
+                else:
+                    first[d] = k
+        return u
+
+    def members(self) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = defaultdict(list)
+        for k in list(self.parent):
+            out[self.find(k)].append(k)
+        return out
+
+
+def _paired(row: dict) -> tuple[list[str], list[str]]:
+    """Keys and documents of the sources that name a document, position by position."""
+    srcs = [s for s in (row.get("meta") or {}).get("sources") or [] if s.get("doc_id") and unit_key(s)]
+    return [unit_key(s) for s in srcs], [s["doc_id"] for s in srcs]
+
+
+def held_units(units: Units, fraction: float, seed: int) -> set[str]:
+    """Unit roots in validation: a unit is held out when any of its keys hashes into the validation
+    fraction, so every key that the per-key rule (``assign_split``) puts in validation stays there,
+    and a key joined to one follows it."""
+    held = set()
+    for root, keys in units.members().items():
+        if any(_unit_hash(k, seed) < fraction for k in keys):
+            held.add(root)
+    return held
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -280,8 +354,8 @@ def _encode_chunk(rows: list[dict]) -> list:
     return out
 
 
-def _read_rows(paths: list, split: int | None, fraction: float, seed: int):
-    """Yield (messages, split or drop reason, task id, source keys)."""
+def _read_rows(paths: list):
+    """Yield (messages, task id, source keys, (keys, documents) for unit joining)."""
     for path in paths:
         with open(path) as f:
             for line in f:
@@ -292,24 +366,33 @@ def _read_rows(paths: list, split: int | None, fraction: float, seed: int):
                 if task in heldout_compositions():
                     raise ValueError(f"{path}: an example of the held-out composition {task} "
                                      "(variation.yaml#heldout): never training data")
-                s = split if split is not None else assign_split(row, fraction, seed)
-                yield row["messages"], s, task, source_keys(row)
+                yield row["messages"], task, source_keys(row), _paired(row)
 
 
 def split_rows(train_paths: list, validation_paths: list, fraction: float, seed: int) -> tuple[list, Counter]:
     """Usable input rows as (messages, split, task, source keys, row number), and drop counts.
 
-    Splits are source-disjoint. With ``val_fraction`` see ``assign_split``; with explicit validation
-    exports, training examples sharing a source key with any validation example are dropped
-    (``validation_overlap``)."""
+    Splits are source-disjoint, by split unit (source keys joined through shared documents, see
+    ``Units``). With ``val_fraction`` a unit is in validation when any of its keys hashes into the
+    fraction (``held_units``), and an example whose units fall in both partitions is in neither
+    (``split_straddle``). With explicit validation exports, training examples that share a unit
+    with any validation example are dropped (``validation_overlap``)."""
+    train = list(_read_rows(train_paths))
+    val = list(_read_rows(validation_paths)) if validation_paths else []
+    units = Units.of(r[3] for r in train + val)
+    root = lambda keys: {units.find(k) for k in keys}       # noqa: E731
     if validation_paths:
-        val = list(_read_rows(validation_paths, VALIDATION, 0.0, seed))
-        held = {k for r in val for k in r[3]}
-        train = [r if held.isdisjoint(r[3]) else (*r[:1], "validation_overlap", *r[2:])
-                 for r in _read_rows(train_paths, TRAIN, 0.0, seed)]
-        rows = train + val
+        held = {u for r in val for u in root(r[2])}
+        rows = [(m, TRAIN if held.isdisjoint(root(k)) else "validation_overlap", t, k) for m, t, k, _ in train]
+        rows += [(m, VALIDATION, t, k) for m, t, k, _ in val]
+    elif fraction > 0:
+        held = held_units(units, fraction, seed)
+        def side(keys):
+            s = {u in held for u in root(keys)}
+            return STRADDLE if len(s) > 1 else VALIDATION if s.pop() else TRAIN
+        rows = [(m, side(k), t, k) for m, t, k, _ in train]
     else:
-        rows = list(_read_rows(train_paths, None, fraction, seed))
+        rows = [(m, TRAIN, t, k) for m, t, k, _ in train]
     dropped = Counter(r[1] for r in rows if isinstance(r[1], str))
     rows = [(*r, n) for n, r in enumerate(rows)]  # n: input row number (train exports, then validation)
     return [r for r in rows if not isinstance(r[1], str)], dropped
@@ -323,6 +406,108 @@ def source_overlap(rows: list) -> dict:
     both = keys[TRAIN] & keys[VALIDATION]
     return {"train_sources": len(keys[TRAIN]), "validation_sources": len(keys[VALIDATION]),
             "shared_sources": len(both)}
+
+
+def audit_split(files: dict[str, str | Path], train: str = "train") -> dict:
+    """Disjointness of named split files (e.g. train, validation, validation_new): documents, raw
+    components, split keys and split units (keys joined through shared documents across all the
+    files) shared by two files. ``disjoint``: the ``train`` file shares nothing with any other one
+    (held-out files may share sources with each other)."""
+    per: dict[str, dict[str, set]] = {}
+    pairs = []
+    for name, path in files.items():
+        d = per[name] = {"documents": set(), "components": set(), "keys": set()}
+        with open(path) as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                d["documents"].update(source_docs(row))
+                d["components"].update(s.get("component") for s in (row.get("meta") or {}).get("sources") or []
+                                       if s.get("component"))
+                d["keys"].update(source_keys(row))
+                pairs.append(_paired(row))
+    units = Units.of(pairs)
+    for d in per.values():
+        d["units"] = {units.find(k) for k in d["keys"]}
+    out: dict = {"files": {n: {k: len(v) for k, v in d.items()} for n, d in per.items()}, "shared": {}}
+    names = list(per)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            out["shared"][f"{a}|{b}"] = {k: len(per[a][k] & per[b][k]) for k in per[a]}
+    out["disjoint"] = not any(v for pair, s in out["shared"].items() if train in pair.split("|")
+                              for v in s.values())
+    return out
+
+
+def make_split(exports: list[str | Path], out: str | Path, fraction: float, seed: int,
+               fixed_validation: list[str | Path] | None = None) -> dict:
+    """Explicit split files of one or more exports, for training with ``data.validation``:
+
+    * ``validation.jsonl``: the export examples whose record ids are in ``fixed_validation`` (an
+      established validation set, so runs stay comparable), when given;
+    * ``validation_new.jsonl``: other examples of held-out units (``held_units``, plus every unit
+      of a fixed validation example), for evaluation afterwards;
+    * ``train.jsonl``: the rest, except examples whose units fall on both sides (dropped,
+      counted as straddling).
+
+    Units join source keys across dataset versions (``unit_key``, ``Units``), so a document
+    carried from v0.2 to v0.3 cannot land on both sides. Writes ``split.json`` with counts, file
+    hashes and the disjointness audit; refuses to finish if the audit is not clean."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    fixed_ids, fixed_pairs = set(), []
+    for p in fixed_validation or []:
+        with open(p) as f:
+            for line in f:
+                if line.strip():
+                    row = json.loads(line)
+                    fixed_ids.add((row.get("meta") or {}).get("record_id"))
+                    fixed_pairs.append(_paired(row))
+    fixed_ids.discard(None)
+
+    def rows():
+        for p in exports:
+            with open(p) as f:
+                for line in f:
+                    if line.strip():
+                        yield line, json.loads(line)
+
+    units = Units.of([_paired(r) for _, r in rows()] + fixed_pairs)
+    held = held_units(units, fraction, seed) | {units.find(k) for keys, _ in fixed_pairs for k in keys}
+    names = ("train", "validation", "validation_new")
+    files = {n: open(out / f"{n}.jsonl", "w", encoding="utf-8") for n in names}
+    hashes = {n: hashlib.sha256() for n in names}
+    counts: Counter = Counter()
+    try:
+        for line, row in rows():
+            meta = row.get("meta") or {}
+            if meta.get("task_id") in heldout_compositions():
+                raise ValueError(f"an example of the held-out composition {meta['task_id']}: never training data")
+            side = {units.find(k) in held for k in source_keys(row)}
+            if len(side) > 1:
+                counts["straddle"] += 1
+                continue
+            name = ("validation" if meta.get("record_id") in fixed_ids else "validation_new") if side.pop() else "train"
+            files[name].write(line if line.endswith("\n") else line + "\n")
+            hashes[name].update((line if line.endswith("\n") else line + "\n").encode())
+            counts[name] += 1
+    finally:
+        for f in files.values():
+            f.close()
+    audit = audit_split({n: out / f"{n}.jsonl" for n in names})
+    info = {"exports": [{"path": str(p), "sha256": file_digest(p)} for p in exports],
+            "fixed_validation": [{"path": str(p), "sha256": file_digest(p)} for p in fixed_validation or []],
+            "rule": f"split units (components without the 'base:' prefix, joined through shared documents); "
+                    f"a unit is held out when any key hashes below {fraction} (seed {seed}) or it contains a "
+                    f"fixed validation example; straddling examples dropped",
+            "fraction": fraction, "seed": seed, "counts": dict(counts),
+            "fixed_validation_missing": len(fixed_ids) - counts["validation"],
+            "sha256": {n: h.hexdigest() for n, h in hashes.items()}, "audit": audit}
+    (out / "split.json").write_text(json.dumps(info, indent=1, ensure_ascii=False) + "\n")
+    if not audit["disjoint"]:
+        raise RuntimeError(f"split files share sources: {audit['shared']}")
+    return info
 
 
 def tokenizer_setup(cfg: dict) -> dict:
