@@ -39,6 +39,8 @@ Task-specific samplers and local generators, by family:
 * minimal_pairs.py   negation, date and quantity minimal pairs of UD sentences (gen.minimal_pairs)
 * agreement.py       agreement chains (gender, number, tense) of UD-annotated passages; gender of a
                      first-person narrator re-inflected from the UD lexicon (morph.agreement_transform)
+* writing.py         open-ended writing with human-written targets: continuation of a passage and a
+                     text from its brief (headline, entry title, section heading) (#137)
 
 `REGISTRY` lists the samplers and generators under their registry names (czech_gen/registry.py
 merges them with the fixtures); `TASKS` says which sampler and generator make each task.
@@ -50,13 +52,13 @@ from __future__ import annotations
 from . import (abbreviations, agreement, alignment, anonymize, classification, colloquial, correction, derivation, documents,
                grammar, hypotheses, infill, inflect, inline, lemma_restore, lexical, metadata, minimal_pairs, mixed_language,
                morph_tool, morphology, numeric, record_ops, record_synth, records, rename, rename_ud, sections,
-               segmentation, selective, structure, syntax, ud_extract, versions)
+               segmentation, selective, structure, syntax, ud_extract, versions, writing)
 from .common import rechecked
 
 MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses,
            structure, versions, selective, inline, numeric, records, record_ops, anonymize, rename, alignment,
            lexical, mixed_language, sections, ud_extract, metadata, record_synth, rename_ud, colloquial,
-           grammar, abbreviations, morph_tool, agreement, syntax, minimal_pairs, inflect, derivation)
+           grammar, abbreviations, morph_tool, agreement, syntax, minimal_pairs, inflect, derivation, writing)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it

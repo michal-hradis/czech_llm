@@ -1,0 +1,13 @@
+# Export of the #137 writing run (prod4-writing, dataset v0.3) alone; combined with prod-export-v4 for
+# training by appending (the comparison in docs/experiments/137-writing uses a token-matched mix).
+#   czech-gen export --config configs/presentation/export_prod4_writing.yaml --runs $G/prod4-writing --out D
+seed: 0
+presentations: 1
+require:
+  dataset_version: v0.3
+  benchmark_version: bench-0.2
+exclude: []
+demonstrations: false
+presenter:
+  default_share: 0.4
+projections: {}

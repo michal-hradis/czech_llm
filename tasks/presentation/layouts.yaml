@@ -51,6 +51,7 @@ labels:
   translation_source: {labels: [Originál, Výchozí text, Zdrojový text], tag: original}
   translation: {labels: [Překlad, Překlad ke kontrole, Český překlad], tag: preklad}
   notes: {labels: [Poznámky, Body, Podklady], tag: poznamky}
+  lead: {labels: [Perex, Perex článku, Úvodní odstavec], tag: perex}
   texts: {labels: [Pasáže, Texty, Úryvky], tag: pasaze}
   documents: {labels: [Dokumenty, Zápisy, Texty], tag: dokumenty}
 

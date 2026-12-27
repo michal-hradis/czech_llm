@@ -1,0 +1,39 @@
+# Open-ended writing with human-written targets (#137): gen.continue and gen.text_from_brief from
+# dataset v0.3. No teacher: the targets are verbatim source spans (czech_gen/det/writing.py).
+# The corpus quality file (scripts/corpus_quality.py, Qwen3-0.6B-Base scores of the non-OCR train
+# documents) keeps spans whose scored windows lie between the 10th and 98th percentile of their
+# source group's window perplexity: the low tail is template text (stubs, notices),
+# lively, colloquial text around p85-p95 is kept. Windows under 64 tokens are ignored.
+#
+#   uv run czech-gen sample   --config configs/generation/prod4_writing.yaml --out $G/prod4-writing
+#   uv run czech-gen generate --config configs/generation/prod4_writing.yaml --out $G/prod4-writing
+#   uv run czech-gen validate --config configs/generation/prod4_writing.yaml --out $G/prod4-writing
+name: prod4-writing
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1372
+source_rules: [wikipedia_body]
+tasks:
+  gen.continue:
+    n: 40000
+    sampler: continuation_prefix
+    generator: source_continuation
+    length_words: [30, 300]
+    max_per_component: 2
+    passages_per_document: 2
+    quality: {file: resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz, quantiles: [0.10, 0.98]}
+    parameters:
+      length: {choice: {sentence: 1, paragraph: 2, long: 3}}
+      cut: {choice: {sentence_end: 4, mid_sentence: 1}}
+    mixture: {by: source, weights: {wikipedia: 2, butlcc: 2, wikisource: 1}}
+  gen.text_from_brief:
+    n: 25000
+    sampler: brief_from_document
+    generator: source_text
+    length_words: [1, 80]
+    quality: {file: resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz, quantiles: [0.10, 0.98]}
+    parameters:
+      given: {choice: {title: 2, title_lead: 1}}
+    mixture: {by: source, weights: {wikipedia: 3, butlcc: 2}}

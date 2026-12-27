@@ -2112,3 +2112,40 @@ tasks:
     supported: {multi_document: [false]}
     input: [{field: text, kind: text}]                # the focus is in the instruction (core_placeholders)
     empty: true
+
+  # ------------------------------------------------------------------ open-ended writing (#137)
+  gen.continue:
+    partition: {}
+    stated:
+      - param: length
+        when: {length: [sentence]}
+        text: ["Napiš jednu nebo dvě věty.", "Stačí jedna až dvě věty.", "Pokračování má mít jednu až dvě věty."]
+      - param: length
+        when: {length: [paragraph]}
+        text: ["Napiš pokračování v rozsahu nejvýše jednoho odstavce.", "Rozsah: jeden odstavec.", "Dopiš jeden odstavec, víc ne."]
+      - param: length
+        when: {length: [long]}
+        text: ["Napiš několik odstavců, zhruba 150 až 450 slov.", "Pokračování může mít několik odstavců (asi 150–450 slov).", "Rozsah: několik odstavců, přibližně 150–450 slov."]
+      - param: cut
+        when: {cut: [mid_sentence]}
+        text: ["Text končí uprostřed věty, začni přesně tam, kde skončil.", "Poslední věta není dokončená: dokonči ji a pokračuj dál.", ""]
+      - param: cut
+        when: {cut: [sentence_end]}
+        text: [""]
+    input: [{field: text, kind: text}]
+
+  gen.text_from_brief:
+    partition: {text_type: [news_article, encyclopedia_lead, encyclopedia_section, web_article], given: [title, title_lead]}
+    stated:
+      - param: length
+        when: {length: [short]}
+        text: ["Rozsah: nejvýše 120 slov.", "Stačí krátký text do 120 slov.", "Text má mít nejvýše asi 120 slov."]
+      - param: length
+        when: {length: [medium]}
+        text: ["Rozsah: zhruba 120 až 250 slov.", "Text má mít přibližně 120–250 slov.", "Napiš text o délce asi 120 až 250 slov."]
+      - param: length
+        when: {length: [long]}
+        text: ["Rozsah: zhruba 250 až 450 slov.", "Text má mít přibližně 250–450 slov.", "Napiš delší text, asi 250 až 450 slov."]
+    input_placeholders: [title, section]
+    core_placeholders: [title]
+    input: [{field: lead, kind: lead}]                # title and section are in the instruction

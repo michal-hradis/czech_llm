@@ -396,3 +396,18 @@ seeds:
     1: {states: [show_selection], renderings: [plain], format: own}   # its wording gives the empty answer
   sum.focused:
     0: {when: {n_points: [1, 2, 3, 5]}, states: [n_points]}
+  gen.text_from_brief:
+    0: {when: {text_type: [news_article], given: [title]}}
+    1: {when: {text_type: [news_article], given: [title]}}
+    2: {when: {text_type: [news_article], given: [title]}}
+    3: {when: {text_type: [news_article], given: [title_lead]}}
+    4: {when: {text_type: [news_article], given: [title_lead]}}
+    5: {when: {text_type: [encyclopedia_lead]}}
+    6: {when: {text_type: [encyclopedia_lead]}}
+    7: {when: {text_type: [encyclopedia_lead]}}
+    8: {when: {text_type: [encyclopedia_section]}}
+    9: {when: {text_type: [encyclopedia_section]}}
+    10: {when: {text_type: [web_article]}}
+    11: {when: {text_type: [web_article]}}
+    12: {when: {text_type: [web_article]}}
+    13: {when: {text_type: [web_article, news_article], given: [title]}}
