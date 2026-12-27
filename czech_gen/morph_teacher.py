@@ -235,7 +235,7 @@ class MorphTeacher(TeacherGenerator):
     """Lemmas, UPOS and features of code-computed tokens (the teacher route; see the module
     docstring)."""
     name = "morph_teacher"
-    version = "2"
+    version = "3"           # 3: features nested under the selected token id or form accepted (#66)
     prompt_version = "morph-2"
     route = "teacher"
     max_output_tokens = 600
@@ -342,13 +342,19 @@ class MorphTeacher(TeacherGenerator):
         if tid == "morph.feature_identify" or p.get("mode") == "selected":
             target["selected"] = self._selected(inst, toks)
         if tid == "morph.feature_identify":
-            target["tokens"][target["selected"][0]]["feats"] = self._features(d.get("features"), p["features"])
+            k = target["selected"][0]
+            target["tokens"][k]["feats"] = self._features(d.get("features"), p["features"],
+                                                          keys=(str(k + 1), toks[k]["form"]))
         return target
 
     @staticmethod
-    def _features(got, req: list[str]) -> dict:
+    def _features(got, req: list[str], keys: tuple[str, ...] = ()) -> dict:
         """{feature: UD value or None (not applicable)} of the requested features; for "all" the
-        features the teacher gives a value."""
+        features the teacher gives a value. The features nested under the selected token's id or
+        form alone ({"12": {"Number": "Sing"}}, #66) are the same answer."""
+        if isinstance(got, dict) and len(got) == 1 and str(next(iter(got))) in keys and \
+                isinstance(next(iter(got.values())), dict):
+            got = next(iter(got.values()))
         if not isinstance(got, dict):
             raise Reject('"features" must be an object of the requested UD features')
         names = ud_names()
