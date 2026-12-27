@@ -106,6 +106,9 @@ SEMANTIC_FIELDS = {"typ": {"type": "enum", "enum": list(SEMANTIC_TYPES.values())
                    "uryvek": {"type": "str", "verbatim": True, "in": "response"},
                    "spravne": {"type": "str"}}
 VERDICTS = ("correct", "flawed", "unusable")
+# seams a fix may leave in the corrected response: a repeated word, a space before punctuation, a
+# conjunction left before punctuation
+SEAM_PATTERNS = (r"\b(\w+)\s+\1\b", r"\s[.,;:!?]", r"\b(?:a|i|ani|nebo|že)\s*[.,;:!?]")
 MAX_SEMANTIC_ERRORS = 6
 
 
@@ -455,8 +458,8 @@ Valid alternatives are NOT errors: other wording, another valid selection or ord
 
 "errors" (none for "correct"; at most 6, in the order they occur in the response, omissions last):
 - "type": one of the types above;
-- "quote": the erroneous passage copied EXACTLY, character for character, from the response: the shortest span that shows the error (a word up to a sentence), occurring only once in the response; null only for an omission;
-- "fix": what the corrected response has instead of the quote ("" to delete it); for an omission, the missing text to add;
+- "quote": the erroneous passage copied EXACTLY, character for character, from the response: the shortest span of whole words that shows the error (a word up to a sentence), occurring only once in the response; null only for an omission;
+- "fix": what the corrected response has instead of the quote ("" to delete it); for an omission, the missing text to add. The quote is replaced by the fix as it stands, so the result must read correctly: do not repeat words next to the quote in the fix, and to delete a list item or a clause include its comma or conjunction in the quote;
 - "feedback": one specific sentence in Czech telling the author what is wrong and why, with reference to the input (e.g. "Text uvádí rok 1905, ne 1950.").
 
 "improved": for "flawed", the whole response with exactly these fixes applied and nothing else changed (keep every correct part, its wording and its format); null for "correct" and "unusable".
@@ -546,6 +549,10 @@ def assessment(output: str, response: str) -> tuple[dict, list[str]]:
                 notes.append("the teacher's improved text differs from its fixes; the fixes are applied")
         if improved.strip() == response.strip():
             raise Reject('the fixes do not change the response; give the verdict "correct" if it has no error')
+        seams = [p for p in SEAM_PATTERNS if len(re.findall(p, improved)) > len(re.findall(p, response))]
+        if seams:
+            raise Reject("applying the fixes leaves a repeated word or a stray space before punctuation (e.g. "
+                         "\"byl byl\", \"a .\"); make each quote cover the whole words its fix replaces")
     order = sorted(out, key=lambda e: (e["quote"] is None, e.get("start", 0)))
     return {"verdict": verdict, "errors": order, "improved": improved}, notes
 
@@ -564,7 +571,7 @@ class StudentAssessment(TeacherGenerator):
     response to a free-text task, with localized errors, feedback and a minimal correction."""
     name = "student_assessment"
     version = VERSION
-    prompt_version = "student-assess-1"
+    prompt_version = "student-assess-2"
     route = "student_teacher"
     max_output_tokens = 2048
     checks = ("verdict correct / flawed / unusable, consistent with the errors",

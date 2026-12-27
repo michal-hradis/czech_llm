@@ -1,0 +1,47 @@
+# Real student responses assessed by a teacher (#36): eval.response_errors (route student_teacher,
+# error_scheme semantic) and the eval.refine projection of the accepted assessments. The candidates
+# are those of eval_student.yaml (scripts/student_candidates.py); here only free-text upstream tasks
+# (summaries, rewrites, grounded answers, titles, questions; student.py SEMANTIC) whose sources may
+# be sent to a hosted model (redistribution allowed; the sampler refuses any other record). Teacher:
+# Gemma 4 31B IT through OpenRouter. Smoke.
+#
+#   G=$CZECH_CORPUS_DATA/generation
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_student_teacher.yaml --out $G/fb36-teacher
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/eval_student_teacher.yaml --out $G/fb36-teacher
+#   uv run czech-gen sample   ...     # the eval.refine projections of the accepted assessments
+#   uv run czech-gen generate ...
+#   uv run czech-gen validate ...
+name: eval-student-teacher
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 36
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b-or, max_attempts: 3}
+tasks:
+  eval.response_errors:
+    n: 450
+    sampler: student_response
+    generator: student_assessment
+    route: student_teacher
+    assess: semantic
+    from_runs:
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-teacher
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-topup-teacher
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-topup-rag
+    candidates: [$CZECH_CORPUS_DATA/generation/fb36-candidates/candidates.jsonl]
+    max_words: 900
+    max_per_component: 10
+  eval.refine:
+    n: 400
+    from_task: eval.response_errors
+    sampler: refine_from_assessment
+    generator: assessed_refinement
+    route: student_teacher
+    parameters: {feedback: {choice: {given: 1, none: 1}}}
+    max_per_component: 10
