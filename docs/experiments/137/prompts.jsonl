@@ -1,0 +1,32 @@
+{"id": "doc-sum", "group": "text processing", "doc": "wikipedia:1001485", "prompt": "Shrň následující text do tří až čtyř vět.\n\n{doc}"}
+{"id": "doc-simplify", "group": "text processing", "doc": "wikipedia:1152", "prompt": "Přepiš tento text tak, aby mu rozuměl dvanáctiletý žák.\n\n{doc}"}
+{"id": "doc-explain", "group": "text processing", "doc": "wikipedia:1001865", "prompt": "{doc}\n\nVysvětli vlastními slovy, k čemu je popsaný nástroj dobrý a kdo ho používá."}
+{"id": "doc-email", "group": "text processing", "doc": "wikipedia:104378", "prompt": "Na základě tohoto textu napiš krátký e-mail kamarádovi, ve kterém ho zveš na víkendový výlet do této oblasti.\n\n{doc}"}
+{"id": "doc-questions", "group": "text processing", "doc": "wikipedia:1142318", "prompt": "Přečti si text a napiš k němu krátký odstavec do populárně naučného časopisu.\n\n{doc}"}
+{"id": "doc-opinion", "group": "text processing", "doc": "wikipedia:1165357", "prompt": "{doc}\n\nNapiš souvislý odstavec o tom, proč byla tato operace pro průběh války důležitá. Drž se informací z textu."}
+{"id": "w-landlord", "group": "writing", "prompt": "Napiš zdvořilý e-mail pronajímateli, že v bytě už týden nefunguje topení, a požádej ho o rychlou opravu."}
+{"id": "w-complaint", "group": "writing", "prompt": "Napiš reklamaci do e-shopu: objednal jsem si zimní bundu, ale přišla mi o dvě čísla menší. Chci ji vyměnit."}
+{"id": "w-invite", "group": "writing", "prompt": "Napiš krátkou pozvánku na sousedské setkání na dvoře našeho domu v sobotu odpoledne. Každý může přinést něco k jídlu."}
+{"id": "w-product", "group": "writing", "prompt": "Napiš krátký prodejní popis ručně vyráběného keramického hrnku na kávu pro internetový obchod."}
+{"id": "w-story", "group": "writing", "prompt": "Napiš krátkou pohádku pro děti o ježkovi, který se bál tmy."}
+{"id": "w-cover", "group": "writing", "prompt": "Napiš krátký motivační dopis na pozici knihovnice v městské knihovně."}
+{"id": "w-thanks", "group": "writing", "prompt": "Napiš poděkování učitelce na konci školního roku od rodičů žáka třetí třídy."}
+{"id": "w-news", "group": "writing", "prompt": "Napiš krátkou zprávu do místních novin: v obci Lhota otevřeli po rekonstrukci knihovnu, stála 4 miliony korun a nově má dětský koutek."}
+{"id": "w-weather", "group": "writing", "prompt": "Popiš v několika větách podzimní ráno ve městě."}
+{"id": "w-apology", "group": "writing", "prompt": "Napiš omluvnou zprávu kolegům, že nestihnu zítřejší poradu, protože mám u lékaře."}
+{"id": "x-sky", "group": "explanation", "prompt": "Vysvětli jednoduše, proč je obloha modrá."}
+{"id": "x-inflation", "group": "explanation", "prompt": "Co je inflace a jak ovlivňuje běžné lidi?"}
+{"id": "x-photosynthesis", "group": "explanation", "prompt": "Popiš stručně, jak funguje fotosyntéza."}
+{"id": "x-commas", "group": "explanation", "prompt": "Kdy se v češtině píše čárka před slovem „a“?"}
+{"id": "x-difference", "group": "explanation", "prompt": "Jaký je rozdíl mezi počasím a podnebím?"}
+{"id": "x-vaccine", "group": "explanation", "prompt": "Vysvětli laikovi, jak fungují vakcíny."}
+{"id": "a-interview", "group": "advice", "prompt": "Za týden mám pracovní pohovor. Jak se na něj mám připravit?"}
+{"id": "a-sleep", "group": "advice", "prompt": "Špatně spím a ráno jsem unavený. Co bych mohl zkusit?"}
+{"id": "a-budget", "group": "advice", "prompt": "Jak si mám sestavit měsíční rozpočet domácnosti?"}
+{"id": "a-garden", "group": "advice", "prompt": "Chci si na balkoně pěstovat bylinky. Které jsou nejsnazší a jak se o ně starat?"}
+{"id": "c-forest", "group": "continuation", "prompt": "Pokračuj v příběhu: Když Jana vešla do starého lesa, všimla si, že všechny stromy mají na kůře vyrytá stejná písmena."}
+{"id": "c-train", "group": "continuation", "prompt": "Pokračuj v textu: Vlak měl zpoždění už hodinu a na nástupišti začínalo být nepříjemně chladno."}
+{"id": "c-letter", "group": "continuation", "prompt": "Dokonči tento dopis: Milá babičko, píšu Ti z tábora. Je tady"}
+{"id": "c-memoir", "group": "continuation", "prompt": "Pokračuj ve vyprávění: Na prázdniny u dědečka na vesnici nikdy nezapomenu."}
+{"id": "en-email", "group": "English instruction", "prompt": "Write a short email in Czech to a colleague asking to move our Thursday meeting to Friday morning."}
+{"id": "en-describe", "group": "English instruction", "prompt": "Describe Prague in five sentences. Answer in Czech."}

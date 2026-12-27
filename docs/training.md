@@ -513,6 +513,9 @@ about 5.2 h on one RTX PRO 6000, with validation, checkpoints, export, ClearML r
 bench-0.2 evaluation. Results, intervals and the selected model are in
 [experiments/120/report.md](experiments/120/report.md).
 
+**Czech fluency of D (#137, 2026-12-27):** held-out perplexity in raw and chat format, and open-ended
+generation on 32 prompts against Qwen3-0.6B instruct: [experiments/137/report.md](experiments/137/report.md).
+
 ## Known limits
 
 * The 24 GB preset is verified on an RTX 4090 with the local part of the pilot, not the full pilot
