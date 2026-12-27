@@ -183,8 +183,8 @@ class SearchBundleTeacher(QueryBundleTeacher):
     variants: a malformed search part is left out (`search: null`, a note) and the rest of the
     bundle is kept; a left-out query variant does not affect the search part."""
     name = "search_bundle"
-    version = "5"
-    prompt_version = "search-3"
+    version = "6"
+    prompt_version = "search-4"     # 4: the query part of bundle-4 (#66)
     max_output_tokens = 2800
     checks = QueryBundleTeacher.checks + (
         "search (else left out): terms, request and a two-message history, each non-empty and single-line",

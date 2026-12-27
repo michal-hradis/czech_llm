@@ -938,3 +938,27 @@ def test_record_and_ledger_lookups_scale(tmp_path, monkeypatch):
     st.close()
     assert len(reqs) == n and stats["accepted"] == n and progress == {"accepted": n}
     assert elapsed < 120, elapsed
+
+
+def test_summary_and_query_prompt_clarifications():
+    """#66: max_50_words aims at about 45 words, still validated at 50 (no minimum); the query
+    prompts show a concise exact evidence quote and ask for kept facts and standalone queries."""
+    from czech_gen.rag.queries import QueryBundleTeacher
+    from czech_gen.schema import make_instance
+    from czech_gen.teacher_tasks import QueryTeacher, SummaryTeacher
+
+    def inst(task, **params):
+        return make_instance(task_id=task, parameters=params, input={"text": "Stavbu vedl Petr Parléř."},
+                             sources=[], sampler={"name": "t", "version": "1"}, seed=0)
+    gen = SummaryTeacher()
+    p50 = gen.request(inst("sum.abstractive", length="max_50_words"))["messages"][1]["content"]
+    p100 = gen.request(inst("sum.abstractive", length="max_100_words"))["messages"][1]["content"]
+    assert "in at most 50 words (aim for about 45 words" in p50 and "in at most 100 words.\n" in p100
+    rec = inst("sum.abstractive", length="max_50_words")
+    assert gen.validate(rec, {"text": " ".join(["slovo"] * 49) + "."}) == []
+    assert gen.validate(rec, {"text": "Krátké shrnutí."}) == []
+    assert "51 words" in gen.validate(rec, {"text": " ".join(["slovo"] * 51) + "."})[0]
+    for g in (QueryTeacher(), QueryBundleTeacher(None)):
+        c = g.request(inst("ret.query_generate", n_queries=2, style="mixed"))["messages"][1]["content"]
+        assert '"kdo vedl stavbu Karlova mostu" has the evidence ["Stavbu vedl' in c
+        assert "never the query" in c and "do not reverse who did what to whom" in c
