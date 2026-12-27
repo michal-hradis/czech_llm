@@ -31,7 +31,7 @@ from ..schema import make_instance, sha16, source_ref
 from ..transforms import apply as apply_transform
 from ..transforms import recase_char, recase_t, remove_punctuation_t
 from .common import (ALIGN_TOOL, DetSampler, RestoreOriginal, apply_edits, blocks_window, changed_word_ratio,
-                     char_edits, check_text_edit, clean_kind, configured_values, main_text, seed_of)
+                     char_edits, check_text_edit, clean_kind, configured_values, main_text, restore_edits, seed_of)
 
 
 def _passage(doc: dict, u: float, spec: dict, single_line: bool = False) -> tuple[int, int] | None:
@@ -432,9 +432,11 @@ PUNCT_SOURCES = {"wikipedia", "ud", "butlcc"}
 
 class PunctuationStrip(DetSampler):
     """corr.punctuation_restore: edited contemporary text (Wikipedia, written UD, BUT-LCC news)
-    with the punctuation of the scope removed (and lower-cased for punctuation_and_case)."""
+    with the punctuation of the scope removed (and lower-cased for punctuation_and_case). A
+    passage where the removal would glue two words ("O(n)" -> "On", "kW (129" -> "kW129") or
+    split one is not used (#66): its target would change the words, not the punctuation."""
     name = "punctuation_strip"
-    version = "1"
+    version = "2"           # 2: no passages whose words the removal changes (#66)
 
     def make(self, ctx, task, spec, doc, stratum):
         if clean_kind(doc) != "contemporary" or doc["source"] not in PUNCT_SOURCES:
@@ -452,7 +454,7 @@ class PunctuationStrip(DetSampler):
             return _instance(ctx, task, spec, doc, stratum, span, params, sampler=self)
         tp = {"scope": params["scope"]}
         text = apply_transform("remove_punctuation", raw, tp)
-        if text == raw:
+        if text == raw or _word_projection(text) != _word_projection(raw):
             return None
         return _instance(ctx, task, spec, doc, stratum, span, params, text=text, sampler=self,
                          derived=[{"field": "text", "kind": "transform", "transform": "remove_punctuation",
@@ -463,8 +465,24 @@ def _word_projection(s: str) -> list[str]:
     return re.findall(r"\w+(?:[-'’]\w+)*", s.lower())
 
 
+def punctuation_target(original: str, inp: str, scope: str) -> str:
+    """The target of a punctuation record: the source passage, with runs of spaces and tabs
+    collapsed as the removal collapses them in the input (#66: a double space or trailing spaces
+    of the source are not punctuation to restore, and word-level edits cannot express them). The
+    unchanged records (input = source) and commas_only (no collapsing) keep the source as is."""
+    if inp == original or scope == "commas_only":
+        return original
+    return re.sub(r"[ \t]{2,}", " ", original).strip()
+
+
 class RestorePunctuation(RestoreOriginal):
     name = "restore_punctuation"
+    version = "2"           # 2: whitespace of the target aligned with the input's (#66)
+
+    def target(self, instance):
+        inp = instance["input"]["text"]
+        original = punctuation_target(main_text(self.pool, instance), inp, instance["parameters"]["scope"])
+        return {"text": original, "edits": restore_edits(inp, original)}
 
     def validate(self, rec, target):
         p = super().validate(rec, target)
@@ -727,7 +745,7 @@ class OcrReference(LocalGenerator):
     """The OCR target: the transcription aligned to the OCR passage (aligned_real), or the clean
     original of the synthetic noise. corr.ocr_flag renders the same target as flagged spans."""
     name = "ocr_reference"
-    version = "1"
+    version = "2"           # 2: synthetic targets through restore_edits (#66)
     method = "deterministic"
     tools = {"align": ALIGN_TOOL, "ocr_noise_model": "czech_bench.corrupt.ocr_noise (OCR_CONFUSIONS)",
              "ocr_alignment": "czech_gen.det.correction.aligned_target v2 (pool lexicon)"}
@@ -740,7 +758,7 @@ class OcrReference(LocalGenerator):
                                        lexicon(self.pool)[0])
             return target
         original = main_text(self.pool, instance)
-        return {"text": original, "edits": corrupt.word_edits(instance["input"]["text"], original)}
+        return {"text": original, "edits": restore_edits(instance["input"]["text"], original)}
 
     def validate(self, rec, target):
         p = check_text_edit(rec["input"]["text"], target)
