@@ -508,7 +508,7 @@ BRATRSKY_HOMOGRAPHS = {"gest": "jest", "gen": "jen", "Gest": "Jest", "Gen": "Jen
 
 def left_unnormalized(text: str, orthography: str = "bratrsky") -> list[str] | None:
     """Words of a target that the lexicon does not know as standard forms while one of their
-    rewrites by the orthography's rules is one (geho -> jeho, gj -> jí, nenj -> není, Čtwrtek ->
+    rewrites by the orthography's rules is a known form (any variant) (geho -> jeho, gj -> jí, nenj -> není, Čtwrtek ->
     Čtvrtek; a capitalized word counts when its rewrite is a known form in either case), and the
     bratrský homographs (gest, gen): the teacher left them in the old spelling. None when no
     lexicon is installed (check not made)."""
@@ -526,7 +526,7 @@ def left_unnormalized(text: str, orthography: str = "bratrsky") -> list[str] | N
         cands = rule_rewrites(w.lower(), rules)
         if w[:1].isupper():
             cands |= {c[:1].upper() + c[1:] for c in cands}
-        if any(_standard(lex, c) for c in cands):
+        if any(lex.analyze(c) for c in cands):        # any variant: pohnauti -> pohnouti (an archaic form)
             out.append(w)
     return out
 

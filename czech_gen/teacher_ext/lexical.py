@@ -383,7 +383,7 @@ class CorpusPhraseContext(_CorpusSentences):
 FREQUENT = {"jest": 0.04, "neb": 0.3, "sou": 0.3}
 # Forms whose Wiktionary archaic senses miss their usual archaic use (the trial glossed "aneb"
 # as "jinými slovy" where it means "nebo"; "ana" is also an interjection): never candidates.
-UNRELIABLE = {"aneb", "ana"}
+UNRELIABLE = {"aneb", "ana", "toť"}      # toť: its Wiktionary sense describes a function ("vyjadřuje ...")
 
 
 class ArchaismCandidates(DetSampler):
@@ -728,7 +728,7 @@ class PhraseExplainTeacher(TeacherGenerator):
 # Words of a gloss that describes the form ("genitiv plurálu slova bratr"), not the meaning.
 GRAMMAR_TERMS = ("nominativ", "genitiv", "dativ", "akuzativ", "vokativ", "instrumentál", "plurál",
                  "singulár", "infinitiv", "tvar ", "tvaru", "tvarem", "spojka", "spojky", "souřadicí ",
-                 "podřadicí ", "částice ")
+                 "podřadicí ", "částice ", "vyjadřuje", "vyjadřující", "modifikuje")
 
 
 def gloss_problems(g: str, definition: str, text: str, expr: str, max_new: float) -> list[str]:
