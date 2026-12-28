@@ -571,7 +571,7 @@ tasks:
     parameters:
       - {name: source_task, values: "task id of the upstream record", description: "metadata: the task of the request"}
       - {name: n_criteria, values: 1-4, description: "number of criteria; the input shows it"}
-      - {name: outcome, values: [a_better, b_better, tie_both_meet, tie_both_fail, mixed], description: "metadata: A meets every criterion B fails, or the reverse; both meet all; both fail the same criteria; each fails another"}
+      - {name: outcome, values: [a_better, b_better, tie_both_meet, tie_both_fail, mixed], description: "metadata: A fails a strict subset of the criteria B fails (a_better) or the reverse; both meet all; both fail the same criteria; each fails one the other meets (mixed)"}
     canonical_target:
       type: records
       notes: >-
