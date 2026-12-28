@@ -61,6 +61,8 @@ labels:
   segment_b: {labels: [Druhý úsek, Úsek 2, 2. úsek], tag: usek2}
   event_a: {labels: [Událost A, Děj A, A], tag: udalost_a}
   event_b: {labels: [Událost B, Děj B, B], tag: udalost_b}
+  entity_records: {labels: [Kandidáti, Záznamy, Možné entity], tag: kandidati}
+  sources: {labels: [Zdroje, Podklady, Záznamy a texty], tag: zdroje}
 
 # displayed identifiers of items and candidates: the scheme is drawn per example, the canonical
 # ids of the record never change (czech_gen/present/ids.py)

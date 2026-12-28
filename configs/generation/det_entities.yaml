@@ -1,0 +1,45 @@
+# Entity normalization, linking and cross-document consolidation (#14, section 1), dataset v0.3.
+# No teacher, so a production run (the sizes here are a trial; scale n for an export).
+#   ext.entity_normalize (route ud_gold): name mentions of UD passages with the nominative attested
+#     for the same name in the pool's UD documents (czech_gen/det/entity_normalize.py).
+#   ext.entity_link (gold identity, context not checked): a later paragraph of a Wikipedia article
+#     mentioning its subject, candidates = first sentences of articles sharing the name or surname
+#     (czech_gen/det/entity_link.py); entity_link_checked.yaml adds the teacher check.
+#   sem.consolidate: synthetic bundles of records and passages about one entity with duplicates,
+#     complementary fields, conflicts and a distractor (czech_gen/det/consolidate.py).
+# The synthetic route of ext.entity_normalize is det_entity_normalize_synthetic.yaml.
+#
+#   uv run --extra dev czech-gen sample   --config configs/generation/det_entities.yaml --out $G/det-14-entities
+#   uv run --extra dev czech-gen generate --config configs/generation/det_entities.yaml --out $G/det-14-entities
+#   uv run --extra dev czech-gen validate --config configs/generation/det_entities.yaml --out $G/det-14-entities
+name: det-14-entities
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1414
+source_rules: [wikipedia_body]
+tasks:
+  ext.entity_normalize:
+    n: 300
+    sampler: ud_entity_mentions
+    generator: ud_entity_normalize
+    length_words: [10, 200]
+    max_per_component: 2
+    given_share: 0.35          # mode given_mention, else all_mentions
+    no_match_share: 0.1        # all_mentions asking for a type the passage does not have
+    nominative_share: 0.15     # given_mention of a mention already in the nominative
+  ext.entity_link:
+    n: 300
+    sampler: wiki_mention_candidates
+    generator: entity_link_gold
+    length_words: [15, 200]
+    max_candidates: 5
+    none_share: 0.2
+  sem.consolidate:
+    n: 300
+    sampler: consolidation_bundle
+    generator: consolidate_target
+    length_words: [15, 300]
+    distractor_share: 0.6
+    absent_share: 0.05

@@ -24,6 +24,7 @@
 * agreement_transform.py morph.agreement_transform (gender, number, tense rewrites checked by
                   re-parsing with UDPipe)
 * taxonomy.py     cls.taxonomy_generate (categories named and assigned for a collection of passages)
+* entity_link.py  ext.entity_link, route teacher_checked (gold identity kept when the teacher agrees)
 * select_extract.py comp.classify_then_extract (passages of a category, entities from ext.ner records),
                   comp.filter_sort_extract (ext.events records filtered by topic and year, sorted)
 
@@ -32,12 +33,12 @@ See docs/teacher_generation_ext.md for what each generator checks and its limits
 
 from __future__ import annotations
 
-from . import (agreement, agreement_transform, archaism, briefs, classify, extract, generate, keywords, mentions, notes, ocr, orthography,
+from . import (agreement, agreement_transform, archaism, briefs, classify, entity_link, extract, generate, keywords, mentions, notes, ocr, orthography,
                rename, rewrite, schema, select_extract, shorten, summaries, taxonomy, topics, translation)
 
 MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics, translation, agreement, generate,
            extract, mentions, schema, rename, rewrite, notes, archaism, select_extract, agreement_transform, taxonomy,
-           briefs)
+           briefs, entity_link)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

@@ -452,6 +452,212 @@ tasks:
       syntactically, which is stated in the teacher prompt and the judge rubric.
     related: [ext.ner, rw.anonymize, seg.discourse_relation]
 
+  - id: ext.entity_normalize
+    name: Normalizace pojmenovaných entit na základní tvar
+    purpose: "Give named-entity mentions of a passage (people and places) as written (verbatim, with offsets) together with their normalized base form (the name in the nominative), for every mention of the requested types or for one quoted mention (#14). The normalized name keeps the referent's name as it is; it is not an identity (two people named Jan Novák share it), which is ext.entity_link."
+    priority: 2
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage of 1-12 sentences (10-250 words)"}
+      - {name: mention, description: "mode given_mention: the mention to normalize, verbatim from the passage (part of the instruction)"}
+    sources:
+      resources: [ud_czech, dataset_contemporary]
+      select: {requires: [ud_annotation]}
+      unit: passage
+      length_words: [10, 250]
+      notes: >-
+        Route ud_gold: consecutive sentences of one UD Czech document; mentions and their types
+        come from the UD NameType annotation, normalized forms from nominatives attested for the
+        same name in the pool's UD documents. Route synthetic: template sentences about people
+        of the explicit declension table of rw.entity_replace (czech_gen/det/rename.py).
+    parameters:
+      - {name: mode, values: [all_mentions, given_mention], default: all_mentions, description: "all_mentions = every distinct mention of the requested types, in order of first occurrence; given_mention = only the quoted mention"}
+      - {name: entity_type, values: [all, person, place], default: all, description: "the requested types: all = people and places; organizations are not generated (their UD annotation is incomplete)"}
+      - {name: n_mentions, values: "0-8", description: "records in the target (0: no mention of the requested type, names of another type only)"}
+    canonical_target:
+      type: records
+      notes: >-
+        Fields text (the mention exactly as written, value_span-anchored; a repeated mention is
+        listed once, at its first occurrence), normalizovano (the name in the nominative of the
+        mention's number: Karlových Varech -> Karlovy Vary, Jany Novákové -> Jana Nováková,
+        pana Nováka -> Novák; a mention already in the nominative is its own normalized form) and
+        typ (osoba, místo). Only what is written is normalized: a surname alone stays a surname,
+        titles and functions are outside the mention. The list is empty when the passage has no
+        mention of the requested types.
+    representations:
+      default: json
+      supported: [json, json_object, markdown_table, lines]
+    generation:
+      method: annotation
+      description: >-
+        Mentions are maximal runs of UD NameType tokens (PROPN and adjectival name parts) of one
+        passage; osoba = only Giv/Sur values, místo = only Geo. The normalized form is the
+        mention itself when it is nominative, else the single nominative spelling attested for
+        a run with the same lemmas, parts of speech, gender and number in the pool's UD
+        documents, else (people) the concatenation of each token's single attested nominative.
+        Lemma concatenation is never used (Karlův Vary, Novák for Nováková). Runs that continue
+        a longer name (Ústí nad Labem), plural person mentions and mentions without a single
+        attested nominative are left out; all_mentions passages need every requested mention
+        resolved and no name of unknown type (czech_gen/det/entity_normalize.py).
+      resources: [ud_czech]
+      routes:
+        synthetic:
+          method: deterministic
+          description: >-
+            Template sentences (all seven cases, titles, addresses) about a person and 0-3
+            distractor people of the explicit declension table (rename.py), with neutral filler
+            sentences; the normalized form is the table's nominative of the same form (full
+            name or surname). The sampled document is only the sampling unit.
+          resources: [dataset_contemporary]
+          select: {source: [wikipedia]}
+          length_words: [10, 250]
+          validation: ["every mention is the table form of its person, case and form", "the target recomputed from the recipe"]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [mentions re-derived from the UD annotation, every attested nominative re-read from its reference document, all_mentions lists every distinct requested mention, mention texts equal the source at their value spans]
+      format: [schema valid, verbatim fields in source]
+      metric: [record-level exact match on (text, normalizovano, typ), normalization accuracy on matched mentions, over-normalization rate on nominative mentions]
+    edge_cases:
+      description: "No mention of the requested type while names of another type occur: []. A mention already in the nominative: normalizovano equals text."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Vypiš z textu jména osob a míst. U každého uveď tvar, v jakém se v textu vyskytuje, a jeho základní tvar (1. pád).", style: explicit_output}
+      - {text: "Převeď jména z textu do základního tvaru (1. pád) a ke každému připiš, jak je napsané v textu.", style: terse}
+      - {text: "Potřebuju seznam jmen z tohoto textu: jak jsou napsaná v textu a jak zní v prvním pádě.", style: user_request}
+      - {text: "Jaký je základní tvar jména „{mention}“ z následujícího textu?", style: terse}
+      - {text: "Převeď jméno „{mention}“, které se vyskytuje v textu, do 1. pádu. Jméno neměň, pouze ho uveď v základním tvaru.", style: descriptive}
+    examples:
+      - input: {text: "Lázeňská sezona v Karlových Varech začala koncertem, na kterém vystoupila Jana Nováková z Plzně."}
+        parameters: {mode: all_mentions, entity_type: all, n_mentions: 3}
+        target:
+          fields:
+            text: {type: str, verbatim: true, label: zmínka}
+            normalizovano: {type: str, label: základní tvar}
+            typ: {type: enum, enum: [osoba, místo]}
+          records:
+            - {text: "Karlových Varech", normalizovano: "Karlovy Vary", typ: místo}
+            - {text: "Jana Nováková", normalizovano: "Jana Nováková", typ: osoba}
+            - {text: "Plzně", normalizovano: "Plzeň", typ: místo}
+          as_list: true
+        representation: json
+        output: '[{"text": "Karlových Varech", "normalizovano": "Karlovy Vary", "typ": "místo"}, {"text": "Jana Nováková", "normalizovano": "Jana Nováková", "typ": "osoba"}, {"text": "Plzně", "normalizovano": "Plzeň", "typ": "místo"}]'
+      - input: {text: "Starosta poděkoval Petru Svobodovi za odvedenou práci.", mention: "Petru Svobodovi"}
+        parameters: {mode: given_mention, entity_type: person, n_mentions: 1}
+        target:
+          fields:
+            text: {type: str, verbatim: true, label: zmínka}
+            normalizovano: {type: str, label: základní tvar}
+            typ: {type: enum, enum: [osoba, místo]}
+          records:
+            - {text: "Petru Svobodovi", normalizovano: "Petr Svoboda", typ: osoba}
+        representation: json_object
+        output: '{"text": "Petru Svobodovi", "normalizovano": "Petr Svoboda", "typ": "osoba"}'
+    limitations: >-
+      Coverage follows the UD NameType annotation (PDT-C, CAC, FicTree, PUD; PDT-C and FicTree
+      are CC BY-NC-SA, tracked per record): organizations and names written with common nouns
+      (Národní divadlo, Česká republika) are not mentions here, and passages with names of
+      unknown type are not used for all_mentions. Normalized forms need an attested nominative
+      in the pool, so rare inflected names are skipped rather than guessed; an attested spelling
+      can still be a different person's or place's name with the same lemmas (the form is the
+      same). Aliases, historical spellings and alternative place names (Holomouc / Olomouc) are
+      not generated yet: no verified correspondence list is available. The synthetic route
+      covers only the regular names of the declension table.
+    related: [ext.ner, ext.entity_link, morph.lemmatize, rw.entity_replace, comp.ocr_extract_normalize]
+
+  - id: ext.entity_link
+    name: Propojení zmínky s entitou (výběr ze záznamů)
+    purpose: "Given a mention in context and a few candidate identity records (an identifier and a short description of each), select the record the mention refers to, or say that none of them fits (#14). Candidates share the name or surname, so the context has to decide; a matching name alone is not an identity."
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: text, description: "passage of 15-200 words containing the mention"}
+      - {name: mention, description: "the mention, verbatim from the passage (part of the instruction)"}
+      - {name: candidates, description: "2-6 candidate records: an identifier and the first sentence of the entity's encyclopedia entry"}
+    sources:
+      resources: [dataset_contemporary]
+      select: {source: [wikipedia], genre: [encyclopedic]}
+      unit: multi_document
+      length_words: [15, 200]
+      notes: >-
+        Wikipedia articles of the pool: people sharing a surname (detected from the title and
+        the life dates of the first sentence) and articles sharing a title apart from the
+        parenthesized qualifier (Jiří Burian (politik ODS) / (hudebník), churches of one
+        dedication in different places). The passage is a later paragraph of one article that
+        mentions its own subject; the candidates are the first sentences of the articles of the
+        group (and other people for no-match items).
+    parameters:
+      - {name: match, values: [present, none], default: present, description: "none = the article the mention refers to is not among the candidates (the other candidates share the name or surname): the answer is no candidate"}
+      - {name: group, values: [same_surname, same_title], description: "how the candidates were chosen: people with the same surname, or articles with the same title apart from the qualifier"}
+      - {name: n_candidates, values: "2-6"}
+    canonical_target:
+      type: item_selection
+      notes: >-
+        selected = [the id of the candidate record of the article the passage comes from], or []
+        when it is not among the candidates. Candidate ids are opaque and their order is drawn
+        per record.
+    representations:
+      default: ids
+      supported: [ids, json_ids]
+    generation:
+      method: annotation
+      description: >-
+        Gold identity from the article structure: the passage is a later paragraph (never the
+        first one, never overlapping the candidate sentence) of the article whose subject the
+        mention names (a person: a form of the surname, optionally with the given name; other
+        articles: the exact title without the qualifier, not at a sentence start), so the
+        mention refers to that article's subject. Distinct articles are distinct entities.
+        Whether the passage contains enough evidence to choose is not checked by this route
+        (czech_gen/det/entity_link.py).
+      resources: [dataset_contemporary]
+      routes:
+        teacher_checked:
+          method: teacher
+          description: >-
+            The same instances and gold answer; a teacher answers the linking question without
+            the gold, and only records where it picks the gold candidate (or, for match=none,
+            says that none fits) are kept, so the context is shown to be sufficient for a
+            capable reader. The answer is never the teacher's choice alone: a disagreement
+            skips the item instead of changing the label.
+          resources: [dataset_contemporary, teacher_llm]
+          select: {source: [wikipedia]}
+          length_words: [15, 200]
+          validation: ["the teacher's answer equals the gold identity (present) or says none (none)", "the gold identity re-derived from the sources"]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [the selected id is the candidate whose source is the passage's article, empty for match=none, the passage does not overlap the candidate sentences]
+      format: [ids from the candidates]
+      metric: [accuracy, accuracy on match=none items, accuracy per group]
+    edge_cases:
+      description: "The entity is not among the candidates although others share its name: Žádný / []."
+      share: 0.2
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Ke které z uvedených osob nebo entit se vztahuje zmínka „{mention}“ v textu? Pokud k žádné, odpověz, že žádná neodpovídá.", style: descriptive}
+      - {text: "Urči, který záznam odpovídá zmínce „{mention}“ v textu.", style: terse}
+      - {text: "V textu se píše o „{mention}“. Kterého z kandidátů se to týká? Rozhoduj podle souvislostí v textu, ne jen podle shody jména.", style: explicit_output}
+      - {text: "Mám v textu zmínku „{mention}“ a několik záznamů ze seznamu. Který z nich to je? Když žádný nesedí, napiš to.", style: user_request}
+    examples:
+      - input:
+          text: "Po maturitě studoval Mráček hru na housle na pražské konzervatoři a později působil jako koncertní mistr orchestru."
+          mention: "Mráček"
+          candidates:
+            k1a2b3c: "Jan Mráček (1878–1949) byl český houslista a hudební pedagog."
+            k4d5e6f: "Jan Mráček (* 1950) je český rytec a grafik."
+        parameters: {match: present, group: same_title, n_candidates: 2}
+        target: {selected: [k1a2b3c], position: null}
+        representation: json_ids
+        output: '["k1a2b3c"]'
+    limitations: >-
+      Only Wikipedia articles of the pool (28k), so candidate groups are small (about 170
+      surname groups and 290 title groups) and dominated by people, churches and places;
+      descriptions are first sentences, not structured records with aliases. The gold route does
+      not check that the passage contains enough evidence (the teacher_checked route does, which
+      biases items towards easier contexts). Genuinely ambiguous contexts are not labelled
+      (no checkable gold); a later paragraph can occasionally mention a relative with the same
+      surname, which the mention rule and the teacher check reduce but do not exclude.
+    related: [ext.entity_normalize, ext.coreference, ret.relevance_classify, sem.consolidate]
+
   - id: ext.metadata
     name: Extrakce metadat dokumentu
     purpose: Extract document metadata visible in the text (title, author, publisher, volume/issue, date, place, document type) from the first page, header or colophon, typically of OCR prints.
