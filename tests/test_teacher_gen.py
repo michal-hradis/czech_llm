@@ -1199,3 +1199,15 @@ def test_summary_and_modernize_gates_after_the_pilot():
     m = ModernizeTeacher(None)
     assert m.validate({"input": {"text": "Obec jest malá."}, "parameters": {}}, {"text": "Obec je malá."}) == []
     assert m.validate({"input": {"text": "Obec jest malá."}, "parameters": {}}, {"text": "Obec je мала."})
+
+
+def test_spaced_fraktur_hyphen_is_a_line_break_hyphen():
+    """#66 wave 2: the teacher copies "Moraw=\\nského" as "Moraw= ského" (the line break as a
+    space); "=" never hyphenates running text, so that copy anchors to the source span. A plain
+    hyphen before a space ("dvou- a třípokojový") is left alone."""
+    from czech_gen.anchor import find
+    src = "Pán Moraw=\nského kraje, byty dvou- a třípokojové."
+    a = src.index("Moraw")
+    assert find(src, "Moraw= ského") == find(src, "Morawského") == [(a, a + len("Moraw=\nského"))]
+    assert find(src, "dvou- a") == [(src.index("dvou"), src.index("dvou") + 7)]
+    assert find(src, "dvou a") == []

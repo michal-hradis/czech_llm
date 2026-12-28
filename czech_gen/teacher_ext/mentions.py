@@ -131,7 +131,7 @@ def _pronoun(m: str) -> bool:
 
 class CorefTeacher(TeacherGenerator):
     name = "coref_teacher"
-    version = "3"
+    version = "4"           # 4: shared anchoring of #150 (OCR hyphenation incl. "= ", ambiguous occurrences)
     prompt_version = "coref-2"
     max_output_tokens = 1500
     SUPPORTED = {"mode": ("given_entity", "clusters"), "include_pronouns": (True, False),

@@ -241,7 +241,7 @@ NESTED = {False: " Do not list an expression inside another listed expression.",
 
 class CustomEntitiesTeacher(TeacherGenerator):
     name = "custom_entities_teacher"
-    version = "1"
+    version = "2"           # 2: shared anchoring of #150 (OCR hyphenation incl. "= ", ambiguous occurrences)
     prompt_version = "custom-ent-1"
     max_output_tokens = 1500
     SUPPORTED = {"category_source": ("open_category", "role_constraint"), "exclusion": ("none", "explicit"),

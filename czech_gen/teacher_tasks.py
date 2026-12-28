@@ -191,7 +191,8 @@ class NerPassage(GenericSampler):
 
 class NerTeacher(TeacherGenerator):
     name = "ner_teacher"
-    version = "4"           # 4: anchoring through OCR line-break hyphens, glued tokens, per-entity numbers (#66)
+    version = "5"           # 4: anchoring through OCR line-break hyphens, glued tokens, per-entity numbers (#66)
+    #                         5: "Moraw= ského" for "Moraw=\nského" anchored again; malformed/ambiguous occurrences (#150 review)
     prompt_version = "ner-2"
     max_output_tokens = 2000
     SUPPORTED = {"label_set": ("all", "subset"), "allow_nested": (False, True), "dedup": ("types", "occurrences")}
