@@ -89,6 +89,22 @@ def test_pool_keeps_only_permitted_documents(pool, data):
     assert "wikisource:synthetic-040" in with_val
 
 
+def test_redistribution_restricts_the_pool_and_is_in_the_fingerprint(pool):
+    """`redistribution: [allowed]` (#142): only documents of those classes stay in the pool, so no
+    other document can be an input or an auxiliary text; it is part of the run fingerprint."""
+    docs = pool.docs()
+    restricted = {**docs[0], "license": {"id": "x", "redistribution": "restricted"}}
+    p = SourcePool([restricted, *docs[1:]], pool.exclusions)
+    base = Run(config(), SourcePool([restricted, *docs[1:]], pool.exclusions), CAT).fingerprint_parts()
+    run = Run(config(redistribution=["allowed"]), p, CAT)
+    assert restricted["id"] not in p and docs[1]["id"] in p
+    assert p.excluded["redistribution:restricted"] == 1 and run.redistribution_removed == {"restricted": 1}
+    assert run.fingerprint_parts()["redistribution"] == ["allowed"] and "redistribution" not in base
+    assert p.provenance()["redistribution"] == ["allowed"]
+    with pytest.raises(ValueError, match="redistribution must list"):
+        SourcePool(docs, pool.exclusions).restrict_redistribution(["public"])
+
+
 def test_pool_refuses_another_dataset_build(data):
     root, excl = data
     (root / "dataset" / "vtest" / "build.json").write_text('{"rebuilt": true}')

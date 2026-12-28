@@ -1,0 +1,28 @@
+# Qwen3.8-27B (Apache 2.0) through OpenRouter, thinking off: the hosted counterpart of
+# qwen3.8-27b.nothink.yaml, used by the teacher-route pilot of #142 (docs/experiments/142).
+# Its outputs may be training data (docs/teachers.md, licences). The weights revision and the
+# quantization behind the provider are not pinned; the provider is recorded in the responses.
+# Output tokens are priced far above Gemma's on OpenRouter ($2.30/M in 2026-12).
+name: qwen3.8-27b.openrouter
+provider: openrouter
+base_url: https://openrouter.ai/api/v1
+api_key_env: OPENROUTER_API_KEY
+model: qwen/qwen3.8-27b
+generation:
+  temperature: 0.0
+  seed: 0
+  max_tokens: request
+  extra_max_tokens: 0
+reasoning: {enabled: false}
+extra_body:
+  provider:
+    require_parameters: false
+    allow_fallbacks: true
+  usage:
+    include: true
+request_params: allow
+require_model_match: false
+client:
+  concurrency: 16
+  timeout_s: 900
+  max_retries: 8

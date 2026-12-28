@@ -27,6 +27,7 @@ def _sha1(text: str) -> str:
     return text_sha1(text)
 
 ALLOWED_SPLITS = ("train", "validation")
+REDISTRIBUTION = ("allowed", "noncommercial", "restricted", "unknown")      # license.redistribution classes
 
 
 class ExcludedDocument(KeyError):
@@ -187,6 +188,26 @@ class SourcePool:
         `requires` flags (all must hold)."""
         return [d for d in self.docs() if matches(d, select)]
 
+    def restrict_redistribution(self, classes) -> dict:
+        """Keep only documents whose `license.redistribution` is one of `classes` (run config
+        `redistribution: [allowed]`, e.g. for a run that sends its inputs to a hosted model, #142).
+        Every role (main input, candidate, distractor, context) comes from the pool, so no other
+        document can reach a request; validation then refuses a record citing a removed document.
+        Returns {class: documents removed}."""
+        classes = list(classes or [])
+        unknown = [c for c in classes if c not in REDISTRIBUTION]
+        if not classes or unknown:
+            raise ValueError(f"redistribution must list classes of {list(REDISTRIBUTION)} (got {classes})")
+        removed: Counter = Counter()
+        for k, d in list(self._docs.items()):
+            red = (d.get("license") or {}).get("redistribution") or "unknown"
+            if red not in classes:
+                del self._docs[k]
+                removed[red] += 1
+                self.excluded[f"redistribution:{red}"] += 1
+        self.redistribution = classes
+        return dict(sorted(removed.items()))
+
     def apply_source_rules(self, rules) -> dict:
         """Keep the prefix a source rule (SOURCE_RULES) chooses of each document's text. The
         documents are replaced by copies (another pool sharing them is unaffected); text_sha1
@@ -214,4 +235,5 @@ class SourcePool:
         return {"dataset_version": self.dataset_version, "dataset_build_sha256": self.dataset_build_sha256,
                 "splits": list(self.splits), "exclusions": self.exclusions.summary(),
                 "documents": len(self._docs), "excluded": dict(sorted(self.excluded.items())),
-                **({"source_rules": self.source_rules} if getattr(self, "source_rules", None) else {})}
+                **({"source_rules": self.source_rules} if getattr(self, "source_rules", None) else {}),
+                **({"redistribution": self.redistribution} if getattr(self, "redistribution", None) else {})}
