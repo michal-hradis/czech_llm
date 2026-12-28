@@ -24,9 +24,9 @@ teacher: {profile: gemma-31b-fp8, max_attempts: 2}
 
 tasks:
   ext.entity_link:
-    # provisional quota: every eligible article of the v0.3 train pool (one passage per subject
-    # article, never repeated); the w2e14 trial sampled 3xx and kept 2xx, so n caps nothing.
-    n: 600
+    # provisional quota: every eligible article of the v0.3 train pool, one passage per subject
+    # article, never repeated (w2e14: 662 eligible; the trial of 600 kept 570, 95 %)
+    n: 700
     route: teacher_checked
     sampler: wiki_mention_candidates
     generator: entity_link_checked

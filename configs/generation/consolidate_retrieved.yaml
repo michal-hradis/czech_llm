@@ -24,8 +24,9 @@ teacher: {profile: gemma-31b-fp8, max_attempts: 3}
 
 tasks:
   sem.consolidate:
-    # provisional quota: about every eligible person of the v0.3 train pool (a person article with
-    # a window of another article that has a field cue; one bundle per person, never repeated)
+    # provisional quota: every eligible person of the v0.3 train pool (a person article with a prose
+    # window of another article that has a field cue; one bundle per person, never repeated).
+    # w2e14 trial: 773 eligible, 736 accepted (95 %)
     n: 800
     route: retrieved
     sampler: wiki_entity_bundle
