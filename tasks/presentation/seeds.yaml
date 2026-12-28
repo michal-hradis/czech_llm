@@ -251,7 +251,7 @@ seeds:
   ret.relevance_classify:
     0: {when: {_single: [false], label_set: [graded]}, states: [label_set]}
     1: {when: {_single: [true]}}
-    2: {exclude: "user-defined criteria (criteria=user_defined is not generated)"}
+    2: {exclude: "names its own criterion (a date); criterion records state theirs in a clause"}
   ret.rerank:
     0: {when: {mode: [listwise]}, renderings: [id_list]}
     1: {when: {mode: [pairwise]}}

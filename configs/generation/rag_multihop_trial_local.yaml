@@ -1,0 +1,52 @@
+# Production-readiness trial of the multi-hop routes (#35, wave 2): sem.multi_passage_qa bridge /
+# comparison / temporal with the single-passage ablation on, and iterative search, on the local
+# production teacher (Gemma 4 31B IT FP8; no hosted inference, so no redistribution filter).
+# Larger than rag_multihop.yaml (a few hundred pairs) to decide which routes can be production.
+# Pairs stay Wikipedia (bridge needs article titles and links); distractors from Wikipedia,
+# Wikisource and psp.cz as in the smoke run.
+#
+#   scripts/gen_chain.sh configs/generation/rag_multihop_trial_local.yaml $CZECH_CORPUS_DATA/generation/w2r35-multihop-trial "" 3
+name: rag-multihop-trial-local
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 3502
+source_rules: [wikipedia_body]
+pool: {sources: [wikipedia, wikisource, psp]}
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 32               # shared local teacher
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  ret.query_generate:              # intermediate pair records (not presented)
+    n: 450
+    sampler: multi_hop_pair
+    generator: multi_hop_teacher
+    select: {source: [wikipedia]}
+    length_words: [40, 300]
+    pair_words: [40, 120]
+    reasonings: {bridge: 5, comparison: 2, temporal: 3}
+    parameters: {n_queries: 1, style: question, query_intent: multi_hop}
+  sem.multi_passage_qa:
+    n: 400
+    from_task: ret.query_generate
+    sampler: multi_hop_from_pair
+    generator: grounded_answer_teacher
+    parameters: {n_passages: {choice: {3: 1, 4: 2, 5: 1}}, reasoning: {choice: {bridge: 1, comparison: 1, temporal: 1}}}
+    insufficient_share: 0.2
+    select: {source: [wikipedia, wikisource, psp]}
+    length_words: [40, 150]
+    retrieval_docs: 6000
+  ret.evidence_sufficiency:
+    n: 200
+    from_task: ret.query_generate
+    route: iterative
+    sampler: iterative_from_pair
+    generator: iterative_search_teacher
+    length_words: [40, 150]
+    parameters: {n_passages: {choice: {3: 1, 4: 1}}}
+    steps: {found_first: 2, found_both: 1, nothing: 1}
+    retrieval_check: {k: 10, background: 6000, words: [40, 120], gate: true}
+    retrieval_docs: 6000

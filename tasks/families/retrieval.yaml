@@ -71,7 +71,11 @@ tasks:
         query, the criterion and the candidate (one call per candidate, order-independent),
         confirmed by a judge; disagreements are dropped. Candidates whose label depends on
         knowledge outside the passage are dropped. Justifications for label_with_reason come from
-        the teacher and are rendered only on request.
+        the teacher and are rendered only on request. criteria=user_defined (#35/#136,
+        criterion_from_relevance + criterion_grades): a general graded record's candidates under
+        the broad request of the same bundle question (its broad / context variant) and the
+        question's need as the criterion ("které uvádějí, kdy ..."), graded binary one candidate at
+        a time; kept only when the general grades of the question agree.
       resources: [retriever, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver]}
@@ -129,6 +133,7 @@ tasks:
     inputs:
       - {name: query, description: search query or question}
       - {name: candidates, description: "2 (pairwise) or 3-10 (listwise) labelled passages, ids assigned after shuffling"}
+      - {name: criteria, description: "optional user-defined relevance criterion, stated in the instruction (as in ret.relevance_classify)"}
     sources:
       resources: [dataset_contemporary, dataset_historical, dataset_ocr, retriever, teacher_llm, judge_llm, dareczech]
       select: {genre: [news, periodical, encyclopedic, administrative, nonfiction], text_origin: [ocr, ocr_corrected, transcription, born_digital]}
@@ -144,6 +149,7 @@ tasks:
       - {name: n_candidates, values: "2-10", default: 5}
       - {name: cutoff, values: [none, relevant_only, top_k], default: none, description: "relevant_only = return only candidates with grade >= 1 (may be empty); top_k = return k ids"}
       - {name: k, values: "1-9", description: "the number of ids returned with cutoff=top_k; only grade boundaries (the k-th and the (k+1)-th candidate differ in grade), so the set does not depend on tie-breaking"}
+      - {name: criteria, values: [none, user_defined], default: none, description: "user_defined = rank by a stated criterion (binary grades of a criterion record of ret.relevance_classify); changes the target and is stated"}
     canonical_target:
       type: ranking
       notes: >-
@@ -159,7 +165,8 @@ tasks:
       description: >-
         Grades per candidate as in ret.relevance_classify (teacher + judge, positive known by
         construction). Ordering within a grade from teacher pairwise comparisons run in both
-        presentation orders; inconsistent pairs are marked as ties.
+        presentation orders; inconsistent pairs are marked as ties. criteria=user_defined: the
+        projection of an accepted criterion record of ret.relevance_classify (relevant first).
       resources: [retriever, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver]}
@@ -346,6 +353,21 @@ tasks:
           length_words: [1, 4]
           validation:
             - the phrase is re-derived from the treebank sentence and MorfFlex, every form regenerated
+        wiktionary:
+          method: teacher
+          description: >-
+            expansion_type synonyms from a lexical resource (#35, czech_gen/rag/expansion.py,
+            expansion_wiktionary_from_bundle + expansion_wiktionary_teacher): the lower-case words
+            of a bundle query (or its keyword form) whose MorfFlex lemma has a train-split Czech
+            Wiktionary entry of the same part of speech listing plain synonyms per sense; the
+            teacher sees only the query and the senses with their synonyms, names the sense of
+            each word (or none) and chooses the synonyms that keep the query's meaning. Items are
+            only listed synonyms of the chosen sense, never forms of query words; an empty answer
+            is valid (kept for a small share). The entries are reference sources, the student
+            sees the query.
+          resources: [wiktionary_cs, morfflex, teacher_llm]
+          validation:
+            - every item is listed by Wiktionary for the chosen sense of a query word, not in the query
     validation:
       evaluation: {approach: [silver, judge]}
       target: [inflected forms all in MorfFlex for the lemma, "historical terms attested in pre-1945 dataset text", judge confirms relation per item, no duplicates]
@@ -1192,3 +1214,78 @@ tasks:
       WMT articles are copyrighted (benchmark use only); German WMT coverage of cs-de is smaller.
       Translated queries in training may carry teacher translation artefacts.
     related: [ret.relevance_classify, ret.query_rewrite, tr.translate, comp.translate_extracted]
+
+  - id: ret.evidence_select
+    name: Výběr doplňujících důkazů
+    purpose: "For a question, its stated answer and retrieved passages, say what each passage contributes to the answer: the only source of a needed fact (nezbytná), a needed fact that another passage also gives, so either one suffices (zastupitelná), or nothing needed (nepodstatná). The nezbytná passages plus one of each zastupitelná group are a smallest supporting set; relevant but redundant evidence is told apart from complementary evidence."
+    priority: 2
+    feasibility: medium
+    inputs:
+      - {name: question, description: a question whose answer needs facts from two passages}
+      - {name: answer, description: the stated answer to be supported}
+      - {name: passages, description: "3-6 labelled passages: the needed ones, possibly one that repeats a needed fact from another document, and retrieved distractors"}
+    sources:
+      resources: [dataset_contemporary, wikipedia_markup, retriever, teacher_llm]
+      select: {genre: [encyclopedic, news, periodical, nonfiction]}
+      unit: multi_document
+      length_words: [30, 400]
+      notes: >-
+        From accepted linked-pair records of sem.multi_passage_qa (bridge, comparison, temporal),
+        whose support is verified by the single-passage ablation. A repeated fact is a sentence
+        window of another pool document that names the same entity and contains the fact's key
+        values (numbers or names of the evidence quote).
+    parameters:
+      - {name: n_passages, values: "3-6", default: 4}
+    canonical_target:
+      type: labels
+      label_set: [nezbytná, zastupitelná, nepodstatná]
+      notes: >-
+        per_item, one label per passage. A smallest supporting set is every nezbytná passage plus
+        one passage of each group of zastupitelná ones. Conflicting evidence (a passage giving
+        another value) is not part of the label set yet (not generated).
+    representations:
+      default: per_item_lines
+      supported: [per_item_lines, json]
+    generation:
+      method: hybrid
+      description: >-
+        Route multihop (#35, czech_gen/rag/complementary.py, evidence_select_from_multihop +
+        evidence_select_teacher): without an added passage the labels are the multi-hop record's
+        verified support (pair passages nezbytná, distractors nepodstatná; no request). With a
+        passage that repeats the fact of pair passage i, two grounded answers: without i it must
+        still give the pair answer and cite the added passage, without the other pair passage it
+        must not; then i and the added passage are zastupitelná.
+      resources: [teacher_llm, retriever]
+    validation:
+      evaluation: {approach: [silver]}
+      target: ["pair passages nezbytná unless one is replaced by the added passage (both zastupitelná)", "the replacement verified by a grounded answer that agrees with the pair answer"]
+      format: [representation checks, every passage labelled once]
+      metric: [accuracy and macro-F1 per label, "exact match of the smallest supporting set"]
+    edge_cases:
+      description: "No repeated evidence: the needed passages are all nezbytná."
+      share: 0.4
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Urči, k čemu je každá pasáž pro uvedenou odpověď: nezbytná (jen ona dokládá potřebnou informaci), zastupitelná (potřebnou informaci uvádí i jiná pasáž) nebo nepodstatná.", style: descriptive}
+      - {text: "Které pasáže jsou pro doložení odpovědi nezbytné, které zastupitelné a které nepodstatné?", style: terse}
+      - {text: "Potřebuju k odpovědi co nejmenší sadu zdrojů. U každé pasáže mi řekni, jestli je nezbytná, zastupitelná (totéž říká i jiná pasáž), nebo nepodstatná.", style: user_request}
+      - {text: "Posuď, jakou roli mají pasáže při doložení odpovědi na otázku. Nezbytná pasáž jako jediná uvádí potřebnou informaci, zastupitelná ji sdílí s jinou pasáží, nepodstatná nic potřebného neuvádí.", style: explicit_output, heldout: true}
+    examples:
+      - input:
+          question: "Kde se narodil architekt, který navrhl hlavní budovu Národního muzea?"
+          answer: "v Praze"
+          passages:
+            "1": "Hlavní budovu Národního muzea na Václavském náměstí navrhl architekt Josef Schulz."
+            "2": "Josef Schulz byl český architekt, narodil se roku 1840 v Praze."
+            "3": "Pražský rodák Josef Schulz (1840–1917) se proslavil novorenesančními stavbami."
+            "4": "Národní divadlo bylo slavnostně otevřeno roku 1881."
+        parameters: {n_passages: 4}
+        target:
+          per_item: {"1": [nezbytná], "2": [zastupitelná], "3": [zastupitelná], "4": [nepodstatná]}
+          label_set: [nezbytná, zastupitelná, nepodstatná]
+        representation: per_item_lines
+        output: "1: nezbytná\n2: zastupitelná\n3: zastupitelná\n4: nepodstatná"
+    limitations: >-
+      Only two-fact questions; distractors are labelled nepodstatná because they do not replace a
+      needed passage, although they may repeat part of one. Conflicting evidence is deferred.
+    related: [sem.multi_passage_qa, ret.grounded_answer, ret.relevance_classify, sem.consolidate]

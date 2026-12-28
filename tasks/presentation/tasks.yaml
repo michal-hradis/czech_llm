@@ -1757,6 +1757,13 @@ tasks:
     input: [{field: question, kind: query}, {field: passages, kind: passages}]
     empty: true
 
+  ret.evidence_select:                  # roles of passages for a stated answer (rag/complementary.py)
+    partition: {}
+    stated: []
+    unstated: {n_passages: the input shows it}
+    input: [{field: question, kind: query}, {field: answer, kind: answer}, {field: passages, kind: candidates}]
+    shuffle: true
+
   ret.query_title:
     partition: {}
     stated:
@@ -1791,8 +1798,11 @@ tasks:
       - param: label_set
         when: {label_set: [binary]}
         text: ["Hodnocení: relevantní, nebo nerelevantní.", "Použij jen „relevantní“ a „nerelevantní“."]
+      - param: criteria                     # the criterion is in the instruction (rag/criteria.py)
+        when: {criteria: [user_defined]}
+        text: ["Za relevantní považuj jen pasáže, {criteria}.", "Zajímají mě jen pasáže, {criteria}; ostatní jsou nerelevantní.", "Kritérium: relevantní jsou pouze pasáže, {criteria}."]
     unstated: {n_candidates: the input shows it, query_style: the input shows it}
-    supported: {criteria: [none]}             # user_defined criteria would have to be stated
+    input_placeholders: [criteria]
     renderings:
       exclude: {label_with_reason: the canonical target has no reason}
     input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
@@ -1823,7 +1833,11 @@ tasks:
       - param: k
         when: {cutoff: [top_k]}
         text: ["Uveď jen {top_k_phrase}.", "Vyber {top_k_phrase}, ostatní vynech.", "Zajímá mě jen {top_k_phrase}."]
+      - param: criteria                     # relevance by the stated criterion (rag/criteria.py)
+        when: {criteria: [user_defined]}
+        text: ["Relevantní jsou jen pasáže, {criteria}.", "Řaď podle tohoto kritéria: hodí se mi jen pasáže, {criteria}.", "Za relevantní považuj jen pasáže, {criteria}."]
     unstated: {n_candidates: the input shows it}
+    input_placeholders: [criteria]
     input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
     shuffle: true
     renderings:

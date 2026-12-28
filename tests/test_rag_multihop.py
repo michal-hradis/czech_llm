@@ -220,6 +220,12 @@ def test_temporal_full_dates_and_order():
     assert comp.parse(cinst, json.dumps({**c, "answer": "Horní Lhota"}, ensure_ascii=False))
     younger = {**c, "question": "Která obec je mladší, Horní Lhota, nebo Dolní Lhota?"}
     assert comp.parse(cinst, json.dumps(younger, ensure_ascii=False))
+    # a comparison needs a number on each side (no "which of them is X" over a shared category)
+    kind = {"question": "Která obec je známá kostelem, Horní Lhota, nebo Dolní Lhota?", "answer": "Horní Lhota",
+            "evidence": [{"passage": 1, "quote": "dnes je známá svým barokním kostelem"},
+                         {"passage": 2, "quote": "dnes je známá rybníkem"}]}
+    with pytest.raises(Reject, match="as a number"):
+        comp.parse(cinst, json.dumps(kind, ensure_ascii=False))
 
 
 # ----------------------------------------------------------------------------- the chain
@@ -281,7 +287,7 @@ TASKS = {
     "sem.multi_passage_qa": {"n": 6, "from_task": "ret.query_generate", "sampler": "multi_hop_from_pair",
                              "generator": "grounded_answer_teacher", "length_words": [40, 200],
                              "parameters": {"n_passages": 3, "reasoning": {"choice": {"bridge": 1, "comparison": 1}}},
-                             "insufficient_share": 0.5, "retrieval_docs": 100},
+                             "insufficient_share": 0.3, "retrieval_docs": 100},
 }
 
 

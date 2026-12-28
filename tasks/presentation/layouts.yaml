@@ -38,6 +38,7 @@ labels:
   search_history: {labels: [Dosavadní vyhledávací dotazy, Již provedená vyhledávání, Předchozí dotazy do vyhledávače], tag: hledani}
   schema: {labels: [Schéma vyhledávání, Popis vyhledávacího rozhraní, Rozhraní vyhledávače], tag: schema}
   passages: {labels: [Pasáže, Nalezené pasáže, Výsledky vyhledávání, Zdroje], tag: pasaze}
+  answer: {labels: [Odpověď, Uvedená odpověď, Odpověď k doložení], tag: odpoved}
   options: {labels: [Možná pokračování, Možnosti, Varianty pokračování], tag: moznosti}
   version_a: {labels: [První verze, Verze 1, Text 1], tag: verze1}
   version_b: {labels: [Druhá verze, Verze 2, Text 2], tag: verze2}

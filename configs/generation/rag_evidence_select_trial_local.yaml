@@ -1,0 +1,30 @@
+# Trial of ret.evidence_select (#35, czech_gen/rag/complementary.py) over the accepted complete
+# linked-pair records of the multi-hop trial (upstream_runs; no new pair inference): the roles
+# nezbytná / zastupitelná / nepodstatná of the passages for the pair answer, with a passage from
+# another pool document that repeats one pair fact in redundant_share of the instances (verified by
+# two grounded answers). Local production teacher (Gemma 4 31B IT FP8).
+#
+#   scripts/gen_chain.sh configs/generation/rag_evidence_select_trial_local.yaml $CZECH_CORPUS_DATA/generation/w2r35-evidence-select-trial "" 1
+name: rag-evidence-select-trial-local
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 3507
+source_rules: [wikipedia_body]
+pool: {sources: [wikipedia, wikisource, psp]}
+upstream_runs: [w2r35-multihop-trial]
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 32
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  ret.evidence_select:
+    n: 300
+    from_task: sem.multi_passage_qa
+    sampler: evidence_select_from_multihop
+    generator: evidence_select_teacher
+    redundant_share: 0.7
+    pair_words: [30, 120]
+    select: {source: [wikipedia]}
