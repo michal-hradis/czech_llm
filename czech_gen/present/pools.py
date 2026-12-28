@@ -152,7 +152,8 @@ def _input_desc(spec_task: dict) -> str:
              "version_a": "a first version of a text divided into numbered segments",
              "version_b": "a second version of the same text, divided differently",
              "source_sentences": "the numbered sentences of an original text",
-             "translated_sentences": "the sentences of its translation, each with an identifier"}
+             "translated_sentences": "the sentences of its translation, each with an identifier",
+             "search_history": "the searches made so far and what they found"}
     return ", ".join(kinds[f["kind"]] for f in spec_task["input"]) or "none (the data are stated after the instruction)"
 
 

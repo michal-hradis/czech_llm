@@ -33,6 +33,7 @@ variants:                    # the record replaced by the same target under anot
   seg.reorder: {anchor_first: 0.2}
   morph.pos_tag: {upos_codes: 0.2, include_punctuation: 0.15, upos_codes+include_punctuation: 0.1}
   ret.relevance_classify: {binary: 0.25}                     # records without a "částečně relevantní" grade
+  corr.abbreviation_expand: {selected: 0.2}                  # #136/#28: only the listed abbreviations (2+ distinct ones)
 balance:                     # caps on a label's share per task (after variants and projections); every record
                              # left out is counted in the manifest (balance, not_exported balance:TASK:VALUE)
   ret.relevance_classify: {max_share: {nerelevantní: 0.5}}  # records where every passage is irrelevant

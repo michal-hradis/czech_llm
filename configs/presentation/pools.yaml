@@ -39,7 +39,7 @@ checks:
   near_duplicate: 0.7            # char-trigram Jaccard at or above which a core duplicates an earlier one
   heldout_similarity: 0.55       # ... or paraphrases a held-out catalogue instruction
   lexicon:                       # at build: a generated core with a word MorfFlex does not know is dropped
-    allow_prefixes: [lemat, koreferen]          # (misspelt imperatives such as "Urč", "vyjmij", "Doplněte"; 3.7 %
+    allow_prefixes: [lemat, koreferen, metadat]          # (misspelt imperatives such as "Urč", "vyjmij", "Doplněte"; 3.7 %
     allow: [staromodně, pojmenovující, absentní, digitizace]   # of the cores of version 1); known valid words
   forbidden:                     # output-format and answer wording: the format clause is composed separately
                                  # (case-sensitive when it starts with a capital letter or a quote/bracket)
@@ -154,6 +154,8 @@ tasks:
         sentence: "split it into sentences"
         paragraph: "split it into paragraphs"
         clause: "split one compound sentence (souvětí) into its clauses (věty: main and subordinate clauses)"
+    judge_cells:                 # #28: the clause cell, added after version 2
+      unit=clause: configs/teachers/gemma-4-31b.openrouter.yaml
   ext.ner:
     brief: "Find the named entities in a Czech text (persons, places, organizations, ...). The entity types to use are listed after the instruction."
     fixed: [which entity types, whether nested entities are included, what to answer when there are none]
@@ -531,3 +533,54 @@ tasks:
         2-3_sentences: "a short summary (two or three sentences, stated separately)"
         max_80_words: "a short summary of limited length (the limit is stated separately)"
     fixed: [the exact length]
+  # ---- #28 / #136 (wave 2): pools for the remaining seed-only tasks over 1,000 examples and the thin
+  # tasks; generated and judged (filter only) by Gemma 4 31B through OpenRouter
+  ret.query_clarify:
+    target: 30
+    judge: configs/teachers/gemma-4-31b.openrouter.yaml
+    brief: "Decide whether a user's search query is specific enough to search well; if it is too vague (unclear which person, place, time or thing is meant), ask the user one short clarifying question. The exact wording of the answer for a clear query is given separately."
+    fixed: [the exact sentence to write when the query is clear enough]
+  ret.evidence_sufficiency:
+    target: 30
+    judge: configs/teachers/gemma-4-31b.openrouter.yaml
+    brief: "Act as a search assistant: from a user's question, the earlier searches and the passages found, decide the next step - answer, search again with a better query, or ask the user what they mean - and give the new query or the clarifying question."
+    fixed: [the output structure and the names of the three decisions]
+  ext.atomic_claims:
+    target: 40
+    judge: configs/teachers/gemma-4-31b.openrouter.yaml
+    brief: "Decompose a Czech text into simple, standalone claims: each claim states one piece of information and is understandable without the text."
+    fixed: [which fields each claim has (kind, supporting sentence), whether only facts are listed, whether inferred claims are included, whether subject-relation-object triples are added]
+  seg.structure_restore:
+    target: 40
+    judge: configs/teachers/gemma-4-31b.openrouter.yaml
+    brief: "Restore the layout of a text whose structure was flattened (copied from a PDF, OCR, stripped markup) without changing its words."
+    cells:
+      elements:
+        all: "restore headings, lists and paragraphs"
+        headings: "headings merged with the following text; put each heading on a line of its own"
+        lists: "list items merged into running text; put each item on its own line as a list"
+        paragraphs: "paragraph breaks were lost; split the text into paragraphs again"
+    fixed: [the markup of headings and list items]
+  corr.ocr_consolidate:
+    target: 30
+    judge: configs/teachers/gemma-4-31b.openrouter.yaml
+    brief: "Several OCR readings (variants) of the same printed text are given, each with different errors; reconstruct the correct text from them without adding anything no variant supports, keeping historical spelling and the line breaks."
+  ext.metadata:
+    target: 30
+    judge: configs/teachers/gemma-4-31b.openrouter.yaml
+    brief: "Extract the document metadata that the text itself shows (title, author, publisher, volume, issue, date, place, document type), typically from the first page or header of a printed document."
+    fixed: [which fields are wanted, the form of the date and place, what to write for a missing value]
+  seg.section_type:
+    target: 30
+    judge: configs/teachers/gemma-4-31b.openrouter.yaml
+    brief: "The blocks of a document are numbered; assign each block its functional type (e.g. heading, body text, caption, advertisement; the allowed types are listed after the instruction)."
+    fixed: [the list of types, what to write for a block of none of the types]
+  cls.taxonomy_generate:
+    target: 30
+    judge: configs/teachers/gemma-4-31b.openrouter.yaml
+    brief: "Propose a small set of categories for a collection of passages, name and briefly describe each category and, depending on the variant, say which passages belong to which category."
+    cells:
+      assign_items:
+        true: "name and describe the categories and assign every passage to one of them"
+        false: "only name and describe the categories, without assigning the passages"
+    fixed: [the number of categories, the naming rules, the order of the answer]
