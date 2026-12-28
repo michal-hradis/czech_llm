@@ -122,6 +122,37 @@ tasks:
     stated: []
     input: [{field: text, kind: text}]
 
+  corr.asr_cleanup:
+    empty: true
+    partition: {}
+    stated:
+      - param: correct_words
+        when: {correct_words: [true]}
+        text: ["Oprav špatně rozpoznaná slova a čísla zapiš slovy.", "Chybně rozpoznaná slova oprav, čísla piš slovy.", "Oprav slova, která přepis zachytil chybně, a číslice přepiš na slova."]
+      - param: correct_words
+        when: {correct_words: [false]}
+        text: ["Slova ponech tak, jak je přepis rozpoznal, i když jsou chybná.", "Rozpoznaná slova neopravuj, i kdyby byla chybná.", "Na samotných slovech nic neměň."]
+      - param: restore_punctuation
+        when: {restore_punctuation: [true]}
+        text: ["Doplň interpunkci a velká písmena.", "Doplň čárky, tečky a další interpunkci i velká písmena.", "Doplň interpunkci a velká písmena na začátku vět a u jmen."]
+      - param: restore_punctuation
+        when: {restore_punctuation: [false]}
+        text: ["Interpunkci ani velká písmena nedoplňuj, piš jen malými písmeny.", "Text nech bez interpunkce a malými písmeny."]
+      - param: remove_disfluencies
+        when: {remove_disfluencies: [true]}
+        text: ["Odstraň zaváhání (ehm, hm), opakovaná slova a nedokončené začátky slov.", "Vypusť zaváhání, zopakovaná slova a useknuté začátky slov."]
+      - param: remove_disfluencies
+        when: {remove_disfluencies: [false]}
+        text: ["Zaváhání, opakování i nedokončené začátky slov ponech.", "Zaváhání a opakovaná slova nevypouštěj."]
+      - param: _fragment
+        when: {remove_disfluencies: [false], restore_punctuation: [true]}
+        note: how a kept false start is written in punctuated text
+        text: ["Nedokončený začátek slova zakonči spojovníkem (např. „zá-“).", "Useknutý začátek slova označ spojovníkem, např. „po-“."]
+      - param: _keep
+        note: the speaker's wording, fillers and colloquial forms stay
+        text: ["Jinak formulace řečníka neměň, ani hovorové tvary a slova jako „no“ nebo „jako“.", "Hovorové tvary a slova řečníka ponech."]
+    input: [{field: text, kind: text}]
+
   corr.grammar_correct:
     empty: true
     partition: {}
@@ -453,6 +484,21 @@ tasks:
     input: [{field: text, kind: text}]
 
   # ------------------------------------------------------------------ segmentation
+  seg.discourse_relation:
+    partition: {}
+    stated:
+      - param: label_set
+        text: ["Vyber jednu z možností: {label_set}.", "Možnosti: {label_set}.", "Odpověz jedním z označení: {label_set}."]
+      - param: _direction
+        note: what the directional labels mean
+        text: ["„příčina“ znamená, že druhý úsek uvádí příčinu prvního, „důsledek“, že uvádí jeho důsledek, a „časová následnost“, že popisuje, co nastalo potom.",
+               "Druhý úsek se posuzuje vzhledem k prvnímu: „příčina“ = druhý úsek vysvětluje, proč nastal první; „důsledek“ = druhý úsek z prvního vyplývá; „časová následnost“ = druhý úsek popisuje pozdější děj."]
+    unstated: {connective: the input shows it}
+    supported: {connective: [kept], multi_label: [false]}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason, label_list: one label per pair (multi_label false)}
+    input: [{field: segment_a, kind: segment_a}, {field: segment_b, kind: segment_b}]
+
   seg.reorder:
     partition: {unit: [sentence, line, paragraph]}
     stated:
@@ -1895,6 +1941,19 @@ tasks:
     input: [{field: text_a, kind: text_a}, {field: text_b, kind: text_b}]
     renderings:
       exclude: {label_with_reason: no format clauses for a reason yet (the target keeps the explanation)}
+
+  sem.temporal_causal:
+    partition: {relation_type: [temporal, causal_conditional]}
+    stated:
+      - param: _labels
+        note: the label set of the relation type is part of the output specification
+        text: ["Odpověz jednou z možností: {label_set}.", "Možnosti: {label_set}.", "Vyber jedno z označení: {label_set}."]
+      - param: _events
+        note: the events are the given phrases of the text
+        text: ["Událost A a událost B jsou uvedené úryvky textu.", "A a B označují děje popsané uvedenými úryvky."]
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: text, kind: text}, {field: event_a, kind: event_a}, {field: event_b, kind: event_b}]
 
   sem.assertion_status:
     partition: {}

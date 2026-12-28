@@ -1729,20 +1729,20 @@ Related: `corr.abbreviation_expand`, `ext.temporal_expressions`
 
 ### `corr.asr_cleanup` – Úprava přepisu mluvené řeči
 
-Correct a noisy ASR transcript and, when requested, remove disfluencies (hesitations, repetitions, false starts) while keeping the wording.
+Correct a noisy ASR transcript (recognition errors, digits, missing punctuation and capitals) and, when requested, remove disfluencies (hesitations, repetitions, false starts) while keeping the speaker's wording and register.
 
 | | |
 |---|---|
 | Priority / feasibility | P3 / medium |
 | Inputs | `text`: transcript of speech |
-| Sources | resources: `dataset_contemporary`, `ud_czech`, `teacher_llm`; select: genre: spoken; unit: passage; length: 20–300 words. PDTSC (UD PDT spoken part) and psp.cz stenographic records give clean spoken-style text; ASR noise is simulated by phonetically motivated substitutions (ě/je, i/y, assimilation), lowercasing, punctuation removal and inserted hesitations ("ehm", "no", "jako", repetitions). |
-| Canonical target | `text_edit` |
+| Sources | resources: `dataset_contemporary`, `ud_czech`, `morfflex`, `teacher_llm`; select: genre: spoken, administrative; source: ud, psp; text_origin: transcription, born_digital; unit: passage; length: 20–300 words. Clean spoken transcriptions: the PDTSC dialogues of UD Czech-PDT (edited transcriptions with UD annotation) and born-digital psp.cz stenographic records (one speech, without the speaker line). ASR noise is a recorded plan: real-word homophone confusions checked against MorfFlex (i/y after b f l m p s v z, mě/mně, s/z, final voicing), number words in digits, inserted hesitations, repetitions and false starts, lower case without punctuation. Written discussions (iDNES comments) are not clean references and are not used. |
+| Canonical target | `text_edit` – At least one of the three operations is requested. The target is the original transcription in the requested view; nothing else changes (colloquial forms stay). |
 | Representations | **corrected_text** (default), edit_list |
-| Generation | **deterministic** – Corrupt clean spoken-style text; the clean text is the target (with injected disfluencies removed only when remove_disfluencies=true). |
+| Generation | **deterministic** – Corrupt clean spoken-style text with a recorded noise plan; the target is the clean text with exactly the requested corrections undone (czech_gen/det/asr.py). |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `remove_disfluencies` (True, False) – must be explicitly requested; `restore_punctuation` (True, False)
+**Parameters:** `remove_disfluencies` (True, False) – must be explicitly requested; `restore_punctuation` (True, False) – false = the output stays lower case without punctuation; `correct_words` (True, False) – false = recognized words are kept as they are (only punctuation, case or disfluencies change)
 
 **Validation:** target – corruption inverse is exact. Format – content words of the output match the target. Metric – WER against target; disfluency removal recall.
 
@@ -1750,10 +1750,12 @@ Correct a noisy ASR transcript and, when requested, remove disfluencies (hesitat
 
 **Instruction seeds:**
 
-- „Oprav chyby automatického přepisu řeči a doplň interpunkci. Výplňková slova a opakování ponech.“ *(descriptive)*
-- „Uprav přepis: odstraň zaváhání, opakování a výplňková slova, ale formulace řečníka jinak neměň.“ *(descriptive)*
+- „Oprav chyby automatického přepisu řeči a doplň interpunkci. Zaváhání a opakování ponech.“ *(descriptive)*
+- „Uprav přepis: odstraň zaváhání (ehm, hm), opakovaná slova a nedokončené začátky slov, ale formulace řečníka jinak neměň.“ *(descriptive)*
+- „Toto je automatický přepis řeči. Oprav špatně rozpoznaná slova a čísla zapiš slovy. Interpunkci ani velká písmena nedoplňuj.“ *(explicit_output)*
+- „Uprav automatický přepis mluvené řeči.“ *(terse)*
 
-**Example 1** (representation `corrected_text`; remove_disfluencies: True; restore_punctuation: True):
+**Example 1** (representation `corrected_text`; remove_disfluencies: True; restore_punctuation: True; correct_words: True):
 
 ```text
 no takže ehm já bych chtěl jako říct že ten ten zákon je je špatně napsanej
@@ -1762,10 +1764,22 @@ no takže ehm já bych chtěl jako říct že ten ten zákon je je špatně naps
 Output:
 
 ```text
-Já bych chtěl říct, že ten zákon je špatně napsanej.
+No takže já bych chtěl jako říct, že ten zákon je špatně napsanej.
 ```
 
-**Limitations:** Colloquial forms ("napsanej") are not errors and are kept; standardizing them is rw.register_transfer.
+**Example 2** (representation `corrected_text`; remove_disfluencies: False; restore_punctuation: True; correct_words: True):
+
+```text
+na schůzi přišlo 5 poslanců a všichni ehm bili spokojeni
+```
+
+Output:
+
+```text
+Na schůzi přišlo pět poslanců a všichni ehm byli spokojeni.
+```
+
+**Limitations:** Colloquial forms ("napsanej") are not errors and are kept; standardizing them is rw.register_transfer. Lexical fillers (no, jako, prostě) are words of the transcription and are never removed. The noise is synthetic: real recognizers also make non-homophone errors and segment words differently. PDTSC is CC BY-NC-SA (noncommercial, local use only).
 
 Related: `corr.punctuation_restore`, `rw.register_transfer`
 
@@ -4063,6 +4077,7 @@ Determine the temporal order of two events mentioned in a text, or their causal/
 | Canonical target | `labels` – causal_conditional uses label_set ["A je příčinou B", "B je příčinou A", "A je podmínkou B", "B je podmínkou A", "bez příčinné souvislosti"], set in the example target. |
 | Representations | **label_only** (default), json, label_with_reason |
 | Generation | **hybrid** – Labels from PDiT annotation and explicit dates/connectives (deterministic mapping); teacher labels for implicit relations, kept only with judge agreement. |
+| Route `explicit_connective` | **annotation** – Two clauses of one PDT-C sentence joined by an explicit connective from a fixed table (protože, pokud, když, kdyby, poté co, než, jakmile, zatímco, takže, neboť) whose tectogrammatical functor in UD Czech-PDT agrees (CAUS, COND, TWHEN, CSQ, REAS); the events are the two clauses as verbatim phrases (without the connective), in a seeded A/B order (czech_gen/det/discourse.py). "nelze určit" and "bez příčinné souvislosti" are not produced. PDT-C is noncommercial. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
@@ -4766,6 +4781,7 @@ Identify the discourse relation between two adjacent segments (contrast, cause/e
 | Canonical target | `labels` – The default label set; examples may rename or subset it (always with bez vztahu or jiné). acceptable alternatives are stored per item (labels.alternatives) for ambiguous pairs. |
 | Representations | **label_only** (default), label_list, json, label_with_reason |
 | Generation | **hybrid** – Annotation (PDiT) and deterministic connective-based labels where available; teacher for the rest, checked by the judge. Ambiguous pairs get a set of acceptable labels instead of a single one. |
+| Route `explicit_connective` | **annotation** – connective kept. A PDT-C sentence cut at the comma before or after a clause whose explicit connective (fixed table) agrees with its tectogrammatical functor (protože + CAUS, pokud/když + COND, poté co / než + TWHEN, ačkoli + CNCS, zatímco + CONTRD, takže + CSQ, neboť + REAS, ale + ADVS), or two adjacent sentences of a paragraph whose second one starts with an unambiguous connective (Proto, Přesto, Naopak, Například, Potom, Avšak, ...; "totiž" second). bez vztahu: sentences of two documents of the same treebank and genre. rozvedení and shrnutí are not produced; removed and implicit connectives are not generated (czech_gen/det/discourse.py). PDT-C is noncommercial. |
 | Evaluation | reference, silver – PDiT gold where available |
 | Benchmark candidate | no |
 

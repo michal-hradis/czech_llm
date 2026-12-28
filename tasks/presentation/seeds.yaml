@@ -31,6 +31,10 @@ seeds:
     3: {when: {return: [clean_text]}}
     4: {when: {return: [clean_text], artifact_types: [running_head, page_number]}}
     5: {when: {return: [removed_lines]}}
+  corr.asr_cleanup:
+    0: {when: {correct_words: [true], restore_punctuation: [true], remove_disfluencies: [false]}, states: [correct_words, restore_punctuation, remove_disfluencies]}
+    1: {when: {remove_disfluencies: [true], correct_words: [false]}, states: [remove_disfluencies, correct_words]}
+    2: {when: {correct_words: [true], restore_punctuation: [false]}, states: [correct_words, restore_punctuation]}
   corr.capitalization_restore:
     1: {renderings: [unchanged_marker], format: own}
     3: {when: {corruption: [lowercase]}}
@@ -236,6 +240,9 @@ seeds:
   ret.relevant_span_highlight:
     0: {when: {max_spans: [one]}, states: [max_spans], renderings: [span_list], format: own}
     1: {when: {max_spans: [all], granularity: [sentence]}, states: [granularity], renderings: [span_list]}
+  sem.temporal_causal:
+    0: {when: {relation_type: [temporal]}, states: [_labels], renderings: [label_only], format: own}
+    1: {when: {relation_type: [causal_conditional]}}
   seg.insertion_point:
     0: {when: {unit: [sentence]}, renderings: [ids], format: own}
     1: {when: {unit: [sentence]}}
@@ -287,6 +294,8 @@ seeds:
     2: {when: {segmentation: [resegmented, lines]}}
   seg.intruder:
     0: {when: {unit: [sentence], may_be_none: [true]}, states: [may_be_none], renderings: [ids], format: own}
+  seg.discourse_relation:
+    0: {states: [label_set]}
   seg.reorder:
     0: {when: {unit: [sentence]}}
   seg.topic_segment:
