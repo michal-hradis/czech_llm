@@ -323,7 +323,9 @@ class StudentResponseSampler(UpstreamSampler):
 
     Spec: from_runs (the upstream runs of the candidates), candidates (candidate files), assess
     (exact | semantic), models (optional: only these students), decoding (optional: greedy |
-    sample), max_errors (exact, default 5), max_words (request and response, default 900)."""
+    sample), max_errors (exact, default 5), max_words (request and response, default 900),
+    prefer_flawed (exact: a candidate with errors first, when the document has one; feedback given
+    always needs one)."""
     name = "student_response"
     version = VERSION
     salt = "student"
