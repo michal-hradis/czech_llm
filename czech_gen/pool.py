@@ -6,6 +6,14 @@ demonstration. `get()` of an excluded or unknown id raises. Records are checked 
 validation (`validate.check_sources`), so a sampler that bypassed the pool is caught.
 
 The pool reads only the configured splits (default: train). The test split is never read.
+
+**Resource documents** (`add_resource_documents`, run config `resource_documents: [name]`): texts
+of a lexical resource made into documents (e.g. the Czech Wiktionary entries of
+czech_gen.wiktionary, whose usage examples are the contexts of lex.word_sense). They pass the
+exclusions and the split selection like dataset documents (a resource assigns its own splits),
+are returned by `get()`, but never by `docs()` and only by an `eligible()` selection that names
+their source explicitly (`select: {source: [wiktionary]}`), so no other task samples them, also
+not as distractors or demonstrations.
 """
 
 from __future__ import annotations
@@ -126,6 +134,8 @@ class SourcePool:
         self.base = base          # build.json `base`: the version whose documents this one carries unchanged
         self.excluded: Counter = Counter()
         self._docs: dict[str, dict] = {}
+        self._resource: dict[str, dict] = {}
+        self.resources: dict[str, dict] = {}
         for d in docs:
             why = exclusions.reason(d)
             if why is None and d.get("split") not in splits:
@@ -177,15 +187,45 @@ class SourcePool:
         try:
             return self._docs[doc_id]
         except KeyError:
+            pass
+        try:
+            return self._resource[doc_id]
+        except KeyError:
             raise ExcludedDocument(f"{doc_id} is not in the pool (excluded, another split, or unknown)") from None
 
     def docs(self) -> list[dict]:
+        """The dataset documents (resource documents are not included)."""
         return [self._docs[k] for k in sorted(self._docs)]
 
     def eligible(self, select: dict) -> list[dict]:
         """Documents matching a selection: genre / text_origin / period / source value lists and
-        `requires` flags (all must hold)."""
-        return [d for d in self.docs() if matches(d, select)]
+        `requires` flags (all must hold). Resource documents only when the selection names their
+        source."""
+        out = [d for d in self.docs() if matches(d, select)]
+        named = set(select.get("source") or ())
+        if named and self._resource:
+            out += [self._resource[k] for k in sorted(self._resource)
+                    if self._resource[k]["source"] in named and matches(self._resource[k], select)]
+        return out
+
+    def add_resource_documents(self, docs: Iterable[dict], name: str, sha256: str | None = None) -> dict:
+        """Add the documents of a lexical resource (see the module docstring). Each needs an id,
+        text, source, component, split and license like a dataset document; excluded documents
+        and other splits are dropped and counted. Returns {name, sha256, documents, excluded}."""
+        n, excl = 0, Counter()
+        for d in docs:
+            why = self.exclusions.reason(d)
+            if why is None and d.get("split") not in self.splits:
+                why = f"split_not_selected:{d.get('split')}"
+            if why:
+                excl[why] += 1
+                continue
+            if d["id"] in self._docs or d["id"] in self._resource:
+                raise ValueError(f"duplicate document id {d['id']}")
+            self._resource[d["id"]] = d
+            n += 1
+        self.resources[name] = {"sha256": sha256, "documents": n, "excluded": dict(sorted(excl.items()))}
+        return {"name": name, **self.resources[name]}
 
     def apply_source_rules(self, rules) -> dict:
         """Keep the prefix a source rule (SOURCE_RULES) chooses of each document's text. The
@@ -214,4 +254,5 @@ class SourcePool:
         return {"dataset_version": self.dataset_version, "dataset_build_sha256": self.dataset_build_sha256,
                 "splits": list(self.splits), "exclusions": self.exclusions.summary(),
                 "documents": len(self._docs), "excluded": dict(sorted(self.excluded.items())),
-                **({"source_rules": self.source_rules} if getattr(self, "source_rules", None) else {})}
+                **({"source_rules": self.source_rules} if getattr(self, "source_rules", None) else {}),
+                **({"resource_documents": self.resources} if self.resources else {})}
