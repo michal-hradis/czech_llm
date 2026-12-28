@@ -110,6 +110,8 @@ Routes outside the matrix (no or too few validation cases): `ext.entity_link`,
 
 ## Decisions for phase 4
 
+Explained in plain terms, with proposals and the sample of the weak routes: [next-steps.md](next-steps.md).
+
 1. **Teacher:** Gemma 31B FP8 on both GPUs (two replicas) for every route. Proposed; needs no new
    serving set-up.
 2. **Weak routes (⚠):** choose per route: (a) generate as planned and accept the lower quality;
