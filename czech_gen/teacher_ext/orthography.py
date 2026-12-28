@@ -66,7 +66,7 @@ ORTHOGRAPHY_EN = {
                 "\"pravdiví\", \"tjm\" -> \"tím\"), consonantal y -> j (\"ney\" -> \"nej\", \"kraygem\" "
                 "-> \"krajem\"), ss / ſſ -> š (\"wssecko\" -> \"všecko\", \"nasse\" -> \"naše\"), "
                 "cž -> č, rž -> ř, ſ -> s, ľ -> l, ou or au at the start of a word -> ú (\"ouřad\", \"auřad\" -> \"úřad\"), "
-                "final -sť -> -st (\"radosť\" -> \"radost\"), cy -> ci (\"Otcy\" -> \"Otci\"), = at a line end -> -. Apply them to every word.",
+                "final -sť -> -st (\"radosť\" -> \"radost\"), y after c, s, z -> i where current spelling has i (\"Otcy\" -> \"Otci\", \"pokusyla\" -> \"pokusila\", \"mezy\" -> \"mezi\"), the conjunction y -> i, = at a line end -> -. Apply them to every word.",
     "19th_century": "The text is in 19th-century Czech orthography (e.g. s/z in prefixes and loanwords "
                     "such as \"sjednati\", \"analysa\", \"these\"; ie, older length marks).",
     "early_20th_century": "The text is in early 20th-century Czech orthography (e.g. s for z in loanwords "
@@ -381,7 +381,8 @@ VOWELS = "aeiouyáéíóúůýě"
 STRICT_RULES = {
     "bratrsky": [("w", "v"), ("g", "j"), ("j", "í"), ("au", "ou"), ("ss", "š"), ("ſſ", "š"), ("sſ", "š"),
                  ("ſs", "š"), ("ſ", "s"), ("ß", "ss"), ("cž", "č"), ("rž", "ř"), ("ie", "í"), ("=", "-"),
-                 ("^ou", "ú"), ("^au", "ú"), ("sť$", "st"), ("uw$", "ův"), ("uv$", "ův"), ("cy", "ci"), ("cý", "cí")]
+                 ("^ou", "ú"), ("^au", "ú"), ("sť$", "st"), ("uw$", "ův"), ("uv$", "ův"), ("cy", "ci"), ("cý", "cí"), ("sy", "si"), ("sý", "sí"), ("zy", "zi"), ("zý", "zí"),
+                 ("^y$", "i")]
                 + [(v + "y", v + "j") for v in VOWELS if v != "y"],
     "19th_century": [("ſ", "s"), ("=", "-"), ("th", "t"), ("ph", "f")]
                     + [(a + "s" + b, a + "z" + b) for a in VOWELS for b in VOWELS],
@@ -500,19 +501,32 @@ def left_old(text: str) -> list[str]:
     return [w for w in words(text) if w[:1].islower() and _LEFT.search(w)]
 
 
+# bratrský spellings that are current words with another meaning: in a bratrský passage they are
+# the old spelling (gest = jest, not "gesto"; gen = jen)
+BRATRSKY_HOMOGRAPHS = {"gest": "jest", "gen": "jen", "Gest": "Jest", "Gen": "Jen"}
+
+
 def left_unnormalized(text: str, orthography: str = "bratrsky") -> list[str] | None:
-    """Lower-case words of a target that the lexicon does not know as standard forms while one of
-    their rewrites by the orthography's rules is one (geho -> jeho, gj -> jí, nenj -> není): the
-    teacher left them in the old spelling. None when no lexicon is installed (check not made)."""
+    """Words of a target that the lexicon does not know as standard forms while one of their
+    rewrites by the orthography's rules is one (geho -> jeho, gj -> jí, nenj -> není, Čtwrtek ->
+    Čtvrtek; a capitalized word counts when its rewrite is a known form in either case), and the
+    bratrský homographs (gest, gen): the teacher left them in the old spelling. None when no
+    lexicon is installed (check not made)."""
     lex = _lexicon()
     if lex is None:
         return None
     rules = STRICT_RULES.get(orthography, STRICT_RULES["19th_century"])
     out = []
     for w in dict.fromkeys(words(text)):
-        if not w[:1].islower() or len(w) < 2 or _standard(lex, w):
+        if orthography == "bratrsky" and w in BRATRSKY_HOMOGRAPHS:
+            out.append(w)
             continue
-        if any(_standard(lex, c) for c in rule_rewrites(w, rules)):
+        if len(w) < 2 or not w[:1].isalpha() or _standard(lex, w) or (w[:1].isupper() and _standard(lex, w.lower())):
+            continue
+        cands = rule_rewrites(w.lower(), rules)
+        if w[:1].isupper():
+            cands |= {c[:1].upper() + c[1:] for c in cands}
+        if any(_standard(lex, c) for c in cands):
             out.append(w)
     return out
 

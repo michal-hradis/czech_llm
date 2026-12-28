@@ -380,7 +380,10 @@ class CorpusPhraseContext(_CorpusSentences):
 
 # Archaic forms so common in 19th-century prose that they would make most instances: kept with
 # this probability (the smoke run without it gave "jest" in two thirds of the instances).
-FREQUENT = {"jest": 0.08, "neb": 0.3, "sou": 0.3}
+FREQUENT = {"jest": 0.04, "neb": 0.3, "sou": 0.3}
+# Forms whose Wiktionary archaic senses miss their usual archaic use (the trial glossed "aneb"
+# as "jinými slovy" where it means "nebo"; "ana" is also an interjection): never candidates.
+UNRELIABLE = {"aneb", "ana"}
 
 
 class ArchaismCandidates(DetSampler):
@@ -406,7 +409,7 @@ class ArchaismCandidates(DetSampler):
         found, forms = [], set()
         for m in _WORD.finditer(text, span[0], span[1]):
             w = m.group()
-            if not w.islower() or w in forms or w not in arch:
+            if not w.islower() or w in forms or w not in arch or w in UNRELIABLE:
                 continue
             if w in FREQUENT and ctx.u(task["id"], "frequent", doc["id"], w) >= FREQUENT[w]:
                 continue                        # keep "jest" from filling the task

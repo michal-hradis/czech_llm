@@ -495,6 +495,7 @@ def test_strict_orthography_rules():
     assert t("w", "v", "19th_century") is None                  # w only in the older orthography
     assert left_old("Pan Wagner přišel s kterau") == ["kterau"]
     assert t("oučel", "účel", "bratrsky") and t("radosť", "radost", "bratrsky") and t("předkuw", "předkův", "bratrsky")
+    assert t("pokusyla", "pokusila", "bratrsky") and t("y", "i", "bratrsky") and t("my", "mi", "bratrsky") is None
     assert t("kouř", "kúř", "bratrsky") is None and t("chuť", "chut", "bratrsky") is None   # positional rules only
 
 
@@ -510,7 +511,8 @@ class _Lex:
 def test_left_unnormalized(monkeypatch):
     from czech_gen.teacher_ext import orthography as O
     monkeypatch.setattr(O, "_LEX", _Lex({"jeho", "není", "dům", "pán", "jest", "pak"}))
-    assert O.left_unnormalized("Geho dům geho pán nenj, jest pak xqz.") == ["geho", "nenj"]
+    assert O.left_unnormalized("Geho dům geho pán nenj, jest pak xqz.") == ["Geho", "geho", "nenj"]
+    assert O.left_unnormalized("Dům gest Pán.") == ["gest"]                  # a bratrský homograph
     gen = StrictOrthographyTeacher(None)
     rec = {"input": {"text": "Pán geho dům."}, "parameters": {"orthography": "bratrsky"}, "sources": []}
     with pytest.raises(Reject, match="old spelling: geho"):
