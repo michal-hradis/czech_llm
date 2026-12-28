@@ -62,7 +62,7 @@ silently dropped.
 | `formats.yaml` | per rendering: 2–3 equivalent format clauses (the first is the catalogue's), optional empty-answer clauses; `optional` marks plain-text renderings whose clause may be left out in terse and user-request styles |
 | `layouts.yaml` | instruction position, input wrappers (label, quotes, XML tag, code fence, bare), field labels, id schemes and decorations, with shares |
 | `seeds.yaml` | how the catalogue's instruction seeds enter the pools: the cells they presuppose, the parameters they state, the renderings their wording fixes, their own output format, exclusions |
-| `pools/<task>.yaml` | the core pool of a task (generated; see below). 23 tasks have one; the other presented tasks draw only from their catalogue seeds |
+| `pools/<task>.yaml` | the core pool of a task (generated; see below). Most presented tasks have one; the other presented tasks draw only from their catalogue seeds |
 | `pools/report.md`, `report.json` | coverage, counts and deduplication of the pools |
 
 The spec version (`presentation_version` in every example's meta) is a hash of these files and
@@ -240,6 +240,16 @@ uv run czech-gen pools build --out DIR                              # tasks/pres
   own words and leaves only the exact label words to the stated clause. Tasks whose input
   placeholder has no stated clause require it in the core (`ext.schema_records` `{schema}`,
   `sum.focused` `{focus}`, `ret.query_classify` `{label_set}`).
+* **Wave 2 (#28, #136).** New cells `seg.split` unit=clause and `corr.abbreviation_expand`
+  scope=selected (judged by Gemma via `judge_cells`), and pools for eight tasks that had only
+  catalogue seeds (`ret.query_clarify`, `ret.evidence_sufficiency`, `ext.atomic_claims`,
+  `seg.structure_restore`, `corr.ocr_consolidate`, `ext.metadata`, `seg.section_type`,
+  `cls.taxonomy_generate`, target 30–40), generated and judged by Gemma 4 31B. Merged into the
+  existing pools by cell (other cells unchanged). After the build, generated cores of `ext.metadata`
+  that ask for "all" metadata (the fields are stated per record) and of `ext.atomic_claims` that ask
+  only for facts (opinions and assumptions are claims too) were removed. `metadat*` is on the
+  lexicon allow list. `comp.filter_sort_extract` keeps its seven catalogue seeds (two placeholders
+  in every core).
 * **Lexicon check (build).** The judge lets misspelt or invented forms through ("Urč", "vyjmij",
   "Doplněte", "vyestrahovat"). `checks.lexicon` drops at build a generated core with a word that
   MorfFlex does not know, minus an allow list of valid technical words (`lemata`, `koreference`).

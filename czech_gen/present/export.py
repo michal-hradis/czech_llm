@@ -32,6 +32,8 @@ parameter value whose target follows exactly from the annotation (no added recor
     seg.reorder             anchor_first (the instruction names the first item; the order is unchanged)
     morph.pos_tag           tag_names upos_codes, include_punctuation (the same tokens, rendered so)
     ret.relevance_classify  label_set binary (only records without a "částečně relevantní" grade)
+    corr.abbreviation_expand scope selected (the instruction lists some of the abbreviations; only
+                            those are expanded, #136)
 
 Records stating ret.query_generate lexical_overlap=avoid are checked again with the current
 gate (`overlap_gate`, #136), whatever generator version made them: a record whose queries share a
@@ -73,6 +75,7 @@ from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 
 from ..exclusions import extra_exclusion_problem
 from ..heldout import training_problem
+from ..pilot import REDISTRIBUTION_ORDER
 from ..store import read_records
 from ..target_spans import dedupe
 from ..teacher_tasks import DEICTIC, cut_ranking, rerank_problems, shared_terms, top_k_values
@@ -409,7 +412,34 @@ def variant_binary(rec: dict) -> dict | None:
     return out
 
 
+def variant_selected_abbreviations(rec: dict, rng: random.Random) -> dict | None:
+    """corr.abbreviation_expand with scope selected (#136): the instruction lists some of the
+    abbreviations of the input (input `abbreviations`, every occurrence of each), only their
+    edits are kept and the others stay abbreviated in the target. Records with fewer than two
+    distinct abbreviations do not apply."""
+    p, t = rec["parameters"], rec["target"]
+    edits = t.get("edits") or []
+    if p.get("scope", "all") != "all" or p.get("inflect") is False:
+        return None
+    kinds = list(dict.fromkeys(e["original"] for e in edits))
+    if len(kinds) < 2:
+        return None
+    chosen = set(rng.sample(kinds, rng.randint(1, len(kinds) - 1)))
+    keep = [e for e in edits if e["original"] in chosen]
+    out = copy.deepcopy(rec)
+    out["parameters"]["scope"] = "selected"
+    out["input"]["abbreviations"] = ", ".join(k for k in kinds if k in chosen)
+    out["target"]["edits"] = copy.deepcopy(keep)
+    src, cur, parts = rec["input"]["text"], 0, []
+    for e in keep:
+        parts += [src[cur:e["start"]], e["replacement"]]
+        cur = e["end"]
+    out["target"]["text"] = "".join(parts) + src[cur:]
+    return out
+
+
 VARIANTS = {
+    "corr.abbreviation_expand": {"selected": lambda r, rng: variant_selected_abbreviations(r, rng)},
     "ret.rerank": {"relevant_only": lambda r, rng: variant_cutoff(r, "relevant_only", rng),
                    "top_k": lambda r, rng: variant_cutoff(r, "top_k", rng)},
     "seg.reorder": {"anchor_first": lambda r, rng: variant_anchor_first(r)},
@@ -757,6 +787,14 @@ def epoch_examples(presenter: Presenter, records: list[dict], *, epoch: int = 0,
         yield from st.extra(records, epoch)
 
 
+def redistribution_class(sources: list[dict]) -> str:
+    """The most restrictive license.redistribution class among an example's sources (#28: e.g.
+    the noncommercial PDT-C records of the discourse routes): counted per export in the manifest
+    (counts.redistribution); every source keeps its own class in meta.sources."""
+    have = {s.get("redistribution") or "unknown" for s in sources}
+    return next((c for c in REDISTRIBUTION_ORDER if c in have), "unknown")
+
+
 def export(runs: list[str | Path], out: Path, config: dict | None = None, presenter: Presenter | None = None,
            allow_smoke: bool = False) -> dict:
     """Export the runs. Only production records with the configured dataset and benchmark
@@ -769,7 +807,7 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                        _dropped(cfg.get("drop_records")))
     counts: dict[str, Counter] = {k: Counter() for k in ("task", "rendering", "style", "core_origin", "scheme",
                                                           "wrapper", "skipped", "demonstration", "projection",
-                                                          "variant", "core", "relabel")}
+                                                          "variant", "core", "relabel", "redistribution")}
     records = overlap_gated(records, not_exported, counts["relabel"])
     # overlapping human targets of the writing routes (#137, czech_gen.target_spans): one kept
     records, target_overlap = dedupe(records, cfg["target_overlap"], seed, not_exported) \
@@ -828,6 +866,7 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                 counts["scheme"][(m.get("ids") or {}).get("scheme", "none")] += 1
                 counts["wrapper"][m["layout"]["wrapper"]] += 1
                 counts["core"][f"{rec['task_id']}:{m['core']['id']}"] += 1
+                counts["redistribution"][redistribution_class(m.get("sources") or [])] += 1
                 if m.get("demonstration"):
                     counts["demonstration"][rec["task_id"]] += 1
     manifest = {

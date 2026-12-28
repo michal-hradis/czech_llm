@@ -1656,7 +1656,7 @@ Expand abbreviations in context, in the correct grammatical form (e.g. "v r. 192
 | | |
 |---|---|
 | Priority / feasibility | P2 / medium |
-| Inputs | `text`: passage containing abbreviations |
+| Inputs | `text`: passage containing abbreviations; `abbreviations`: scope selected only: the abbreviations to expand, comma-separated, as the instruction lists them (every occurrence of each) |
 | Sources | resources: `dataset_historical`, `dataset_contemporary`, `abbreviation_list`, `teacher_llm`; unit: passage; length: 10–200 words. Select passages with at least one abbreviation from the list; historical administrative text (psp.cz) is rich in them. |
 | Canonical target | `text_edit` – Edits are exactly the abbreviation spans. |
 | Representations | **corrected_text** (default), edit_list, edit_json |
@@ -4477,8 +4477,8 @@ Split running text into sentences, paragraphs or clauses (unit parameter) withou
 | | |
 |---|---|
 | Priority / feasibility | P2 / high |
-| Inputs | `text`: passage whose segment boundaries were removed (sentences joined on one line, paragraph breaks removed, or OCR lines joined), 20-300 words |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `ud_czech`, `sentence_splitter`; select: text_origin: born_digital, transcription, ocr_corrected, ocr; unit: passage; length: 20–300 words. Sentence boundaries: UD documents (requires ud_annotation; gold sentence segmentation, including hard cases such as "r. 1852", "12. března", "prof.") and edited text split with the sentence_splitter, kept only where splitter and UDPipe agree. Paragraph boundaries: documents with the paragraphs flag (Wikipedia, Wikisource, psp.cz); the original blank-line breaks are the target. Sample passages rich in abbreviations and ordinal numbers (historical administrative text, psp.cz) at least 30 % of the time. |
+| Inputs | `text`: passage whose segment boundaries were removed (sentences joined on one line, paragraph breaks removed, or laid out as an OCR-like column), 20-300 words; for clauses one compound sentence of 8 or more words |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `ud_czech`, `sentence_splitter`; select: text_origin: born_digital, transcription, ocr_corrected, ocr; unit: passage; length: 8–300 words. Sentence boundaries: UD documents (requires ud_annotation; gold sentence segmentation, including hard cases such as "r. 1852", "12. března", "prof.") and edited text split with the sentence_splitter, kept only where splitter and UDPipe agree. Paragraph boundaries: documents with the paragraphs flag (Wikipedia, Wikisource, psp.cz); the original blank-line breaks are the target. Sample passages rich in abbreviations and ordinal numbers (historical administrative text, psp.cz) at least 30 % of the time. Clauses (#28): one UD sentence of two or more contiguous clauses (main and subordinate clauses from the manual dependencies, the morph.syntax_constituents rules), cut where each clause begins. ocr_lines (#28): the joined segments laid out as one unhyphenated column, whose line breaks are not boundaries. Use length_words of at least 20 for sentences and paragraphs. |
 | Canonical target | `segmentation` – Boundaries are character offsets in the input; segments concatenate to the input up to whitespace. Labels and titles are not used. |
 | Representations | **line_per_segment** (default), blank_line_separated, separator_tag, numbered_segments, json_segments |
 | Generation | **deterministic** – Take the gold segmentation (UD sentence ids, source paragraph breaks) and join the segments with a single space (or keep the OCR line breaks); the original segmentation is the target. Clauses come from UD dependency subtrees of finite verbs and are used only when the clause span is contiguous. |
@@ -4496,6 +4496,9 @@ Split running text into sentences, paragraphs or clauses (unit parameter) withou
 - „Rozděl text na jednotlivé věty. Znění textu neměň.“ *(terse)*
 - „Text ztratil původní členění na odstavce. Urči, kde začínají jednotlivé odstavce, a text jimi rozděl. Slova, interpunkci ani jejich pořadí neměň.“ *(descriptive)*
 - „Potřebuju tenhle přepis rozsekat po větách, ale pozor na zkratky a data, za kterými věta nekončí.“ *(user_request)*
+- „Rozděl souvětí na jednotlivé věty (hlavní i vedlejší). Slova ani interpunkci neměň.“ *(terse)*
+- „Toto souvětí se skládá z několika vět. Rozděl ho na jednotlivé věty tak, jak jdou za sebou; čárku ponech u věty před ní a znění neměň.“ *(descriptive)*
+- „Potřebuju to souvětí rozdělit na jednotlivé věty, můžeš mi s tím pomoct?“ *(user_request)*
 
 **Example 1** (representation `line_per_segment`; unit: sentence; input_layout: single_line):
 

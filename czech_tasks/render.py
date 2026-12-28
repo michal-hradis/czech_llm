@@ -18,6 +18,7 @@ whitespace).
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .catalogue import find_occurrence
@@ -545,9 +546,11 @@ def _segmentation(rendering, t, source, opts):
             raise NotDetermined("separator_tag needs the source")
         out, cur = [], 0
         for k, seg in enumerate(segs):
-            pos = source.find(seg.strip(), cur)
-            if pos < 0:
+            # up to whitespace: a source line break may be a space in the segment (ocr_lines, #28)
+            m = re.compile(r"\s+".join(re.escape(w) for w in seg.split())).search(source, cur) if seg.strip() else None
+            if m is None:
                 raise ValueError("segment not found in source")
+            pos = m.start()
             out.append(source[cur:pos])
             if k:
                 out.append("<předěl/>")

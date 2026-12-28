@@ -21,19 +21,23 @@ tasks:
     priority: 2
     feasibility: high
     inputs:
-      - {name: text, description: "passage whose segment boundaries were removed (sentences joined on one line, paragraph breaks removed, or OCR lines joined), 20-300 words"}
+      - {name: text, description: "passage whose segment boundaries were removed (sentences joined on one line, paragraph breaks removed, or laid out as an OCR-like column), 20-300 words; for clauses one compound sentence of 8 or more words"}
     sources:
       resources: [dataset_contemporary, dataset_historical, dataset_ocr, ud_czech, sentence_splitter]
       select: {text_origin: [born_digital, transcription, ocr_corrected, ocr]}
       unit: passage
-      length_words: [20, 300]
+      length_words: [8, 300]
       notes: >-
         Sentence boundaries: UD documents (requires ud_annotation; gold sentence segmentation,
         including hard cases such as "r. 1852", "12. března", "prof.") and edited text split with
         the sentence_splitter, kept only where splitter and UDPipe agree. Paragraph boundaries:
         documents with the paragraphs flag (Wikipedia, Wikisource, psp.cz); the original
         blank-line breaks are the target. Sample passages rich in abbreviations and ordinal
-        numbers (historical administrative text, psp.cz) at least 30 % of the time.
+        numbers (historical administrative text, psp.cz) at least 30 % of the time. Clauses (#28):
+        one UD sentence of two or more contiguous clauses (main and subordinate clauses from the
+        manual dependencies, the morph.syntax_constituents rules), cut where each clause begins.
+        ocr_lines (#28): the joined segments laid out as one unhyphenated column, whose line
+        breaks are not boundaries. Use length_words of at least 20 for sentences and paragraphs.
     parameters:
       - {name: unit, values: [sentence, paragraph, clause], default: sentence, description: "clause only from UD (dependency-based clause boundaries)"}
       - {name: input_layout, values: [single_line, ocr_lines], default: single_line, description: "ocr_lines = original line breaks kept, which are not segment boundaries"}
@@ -64,6 +68,9 @@ tasks:
       - {text: "Rozděl text na jednotlivé věty. Znění textu neměň.", style: terse}
       - {text: "Text ztratil původní členění na odstavce. Urči, kde začínají jednotlivé odstavce, a text jimi rozděl. Slova, interpunkci ani jejich pořadí neměň.", style: descriptive}
       - {text: "Potřebuju tenhle přepis rozsekat po větách, ale pozor na zkratky a data, za kterými věta nekončí.", style: user_request}
+      - {text: "Rozděl souvětí na jednotlivé věty (hlavní i vedlejší). Slova ani interpunkci neměň.", style: terse}
+      - {text: "Toto souvětí se skládá z několika vět. Rozděl ho na jednotlivé věty tak, jak jdou za sebou; čárku ponech u věty před ní a znění neměň.", style: descriptive}
+      - {text: "Potřebuju to souvětí rozdělit na jednotlivé věty, můžeš mi s tím pomoct?", style: user_request}
     examples:
       - input: {text: "Prof. Josef Novák přednášel na pražské technice od r. 1852. Zemřel 1. srpna 1887 v Praze. Jeho sbírky převzalo Národní muzeum."}
         parameters: {unit: sentence, input_layout: single_line}

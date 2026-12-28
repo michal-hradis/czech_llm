@@ -101,6 +101,12 @@ tasks:
       - param: keep_paragraphs
         when: {keep_paragraphs: [true], operations: [join_lines, all]}
         text: ["Keep the paragraph boundaries.", "Leave paragraphs separated by an empty line as they are.", "Do not change the division into paragraphs."]
+      - param: keep_paragraphs
+        when: {keep_paragraphs: [false], operations: [join_lines, all]}
+        text: ["Join the result into a single paragraph.", "Do not keep the paragraphs: put the whole text in one paragraph.", "Return the whole text as one continuous paragraph without empty lines."]
+      - param: operations
+        when: {operations: [dehyphenate]}
+        text: ["Otherwise keep the line breaks.", "Keep the line ends, only rejoin the words.", "Do not join the lines otherwise."]
   sum.abstractive:
     renderings: [plain, json_wrapper]
     answer_language: true
