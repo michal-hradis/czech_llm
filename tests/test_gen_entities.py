@@ -254,6 +254,16 @@ def test_index_and_mentions(wiki_pool):
     ms = el.find_mentions(text, 0, len(text), art)
     assert [text[a:b] for a, b in ms] == ["Laurin"]          # not the firm, not another Laurin
     assert el.surname_stem("Holeček") == "Holeč" and el.surname_stem("Smetana") == "Smetan"
+    # a territorial surname: the land is not the person; plural forms are the family
+    art = {"person": True, "base": "Karel Španělský"}
+    text = "Vládl ve Španělsku. Karel Španělský zemřel mladý. Španělského infanta pohřbili v Madridu."
+    assert [text[a:b] for a, b in el.find_mentions(text, 0, len(text), art)] == ["Karel Španělský", "Španělského"]
+    art = {"person": True, "base": "Josef Kinský"}
+    text = "Panství Kinských rostlo. Kinský pak odjel."
+    assert [text[a:b] for a, b in el.find_mentions(text, 0, len(text), art)] == ["Kinský"]
+    art = {"person": True, "base": "Jan Novák"}
+    text = "Novákové se odstěhovali. Novák zůstal."
+    assert [text[a:b] for a, b in el.find_mentions(text, 0, len(text), art)] == ["Novák"]
 
 
 def test_link_records(wiki_pool, tmp_path):
