@@ -448,11 +448,15 @@ KIND = {
 Write a BRIDGE question: it refers to {entity} only through what passage 1 says about it (its
 role, deed or relation there), WITHOUT naming {entity} or using its name in any form, and it
 asks for a fact that only passage 2 gives (e.g. "Kde se narodil architekt, který navrhl budovu
-Národního muzea?"). The answer must not be stated in passage 1.""",
+Národního muzea?"). The description must identify {entity} unambiguously by a specific detail of
+passage 1 (a named work, place, event or date), not only by a general role such as "a politician"
+or "a doctor who studied there". The answer must not be stated in passage 1.""",
     "comparison": """Passage 1 is about {e1}, passage 2 about {e2}. Write a COMPARISON question that names
-both and compares a property both passages state (e.g. which is older, larger, earlier founded,
-has more inhabitants): "Která obec je starší, X, nebo Y?". The answer is the one that fits (or
-both / neither), possibly with the values.""",
+both and compares a property both passages state: "Která z obcí má více obyvatel, X, nebo Y?".
+Prefer a property other than age or the year of birth or founding when both passages state one
+(size, height, length, population, number of members, duration, a count, a place, a type); compare
+ages only when there is nothing else to compare. The answer is the one that fits (or both /
+neither), possibly with the values.""",
     "temporal": """Passage 1 is about {e1}, passage 2 about {e2}. Write a TEMPORAL question that names both
 and asks about the time relation between a dated event in passage 1 and a dated event in passage 2:
 which came first, or how many years lie between them ("Kolik let po založení X vznikl Y?"). The
@@ -541,8 +545,8 @@ def order_problems(q: str, ans: str, entities: list[str], by: dict) -> list[str]
 class MultiHopTeacher(TeacherGenerator):
     """The question, answer and per-passage evidence of a linked pair (intermediate record)."""
     name = "multi_hop_teacher"
-    version = "3"
-    prompt_version = "multi-hop-2"
+    version = "4"
+    prompt_version = "multi-hop-3"
     max_output_tokens = 600
     checks = ("one-line question ending with '?', not referring to the passages, no demonstrative or 'zmíněný' "
               "pointing to them, Latin script, every lower-case word in the pool lexicon; answer at most 15 words",

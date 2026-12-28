@@ -281,7 +281,7 @@ TASKS = {
     "sem.multi_passage_qa": {"n": 6, "from_task": "ret.query_generate", "sampler": "multi_hop_from_pair",
                              "generator": "grounded_answer_teacher", "length_words": [40, 200],
                              "parameters": {"n_passages": 3, "reasoning": {"choice": {"bridge": 1, "comparison": 1}}},
-                             "insufficient_share": 0.5, "retrieval_docs": 100},
+                             "insufficient_share": 0.3, "retrieval_docs": 100},
 }
 
 

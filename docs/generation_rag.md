@@ -358,7 +358,7 @@ Two passages of different Wikipedia articles that a question needs together.
     first definition term shared; neither lead names the other entity (when the main words are
     shared, as in Horní / Dolní Lhota, a distinguishing word); both with a number (comparison) or
     a year (temporal).
-- **Teacher** (`multi_hop_teacher` v3, prompt `multi-hop-2`): question, answer (at most 12 words) and
+- **Teacher** (`multi_hop_teacher` v4, prompt `multi-hop-3`): question, answer (at most 12 words) and
   a verbatim quote from each passage, or `{"question": null}` (skipped). Gates (retry): quotes
   located, one from each passage; a one-line question ending with "?", no reference to the
   passages, no demonstrative or "uvedený / zmíněný" pointing at them, Latin script, every
