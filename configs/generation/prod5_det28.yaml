@@ -1,0 +1,135 @@
+# Next-expansion production run of the deterministic routes of #28 and the exact #136 variants
+# (roadmap #33): the parameter values and routes that prod-export-v4 does not have, on dataset v0.3.
+# Quotas are provisional (each with its rationale): they complement the v4 records of the same
+# task rather than repeat them. No teacher, so no #142 benchmark is needed; local generation only.
+# sem.temporal_causal temporal relations are a separate run (prod5_det28_temporal.yaml: one spec
+# per task and run). The PDT-C routes (discourse, asr PDTSC) are noncommercial: never sent to a
+# hosted model; every exported example lists its sources' redistribution class.
+#
+#   D=$CZECH_CORPUS_DATA/generation/prod5-det28
+#   uv run --extra morph czech-gen sample   --config configs/generation/prod5_det28.yaml --out $D
+#   uv run --extra morph czech-gen generate --config configs/generation/prod5_det28.yaml --out $D
+#   uv run --extra morph czech-gen validate --config configs/generation/prod5_det28.yaml --out $D
+# (--extra morph: corr.asr_cleanup and lex.derivation need MorfFlex / DeriNet; smoke: --n-scale 0.02)
+name: prod5-det28
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 528
+tasks:
+  # ---- layout (#28): v4 has 30k all / word_boundaries; the two missing operations and joined
+  # paragraphs at about a fifth of that
+  corr.whitespace_hyphenation:
+    n: 6000
+    sampler: layout_reflow
+    generator: restore_layout
+    max_per_component: 3
+    length_words: [30, 200]
+    passages_per_document: 4
+    parameters:
+      operations: {choice: {dehyphenate: 2, join_lines: 2, all: 1}}
+      keep_paragraphs: {choice: {true: 2, false: 1}}         # false only for join_lines / all with 2+ paragraphs
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  # ---- segmentation (#28): v4 has 20k sentence / paragraph splits on one line; clauses (UD only)
+  # and the OCR-column layout at a quarter of that
+  seg.split:
+    n: 5000
+    sampler: split_units
+    generator: gold_segments
+    length_words: [20, 200]
+    passages_per_document: 2
+    parameters:
+      unit: {choice: {clause: 2, sentence: 1, paragraph: 1}}
+      input_layout: {choice: {single_line: 1, ocr_lines: 1}}  # a clause draw with ocr_lines gives no instance
+  # ---- infill (#28): phrase gaps (UD treebank documents, the parser chooses the span; the target is
+  # the original text); the UD pool bounds it
+  gen.infill:
+    n: 3000
+    sampler: infill_gaps
+    generator: masked_original
+    select: {source: [ud]}
+    length_words: [40, 250]
+    passages_per_document: 3
+    parameters:
+      gap_unit: phrase
+      n_gaps: {choice: {1: 3, 2: 1}}
+      output_scope: {choice: {gap_only: 3, full_text: 1}}
+  # ---- paragraph units (#28): v4 has 20k sentence intruders / insertion points each; paragraphs
+  # at a tenth (only clean multi-paragraph text qualifies)
+  seg.intruder:
+    n: 2000
+    sampler: intruder_items
+    generator: inserted_item
+    max_per_component: 2
+    length_words: [60, 500]
+    passages_per_document: 2
+    parameters:
+      unit: paragraph
+      difficulty: easy
+      may_be_none: {choice: {true: 1, false: 2}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  seg.insertion_point:
+    n: 2000
+    sampler: insertion_gaps
+    generator: removed_gap
+    max_per_component: 2
+    length_words: [60, 300]
+    passages_per_document: 2
+    parameters:
+      unit: paragraph
+      may_be_none: {choice: {true: 1, false: 2}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  # ---- spoken transcriptions (#28): PDTSC dialogues and psp.cz speeches; a small new task, sized
+  # like other recently added correction tasks
+  corr.asr_cleanup:
+    n: 4000
+    sampler: asr_noise
+    generator: asr_transcript
+    length_words: [20, 150]
+    passages_per_document: 4
+    unchanged_share: 0.08
+    substitution_rate: [0.02, 0.08]
+    disfluency_rate: [0.02, 0.08]
+    mixture: {by: source, weights: {ud: 1, psp: 1}}
+    parameters:
+      correct_words: {choice: {true: 3, false: 1}}
+      restore_punctuation: {choice: {true: 3, false: 1}}
+      remove_disfluencies: {choice: {true: 1, false: 1}}
+  # ---- explicit-connective relations (#28): bounded by the t-annotated PDT-C documents
+  seg.discourse_relation:
+    n: 3000
+    route: explicit_connective
+    sampler: connective_segments
+    generator: connective_relation
+    length_words: [8, 80]
+    passages_per_document: 3
+    none_share: 0.08               # constructed negatives (strata construction constructed_negative)
+    parameters: {connective: kept, multi_label: false}
+  sem.temporal_causal:
+    n: 2000
+    route: explicit_connective
+    sampler: connective_events
+    generator: connective_event_relation
+    length_words: [15, 100]
+    passages_per_document: 2
+    parameters: {relation_type: causal_conditional}      # temporal: prod5_det28_temporal.yaml
+  # ---- exact variants (#136): selected occurrences that v4 never asked for
+  rw.selective_edit:
+    n: 1500
+    sampler: selective_edits
+    generator: selective_target
+    length_words: [40, 300]
+    pattern_kinds: {word: 2, phrase: 1, name: 1}
+    distractor_share: 0.5
+    max_removed_share: 0.5
+    guard_share: 0.25
+    string_share: 0.2
+    parameters:
+      operation: {choice: {replace: 1, remove: 1, redact: 0.5, remove_sentence: 0.5}}
+      occurrence: {choice: {third: 2, second: 1}}
+      matching: {choice: {exact_word: 3, exact_string: 1}}
+      n_matches: {choice: {3: 2, 4: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+    passages_per_document: 3
+    max_per_component: 3

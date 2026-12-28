@@ -1,0 +1,24 @@
+# sem.temporal_causal, temporal relations only (#28): a run of its own, because explicit temporal
+# connectives that agree with the PDT-C functor are rare (26 of 400 records in the #148 pilot when
+# drawn together with causal ones). With relation_type fixed, every PDT-C document with a temporal
+# connective gives its temporal pair. PDT-C is noncommercial: local only, never to a hosted model.
+#
+#   D=$CZECH_CORPUS_DATA/generation/prod5-det28-temporal
+#   uv run czech-gen sample   --config configs/generation/prod5_det28_temporal.yaml --out $D
+#   uv run czech-gen generate --config configs/generation/prod5_det28_temporal.yaml --out $D
+#   uv run czech-gen validate --config configs/generation/prod5_det28_temporal.yaml --out $D
+name: prod5-det28-temporal
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 529
+tasks:
+  sem.temporal_causal:
+    n: 1000                        # provisional: about all temporal pairs PDT-C offers (see the smoke yield)
+    route: explicit_connective
+    sampler: connective_events
+    generator: connective_event_relation
+    length_words: [15, 100]
+    passages_per_document: 3
+    parameters: {relation_type: temporal}
