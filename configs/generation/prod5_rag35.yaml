@@ -7,7 +7,7 @@
 #   ret.rerank by the criterion: the projection of the accepted criterion records (no teacher).
 #   ret.query_expansion synonyms, route wiktionary (czech_gen/rag/expansion.py): the teacher
 #     chooses, by sense, among the synonyms Czech Wiktionary lists for the query's words
-#     (expansion-wiktionary-1); an empty answer is valid (empty_keep_share).
+#     (expansion-wiktionary-2); an empty answer is valid (empty_keep_share).
 # Teacher: Gemma 4 31B IT FP8 (local). Needs MorfFlex (uv sync --extra morph) and the Wiktionary
 # dump (czech-gen resources fetch wiktionary).
 #

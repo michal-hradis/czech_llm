@@ -200,7 +200,7 @@ half of the inspected items would help a search. The route stays out of producti
 deterministic inflected_forms route is the usable part of ret.query_expansion.
 
 Synonyms from a lexicon (route `wiktionary`, `expansion_wiktionary_from_bundle` +
-`expansion_wiktionary_teacher` v1, prompt `expansion-wiktionary-1`): the lower-case words (3+
+`expansion_wiktionary_teacher` v2, prompt `expansion-wiktionary-2`): the lower-case words (3+
 letters) of a bundle query or its keyword form whose MorfFlex analysis gives one lemma of one
 part of speech (noun, adjective, verb, adverb) with a train-split Czech Wiktionary entry of that
 part of speech listing plain synonyms for a usable sense (labelled items such as "hovor." are

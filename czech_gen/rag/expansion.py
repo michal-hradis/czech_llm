@@ -640,7 +640,9 @@ For every listed word:
 - "synonyms": the listed synonyms of that sense that mean the same thing in this query, so that a
   document using one of them instead would still answer the user's need. Leave out synonyms that
   are broader or narrower in meaning, expressive, slang, archaic or rare, or that would change what
-  the query asks for. An empty list is fine; never add a word that is not listed for the sense.
+  the query asks for. If the word is part of a fixed multiword name or term (e.g. "olympijské
+  hry", "biskupská konference", "třída Halland"), choose only synonyms that keep that term's
+  meaning, usually none. An empty list is fine; never add a word that is not listed for the sense.
 
 QUERY: {query}
 
@@ -653,8 +655,8 @@ JSON: {"words": [{"word": 1, "sense": 1, "synonyms": ["..."]}]}"""
 class ExpansionWiktionaryTeacher(TeacherGenerator):
     """The teacher chooses among the Wiktionary synonyms (see the section comment)."""
     name = "expansion_wiktionary_teacher"
-    version = "1"
-    prompt_version = "expansion-wiktionary-1"
+    version = "2"
+    prompt_version = "expansion-wiktionary-2"
     route = "wiktionary"
     max_output_tokens = 500
     SUPPORTED = {"expansion_type": ("synonyms",)}
