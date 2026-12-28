@@ -74,6 +74,24 @@ accepted / first-attempt valid out of 30 (29 for queries); completion tokens per
 * Summaries: the 2 new rejections are real: FP8 Gemma wrote Polish words ("postępowání",
   "ze środków") into the summary on every attempt. Before, such glitches passed.
 
+**Out of sample** (`w2q66-fresh-*`, about 30 freshly sampled validation passages per route, the
+final versions only; the question route draws other cases with the new sampler):
+
+| route | before | after2 | tokens before → after2 |
+|---|---|---|---|
+| `ext.atomic_claims` | 30 / 28 | 30 / 29 | 1141 → 1160 |
+| `ext.events` | 26 / 22 (of 28) | 26 / 21 (of 28) | 527 → 838 |
+| `gen.question_for_answer` | 26 / 17 (of 26) | 23 / 16 (of 25) | 44 → 48 |
+| `hist.modernize` | 30 / 30 | 29 / 29 | 288 → 319 |
+| `ret.query_generate` | 27 / 25 | 27 / 25 | 1579 → 1419 |
+| `rw.paraphrase` | 28 / 25 | 29 / 27 | 145 → 135 |
+| `rw.simplify` | 30 / 29 | 30 / 29 | 224 → 216 |
+| `sum.abstractive` | 30 / 30 | 30 / 30 | 103 → 104 |
+
+No mechanical regression; the one new `hist.modernize` rejection is a Cyrillic word ("белоті") in
+the answer, which the earlier version accepted. The question route's first-attempt failures are
+mostly the paraphrase copy check (unchanged).
+
 ## Inspection (about 20–30 per route, before vs after2)
 
 * `hist.modernize`: the largest change. The lexical substitutions of the pilot are gone on these
