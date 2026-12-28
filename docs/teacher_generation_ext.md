@@ -59,6 +59,8 @@ out of production on purpose. All configs are in `configs/generation/`.
 | `ext.schema_records` | `schema_passage` → `schema_teacher` | records following a schema | `teacher_ext_schema.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `gen.data_to_text` (catalogue records) | `data_record` → `data_to_text_teacher` | text | `teacher_ext_generate.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `gen.question_for_answer` | `answer_passage` → `question_teacher` | record {otazka, odpoved, distraktory} | `teacher_ext_generate.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `ext.entity_link` (route `teacher_checked`, #14) | `wiki_mention_candidates` → `entity_link_checked` | item_selection (gold identity kept when the teacher agrees) | `entity_link_checked.yaml` | production config ready (local teacher), see [generation_deterministic.md](generation_deterministic.md#entities-normalization-linking-and-consolidation-14) |
+| `sem.consolidate` (route `retrieved`, #14) | `wiki_entity_bundle` → `consolidate_teacher` | records with located quotes | `consolidate_retrieved.yaml` | production config ready (local teacher), same section |
 | `gen.brief_for_text` (#141, intermediate, not presented) | `brief_source` → `brief_teacher` | a brief of a human text | `teacher_briefs.yaml` (trial), `prod4_briefs.yaml` | smoke; production config ready (local teacher) |
 | `gen.text_from_brief_teacher` (`from_task: gen.brief_for_text`) | `brief_from_record` → `brief_original` | the human text verbatim (no call) | `teacher_briefs.yaml`, `prod4_briefs.yaml` | smoke |
 | `seg.topic_segment` (titles=generated) | `topic_sections` → `topic_titles_teacher` | segmentation with headings | `teacher_ext_segments.yaml` | prod2 (`prod2_teacher.yaml`) |

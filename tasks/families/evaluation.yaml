@@ -440,3 +440,204 @@ tasks:
       easy to see, and a sentence never mixes a supported and an unsupported fact. The verbalization
       is checked for numbers and dates only, not by a judge.
     related: [eval.claim_coverage, sem.claim_verify, ret.grounded_answer, sum.faithfulness_check]
+
+  - id: eval.claim_alignment
+    name: Párování tvrzení dvou zdrojů
+    purpose: Given reference claims (A) and the statements of another text (B), say for each statement whether it states the same as one or more claims, overlaps them only partly, contradicts a claim or adds information no claim has, and list the claims no statement covers; supports semantic deduplication, coverage and conflict detection across differently worded claims.
+    priority: 1
+    feasibility: medium
+    inputs:
+      - {name: claims, description: "2-9 reference claims with ids A1, A2, ... (standalone Czech sentences, a reference statement may join two claims)"}
+      - {name: statements, description: "2-8 statements with ids B1, B2, ...: consecutive sentences of one text in its order (a pronoun may refer to an earlier statement); a statement may join two sentences"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, teacher_llm]
+      select: {genre: [news, periodical, encyclopedic]}
+      unit: passage
+      length_words: [30, 200]
+      notes: >-
+        Built from a verbalized claim subset (gen.data_to_text, route claims) of a claim
+        annotation of a real passage (ext.atomic_claims): the claims are the annotation's claims,
+        the statements the teacher's sentences, each written from one known fact (a kept claim,
+        an unstated claim, a contradicting edit of a claim). The relations are known from the
+        construction; adjacent sentences are joined into one statement and two claims into one
+        reference statement to make many-to-one equivalences and partial overlaps.
+    parameters:
+      - {name: n_merged, values: 0-2, description: "statements or reference claims made by joining two (equivalence to several claims, partial overlap); not stated"}
+      - {name: n_missing, values: 0-3, description: "reference claims no statement covers; not stated"}
+      - {name: n_conflicts, values: 0-1, description: "statements that contradict a claim; not stated"}
+      - {name: n_new, values: 0-2, description: "statements with information no claim has; not stated"}
+    canonical_target:
+      type: records
+      notes: >-
+        One record per statement in input order, then one per uncovered claim in claim order.
+        Fields: výrok (the statement's id, or the claim's id for chybí), vztah (shoda: says the
+        same as the listed claims together, in any wording; částečná shoda: shares content with
+        them but one says something the other does not; rozpor: cannot be true together with the
+        listed claim; navíc: no claim says anything it states, which is not a contradiction;
+        chybí: a claim no statement states, fully or in part), odpovídá (the ids of the related
+        claims in claim order; [] for navíc and chybí).
+    representations:
+      default: json
+      supported: [json]
+    generation:
+      method: hybrid
+      description: >-
+        Projection of an accepted gen.data_to_text record (route claims): kept claims give shoda,
+        the contradicting edit rozpor with its original claim, unstated claims navíc, left-out
+        claims chybí; two adjacent sentences of kept claims joined give shoda with both claims, a
+        kept and an unstated sentence joined give částečná shoda, and two kept claims joined as
+        one reference statement with only the first one's sentence kept (the last sentence of the
+        text dropped) give částečná shoda. One blind teacher call aligns the displayed lists
+        without the construction; the record is kept only when every relation and claim list
+        agrees (unclear answers and disagreements are skipped, never retried).
+      resources: [teacher_llm]
+    validation:
+      evaluation:
+        approach: [silver]
+        notes: the claims and sentences are a teacher's; the relations are known by construction and confirmed by a blind alignment
+      target:
+        - every statement once, in input order, then the uncovered claims
+        - the relations and claim lists recomputed from the construction and the upstream verbalization
+        - the blind alignment equals the construction
+      format: [JSON parse, schema valid, ids exist]
+      metric: [per-statement relation accuracy, claim-list exact match, recall of rozpor and chybí]
+    edge_cases:
+      description: "Every claim covered and nothing added (only shoda), and a statement equivalent to two claims together."
+      share: 0.2
+    benchmark:
+      initial: false
+    instructions:
+      - text: "Porovnej výroky s referenčními tvrzeními. U každého výroku urči, zda říká totéž co jedno nebo více tvrzení (shoda), zda se s nimi shoduje jen zčásti (částečná shoda), zda je s některým v rozporu (rozpor), nebo zda přináší informaci, kterou žádné tvrzení nemá (navíc). Nakonec uveď tvrzení, která žádný výrok nepokrývá (chybí)."
+        style: descriptive
+      - text: "Spáruj výroky s tvrzeními: shoda, částečná shoda, rozpor, navíc, chybí."
+        style: terse
+      - text: "Mám seznam tvrzení a text rozdělený na výroky. Zjisti, co z toho je totéž jen jinými slovy, co se překrývá jen zčásti, co si odporuje, co je v textu navíc a co v něm chybí."
+        style: user_request
+      - text: "Ke každému výroku napiš jeho vztah k tvrzením (shoda, částečná shoda, rozpor, navíc) a identifikátory tvrzení, k nimž se vztahuje; tvrzení, která žádný výrok neobsahuje ani zčásti, uveď jako chybí. To, že výrok něco neuvádí, není rozpor."
+        style: explicit_output
+        heldout: true
+    examples:
+      - input:
+          claims:
+            A1: "Továrna v Olomouci zaměstná 300 lidí."
+            A2: "Výroba v továrně začne v lednu."
+            A3: "Investice dosáhla dvou miliard korun."
+            A4: "Továrnu postavila firma Kovo."
+          statements:
+            B1: "Firma Kovo postavila v Olomouci továrnu. Práci v ní najde 300 lidí."
+            B2: "Výrobu chce firma zahájit v březnu."
+            B3: "Továrna bude vyrábět součástky pro auta."
+        parameters: {n_merged: 1, n_missing: 1, n_conflicts: 1, n_new: 1}
+        target:
+          fields:
+            výrok: {type: str}
+            vztah: {type: enum, enum: [shoda, částečná shoda, rozpor, navíc, chybí]}
+            odpovídá: {type: list}
+          records:
+            - {výrok: B1, vztah: shoda, odpovídá: [A1, A4]}
+            - {výrok: B2, vztah: rozpor, odpovídá: [A2]}
+            - {výrok: B3, vztah: navíc, odpovídá: []}
+            - {výrok: A3, vztah: chybí, odpovídá: []}
+          as_list: true
+        representation: json
+        output: '[{"výrok": "B1", "vztah": "shoda", "odpovídá": ["A1", "A4"]}, {"výrok": "B2", "vztah": "rozpor", "odpovídá": ["A2"]}, {"výrok": "B3", "vztah": "navíc", "odpovídá": []}, {"výrok": "A3", "vztah": "chybí", "odpovídá": []}]'
+    limitations: >-
+      Only the composition's own facts occur: equivalences are a teacher's rewording of one claim
+      (or two joined), partial overlaps are made by joining, and the claims of one passage can
+      overlap, so a blind alignment that relates a left-out claim to a stated one skips the
+      record. Real cross-document pairs (two reports of one event) and graded uncertainty are not
+      generated; ambiguous alignments are skipped rather than labelled uncertain.
+    related: [eval.claim_coverage, sem.shared_unique, sem.consolidate, sem.paraphrase_identify, ext.atomic_claims]
+
+  - id: eval.pairwise_compare
+    name: Porovnání dvou odpovědí podle kritérií
+    purpose: Given a task request, two responses (A, B) and explicit evaluation criteria, decide for each criterion which responses meet it and localize each response's errors under that criterion; criteria not listed are not judged.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: request, description: "the complete task prompt: instruction and input, as presented to a student model"}
+      - {name: response_a, description: "response A: a real student model's answer, or the correct answer"}
+      - {name: response_b, description: "response B: another student model's answer to the same request, or the correct answer"}
+      - {name: criteria, description: "1-4 criteria with ids k1, ...: content criteria (correctness, completeness, nothing extra) and requirement clauses quoted verbatim from the request (format, length, number of items, line breaks)"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, dataset_ocr]
+      unit: passage
+      length_words: [5, 1000]
+      notes: >-
+        As eval.response_errors (candidate student): requests and correct answers are #24
+        presentations of accepted upstream records, the responses are answers of small student
+        models to exactly that request (scripts/student_candidates.py); the sources are the
+        upstream record's.
+    parameters:
+      - {name: source_task, values: "task id of the upstream record", description: "metadata: the task of the request"}
+      - {name: n_criteria, values: 1-4, description: "number of criteria; the input shows it"}
+      - {name: outcome, values: [a_better, b_better, tie_both_meet, tie_both_fail, mixed], description: "metadata: A fails a strict subset of the criteria B fails (a_better) or the reverse; both meet all; both fail the same criteria; each fails one the other meets (mixed)"}
+    canonical_target:
+      type: records
+      notes: >-
+        One record per criterion in input order: kritérium (its id), A and B (splněno /
+        nesplněno), chyby_A and chyby_B (the response's errors under this criterion: „úryvek“ →
+        „oprava“, „úryvek“ navíc, chybí „text“, or a short statement of a broken requirement such
+        as „3 věty“; [] when met). Content criteria use the errors against the one correct answer
+        (exact upstream tasks only): správnost every content error, úplnost omissions and missed
+        corrections, nic navíc extra content and unwanted changes. An equivalent rendering of the
+        correct answer (other key order or spacing) meets the content criteria. A limit is met by
+        a shorter answer.
+    representations:
+      default: json
+      supported: [json]
+    generation:
+      method: deterministic
+      description: >-
+        Two candidates of the same presented request (different students, or a student and the
+        correct answer). Content errors come from the exact assessment of eval.response_errors
+        (czech_gen/evaluation/student.py student_errors); requirement clauses are the checkable
+        clauses of eval.instruction_compliance (czech_gen/evaluation/compliance.py), checked on
+        both responses and on the correct answer, which must meet them all. Free-text upstream
+        tasks get requirement criteria only (no content criterion without an exact answer).
+      resources: []
+    validation:
+      evaluation: {approach: [reference], notes: "gold upstream tasks only for content criteria; requirement checks are mechanical"}
+      target: [labels and errors recomputed from the candidates and the correct answer, every requirement clause verbatim in the request, the correct answer meets every requirement, met exactly when no error is listed]
+      format: [JSON parse, schema valid, every criterion once]
+      metric: [per-criterion label accuracy, preference accuracy, error localization F1]
+    edge_cases:
+      description: "Both responses meet every criterion (tie), or both fail the same one."
+      share: 0.25
+    benchmark:
+      initial: false
+    instructions:
+      - {text: "Porovnej obě odpovědi na zadání podle uvedených kritérií. U každého kritéria urči, zda ho odpověď A a odpověď B splňuje, a vypiš chyby, kvůli kterým ho nesplňuje. Jiná hlediska než uvedená kritéria neposuzuj.", style: descriptive}
+      - {text: "Která z odpovědí splňuje jednotlivá kritéria?", style: terse}
+      - {text: "Mám dvě odpovědi na stejné zadání. Projdi kritéria jedno po druhém a řekni mi, která odpověď je splňuje a kde má která chyby.", style: user_request}
+      - {text: "Pro každé kritérium napiš „splněno“, nebo „nesplněno“ zvlášť pro odpověď A a pro odpověď B a u nesplněného kritéria uveď chybná místa dané odpovědi. Posuzuj jen uvedená kritéria; omezení typu „nejvýše“ splňuje i kratší odpověď.", style: explicit_output, heldout: true}
+    examples:
+      - input:
+          request: "Doplň do textu chybějící diakritiku.\n\nText:\nKarel Capek napsal hru R.U.R. v roce 1920."
+          response_a: "Karel Čapek napsal hru R.U.R. v roce 1920."
+          response_b: "Karel Capek napsal hru R.U.R. v roce 1920."
+          criteria:
+            k1: "Odpověď nic nevynechává: obsahuje vše, co zadání požaduje."
+            k2: "Odpověď neobsahuje nic, co tam nepatří."
+        parameters: {source_task: corr.diacritics_restore, n_criteria: 2, outcome: a_better}
+        target:
+          fields:
+            kritérium: {type: str}
+            A: {type: enum, enum: [splněno, nesplněno]}
+            B: {type: enum, enum: [splněno, nesplněno]}
+            chyby_A: {type: list}
+            chyby_B: {type: list}
+          records:
+            - {kritérium: k1, A: splněno, B: nesplněno, chyby_A: [], chyby_B: ["„Capek“ → „Čapek“"]}
+            - {kritérium: k2, A: splněno, B: splněno, chyby_A: [], chyby_B: []}
+          as_list: true
+        representation: json
+        output: '[{"kritérium": "k1", "A": "splněno", "B": "nesplněno", "chyby_A": [], "chyby_B": ["„Capek“ → „Čapek“"]}, {"kritérium": "k2", "A": "splněno", "B": "splněno", "chyby_A": [], "chyby_B": []}]'
+    limitations: >-
+      Content criteria exist only for upstream tasks with one correct answer; free-text requests
+      are compared on mechanically checkable requirements only (no semantic comparison: the
+      teacher assessment of free text is not calibrated well enough, docs/generation_evaluation.md).
+      Requirements on audience, style or topic are not used. Both responses are judged against the
+      same correct answer, so a valid alternative other than an equivalent rendering is not
+      recognised (exact tasks are chosen to have none).
+    related: [eval.response_errors, eval.instruction_compliance, eval.refine, ret.rerank]
