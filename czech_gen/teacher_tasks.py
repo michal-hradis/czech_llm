@@ -31,7 +31,7 @@ from __future__ import annotations
 import re
 
 from czech_bench.silver import BM25, terms
-from czech_bench.text import split_sentences, words
+from czech_bench.text import WORD_RE, split_sentences, strip_diacritics, words
 from czech_corpus.utils import guess_language
 
 from . import units
@@ -484,7 +484,7 @@ STYLE_Q = {"keywords": "keyword queries as typed into a search box (a name, a ti
 OVERLAP_Q = {"allowed": "Write the queries as real users would: they may use words, names, exact titles or "
                         "phrases of the passage, and may be short or long.",
              "avoid": "Use your own words: no content word of the passage may appear in a query, not even in "
-                      "another form or as part of a compound (names of persons and places and numbers "
+                      "another form or as the beginning of a longer word (proper names and numbers "
                       "excepted); use synonyms and describe the information instead. This is checked "
                       "automatically, and queries that break it are discarded."}
 QUERY_PROMPT = """The Czech passage below comes from a collection of Czech documents (contemporary,
@@ -519,29 +519,106 @@ DEICTIC = re.compile(r"\b(?:tent[oa]|tat[oa]|toto|tyto|tito|těchto|tohoto|této
                      r"text[ua]?|textem|článk[uy]|úryvk[uy]|pasáž[ie]?)\b", re.I)
 
 
-def shared_terms(query: str, text: str) -> list[str]:
-    """Index terms (czech_bench.silver.terms: folded 6-character prefixes) a query shares with the
-    passage, leaving out names (words capitalized in the passage) and numbers: what
-    lexical_overlap=avoid forbids."""
-    names = {w.casefold() for w in words(text) if w[:1].isupper()}
+# Czech inflectional endings (case- and diacritics-folded), longest first: what `stem` strips so that
+# "hrob"/"hrobem", "zemřel"/"zemřela" or "pohřeb"/"pohřbem" (not: vowel alternation) compare equal
+_ENDINGS = sorted(set("""a e i o u y ou em am ach ami ich imi ym ymi eho emu ove ovi ova ovo ovy ech um
+                  ata aty at ete eti ety ence enci ama ami ujes uje ujeme ujete uji ovat oval ovala ovali
+                  ovalo ovaly al ala ali alo aly il ila ili ilo ily el ela eli elo ely it et ime ite ame ate
+                  eji aji ni nim nich""".split()), key=len, reverse=True)
+_OPENERS = " \t\r\"'„“”‚‘’»«([{*•–—-"
 
-    def content(s):
-        return set(terms(" ".join(w for w in words(s) if w.casefold() not in names and not w.isdigit())))
-    return sorted(content(query) & content(text))
+
+# function words beyond czech_bench.silver's stop list (folded): interrogatives, pronouns and
+# auxiliaries that every query uses and that the instruction ("no word of the passage") does not mean
+_ADJ = ("y", "a", "e", "eho", "emu", "em", "ym", "ou", "ych", "ymi", "i")
+_FUNCTION = ({s + e for s in ("jak", "kter", "nekter", "kazd", "zadn", "jin", "tak", "cel", "vsechn") for e in _ADJ}
+             | set("""kolik kolika kolikrat proc kdyz jeste take velmi pouze jiz uz nim nimi nich nemu jim jimi jej
+                   jeji jemu sve svuj sveho svych svym svou sva svymi svemu byt bude budou byly mit ma maji mel
+                   mela meli melo mely muze mohou mohl mohla lze jsou neni nebo ani tedy kdo kde kdy cim cem
+                   koho komu nej nejen""".split()))
+
+
+def _fold(w: str) -> str:
+    return strip_diacritics(w.casefold())
+
+
+def _stem(f: str) -> str:
+    """A folded word without its inflectional ending (at least 3 letters stay)."""
+    for e in _ENDINGS:
+        if f.endswith(e) and len(f) - len(e) >= 3:
+            return f[:-len(e)]
+    return f
+
+
+def _stems(f: str) -> set[str]:
+    """The stem of a folded word and its forms under the two common Czech alternations: a movable
+    e before the last consonant (obec/obci, pohřeb/pohřbu) and ů/o in the last syllable (dům/domu)."""
+    st = _stem(f)
+    out = {st}
+    if len(st) >= 4 and st[-2] == "e" and st[-1] not in "aeiouy":
+        out.add(st[:-2] + st[-1])
+    if len(st) >= 3 and st[-2] == "u" and st[-1] not in "aeiouy":
+        out.add(st[:-2] + "o" + st[-1])
+    return out
+
+
+def _related(a: str, b: str) -> bool:
+    """Two folded content words are one word for lexical_overlap=avoid: a shared stem (`_stems`), the
+    same first six letters (the index term, czech_bench.silver.terms), or a stem of five or more
+    letters that begins the other word (a derivation or a compound starting with it: "železnic" in
+    "železničář")."""
+    sa, sb = _stems(a), _stems(b)
+    return (bool(sa & sb) or a[:6] == b[:6]
+            or any(len(x) >= 5 and b.startswith(x) for x in sa) or any(len(x) >= 5 and a.startswith(x) for x in sb))
+
+
+def _names(s: str) -> set[str]:
+    """Words capitalized inside a sentence of s (not first in a sentence, a line or the text),
+    casefolded: names; a capital at the start of a sentence says nothing."""
+    out = set()
+    for m in WORD_RE.finditer(s):
+        w = m.group()
+        if not w[:1].isupper():
+            continue
+        prev = s[:m.start()].rstrip(_OPENERS)
+        if prev and prev[-1] not in ".!?:;…\n" and "\n" not in s[len(prev):m.start()]:
+            out.add(w.casefold())
+    return out
+
+
+def shared_terms(query: str, text: str) -> list[str]:
+    """The query's content words (folded) that are a word of the passage in the sense of
+    lexical_overlap=avoid (`_related`: same stem after an inflectional ending, same first six
+    letters, or a stem of five or more letters starting the other word), leaving out numbers, short
+    and function words (czech_bench.silver.terms) and names: words capitalized inside a sentence of
+    the passage or of the query and never written in lower case in the passage. A capital at the
+    start of a sentence is not a name. Not caught: other alternations and suppletion (zemřel /
+    zemřít), compounds whose passage word is not their first part, names written only at the start
+    of sentences and of the query (a false positive)."""
+    lower = {w.casefold() for w in words(text) if w[:1].islower()}
+    exempt_text, exempt_query = _names(text) - lower, _names(query) - lower
+
+    def content(s, exempt):
+        return {_fold(w) for w in words(s)
+                if w.casefold() not in exempt and not any(c.isdigit() for c in w) and terms(w)
+                and _fold(w) not in _FUNCTION}
+    passage = content(text, exempt_text)
+    return sorted(q for q in content(query, exempt_text | exempt_query) if any(_related(q, t) for t in passage))
 
 
 class QueryTeacher(TeacherGenerator):
     name = "query_teacher"
-    version = "5"
-    prompt_version = "query-4"
+    version = "6"            # 6: shared_terms by stem, names only inside a sentence (#136 review)
+    prompt_version = "query-5"
     max_output_tokens = 800
     SUPPORTED = {"query_intent": ("factual",)}   # document-free intents: topic_bundle (rag/topics.py)
     checks = ("exactly n_queries non-empty, distinct queries",
               "each query has one or more evidence quotes, each found verbatim in the passage",
               "style=mixed: the teacher's style (keywords / question) of each query, kept in the target",
-              "lexical_overlap=avoid: n_queries + 3 asked; the first n_queries sharing no index term with "
-              "the passage (names and numbers excepted) nor point at it ('tento předpis', 'v textu') are kept, "
-              "fewer is a reject")
+              "lexical_overlap=avoid: n_queries + 3 asked; the first n_queries sharing no content word with "
+              "the passage (shared_terms: same stem after an inflectional ending, movable e or ů/o; same "
+              "first six letters; a stem of 5+ letters starting the other word; names inside a sentence and "
+              "numbers excepted) nor point at it ('tento předpis', 'v textu') are kept, fewer is a reject")
     limitations = ("style, specificity and answerability are the teacher's; assessed on the pilot sample (#8)",
                    "no retriever check that the passage ranks in the top 10 of its split",
                    "relevance_grades grades the passage again for the query it is used with")

@@ -888,6 +888,16 @@ def test_query_lexical_overlap_avoid_is_enforced():
     text = "Rudolf Welser zemřel roku 1873 v Praze. Jeho život byl spojen s armádou a s vojenskou službou."
     assert shared_terms("Kdy zemřel Rudolf Welser?", text) == ["zemrel"]
     assert shared_terms("V jakém roce 1873 skonal Welser?", text) == []          # names and numbers excepted
+    # #136 review: a capital at the start of a sentence is not a name; inflection and the movable e
+    t2 = ("Pohřeb se konal v obci. Zemřel v nemocnici. Spravedlnost Tvá jest věčná, a spravedlnost trvá. "
+          "Hrob stojí u Hradce. Železnice vede kolem domu.")
+    assert shared_terms("Kdy zemřel?", t2) == ["zemrel"]                       # "Zemřel" only starts a sentence
+    assert shared_terms("pohřbu v obci", t2) == ["obci", "pohrbu"]             # pohřeb/pohřbu (movable e)
+    assert shared_terms("hrobem", t2) == ["hrobem"] and shared_terms("domy", t2) == ["domy"]
+    assert shared_terms("železničář", t2) == ["zeleznicar"]                    # a longer word starting with it
+    assert shared_terms("spravedlnost", t2) == ["spravedlnost"]                # also written in lower case
+    assert shared_terms("Kdo žije v Hradci?", t2) == []                         # a name inside a sentence
+    assert shared_terms("Jaký je nejbližší hřbitov?", "Jaký byl? Byl to den.") == []   # function words
     g = QueryTeacher.__new__(QueryTeacher)
     g.note = lambda *a: None
     inst = {"parameters": {"n_queries": 2, "style": "question", "lexical_overlap": "avoid"},

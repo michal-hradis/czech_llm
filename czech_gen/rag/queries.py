@@ -117,8 +117,8 @@ class QueryBundleTeacher(QueryTeacher):
     fails its format check is left out of the bundle (a note), and the projections that need it
     skip that query. No variant problem rejects the bundle or asks for a retry."""
     name = "query_bundle"
-    version = "5"                    # 5: lexical_overlap=avoid enforced (QueryTeacher.selected, #136)
-    prompt_version = "bundle-4"
+    version = "6"                    # 5: lexical_overlap=avoid enforced (QueryTeacher.selected, #136); 6: its gate by stem
+    prompt_version = "bundle-5"
     max_output_tokens = 2600
     checks = QueryTeacher.checks + (
         "a variant is kept only if it is a non-empty single line; context/followup and "
