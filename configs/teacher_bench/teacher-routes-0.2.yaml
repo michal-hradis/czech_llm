@@ -83,7 +83,8 @@ routes:
   - {task: ret.query_classify, generator: classify_teacher, why: "derived from the queries"}
   - {task: ret.relevant_span_highlight, generator: highlight_teacher, why: "35k; derived"}
   # --- routes of the expansion issues (#14, #34-#36, #136, #141)
-  - {task: gen.brief_for_text, generator: brief_teacher, local_share: 0.0, why: "#141 new route, 24k"}
+  - {task: gen.brief_for_text, generator: brief_teacher, local_share: 0.0, why: "#141 new route, 24k",
+     override: {avoid_targets: null}}   # validation documents: no overlap with the train-split prod4-writing targets
   - {task: ext.coreference, generator: coref_teacher, why: "#14"}
   - {task: ext.entity_link, generator: entity_link_checked, quota: 40, local_share: 0.0, why: "#14 teacher-checked linking"}
   - {task: sem.claim_verify, generator: claim_verifier, why: "#36; derived from claims"}
