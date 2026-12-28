@@ -101,6 +101,19 @@ def heldout_combination(tasks, cat, related: dict | None = None) -> str | None:
     return None
 
 
+EN_NUMBERS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
+
+
+def english_fills(fills: dict, vals: dict) -> dict:
+    """The presenter's placeholder values plus their English wordings (ret.query_generate's
+    „tři dotazy“ is n_queries_en "three queries")."""
+    out = dict(fills)
+    n = vals.get("n_queries")
+    if isinstance(n, int) and not isinstance(n, bool):
+        out["n_queries_en"] = f"{EN_NUMBERS.get(n, n)} {'query' if n == 1 else 'queries'}"
+    return out
+
+
 class Structurer:
     def __init__(self, presenter: Presenter, config: dict | None, seed: int = 0, spec: dict | None = None,
                  english: dict | None = None, english_pools: dict | None = None):
@@ -226,13 +239,20 @@ class Structurer:
         of_style = [c for c in cores if c.get("style") == style] or cores
         core = of_style[int(self._u(rid, epoch, "en_core") * len(of_style))]
         parts, stated = [], []
+        fills = None
         for i, st in enumerate(es.get("stated") or []):
             if not matches(st.get("when"), vals):
                 continue
             k = int(self._u(rid, epoch, "en_stated", i) * len(st["text"]))
             stated.append(f"{i}.{k}")
-            if st["text"][k]:
-                parts.append(st["text"][k])
+            text = st["text"][k]
+            if "{" in text:                 # a parameter or a given expression ({max_words}, {keep}, {n})
+                fills = fills if fills is not None else english_fills(self.p.fill_values(rec, ex["_shown"], rendering), vals)
+                text = Presenter.fill(text, fills)
+                if text is None:
+                    return None
+            if text:
+                parts.append(text)
         k = int(self._u(rid, epoch, "en_format") * len(fmt["clauses"]))
         clause = fmt["clauses"][k]
         if fmt.get("optional") and core.get("style") in ("terse", "user_request") and self._u(rid, epoch, "en_omit") < 0.5:
