@@ -81,7 +81,7 @@ def requirements(p, rec: dict, ex: dict) -> list[dict]:
         check = _stated_check(st["param"], params, ttype)
         if txt and check:
             out.append({"key": f"stated.{i}", "param": st["param"], "text": txt, "check": check})
-    fmt = p.spec.formats[f"{ttype}.{meta['rendering']}"]
+    fmt = p.format_spec(rec, meta["rendering"])
     f = meta["format"]
     if f["clause"] is not None and not f["omitted"]:
         txt = fill(fmt["clauses"][f["clause"]], fills)

@@ -54,6 +54,7 @@ tasks:
       - {name: label_set, values: [all, subset], default: all, description: "subset = 1-3 types named in the instruction, the rest are not extracted"}
       - {name: allow_nested, values: [false, true], default: false, description: "true: e.g. both 'Univerzita Karlova v Praze' (organizace) and 'Praze' (místo)"}
       - {name: dedup, values: [types, occurrences], default: types, description: "list repeated strings once (span_list) or every occurrence (offset/inline renderings)"}
+      - {name: titles, values: [excluded, included], default: excluded, description: "included = a person span also covers the academic titles written directly before or after the name (prof. MUDr. ..., ..., CSc.; a closed list, czech_gen/titles.py); functions and roles (starosta) stay outside. Stated only when a person in the text has a title"}
     canonical_target:
       type: spans
       label_set: [osoba, místo, organizace, událost, datum, dílo, produkt]

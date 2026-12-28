@@ -331,6 +331,8 @@ class ConversationMock(SufficiencyMock):
 
 def test_sufficiency_conversation_and_partial(pool, tmp_path):
     tasks = {k: TASKS[k] for k in ("ret.query_generate", "ret.grounded_answer", "sem.multi_passage_qa")}
+    tasks["ret.query_generate"] = {**TASKS["ret.query_generate"], "n": 12}     # enough for every input variant
+    tasks["ret.grounded_answer"] = {**TASKS["ret.grounded_answer"], "n": 12}
     tasks["ret.evidence_sufficiency"] = {"n": 16, "from_task": ["ret.grounded_answer", "sem.multi_passage_qa"],
                                          "sampler": "sufficiency_teacher_input", "generator": "sufficiency_teacher",
                                          "underspecified_share": 0.2, "history_share": 0.5}

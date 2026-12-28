@@ -70,11 +70,15 @@ def _chain(pool, tmp_path, tasks, teacher, rounds=3):
     return run, recs, mock
 
 
-def test_retrieve_summarize_chain(pool, tmp_path):
-    run, recs, mock = _chain(pool, tmp_path, SUMMARY, SummaryTeacher())
+@pytest.mark.parametrize("empty_share,constructions", [(0.0, {"all"}), (1.0, {"no_relevant"})])
+def test_retrieve_summarize_chain(pool, tmp_path, empty_share, constructions):
+    # each construction in its own run: with a mixed share, which records draw no_relevant depends on
+    # the upstream record ids (generator versions), and the small fixture corpus has few candidates
+    tasks = {**SUMMARY, "comp.retrieve_summarize": {**SUMMARY["comp.retrieve_summarize"], "empty_share": empty_share}}
+    run, recs, mock = _chain(pool, tmp_path, tasks, SummaryTeacher())
     rs = [r for r in recs if r["task_id"] == "comp.retrieve_summarize"]
     assert rs and {r["validation"]["status"] for r in rs} == {"accepted"}, [r["validation"] for r in rs]
-    assert {r["strata"]["construction"] for r in rs} == {"all", "no_relevant"}
+    assert {r["strata"]["construction"] for r in rs} == constructions
     presenter = Presenter(CAT)
     rel = {r["record_id"]: r for r in recs if r["task_id"] == "ret.relevance_classify"}
     for r in rs:

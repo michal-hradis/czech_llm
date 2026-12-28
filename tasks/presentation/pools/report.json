@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "generator": {
   "model": "google/gemma-4-31b-it",
   "config": "configs/teachers/gemma-4-31b.openrouter.yaml",
@@ -11,19 +11,51 @@
   "config_fingerprint": "e25b710979012a6c"
  },
  "tasks": {
+  "cls.custom_categories": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 46,
+   "generated": 44,
+   "seeds": 2,
+   "heldout": 7,
+   "by_cell": {
+    "multi_label=true": 28,
+    "multi_label=false": 19
+   },
+   "by_style": {
+    "descriptive": 12,
+    "explicit_output": 11,
+    "terse": 14,
+    "user_request": 9
+   },
+   "candidates": 106,
+   "checks_rejected": {
+    "format_wording": 9,
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "unnatural": 22,
+    "meaning": 7,
+    "fixed": 6,
+    "specific": 2,
+    "over_quota": 9
+   }
+  },
   "cls.period_estimate": {
    "priority": 1,
    "target": 120,
-   "training_cores": 162,
-   "generated": 160,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 163,
+   "generated": 161,
    "seeds": 2,
-   "heldout": 21,
+   "heldout": 20,
    "by_cell": {
-    "-": 162
+    "-": 163
    },
    "by_style": {
     "terse": 37,
-    "descriptive": 50,
+    "descriptive": 51,
     "explicit_output": 42,
     "user_request": 33
    },
@@ -36,25 +68,180 @@
    "judge_rejected": {
     "unnatural": 68,
     "specific": 4,
-    "over_quota": 28,
+    "lexicon": 1,
+    "over_quota": 27,
     "meaning": 10,
     "fixed": 4
+   }
+  },
+  "cls.text_type": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 46,
+   "generated": 42,
+   "seeds": 4,
+   "heldout": 1,
+   "by_cell": {
+    "multi_label=true": 27,
+    "multi_label=false": 23
+   },
+   "by_style": {
+    "descriptive": 11,
+    "terse": 14,
+    "user_request": 6,
+    "explicit_output": 15
+   },
+   "candidates": 106,
+   "checks_rejected": {
+    "format_wording": 1,
+    "near_duplicate": 6
+   },
+   "judge_rejected": {
+    "meaning": 18,
+    "unnatural": 16,
+    "specific": 11,
+    "fixed": 4,
+    "format": 2,
+    "over_quota": 4,
+    "hint": 1
+   }
+  },
+  "cls.topic": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 46,
+   "generated": 43,
+   "seeds": 3,
+   "heldout": 12,
+   "by_cell": {
+    "label_mode=single": 24,
+    "label_mode=multi": 22
+   },
+   "by_style": {
+    "explicit_output": 11,
+    "terse": 11,
+    "user_request": 10,
+    "descriptive": 14
+   },
+   "candidates": 106,
+   "checks_rejected": {
+    "format_wording": 2,
+    "near_duplicate": 2
+   },
+   "judge_rejected": {
+    "unnatural": 23,
+    "meaning": 9,
+    "over_quota": 8,
+    "lexicon": 4,
+    "fixed": 3
+   }
+  },
+  "comp.retrieve_summarize": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 55,
+   "generated": 53,
+   "seeds": 2,
+   "heldout": 6,
+   "by_cell": {
+    "-": 55
+   },
+   "by_style": {
+    "descriptive": 15,
+    "explicit_output": 16,
+    "terse": 14,
+    "user_request": 10
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 3
+   },
+   "judge_rejected": {
+    "meaning": 7,
+    "unnatural": 12,
+    "over_quota": 19,
+    "lexicon": 3,
+    "specific": 1,
+    "format": 1
+   }
+  },
+  "corr.abbreviation_expand": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 51,
+   "generated": 49,
+   "seeds": 2,
+   "heldout": 3,
+   "by_cell": {
+    "-": 51
+   },
+   "by_style": {
+    "terse": 8,
+    "descriptive": 16,
+    "explicit_output": 15,
+    "user_request": 12
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "over_quota": 16,
+    "unnatural": 19,
+    "format": 2,
+    "lexicon": 2,
+    "meaning": 13
+   }
+  },
+  "corr.capitalization_restore": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 46,
+   "generated": 41,
+   "seeds": 5,
+   "heldout": 5,
+   "by_cell": {
+    "-": 46
+   },
+   "by_style": {
+    "terse": 12,
+    "explicit_output": 11,
+    "descriptive": 15,
+    "user_request": 8
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "heldout_paraphrase": 1,
+    "near_duplicate": 2
+   },
+   "judge_rejected": {
+    "unnatural": 18,
+    "specific": 2,
+    "hint": 2,
+    "meaning": 3,
+    "over_quota": 9
    }
   },
   "corr.diacritics_restore": {
    "priority": 1,
    "target": 120,
-   "training_cores": 152,
-   "generated": 150,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 149,
+   "generated": 147,
    "seeds": 2,
-   "heldout": 19,
+   "heldout": 20,
    "by_cell": {
-    "-": 152
+    "-": 149
    },
    "by_style": {
-    "terse": 28,
+    "terse": 26,
     "descriptive": 49,
-    "explicit_output": 40,
+    "explicit_output": 39,
     "user_request": 35
    },
    "candidates": 313,
@@ -66,22 +253,85 @@
     "meaning": 7,
     "unnatural": 62,
     "specific": 6,
-    "over_quota": 19
+    "over_quota": 18,
+    "lexicon": 3
+   }
+  },
+  "corr.duplicate_remove": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 66,
+   "generated": 62,
+   "seeds": 4,
+   "heldout": 4,
+   "by_cell": {
+    "unit=line": 21,
+    "unit=sentence": 23,
+    "unit=paragraph": 24
+   },
+   "by_style": {
+    "descriptive": 18,
+    "terse": 18,
+    "explicit_output": 17,
+    "user_request": 13
+   },
+   "candidates": 123,
+   "checks_rejected": {
+    "format_wording": 1
+   },
+   "judge_rejected": {
+    "unnatural": 14,
+    "format": 2,
+    "over_quota": 26,
+    "meaning": 7,
+    "fixed": 5,
+    "lexicon": 2
+   }
+  },
+  "corr.grammar_correct": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 40,
+   "generated": 38,
+   "seeds": 2,
+   "heldout": 8,
+   "by_cell": {
+    "-": 40
+   },
+   "by_style": {
+    "descriptive": 15,
+    "explicit_output": 15,
+    "terse": 1,
+    "user_request": 9
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 1,
+    "not_czech": 3
+   },
+   "judge_rejected": {
+    "specific": 2,
+    "unnatural": 23,
+    "over_quota": 6,
+    "meaning": 25
    }
   },
   "corr.ocr_correct": {
    "priority": 1,
    "target": 120,
-   "training_cores": 134,
-   "generated": 132,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 130,
+   "generated": 128,
    "seeds": 2,
    "heldout": 12,
    "by_cell": {
-    "-": 134
+    "-": 130
    },
    "by_style": {
-    "terse": 25,
-    "descriptive": 45,
+    "terse": 22,
+    "descriptive": 44,
     "explicit_output": 35,
     "user_request": 29
    },
@@ -94,23 +344,25 @@
    "judge_rejected": {
     "unnatural": 70,
     "specific": 4,
+    "lexicon": 4,
     "meaning": 62
    }
   },
   "corr.ocr_flag": {
    "priority": 2,
    "target": 60,
-   "training_cores": 74,
-   "generated": 72,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 75,
+   "generated": 73,
    "seeds": 2,
-   "heldout": 19,
+   "heldout": 18,
    "by_cell": {
-    "-": 74
+    "-": 75
    },
    "by_style": {
     "explicit_output": 21,
     "user_request": 15,
-    "descriptive": 19,
+    "descriptive": 20,
     "terse": 19
    },
    "candidates": 157,
@@ -118,9 +370,10 @@
     "near_duplicate": 6
    },
    "judge_rejected": {
+    "lexicon": 1,
     "meaning": 9,
     "unnatural": 34,
-    "over_quota": 12,
+    "over_quota": 11,
     "hint": 1,
     "format": 1,
     "specific": 3
@@ -129,18 +382,19 @@
   "corr.punctuation_restore": {
    "priority": 2,
    "target": 60,
-   "training_cores": 89,
-   "generated": 87,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 87,
+   "generated": 85,
    "seeds": 2,
-   "heldout": 4,
+   "heldout": 5,
    "by_cell": {
-    "scope=punctuation_and_case": 30,
+    "scope=punctuation_and_case": 29,
     "scope=commas_only": 30,
-    "scope=all_punctuation": 29
+    "scope=all_punctuation": 28
    },
    "by_style": {
     "terse": 23,
-    "descriptive": 28,
+    "descriptive": 26,
     "explicit_output": 21,
     "user_request": 17
    },
@@ -153,13 +407,15 @@
     "format": 3,
     "unnatural": 28,
     "specific": 4,
-    "over_quota": 21,
+    "lexicon": 4,
+    "over_quota": 18,
     "meaning": 4
    }
   },
   "corr.spelling_correct": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 143,
    "generated": 141,
    "seeds": 2,
@@ -187,6 +443,7 @@
   "corr.whitespace_hyphenation": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 118,
    "generated": 116,
    "seeds": 2,
@@ -217,20 +474,236 @@
     "fixed": 10
    }
   },
+  "eval.citation_check": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 46,
+   "generated": 44,
+   "seeds": 2,
+   "heldout": 2,
+   "by_cell": {
+    "-": 46
+   },
+   "by_style": {
+    "descriptive": 19,
+    "terse": 2,
+    "explicit_output": 14,
+    "user_request": 11
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "format_wording": 1,
+    "near_duplicate": 5
+   },
+   "judge_rejected": {
+    "lexicon": 5,
+    "unnatural": 10,
+    "meaning": 28,
+    "over_quota": 6,
+    "specific": 1,
+    "fixed": 4
+   }
+  },
+  "eval.response_errors": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 50,
+   "generated": 47,
+   "seeds": 3,
+   "heldout": 8,
+   "by_cell": {
+    "-": 50
+   },
+   "by_style": {
+    "descriptive": 14,
+    "terse": 14,
+    "user_request": 10,
+    "explicit_output": 12
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 2,
+    "not_czech": 1
+   },
+   "judge_rejected": {
+    "meaning": 17,
+    "unnatural": 24,
+    "lexicon": 3,
+    "over_quota": 2,
+    "specific": 1,
+    "format": 1
+   }
+  },
+  "ext.coreference": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 36,
+   "generated": 32,
+   "seeds": 4,
+   "heldout": 3,
+   "by_cell": {
+    "mode=given_entity": 24,
+    "mode=clusters": 12
+   },
+   "by_style": {
+    "descriptive": 12,
+    "terse": 3,
+    "explicit_output": 10,
+    "user_request": 11
+   },
+   "candidates": 106,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "unnatural": 27,
+    "meaning": 16,
+    "lexicon": 3,
+    "specific": 11,
+    "fixed": 6,
+    "format": 3,
+    "over_quota": 5
+   }
+  },
+  "ext.custom_entities": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 47,
+   "generated": 45,
+   "seeds": 2,
+   "heldout": 6,
+   "by_cell": {
+    "-": 47
+   },
+   "by_style": {
+    "explicit_output": 13,
+    "terse": 7,
+    "descriptive": 15,
+    "user_request": 12
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 6
+   },
+   "judge_rejected": {
+    "meaning": 23,
+    "unnatural": 18,
+    "lexicon": 2,
+    "format": 2,
+    "over_quota": 4
+   }
+  },
+  "ext.events": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 51,
+   "generated": 48,
+   "seeds": 3,
+   "heldout": 10,
+   "by_cell": {
+    "-": 51
+   },
+   "by_style": {
+    "explicit_output": 11,
+    "terse": 15,
+    "descriptive": 15,
+    "user_request": 10
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 5
+   },
+   "judge_rejected": {
+    "meaning": 13,
+    "lexicon": 5,
+    "unnatural": 13,
+    "hint": 1,
+    "over_quota": 5,
+    "specific": 3,
+    "format": 3
+   }
+  },
+  "ext.keyphrases": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 48,
+   "generated": 46,
+   "seeds": 2,
+   "heldout": 9,
+   "by_cell": {
+    "-": 48
+   },
+   "by_style": {
+    "explicit_output": 14,
+    "user_request": 6,
+    "descriptive": 16,
+    "terse": 12
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 10
+   },
+   "judge_rejected": {
+    "unnatural": 11,
+    "meaning": 21,
+    "lexicon": 3,
+    "fixed": 5
+   }
+  },
+  "ext.lexical_match": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 36,
+   "generated": 32,
+   "seeds": 4,
+   "heldout": 3,
+   "by_cell": {
+    "-": 36
+   },
+   "by_style": {
+    "terse": 4,
+    "explicit_output": 13,
+    "user_request": 5,
+    "descriptive": 14
+   },
+   "candidates": 142,
+   "checks_rejected": {
+    "command_frame": 1,
+    "command_register": 2,
+    "heldout_paraphrase": 1,
+    "length": 7,
+    "near_duplicate": 25,
+    "not_czech": 3
+   },
+   "judge_rejected": {
+    "unnatural": 18,
+    "meaning": 33,
+    "over_quota": 14,
+    "lexicon": 1,
+    "format": 2,
+    "hint": 1
+   }
+  },
   "ext.ner": {
    "priority": 1,
    "target": 120,
-   "training_cores": 134,
-   "generated": 133,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 131,
+   "generated": 130,
    "seeds": 1,
    "heldout": 12,
    "by_cell": {
-    "-": 134
+    "-": 131
    },
    "by_style": {
     "descriptive": 46,
-    "explicit_output": 31,
-    "terse": 36,
+    "explicit_output": 30,
+    "terse": 34,
     "user_request": 21
    },
    "candidates": 313,
@@ -243,12 +716,108 @@
     "fixed": 28,
     "specific": 6,
     "format": 9,
-    "meaning": 8
+    "meaning": 8,
+    "lexicon": 3
+   }
+  },
+  "ext.quotations": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 41,
+   "generated": 38,
+   "seeds": 3,
+   "heldout": 6,
+   "by_cell": {
+    "-": 41
+   },
+   "by_style": {
+    "descriptive": 17,
+    "user_request": 3,
+    "terse": 9,
+    "explicit_output": 12
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 8,
+    "not_czech": 1
+   },
+   "judge_rejected": {
+    "unnatural": 12,
+    "lexicon": 2,
+    "meaning": 29,
+    "fixed": 5,
+    "specific": 1,
+    "format": 3
+   }
+  },
+  "ext.schema_records": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 35,
+   "generated": 33,
+   "seeds": 2,
+   "heldout": 8,
+   "by_cell": {
+    "verbatim_policy=verbatim": 14,
+    "verbatim_policy=normalized": 23
+   },
+   "by_style": {
+    "descriptive": 10,
+    "explicit_output": 13,
+    "terse": 6,
+    "user_request": 6
+   },
+   "candidates": 106,
+   "checks_rejected": {
+    "format_wording": 2,
+    "near_duplicate": 2,
+    "not_czech": 4
+   },
+   "judge_rejected": {
+    "lexicon": 4,
+    "unnatural": 29,
+    "meaning": 21,
+    "fixed": 2,
+    "format": 1,
+    "specific": 1
+   }
+  },
+  "ext.statements": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 50,
+   "generated": 48,
+   "seeds": 2,
+   "heldout": 6,
+   "by_cell": {
+    "statement_type=opinion": 26,
+    "statement_type=fact": 24
+   },
+   "by_style": {
+    "descriptive": 17,
+    "explicit_output": 14,
+    "terse": 14,
+    "user_request": 5
+   },
+   "candidates": 106,
+   "checks_rejected": {
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "unnatural": 25,
+    "meaning": 18,
+    "lexicon": 1,
+    "over_quota": 6,
+    "hint": 1
    }
   },
   "gen.infill": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 90,
    "generated": 88,
    "seeds": 2,
@@ -279,25 +848,27 @@
     "fixed": 2,
     "specific": 7,
     "unnatural": 41,
-    "over_quota": 29,
-    "meaning": 20
+    "over_quota": 27,
+    "meaning": 20,
+    "lexicon": 2
    }
   },
   "hist.modernize": {
    "priority": 1,
    "target": 120,
-   "training_cores": 135,
-   "generated": 133,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 134,
+   "generated": 132,
    "seeds": 2,
    "heldout": 15,
    "by_cell": {
-    "-": 135
+    "-": 134
    },
    "by_style": {
     "descriptive": 33,
     "explicit_output": 41,
     "terse": 27,
-    "user_request": 34
+    "user_request": 33
    },
    "candidates": 313,
    "checks_rejected": {
@@ -308,22 +879,54 @@
     "unnatural": 82,
     "specific": 16,
     "meaning": 14,
-    "over_quota": 1
+    "over_quota": 1,
+    "lexicon": 1
+   }
+  },
+  "lex.derivation": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 32,
+   "generated": 27,
+   "seeds": 5,
+   "heldout": 4,
+   "by_cell": {
+    "-": 32
+   },
+   "by_style": {
+    "terse": 12,
+    "descriptive": 9,
+    "explicit_output": 8,
+    "user_request": 3
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "format_wording": 5,
+    "near_duplicate": 2
+   },
+   "judge_rejected": {
+    "lexicon": 3,
+    "unnatural": 13,
+    "meaning": 42,
+    "specific": 4,
+    "fixed": 5
    }
   },
   "morph.feature_identify": {
    "priority": 1,
    "target": 120,
-   "training_cores": 151,
-   "generated": 149,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 148,
+   "generated": 146,
    "seeds": 2,
    "heldout": 21,
    "by_cell": {
-    "-": 151
+    "-": 148
    },
    "by_style": {
-    "terse": 33,
-    "user_request": 28,
+    "terse": 32,
+    "user_request": 26,
     "descriptive": 50,
     "explicit_output": 40
    },
@@ -337,26 +940,28 @@
     "unnatural": 44,
     "meaning": 12,
     "fixed": 14,
-    "over_quota": 12,
+    "over_quota": 7,
+    "lexicon": 8,
     "specific": 4
    }
   },
   "morph.lemmatize": {
    "priority": 1,
    "target": 120,
-   "training_cores": 154,
-   "generated": 151,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 153,
+   "generated": 150,
    "seeds": 3,
-   "heldout": 27,
+   "heldout": 25,
    "by_cell": {
-    "mode=all_words": 77,
-    "mode=selected": 77
+    "mode=all_words": 74,
+    "mode=selected": 79
    },
    "by_style": {
-    "terse": 41,
-    "descriptive": 47,
+    "terse": 40,
+    "descriptive": 49,
     "explicit_output": 39,
-    "user_request": 27
+    "user_request": 25
    },
    "candidates": 314,
    "checks_rejected": {
@@ -366,7 +971,8 @@
    "judge_rejected": {
     "format": 12,
     "unnatural": 44,
-    "over_quota": 30,
+    "lexicon": 14,
+    "over_quota": 19,
     "meaning": 10,
     "specific": 2
    }
@@ -374,6 +980,7 @@
   "morph.pos_tag": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 78,
    "generated": 75,
    "seeds": 3,
@@ -401,19 +1008,145 @@
     "over_quota": 10
    }
   },
+  "morph.syntax_constituents": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 36,
+   "generated": 35,
+   "seeds": 1,
+   "heldout": 4,
+   "by_cell": {
+    "-": 36
+   },
+   "by_style": {
+    "terse": 11,
+    "descriptive": 14,
+    "explicit_output": 3,
+    "user_request": 8
+   },
+   "candidates": 202,
+   "checks_rejected": {
+    "command_frame": 2,
+    "command_register": 3,
+    "near_duplicate": 34,
+    "not_czech": 3
+   },
+   "judge_rejected": {
+    "meaning": 28,
+    "unnatural": 50,
+    "lexicon": 1,
+    "hint": 10,
+    "over_quota": 32
+   }
+  },
+  "ret.crosslingual_relevance": {
+   "priority": 3,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 53,
+   "generated": 51,
+   "seeds": 2,
+   "heldout": 6,
+   "by_cell": {
+    "-": 53
+   },
+   "by_style": {
+    "descriptive": 17,
+    "terse": 16,
+    "explicit_output": 10,
+    "user_request": 10
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "format_wording": 5,
+    "near_duplicate": 7
+   },
+   "judge_rejected": {
+    "meaning": 10,
+    "unnatural": 11,
+    "specific": 4,
+    "format": 2,
+    "lexicon": 2,
+    "over_quota": 5,
+    "fixed": 2
+   }
+  },
+  "ret.grounded_answer": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 45,
+   "generated": 43,
+   "seeds": 2,
+   "heldout": 7,
+   "by_cell": {
+    "-": 45
+   },
+   "by_style": {
+    "explicit_output": 14,
+    "terse": 9,
+    "descriptive": 15,
+    "user_request": 7
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "format_wording": 2,
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "unnatural": 21,
+    "meaning": 16,
+    "over_quota": 10,
+    "lexicon": 1,
+    "specific": 5
+   }
+  },
+  "ret.query_classify": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 39,
+   "generated": 36,
+   "seeds": 3,
+   "heldout": 5,
+   "by_cell": {
+    "-": 39
+   },
+   "by_style": {
+    "terse": 8,
+    "descriptive": 13,
+    "user_request": 10,
+    "explicit_output": 8
+   },
+   "candidates": 165,
+   "checks_rejected": {
+    "format_wording": 5,
+    "near_duplicate": 7,
+    "not_czech": 1
+   },
+   "judge_rejected": {
+    "unnatural": 30,
+    "fixed": 60,
+    "meaning": 7,
+    "specific": 11,
+    "lexicon": 3
+   }
+  },
   "ret.query_generate": {
    "priority": 1,
    "target": 120,
-   "training_cores": 144,
-   "generated": 143,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 143,
+   "generated": 142,
    "seeds": 1,
    "heldout": 18,
    "by_cell": {
-    "-": 144
+    "-": 143
    },
    "by_style": {
     "descriptive": 44,
-    "explicit_output": 35,
+    "explicit_output": 34,
     "terse": 40,
     "user_request": 25
    },
@@ -426,25 +1159,92 @@
     "unnatural": 63,
     "format": 23,
     "meaning": 17,
-    "fixed": 23
+    "fixed": 23,
+    "lexicon": 1
+   }
+  },
+  "ret.query_rewrite": {
+   "priority": 2,
+   "target": 60,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 78,
+   "generated": 72,
+   "seeds": 6,
+   "heldout": 9,
+   "by_cell": {
+    "goal=retrieval_keywords": 20,
+    "goal=clarity": 16,
+    "goal=spelling": 16,
+    "goal=resolve_context": 14,
+    "goal=to_czech": 13
+   },
+   "by_style": {
+    "terse": 19,
+    "descriptive": 28,
+    "explicit_output": 16,
+    "user_request": 15
+   },
+   "candidates": 175,
+   "checks_rejected": {
+    "format_wording": 1
+   },
+   "judge_rejected": {
+    "specific": 12,
+    "unnatural": 27,
+    "lexicon": 5,
+    "meaning": 35,
+    "over_quota": 9,
+    "format": 4,
+    "hint": 1
+   }
+  },
+  "ret.query_title": {
+   "priority": 3,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 56,
+   "generated": 54,
+   "seeds": 2,
+   "heldout": 6,
+   "by_cell": {
+    "-": 56
+   },
+   "by_style": {
+    "descriptive": 17,
+    "terse": 14,
+    "explicit_output": 13,
+    "user_request": 12
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 6
+   },
+   "judge_rejected": {
+    "meaning": 21,
+    "specific": 2,
+    "format": 1,
+    "over_quota": 3,
+    "unnatural": 10,
+    "lexicon": 2
    }
   },
   "ret.relevance_classify": {
    "priority": 1,
    "target": 120,
-   "training_cores": 160,
-   "generated": 158,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 159,
+   "generated": 157,
    "seeds": 2,
    "heldout": 18,
    "by_cell": {
-    "_single=false": 76,
+    "_single=false": 75,
     "_single=true": 84
    },
    "by_style": {
     "descriptive": 47,
     "terse": 43,
     "explicit_output": 41,
-    "user_request": 29
+    "user_request": 28
    },
    "candidates": 314,
    "checks_rejected": {
@@ -456,22 +1256,24 @@
     "meaning": 18,
     "fixed": 14,
     "specific": 10,
-    "over_quota": 18
+    "over_quota": 18,
+    "lexicon": 1
    }
   },
   "ret.relevant_span_highlight": {
    "priority": 1,
    "target": 120,
-   "training_cores": 120,
-   "generated": 118,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 118,
+   "generated": 116,
    "seeds": 2,
    "heldout": 10,
    "by_cell": {
-    "-": 120
+    "-": 118
    },
    "by_style": {
-    "explicit_output": 27,
-    "terse": 39,
+    "explicit_output": 26,
+    "terse": 38,
     "descriptive": 32,
     "user_request": 22
    },
@@ -485,43 +1287,227 @@
     "meaning": 16,
     "fixed": 83,
     "unnatural": 39,
-    "format": 4
+    "format": 4,
+    "lexicon": 2
    }
   },
   "ret.rerank": {
    "priority": 1,
    "target": 120,
-   "training_cores": 148,
-   "generated": 146,
-   "seeds": 2,
-   "heldout": 18,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 251,
+   "generated": 248,
+   "seeds": 3,
+   "heldout": 27,
    "by_cell": {
-    "mode=listwise": 63,
-    "mode=pairwise": 85
+    "mode=listwise": 166,
+    "mode=pairwise": 85,
+    "mode=listwise,cutoff=relevant_only": 57,
+    "mode=listwise,cutoff=top_k": 47
    },
    "by_style": {
-    "terse": 46,
-    "descriptive": 45,
-    "explicit_output": 29,
-    "user_request": 28
+    "terse": 55,
+    "explicit_output": 72,
+    "descriptive": 94,
+    "user_request": 30
    },
-   "candidates": 314,
+   "candidates": 628,
    "checks_rejected": {
-    "format_wording": 8,
-    "near_duplicate": 6,
+    "format_wording": 10,
+    "near_duplicate": 15,
     "unterminated": 19
    },
    "judge_rejected": {
-    "unnatural": 70,
-    "meaning": 16,
-    "over_quota": 23,
-    "specific": 8,
-    "format": 1
+    "unnatural": 132,
+    "meaning": 123,
+    "lexicon": 6,
+    "over_quota": 25,
+    "specific": 10,
+    "format": 4,
+    "hint": 1,
+    "fixed": 9
+   }
+  },
+  "rw.paraphrase": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 27,
+   "generated": 24,
+   "seeds": 3,
+   "heldout": 4,
+   "by_cell": {
+    "-": 27
+   },
+   "by_style": {
+    "descriptive": 10,
+    "terse": 5,
+    "user_request": 1,
+    "explicit_output": 11
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "meaning": 7,
+    "unnatural": 31,
+    "lexicon": 6,
+    "fixed": 7,
+    "specific": 2
+   }
+  },
+  "rw.register_transfer": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 47,
+   "generated": 43,
+   "seeds": 4,
+   "heldout": 3,
+   "by_cell": {
+    "-": 47
+   },
+   "by_style": {
+    "descriptive": 15,
+    "terse": 13,
+    "explicit_output": 10,
+    "user_request": 9
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "near_duplicate": 2
+   },
+   "judge_rejected": {
+    "fixed": 13,
+    "unnatural": 10,
+    "specific": 2,
+    "over_quota": 9
+   }
+  },
+  "rw.shorten": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 37,
+   "generated": 35,
+   "seeds": 2,
+   "heldout": 1,
+   "by_cell": {
+    "-": 37
+   },
+   "by_style": {
+    "descriptive": 19,
+    "terse": 4,
+    "explicit_output": 12,
+    "user_request": 2
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "length": 9,
+    "near_duplicate": 8
+   },
+   "judge_rejected": {
+    "lexicon": 1,
+    "specific": 15,
+    "unnatural": 14,
+    "fixed": 15,
+    "over_quota": 1,
+    "meaning": 7
+   }
+  },
+  "rw.simplify": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 45,
+   "generated": 41,
+   "seeds": 4,
+   "heldout": 6,
+   "by_cell": {
+    "-": 45
+   },
+   "by_style": {
+    "descriptive": 16,
+    "terse": 9,
+    "explicit_output": 12,
+    "user_request": 8
+   },
+   "candidates": 122,
+   "checks_rejected": {
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "unnatural": 27,
+    "meaning": 8,
+    "specific": 2,
+    "lexicon": 3,
+    "over_quota": 33,
+    "fixed": 1
+   }
+  },
+  "rw.speech_perspective": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 44,
+   "generated": 40,
+   "seeds": 4,
+   "heldout": 7,
+   "by_cell": {
+    "-": 44
+   },
+   "by_style": {
+    "descriptive": 15,
+    "terse": 10,
+    "explicit_output": 12,
+    "user_request": 7
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "not_czech": 1
+   },
+   "judge_rejected": {
+    "unnatural": 15,
+    "over_quota": 7,
+    "meaning": 10,
+    "lexicon": 2
+   }
+  },
+  "seg.article_split": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 45,
+   "generated": 43,
+   "seeds": 2,
+   "heldout": 8,
+   "by_cell": {
+    "-": 45
+   },
+   "by_style": {
+    "descriptive": 17,
+    "terse": 13,
+    "explicit_output": 13,
+    "user_request": 2
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "meaning": 5,
+    "lexicon": 9,
+    "unnatural": 33,
+    "over_quota": 4,
+    "specific": 1,
+    "format": 2
    }
   },
   "seg.insertion_point": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 83,
    "generated": 81,
    "seeds": 2,
@@ -554,6 +1540,7 @@
   "seg.intruder": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 86,
    "generated": 84,
    "seeds": 2,
@@ -577,15 +1564,17 @@
     "unnatural": 34,
     "hint": 1,
     "meaning": 4,
-    "over_quota": 17,
+    "over_quota": 15,
     "fixed": 8,
     "specific": 1,
+    "lexicon": 2,
     "format": 1
    }
   },
   "seg.reorder": {
    "priority": 1,
    "target": 120,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 143,
    "generated": 141,
    "seeds": 2,
@@ -617,6 +1606,7 @@
   "seg.split": {
    "priority": 2,
    "target": 60,
+   "judge": "anthropic/claude-sonnet-5.5",
    "training_cores": 83,
    "generated": 80,
    "seeds": 3,
@@ -638,25 +1628,298 @@
    "judge_rejected": {
     "specific": 5,
     "unnatural": 36,
-    "over_quota": 18,
+    "over_quota": 17,
+    "lexicon": 1,
     "format": 5,
     "meaning": 2
+   }
+  },
+  "seg.topic_segment": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 47,
+   "generated": 45,
+   "seeds": 2,
+   "heldout": 4,
+   "by_cell": {
+    "titles=generated": 17,
+    "titles=original": 19,
+    "titles=none": 12
+   },
+   "by_style": {
+    "descriptive": 17,
+    "terse": 5,
+    "explicit_output": 13,
+    "user_request": 12
+   },
+   "candidates": 123,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "unnatural": 49,
+    "over_quota": 6,
+    "meaning": 12,
+    "format": 4,
+    "specific": 1,
+    "lexicon": 3
+   }
+  },
+  "seg.unit_align": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 47,
+   "generated": 44,
+   "seeds": 3,
+   "heldout": 11,
+   "by_cell": {
+    "-": 47
+   },
+   "by_style": {
+    "terse": 14,
+    "descriptive": 14,
+    "user_request": 10,
+    "explicit_output": 9
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "format_wording": 3,
+    "near_duplicate": 4
+   },
+   "judge_rejected": {
+    "lexicon": 9,
+    "unnatural": 24,
+    "format": 2,
+    "fixed": 1,
+    "specific": 3,
+    "meaning": 4
+   }
+  },
+  "sem.assertion_status": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 35,
+   "generated": 33,
+   "seeds": 2,
+   "heldout": 3,
+   "by_cell": {
+    "-": 35
+   },
+   "by_style": {
+    "descriptive": 9,
+    "user_request": 10,
+    "explicit_output": 9,
+    "terse": 7
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "format_wording": 8,
+    "near_duplicate": 7
+   },
+   "judge_rejected": {
+    "fixed": 22,
+    "hint": 1,
+    "unnatural": 21,
+    "lexicon": 1,
+    "meaning": 6,
+    "format": 2,
+    "specific": 1
+   }
+  },
+  "sem.claim_verify": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 39,
+   "generated": 37,
+   "seeds": 2,
+   "heldout": 5,
+   "by_cell": {
+    "-": 39
+   },
+   "by_style": {
+    "explicit_output": 15,
+    "descriptive": 3,
+    "terse": 9,
+    "user_request": 12
+   },
+   "candidates": 205,
+   "checks_rejected": {
+    "format_wording": 4,
+    "near_duplicate": 3
+   },
+   "judge_rejected": {
+    "unnatural": 61,
+    "meaning": 29,
+    "format": 5,
+    "fixed": 5,
+    "specific": 1,
+    "over_quota": 53,
+    "lexicon": 3
+   }
+  },
+  "sem.multi_passage_qa": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 36,
+   "generated": 34,
+   "seeds": 2,
+   "heldout": 7,
+   "by_cell": {
+    "-": 36
+   },
+   "by_style": {
+    "descriptive": 12,
+    "explicit_output": 11,
+    "terse": 10,
+    "user_request": 3
+   },
+   "candidates": 82,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "lexicon": 3,
+    "unnatural": 9,
+    "over_quota": 6,
+    "meaning": 16,
+    "specific": 4,
+    "format": 3
+   }
+  },
+  "sem.nli": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 51,
+   "generated": 49,
+   "seeds": 2,
+   "heldout": 5,
+   "by_cell": {
+    "-": 51
+   },
+   "by_style": {
+    "terse": 10,
+    "descriptive": 18,
+    "explicit_output": 13,
+    "user_request": 10
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "near_duplicate": 8
+   },
+   "judge_rejected": {
+    "unnatural": 19,
+    "lexicon": 1,
+    "meaning": 13,
+    "over_quota": 7,
+    "format": 4
+   }
+  },
+  "sem.paraphrase_identify": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 38,
+   "generated": 37,
+   "seeds": 1,
+   "heldout": 4,
+   "by_cell": {
+    "-": 38
+   },
+   "by_style": {
+    "explicit_output": 11,
+    "descriptive": 12,
+    "terse": 12,
+    "user_request": 3
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "format_wording": 2,
+    "near_duplicate": 2
+   },
+   "judge_rejected": {
+    "unnatural": 19,
+    "lexicon": 2,
+    "meaning": 8,
+    "over_quota": 8
+   }
+  },
+  "sem.shared_unique": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 48,
+   "generated": 46,
+   "seeds": 2,
+   "heldout": 4,
+   "by_cell": {
+    "mode=shared": 19,
+    "mode=unique_to_b": 29
+   },
+   "by_style": {
+    "terse": 11,
+    "descriptive": 16,
+    "explicit_output": 12,
+    "user_request": 9
+   },
+   "candidates": 106,
+   "checks_rejected": {
+    "near_duplicate": 3
+   },
+   "judge_rejected": {
+    "meaning": 25,
+    "unnatural": 21,
+    "format": 1,
+    "specific": 1,
+    "lexicon": 2,
+    "over_quota": 3
+   }
+  },
+  "sem.version_diff": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 48,
+   "generated": 46,
+   "seeds": 2,
+   "heldout": 5,
+   "by_cell": {
+    "-": 48
+   },
+   "by_style": {
+    "descriptive": 13,
+    "terse": 14,
+    "explicit_output": 9,
+    "user_request": 12
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "format_wording": 9
+   },
+   "judge_rejected": {
+    "lexicon": 8,
+    "unnatural": 24,
+    "format": 1,
+    "meaning": 7,
+    "over_quota": 6
    }
   },
   "sum.abstractive": {
    "priority": 1,
    "target": 120,
-   "training_cores": 118,
-   "generated": 115,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 115,
+   "generated": 112,
    "seeds": 3,
    "heldout": 15,
    "by_cell": {
-    "-": 118
+    "-": 115
    },
    "by_style": {
-    "terse": 30,
-    "descriptive": 31,
-    "user_request": 17,
+    "terse": 29,
+    "descriptive": 30,
+    "user_request": 16,
     "explicit_output": 40
    },
    "candidates": 313,
@@ -668,24 +1931,331 @@
    "judge_rejected": {
     "fixed": 55,
     "unnatural": 87,
+    "lexicon": 3,
     "meaning": 16,
     "format": 6,
     "over_quota": 3,
     "specific": 1
    }
   },
+  "sum.extractive": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 38,
+   "generated": 36,
+   "seeds": 2,
+   "heldout": 2,
+   "by_cell": {
+    "-": 38
+   },
+   "by_style": {
+    "explicit_output": 12,
+    "user_request": 7,
+    "descriptive": 8,
+    "terse": 11
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "format_wording": 5,
+    "near_duplicate": 3
+   },
+   "judge_rejected": {
+    "unnatural": 21,
+    "meaning": 25,
+    "fixed": 6,
+    "specific": 7
+   }
+  },
+  "sum.faithfulness_check": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 45,
+   "generated": 43,
+   "seeds": 2,
+   "heldout": 3,
+   "by_cell": {
+    "-": 45
+   },
+   "by_style": {
+    "descriptive": 18,
+    "explicit_output": 10,
+    "terse": 5,
+    "user_request": 12
+   },
+   "candidates": 165,
+   "checks_rejected": {
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "meaning": 56,
+    "hint": 1,
+    "unnatural": 43,
+    "over_quota": 11,
+    "format": 1,
+    "lexicon": 4,
+    "fixed": 2
+   }
+  },
+  "sum.focused": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 35,
+   "generated": 33,
+   "seeds": 2,
+   "heldout": 1,
+   "by_cell": {
+    "-": 35
+   },
+   "by_style": {
+    "descriptive": 1,
+    "user_request": 10,
+    "explicit_output": 9,
+    "terse": 15
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "format_wording": 1,
+    "near_duplicate": 4,
+    "not_czech": 4
+   },
+   "judge_rejected": {
+    "format": 23,
+    "unnatural": 11,
+    "meaning": 27,
+    "over_quota": 2
+   }
+  },
+  "sum.keywords_generate": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 40,
+   "generated": 38,
+   "seeds": 2,
+   "heldout": 8,
+   "by_cell": {
+    "kind=keywords": 19,
+    "kind=topic_labels": 21
+   },
+   "by_style": {
+    "terse": 7,
+    "descriptive": 15,
+    "explicit_output": 12,
+    "user_request": 6
+   },
+   "candidates": 106,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "hint": 2,
+    "specific": 2,
+    "fixed": 4,
+    "unnatural": 18,
+    "meaning": 30,
+    "over_quota": 4
+   }
+  },
+  "sum.structured": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 51,
+   "generated": 48,
+   "seeds": 3,
+   "heldout": 8,
+   "by_cell": {
+    "mode=timeline": 9,
+    "mode=arguments": 22,
+    "mode=thesis": 20
+   },
+   "by_style": {
+    "explicit_output": 12,
+    "terse": 17,
+    "user_request": 12,
+    "descriptive": 10
+   },
+   "candidates": 203,
+   "checks_rejected": {
+    "format_wording": 2,
+    "near_duplicate": 9
+   },
+   "judge_rejected": {
+    "lexicon": 3,
+    "format": 11,
+    "unnatural": 43,
+    "meaning": 34,
+    "over_quota": 27,
+    "fixed": 14,
+    "specific": 4
+   }
+  },
+  "sum.title": {
+   "priority": 1,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 54,
+   "generated": 52,
+   "seeds": 2,
+   "heldout": 4,
+   "by_cell": {
+    "kind=title": 29,
+    "kind=annotation": 25
+   },
+   "by_style": {
+    "terse": 15,
+    "descriptive": 15,
+    "explicit_output": 16,
+    "user_request": 8
+   },
+   "candidates": 106,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "unnatural": 15,
+    "meaning": 24,
+    "over_quota": 9,
+    "fixed": 1,
+    "lexicon": 1,
+    "specific": 1
+   }
+  },
+  "tr.align": {
+   "priority": 3,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 49,
+   "generated": 47,
+   "seeds": 2,
+   "heldout": 1,
+   "by_cell": {
+    "-": 49
+   },
+   "by_style": {
+    "explicit_output": 12,
+    "user_request": 5,
+    "descriptive": 17,
+    "terse": 15
+   },
+   "candidates": 105,
+   "checks_rejected": {
+    "format_wording": 1,
+    "near_duplicate": 9
+   },
+   "judge_rejected": {
+    "fixed": 2,
+    "unnatural": 26,
+    "over_quota": 5,
+    "specific": 3,
+    "format": 1,
+    "meaning": 7,
+    "lexicon": 3
+   }
+  },
+  "tr.constrained_translate": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 57,
+   "generated": 53,
+   "seeds": 4,
+   "heldout": 5,
+   "by_cell": {
+    "constraint=translate_only_marked": 21,
+    "constraint=markup": 18,
+    "constraint=layout_lines": 12,
+    "constraint=keep_quotations_original": 15
+   },
+   "by_style": {
+    "terse": 14,
+    "descriptive": 18,
+    "user_request": 11,
+    "explicit_output": 14
+   },
+   "candidates": 120,
+   "checks_rejected": {
+    "format_wording": 4
+   },
+   "judge_rejected": {
+    "over_quota": 12,
+    "unnatural": 25,
+    "meaning": 19,
+    "fixed": 1,
+    "lexicon": 1
+   }
+  },
+  "tr.crosslingual_summary": {
+   "priority": 2,
+   "target": 40,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 48,
+   "generated": 45,
+   "seeds": 3,
+   "heldout": 2,
+   "by_cell": {
+    "length=max_80_words": 21,
+    "length=one_sentence": 11,
+    "length=2-3_sentences": 20
+   },
+   "by_style": {
+    "descriptive": 15,
+    "terse": 16,
+    "user_request": 8,
+    "explicit_output": 9
+   },
+   "candidates": 203,
+   "checks_rejected": {
+    "near_duplicate": 14
+   },
+   "judge_rejected": {
+    "meaning": 80,
+    "fixed": 5,
+    "specific": 1,
+    "unnatural": 34,
+    "over_quota": 20,
+    "lexicon": 2
+   }
+  },
+  "tr.error_detect": {
+   "priority": 2,
+   "target": 30,
+   "judge": "anthropic/claude-haiku-5.5",
+   "training_cores": 37,
+   "generated": 35,
+   "seeds": 2,
+   "heldout": 6,
+   "by_cell": {
+    "-": 37
+   },
+   "by_style": {
+    "descriptive": 13,
+    "explicit_output": 10,
+    "terse": 10,
+    "user_request": 4
+   },
+   "candidates": 82,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "unnatural": 24,
+    "lexicon": 1,
+    "hint": 7,
+    "meaning": 6,
+    "over_quota": 3
+   }
+  },
   "tr.translate": {
    "priority": 1,
    "target": 120,
-   "training_cores": 109,
-   "generated": 106,
+   "judge": "anthropic/claude-sonnet-5.5",
+   "training_cores": 108,
+   "generated": 105,
    "seeds": 3,
    "heldout": 17,
    "by_cell": {
-    "-": 109
+    "-": 108
    },
    "by_style": {
-    "descriptive": 49,
+    "descriptive": 48,
     "terse": 16,
     "explicit_output": 14,
     "user_request": 30
@@ -699,6 +2269,7 @@
     "meaning": 60,
     "unnatural": 57,
     "specific": 32,
+    "lexicon": 1,
     "fixed": 1
    }
   }

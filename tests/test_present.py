@@ -614,6 +614,26 @@ def test_pool_candidates_are_deduplicated():
     assert stats[("corr.spelling_correct", "near_duplicate")] >= 1
 
 
+def test_pool_lexicon_check(monkeypatch):
+    """#136: a generated core with a word MorfFlex does not know is dropped at build (allow list and
+    prefixes for valid technical words); no check without `checks.lexicon`."""
+    import czech_gen.lexres as lexres
+    known = {"urči", "lemma", "slov", "v", "textu", "vyjmi", "ze", "slova"}
+    monkeypatch.setattr(lexres, "morfflex", lambda: types.SimpleNamespace(
+        analyze=lambda w: [("x", "y")] if w.lower() in known else []))
+    assert pools.lexicon_check({"checks": {}}) is None
+    unknown = pools.lexicon_check({"checks": {"lexicon": {"allow_prefixes": ["lemat"], "allow": ["koreference"]}}})
+    assert unknown("Urči lemma slov v textu.") == []
+    assert unknown("Urč lemata slov v {text}.") == ["Urč"]          # placeholders are not words
+    assert unknown("Vyjmij ze textu slova, koreference.") == ["Vyjmij"]
+
+
+def test_pool_input_description_without_inputs():
+    assert pools._input_desc({"input": []}).startswith("none")
+    assert pools._input_desc({"input": [{"field": "a", "kind": "premise"}, {"field": "b", "kind": "hypothesis"}]}) \
+        == "a text, a statement about it"
+
+
 def test_pool_judge_verdicts_parse():
     reqs = [{"id": "j", "ids": ["g1", "g2", "g3"]}]
     res = {"j": {"status": "ok", "output": json.dumps({"verdicts": [
@@ -656,11 +676,41 @@ def test_export_takes_production_records_only_by_default(tmp_path, records):
     assert not exp.load_config()["demonstrations"]
 
 
-def test_ner_subsets_are_projected_only_from_nested_annotations(records):
+def test_ner_subsets_of_flat_annotations_leave_out_only_atomic_spans(records):
+    """Without nested annotation a left-out wider span could hide an entity (#136: only one-word
+    spans and dates may be left out)."""
     rec = copy.deepcopy([r for r in by_task(records, "ext.ner", label_set="all") if r["target"]["spans"]][0])
     rec["target"].pop("allow_nested", None)
     rec["parameters"]["allow_nested"] = False
-    assert exp.project_subset(rec, random.Random(0)) is None
+    rec["target"]["spans"] = [{"start": 0, "end": 3, "text": "Ala", "label": "osoba"},
+                              {"start": 4, "end": 20, "text": "Univerzita Karlova", "label": "organizace"}]
+    got = [exp.project_subset(rec, random.Random(k)) for k in range(30)]
+    assert all(p is None or "organizace" in p["target"]["label_set"] for p in got)
+    assert any(p is not None for p in got)
+
+
+def test_ner_titles_contrast(cat, presenter, records):
+    """#136: names with vs without academic titles on the same input, distinct targets, each
+    instruction stating its choice."""
+    text = "Přednášel prof. MUDr. Jan Novák, CSc. z Brna a po něm Ing. Petr Malý."
+    def sp(t, label):
+        i = text.index(t)
+        return {"start": i, "end": i + len(t), "text": t, "label": label}
+    rec = copy.deepcopy([r for r in by_task(records, "ext.ner", label_set="all") if r["target"]["spans"]][0])
+    rec["input"]["text"] = text
+    rec["target"]["spans"] = [sp("Jan Novák", "osoba"), sp("Brna", "místo"), sp("Petr Malý", "osoba")]
+    rec["parameters"]["titles"] = "excluded"
+    t = exp.project_titles(rec)
+    assert [s["text"] for s in t["target"]["spans"]] == ["prof. MUDr. Jan Novák, CSc.", "Brna", "Ing. Petr Malý"]
+    assert all(text[s["start"]:s["end"]] == s["text"] for s in t["target"]["spans"])
+    assert presenter.values(rec)["_titled"] and presenter.values(t)["_titled"]
+    a, b = presenter.example(rec, epoch=1), presenter.example(t, epoch=1)
+    assert a["messages"][1]["content"] != b["messages"][1]["content"]
+    assert "bez" in a["messages"][0]["content"] and "titul" in b["messages"][0]["content"]
+    # an annotation that already put a title into a person span gives no variant
+    bad = copy.deepcopy(rec)
+    bad["target"]["spans"][0] = sp("MUDr. Jan Novák", "osoba")
+    assert exp.project_titles(bad) is None
 
 
 def test_input_specific_instructions_get_no_demonstration(presenter, records):
@@ -788,3 +838,189 @@ def test_export_of_two_dataset_versions_and_dropped_records(tmp_path, monkeypatc
     assert [r["record_id"] for r in got] == ["t/1", "t/2"]
     assert out == {"lost_formulas": 1, "dataset 'v0.9'": 1}
     assert exp._dropped(None) == {}
+
+
+# ----------------------------------------------------------------------------- variants and balance (#136)
+
+def _graded_rerank(records, grades):
+    rr = copy.deepcopy(by_task(records, "ret.rerank", mode="listwise")[0])
+    ids = list(rr["input"]["candidates"])
+    rr["target"]["grades"] = {i: g for i, g in zip(ids, grades)}
+    rr["target"]["ranked"] = sorted(ids, key=lambda c: -rr["target"]["grades"][c])
+    return rr
+
+
+def test_rerank_cutoff_variants(cat, presenter, records):
+    rr = _graded_rerank(records, [2, 1, 0])
+    rel = exp.variant_cutoff(rr, "relevant_only", random.Random(0))
+    ids = list(rr["input"]["candidates"])
+    assert rel["target"]["ranked"] == ids[:2] and rel["parameters"]["cutoff"] == "relevant_only"
+    seen_k = set()
+    for k in range(10):
+        top = exp.variant_cutoff(rr, "top_k", random.Random(k))
+        seen_k.add(top["parameters"]["k"])
+        assert top["target"]["ranked"] == ids[:top["parameters"]["k"]] == ids[:top["target"]["cutoff"]]
+    assert seen_k == {1, 2}
+    # no grade boundary: no top_k; nothing relevant: an empty relevant_only answer
+    assert exp.variant_cutoff(_graded_rerank(records, [0, 0, 0]), "top_k", random.Random(0)) is None
+    none = exp.variant_cutoff(_graded_rerank(records, [0, 0, 0]), "relevant_only", random.Random(0))
+    assert none["target"]["ranked"] == []
+    for rec, empty in ((rel, False), (top, False), (none, True)):
+        for e in range(EPOCHS):
+            ex = presenter.example(rec, epoch=e)
+            assert ex is not None, rec["parameters"]
+            core = next(c for c in presenter.cores("ret.rerank") if c["id"] == ex["meta"]["core"]["id"])
+            assert (core.get("when") or {}).get("cutoff") == [rec["parameters"]["cutoff"]]
+            user, answer = ex["messages"][0]["content"], ex["messages"][1]["content"]
+            f = ex["meta"]["format"]
+            if f["clause"] is not None and not f["omitted"]:        # the cutoff wording of the format clause
+                clause = presenter.format_spec(rec, ex["meta"]["rendering"])["clauses"][f["clause"]]
+                assert "vybran" in clause and "všech" not in clause
+            if rec["parameters"]["cutoff"] == "top_k":
+                assert exp.top_k_values(rec["target"]["grades"]) and "nejrelevantněj" in user
+            if empty:
+                assert answer in ("Žádná", "[]")
+    # a cutoff-none record never gets a cutoff core
+    for e in range(EPOCHS):
+        ex = presenter.example(rr, epoch=e)
+        core = next(c for c in presenter.cores("ret.rerank") if c["id"] == ex["meta"]["core"]["id"])
+        assert "cutoff" not in (core.get("when") or {})
+
+
+def test_rerank_cutoff_generation_rule():
+    from czech_gen.teacher_tasks import cut_ranking, rerank_problems, top_k_values
+    g = {"a": 2, "b": 2, "c": 1, "d": 0}
+    assert top_k_values(g) == [2, 3] and top_k_values({"a": 1, "b": 1}) == []
+    assert cut_ranking(["a", "b", "c", "d"], g, "relevant_only") == ["a", "b", "c"]
+    assert cut_ranking(["a", "b", "c", "d"], g, "top_k", 2) == ["a", "b"]
+    with pytest.raises(ValueError):
+        cut_ranking(["a", "b", "c", "d"], g, "top_k", 1)          # inside a grade: ambiguous
+    rec = {"input": {"candidates": dict.fromkeys(g, "x")}, "parameters": {"cutoff": "top_k", "k": 2}}
+    assert rerank_problems(rec, {"ranked": ["a", "b"], "grades": g, "cutoff": 2}) == []
+    assert rerank_problems(rec, {"ranked": ["a", "c"], "grades": g, "cutoff": 2})
+    rec["parameters"] = {"cutoff": "relevant_only"}
+    assert rerank_problems(rec, {"ranked": ["a", "b"], "grades": g, "cutoff": None})
+
+
+def test_anchor_pos_and_binary_variants(cat, presenter, records):
+    ro = by_task(records, "seg.reorder")[0]
+    v = exp.variant_anchor_first(ro)
+    assert v["parameters"]["anchor_first"] is True and v["target"] == ro["target"]
+    for e in range(EPOCHS):
+        ex = presenter.example(v, epoch=e)
+        first = ex["meta"]["ids"]["shown"][v["target"]["order"][0]]
+        assert first in ex["messages"][0]["content"].split("\n\n")[0] or first in ex["messages"][0]["content"]
+        assert ex["meta"]["demonstration"] if "demonstration" in ex["meta"] else True
+    pos = by_task(records, "morph.pos_tag", mode="all_words")[0]
+    up = exp.variant_pos(pos, "upos_codes+include_punctuation")
+    assert up["parameters"]["tag_names"] == "upos_codes" and up["parameters"]["include_punctuation"] is True
+    outs = {presenter.example(up, epoch=e)["messages"][1]["content"] for e in range(EPOCHS)}
+    assert any("PUNCT" in o for o in outs) and not any("podstatné jméno" in o for o in outs)
+    rel = [r for r in by_task(records, "ret.relevance_classify", label_set="graded")
+           if all(v in (["relevantní"], ["nerelevantní"]) for v in r["target"]["per_item"].values())][0]
+    b = exp.variant_binary(rel)
+    assert b["parameters"]["label_set"] == "binary" and b["target"]["label_set"] == ["relevantní", "nerelevantní"]
+    for e in range(EPOCHS):
+        ex = presenter.example(b, epoch=e)
+        assert "částečně" not in ex["messages"][0]["content"]
+    part = copy.deepcopy(rel)
+    next(iter(part["target"]["per_item"].values()))[0] = "částečně relevantní"
+    assert exp.variant_binary(part) is None
+
+
+def test_variants_replace_records_and_are_counted(records):
+    cfg = {"variants": {"seg.reorder": {"anchor_first": 1.0}, "morph.pos_tag": {"upos_codes": 0.5}}}
+    counts = Counter()
+    out = exp.variants(records, cfg, 0, counts)
+    assert len(out) == len(records)
+    ro = [r for r in out if r["task_id"] == "seg.reorder"]
+    assert ro and all(r["parameters"]["anchor_first"] and r["record_id"].endswith("~anchor_first")
+                      and r["generation"]["variant"]["rule"] == "anchor_first" for r in ro)
+    assert counts["seg.reorder:anchor_first"] == len(ro)
+    with pytest.raises(ValueError):
+        exp.variants(records, {"variants": {"seg.reorder": {"nonsense": 1}}}, 0)
+
+
+def test_balance_caps_a_label_and_reports_it(records):
+    def rec(i, label):
+        return {"record_id": f"cls.text_type/{i:04d}", "task_id": "cls.text_type",
+                "target": {"per_item": {"k1": [label]}, "labels": None}}
+    recs = [rec(i, "zpráva") for i in range(80)] + [rec(100 + i, "názor") for i in range(20)]
+    kept, rep = exp.balance(recs, {"balance": {"cls.text_type": {"max_share": {"zpráva": 0.5}}}}, 0)
+    n = Counter(exp.balance_key(r) for r in kept)
+    assert n["názor"] == 20 and n["zpráva"] == 20
+    assert rep["cls.text_type"]["values"]["zpráva"] == {"before": 80, "after": 20, "share": 0.5}
+    assert rep["cls.text_type"]["total"] == {"before": 100, "after": 40}
+    assert exp.balance(recs, {}, 0) == (recs, {})
+    # keys: empty answers, a field of record rows, mixed labels
+    assert exp.balance_key({"target": {"records": [], "fields": {}}}) == "empty"
+    assert exp.balance_key({"target": {"spans": []}}) == "empty"
+    assert exp.balance_key({"target": {"records": [{"rozhodnuti": "odpovědět"}]}}, "field:rozhodnuti") == "odpovědět"
+    assert exp.balance_key({"target": {"labels": ["a", "b"]}}) == "mixed"
+
+
+def test_balance_simultaneous_and_infeasible_caps():
+    """#136 review: several caps of one task are applied with the total of the moment until
+    nothing changes, the result keeps every cap, and caps only an empty task meets are an error."""
+    def rec(i, label):
+        return {"record_id": f"cls.topic/{i:04d}", "task_id": "cls.topic", "target": {"labels": [label]}}
+    recs = [rec(i, "a") for i in range(60)] + [rec(100 + i, "b") for i in range(30)] + [rec(200 + i, "c") for i in range(10)]
+    cfg = {"balance": {"cls.topic": {"max_share": {"a": 0.4, "b": 0.4}}}}
+    kept, rep = exp.balance(recs, cfg, 0)
+    n = Counter(exp.balance_key(r) for r in kept)
+    assert n == {"a": 20, "b": 20, "c": 10}                          # the largest counts within both caps
+    assert rep["cls.topic"]["total"] == {"before": 100, "after": 50}
+    assert {k: v["after"] for k, v in rep["cls.topic"]["values"].items()} == dict(n)
+    # three caps whose order matters for a single pass with a stale total
+    assert exp.balance_counts({"a": 50, "b": 45, "c": 5}, {"b": 0.3, "a": 0.3, "c": 0.5}) == {"a": 3, "b": 3, "c": 5}
+    for n0, caps in [({"a": 9, "b": 7, "c": 3, "d": 1}, {"a": 0.25, "b": 0.25, "c": 0.25}),
+                     ({"x": 1000, "y": 1}, {"x": 0.999}), ({"x": 5, "y": 5}, {"x": 0.0})]:
+        keep = exp.balance_counts(n0, caps)
+        t = sum(keep.values())
+        assert all(keep[k] <= c * t + 1e-9 for k, c in caps.items() if k in keep), (n0, caps, keep)
+        assert all(keep[k] == n0[k] for k in n0 if k not in caps)
+    # every value capped, caps summing to less than 1: only an empty task would comply
+    with pytest.raises(ValueError, match="infeasible"):
+        exp.balance([r for r in recs if exp.balance_key(r) != "c"], cfg, 0)
+    with pytest.raises(ValueError, match="max_share"):
+        exp.balance(recs, {"balance": {"cls.topic": {"max_share": {"a": 1.5}}}}, 0)
+    with pytest.raises(ValueError, match="unknown key"):
+        exp.balance(recs, {"balance": {"cls.topic": {"key": "nonsense", "max_share": {"a": 0.5}}}}, 0)
+
+
+def test_overlap_gate_relabels_or_leaves_out_old_avoid_records():
+    """#136 review: ret.query_generate records stating lexical_overlap=avoid, accepted before the
+    gate, are checked at export: compliant ones stay, ones sharing a word with the passage become
+    lexical_overlap=allowed, ones pointing at the passage are left out."""
+    text = "Rudolf Welser zemřel roku 1873 v Praze. Jeho život byl spojen s armádou."
+
+    def rec(i, items, overlap="avoid"):
+        return {"record_id": f"ret.query_generate/{i}", "task_id": "ret.query_generate",
+                "parameters": {"n_queries": len(items), "style": "question", "lexical_overlap": overlap},
+                "input": {"text": text}, "target": {"items": items, "ordered": False}, "generation": {}}
+    ok = rec(1, ["V kterém roce skonal Welser?", "Kde Welser naposledy vydechl?"])
+    shared = rec(2, ["Kdy zemřela Welserova choť?", "Kde Welser naposledy vydechl?"])
+    deictic = rec(3, ["Kdy skonal tento šlechtic?", "Kde Welser naposledy vydechl?"])
+    allowed = rec(4, ["Kdy zemřel Rudolf Welser?"], "allowed")
+    assert exp.overlap_gate(ok) == (ok, None) and exp.overlap_gate(allowed) == (allowed, None)
+    new, why = exp.overlap_gate(shared)
+    assert why == "avoid->allowed" and new["parameters"]["lexical_overlap"] == "allowed"
+    assert new["generation"]["relabel"] == {"rule": "avoid->allowed", "shared": ["zemrela"]}
+    assert shared["parameters"]["lexical_overlap"] == "avoid"            # the stored record is not changed
+    assert exp.overlap_gate(deictic) == (None, "lexical_overlap_deictic")
+    ne, counts = Counter(), Counter()
+    out = exp.overlap_gated([ok, shared, deictic, allowed], ne, counts)
+    assert [r["record_id"] for r in out] == [ok["record_id"], shared["record_id"], allowed["record_id"]]
+    assert ne == {"lexical_overlap_deictic": 1} and counts == {"ret.query_generate:avoid->allowed": 1}
+
+
+def test_export_reports_variants_and_balance(tmp_path, records):
+    cfg = exp.load_config()
+    cfg = {**cfg, "variants": {"seg.reorder": {"anchor_first": 1.0}},
+           "balance": {"ret.relevance_classify": {"max_share": {"nerelevantní": 0.3}}}}
+    exp.export([FIX], tmp_path / "a", config=cfg, allow_smoke=True)
+    man = json.loads((tmp_path / "a" / "manifest.json").read_text())
+    assert man["counts"]["variant"].get("seg.reorder:anchor_first")
+    b = man["balance"]["ret.relevance_classify"]
+    dropped = sum(v["before"] - v["after"] for v in b["values"].values())
+    assert dropped == sum(v for k, v in man["not_exported"].items() if k.startswith("balance:ret.relevance_classify:"))

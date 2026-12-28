@@ -53,7 +53,7 @@ and article-split routes (`prod2_local*.yaml`, `prod2_teacher.yaml`;
 | `ext.temporal_expressions` | `temporal_passages` → `temporal_spans` | The same construction with dates (full, month, year), relative day and year words, times, durations, periods and weekly repetition, plus numeric distractors. Spans of the requested types with `attrs.hodnota`; relative words resolved against `reference_date`, else null. | types (drawn: all five, datum, or 2–3 of them); resolve_relative; 8 % empty |
 | `seg.reorder` | `reorder_units` → `document_order_v2` | n consecutive units, shown in an order that is not the identity and keeps at most half of the items in place. The target is the document order. | unit sentence / paragraph / line (OCR lines); id_style; anchor_first |
 | `seg.split` | `split_units` → `gold_segments` | Segments joined into one line. **sentence:** UD gold sentences only, and only where every segment has at least 3 words and final punctuation. **paragraph:** the source's paragraph breaks. | unit sentence / paragraph; a share of single sentences with an inner period |
-| `seg.intruder` | `intruder_items` → `inserted_item` | 3–9 sentences of one paragraph, with one sentence inserted at a non-initial position. The inserted sentence comes from another document of the same split, period, genre and text origin, in another component. | difficulty easy; may_be_none with a share without an intruder |
+| `seg.intruder` | `intruder_items` → `inserted_item` | 3–9 sentences of one paragraph, with one sentence inserted at a non-initial position. The inserted sentence comes from another document of the same split, period, genre and text origin, in another component. | difficulty easy, or hard (#136, see below); may_be_none with a share without an intruder |
 | `seg.insertion_point` | `insertion_gaps` → `removed_gap` | One sentence is removed, preferably one anchored by a connective or demonstrative. The remaining sentences are shown with the markers [1]…[n+1]. | may_be_none: a sentence of another document, empty target |
 | `seg.unit_align` | `align_versions` → `aligned_units` | Version 1: 3–8 sentences of one paragraph (ids 1, 2, …). Version 2 (ids A, B, …): the same text as source spans, resegmented (sentences merged 2:1 or split after a comma, semicolon, colon or dash 1:2) or laid out as lines of 35–70 characters (n:m), with OCR noise or stripped diacritics as a recorded transform of every unit, one or two units moved, 0–2 units left out and 0–2 sentences (lines) of another document added. Units correspond when their spans overlap (see [Unit alignment and continuation](#unit-alignment-and-continuation-28)). With `unit` paragraph (#14) version 1 is 3–5 paragraphs, merged or split at sentence ends, or cut into page-like chunks of 40–90 words. Run config `configs/generation/det_align.yaml`. | segmentation same / resegmented / lines; noise none / ocr / diacritics; reordered; allow_unaligned; unit sentence / paragraph; no plain copy |
 | `seg.topic_segment` | `topic_sections` → `topic_segments` | **Wikisource:** 1–6 consecutive sections of a page whose wikitext marks the headings, with the headings removed; wrapped prose paragraphs collapsed to one line each, paragraph breaks kept (one a line) or removed. Only topical headings are used (not "I.", "Článek 3", "Obsah", "Poznámky"; a leading "II. " or "§ 4 " is dropped). **Synthetic:** a sampled Wikipedia document and 1–3 others of the same period, genre and text origin give 1–3 whole paragraphs each, joined; the document changes are the breaks. See [Document segmentation](#document-segmentation-34). Teacher titles: `topic_titles_teacher` ([teacher_generation_ext.md](teacher_generation_ext.md)). | titles none / original (Wikisource only); n_segments free / given (n_sections stated); paragraph_breaks; 7 % one section |
@@ -96,13 +96,14 @@ Samplers derive from `DetSampler` (`czech_gen/det/common.py`), which follows the
 - **Unsupported values are refused up front.** Each sampler declares which values it can
   generate (`SUPPORTED`). A spec that asks for another value stops the run when it is set up
   (`check_spec`, a `SpecError`). Examples:
-  - seg.intruder difficulty `hard` or unit `paragraph`;
+  - seg.intruder unit `paragraph`;
   - corr.ocr_correct `keep_line_breaks: false`;
   - gen.infill gap_unit `paragraph` with only `n_gaps: 3`;
   - feature_identify `n_words: 2`.
 - **Unconfigured defaults.** An unconfigured parameter takes its catalogue default. If the
-  sampler cannot generate that default (seg.intruder defaults to `hard`), it takes the first
-  supported value, and the record says so (`easy`).
+  sampler cannot generate that default, it takes the first supported value, and the record says
+  so. One exception: seg.intruder defaults to `hard` in the catalogue, but an unconfigured
+  difficulty stays `easy` (the configs written before #136 meant easy); hard must be configured.
 - **Values that follow from the document** are the period, the OCR input kind and the measured
   OCR noise level. When the spec configures such a parameter, a document whose value is not
   among the configured ones gives no instance.
@@ -1329,7 +1330,6 @@ doesn't make, rather than mislabelling it.
     running text is not implemented;
   - whitespace_hyphenation operations dehyphenate and join_lines;
   - seg.split unit clause and input_layout ocr_lines;
-  - seg.intruder difficulty hard (it needs a retriever);
   - gen.infill gap_unit phrase and continuation;
   - feature_identify on the UD route asks only for features the word carries (no "neurčuje se"
     answers; those come from the teacher route);
@@ -1352,3 +1352,32 @@ doesn't make, rather than mislabelling it.
     accident.
   - No judge filter is applied here; the scoring metrics (Kendall tau, within-one-gap) tolerate
     this ambiguity.
+
+## Hard intruders (`seg.intruder`, #136)
+
+`difficulty: hard` takes the inserted sentence from a topically similar document instead of a
+random one (`similar_sentence` in `czech_gen/det/segmentation.py`):
+
+* **Candidates.** Sentences of up to 3,000 documents of the same period, genre, text origin and
+  source (another Wikipedia article, another psp.cz session, another Wikisource text), from
+  another split component. They are indexed by BM25 over 4-character stems of the benchmark's
+  index terms, built once per pool and key.
+* **Retrieval.** The host passage is the query. Of the first 40 hits that pass the checks, a
+  seeded one of the best five is inserted.
+* **Identifiability checks** (`intruder_problems`, rechecked by the `inserted_item` validator).
+  The intruder is rejected if it:
+  * repeats four consecutive words of the host;
+  * is a near-copy of a host sentence (character-trigram Jaccard ≥ 0.5);
+  * shares fewer than two content stems with the host (then it is not hard);
+  * shares more of the host's stems than the host sentences do on average (it would fit in better
+    than a typical host sentence).
+
+Smoke run (`configs/generation/det_intruder_hard_smoke.yaml`, v0.3 train, Wikipedia, Wikisource
+and psp.cz only, `$G/i136-intruder-smoke`): 240 sampled from 830 tried documents, all accepted
+(140 hard, 100 easy). Identifiability trial: Gemma 4 31B (OpenRouter, $0.01) was shown the
+numbered sentences and asked which one was inserted. It found 99 of 100 easy intruders (99%)
+and 131 of 140 hard ones (93.6%). So the hard items are harder, and about 6% of them may be
+unidentifiable. These are coherent sentences from a biography of a similar person, for example.
+Production runs on restricted sources cannot use the hosted model for this check. A local
+teacher check of hard items (the catalogue's judge filter) is still to be added.
+

@@ -31,6 +31,7 @@ from czech_tasks.checks import ANNOTATED_SOURCE_TASKS, check_output
 from czech_tasks.render import NotDetermined, _field_name, _json_key, render
 
 from ..heldout import training_problem
+from ..titles import titled
 from .ids import IdView, remap_target
 from .register import match, register
 
@@ -57,6 +58,14 @@ UNIT = {"sentence": ("věta", "větu"), "paragraph": ("odstavec", "odstavec"), "
 COMPOSITION_REVISION = 2
 # fill values that are instruction wording written here (second person): they follow the register
 CLAUSE_FILLS = ("label_clause", "line_template")
+
+
+def top_k_phrase(k: int) -> str:
+    """"nejrelevantnější pasáž", "tři nejrelevantnější pasáže", "pět nejrelevantnějších pasáží"."""
+    if k == 1:
+        return "jedinou nejrelevantnější pasáž"
+    word = NUMERALS.get(k, str(k))
+    return f"{word} nejrelevantnější pasáže" if 2 <= k <= 4 else f"{word} nejrelevantnějších pasáží"
 
 
 def query_phrase(n: int) -> str:
@@ -173,6 +182,13 @@ class Presenter:
             v["_selected"] = len(sel)
         if isinstance(v.get("n_gaps"), int):
             v["_gaps"] = "one" if v["n_gaps"] == 1 else "several"
+        tgt = rec.get("target") or {}
+        if rec["task_id"] == "ext.ner" and isinstance(tgt.get("spans"), list):
+            # the requested types, and whether a person in the text has an academic title (#136:
+            # the titles clause is stated only where it decides the answer)
+            v["_types"] = list(tgt.get("label_set") or [])
+            v["_titled"] = "osoba" in v["_types"] and (v.get("titles") == "included" or
+                                                       titled(rec["input"].get("text") or "", tgt["spans"]))
         per = rec["parameters"].get("period")
         if per in ("contemporary", "historical"):
             v["_period"] = per
@@ -212,6 +228,18 @@ class Presenter:
                 continue
             out.append(r)
         return out
+
+    def format_spec(self, rec: dict, rendering: str) -> dict:
+        """The format clauses of a rendering for the record: formats.yaml `variants` replace the
+        clauses (and empty clauses) when their condition matches (#136: a ranking with a cutoff
+        does not list every passage)."""
+        ttype = self.cat.task(rec["task_id"])["canonical_target"]["type"]
+        fmt = self.spec.formats[f"{ttype}.{rendering}"]
+        vals = self.values(rec)
+        for v in fmt.get("variants") or []:
+            if matches(v.get("when"), vals):
+                return {**fmt, **{k: v[k] for k in ("clauses", "empty", "optional") if k in v}}
+        return fmt
 
     def render_options(self, rec: dict, rendering: str) -> dict:
         task = self.cat.task(rec["task_id"])
@@ -359,6 +387,8 @@ class Presenter:
             f["first_id"] = shown["target"]["order"][0]
         if p.get("unit") in UNIT:
             f["unit_name"], f["unit_acc"] = UNIT[p["unit"]]
+        if p.get("cutoff") == "top_k" and isinstance(p.get("k"), int):
+            f["top_k_phrase"] = top_k_phrase(p["k"])
         opts = self.render_options(rec, rendering)
         view = shown["view"]
         fixed = (shown["input"].get(shown["items_field"]) if view is None and shown["items_field"] else None)
@@ -453,9 +483,13 @@ class Presenter:
         vals = self.values(rec)
         fills = values or {}
         required = tspec.get("core_placeholders") or []
+        defaults = tspec.get("core_defaults") or {}
         out = []
         for c in self.cores(rec["task_id"]):
             if not matches(c.get("when"), vals):
+                continue
+            # a core without a condition on a core_defaults parameter presupposes its default value
+            if any(k not in (c.get("when") or {}) and not matches({k: d}, vals) for k, d in defaults.items()):
                 continue
             if c.get("renderings") and rendering not in c["renderings"]:
                 continue
@@ -510,7 +544,7 @@ class Presenter:
             used.append(st["text"][k])
             if txt:
                 parts.append(txt)
-        fmt = self.spec.formats[f"{ttype}.{rendering}"]
+        fmt = self.format_spec(rec, rendering)
         own = core.get("format") == "own"
         k = int(u("format") * len(fmt["clauses"]))
         clause = "" if own else fmt["clauses"][k]
@@ -651,11 +685,11 @@ def spec_problems(cat: catmod.Catalogue | None = None, spec: Spec | None = None)
         params = {p["name"] for p in task["parameters"]}
         inputs = {i["name"] for i in task.get("inputs") or []}
         covered = set(t.get("partition") or {}) | {x["param"] for x in t.get("stated") or []} | \
-            set(t.get("unstated") or {}) | set(t.get("supported") or {})
+            set(t.get("unstated") or {}) | set(t.get("supported") or {}) | set(t.get("core_defaults") or {})
         for k in sorted(params - covered):
             errs.append(f"{tid}: parameter {k} is neither partition, stated, unstated nor supported")
         notes = {x["param"] for x in t.get("stated") or [] if x.get("note")}
-        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period", "_generator"}):
+        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period", "_generator", "_types", "_titled"}):
             errs.append(f"{tid}: unknown parameter {k}")
         ttype = task["canonical_target"]["type"]
         rs = t.get("renderings") or {}

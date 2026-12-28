@@ -498,7 +498,7 @@ class StudentResponseSampler(UpstreamSampler):
         errs, _ = student_errors(c["correct"], c["output"], kind=EXACT[rec["task_id"]], rendering=c["rendering"],
                                  ttype=p.cat.task(rec["task_id"])["canonical_target"]["type"],
                                  source=ex["_shown"]["input"].get("text"),
-                                 bare=perturb.bare_clause(format_clause(p, ex)),
+                                 bare=perturb.bare_clause(format_clause(p, rec, ex)),
                                  max_errors=int(spec.get("max_errors", 5)), task_id=rec["task_id"])
         return None if errs is None else (ex, errs)
 

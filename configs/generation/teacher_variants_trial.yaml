@@ -1,0 +1,56 @@
+# Teacher variants of #136 section 3: a small trial of sum.abstractive audience,
+# ret.query_generate lexical_overlap avoid (enforced, czech_gen/teacher_tasks.py QueryTeacher) and
+# ret.relevant_span_highlight max_spans one, on dataset v0.3. Teacher: Gemma 4 31B IT (Apache 2.0)
+# through OpenRouter, so only redistributable sources are selected (Wikipedia, Wikisource, psp.cz).
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/teacher_variants_trial.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config ... --out DIR
+#   uv run czech-gen sample ... ; uv run czech-gen teacher-run ...    # highlights from the queries
+#   uv run czech-gen validate ...
+name: teacher-variants-trial
+mode: smoke                    # a temporary teacher configuration: never production data
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1362
+source_rules: [wikipedia_body]
+
+teachers:
+  gemma-31b-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b-or, max_attempts: 3}
+
+tasks:
+  sum.abstractive:
+    n: 90
+    sampler: generic_text
+    generator: summary
+    max_per_component: 2
+    length_words: [120, 500]
+    select: {source: [wikipedia, wikisource, psp]}
+    parameters:
+      length: {choice: {2-3_sentences: 1, max_100_words: 1}}
+      audience: {choice: {general: 1, expert: 1, children: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
+  ret.query_generate:
+    n: 120
+    sampler: generic_text
+    generator: query_teacher
+    max_per_component: 2
+    length_words: [50, 150]
+    select: {source: [wikipedia, wikisource, psp]}
+    parameters:
+      n_queries: 2
+      style: {choice: {question: 1, keywords: 1}}
+      lexical_overlap: {choice: {avoid: 2, allowed: 1}}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
+  ret.relevant_span_highlight:
+    n: 60
+    from_task: ret.query_generate
+    sampler: highlight_from_query
+    generator: highlight_teacher
+    length_words: [50, 500]
+    negative_share: 0.2
+    parameters:
+      max_spans: one

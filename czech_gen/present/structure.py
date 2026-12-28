@@ -468,7 +468,7 @@ class Structurer:
             out2 = self.p._output(rec, r2, ex1["_shown"])
             if out2 is None or out2 == ex1["messages"][-1]["content"]:
                 continue
-            fmt = self.p.spec.formats[f"{ttype}.{r2}"]
+            fmt = self.p.format_spec(rec, r2)          # parameter-dependent clauses (#136: ranking cutoffs)
             fills = self.p.fill_values(rec, ex1["_shown"], r2)
             clauses = [c for c in fmt["clauses"] if c and Presenter.fill_addressed(c, fills, reg)]
             if not clauses:

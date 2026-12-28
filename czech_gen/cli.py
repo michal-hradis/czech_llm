@@ -242,7 +242,7 @@ def cmd_pools(args) -> None:
     if args.stage == "generate":
         _print(pools.stage_generate(cfg, out, args.tasks))
     elif args.stage == "judge":
-        _print(pools.stage_judge(cfg, out))
+        _print(pools.stage_judge(cfg, out, args.tasks))
     else:
         _print(pools.stage_build(cfg, out, Path(args.pools_dir) if args.pools_dir else None))
 
@@ -348,7 +348,7 @@ def main(argv=None) -> None:
     p.add_argument("stage", choices=["generate", "judge", "build"])
     p.add_argument("--config", default="configs/presentation/pools.yaml")
     p.add_argument("--out", required=True, help="working directory of the generator and judge runs")
-    p.add_argument("--tasks", nargs="*", help="generate: only these tasks")
+    p.add_argument("--tasks", nargs="*", help="generate, judge: only these tasks")
     p.add_argument("--pools-dir", help="build: write the pools here instead of tasks/presentation/pools")
     p.set_defaults(fn=cmd_pools)
     p = sub.add_parser("export", help="training messages of accepted records (#24)")

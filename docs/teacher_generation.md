@@ -150,7 +150,7 @@ not-applicable answers are valid where the task allows them.
 | `summary` | non-empty, one paragraph without label, list, Markdown or comment; the requested sentence count or word limit | language id; digit groups added or missing; not shorter than the source |
 | `modernize` | non-empty text, kept as given (an unchanged text is valid) | language id; digit groups; word ratio outside 0.7–1.4; paragraph count; unchanged |
 | `translate` | only cs → X; non-empty text, kept as given; with `preserve: structure`, the same paragraphs and line breaks (asked for in the prompt only then) | language id (not for Polish); digit groups; character ratio outside 0.5–2.0 |
-| `query_teacher` | exactly `n_queries` non-empty, distinct queries; each with one or more evidence quotes found verbatim in the passage; for `style: mixed`, the teacher's style of each query (kept in the target as `styles`) | `lexical_overlap: avoid`: content words shared with the passage |
+| `query_teacher` | exactly `n_queries` non-empty, distinct queries; each with one or more evidence quotes found verbatim in the passage; for `style: mixed`, the teacher's style of each query (kept in the target as `styles`); for `lexical_overlap: avoid` (#136), `n_queries` + 3 are asked and the first `n_queries` are kept that share no content word with the passage (`shared_terms`: the same stem after an inflectional ending, a movable e or ů/o; the same first six letters; or a stem of five or more letters that begins the other word. Numbers, function words and names are excepted; a name is a word capitalized inside a sentence of the passage or the query and never written in lower case in the passage, so a capital at the start of a sentence does not exempt a word) and do not point at it (`tento předpis`, `v textu`); fewer is a reject. The production bundle route (`query_bundle`, [generation_rag.md](generation_rag.md)) selects the same way and then leaves out `combined` | – |
 | `relevance_grades` | one request per candidate, so no candidate can be skipped; labels from the parameter's label set | the query's own passage graded other than relevantní |
 | `highlight_teacher` | known sentence numbers, no repeats; at most one for `max_spans: one`; an empty list is valid | – |
 | `rank_from_grades` | ranking sorted by grade (2, 1, 0) and consistent with the grades; the order within a grade is arbitrary, and the grades are part of the target | – |
@@ -406,6 +406,35 @@ applicable representation, and a second `teacher-run` sent nothing. Its remainin
 show typical failure modes: NER mentions with altered spelling, a summary over the sentence
 limit, a query whose evidence was never quoted exactly. Results of the current adapters at scale
 are in [pilot.md](pilot.md) and [production.md](production.md).
+
+## Teacher variants of #136
+
+A small trial of the three variants that production configs never asked for
+(`configs/generation/teacher_variants_trial.yaml`, Gemma 4 31B through OpenRouter, so only
+Wikipedia, Wikisource and psp.cz passages of dataset v0.3; `$CZECH_CORPUS_DATA/generation/i136-teacher-trial2`).
+The instructions already state each variant (`tasks/presentation/tasks.yaml`); all 270 records
+validate and present.
+
+* **`sum.abstractive` `audience`.** 88 of 90 accepted (2 over the sentence limit). Summaries for
+  `children` have shorter sentences (10.4 words on average, against 19.0 for `general` and 20.2
+  for `expert`) and half as many long words (4.2% of words have 10 or more letters, against 9%).
+  `expert` and `general` are hardly distinguishable by these measures or by reading: the
+  teacher keeps the terms in both. Audience fit is not checked by code.
+* **`ret.query_generate` `lexical_overlap: avoid`.** Before #136 the rule was only noted. In the
+  first trial run (the old adapter) 34.5% of `avoid` queries shared no index term with the
+  passage, and 12% of records had no shared term in any query (`allowed`: 5% and 0%). The
+  adapter now enforces it (the table above): 68 of 77 `avoid` instances were accepted (88%). On
+  the stored answers, the additional filter for queries that point at the passage (9% of the
+  `avoid` queries did, e.g. "Kdy začne platit tento předpis?") leaves 62 of 77 (81%) before
+  any further retry. The kept queries are sometimes vaguer than `allowed` ones; whether they
+  still pick out their passage is not checked (no retriever check, as for all queries).
+* **`ret.relevant_span_highlight` `max_spans: one`.** 60 of 60 accepted: one sentence in each of
+  the 44 items with their own passage, none in the 16 hard negatives. The highlight items come
+  from the trial's queries, a mix of `avoid` and `allowed`.
+
+Cost of the trial: $0.06. The variants are not yet in a production config; suggested shares for
+a next teacher run: `audience` children 0.15, general 0.1, the rest `none` (`expert` adds little);
+`lexical_overlap: avoid` 0.25 of the queries; `max_spans: one` 0.3 of the highlights.
 
 ## Limitations
 

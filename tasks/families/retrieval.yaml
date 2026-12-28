@@ -143,6 +143,7 @@ tasks:
       - {name: mode, values: [pairwise, listwise], default: listwise}
       - {name: n_candidates, values: "2-10", default: 5}
       - {name: cutoff, values: [none, relevant_only, top_k], default: none, description: "relevant_only = return only candidates with grade >= 1 (may be empty); top_k = return k ids"}
+      - {name: k, values: "1-9", description: "the number of ids returned with cutoff=top_k; only grade boundaries (the k-th and the (k+1)-th candidate differ in grade), so the set does not depend on tie-breaking"}
     canonical_target:
       type: ranking
       notes: >-

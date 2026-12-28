@@ -304,7 +304,6 @@ def test_unhonoured_parameters_are_refused(pool):
         ("hist.modernize", {"generator": "modernize", "parameters": {"preserve": "quotations"}}),
         ("ret.relevant_span_highlight", {"generator": "highlight_teacher", "parameters": {"granularity": "clause"}}),
         ("ret.relevance_classify", {"generator": "relevance_grades", "parameters": {"criteria": "user_defined"}}),
-        ("ret.rerank", {"generator": "rank_from_grades", "parameters": {"cutoff": "top_k"}}),
         ("ext.ner", {"generator": "ner_teacher", "parameters": {"label_set": "subset"}}),   # needs ner_passage
     ]
     for tid, spec in refused:
@@ -519,6 +518,36 @@ def test_retrieval_chain_derived_instances_and_projection(pool, tmp_path):
     assert rr["generation"]["upstream"]["record_id"] == up["record_id"]
     assert rr["generation"]["upstream"]["model"] == "mock-teacher"
     assert rr["generation"]["upstream"]["config_fingerprint"] == MOCK_FP
+
+
+def test_rerank_with_a_cutoff(pool, tmp_path):
+    """#136: a configured cutoff of the rerank projection (listwise only): relevant_only keeps the
+    candidates graded >= 1, top_k the k best with k at a grade boundary (else no cutoff)."""
+    from czech_gen.teacher_tasks import rerank_problems, top_k_values
+    tasks = {**RET, "ret.rerank": {**RET["ret.rerank"],
+                                   "parameters": {"cutoff": {"choice": {"relevant_only": 1, "top_k": 1}}}}}
+    tasks.pop("ret.relevant_span_highlight")
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    mock = Mock(RetrievalTeacher())
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        run.sample(st)
+        run.generate(st)
+        recs = [r for r in st.records().values() if r["task_id"] == "ret.rerank"]
+    assert recs and {r["validation"]["status"] for r in recs} == {"accepted"}
+    for r in recs:
+        p, t = r["parameters"], r["target"]
+        assert rerank_problems(r, t) == []
+        if p["cutoff"] == "relevant_only":
+            assert t["ranked"] == [c for c in t["ranked"] if t["grades"][c] >= 1]
+        elif p["cutoff"] == "top_k":
+            assert p["k"] in top_k_values(t["grades"]) and len(t["ranked"]) == p["k"] == t["cutoff"]
+        else:                                     # top_k without a grade boundary
+            assert not top_k_values(t["grades"]) and len(t["ranked"]) == len(r["input"]["candidates"])
 
 
 def test_positive_graded_irrelevant_is_the_teachers_call(pool, tmp_path):
@@ -1108,3 +1137,49 @@ def test_in_flight_sampled_retries_keep_their_temperature(pool, tmp_path):
         run2.teacher_collect(st, Mock(lambda r, a: wrong)("mock", second))
         third = _requests(run2, st, out)
         assert (third[0]["temperature"], third[0]["seed"]) == (0.5, 3)
+
+
+def test_query_lexical_overlap_avoid_is_enforced():
+    """#136: lexical_overlap=avoid asks n_queries + 3 and keeps the first n that share no index
+    term with the passage (names and numbers excepted) and do not point at it."""
+    from czech_gen.teacher_tasks import AVOID_EXTRA, QueryTeacher, shared_terms
+    text = "Rudolf Welser zemřel roku 1873 v Praze. Jeho život byl spojen s armádou a s vojenskou službou."
+    assert shared_terms("Kdy zemřel Rudolf Welser?", text) == ["zemrel"]
+    assert shared_terms("V jakém roce 1873 skonal Welser?", text) == []          # names and numbers excepted
+    # #136 review: a capital at the start of a sentence is not a name; inflection and the movable e
+    t2 = ("Pohřeb se konal v obci. Zemřel v nemocnici. Spravedlnost Tvá jest věčná, a spravedlnost trvá. "
+          "Hrob stojí u Hradce. Železnice vede kolem domu.")
+    assert shared_terms("Kdy zemřel?", t2) == ["zemrel"]                       # "Zemřel" only starts a sentence
+    assert shared_terms("pohřbu v obci", t2) == ["obci", "pohrbu"]             # pohřeb/pohřbu (movable e)
+    assert shared_terms("hrobem", t2) == ["hrobem"] and shared_terms("domy", t2) == ["domy"]
+    assert shared_terms("železničář", t2) == ["zeleznicar"]                    # a longer word starting with it
+    assert shared_terms("spravedlnost", t2) == ["spravedlnost"]                # also written in lower case
+    assert shared_terms("Kdo žije v Hradci?", t2) == []                         # a name inside a sentence
+    assert shared_terms("Jaký je nejbližší hřbitov?", "Jaký byl? Byl to den.") == []   # function words
+    g = QueryTeacher.__new__(QueryTeacher)
+    g.note = lambda *a: None
+    inst = {"parameters": {"n_queries": 2, "style": "question", "lexical_overlap": "avoid"},
+            "input": {"text": text}}
+    assert "Write 5 different" in g.request(inst)["messages"][1]["content"] and AVOID_EXTRA == 3
+    ev = ["Rudolf Welser zemřel roku 1873 v Praze."]
+    qs = [{"query": "Kdy zemřel Rudolf Welser?", "evidence": ev},            # shares "zemřel"
+          {"query": "Kdy skonal tento šlechtic?", "evidence": ev},           # points at the passage
+          {"query": "V kterém roce skonal Welser?", "evidence": ev},
+          {"query": "Ve kterém městě Welser skonal?", "evidence": ev},
+          {"query": "Kde Welser naposledy vydechl?", "evidence": ev}]
+    out = g.parse(inst, json.dumps({"queries": qs}))
+    assert out["items"] == ["V kterém roce skonal Welser?", "Ve kterém městě Welser skonal?"]
+    with pytest.raises(Reject, match="1 of 3 queries avoid"):
+        g.parse(inst, json.dumps({"queries": qs[:3]}))
+    allowed = {**inst, "parameters": {**inst["parameters"], "lexical_overlap": "allowed"}}
+    assert "Write 2 different" in g.request(allowed)["messages"][1]["content"]
+    assert g.parse(allowed, json.dumps({"queries": qs[:2]}))["items"] == [q["query"] for q in qs[:2]]
+    # the bundle route (production ret.query_generate) keeps the same queries, with their own evidence
+    from czech_gen.rag.queries import QueryBundleTeacher
+    b = QueryBundleTeacher.__new__(QueryBundleTeacher)
+    b.note = lambda *a: None
+    qs[3] = {**qs[3], "evidence": ["Jeho život byl spojen s armádou"]}
+    out = b.parse(inst, json.dumps({"queries": qs, "combined": "x"}))
+    assert out["items"] == ["V kterém roce skonal Welser?", "Ve kterém městě Welser skonal?"]
+    assert out["evidence"][1] == [[text.index("Jeho"), text.index("Jeho") + len("Jeho život byl spojen s armádou")]]
+    assert out["combined"] is None
