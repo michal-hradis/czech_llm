@@ -669,6 +669,9 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
     demos = records if cfg.get("demonstrations", False) else None
     # prompt-structure variants (#138, structure.py): without `structure` every example is one user turn
     st = Structurer(p, cfg["structure"], seed) if cfg.get("structure") else None
+    if st and st.english_heldout and not allow_smoke:
+        raise ValueError("structure.english.cores: heldout renders the held-out English instruction cores, "
+                         "which evaluate instruction generalization: never in a training export")
     out.mkdir(parents=True, exist_ok=True)
     if st:
         counts["structure"] = Counter()

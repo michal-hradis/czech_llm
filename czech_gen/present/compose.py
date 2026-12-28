@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import random
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
@@ -54,8 +55,10 @@ UNIT = {"sentence": ("věta", "větu"), "paragraph": ("odstavec", "odstavec"), "
 
 
 # raised when the composition code changes what an example says for the same specification (2:
-# one form of address per instruction, #65); part of the presentation version
-COMPOSITION_REVISION = 2
+# one form of address per instruction, #65; 3: an instruction pointing forward ("následující text")
+# is never put after the input, one pointing back ("výše") never before it, #138 review); part of
+# the presentation version
+COMPOSITION_REVISION = 3
 # fill values that are instruction wording written here (second person): they follow the register
 CLAUSE_FILLS = ("label_clause", "line_template")
 
@@ -563,6 +566,11 @@ class Presenter:
             parts.append(match(fmt["empty"][empty_k], reg["register"]))
         instruction = " ".join(p.strip() for p in parts if p and p.strip())
         block, labels = self._input_block(rec, shown, layout)
+        fwd, back = direction_res()
+        if layout["position"] == "after" and fwd.search(instruction):
+            layout = {**layout, "position": "before"}          # "následující text" points at what follows
+        elif layout["position"] == "before" and back.search(instruction) and not fwd.search(instruction):
+            layout = {**layout, "position": "after"}           # "výše uvedený text" points back
         if not block.strip():          # every input is in the instruction (a word, a phrase)
             content = instruction
         elif layout["position"] == "after":
@@ -705,6 +713,14 @@ def spec_problems(cat: catmod.Catalogue | None = None, spec: Spec | None = None)
             if not 0 <= int(k) < n:
                 errs.append(f"seeds.yaml {tid}: no seed {k}")
     return errs
+
+
+@lru_cache(maxsize=1)
+def direction_res() -> tuple:
+    """Forward / backward pointing words (structure.yaml direction_words) as regular expressions."""
+    from .structure import STRUCTURE_FILE, _yaml, direction_re
+    words = _yaml(STRUCTURE_FILE)["direction_words"]
+    return direction_re(words["forward"]), direction_re(words["backward"])
 
 
 def split_unit(source: dict) -> str | None:

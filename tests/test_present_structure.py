@@ -301,6 +301,14 @@ def test_followup_reformat_states_the_new_format(presenter, records, cat):
             is not None
         assert len(ex["messages"][2]["content"].split()) > 5
         assert ex["messages"][3]["content"] is not None and ttype
+        # the second request asks for its target: a clause of the record's own (parameter-dependent)
+        # format of the second rendering, not of the plain formats.yaml entry
+        import re as _re
+        from czech_gen.present.register import match as _match
+        clauses = [c for c in presenter.format_spec(rec, a2["rendering"])["clauses"] if c]
+        frags = [max(_re.split(r"\{[^}]*\}", _match(c, reg)), key=len).strip(" .,:")
+                 for c in clauses for reg in ("informal", "formal", "neutral")]
+        assert any(f and f in ex["messages"][2]["content"] for f in frags), ex["messages"][2]["content"]
     assert n >= 10
 
 
@@ -325,3 +333,32 @@ def test_export_with_structure_records_and_counts_it(tmp_path, presenter, record
     for r in rows:
         if r["meta"]["structure"]["kind"] != "single":
             assert r["messages"][-1]["role"] == "assistant" and r["meta"]["sources"]
+
+
+def test_heldout_english_cores_never_in_a_training_export(tmp_path):
+    """#138 review: the held-out English cores are evaluation-only."""
+    cfg = exp.load_config()
+    cfg["structure"] = {**cfg["structure"], "english": {"share": 0.5, "cores": "heldout"}}
+    with pytest.raises(ValueError, match="held-out English"):
+        exp.export([Path(__file__).parent / "fixtures" / "present"], tmp_path / "x", config=cfg)
+
+
+def test_plain_presenter_never_puts_a_forward_pointing_instruction_after_the_input(presenter, records):
+    """#138 review: the directional guard also holds without structure variants (layouts.yaml
+    'after' position)."""
+    from czech_gen.present.compose import direction_res
+    fwd, back = direction_res()
+    seen = 0
+    for rec in records:
+        for e in range(6):
+            ex = presenter.example(rec, epoch=e)
+            if ex is None or ex["meta"].get("demonstration"):
+                continue
+            content = ex["messages"][0]["content"]
+            pos = ex["meta"]["layout"]["position"]
+            first, _, rest = content.partition("\n\n")
+            if pos == "after":
+                assert not fwd.search(rest.rsplit("\n\n", 1)[-1])
+            elif fwd.search(first):
+                seen += 1
+    assert seen
