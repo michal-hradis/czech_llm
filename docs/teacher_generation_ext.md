@@ -27,7 +27,7 @@ out of production on purpose. All configs are in `configs/generation/`.
 | `corr.ocr_correct` (route `teacher`) | `real_ocr_passage` → `ocr_teacher_conservative` (`ocr_teacher` for analysis) | text_edit of a real OCR passage | `teacher_ext_rewrite.yaml` | opt-in |
 | `corr.ocr_flag` (route `teacher`) | `real_ocr_passage` → `ocr_teacher_conservative` | the same edits as flagged spans | `teacher_ext_rewrite.yaml` | opt-in |
 | `hist.orthography_normalize` | `orthography_passage` → `orthography_teacher_conservative` or `orthography_teacher` | text_edit of spelling changes | `teacher_ext_rewrite.yaml` | dropped after the 1 % check |
-| `hist.orthography_normalize` (strict, #34) | `orthography_passage` → `orthography_teacher_strict` | text_edit, edits only by a whitelist of spelling rules | `teacher_lexical.yaml` | opt-in (trial: almost only unchanged passages) |
+| `hist.orthography_normalize` (strict, #34) | `orthography_passage` → `orthography_teacher_strict` | text_edit, edits only by a whitelist of spelling rules | `teacher_lexical.yaml` (smoke) | deferred: not in any production config (trial: almost only unchanged passages) |
 | `hist.archaism_explain` (`find_and_explain`) | `generic_text` → `archaism_teacher` | records (vyraz, vyznam) | `teacher_ext_history.yaml` | opt-in |
 | `hist.archaism_explain` (`given_expressions`, #34) | `archaism_candidates` → `archaism_gloss_teacher` | records (vyraz, vyznam), glosses grounded in Wiktionary's archaic senses | `teacher_lexical.yaml` | smoke |
 | `lex.word_sense` (route `teacher`, #34) | `corpus_sense_context` → `sense_teacher` | item_selection: the Wiktionary sense, two agreeing runs | `teacher_lexical.yaml` | smoke |
@@ -142,8 +142,10 @@ rejected after 3 attempts. **Trial** (`teacher_lexical.yaml`, 40 Wikisource pass
 (Wikisource transcriptions are modernized; real bratrský text is in ~10–20 train documents). The
 rejections are partly right (ssoužení → sounce, ſenž → jenž) and partly rules missing from the
 whitelist (žádosť → žádost, oučel → účel, předkuv → předkův, Whltava → Vltava). The route gives
-no-change controls, not normalization targets: kept out of production. Real targets would need
-old-spelling text that may be sent (or a local teacher for semANT) and a longer whitelist.
+no-change controls, not normalization targets. **Deferred:** the route is in no production
+config (only the smoke config `teacher_lexical.yaml`) and stays out until suitable old-spelling
+text is found: real targets need old-spelling text that may be sent (or a local teacher for
+semANT) and a longer whitelist.
 
 ### Archaisms (`hist.archaism_explain`)
 

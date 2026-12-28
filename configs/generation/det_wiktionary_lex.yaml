@@ -22,7 +22,7 @@ tasks:
     sampler: wiktionary_sense_example
     generator: wiktionary_sense_label
     length_words: [3, 60]
-    none_share: 0.1
+    none_share: 0.1     # "none" only with clearly different homonym senses: ~0.1-0.2 % of records in practice
   lex.lexical_relations:
     n: 1600
     route: wiktionary

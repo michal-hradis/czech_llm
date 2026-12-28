@@ -11,7 +11,13 @@ the generators recompute the target from it (validation compares).
   are definitions of the same title and part of speech (all blocks of the title: homonyms are the
   hardest distractors) as candidate spans; the answer is sense k, or nothing when the sense is
   left out (`include_correct: false`, `none_share`). Only clean senses, distinct definitions,
-  entries with at least two senses; an example attached to two senses is not used.
+  entries with at least two senses; an example attached to two senses is not used. No two
+  candidates are near-duplicates (`near_duplicate`: one definition contains the other, or they
+  share two or more content stems and half of the shorter's). "None" is conservative: the candidates are
+  then senses of other homonym blocks of the title that share no content stem with any sense of
+  the example's own entry (the entry's own other senses never: that the example is attached to
+  sense k does not show that no other sense fits); an example without two such senses keeps
+  its sense.
 * lex.lexical_relations (`wiktionary_relation_example` -> `wiktionary_relation_items`): the
   context is a usage example of sense k, the items the synonyms or antonyms Wiktionary lists for
   sense k (in its order, without the word itself, labelled items or items of other senses). No
@@ -32,17 +38,20 @@ import re
 from czech_bench.text import words
 
 from ..interfaces import LocalGenerator, Reject
-from ..wiktionary import usable
+from ..wiktionary import gloss_overlap, stems, usable
 from ..schema import item_id, make_instance, source_ref
 from .common import DetSampler, words_ok
 
-VERSION = "1"
+VERSION = "2"
 SOURCE = "wiktionary"
 CONTENT_POS = ("podstatné jméno", "přídavné jméno", "sloveso", "příslovce")
 PHRASE_POS = ("idiom", "fráze", "přísloví", "rčení", "úsloví", "pořekadlo", "slovní spojení", "idiomatická fráze",
               "sousloví")
 IDIOM_POS = ("idiom", "fráze", "přísloví", "rčení", "úsloví", "pořekadlo", "idiomatická fráze")
 MAX_GLOSS_WORDS = 12
+# two definitions sharing at least two content stems and this share of the smaller one's (or one
+# containing the other) are near-duplicates: never both candidates of one lex.word_sense record
+NEAR_DUPLICATE = 0.5
 
 
 def is_wiktionary(doc: dict) -> bool:
@@ -84,6 +93,33 @@ def senses_of(group: list[dict]) -> list[tuple[dict, int]]:
             seen[t] = seen.get(t, 0) + 1
             out.append((d, k))
     return [(d, k) for d, k in out if seen[span_text(d, d["wiktionary"]["senses"][k]["definition"]).casefold()] == 1]
+
+
+def _definition(doc: dict, k: int) -> str:
+    return span_text(doc, doc["wiktionary"]["senses"][k]["definition"])
+
+
+def near_duplicate(a: str, b: str) -> bool:
+    """Two definitions too alike to be told apart as candidates (see NEAR_DUPLICATE)."""
+    x, y = a.casefold(), b.casefold()
+    if x in y or y in x:
+        return True
+    return len(stems(a) & stems(b)) >= 2 and gloss_overlap(a, b) >= NEAR_DUPLICATE
+
+
+def _distinct(cands: list[tuple[dict, int]], taken: list[str], n: int) -> list[tuple[dict, int]]:
+    """Up to n of the candidates (in order), none a near-duplicate of a taken definition or of an
+    earlier chosen one."""
+    out, seen = [], list(taken)
+    for d, j in cands:
+        if len(out) >= n:
+            break
+        t = _definition(d, j)
+        if any(near_duplicate(t, x) for x in seen):
+            continue
+        out.append((d, j))
+        seen.append(t)
+    return out
 
 
 def example_word(doc: dict, ex) -> tuple[int, int] | None:
@@ -166,7 +202,7 @@ class WiktionarySenseExample(DetSampler):
         params = self.params(ctx, task, spec, doc)
         if params is None:
             return None
-        include = ctx.u(task["id"], "none", doc["id"]) >= float(spec.get("none_share", 0.1))
+        want_none = ctx.u(task["id"], "none", doc["id"]) < float(spec.get("none_share", 0.1))
         others = [(d, j) for d, j in senses if not (d["id"] == doc["id"] and j == k)]
         rng = ctx.rng(task["id"], "senses", doc["id"])
         rng.shuffle(others)
@@ -174,10 +210,21 @@ class WiktionarySenseExample(DetSampler):
         want = params.get("n_senses")
         n = int(want) if isinstance(want, int) else rng.randint(lo, hi)
         n = max(lo, min(hi, n))
-        if include:
-            chosen = [(doc, k)] + others[:n - 1]
+        correct = _definition(doc, k)
+        if want_none:
+            # "none" only with candidates that clearly cannot be the example's meaning: senses of
+            # another homonym block (another lexeme of the same spelling) sharing no content stem
+            # with any sense of the example's own entry; the entry's own other senses never (that
+            # Wiktionary attached the example to sense k does not show that no other sense fits)
+            own = [_definition(doc, j) for j, s in enumerate(doc["wiktionary"]["senses"]) if usable(s)]
+            far = [(d, j) for d, j in others if d["id"] != doc["id"]
+                   and all(gloss_overlap(_definition(d, j), o) == 0 for o in own)]
+            chosen = _distinct(far, [], n)
+            include = len(chosen) < 2           # no clear negative: the example keeps its sense
         else:
-            chosen = others[:n]
+            include = True
+        if include:
+            chosen = [(doc, k)] + _distinct(others, [correct], n - 1)
         if len(chosen) < 2:
             return None
         rng.shuffle(chosen)
@@ -188,7 +235,7 @@ class WiktionarySenseExample(DetSampler):
             sp = d["wiktionary"]["senses"][j]["definition"]
             cands[cid] = span_text(d, sp)
             sources.append(source_ref(d, tuple(sp), "candidate", f"senses.{cid}"))
-        strata = {**stratum, "route": "wiktionary", "construction": "with_sense" if include else "none",
+        strata = {**stratum, "route": "wiktionary", "construction": "with_sense" if include else "none_homonyms",
                   "wiktionary": {"sense": k, "senses_in_group": len(senses)}}
         return make_instance(task_id=task["id"], parameters=params,
                              input={"text": span_text(doc, ex[:2]), "word": span_text(doc, w), "senses": cands},
@@ -237,8 +284,9 @@ class WiktionarySenseLabel(LocalGenerator):
             p.append("a selected id is not a candidate")
         if len(target.get("selected") or []) > 1:
             p.append("more than one sense selected")
-        if len({v.casefold() for v in cands.values()}) != len(cands):
-            p.append("two candidates have the same definition")
+        vals = list(cands.values())
+        if any(near_duplicate(a, b) for i, a in enumerate(vals) for b in vals[i + 1:]):
+            p.append("two candidates have the same or near-duplicate definitions")
         word = rec["input"].get("word") or ""
         if word not in rec["input"].get("text", ""):
             p.append("the word is not in the context")

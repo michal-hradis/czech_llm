@@ -13,15 +13,15 @@ import pytest
 
 import gen_corpus
 from czech_gen import wiktionary as W
-from czech_gen.exclusions import Exclusions
+from czech_gen.exclusions import ExclusionError, Exclusions
 from czech_gen.interfaces import Reject
-from czech_gen.pool import SourcePool
+from czech_gen.pool import ExcludedDocument, SourcePool
 from czech_gen.present.compose import Presenter
 from czech_gen.run import Run
 from czech_gen.store import read_records
 from czech_gen.teacher_ext import lexical
 from czech_gen.teacher_ext.orthography import StrictOrthographyTeacher, left_old, strict_edit_type
-from czech_gen.validate import check_record
+from czech_gen.validate import check_record, check_sources
 from czech_tasks import catalogue as catmod
 from test_teacher_gen import Mock, config
 
@@ -57,8 +57,10 @@ PAGES = {
 ==== význam ====
 # [[studentský|studentská]] [[ubytovna]]
 #* {{Příklad|cs|Studenti se po prázdninách vrátili na '''kolej''' v Brně.}}
+# [[vysokoškolský]] [[ústav]] [[pro]] [[výuka|výuku]] [[duchovní]]ch
 ==== synonyma ====
 # [[internát]], [[ubytovna]]
+# —
 ==== antonyma ====
 # —
 == angličtina ==
@@ -218,6 +220,82 @@ def test_resource_documents_only_when_named(pool):
     assert pool.get("wiktionary:zámek#podstatné jméno")["title"] == "zámek"
 
 
+def test_resource_membership_matches_get(pool):
+    zid = "wiktionary:zámek#podstatné jméno"
+    assert zid in pool and pool.get(zid)["title"] == "zámek"
+    assert "wiktionary:ouřada#podstatné jméno" not in pool                    # test split
+    with pytest.raises(ExcludedDocument):
+        pool.get("wiktionary:ouřada#podstatné jméno")
+    assert len(pool) == len(pool.docs())                                       # dataset documents only
+    assert {d["id"] for d in pool.resource_docs("wiktionary")} == \
+        {d["id"] for d in pool.eligible({"source": ["wiktionary"]})}
+    lic = pool.provenance()["resource_documents"]["wiktionary"]["licences"]
+    assert lic == [{"id": "CC BY-SA 4.0", "redistribution": "allowed", "documents": len(pool.resource_docs())}]
+    d = pool.get(zid)
+    assert d["resource"]["sha256"] == WIKT_SHA and d["url"].startswith("https://cs.wiktionary.org/wiki/")
+    assert d["license"]["url"].startswith("https://creativecommons.org/licenses/by-sa/")
+
+
+def test_excluded_resource_title_group(entries, tmp_path):
+    """A title group listed in the exclusions (component wiktionary:<title>) is dropped with all
+    its blocks: never selected, looked up or accepted in a record."""
+    excl = Exclusions.fixture("vtest", splits=["test"], sources=["wmt"], components=["wiktionary:kolej"])
+    p = SourcePool(_corpus_docs(), excl)
+    p.add_resource_documents(W.documents(entries, WIKT_SHA), "wiktionary", WIKT_SHA)
+    assert p.resources["wiktionary"]["excluded"] == {"component": 2, "split:test": 1}
+    kid = "wiktionary:kolej#podstatné jméno/1"
+    assert kid not in p and not any(d["component"] == "wiktionary:kolej" for d in p.eligible({"source": ["wiktionary"]}))
+    with pytest.raises(ExcludedDocument):
+        p.get(kid)
+    cfg = {"name": "g", "mode": "smoke", "dataset_version": "vtest", "seed": 2, "tasks": GOLD}
+    run = Run(cfg, p, CAT)
+    with run.open(tmp_path / "run", "t") as st:
+        run.sample(st)
+        run.generate(st)
+    recs = list(read_records(tmp_path / "run").values())
+    assert recs and not any(s["component"] == "wiktionary:kolej" for r in recs for s in r["sources"])
+    # a record made with the full pool, checked against the pool without kolej: rejected
+    full = SourcePool(_corpus_docs(), Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
+    full.add_resource_documents(W.documents(entries, WIKT_SHA), "wiktionary", WIKT_SHA)
+    run2 = Run({**cfg, "tasks": {"lex.word_sense": GOLD["lex.word_sense"]}}, full, CAT)
+    with run2.open(tmp_path / "run2", "t") as st:
+        run2.sample(st)
+        run2.generate(st)
+    kol = [r for r in read_records(tmp_path / "run2").values()
+           if any(s["component"] == "wiktionary:kolej" for s in r["sources"])]
+    assert kol
+    assert any("not in the pool" in x for x in check_sources(kol[0], p))
+
+
+def test_resource_documents_need_provenance(entries):
+    docs = W.documents(entries, WIKT_SHA)
+    z = next(d for d in docs if d["title"] == "zámek")
+    o = next(d for d in docs if d["title"] == "ouřada")
+
+    def add(doc, sha=WIKT_SHA):
+        p = SourcePool([], Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
+        p.add_resource_documents([doc], "wiktionary", sha)
+        return p
+
+    assert "wiktionary:zámek#podstatné jméno" in add(z)
+    bad = [({**o, "split": "train"}, "split"),                                 # a held-out title relabelled
+           ({**z, "component": "wiktionary:jiný"}, "component"),
+           ({**z, "license": {"id": "CC BY-SA 4.0"}}, "redistribution"),
+           ({**z, "license": {**z["license"], "redistribution": "restricted"}}, "licence"),
+           ({**z, "resource": {**z["resource"], "sha256": "0" * 64}}, "sha256"),
+           ({**z, "text": z["text"] + " x"}, "text_sha1"),
+           ({k: v for k, v in z.items() if k != "resource"}, "resource")]
+    for doc, why in bad:
+        with pytest.raises(ExclusionError, match=why):
+            add(doc)
+    p = add(z)
+    with pytest.raises(ValueError, match="already"):
+        p.add_resource_documents([z], "wiktionary", WIKT_SHA)
+    with pytest.raises(ExclusionError, match="no document check"):
+        SourcePool([], Exclusions.fixture("vtest", splits=["test"])).add_resource_documents(
+            [{**z, "resource": {**z["resource"], "name": "other"}}], "other", WIKT_SHA)
+
+
 # ----------------------------------------------------------------------------- gold routes
 
 GOLD = {
@@ -276,6 +354,8 @@ def test_gold_routes(pool, tmp_path):
 
 
 def test_gold_sense_without_the_correct_one(pool, tmp_path):
+    """"None" only with senses of another homonym block that share no content stem with the
+    example's entry; an example without two such senses keeps its sense."""
     spec = {**GOLD["lex.word_sense"], "none_share": 1.0}
     cfg = {"name": "g", "mode": "smoke", "dataset_version": "vtest", "seed": 2, "tasks": {"lex.word_sense": spec}}
     run = Run(cfg, pool, CAT)
@@ -283,9 +363,27 @@ def test_gold_sense_without_the_correct_one(pool, tmp_path):
         run.sample(st)
         run.generate(st)
     recs = list(read_records(tmp_path / "run").values())
-    assert recs and all(r["validation"]["status"] == "accepted" and r["target"]["selected"] == []
-                        and not r["parameters"]["include_correct"] for r in recs)
+    assert recs and all(r["validation"]["status"] == "accepted" for r in recs)
+    none = [r for r in recs if not r["parameters"]["include_correct"]]
+    assert none and all(r["target"]["selected"] == [] for r in none)
+    for r in none:          # kolej (1) examples; the candidates are the two senses of kolej (2)
+        main = next(s["doc_id"] for s in r["sources"] if s["field"] == "text")
+        assert main == "wiktionary:kolej#podstatné jméno/1"
+        assert {s["doc_id"] for s in r["sources"] if s["role"] == "candidate"} == {"wiktionary:kolej#podstatné jméno/2"}
+    for r in recs:          # zámek has one block and kolej (2) no clear negatives: they keep their sense
+        if r["parameters"]["include_correct"]:
+            assert len(r["target"]["selected"]) == 1
     _present(run, pool, recs)
+
+
+def test_near_duplicate_senses():
+    from czech_gen.det.wiktionary_lex import _distinct, near_duplicate
+    assert near_duplicate("dvojice kolejnic", "dvojice kolejnic na trati")          # one contains the other
+    assert near_duplicate("budova sloužící k bydlení", "stavba sloužící k bydlení lidí")   # half the stems
+    assert not near_duplicate("dvojice kolejnic", "studentská ubytovna")
+    assert not near_duplicate("stopa po kolech vozu", "dvojice kolejnic")         # one shared 4-letter stem
+    doc = {"text": "a b", "wiktionary": {"senses": [{"definition": [0, 1]}, {"definition": [2, 3]}]}}
+    assert _distinct([(doc, 0), (doc, 1)], ["a"], 2) == [(doc, 1)]
 
 
 # ----------------------------------------------------------------------------- teacher routes

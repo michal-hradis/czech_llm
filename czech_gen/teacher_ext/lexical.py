@@ -41,7 +41,7 @@ from ..det.common import DetSampler
 from ..interfaces import Reject, Skip, TeacherGenerator
 from ..schema import item_id, make_instance, source_ref
 from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, fill
-from ..wiktionary import ARCHAIC, usable
+from ..wiktionary import ARCHAIC, STOP, stems, usable  # noqa: F401  (STOP, stems: re-exported)
 from .common import foreign_letters
 
 SOURCE = "wiktionary"
@@ -52,11 +52,6 @@ IDIOM_POS = ("idiom", "fráze", "přísloví", "rčení", "úsloví", "pořekadl
 DIALECT = ("nář.", "obl.", "Mor.", "Slez.", "Čech.", "chods.")
 MAX_GLOSS_WORDS = 12
 _WORD = re.compile(r"[^\W\d_]+")
-STOP = set("a i o u v ve k ke s se si z ze na do od po za pro při nad pod před mezi bez je jsou být byl "
-           "nebo či ani že aby když jako jak co kdo který která které to ten ta tento tato něco někdo "
-           "něčeho někoho něčím někým něčemu někomu něm něj svůj své svou jeho její jejich".split())
-
-
 def allowed(doc: dict) -> bool:
     return (doc.get("license") or {}).get("redistribution") == "allowed" and doc.get("source") != SOURCE
 
@@ -66,17 +61,6 @@ def check_allowed(pool, inst) -> None:
     for s in inst["sources"]:
         if s.get("redistribution") != "allowed":
             raise Skip(f"source {s['doc_id']} is not allowed for redistribution: not sent to a hosted teacher")
-
-
-def stems(text: str) -> set[str]:
-    """Content-word stems: the first 4 letters of words of 3+ letters, without diacritics, lower
-    case, stop words removed."""
-    out = set()
-    for w in _WORD.findall(text.lower()):
-        if len(w) < 3 or w in STOP:
-            continue
-        out.add(strip_diacritics(w)[:4])
-    return out
 
 
 def consistency(gloss: str, definition: str, context: str = "", expression: str = "") -> tuple[int, float]:
@@ -243,10 +227,17 @@ class _CorpusSentences(DetSampler):
                 yield m.start(), m.end(), w
 
 
+def _near_duplicates(defs: list[str]) -> bool:
+    from ..det.wiktionary_lex import near_duplicate
+    return any(near_duplicate(a, b) for i, a in enumerate(defs) for b in defs[i + 1:])
+
+
 class CorpusSenseContext(_CorpusSentences):
     """lex.word_sense, route teacher: a sentence, a word of one Wiktionary content entry with 2-5
-    usable senses, all its senses as candidates."""
+    usable senses, all its senses as candidates; a word with two near-duplicate senses is not
+    used (either could be the answer)."""
     name = "corpus_sense_context"
+    version = "2"
     SUPPORTED = {"include_correct": (True,), "explain": (False,)}
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -259,7 +250,7 @@ class CorpusSenseContext(_CorpusSentences):
                 if key is None or key in seen:
                     continue
                 ss = lx.senses(key)
-                if 2 <= len(ss) <= 5:
+                if 2 <= len(ss) <= 5 and not _near_duplicates([definition(d, k) for d, k in ss]):
                     cands.append((a, b, key, ss))
             if not cands:
                 continue

@@ -1046,15 +1046,22 @@ text "title (pos)", numbered definitions with their examples, spans of every def
 and headword occurrence in `meta`. They are split by a hash of the title (test ~10 %, validation
 ~5 %, train the rest), so a lemma's entries stay on one side; test entries are never loaded,
 validation ones only when the run selects that split. They are eligible only where `select.source`
-names `wiktionary` (the `wiktionary` routes), never in `docs()`, so no other task samples them.
-The fingerprint records the dump's sha256. Dump 20261201: 71,534 entries, 59,335 train after the
+names `wiktionary` (the `wiktionary` routes), never in `docs()`, so no other task samples them;
+`in pool` and `pool.get()` see them (a record quoting one validates). The exclusions apply to
+them like to dataset documents: listing `wiktionary:<title>` as a component drops every block of
+that title (the title group). Each document carries its provenance: licence (`id`, `url`,
+`redistribution: allowed`, so the texts may go to a hosted teacher), the page URL, the resource
+name, dump version, URL and sha256, and the `text_sha1`; the pool refuses (raises) a document
+without them, or one whose split, component or licence differs from what `wiktionary.document()`
+makes of its title, so a held-out title cannot be added relabelled. The run's provenance lists
+the licences of the added documents; the fingerprint records the dump's sha256. Dump 20261201: 71,534 entries, 59,335 train after the
 split; ~40.9k examples with the headword located (bold, else the single occurrence of the title
 or a table form); senses of form pages ("genitiv množného čísla …") and senses with unrendered
 templates are never shown.
 
 | Task | Sampler → generator | Input → target | Parameters |
 |---|---|---|---|
-| `lex.word_sense` | `wiktionary_sense_example` → `wiktionary_sense_label` | An example sentence, the headword occurrence, 2–5 distinct senses of the same title (all its parts of speech: other senses and homonyms are the hard distractors) → the id of the sense the example belongs to. `none_share` (0.1) drops the correct sense: target "none of them". | n_senses, include_correct |
+| `lex.word_sense` | `wiktionary_sense_example` → `wiktionary_sense_label` | An example sentence, the headword occurrence, 2–5 distinct senses of the same title (all its parts of speech: other senses and homonyms are the hard distractors) → the id of the sense the example belongs to. No two candidates are near-duplicates (one definition contains the other, or they share two or more content stems and half of the shorter's). `none_share` (0.1) asks for "none of them", made only conservatively: the candidates are then senses of *other homonym blocks* that share no content stem with any sense of the example's entry (the entry's own other senses never: that Wiktionary attached the example to one sense does not show that no other sense fits); without two such senses the example keeps its sense. | n_senses, include_correct |
 | `lex.lexical_relations` | `wiktionary_relation_example` → `wiktionary_relation_items` | An example of a sense that has synonyms (or antonyms) in Wiktionary's per-sense lists; the word of a polysemous entry; titles in capitals (given names) excluded → the lemmas of that sense, cut to `n_items`. DeriNet derivations are not used as synonyms. | relation synonym / antonym, n_items, form lemma |
 | `lex.expression_explain` | `wiktionary_phrase_example` → `wiktionary_phrase_gloss` | An example of a phrase entry (or of the Slovní spojení / Frazeologismy of an entry) in which the phrase's words are located → the phrase's definition (≤ 12 words, labels removed) as the gloss. Names (capitalized titles) excluded. | mode explain, given |
 
@@ -1065,6 +1072,16 @@ templates are never shown.
 targets right; some senses near-duplicates (Wiktionary's granularity, e.g. prudina);
 relations lemma-level and sense-correct (primát → prvenství, nadřazenost); expressions mostly
 idioms (v cuku letu → velmi rychle, ihned), a few compositional "slovní spojení" (na 99 procent).
+
+**"None" negatives (review of #153).** The first version dropped the correct sense and kept the
+entry's other senses, which does not prove that none fits. With the homonym-only rule the whole
+train universe gives 49 "none" instances out of 3,612 word_sense instances (`none_share: 1.0`),
+so at `none_share: 0.1` about 0.1–0.2 % of the records are "none": the route is in practice a
+with-sense task. Inspected 30 of them: 28 valid (pan Orel → not a Russian city or a sports
+club; to byla klika → not a handle or a crank; Papež Lev → not the constellation or the zodiac
+sign), 1 borderline (Rudého oblaka, part of a name, against two cloud senses), 1 ambiguous (a
+sentence using both senses of protestovat). A larger "none" share would need another source of
+clear negatives (e.g. senses of unrelated words), not other senses of the same entry.
 
 **Limits.** Examples are short constructed sentences (median ~8 words), unlike corpus text; the
 teacher routes ([teacher_generation_ext.md](teacher_generation_ext.md#lexical-tasks-34)) cover
