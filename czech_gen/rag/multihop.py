@@ -27,8 +27,10 @@ Two stages, as for query bundles:
    numbers are not all there), and the answer's numbers, or a content word, are in a passage-2
    quote. Comparison: the question names both entities. Temporal: each passage's quotes contain
    a year, the years differ, and a number in the answer that is not a year equals a difference
-   of a year of each passage (off by one: a note). The teacher may decline ({"question": null}):
-   skipped.
+   of a year of each passage, or the whole years between two full dates (an age); anything else,
+   off by one included, is rejected. Comparison and temporal "which is older / earlier" questions:
+   with exactly one year in each passage's quotes, the answer must pick the earlier one. The
+   teacher may decline ({"question": null}): skipped.
 2. `multi_hop_from_pair` (sampler): the sem.multi_passage_qa instance. Passages: the pair plus
    BM25 negatives for the question from other documents (allowed sources of the config), the
    first a passage that mentions the bridge entity (bridge) or a name of the question when one
@@ -39,17 +41,24 @@ Two stages, as for query bundles:
    The target is `grounded_answer_teacher` answering from all shown passages, independently of
    stage 1 (the catalogue's "judge answers with all passages"). Accepted only when it agrees with
    stage 1: complete instances answered, citing both pair passages, with the same answer
-   (`answers_agree`: same numbers, else a shared content-word stem or one contained in the
-   other); missing_pair instances answered null. Disagreement is a skip, never a retry towards the
-   expected answer.
+   (`agreement`: strict; the same numbers, months, era, polarity and pick of the compared
+   entities, every word of the shorter answer in the longer one, no new name; anything not shown
+   to agree is a disagreement); missing_pair instances answered null. Disagreement is a skip,
+   never a retry towards the expected answer.
+   Single-passage ablation: for a complete instance the same teacher also answers with each pair
+   passage removed (two more request parts, the other passages unchanged). The record is kept
+   only when neither answer agrees with the pair record's (null, or a different answer): one
+   passage, with the distractors and the teacher's world knowledge, does not suffice. The two
+   outcomes are in the record's generation notes (`ablation: ...`).
 
-Mechanical limits: a question answerable from one passage by world knowledge, or a negative that
-states the same fact in other words, is not detected; agreement of two teacher answers is not
-proof. Conflicting evidence is not generated (no reliable source of real conflicts was found).
+Mechanical limits: a negative that states the same fact in other words is not detected; agreement
+of two teacher answers is not proof; a two-way comparison guessed right without one passage is
+dropped by the ablation (a coin flip), so comparison yield is lower. Conflicting evidence is not generated (no reliable source of real conflicts was found).
 """
 
 from __future__ import annotations
 
+import math
 import re
 
 from czech_bench.silver import BM25, terms
@@ -461,29 +470,78 @@ def _ints(s: str) -> list[int]:
     return [int(x) for x in re.findall(r"(?<![\d.,])\d{1,4}(?![\d,]|\.\d)", s)]
 
 
-def answer_numbers(ans: str) -> set[str]:
-    return set(re.findall(r"\d+", ans))
+MONTH_FORMS = {f: i + 1 for i, fs in enumerate((
+    "leden ledna", "únor února", "březen března", "duben dubna", "květen května", "červen června",
+    "červenec července", "srpen srpna", "září", "říjen října", "listopad listopadu", "prosinec prosince"))
+    for f in fs.split()}
+MONTH_WORD = re.compile(r"\b(?:" + "|".join(sorted(MONTH_FORMS, key=len, reverse=True)) + r")\b", re.I)
+BC = re.compile(r"př\.\s*n\.\s*l\.|před\s+naším\s+letopočtem|př\.\s*kr", re.I)
+BOTH = re.compile(r"\b(?:oba|obě|obou|oběma|obojí|obojího)\b", re.I)
+NEITHER = re.compile(r"\b(?:žádn[ýáéí]|žádného|žádné|ani\s+jed(?:en|na|no))\b", re.I)
+NEGATION = re.compile(r"\b(?:ne|nikoli|nikoliv|nikdy|nikdo|nic|žádn\w*|není|nejsou|nebyl\w*|nemá|nemají|nebude)\b",
+                      re.I)
+YES_NO = re.compile(r"^\s*(ano|ne)\b", re.I)
+STOP = frozenset("""a i v ve na do u z ze se s o k ke po za pro při od nad pod před mezi je jsou byl byla bylo byli
+byly bude být to ten ta tím jako který která které kterou kteří jeho její jejich než či nebo ani roce roku rok
+let letech léta lety století dne den rovněž také přibližně asi zhruba""".split())
 
 
-def content_words(s: str) -> list[str]:
-    return [w.casefold() for w in words(s) if w.isalpha() and len(w) >= 4]
+DATE = re.compile(r"(?<!\d)(\d{1,2})\.\s*(" + "|".join(sorted(MONTH_FORMS, key=len, reverse=True)) +
+                  r")\s+(\d{3,4})(?!\d)", re.I)
+EARLIER = re.compile(r"\b(?:starší|staršího|starším|dříve|dřív|dřívější|nejdříve|dřívějšího)\b", re.I)
+LATER = re.compile(r"\b(?:mladší|později|pozdější|mladšího)\b", re.I)
 
 
-def share_word(a: str, b: str) -> bool:
-    """A content word of `a` and one of `b` share a stem (the shorter's stem is a prefix of the
-    other: Přeštice ~ Přešticích)."""
-    for x in content_words(a):
-        for y in content_words(b):
-            short, long_ = (x, y) if len(x) <= len(y) else (y, x)
-            if long_.startswith(stem(short)):
-                return True
-    return False
+def full_dates(quotes: list[str]) -> list[tuple[int, int, int]]:
+    """(year, month, day) of the full dates ("16. listopadu 1917") in the quotes; none in a
+    quote with an era before Christ."""
+    out = []
+    for x in quotes:
+        if BC.search(x):
+            continue
+        out += [(int(y), MONTH_FORMS[m.casefold()], int(d)) for d, m, y in DATE.findall(x)]
+    return out
+
+
+def full_date_differences(q1: list[str], q2: list[str]) -> set[int]:
+    """The whole years between a full date of each passage's quotes (an age: one less than the
+    difference of the years before the anniversary)."""
+    out = set()
+    for a in full_dates(q1):
+        for b in full_dates(q2):
+            lo, hi = sorted((a, b))
+            out.add(hi[0] - lo[0] - (1 if (hi[1], hi[2]) < (lo[1], lo[2]) else 0))
+    return out
+
+
+def order_problems(q: str, ans: str, entities: list[str], by: dict) -> list[str]:
+    """A "which is older / earlier" (or "younger / later") question whose answer picks one entity:
+    when each passage's quotes have exactly one year, and they differ, the pick must be the
+    entity with the earlier (later) year. Not checked before Christ or with other questions."""
+    early, late = bool(EARLIER.search(q)), bool(LATER.search(q))
+    if early == late or re.search(r"\bkolik\b", q, re.I):
+        return []
+    pick = _selection(ans, entities)
+    if not isinstance(pick, int):
+        return []
+    q1, q2 = " ".join(by[0]), " ".join(by[1])
+    if BC.search(q1 + " " + q2):
+        return []
+    y1, y2 = years_in(q1), years_in(q2)
+    if len(y1) != 1 or len(y2) != 1 or y1 == y2:
+        return []
+    first = 0 if int(next(iter(y1))) < int(next(iter(y2))) else 1
+    want = first if early else 1 - first
+    if pick != want:
+        return [f"the quotes give {clean_title(entities[0])} {next(iter(y1))} and {clean_title(entities[1])} "
+                f"{next(iter(y2))}: the answer must be {clean_title(entities[want])}"]
+    return []
 
 
 class MultiHopTeacher(TeacherGenerator):
     """The question, answer and per-passage evidence of a linked pair (intermediate record)."""
     name = "multi_hop_teacher"
-    version = "2"
+    version = "3"
     prompt_version = "multi-hop-2"
     max_output_tokens = 600
     checks = ("one-line question ending with '?', not referring to the passages, no demonstrative or 'zmíněný' "
@@ -493,8 +551,11 @@ class MultiHopTeacher(TeacherGenerator):
               "not in passage 1 (string, or all its numbers); its numbers or a content word are in a passage-2 quote",
               "comparison: the question names both entities",
               "temporal: a year in the quotes of each passage, different years; a non-year number in the answer is "
-              "a difference of the two passages' years")
-    diagnostics = ("temporal: a year difference off by one", "the answer is not in the quotes (comparison)")
+              "a difference of the two passages' years, or the whole years between two full dates (an age); off "
+              "by one is rejected",
+              "comparison / temporal 'which is older / earlier / younger / later': with exactly one year in each "
+              "passage's quotes, the answer picks the entity with the earlier (later) year")
+    diagnostics = ("the answer is not in the quotes (comparison)",)
     limitations = ("whether the question really needs both passages is checked lexically (names, numbers), not "
                    "semantically; world knowledge may answer it from one passage",)
 
@@ -615,6 +676,7 @@ class MultiHopTeacher(TeacherGenerator):
             nums = answer_numbers(ans)
             if nums and not nums <= set(re.findall(r"\d+", " ".join(by[0] + by[1]))):
                 self.note("diagnostic: a number of the answer is not in the quotes")
+            out += order_problems(q, ans, st["entities"], by)
         else:
             out += self._both_named(q, st["entities"])
             y1 = {int(y) for x in by[0] for y in YEAR.findall(x)}
@@ -624,31 +686,156 @@ class MultiHopTeacher(TeacherGenerator):
             elif y1 == y2:
                 out.append("the two events must have different years")
             else:
-                diffs = {abs(a - b) for a in y1 for b in y2}
+                diffs = {abs(a - b) for a in y1 for b in y2} | full_date_differences(by[0], by[1])
                 for n in _ints(ans):
-                    if n in y1 | y2:
+                    if n in y1 | y2 or n in diffs:
                         continue
-                    if n in diffs:
-                        continue
-                    if n - 1 in diffs or n + 1 in diffs:
-                        self.note("diagnostic: a year difference off by one")
-                        continue
-                    out.append(f"{n} is not the difference of the years in the quotes ({sorted(diffs)})")
+                    out.append(f"{n} is not the difference of the years in the quotes ({sorted(diffs)}): "
+                               "compute it again from the years")
+                out += order_problems(q, ans, st["entities"], by)
         return out
 
 
 # ============================================================================ stage 2: the instance
 
-def answers_agree(a: str, b: str) -> bool:
-    """Two short answers agree: the same numbers when either has one; else one contained in the
-    other (case ignored) or a shared content-word stem."""
-    na, nb = answer_numbers(a), answer_numbers(b)
-    if na or nb:
-        return na == nb
-    fa, fb = a.casefold().strip(" ."), b.casefold().strip(" .")
-    if fa in fb or fb in fa:
+def numbers_of(s: str) -> set[str]:
+    """The numbers of a text, a digit group with thousands spaces as one number (101 168)."""
+    s = re.sub(r"(?<=\d)[\u00a0\u202f ](?=\d{3}\b)", "", s)
+    return set(re.findall(r"\d+", s))
+
+
+def answer_numbers(ans: str) -> set[str]:
+    return numbers_of(ans)
+
+
+def months_of(s: str) -> set[int]:
+    return {MONTH_FORMS[m.group(0).casefold()] for m in MONTH_WORD.finditer(s)}
+
+
+def content_words(s: str) -> list[str]:
+    return [w.casefold() for w in words(s) if w.isalpha() and len(w) >= 4]
+
+
+def _same_word(x: str, y: str) -> bool:
+    """Two word forms of one word (case ignored): equal, or the shorter's inflected forms (title_stems
+    plus an ending) / a common prefix leaving at most 3 letters of the shorter (Přeštice ~
+    Přešticích, Karolína ~ Karolíně, Linec ~ Linci); words of up to 3 letters only when equal."""
+    x, y = x.casefold(), y.casefold()
+    if x == y:
         return True
-    return share_word(a, b)
+    short, long_ = (x, y) if len(x) <= len(y) else (y, x)
+    if len(short) <= 3:
+        return False
+    if inflects(long_, short) or inflects(short, long_):
+        return True
+    n = 0
+    for c1, c2 in zip(short, long_):
+        if c1 != c2:
+            break
+        n += 1
+    return n >= max(4, len(short) - 3) and len(long_) - n <= 5
+
+
+def share_word(a: str, b: str) -> bool:
+    """A content word of `a` and one of `b` are forms of one word."""
+    return any(_same_word(x, y) for x in content_words(a) for y in content_words(b))
+
+
+def _key_words(s: str) -> list[str]:
+    """The words an answer is made of, without function words and numbers: letters only, at least
+    3 letters (or an all-caps abbreviation: USA)."""
+    return [w for w in words(s) if w.isalpha() and w.casefold() not in STOP and (len(w) >= 3 or w.isupper())]
+
+
+def _covered(w: str, text_words: list[str]) -> bool:
+    return any(_same_word(w, y) for y in text_words)
+
+
+def _negated(ans: str, question: str) -> bool:
+    """The answer states a negation the question does not: a negation word, or a ne- form of a
+    word of the question (dal -> nedal)."""
+    q = {w.casefold() for w in words(question)}
+    if any(m.group(0).casefold() not in q for m in NEGATION.finditer(ans)):
+        return True
+    for w in words(ans):
+        lw = w.casefold()
+        if lw.startswith("ne") and len(lw) > 4 and lw not in q and any(_same_word(lw[2:], x) for x in q):
+            return True
+    return False
+
+
+def _selection(ans: str, entities: list[str]) -> int | str | None:
+    """Which of the compared entities an answer picks: the index of the one it names, "both" or
+    "neither"; None when it names none or both of them (an echo of the question: "61 let po X
+    byl Y")."""
+    if BOTH.search(ans):
+        return "both"
+    if NEITHER.search(ans):
+        return "neither"
+    picked = [i for i, e in enumerate(entities)
+              if names_apart(ans, e, entities[1 - i]) or (clean_title(e) and clean_title(e).casefold() in ans.casefold())]
+    if len(picked) == 2 and re.search(r"\s(?:i|a\s+také|stejně\s+jako)\s", ans):
+        return "both"                                   # "X i Y"
+    return picked[0] if len(picked) == 1 else None
+
+
+def agreement(a: str, b: str, question: str = "", entities: list[str] | None = None,
+              context: str = "") -> str | None:
+    """Why two answers to one question do not agree, or None when they do. Strict and
+    conservative: anything that is not shown to agree is a disagreement (reject when unsure).
+
+    * numbers (thousands groups joined), month names and the era (př. n. l.) not given by the
+      question must be the same in both answers; one answer may add numbers only when it has all
+      of the other's and the added ones are in the `context` (a year quoted from a passage);
+    * yes / no: the same polarity; a negation the question does not have must be in both or neither;
+    * with `entities` (comparison, temporal: the two compared entities): the same pick (one, both
+      — "oba", or "X i Y" — neither), and a pick in each answer when either has one;
+    * every word of each answer (not a function word or a number) is in the other answer, the
+      question, an entity's name or the `context` (the pair passages), in some inflected form, and
+      every word of the shorter answer is in the longer one. A capitalized word in either answer
+      that is in none of them is a new name: a disagreement."""
+    entities = [e for e in (entities or []) if e]
+    nq, nc = numbers_of(question), numbers_of(context)
+    na, nb = numbers_of(a) - nq, numbers_of(b) - nq
+    if na != nb:
+        small, big = (na, nb) if len(na) <= len(nb) else (nb, na)
+        if not (small < big and big - small <= nc):     # extra numbers only when quoted from the passages
+            return f"different numbers ({sorted(na)} / {sorted(nb)})"
+    mq = months_of(question)
+    if months_of(a) - mq != months_of(b) - mq:
+        return "different months"
+    if bool(BC.search(a)) != bool(BC.search(b)) and not BC.search(question):
+        return "different era (př. n. l.)"
+    ya, yb = YES_NO.match(a), YES_NO.match(b)
+    if ya or yb:
+        pa = ya.group(1).casefold() if ya else ("ne" if _negated(a, question) else None)
+        pb = yb.group(1).casefold() if yb else ("ne" if _negated(b, question) else None)
+        if pa is None and pb is None or (pa or "ano") != (pb or "ano"):
+            return "different yes / no answers"
+    elif _negated(a, question) != _negated(b, question):
+        return "a negation in only one answer"
+    if len(entities) == 2:
+        sa, sb = _selection(a, entities), _selection(b, entities)
+        if (sa is not None or sb is not None) and sa != sb:
+            return f"different picks of the compared entities ({sa} / {sb})"
+    wa, wb = _key_words(a), _key_words(b)
+    known = [w for t in (question, " ".join(entities), context) for w in words(t)]
+    short, long_ = (wa, wb) if len(wa) <= len(wb) else (wb, wa)
+    missing = [w for w in short if not _covered(w, long_)]
+    if missing and not (len(entities) == 2 and _selection(a, entities) is not None):
+        return f"the shorter answer's {', '.join(missing[:3])} not in the other"
+    for ans, other in ((a, wb), (b, wa)):
+        caps = [w for k, w in enumerate(words(ans)) if k and w.isalpha() and w[:1].isupper()]   # not sentence-initial
+        new = [w for w in caps if not _covered(w, other) and not _covered(w, known)]
+        if new:
+            return f"a name only in one answer: {', '.join(new[:3])}"
+    return None
+
+
+def answers_agree(a: str, b: str, question: str = "", entities: list[str] | None = None,
+                  context: str = "") -> bool:
+    """Two answers to one question agree (`agreement` finds no difference)."""
+    return agreement(a, b, question, entities, context) is None
 
 
 def pair_ok(rec: dict) -> bool:
@@ -749,13 +936,16 @@ def searches_text(queries: list[str]) -> str:
 class IterativeFromPair(RetrievedPassages):
     """ret.evidence_sufficiency (route iterative) from an accepted multi-hop pair record."""
     name = "iterative_from_pair"
-    version = "1"
+    version = "2"
 
     def check_spec(self, task, spec):
         from ..sample import SpecError
         bad = [s for s in (spec.get("steps") or {}) if s not in STEPS]
         if bad:
             raise SpecError(f"{task['id']}: unknown steps {bad} (known: {list(STEPS)})")
+        rc = spec.get("retrieval_check")
+        if rc is not None and (not isinstance(rc, dict) or set(rc) - {"k", "background", "words", "gate"}):
+            raise SpecError(f"{task['id']}: retrieval_check is a mapping of k, background, words, gate")
 
     def make_derived(self, ctx, task, spec, rec, stratum):
         if not pair_ok(rec):
@@ -807,7 +997,9 @@ class IterativeFromPair(RetrievedPassages):
                              seed=ctx.seed, derived=derived,
                              strata={**stratum, "from_record": rec["record_id"], "route": "iterative", "step": step,
                                      "reasoning": t["reasoning"], "missing_entity": missing_name,
-                                     "found_ids": ids[:len(kept)]})
+                                     "found_ids": ids[:len(kept)],
+                                     **({"retrieval_check": dict(spec["retrieval_check"])}
+                                        if spec.get("retrieval_check") else {})})
 
 
 ITERATIVE_PROMPT = """You are a search assistant. A user asked the query below. You have already searched
@@ -841,11 +1033,62 @@ def _norm(q: str) -> str:
     return " ".join(words(q.casefold()))
 
 
+class LeadRetriever:
+    """BM25 over a fixed background of article leads (the passage kind a follow-up query must find:
+    the missing pair passage is a lead too): the leads of the first `background` documents of the
+    pool by a hash of their id (`words`: the lead's word range). `rank` places a target passage
+    among the background (without the excluded documents) and extra competitors (the passages
+    already shown)."""
+    _cache: dict = {}
+
+    def __init__(self, pool, background: int, n_words: tuple[int, int]):
+        import hashlib
+        key = (id(pool), background, n_words)
+        if key not in self._cache:
+            docs = sorted(pool.docs(), key=lambda d: hashlib.sha1(d["id"].encode()).hexdigest())
+            leads = []
+            for d in docs:
+                sp = lead_span(d["text"], n_words)
+                if sp:
+                    leads.append((d["id"], d["text"][slice(*sp)]))
+                    if len(leads) >= background:
+                        break
+            self._cache[key] = (leads, BM25([terms(t) for _, t in leads]))
+        self.leads, self.bm = self._cache[key]
+
+    def _score(self, q: list[str], doc: list[str]) -> float:
+        from collections import Counter
+        c, n, bm = Counter(doc), len(self.leads), self.bm
+        out = 0.0
+        for t in set(q):
+            tf = c.get(t, 0)
+            if tf:
+                idf = bm.idf.get(t, math.log(1 + (n + 0.5) / 0.5))
+                out += idf * tf * (bm.k1 + 1) / (tf + bm.k1 * (1 - bm.b + bm.b * len(doc) / max(bm.avg, 1)))
+        return out
+
+    def rank(self, query: str, target: str, exclude: set[str], competitors: list[str]) -> int:
+        """1 + the number of background leads (not of `exclude` documents) and competitors that
+        score above the target for the query; a target without a query term ranks last."""
+        q = terms(query)
+        mine = self._score(q, terms(target))
+        if mine <= 0:
+            return len(self.leads) + len(competitors) + 1
+        bm, score = self.bm, {}
+        for t in set(q):
+            for i in bm.post.get(t, ()):
+                tf = bm.docs[i][t]
+                score[i] = score.get(i, 0.0) + bm.idf[t] * tf * (bm.k1 + 1) / (
+                    tf + bm.k1 * (1 - bm.b + bm.b * bm.len[i] / bm.avg))
+        above = sum(1 for i, v in score.items() if v > mine and self.leads[i][0] not in exclude)
+        return 1 + above + sum(1 for t in competitors if self._score(q, terms(t)) > mine)
+
+
 class IterativeSearchTeacher(TeacherGenerator):
     """ret.evidence_sufficiency (route iterative): the next step given the search history,
     accepted only when it follows the step's policy (see the section comment)."""
     name = "iterative_search_teacher"
-    version = "1"
+    version = "2"
     prompt_version = "iterative-1"
     route = "iterative"
     max_output_tokens = 400
@@ -855,8 +1098,12 @@ class IterativeSearchTeacher(TeacherGenerator):
               "skipped (no retry) unless: the decision is the step's policy (found_first, nothing: hledat dál; "
               "found_both: odpovědět); the follow-up query repeats no issued query; found_first: it names the "
               "missing entity (the bridge entity found in passage 1, or the other compared entity)")
-    limitations = ("the follow-up query is the teacher's; naming the entity is checked lexically (stem), not whether "
-                   "the query would retrieve the passage",)
+    checks = checks + ("with strata.retrieval_check (the sampler's spec key: k, background, words, gate): the "
+                       "follow-up query of found_first / nothing must rank the missing pair passage (nothing: either "
+                       "pair passage) within the top k of BM25 over `background` article leads of the pool plus the "
+                       "shown passages (LeadRetriever); the ranks of the query and of the user's question are notes",)
+    limitations = ("the retrieval check is BM25 over a sample of leads, not the production retriever or the whole "
+                   "corpus",)
 
     def prompt_template(self):
         return ITERATIVE_PROMPT
@@ -888,7 +1135,29 @@ class IterativeSearchTeacher(TeacherGenerator):
                 raise Skip("the follow-up query repeats an issued query")
             if st["step"] == "found_first" and not names(d["dotaz"], st["missing_entity"]):
                 raise Skip(f"found_first: the follow-up query does not name {st['missing_entity']}")
+            if st.get("retrieval_check"):
+                self._retrieval(inst, d["dotaz"])
         return target
+
+    def _retrieval(self, inst, query: str) -> None:
+        """The retrieval check (see `checks`): a note of the ranks; a Skip when the gate is on and
+        the follow-up query misses the passage."""
+        rc, st = inst["strata"]["retrieval_check"], inst["strata"]
+        k = int(rc.get("k", 10))
+        ret = LeadRetriever(self.pool, int(rc.get("background", 6000)), tuple(rc.get("words", (40, 150))))
+        shown = list(inst["input"]["passages"].values())
+        pair = [s for s in inst["sources"] if s["field"] == "query@context"]
+        cands = {(s["doc_id"], s["start"], s["end"]) for s in inst["sources"] if s["role"] == "candidate"}
+        missing = [s for s in pair if (s["doc_id"], s["start"], s["end"]) not in cands]
+        if not missing:
+            return
+        exclude = {s["doc_id"] for s in pair}
+        texts = [self.pool.get(s["doc_id"])["text"][s["start"]:s["end"]] for s in missing]
+        r = min(ret.rank(query, t, exclude, shown) for t in texts)
+        r0 = min(ret.rank(inst["input"]["query"], t, exclude, shown) for t in texts)
+        self.note(f"retrieval: follow-up query rank {r}, question rank {r0} (top {k} of {len(ret.leads)} leads)")
+        if r > k and rc.get("gate", True):
+            raise Skip(f"{st['step']}: the follow-up query ranks the missing passage {r} (> {k})")
 
 
 SAMPLERS[IterativeFromPair.name] = IterativeFromPair()

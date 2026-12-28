@@ -77,6 +77,56 @@ def test_answers_agree():
     assert MH.answers_agree("Dříve se narodil Hans Dominik.", "Hans Dominik")
     assert not MH.answers_agree("1831", "roku 1832")
     assert not MH.answers_agree("Horní Lhota", "Dolní Lhota (1377)")          # different numbers
+    assert MH.answers_agree("Kalifornie", "Město leží ve státě Kalifornie.")
+    assert MH.answers_agree("Hamlet, Severní Karolína, USA", "Narodil se v Hamletu v Severní Karolíně v USA.")
+    assert MH.answers_agree("101 168 obyvatel", "Město mělo 101168 obyvatel.")
+    assert MH.answers_agree("16. listopadu 1917", "Opereta měla premiéru 16. listopadu 1917.")
+
+
+@pytest.mark.parametrize("a,b,kw", [
+    # the same year, different entities or facts
+    ("Josef Schulz (1840)", "Josef Zítek (1840)", {}),
+    ("v roce 1840 v Praze", "v roce 1840 v Brně", {}),
+    ("Litoměřice", "Louny", {}),
+    ("Nové Město", "Staré Město", {}),                           # one shared word is not agreement
+    ("Kalifornie", "Město leží ve státě Nevada, nedaleko hranic.", {}),
+    # numbers, dates, era
+    ("21 let", "22 let", {}),
+    ("101 168 obyvatel", "101 186 obyvatel", {}),
+    ("16. listopadu 1917", "16. prosince 1917", {}),
+    ("69 př. n. l.", "v roce 69", {}),
+    # yes / no and negation
+    ("Ano", "Ne", {}),
+    ("Ano, byl.", "Nebyl.", {"question": "Byl Josef Schulz architekt?"}),
+    ("Horní Lhota je starší.", "Horní Lhota není starší.", {}),
+    # the pick of the compared entities
+    ("Horní Lhota", "Starší je Dolní Lhota.", {"entities": ["Horní Lhota", "Dolní Lhota"]}),
+    ("Obě obce", "Horní Lhota", {"entities": ["Horní Lhota", "Dolní Lhota"]}),
+    ("Horní Lhota", "Horní Lhota i Dolní Lhota", {"entities": ["Horní Lhota", "Dolní Lhota"]}),
+])
+def test_answers_disagree_adversarial(a, b, kw):
+    assert MH.agreement(a, b, **kw) is not None
+    assert MH.agreement(b, a, **kw) is not None
+
+
+def test_answers_agree_comparison_and_context():
+    ents = ["Horní Lhota", "Dolní Lhota"]
+    assert MH.answers_agree("Horní Lhota", "Starší je Horní Lhota.", entities=ents)
+    assert MH.answers_agree("Obě obce", "Obě obce jsou stejně staré.", entities=ents)
+    q = "Kolik let po Horní Lhotě je poprvé zmíněna Dolní Lhota?"
+    assert MH.answers_agree("72 let", "Dolní Lhota je poprvé zmíněna 72 let po Horní Lhotě.", question=q, entities=ents)
+    # a name of the answer that is in neither the other answer nor the question: allowed only when
+    # it is in the pair passages (context)
+    a, b = "na západním pobřeží USA", "Město San Francisco leží na západním pobřeží USA."
+    assert not MH.answers_agree(a, b)
+    assert MH.answers_agree(a, b, context="San Francisco je město na západním pobřeží USA.")
+    # "X i Y" is the pick "both"; years added from the passages are no other numbers
+    assert MH.answers_agree("Obě obce", "Zaniklá je Horní Lhota i Dolní Lhota.", entities=ents)
+    ctx = "Horní Lhota (1305) ... Dolní Lhota (1377)"
+    assert MH.answers_agree("72 let", "Mezi rokem 1305 a 1377 uplynulo 72 let.", context=ctx)
+    assert not MH.answers_agree("72 let", "Mezi rokem 1305 a 1377 uplynulo 72 let.")
+    assert not MH.answers_agree("72 let", "Uplynulo 72 až 74 let.", context=ctx)
+    assert not MH.answers_agree("72 let", "Uplynulo 1377 let.", context=ctx)
 
 
 def test_window_and_lead():
@@ -136,9 +186,40 @@ def test_multi_hop_teacher_gates():
     assert gen.parse(inst, json.dumps(ok, ensure_ascii=False))["answer"] == "72 let"
     with pytest.raises(Reject, match="not the difference"):
         gen.parse(inst, json.dumps({**ok, "answer": "70 let"}, ensure_ascii=False))
+    for off in ("71 let", "73 let"):                       # off by one: rejected, not a note
+        with pytest.raises(Reject, match="not the difference"):
+            gen.parse(inst, json.dumps({**ok, "answer": off}, ensure_ascii=False))
     with pytest.raises(Reject, match="must name Dolní Lhota"):
         gen.parse(inst, json.dumps({**ok, "question": "Kolik let po Horní Lhotě vznikla druhá obec?"},
                                    ensure_ascii=False))
+
+
+def test_temporal_full_dates_and_order():
+    p1 = "Karel Novák je český malíř, který se narodil 20. května 1900 v Praze."
+    p2 = "Jan Dvořák je český sochař, který se narodil 10. března 1950 v Brně."
+    gen = MH.MultiHopTeacher(_Pool({"b": {"text": p2}}))
+    inst = _pair_inst("temporal", p1, p2, entities=["Karel Novák", "Jan Dvořák"])
+    ok = {"question": "O kolik let později než Karel Novák se narodil Jan Dvořák?", "answer": "50 let",
+          "evidence": [{"passage": 1, "quote": "narodil 20. května 1900"}, {"passage": 2, "quote": "narodil 10. března 1950"}]}
+    for good in ("50 let", "49 let"):                      # the difference of the years, or the whole years (an age)
+        assert gen.parse(inst, json.dumps({**ok, "answer": good}, ensure_ascii=False))["answer"] == good
+    for bad in ("48 let", "51 let"):
+        with pytest.raises(Reject, match="not the difference"):
+            gen.parse(inst, json.dumps({**ok, "answer": bad}, ensure_ascii=False))
+    # which is older: the answer must pick the earlier year (one year in each passage's quotes)
+    order = {**ok, "question": "Kdo se narodil dříve, Karel Novák, nebo Jan Dvořák?"}
+    assert gen.parse(inst, json.dumps({**order, "answer": "Karel Novák"}, ensure_ascii=False))
+    with pytest.raises(Reject, match="must be Karel Novák"):
+        gen.parse(inst, json.dumps({**order, "answer": "Jan Dvořák"}, ensure_ascii=False))
+    comp = MH.MultiHopTeacher(_Pool({"b": {"text": LINKED["Dolní Lhota"]}}))
+    cinst = _pair_inst("comparison", LINKED["Horní Lhota"], LINKED["Dolní Lhota"], entities=["Horní Lhota", "Dolní Lhota"])
+    c = {"question": "Která obec je starší, Horní Lhota, nebo Dolní Lhota?", "answer": "Dolní Lhota",
+         "evidence": [{"passage": 1, "quote": "pochází z roku 1305"}, {"passage": 2, "quote": "pochází z roku 1377"}]}
+    with pytest.raises(Reject, match="must be Horní Lhota"):
+        comp.parse(cinst, json.dumps(c, ensure_ascii=False))
+    assert comp.parse(cinst, json.dumps({**c, "answer": "Horní Lhota"}, ensure_ascii=False))
+    younger = {**c, "question": "Která obec je mladší, Horní Lhota, nebo Dolní Lhota?"}
+    assert comp.parse(cinst, json.dumps(younger, ensure_ascii=False))
 
 
 # ----------------------------------------------------------------------------- the chain
@@ -241,6 +322,9 @@ def test_multi_hop_chain(pool, tmp_path):
         pair_ids = r["strata"]["part_ids"]
         if r["strata"]["construction"] == "complete":
             assert len(pair_ids) == 2 and set(pair_ids) <= {e["source_id"] for e in r["target"]["evidence"]}
+            # the single-passage ablation ran (two more parts) and is recorded
+            assert set(r["generation"]["requests"]) == {"main", "without_1", "without_2"}
+            assert "ablation: without_1: null; without_2: null" in r["generation"]["notes"]
         else:
             assert len(pair_ids) == 1 and r["target"]["answerable"] is False
             if r["parameters"]["reasoning"] == "bridge":            # the description of B is the removed passage
@@ -272,6 +356,36 @@ def test_grounded_agreement_skips():
     with pytest.raises(Skip, match="missing_pair answered"):
         gen.parse(inst("missing_pair", ["kA"]), json.dumps(both, ensure_ascii=False))
     assert gen.parse(inst("missing_pair", ["kA"]), json.dumps({"answer": None, "evidence": []}))["answerable"] is False
+
+
+def test_grounded_ablation():
+    gen = GroundedAnswerTeacher(None)
+    gen.records = {"p": {"target": {"answer": "roku 1840"}}}
+    ps = {"kA": "Budovu navrhl architekt Josef Schulz.", "kB": "Josef Schulz se narodil roku 1840.", "kC": "Jiný text."}
+    inst = {"task_id": "sem.multi_passage_qa", "input": {"question": "Kdy se narodil architekt budovy?", "passages": ps},
+            "parameters": {"reasoning": "bridge", "n_passages": 3},
+            "strata": {"construction": "complete", "from_record": "p", "part_ids": ["kA", "kB"]}}
+    reqs = gen.requests(inst)
+    assert set(reqs) == {"main", "without_1", "without_2"}
+    assert "architekt Josef Schulz" not in reqs["without_1"]["messages"][1]["content"]
+    assert "roku 1840" not in reqs["without_2"]["messages"][1]["content"]
+    assert set(gen.requests({**inst, "strata": {**inst["strata"], "construction": "missing_pair",
+                                                 "part_ids": ["kA"]}})) == {"main"}
+    main = gen.parse_part(inst, "main", json.dumps({"answer": "roku 1840", "evidence": [
+        {"passage": 1, "quote": "navrhl architekt Josef Schulz"}, {"passage": 2, "quote": "se narodil roku 1840"}]},
+        ensure_ascii=False))
+    null = gen.parse_part(inst, "without_1", '{"answer": null, "evidence": []}')
+    # without passage kB the shown passages are kA, kC: passage 1 is kA
+    same = gen.parse_part(inst, "without_2", json.dumps({"answer": "Narodil se roku 1840.", "evidence": [
+        {"passage": 1, "quote": "navrhl architekt Josef Schulz"}]}, ensure_ascii=False))
+    other = gen.parse_part(inst, "without_2", json.dumps({"answer": "roku 1850", "evidence": [
+        {"passage": 1, "quote": "navrhl architekt Josef Schulz"}]}, ensure_ascii=False))
+    gen.take_notes()
+    with pytest.raises(Skip, match="one passage suffices"):
+        gen.combine(inst, {"main": main, "without_1": null, "without_2": same})
+    assert gen.combine(inst, {"main": main, "without_1": null, "without_2": other}) == main
+    notes = gen.take_notes()
+    assert notes and notes[0].startswith("ablation: without_1: null; without_2: a different answer")
 
 
 # ----------------------------------------------------------------------------- iterative search
@@ -309,7 +423,8 @@ def test_iterative_search(pool, tmp_path):
                                           "sampler": "iterative_from_pair", "generator": "iterative_search_teacher",
                                           "length_words": [40, 150], "parameters": {"n_passages": 3},
                                           "steps": {"found_first": 1, "found_both": 1, "nothing": 1},
-                                          "retrieval_docs": 100}}
+                                          "retrieval_docs": 100,
+                                          "retrieval_check": {"k": 3, "background": 100, "words": [10, 80]}}}
     recs = []
     for seed in (0, 1, 2):
         run = Run(config(tasks, seed=seed), pool, CAT)
@@ -335,6 +450,7 @@ def test_iterative_search(pool, tmp_path):
             assert d["rozhodnuti"] == "odpovědět" and r["input"]["searches"].count("\n") == 1
         else:
             assert d["rozhodnuti"] == "hledat dál" and MH.names(d["dotaz"], r["strata"]["missing_entity"])
+            assert any(n.startswith("retrieval: follow-up query rank") for n in r["generation"]["notes"])
     # nothing found: the mock repeats the question, which the route skips
     nothing = [r for r in recs if r["strata"]["step"] == "nothing"]
     assert all(r["validation"]["status"] == "skipped" for r in nothing)
@@ -374,3 +490,24 @@ def test_expansion_inflected_forms(lx, tmp_path):
         ex = presenter.example(r, epoch=0)
         assert ex is not None and "nejvýše" not in ex["messages"][0]["content"]      # max_items is not stated
         assert g.validate(r, {**r["target"], "items": r["target"]["items"][1:]})
+
+
+def test_lead_retriever(pool):
+    ret = MH.LeadRetriever(pool, 100, (10, 80))
+    target = LINKED["Josef Schulz"]
+    schulz = next(d["id"] for d in pool.docs() if d.get("title") == "Josef Schulz")
+    assert ret.rank("Josef Schulz architekt", target, {schulz}, []) == 1          # its own lead excluded
+    # a query without any of the target's terms ranks it last
+    assert ret.rank("rybník mlýn potok", target, set(), []) > len(ret.leads)
+    gen = MH.IterativeSearchTeacher(pool)
+    src = [{"role": "context", "field": "query@context", "doc_id": d["id"], "start": 0, "end": len(d["text"])}
+           for d in pool.docs() if d.get("title") in ("Národní muzeum", "Josef Schulz")]
+    shown = src[0] if "muzeum" in pool.get(src[0]["doc_id"])["text"][:20] else src[1]
+    inst = {"input": {"query": "Kdy se narodil architekt Národního muzea?",
+                      "passages": {"k1": pool.get(shown["doc_id"])["text"]}},
+            "sources": src + [{**shown, "role": "candidate", "field": "passages.k1"}],
+            "strata": {"step": "found_first", "retrieval_check": {"k": 1, "background": 100, "words": [10, 80]}}}
+    gen._retrieval(inst, "Josef Schulz architekt")
+    assert gen.take_notes()[0].startswith("retrieval: follow-up query rank 1")
+    with pytest.raises(Skip, match="ranks the missing passage"):
+        gen._retrieval(inst, "rybník mlýn potok")

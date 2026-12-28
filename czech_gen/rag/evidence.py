@@ -345,7 +345,7 @@ class GroundedAnswerTeacher(TeacherGenerator):
     (strata.construction) is a sampling control: a mismatch is a diagnostic, never a rejection
     or a retry towards an expected answerability."""
     name = "grounded_answer_teacher"
-    version = "2"
+    version = "3"
     prompt_version = "grounded-1"
     max_output_tokens = 700
     SUPPORTED = {"reasoning": ("aggregation", "bridge", "comparison", "temporal")}
@@ -358,7 +358,10 @@ class GroundedAnswerTeacher(TeacherGenerator):
                    "answerable: the evidence does not cite the question's own passage; complete: not every part cited",
                    "a lexical cue that the answer refers to the passages")
     checks = checks + ("bridge / comparison / temporal (multihop.py): skipped unless the answer agrees with the pair "
-                       "record's (complete: answered, both pair passages cited, answers_agree; missing_pair: null)",)
+                       "record's (complete: answered, both pair passages cited, strict agreement; missing_pair: null)",
+                       "bridge / comparison / temporal complete: single-passage ablation, the same request without "
+                       "each pair passage (parts without_1, without_2); skipped when such an answer agrees with the "
+                       "pair record's; the outcomes are a generation note")
     limitations = ("no judge: whether the answer follows from the quotes is the teacher's",
                    "aggregation questions are a bundle's combined question; bridge, comparison and temporal ones "
                    "come from linked passage pairs (multihop.py)",
@@ -376,8 +379,9 @@ class GroundedAnswerTeacher(TeacherGenerator):
             return "multi"
         return inst["parameters"].get("answer_type", "span")
 
-    def request(self, inst):
-        ids = list(inst["input"]["passages"])
+    def request(self, inst, ids: list[str] | None = None):
+        """The request over the instance's passages, or over `ids` only (an ablation part)."""
+        ids = list(inst["input"]["passages"]) if ids is None else ids
         shown = "\n\n".join(f"[{i + 1}] {inst['input']['passages'][c]}" for i, c in enumerate(ids))
         at = self._answer_type(inst)
         prompt = fill(GROUNDED_PROMPT, answer_rule=MULTI_ANSWER if at == "multi" else ANSWER_RULE[at],
@@ -387,12 +391,63 @@ class GroundedAnswerTeacher(TeacherGenerator):
                 "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
                 "temperature": self.temperature}
 
+    @staticmethod
+    def _linked(inst) -> bool:
+        return inst["parameters"].get("reasoning") in ("bridge", "comparison", "temporal")
+
+    def requests(self, inst):
+        """One request; a complete linked-pair instance (bridge, comparison, temporal) also gets
+        the single-passage ablation: `without_<k>`, the same request with pair passage k removed."""
+        out = {"main": self.request(inst)}
+        st = inst.get("strata") or {}
+        if self._linked(inst) and st.get("construction") == "complete":
+            ids = list(inst["input"]["passages"])
+            for k, pid in enumerate(st["part_ids"]):
+                out[f"without_{k + 1}"] = self.request(inst, [i for i in ids if i != pid])
+        return out
+
+    def parse_part(self, inst, part, output):
+        if part == "main":
+            return self.parse(inst, output)
+        k = int(part.rsplit("_", 1)[1]) - 1
+        ids = [i for i in inst["input"]["passages"] if i != inst["strata"]["part_ids"][k]]
+        return self._answer(inst, output, ids)
+
+    def combine(self, inst, values):
+        """The main answer; with ablation parts, a Skip when an answer without one pair passage
+        agrees with the pair record's (that passage is not needed), else notes of the outcomes."""
+        target = values["main"]
+        abl = sorted(p for p in values if p != "main")
+        if not abl:
+            return target
+        from .multihop import agreement
+        pair = self.records.get(inst["strata"].get("from_record"))
+        if pair is None:
+            raise Skip("the pair record is not available")
+        outcomes = []
+        for p in abl:
+            ans = values[p]["answer"]
+            if ans is None:
+                outcomes.append(f"{p}: null")
+                continue
+            why = agreement(pair["target"]["answer"], ans, **self._agreement_context(inst, pair))
+            if why is None:
+                raise Skip(f"ablation {p}: answered {ans!r} without that pair passage, agreeing with the pair "
+                           "record: one passage suffices")
+            outcomes.append(f"{p}: a different answer ({why})")
+        self.note("ablation: " + "; ".join(outcomes))
+        return target
+
     def parse(self, inst, output):
+        return self._answer(inst, output, list(inst["input"]["passages"]), main=True)
+
+    def _answer(self, inst, output, ids: list[str], main: bool = False):
+        """The parsed answer over the passages `ids` (in the order shown); `main`: the answer over
+        all passages, with the construction diagnostics and the agreement check."""
         d, notes = parse_json(output)
         for n in notes:
             self.note(n)
-        ids = list(inst["input"]["passages"])
-        cons = (inst.get("strata") or {}).get("construction")
+        cons = (inst.get("strata") or {}).get("construction") if main else None
         ans, ev = d.get("answer"), d.get("evidence")
         if isinstance(ans, str) and not ans.strip():
             ans = None
@@ -405,7 +460,8 @@ class GroundedAnswerTeacher(TeacherGenerator):
                 raise Reject('a null answer has no evidence: {"answer": null, "evidence": []}')
             if cons in ("answerable", "complete"):
                 self.note(f"diagnostic: construction {cons} not answered")
-            self._agree(inst, None, [])
+            if main:
+                self._agree(inst, None, [])
             return {"answer": None, "answer_is_span": False, "answerable": False, "evidence": []}
         ans = one_line(ans, "answer")
         problems, evidence = [], []
@@ -447,6 +503,8 @@ class GroundedAnswerTeacher(TeacherGenerator):
             problems.append("the answer must be copied exactly from one of the quotes")
         if problems:
             raise Reject("; ".join(problems))
+        if not main:
+            return {"answer": ans, "answer_is_span": is_span, "answerable": True, "evidence": evidence}
         if refers_to_passage(ans):
             self.note("diagnostic: the answer may refer to the passages")
         cited = {e["source_id"] for e in evidence}
@@ -465,7 +523,7 @@ class GroundedAnswerTeacher(TeacherGenerator):
         answer agrees with the pair record's (never a retry towards it)."""
         if inst["parameters"].get("reasoning") not in ("bridge", "comparison", "temporal"):
             return
-        from .multihop import answers_agree
+        from .multihop import agreement
         st = inst["strata"]
         pair = self.records.get(st.get("from_record"))
         if pair is None:
@@ -479,8 +537,23 @@ class GroundedAnswerTeacher(TeacherGenerator):
         cited = {e["source_id"] for e in evidence}
         if not set(st["part_ids"]) <= cited:
             raise Skip("complete: not both pair passages cited")
-        if not answers_agree(ans, pair["target"]["answer"]):
-            raise Skip(f"the answer disagrees with the pair record's ({pair['target']['answer']!r})")
+        why = agreement(pair["target"]["answer"], ans, **self._agreement_context(inst, pair))
+        if why:
+            raise Skip(f"the answer disagrees with the pair record's ({pair['target']['answer']!r}): {why}")
+
+    def _agreement_context(self, inst, pair) -> dict:
+        """The question, the compared entities and the words that are no new name (the pair's
+        titles and passages) for `multihop.agreement`."""
+        st = pair.get("strata") or {}
+        ents = list(st.get("entities") or [])
+        texts = [st.get("bridge_entity") or "", *ents, *(st.get("titles") or [])]
+        for s in pair.get("sources") or []:
+            if s["role"] in ("main", "reference"):
+                try:
+                    texts.append(self.pool.get(s["doc_id"])["text"][s["start"]:s["end"]])
+                except (KeyError, LookupError, AttributeError):        # not in the pool: the titles only
+                    pass
+        return {"question": self._question(inst), "entities": ents, "context": " ".join(t for t in texts if t)}
 
 
 # ============================================================================ ret.evidence_sufficiency
