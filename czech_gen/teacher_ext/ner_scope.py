@@ -79,9 +79,9 @@ PARTY_ABBREV = ("ODS", "ČSSD", "KSČM", "KSČ", "KDU-ČSL", "KDU- ČSL", "TOP 0
 _ABBR = "|".join(re.escape(a) for a in sorted(set(PARTY_ABBREV), key=len, reverse=True))
 # "strana" in any case form as a word, or a party abbreviation as a whole mention
 STRONG_PARTY = re.compile(r"(?i:(?<![\w])stran(?:a|y|ě|u|ou|ám|ách|ami|o)?(?![\w]))|^(?:" + _ABBR + r")$")
-# a party in the text: an adjective + "strana" ("Komunistické strany"), "politická strana / hnutí", or an
-# abbreviation ("strana" alone is mostly "side": "na straně")
-PARTY_HINT = re.compile(r"(?i:(?<![\w])(?:politick\w+ (?:stran|hnut)|(?:sociáln|křesťansk|komunistick|demokratick|"
+# a party in the text: an adjective + "strana" ("Komunistické strany") or an abbreviation ("politické
+# strany" alone names no party; ("strana" alone is mostly "side": "na straně")
+PARTY_HINT = re.compile(r"(?i:(?<![\w])(?:(?:sociáln|křesťansk|komunistick|demokratick|"
                         r"lidov|národn|agrárn|republikánsk|liberáln|konzervativn|socialistick|zelen|dělnick|pokrokov|"
                         r"radikáln|katolick|svobodn|občansk|pirátsk)\w* stran[aěuyo]\w*|stran[aěuy]\w* zelených|"
                         r"sociáln\w+ demokrac|hnutí ANO|mladočech|staročech|(?:mlado|staro)česk\w* stran))|(?<![\w])(?:" + _ABBR + r")(?![\w])")

@@ -446,6 +446,16 @@ tasks:
       method: deterministic
       description: Insert one unit from a distractor document at a random non-initial position; ids are assigned after insertion in document order. For may_be_none items without insertion, the target is empty.
       resources: [retriever, sentence_splitter, judge_llm]
+      routes:
+        judge_checked:
+          method: teacher
+          description: >-
+            Hard intruders only (difficulty hard, may_be_none false, unit sentence; #136): the same
+            deterministic instance and target, kept only when a teacher identifies the intruder
+            blind and, in a second question, judges the marked intruder as not belonging to the
+            passage. A disagreement skips the item; the label is never the teacher's choice.
+          resources: [retriever, sentence_splitter, judge_llm]
+          validation: ["blind identification by the teacher names the intruder", "the teacher judges the marked intruder as not belonging", "the inserted_item checks (intruder_problems)"]
     validation:
       evaluation: {approach: [reference]}
       target: [judge given the passage without ids confirms the intruder is identifiable (hard items it cannot resolve are dropped), the intruder does not repeat a fact of the host passage verbatim]
