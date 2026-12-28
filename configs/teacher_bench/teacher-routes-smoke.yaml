@@ -1,0 +1,22 @@
+# Tiny end-to-end smoke of the teacher-routes-0.2 tooling (docs/experiments/142/benchmark.md):
+# 2 routes x 5 cases per stratum, the local FP8 baseline on both strata and the hosted Gemma 31B on
+# the open stratum only. Not a benchmark version: its cases are never frozen or registered.
+benchmark_version: teacher-routes-smoke
+prefix: tb142x-smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+seed: 1421
+max_attempts: 3
+default_quota: 10
+local_share: 0.5
+strata: [open, local_only]
+baseline: gemma-31b-fp8
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, base_url: "http://127.0.0.1:8016/v1",
+                  concurrency: 16, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/gemma-31b-fp8.json}
+  gemma-31b-or:  {endpoint: configs/teachers/gemma-4-31b.openrouter.yaml, concurrency: 8}
+judges:
+  local: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, note: "smoke only: a candidate judging itself"}
+routes:
+  - {task: ext.ner, generator: ner_teacher}
+  - {task: sum.abstractive, generator: summary}

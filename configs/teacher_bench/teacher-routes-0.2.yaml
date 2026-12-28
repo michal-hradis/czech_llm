@@ -1,0 +1,95 @@
+# Extended teacher benchmark of #142 (docs/experiments/142/benchmark.md): route selection, quotas,
+# strata and the teacher/judge matrix. `scripts/teacher_routes_bench.py plan` resolves every route
+# to the spec of its newest production config (or `source:`; a trial-only route is flagged), adds
+# missing upstream tasks of derived routes, and writes one run config per (stratum, depth, group)
+# unit and teacher. Re-run `plan` after new production configs land; the case set is frozen only
+# by `freeze` (benchmark/teacher-routes-0.2).
+benchmark_version: teacher-routes-0.2
+prefix: tb142x
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json   # + every registered extra manifest (incl. teacher-routes-0.1)
+seed: 1420
+max_attempts: 3
+default_quota: 50          # cases per route (open + local_only); more where comparisons are close
+local_share: 0.3           # share of a route's quota from local_only sources (restricted/OCR), if eligible
+upstream_factor: 1.5       # quota of an upstream task added for a derived route
+strata: [open, local_only] # open: redistribution allowed (all teachers); local_only: local teachers and judges only
+
+baseline: gemma-31b-fp8    # builds the cases (and the fixed upstream records of derived routes)
+
+teachers:
+  # local vLLM endpoints: base_url per server/port; `server` is the server record (GPU count) of
+  # scripts/serve_vllm.sh SERVER_RECORD=...; concurrency <= 32 on the shared teacher server
+  gemma-31b-fp8:  {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, base_url: "http://127.0.0.1:8016/v1",
+                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/gemma-31b-fp8.json, role: production baseline}
+  gemma-26b-a4b:  {endpoint: configs/teachers/gemma-4-26b-a4b.nothink.yaml, base_url: "http://127.0.0.1:8017/v1",
+                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/gemma-26b-a4b.json, role: smaller alternative, enabled: false}
+  qwen38-27b:     {endpoint: configs/teachers/qwen3.8-27b.nothink.yaml, base_url: "http://127.0.0.1:8018/v1",
+                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/qwen38-27b.json, role: alternative family, enabled: false}
+  qwen4-35b-a3b:  {endpoint: configs/teachers/qwen4-35b-a3b.nothink.yaml, base_url: "http://127.0.0.1:8019/v1",
+                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/qwen4-35b-a3b.json, role: practical candidate (staged), enabled: false}
+  gpt-oss-120b:   {endpoint: configs/teachers/gpt-oss-120b.medium.yaml, base_url: "http://127.0.0.1:8020/v1",
+                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/gpt-oss-120b.json, role: larger local 1, enabled: false}
+  # larger local 2: a 70B+ dense or larger-active MoE once a multi-GPU server is available (TP=2)
+  # closed references, evaluation only (open stratum only; czech_gen.policy refuses the rest)
+  gpt-6-luna:     {endpoint: configs/teachers/gpt-6-luna.medium.yaml, evaluation_only: true, role: closed reference,
+                   enabled: false}
+  gemini-35-fl:   {endpoint: configs/teachers/gemini-3.5-flash-lite.medium.yaml, evaluation_only: true,
+                   role: closed reference, enabled: false}
+  # hosted counterpart of the baseline (pilot comparability, the hosted smoke path)
+  gemma-31b-or:   {endpoint: configs/teachers/gemma-4-31b.openrouter.yaml, role: hosted baseline counterpart,
+                   enabled: false}
+
+judges:
+  primary: {endpoint: configs/teachers/judge_sonnet.yaml, cases: open}           # independent family (#6)
+  second:  {endpoint: configs/inference/openrouter_primary.yaml, fraction: 0.2}   # GPT-6.2 sol, agreement subset
+  local:   {endpoint: configs/teachers/gpt-oss-120b.medium.yaml, cases: local_only,
+            note: "only if gpt-oss-120b is not itself a candidate in the comparison; else a larger local model"}
+
+# ~40 teacher routes: volume, difficulty and novelty (docs/experiments/142/inventory-0.2.md).
+# quota: cases over both strata; local_share 0 where the route has no restricted/OCR material.
+routes:
+  # --- pilot routes, re-run with the FP8 baseline; undecided ones with more cases (report section 9)
+  - {task: ext.ner, generator: ner_teacher, quota: 80, local_share: 0.4, why: "52k; OCR strata; pilot undecided"}
+  - {task: ext.events, generator: events_teacher, quota: 80, why: "24k; low pilot yield; Qwen lean"}
+  - {task: hist.modernize, generator: modernize, quota: 80, local_share: 0.4, why: "low pilot yield; Qwen lean; semANT OCR"}
+  - {task: ext.atomic_claims, generator: claims_teacher, why: "26B clearly worse; claims cap fixed"}
+  - {task: ext.relations, generator: relations_teacher}
+  - {task: sum.abstractive, generator: summary, local_share: 0.4, why: "46k; OCR strata"}
+  - {task: tr.translate, generator: translate, why: "45k; + bench-0.2 human references (gold-translate)"}
+  - {task: rw.paraphrase, generator: paraphrase_teacher, why: "31k; low pilot yield"}
+  - {task: rw.simplify, generator: simplify_teacher, why: "28k; Qwen worse on yield"}
+  - {task: cls.topic, generator: topic_teacher, quota: 30, why: "saturated in the pilot (96 %): small check"}
+  - {task: gen.question_for_answer, generator: question_teacher}
+  - {task: ret.query_generate, generator: query_bundle, quota: 80, local_share: 0.4, why: "74k; upstream of the RAG routes"}
+  - {task: ret.relevance_classify, generator: relevance_grades, why: "56k; derived"}
+  - {task: ret.grounded_answer, generator: grounded_answer_teacher, why: "27k; derived"}
+  # --- high-volume routes without comparative evidence (report section 1/9)
+  - {task: rw.register_transfer, generator: register_teacher}
+  - {task: rw.shorten, generator: shorten_teacher}
+  - {task: sum.title, generator: title_teacher}
+  - {task: sum.keywords_generate, generator: keywords_teacher}
+  - {task: ext.keyphrases, generator: keyphrase_teacher}
+  - {task: ext.custom_entities, generator: custom_entities_teacher, why: "#14"}
+  - {task: tr.constrained_translate, generator: constrained_translate_teacher}
+  - {task: cls.sentiment_stance, generator: sentiment_teacher}
+  - {task: sum.structured, generator: structured_teacher}
+  - {task: cls.custom_categories, generator: categories_teacher}
+  - {task: ret.query_classify, generator: classify_teacher, why: "derived from the queries"}
+  - {task: ret.relevant_span_highlight, generator: highlight_teacher, why: "35k; derived"}
+  # --- routes of the expansion issues (#14, #34-#36, #136, #141)
+  - {task: gen.brief_for_text, generator: brief_teacher, local_share: 0.0, why: "#141 new route, 24k"}
+  - {task: ext.coreference, generator: coref_teacher, why: "#14"}
+  - {task: ext.entity_link, generator: entity_link_checked, quota: 40, local_share: 0.0, why: "#14 teacher-checked linking"}
+  - {task: sem.claim_verify, generator: claim_verifier, why: "#36; derived from claims"}
+  - {task: sem.nli, generator: nli_verifier, why: "#36; derived from claims"}
+  - {task: sem.multi_passage_qa, generator: grounded_answer_teacher, why: "#35"}
+  - {task: ret.evidence_sufficiency, generator: sufficiency_teacher, quota: 40, why: "#35; depth 2"}
+  - {task: sum.focused, generator: focused_teacher, why: "#35; derived"}
+  - {task: ret.query_generate, generator: search_bundle, quota: 40, why: "#35 search bundles (group b)"}
+  - {task: hist.archaism_explain, generator: archaism_gloss_teacher, quota: 40, local_share: 0.4, why: "#34 Wiktionary-grounded"}
+  - {task: lex.word_sense, generator: sense_teacher, quota: 40, local_share: 0.0, why: "#34 corpus teacher route"}
+  - {task: ext.schema_records, generator: schema_teacher}
+  # --- gold references
+  - {task: morph.lemmatize, generator: morph_teacher, quota: 40, why: "UD gold (gold-morph)"}
+  - {task: sum.extractive, generator: extractive_teacher, quota: 30}
