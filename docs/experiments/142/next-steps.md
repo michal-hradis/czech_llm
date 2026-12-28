@@ -9,58 +9,126 @@
 | 3. Benchmark and select teachers | done | [results-0.2.md](results-0.2.md), [recommendations-0.2.md](recommendations-0.2.md) (#169) |
 | 4. Generate, validate and export | waiting | this document |
 
-The outcome of phase 3 in one line: **Gemma 4 31B FP8 stays the only local teacher for every route**.
-It has the best local mean yield (0.71); no other local model beats it on any route with separated
-95 % intervals. The hosted models (GPT-6 Luna 0.84, Gemini 3.5 Flash-Lite 0.76) are references:
-their outputs are not training data.
+The outcome of phase 3 in one line: **Gemma 4 31B FP8 is the teacher of every phase 4 route**. It has
+the best local mean yield (0.71). It is not the best on every route: in paired comparisons other
+local models are ahead on multi-hop pairs (+0.47, 15 cases), criterion grades (+0.19, 26 cases) and
+questions for an answer (+0.18, 45 cases), all judged by Haiku. Those routes are usable with Gemma
+as described below, so one teacher is enough. The hosted models (GPT-6 Luna 0.84, Gemini 3.5
+Flash-Lite 0.76) are references: their outputs are not training data.
 
 ## Before phase 4
 
-### 1. Seven weak routes: needs your decision
+### 1. Every teacher route: ready or excluded
 
-On these routes a hosted reference produces 0.2 to 0.4 more usable targets per case than the local
-teacher. The judge's errors are model errors (wrong Czech inflection and agreement, invented
-details, archaic or OCR forms left unchanged, wrong lemmas), not prompt problems, so prompt edits will
-not close the gap.
+Each teacher route with a phase 4 config is either **ready** for generation or **excluded** from it.
+`morph.lemmatize` and `search_bundle`, weak in the benchmark, have no phase 4 config and need no
+decision.
 
-| route | Gemma 31B yield | best local | best hosted |
-|---|---:|---|---|
-| `hist.modernize / modernize` | 0.45 | Qwen3.5-122B 0.48 | GPT-6 Luna 0.86 |
-| `hist.orthography_normalize / orthography_teacher_strict` | 0.36 | Gemma 31B 0.36 | Gemini 3.5 FL 0.79 |
-| `morph.lemmatize / morph_teacher` | 0.44 | gpt-oss-120b 0.50 | GPT-6 Luna 0.84 |
-| `rw.paraphrase / paraphrase_teacher` | 0.56 | Qwen3.5-122B 0.66 | GPT-6 Luna 0.98 |
-| `ext.atomic_claims / claims_teacher` | 0.66 | Gemma 31B 0.66 | GPT-6 Luna 0.94 |
-| `ret.query_generate / search_bundle` | 0.78 | Gemma 31B 0.78 | GPT-6 Luna 1.00 |
-| `sum.abstractive / summary` | 0.73 | Gemma 31B 0.73 | GPT-6 Luna 0.96 |
+How it was decided:
 
-**Sample to read:** [samples/weak-routes-0.2.csv](samples/weak-routes-0.2.csv)
+* **Evidence:** the benchmark's Haiku yield (usable accepted targets per case), the share of Gemma's
+  accepted targets that the stricter Sonnet accepts, the local-judge trial below, and a reading of
+  Gemma's outputs by Claude (Opus 5.6). The reading was done on samples of about 3 to 60 outputs per
+  route and is not a human check.
+* **Rule:** ready when most (about 60 %) of the accepted targets are correct, or when a local filter
+  makes them so at an affordable loss. Otherwise excluded.
+* The Sonnet samples are small (counts are given), so they separate good from bad routes, not
+  neighbouring ones.
 
-* **Contents:** 72 cases, 12 per route, a stable hash sample.
-* **Columns:**
-  * `route` and `case_id`;
-  * `sources`: document id, corpus and licence;
-  * `task_input`: the instructions every teacher got, without the system message;
-  * for each of the 8 models: its accepted answer, the Haiku judge's `overall` score (1–5), `usable` and `errors`.
+| route (config) | planned | Haiku yield | Sonnet accepts | decision |
+|---|---:|---:|---:|---|
+| `gen.brief_for_text` (prod4_briefs) | 24,000 | 0.59 | 8/13 | **ready** |
+| `ret.query_generate / query_bundle` (prod4_teacher_66) | 20,000 | 0.80 | 11/17 | **ready**; rejections concern secondary variants (`broad`, `context`) |
+| `sum.abstractive` (prod4_teacher_66) | 16,000 | 0.73 | 7/11 | **ready** |
+| `sum.abstractive`, audiences (prod5_summary_audience) | 6,000 | – | – | **ready**; same teacher and task, audience variant not benchmarked: spot check |
+| `ext.events` (prod4_teacher_66) | 12,000 | 0.56 | 14/23 | **ready**; typical fault is a missed event |
+| `rw.simplify` (prod4_teacher_66) | 10,000 | 0.74 | 9/19 | **ready with the strict local filter** (score 5): expect about 1,600 kept |
+| `rw.paraphrase` (prod4_teacher_66) | 12,000 | 0.56 | 4/17 | **ready with the strict local filter** (score 5): expect about 1,500 kept; unfiltered, about half have wrong Czech or a shifted meaning |
+| `gen.question_for_answer` (prod4_teacher_66) | 10,000 | 0.49 | 6/11 | **ready with the local filter**: expect about 4,300 kept |
+| `ext.ner / ner_scope` (prod5_ner_scope) | 8,000 | 0.39 | 4/7 | **ready**; the low yield is mostly skipped instances, 72 % of the accepted are usable |
+| `ret.relevance_classify / criterion_grades` and its `ret.rerank` (prod5_rag35) | 4,000 + 2,000 | 0.77 | 5/7 | **ready** |
+| multi-hop pairs → `sem.multi_passage_qa` (prod5_multihop) | 9,000 → 5,000 | 0.20 → 0.88 | 1/2 → 2/2 | **ready, final QA records only** (below) |
+| `seg.intruder` (prod5_intruder_hard) | 6,000 | 0.96 | 3/3 | **ready** |
+| `rw.shorten` follow-up (followup_shorter) | 3,000 | 0.86 | 7/8 | **ready** |
+| `lex.word_sense` (prod5_lexical_teacher) | 3,000 | 0.79 | 2/2 | **ready** |
+| `lex.expression_explain` (prod5_lexical_teacher) | 900 | 0.67 | 1/1 | **ready**; 6 cases: spot check |
+| `hist.archaism_explain` (prod5_lexical_teacher) | 1,200 | – | – | **ready**; about 14 of 16 glosses read were right: spot check |
+| `eval.claim_alignment` (prod_claim_alignment) | 3,000 | – | – | **ready**; 12 of 12 read looked right |
+| `ext.entity_link` (entity_link_checked) | 700 | – | – | **ready**; samples read looked right: spot check |
+| consolidation (consolidate_retrieved) | 800 | – | – | **ready**; watch `povolání` marked "shoda" when the sources give different parts, and namesakes |
+| `hist.modernize` (prod4_teacher_66) | 8,000 | 0.45 | 6/21 | **excluded**: archaic forms left in place, some invented words; even Haiku at score ≥ 4 is right on only 11 of 18 it keeps |
+| `ext.atomic_claims` (prod4_teacher_66) | 8,000 | 0.66 | 10/22 | **excluded**: the only filter that helps needs about 6,500 thinking tokens per target; 12,656 records exist already |
+| `hist.orthography_normalize` (prod5_lexical_teacher) | 5,000 (~1,000 expected) | 0.36 | 1/1 | **excluded**: 27 of 40 trial records were right and 11 kept an old spelling; few and repetitive sources |
+| `ret.query_expansion`, Wiktionary (prod5_rag35) | 3,000 | 0.50 (2 cases) | 1/1 | **excluded**: about 85 % precise; the deterministic prod5_expansion_inflect stays |
+| `eval.response_errors`, student assessment (eval_student_teacher) | smoke only | – | – | **excluded**: its generator refuses production until it is calibrated |
 
-  "(no accepted answer …)" means the model's answer failed validation, or the instance was skipped.
-* **Licence:** only cases whose every source is openly licensed (`redistribution: allowed`), because the repository is public. That leaves out `hist.orthography_normalize`: all 14 of its cases come from restricted sources. Its errors in the judgements: old spellings left unconverted (`au` for `ou`) and words changed beyond their spelling.
+The routes without a teacher are ready: prod4_writing (section 2), prod4_expand_notes, prod5_det28 and
+its temporal part, prod5_expansion_inflect, prod5_spelling_scope.
 
-**Options per route (any mix):**
+No ready route reads records of an excluded one. The excluded tasks have
+`n: 0` in their production configs in this PR: nothing is generated, and the route definitions the
+benchmark resolves stay in place.
 
-* (a) Generate with Gemma 31B as planned and accept the lower quality.
-* (b) Lower the route's quota in the mixture.
-* (c) Generate with Gemma 31B and keep only the targets a hosted judge accepts. Haiku costs about
-  $0.5 per 1,000 targets. The training text is still Gemma's; the hosted model only decides which
-  targets to drop. This needs your confirmation that a judge's verdict used as a filter is allowed
-  under "hosted outputs are not training data".
-* (d) Allow hosted teacher outputs as training data for these routes. This changes the policy; the cost is
-  about $0.5 (Luna) to $4 (Gemini) per 1,000 cases at the benchmark's prompt sizes.
+**Multi-hop.** The 0.20 is the yield of the intermediate question, judged alone: Gemma misspells names
+and sometimes pairs unrelated subjects. The chain then answers each question again and keeps it only
+if the answers agree. Of 56 final records of the trial (`w2r35-prod5-multihop-trial`) read, most were
+correct; the remaining faults are a misspelled name or a vague question. The pairs themselves must
+not be exported as `ret.query_generate` examples.
 
-Proposal: (c) for the six routes in the sample; the filter costs a few dollars for the whole
-phase and removes the targets a strong judge rejects. (b) for `hist.orthography_normalize`: its
-quality is the lowest (0.36), and it has only 14 benchmark cases.
+**Existing records of the weak routes.** prod-export-v4 holds 30,073 paraphrase, 13,455
+modernization and 12,656 claims examples from earlier prompt versions of the same teacher. They stay
+in v4, which is frozen. For prod-export-v5, pass the paraphrases through the same
+strict filter and down-weight or drop modernization: the evidence above applies to them too.
 
-### 2. prod4-writing: no decision needed, proposal: regenerate it on sophie4
+### Local judge trial
+
+Question: can a local model replace the hosted judge as a filter, so that no hosted model touches the
+training data? The candidates got the benchmark's rubric, one target at a time, on the cases that
+Sonnet also judged (all local teachers' outputs). *Precision* is the share of kept targets that Sonnet
+accepts; *recall* the share of Sonnet-accepted targets that are kept.
+
+Five weak routes together (claims, summary, modernization, paraphrase, question for answer; 30 % of
+the targets are accepted by Sonnet):
+
+| judge | threshold | targets | keeps | precision | recall |
+|---|---|---:|---:|---:|---:|
+| Haiku 5.5 (hosted, reference) | usable | 490 | 0.50 | 0.54 | 0.89 |
+| Haiku 5.5 (hosted, reference) | usable, ≥ 4 | 490 | 0.34 | 0.70 | 0.78 |
+| Qwen3.5-122B, thinking | ≥ 4 | 464 | 0.54 | 0.52 | 0.92 |
+| Qwen3.5-122B, thinking | 5 | 464 | 0.22 | 0.70 | 0.49 |
+| Qwen3.5-122B, no thinking | ≥ 4 | 482 | 0.34 | 0.54 | 0.59 |
+| Qwen3.5-122B, no thinking | 5 | 481 | 0.11 | 0.89 | 0.32 |
+| gpt-oss-120b, low effort | ≥ 4 | 490 | 0.59 | 0.44 | 0.85 |
+| Qwen3.8-27B, thinking (claims only, stopped) | ≥ 4 | 67 | 0.13 | 0.89 | 0.40 |
+
+* **No local judge replaces Haiku on every weak route**, and none, Haiku included, rescues modernization
+  (Haiku at ≥ 4 is right on 11 of 18; the strict local filter on 2 of 4).
+* **Qwen3.5-122B without thinking is a usable strict filter.** It rejects many good targets, but what it
+  scores 5 is nearly always right, and a verdict is only about 60 tokens:
+
+  | route | threshold | right / kept, all local teachers (Sonnet) | kept of Gemma's targets |
+  |---|---|---:|---:|
+  | `gen.question_for_answer` | ≥ 4 | 31/33 | 19 of 44 |
+  | `rw.simplify` | 5 | 11/11 | 8 of 49 |
+  | `rw.paraphrase` | 5 | 11/13 | 6 of 47 |
+
+  None of the six kept Gemma paraphrases has a Sonnet verdict; Claude read them and found all six
+  correct, and all eight kept simplifications too. The kept simplifications are mild edits, so the
+  filter costs some variety. Being local, it needs no change to the rule on hosted models.
+* The filter does not suit claims (13/29 at ≥ 4; it scores almost none 5).
+* Thinking verdicts cost about 6,500 tokens each. Qwen3.8-27B managed about 4 verdicts a minute on
+  one GPU and was stopped after 82 of 491.
+* gpt-oss-120b was run at low effort only; medium effort was too slow to finish.
+* A hosted filter (option (c) of the earlier version of this document) is no longer proposed.
+
+Data: `generation/tb142x-localjudge`; scripts: `tb142x-tools/local_judge.py`, `local_judge_report.py`.
+
+**Sample of the weak routes:** [samples/weak-routes-0.2.csv](samples/weak-routes-0.2.csv): 72 cases,
+12 per route, with the task input, the accepted answer of each of the 8 models and the Haiku
+judgement. Only cases whose every source is openly licensed, because the repository is public; that
+leaves out `hist.orthography_normalize`.
+
+### 2. prod4-writing: regenerate it on sophie4
 
 `prod4-writing` is the existing set of open-ended writing examples whose answers are real
 human-written texts, not model output:
@@ -74,11 +142,9 @@ They are cut from Wikipedia and other v0.3 documents (`configs/generation/prod4_
   set lacks them. The examples it contains are correct; only the selection of documents is skewed.
 * **Why it matters now:** the new teacher-written briefs (`configs/generation/prod4_briefs.yaml`)
   must not reuse the texts of prod4-writing (`avoid_targets`), and that check reads the
-  prod4-writing run directory. Phase 4 generates on sophie4, but the run exists only on pchradis2
-  (`/mnt/maia/czech_llm_data/generation/prod4-writing`, 255 MB).
-* **Proposal:** regenerate it on sophie4 with the fixed code. It needs no teacher (the targets are
-  copied from the source), runs on the CPU, and fixes both problems. The alternative is to copy the
-  old run to sophie4 and accept the skew.
+  prod4-writing run directory. The old run has been copied to sophie4 (see Data locations).
+* **Proposal:** regenerate it on sophie4 with the fixed code before the briefs, and keep the old run
+  under another name. It needs no teacher (the targets are copied from the source) and runs on the CPU.
 
 ### 3. 378 NER / entity / coreference examples with missing entities: no decision needed, proposal: re-parse them
 
@@ -117,6 +183,7 @@ of `prod4-writing`, `sources/v0.3` and `rag-35-multihop-v2` are identical on bot
 | teacher-routes-0.2: plan and per-unit configs | `generation/tb142x-configs` |
 | teacher-routes-0.2: the 112 teacher runs | `generation/tb142x-{open,localonly}-d*.<teacher>` |
 | teacher-routes-0.2: judge requests and results, mechanical results, gold-morph, gold-translate, the weak-route CSV | `generation/tb142x-eval` |
+| local judge trial: requests and verdicts (section 1) | `generation/tb142x-localjudge` |
 | teacher-routes-0.2: logs | `generation/tb142x-logs` |
 | bench-0.2 judge validation (made on pchradis2) | `benchmark/bench-0.2/judge-validation` (copied) |
 | export presentation pools | `presentation/pools-1`, `pools-2` (copied) |
@@ -140,15 +207,14 @@ models, `qwen3-0.6b-prod-v3-…`, `r4090-e2e`) and caches.
 
 ## Phase 4 plan (when you give the go-ahead)
 
-1. Settle the weak routes (section 1) and the hosted-filter question.
-2. Regenerate prod4-writing on sophie4 (section 2) and re-parse the 378 records (section 3).
-3. Generate the new routes and top-ups with Gemma 31B FP8 on sophie4 GPUs 1 and 7, one replica per
-   GPU, with the production configs and the benchmark's prompt versions.
-4. Judged spot checks (Haiku, a few dollars) of:
-   * the thin routes: `lex.expression_explain` 6 cases, `ret.query_expansion` 2,
-     `sem.multi_passage_qa` 8, `hist.orthography_normalize` 14;
-   * the routes the benchmark could not cover: `ext.entity_link`, `consolidate_teacher`,
-     `claim_alignment`, archaism glosses.
-5. Validate, deduplicate (`target_overlap`), export a new versioned export (prod-export-v5), with
-   statistics and a dataset card; prod-export-v4 and bench-0.2 stay frozen.
+1. Regenerate prod4-writing (section 2) and re-parse the 378 records (section 3).
+2. Generate the ready routes with Gemma 31B FP8 on sophie4, one replica per GPU, with the production
+   configs and the benchmark's prompt versions.
+3. Filter with Qwen3.5-122B without thinking: `gen.question_for_answer` (score ≥ 4), `rw.simplify` and
+   `rw.paraphrase` (score 5). Raise their quotas if more records are wanted.
+   The rejected ids go into the export's `drop_records`. The judge script reads benchmark requests, so
+   a small adapter that builds the requests from a run's records is still to be written.
+4. Spot check the routes marked so in section 1 before export.
+5. Validate, deduplicate (`target_overlap`), export a new versioned export (prod-export-v5) without the
+   multi-hop pairs, with statistics and a dataset card; prod-export-v4 and bench-0.2 stay frozen.
 6. Student training on the new export (#60).

@@ -6,6 +6,10 @@
 # answer_passage 3), ret.query_generate (query_bundle 8 / bundle-7). Task settings are those of the
 # latest production config of each route (named per task); passages of the earlier runs are skipped.
 #
+# After the #142 benchmark (docs/experiments/142/next-steps.md) ext.atomic_claims and hist.modernize are
+# excluded (n: 0), and gen.question_for_answer, rw.simplify and rw.paraphrase are filtered with a local
+# judge before export.
+#
 # Quotas are PROVISIONAL (expanded dataset of #33): about half of each route's earlier production
 # volume, new passages, so that the earlier records (judged 37-63 % usable on the weak routes) can be
 # down-weighted or replaced at export. They are to be set after the #142 benchmark on these prompts.
@@ -44,7 +48,7 @@ tasks:
     passages_per_document: 2
     max_per_component: 3
   ext.atomic_claims:             # prod3_teacher.yaml
-    n: 8000
+    n: 0  # excluded after the #142 benchmark (docs/experiments/142/next-steps.md); was 8000
     sampler: generic_text
     generator: claims_teacher
     length_words: [60, 180]
@@ -65,7 +69,7 @@ tasks:
       length: {choice: {one_sentence: 1, 2-3_sentences: 1, max_50_words: 1}}
     mixture: {by: text_origin, weights: {born_digital: 3, transcription: 2, ocr: 1}}
   hist.modernize:                # prod3_topup_teacher.yaml
-    n: 8000
+    n: 0  # excluded after the #142 benchmark (docs/experiments/142/next-steps.md); was 8000
     sampler: generic_text
     generator: modernize
     max_per_component: 3

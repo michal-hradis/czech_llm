@@ -58,12 +58,14 @@ def load_config(path: str | Path) -> dict:
 
 
 def scale_n(cfg: dict, factor: float) -> dict:
-    """The config with every task's n scaled (rounded up, at least 1): a batch of a large run.
+    """The config with every task's n scaled (rounded up, at least 1; an explicit 0, an excluded
+    task, stays 0): a batch of a large run.
     n is not part of the run fingerprint, and a larger n keeps every earlier instance, so later
     batches (a larger factor, finally the config itself) extend the same run directory."""
     if not 0 < factor <= 1:
         raise ValueError(f"n scale {factor} must be in (0, 1]")
-    tasks = {t: {**s, "n": max(1, math.ceil(int(s.get("n", 0)) * factor))} for t, s in cfg["tasks"].items()}
+    tasks = {t: {**s, "n": 0 if s.get("n") == 0 else max(1, math.ceil(int(s.get("n", 0)) * factor))}
+             for t, s in cfg["tasks"].items()}
     return {**cfg, "tasks": tasks}
 
 
