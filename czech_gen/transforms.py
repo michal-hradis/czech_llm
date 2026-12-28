@@ -5,7 +5,9 @@ the input is reproducible from the source span. Randomized transforms take their
 
 * strip_diacritics   {share, seed}: all words, or a seeded share of them
 * ocr_noise          {cer, seed}: synthetic OCR confusions (czech_bench.corrupt.ocr_noise)
-* reflow             {width, seed, boundary_errors}: a narrow hyphenated column of the paragraphs
+* reflow             {width, seed, boundary_errors, hyphenate}: a narrow column of the paragraphs,
+                     hyphenated at line ends unless hyphenate is false
+* column             {width}: joined into one line, then one unhyphenated column (seg.split ocr_lines)
 * remove_punctuation {scope}: commas_only | all_punctuation | punctuation_and_case
 * mask_years         {}: four-digit years and full dates -> [rok] / [datum]
 * join_lines         {keep_paragraphs}: every line break (and blank line, unless kept) -> one space
@@ -14,8 +16,9 @@ the input is reproducible from the source span. Randomized transforms take their
                      `recipe` records how they were chosen (e.g. the spelling corruption, its
                      seed and lexicon) and is not used to recompute them
 * mask_gaps          {gaps: [[start, end], ...], numbered}: gaps -> [DOPLŇ] / [DOPLŇ k]
-* gap_markers        {units: [[start, end], ...], removed}: drop unit `removed`, number the gaps
-                     [1] ... [n+1] around the remaining units (joined by a space)
+* gap_markers        {units: [[start, end], ...], removed, joiner}: drop unit `removed`, number the
+                     gaps [1] ... [n+1] around the remaining units (joined by `joiner`, default a
+                     space; a blank line for paragraphs)
 * page_furniture     {width, breaks, markers}: a printed column with running heads, page numbers,
                      catchwords and footnote markers (czech_gen.layout.furnish, #28)
 * line_defects       {width, ops}: a printed column with repeated, left-out or swapped lines
@@ -67,11 +70,17 @@ def ocr_noise_t(text: str, cer: float, seed: int) -> str:
     return corrupt.ocr_noise(text, cer, random.Random(seed))
 
 
-def reflow_t(text: str, width: int, seed: int, boundary_errors: int = 0) -> str:
+def reflow_t(text: str, width: int, seed: int, boundary_errors: int = 0, hyphenate: bool = True) -> str:
     pars = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
     if any("\n" in p for p in pars):
         raise ValueError("reflow needs single-line paragraphs")
-    return corrupt.reflow(pars, width, random.Random(seed), boundary_errors)
+    return corrupt.reflow(pars, width, random.Random(seed), boundary_errors, hyphenate)
+
+
+def column_t(text: str, width: int) -> str:
+    """The text joined into one line (join_lines) and laid out as one column of about `width`
+    characters without hyphenation (seg.split input_layout ocr_lines, #28)."""
+    return corrupt.reflow([join_lines_t(text)], width, random.Random(0), 0, hyphenate=False)
 
 
 # punctuation removed per scope; hyphens inside words, apostrophes, digits' separators stay
@@ -128,16 +137,16 @@ def mask_gaps_t(text: str, gaps: list, numbered: bool = False) -> str:
     return "".join(out)
 
 
-def gap_markers_t(text: str, units: list, removed: int) -> str:
+def gap_markers_t(text: str, units: list, removed: int, joiner: str = " ") -> str:
     kept = [text[s:e].strip() for k, (s, e) in enumerate(units) if k != removed]
     parts = []
     for k, u in enumerate(kept, 1):
         parts += [f"[{k}]", u]
     parts.append(f"[{len(kept) + 1}]")
-    return " ".join(parts)
+    return joiner.join(parts)
 
 
-TRANSFORMS = {"strip_diacritics": strip_diacritics_t, "ocr_noise": ocr_noise_t, "reflow": reflow_t,
+TRANSFORMS = {"strip_diacritics": strip_diacritics_t, "ocr_noise": ocr_noise_t, "reflow": reflow_t, "column": column_t,
               "remove_punctuation": remove_punctuation_t, "mask_years": mask_years_t,
               "join_lines": join_lines_t, "replace_spans": replace_spans_t, "mask_gaps": mask_gaps_t,
               "gap_markers": gap_markers_t, "page_furniture": page_furniture_t, "line_defects": line_defects_t,

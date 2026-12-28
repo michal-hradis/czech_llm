@@ -12,6 +12,7 @@ judge:
 cells:
 - unit=sentence
 - unit=paragraph
+- unit=clause
 cores:
 - id: seed0
   text: Rozděl text na jednotlivé věty. Znění textu neměň.
@@ -37,6 +38,30 @@ cores:
   when:
     unit:
     - sentence
+- id: seed3
+  text: Rozděl souvětí na jednotlivé věty (hlavní i vedlejší). Slova ani interpunkci neměň.
+  style: terse
+  origin: catalogue
+  heldout: false
+  when:
+    unit:
+    - clause
+- id: seed4
+  text: Toto souvětí se skládá z několika vět. Rozděl ho na jednotlivé věty tak, jak jdou za sebou; čárku ponech u věty před ní a znění neměň.
+  style: descriptive
+  origin: catalogue
+  heldout: false
+  when:
+    unit:
+    - clause
+- id: seed5
+  text: Potřebuju to souvětí rozdělit na jednotlivé věty, můžeš mi s tím pomoct?
+  style: user_request
+  origin: catalogue
+  heldout: false
+  when:
+    unit:
+    - clause
 - id: g87836b62
   text: Rozdělte poskytovaný text na logické odstavce. Zachovejte přitom všechna slova a znaky v původním pořadí.
   style: descriptive
@@ -789,3 +814,256 @@ cores:
     unit:
     - sentence
   heldout: false
+- id: g2bb0c1b5
+  text: Mohl bys rozčlenit toto souvětí na jeho jednotlivé části? Potřebuji oddělit hlavní a vedlejší věty.
+  style: descriptive
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: true
+- id: g294fdfd9
+  text: analyzuj strukturu souvětí a rozděl jej na jednotlivé věty. Text ponech v nezměněné podobě.
+  style: descriptive
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g15e179cc
+  text: Dokážeš rozdělit toto souvětí na jednotlivé věty? Dbej na to, aby text zůstal naprosto stejný.
+  style: descriptive
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: gee34574a
+  text: Rozvrhni souvětí do jeho samostatných vět. Hlavní i vedlejší věty odděl od sebe bez změny slov.
+  style: descriptive
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: true
+- id: gf71937d8
+  text: Je možné toto souvětí rozdělit na jednotlivé věty? Je důležité zachovat původní formulaci.
+  style: descriptive
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g59e9e1b6
+  text: Tento text je souvětí, které je potřeba rozdělit na jednotlivé věty. Rozděl jej tak, aby zůstala zachována každá součást textu.
+  style: descriptive
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g8f47fb95
+  text: Prosím o rozdělení souvětí na jeho jednotlivé věty. Text nesmí být v žádném ohledu modifikován.
+  style: descriptive
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: gd7d9aa08
+  text: Rozdělej souvětí na samostatné věty tak, jak se v něm vyskytují. Slova v textu neměň.
+  style: descriptive
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g6d0fb2ef
+  text: Chtěl bych, abys rozděloval souvětí na jednotlivé věty. Zaměř se na správné oddělení hlavních a vedlejších vět.
+  style: descriptive
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g6be1df36
+  text: Rozvrhni souvětí do jeho jednotlivých vět, tedy hlavních i vedlejších, a zachovej původní znění.
+  style: explicit_output
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: gd83162d6
+  text: Zadaný text představuje souvětí. Rozděl jej na samostatné věty bez jakékoli změny slov.
+  style: explicit_output
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: true
+- id: gf21ac07e
+  text: Vytiskněte z daného souvětí jednotlivé věty a ponechte jejich text v nezměněné podobě.
+  style: explicit_output
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g6e9c1a36
+  text: Složky tohoto souvětí rozdělej na jednotlivé věty, přičemž slova v textu nesmíš měnit.
+  style: explicit_output
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g03722604
+  text: analyzuj souvětí a rozvrhni ho na jednotlivé věty tak, aby zůstalo zachováno původní formulování.
+  style: explicit_output
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g42c45e14
+  text: Text tvoří souvětí. Rozděl jej na jednotlivé věty, aniž bys měnil původní slova.
+  style: explicit_output
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g27a55442
+  text: Rozděl souvětí na vedlejší a hlavní věty a zachovej původní text.
+  style: explicit_output
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: gaefd94ba
+  text: Složení tohoto souvětí rozvrhni na jednotlivé věty a změny v textu neprováděj.
+  style: explicit_output
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g8570e7dd
+  text: Rozlož souvětí na samostatné věty bez změny slov.
+  style: terse
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: true
+- id: g5cb651b4
+  text: Vytiskněte z tohoto souvětí jednotlivé věty v původním znění.
+  style: terse
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g2ed200d9
+  text: Jednotlivé věty v souvětí oddělte od sebe.
+  style: terse
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g4e143f37
+  text: Rozdělte text na hlavní a vedlejší věty.
+  style: terse
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g277dd9ef
+  text: Vytiskněte zadané souvětí do jednotlivých vět.
+  style: terse
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g4e139347
+  text: Zadané souvětí rozeberte na samostatné věty.
+  style: terse
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g59bf5587
+  text: V tomto souvětí oddělte každou větu zvlášť.
+  style: terse
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: gf38415fe
+  text: Rozdělte souvětí na věty bez úpravy textu.
+  style: terse
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: ga95e5885
+  text: Mohl bys rozdělit toto souvětí na hlavní a vedlejší věty?
+  style: user_request
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: gdd1af0a7
+  text: Potřeboval bych rozdělit tohle souvětí na jednotlivé věty, aniž bych měnil text.
+  style: user_request
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g7fc80cd4
+  text: Rozděl prosím toto souvětí na samostatné věty.
+  style: user_request
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: g77adc22d
+  text: Dokážeš rozdělit toto souvětí na jednotlivé věty, které ho tvoří?
+  style: user_request
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+- id: gdd132bd3
+  text: Chtěl bych, abys toto souvětí rozložil na jeho složky, tedy na jednotlivé věty.
+  style: user_request
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: true
+- id: gdf63359a
+  text: Rozděl toto souvětí na věty tak, aby zůstalo zachováno původní znění.
+  style: user_request
+  origin: generated
+  when:
+    unit:
+    - clause
+  heldout: false
+cell_judges:
+  unit=clause:
+    model: google/gemma-4-31b-it
+    config: configs/teachers/gemma-4-31b.openrouter.yaml
+    config_fingerprint: e0a36840b6430ab8

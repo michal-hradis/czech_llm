@@ -18,6 +18,10 @@ teacher, collects the results and evaluates them. Report: docs/experiments/142/r
         --config configs/teachers/judge_sonnet56.yaml --out $G/tb142-eval/judge-run
     python scripts/teacher_routes_bench.py report --root $G --out docs/experiments/142/results.md
 
+The full benchmark (teacher-routes-0.2: inventory2, plan, run, freeze, check, evaluate2,
+judge2-requests, gold-morph, gold-translate, report2) is described in
+docs/experiments/142/benchmark.md ("Full benchmark: how to run").
+
 Every record of the runs is evaluation-only (purpose heldout_evaluation, validation split), and
 only documents with redistribution `allowed` enter their pools (`redistribution: [allowed]`).
 Raw answers and judgements stay under $CZECH_CORPUS_DATA/generation/tb142-*.
@@ -161,6 +165,8 @@ def cmd_configs(a) -> None:
 def ledger_usage(run: Path) -> dict:
     """Tokens and cost of every collected answer of a run's ledger (also failed and retried ones)."""
     tot = Counter()
+    if not (run / "teacher" / "ledger.jsonl").exists():
+        return {}
     for ev in jsonl(run / "teacher" / "ledger.jsonl"):
         if ev.get("event") != "result" and "outcome" not in ev:
             continue
@@ -264,6 +270,8 @@ def reason_class(problem: str) -> str:
 def ledger_events(run: Path) -> dict[str, dict[str, list[dict]]]:
     """instance id -> part -> the collected results in order."""
     out: dict = defaultdict(lambda: defaultdict(list))
+    if not (run / "teacher" / "ledger.jsonl").exists():      # a run without teacher tasks
+        return out
     for ev in jsonl(run / "teacher" / "ledger.jsonl"):
         if ev.get("type") == "result":
             out[ev["job"].split("|")[0]][ev["part"]].append(ev)
@@ -364,6 +372,38 @@ FOCUS = {
     "ret.grounded_answer": "the answer is supported by the passages, in the requested answer type (span or short "
                            "free answer), cites the right passages; unanswerable recognized when the passages do "
                            "not contain the answer",
+    # teacher-routes-0.2: further routes of the extended benchmark
+    "rw.register_transfer": "meaning preserved, text moved to the requested register (formal/informal/...) "
+                            "consistently, no added facts, natural Czech",
+    "rw.shorten": "the most important content kept within the requested length; no added facts; fluent Czech",
+    "sum.title": "the title fits the main content, is specific, in the requested style and length; no invented facts",
+    "sum.keywords_generate": "keywords are relevant, specific, cover the main topics, in the requested number and form",
+    "ext.keyphrases": "key phrases occur in the text (as required), are the most important ones, requested number",
+    "ext.custom_entities": "every mention of the defined entity types found with exact boundaries; nothing outside "
+                           "the definitions",
+    "tr.constrained_translate": "accurate, fluent translation that uses every required term/constraint exactly as "
+                                "requested",
+    "cls.sentiment_stance": "the sentiment/stance label fits the text and the definitions; target respected",
+    "cls.custom_categories": "the chosen categories fit the text and the given definitions; mode (single/multi) respected",
+    "sum.structured": "every requested field filled faithfully from the text; nothing invented; requested structure",
+    "sum.extractive": "the selected sentences are the most informative ones and the requested number",
+    "sum.focused": "the summary covers what the query asks for, from the passages only; requested length",
+    "ret.query_classify": "the query labels follow the label definitions",
+    "ret.relevant_span_highlight": "the highlighted spans are exactly the parts that answer the query; none missing",
+    "ret.evidence_sufficiency": "the sufficiency decision is right for the passages (do they contain the answer?), "
+                                "with the right missing information named",
+    "sem.multi_passage_qa": "the answer combines the passages correctly, cites them, recognizes unanswerable",
+    "sem.claim_verify": "the verdict (supported/refuted/not enough info) is right for the evidence, with the right "
+                        "evidence cited",
+    "sem.nli": "the entailment label is right for the premise and hypothesis",
+    "ext.coreference": "mentions grouped into the right entities; boundaries and pronouns correct",
+    "ext.schema_records": "records filled from the text according to the schema; nothing invented",
+    "gen.brief_for_text": "the brief is specific to the text (content, form, style), would let a writer produce a "
+                          "text like it, and does not copy the text",
+    "morph.lemmatize": "every lemma correct for the word in context under the requested convention",
+    "lex.word_sense": "the chosen sense fits the word in this context and the given sense inventory",
+    "hist.archaism_explain": "the archaic words found and explained correctly (modern equivalent fits the context)",
+    "ext.entity_link": "each mention linked to the right entry (or none when no candidate fits)",
 }
 
 
@@ -536,6 +576,13 @@ def cmd_judge_run(a) -> None:
         done = {k for d in a.skip_done for k, v in read_results(Path(d) / "results.jsonl").items() if v["status"] == "ok"}
         reqs = [r for r in reqs if r["id"] not in done]
     ep = load_config(a.config, {"concurrency": a.concurrency} if a.concurrency else None)
+    meta_p = Path(a.requests).with_suffix(".meta.json")      # written by judge2-requests
+    if meta_p.exists():
+        from czech_gen.policy import is_hosted
+        meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        if is_hosted(ep) and (not meta.get("hosted_endpoint") or meta.get("local_only_cases")):
+            raise SystemExit(f"{a.requests} was built for a local judge (it may hold local_only cases); "
+                             f"{a.config} is hosted")
     res = run_requests(ep, reqs, Path(a.out), label=str(a.requests))
     cost = sum((r.get("usage") or {}).get("cost") or 0 for r in res.values())
     print(json.dumps({"results": len(res), "ok": sum(r["status"] == "ok" for r in res.values()), "cost": cost}))
@@ -786,6 +833,1359 @@ def latest_ids(m: dict) -> list[str]:
     return list(m.get("all_ids") or m["accepted_ids"])
 
 
+# =========================================================================== extended benchmark
+# teacher-routes-0.2 (#142 full benchmark): the same machinery as the pilot (production specs run
+# unchanged by czech_gen runs, one config copy per teacher), generalised to
+#   * a re-runnable inventory of every generation config (production and trial-only routes);
+#   * a route selection (configs/teacher_bench/teacher-routes-0.2.yaml) resolved against the
+#     latest production config of each route, with per-route quotas;
+#   * two access strata: `open` (redistribution allowed: local and hosted teachers) and
+#     `local_only` (restricted / noncommercial / unknown sources, incl. real OCR: local teachers
+#     and local judges only, enforced by czech_gen.policy);
+#   * derived routes in depth stages built from the baseline teacher's upstream records;
+#   * frozen cases (ids, provenance, input and request hashes) and an extra exclusion manifest;
+#   * strict judge validation, paired completeness, cost per usable accepted example.
+# Every run is purpose heldout_evaluation (validation split; export, presentation and czech_train
+# refuse its records), so no candidate, reference or judge output can become training data.
+
+SELECTION_DEFAULT = "configs/teacher_bench/teacher-routes-0.2.yaml"
+STRATA = {"open": ["allowed"], "local_only": ["restricted", "noncommercial", "unknown"]}
+
+# route (generator) -> the #33 workstream issue that introduced or reworked it
+ISSUE = {
+    "sense_teacher": "#34", "relation_fit_teacher": "#34", "phrase_explain_teacher": "#34",
+    "archaism_gloss_teacher": "#34", "archaism_teacher": "#34", "orthography_teacher": "#34",
+    "orthography_teacher_strict": "#34", "orthography_teacher_conservative": "#34", "ocr_teacher": "#34",
+    "ocr_teacher_conservative": "#34", "modernize": "#34",
+    "entity_link_checked": "#14", "custom_entities_teacher": "#14", "coref_teacher": "#14",
+    "rename_teacher": "#14", "ner_teacher": "#14/#136",
+    "multi_hop_teacher": "#35", "iterative_search_teacher": "#35", "expansion_teacher": "#35",
+    "expansion_corpus_teacher": "#35", "search_bundle": "#35", "grounded_answer_teacher": "#35",
+    "sufficiency_teacher": "#35", "query_bundle": "#35", "relevance_grades": "#35/#136",
+    "student_assessment": "#36", "claim_reverifier": "#36", "nli_reverifier": "#36", "claim_verifier": "#36",
+    "nli_verifier": "#36", "assertion_status_teacher": "#36",
+    "brief_teacher": "#141", "translate_items_teacher": "#107",
+}
+# judged usable yield of the pilot baseline (teacher-routes-0.1, Gemma 31B hosted; report section 5)
+PILOT_YIELD = {"hist.modernize": 0.37, "ext.events": 0.40, "ret.query_generate": 0.41, "rw.paraphrase": 0.47,
+               "rw.simplify": 0.50, "sum.abstractive": 0.53, "ext.atomic_claims": 0.57, "gen.question_for_answer": 0.64,
+               "ext.relations": 0.63, "ret.grounded_answer": 0.70, "ret.relevance_classify": 0.73, "ext.ner": 0.75,
+               "tr.translate": 0.80, "cls.topic": 0.96}
+NO_TEACHER = {"deterministic": "deterministic target (no teacher)", "annotation": "gold annotation (no teacher)",
+              "tool": "tool annotation (no teacher)", "projection": "projected from upstream records (no new call)",
+              "hybrid": "deterministic target on upstream teacher records (no new call)"}
+
+
+def git_times(paths: list[Path]) -> dict[str, float]:
+    """Repository path -> time of its last commit; modified or untracked files: their mtime (so a
+    new wave-2 config counts as the latest)."""
+    import os
+    import subprocess
+    out: dict[str, float] = {}
+    try:
+        log = subprocess.run(["git", "-C", str(REPO), "log", "--format=@%ct", "--name-only", "--", "configs/generation"],
+                             capture_output=True, text=True, check=True).stdout
+        t = None
+        for line in log.splitlines():
+            if line.startswith("@"):
+                t = float(line[1:])
+            elif line.strip() and line.strip() not in out:
+                out[line.strip()] = t
+        dirty = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain", "--", "configs/generation"],
+                               capture_output=True, text=True, check=True).stdout
+        dirty_paths = {ln[3:].strip() for ln in dirty.splitlines()}
+    except (OSError, subprocess.CalledProcessError):
+        dirty_paths = set()
+    res = {}
+    for p in paths:
+        rel = str(p.relative_to(REPO)) if p.is_absolute() and REPO in p.parents else str(p)
+        res[rel] = os.path.getmtime(p) if rel in dirty_paths or rel not in out else out[rel]
+    return res
+
+
+def config_index(gen_dir: Path | None = None) -> list[dict]:
+    """Every generation config: {path, stem, mode, time, cfg}, newest first."""
+    files = sorted((gen_dir or REPO / "configs/generation").glob("*.yaml"))
+    times = git_times(files)
+    out = []
+    for f in files:
+        cfg = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        if not isinstance(cfg.get("tasks"), dict):
+            continue
+        rel = str(f.relative_to(REPO)) if REPO in f.parents else str(f)
+        out.append({"path": rel, "stem": f.stem, "mode": cfg.get("mode"), "time": times.get(rel, 0.0), "cfg": cfg,
+                    "sha256": sha256(f.read_text(encoding="utf-8"))})
+    out.sort(key=lambda c: (-(c["time"] or 0.0), c["stem"]))
+    return out
+
+
+def generator_kind(gname: str) -> str:
+    from czech_gen import registry
+    from czech_gen.interfaces import TeacherGenerator
+    g = registry.GENERATORS[gname](None)
+    kind = "teacher" if isinstance(g, TeacherGenerator) else g.method
+    if "projection" in gname or "from_grades" in gname:
+        kind = "projection"
+    return kind
+
+
+def inventory_rows(index: list[dict] | None = None) -> list[dict]:
+    """One row per (task, generator): kind, production configs (latest first) with the latest
+    production n, trial-only configs, upstream tasks, versions, evidence, issue, priority."""
+    from czech_gen import registry
+    from czech_gen.interfaces import TeacherGenerator
+    index = index if index is not None else config_index()
+    pilot = {(t, s.get("generator")) for c in index if c["stem"].startswith("tb142_routes")
+             for t, s in c["cfg"]["tasks"].items()}
+    rows: dict = {}
+    for c in index:
+        for tid, spec in c["cfg"]["tasks"].items():
+            gname = spec.get("generator")
+            if gname not in registry.GENERATORS:
+                continue
+            r = rows.setdefault((tid, gname), {"task": tid, "generator": gname, "kind": generator_kind(gname),
+                                               "route": spec.get("route") or "", "production": [], "trial": [],
+                                               "n_latest": 0, "n_sum": 0, "from": set()})
+            if c["mode"] == "production":
+                if not r["production"]:
+                    r["n_latest"] = int(spec.get("n", 0))
+                r["production"].append(c["stem"])
+                r["n_sum"] += int(spec.get("n", 0))
+            elif not c["stem"].startswith("tb142"):
+                r["trial"].append(c["stem"])
+            r["from"].update(from_tasks_of(spec))
+    for gname, cls in registry.GENERATORS.items():          # registered teachers without any config
+        g = cls(None)
+        if isinstance(g, TeacherGenerator) and not any(k[1] == gname for k in rows) and gname != "summary_teacher":
+            rows[("?", gname)] = {"task": "?", "generator": gname, "kind": "teacher", "route": "", "production": [],
+                                  "trial": [], "n_latest": 0, "n_sum": 0, "from": set()}
+    out = []
+    for (tid, gname), r in rows.items():
+        g = registry.GENERATORS[gname](None)
+        r["version"] = g.version
+        r["prompt_version"] = getattr(g, "prompt_version", None) if r["kind"] == "teacher" else None
+        r["from"] = sorted(r["from"])
+        r["needs_teacher"] = r["kind"] == "teacher"
+        r["no_teacher_reason"] = NO_TEACHER.get(r["kind"], "") if not r["needs_teacher"] else ""
+        ev = []
+        if tid in EVIDENCE:
+            ev.append(EVIDENCE[tid])
+        if (tid, gname) in pilot:
+            ev.append("teacher-routes-0.1")
+        r["evidence"] = ", ".join(ev)
+        r["issue"] = ISSUE.get(gname, "")
+        r["status"] = ("production" if r["production"] else "trial only" if r["trial"] else "no config")
+        r["priority"] = route_priority(r) if r["needs_teacher"] else 0.0
+        out.append(r)
+    out.sort(key=lambda r: (not r["needs_teacher"], -r["priority"], r["task"], r["generator"]))
+    return out
+
+
+def from_tasks_of(spec: dict) -> list[str]:
+    up = spec.get("from_task")
+    return [] if up is None else [up] if isinstance(up, str) else list(up)
+
+
+def route_priority(r: dict) -> float:
+    """Heuristic order of the teacher routes for the selection: volume (log10 of the latest
+    production n, or 3 for a trial-only route), no comparative evidence (+2), a route of the
+    current expansion issues (+1.5), low judged yield in the pilot (difficulty, up to +1.5)."""
+    import math
+    vol = math.log10(max(r["n_latest"], 100)) if r["production"] else 3.0
+    score = vol
+    if not r["evidence"]:
+        score += 2.0
+    if r["issue"]:
+        score += 1.5
+    y = PILOT_YIELD.get(r["task"])
+    if y is not None and r["evidence"]:
+        score += max(0.0, (0.8 - y) * 3.5)
+    if r["status"] == "no config":
+        score -= 3.0
+    return round(score, 2)
+
+
+def cmd_inventory2(a) -> None:
+    rows = inventory_rows()
+    sel = load_selection(a.selection) if a.selection and Path(a.selection).exists() else None
+    chosen = {(r["task"], r["generator"]) for r in (sel or {}).get("routes", [])}
+    teacher_rows = [r for r in rows if r["needs_teacher"]]
+    L = ["# Teacher-route inventory (#142), generated by `scripts/teacher_routes_bench.py inventory2`\n",
+         "Every task spec of `configs/generation/*.yaml` with a registered generator, plus registered "
+         "teacher generators without a config. Production: configs with `mode: production`, newest first "
+         "(last commit, or file time if uncommitted); *n latest* is the n of the newest production config, "
+         "*n sum* sums all production configs (earlier runs included). Re-run after new configs land.\n",
+         "Kinds that need no teacher call in the benchmark: " + "; ".join(f"**{k}**: {v}" for k, v in NO_TEACHER.items()) + ".\n",
+         f"Priority (teacher routes only): {route_priority.__doc__.split(':', 1)[1].strip()}\n",
+         "## Teacher routes\n",
+         "| task | generator | status | n latest | n sum | latest production config | trial configs | upstream | version / prompt | evidence | issue | priority | selected |",
+         "|---|---|---|---:|---:|---|---|---|---|---|---|---:|---|"]
+    for r in teacher_rows:
+        L.append(f"| `{r['task']}` | `{r['generator']}` | {r['status']} | {r['n_latest']:,} | {r['n_sum']:,} "
+                 f"| {r['production'][0] if r['production'] else ''} | {', '.join(r['trial'][:3])} | {', '.join(r['from'])} "
+                 f"| {r['version']} / {r['prompt_version']} | {r['evidence'] or '–'} | {r['issue']} | {r['priority']:.2f} "
+                 f"| {'yes' if (r['task'], r['generator']) in chosen else ''} |")
+    L += ["\n## Routes that need no teacher in the benchmark\n",
+          "| task | generator | kind | why no teacher | n latest | upstream | latest production config |", "|---|---|---|---|---:|---|---|"]
+    for r in rows:
+        if not r["needs_teacher"]:
+            L.append(f"| `{r['task']}` | `{r['generator']}` | {r['kind']} | {r['no_teacher_reason']} | {r['n_latest']:,} "
+                     f"| {', '.join(r['from'])} | {r['production'][0] if r['production'] else '(' + ', '.join(r['trial'][:2]) + ')'} |")
+    kinds = Counter(r["kind"] for r in rows)
+    L.insert(4, "Counts: " + ", ".join(f"{k} {v}" for k, v in sorted(kinds.items())) +
+             f"; teacher routes with a production config: {sum(1 for r in teacher_rows if r['production'])}, "
+             f"trial only: {sum(1 for r in teacher_rows if r['status'] == 'trial only')}, "
+             f"no config: {sum(1 for r in teacher_rows if r['status'] == 'no config')}.\n")
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text("\n".join(L) + "\n", encoding="utf-8")
+    if a.json:
+        Path(a.json).write_text(json.dumps(rows, indent=1, ensure_ascii=False, default=list) + "\n", encoding="utf-8")
+    print(json.dumps({"rows": len(rows), "kinds": kinds, "teacher_routes": len(teacher_rows),
+                      "selected": len(chosen)}, indent=1))
+
+
+# --------------------------------------------------------------------------- selection and plan
+def load_selection(path: str | Path) -> dict:
+    sel = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    for k in ("benchmark_version", "prefix", "dataset_version", "routes", "teachers", "baseline"):
+        if k not in sel:
+            raise SystemExit(f"{path}: missing {k}")
+    if sel["baseline"] not in sel["teachers"]:
+        raise SystemExit(f"{path}: baseline {sel['baseline']} is not a teacher")
+    dotted = [t for t in sel["teachers"] if "." in t or "/" in t]
+    if dotted:
+        raise SystemExit(f"{path}: teacher names {dotted} may not contain '.' or '/' (they end run directory names)")
+    return sel
+
+
+def teacher_entries(sel: dict) -> dict[str, dict]:
+    """Teacher name -> {endpoint, base_url?, concurrency?, hosted, evaluation_only, enabled, server}."""
+    from czech_gen.policy import is_hosted
+    from czech_infer.config import load_config as load_ep
+    out = {}
+    for name, t in sel["teachers"].items():
+        prof = {k: t[k] for k in ("endpoint", "base_url", "concurrency") if t.get(k) is not None}
+        ep = load_ep(prof["endpoint"], {k: v for k, v in prof.items() if k != "endpoint"})
+        out[name] = {"profile": prof, "hosted": is_hosted(ep), "model": ep.model,
+                     "evaluation_only": bool(t.get("evaluation_only")), "enabled": t.get("enabled", True),
+                     "server": t.get("server"), "role": t.get("role", "")}
+    if out[sel["baseline"]]["hosted"]:
+        raise SystemExit("the baseline (case-building) teacher must be local: it also answers the local_only cases")
+    return out
+
+
+def _clean_teacher(*layers) -> dict:
+    out = {}
+    for layer in layers:
+        if isinstance(layer, dict):
+            out.update({k: v for k, v in layer.items() if k != "profile"})
+    return out
+
+
+def resolve_routes(sel: dict, index: list[dict] | None = None) -> list[dict]:
+    """The selected routes with the spec they run: inline `spec`, the named `source` config, or
+    the newest production config with the task and generator (else the newest trial config,
+    flagged `trial`). Upstream tasks of derived routes that are not selected are added (role
+    upstream). Depth: 0 for root routes, 1 + the depth of the upstream otherwise; group: routes of
+    one task id with another generator go to a later group (one spec per task id and config)."""
+    index = index if index is not None else config_index()
+    by_stem = {c["stem"]: c for c in index}
+
+    def find(task, gname, source=None):
+        cands = [by_stem[source]] if source else [c for c in index if c["mode"] == "production"] + \
+            [c for c in index if c["mode"] != "production" and not c["stem"].startswith("tb142")]
+        for c in cands:
+            spec = c["cfg"]["tasks"].get(task)
+            if spec is not None and (gname is None or spec.get("generator") == gname):
+                return c, spec
+        raise SystemExit(f"route {task} / {gname}: no config has it" + (f" ({source})" if source else ""))
+
+    routes = []
+    for r in sel["routes"]:
+        if "spec" in r:
+            c, spec = {"path": "(inline)", "stem": "inline", "mode": "inline", "sha256": sha256(r["spec"]), "cfg": {}}, r["spec"]
+        else:
+            c, spec = find(r["task"], r.get("generator"), r.get("source"))
+        routes.append(_route(sel, r, c, spec))
+    tasks = {x["task"] for x in routes}
+    k = 0
+    while k < len(routes):                       # add missing upstream tasks (from the same config if it has them)
+        x = routes[k]
+        for up in from_tasks_of(x["spec"]):
+            if up in tasks:
+                continue
+            src = by_stem.get(x["source_stem"])
+            if src and up in src["cfg"]["tasks"]:
+                c, spec = src, src["cfg"]["tasks"][up]
+            else:
+                c, spec = find(up, None)
+            quota = int(round(max(y["quota"] for y in routes if up in from_tasks_of(y["spec"])) * sel.get("upstream_factor", 1.5)))
+            routes.append(_route(sel, {"task": up, "generator": spec.get("generator"), "quota": quota, "role": "upstream",
+                                       "why": f"upstream of {x['task']}"}, c, spec))
+            tasks.add(up)
+        k += 1
+    by_task = {}
+    for x in routes:
+        by_task.setdefault(x["task"], []).append(x)
+    for xs in by_task.values():                  # groups: a, b, ... for a task's further generators
+        for i, x in enumerate(sorted(xs, key=lambda y: y.get("group") or "")):
+            x["group"] = x.get("group") or "abcdefgh"[i]
+    depth: dict[str, int] = {}
+
+    def depth_of(x, seen=()):
+        if x["task"] in seen:
+            raise SystemExit(f"from_task cycle at {x['task']}")
+        ups = from_tasks_of(x["spec"])
+        if not ups:
+            return 0
+        d = 0
+        for up in ups:
+            prim = [y for y in by_task[up] if y["group"] == "a"]
+            if not prim:
+                raise SystemExit(f"{x['task']}: upstream {up} has no group-a route")
+            d = max(d, depth_of(prim[0], seen + (x["task"],)) + 1)
+        return d
+    for x in routes:
+        x["depth"] = depth_of(x)
+        if x["depth"] and x["group"] != "a":
+            raise SystemExit(f"{x['task']} / {x['generator']}: a derived route must be the task's group-a route")
+        depth[x["task"]] = x["depth"]
+    return routes
+
+
+def _route(sel: dict, r: dict, c: dict, spec: dict) -> dict:
+    spec = copy.deepcopy(spec)
+    spec.pop("n", None)
+    gname = spec.get("generator")
+    fam = r["task"].split(".", 1)[0]
+    src_cfg = c.get("cfg") or {}
+    teacher = _clean_teacher(src_cfg.get("teacher"), (src_cfg.get("families") or {}).get(fam), spec.get("teacher"))
+    teacher.pop("max_attempts", None)            # the benchmark's own (selection max_attempts)
+    if teacher:
+        spec["teacher"] = teacher
+    else:
+        spec.pop("teacher", None)
+    for k, v in (r.get("override") or {}).items():
+        spec[k] = v
+    return {"task": r["task"], "generator": gname, "spec": spec, "quota": int(r.get("quota", sel.get("default_quota", 50))),
+            "local_share": float(r.get("local_share", sel.get("local_share", 0.3))), "role": r.get("role", "selected"),
+            "why": r.get("why", ""), "group": r.get("group"), "source": c["path"], "source_stem": c["stem"],
+            "source_mode": c["mode"], "source_sha256": c["sha256"], "trial": c["mode"] != "production",
+            "source_rules": list(src_cfg.get("source_rules") or []),
+            "resource_documents": list(src_cfg.get("resource_documents") or [])}
+
+
+def stratum_pool(sel: dict, stratum: str, source_rules: list[str], resources: list[str], dataset_dir: Path | None = None):
+    """The validation pool of a stratum as its runs see it (exclusions with the registered extra
+    manifests except the benchmark's own, source rules, resource documents, redistribution)."""
+    from czech_gen.pool import SourcePool
+    from czech_gen.run import RESOURCE_DOCUMENTS, load_exclusions
+    cfg = base_config(sel, stratum, source_rules, resources)
+    pool = SourcePool.from_dataset(sel["dataset_version"], load_exclusions(cfg), ["validation"], dataset_dir=dataset_dir,
+                                   redistribution=STRATA[stratum])
+    if source_rules:
+        pool.apply_source_rules(source_rules)
+    for name in resources:
+        docs, sha = RESOURCE_DOCUMENTS[name]()
+        pool.add_resource_documents(docs, name, sha)
+    pool.restrict_redistribution(STRATA[stratum])
+    return pool
+
+
+def base_config(sel: dict, stratum: str, source_rules: list[str], resources: list[str]) -> dict:
+    cfg = {"name": None, "mode": "smoke", "purpose": "heldout_evaluation", "dataset_version": sel["dataset_version"],
+           "exclusions": sel.get("exclusions"), "splits": ["validation"], "redistribution": list(STRATA[stratum]),
+           "evaluates_benchmarks": [sel["benchmark_version"]], "seed": int(sel.get("seed", 142))}
+    if sel.get("exclusions_fixture"):              # tests only (smoke)
+        cfg.pop("exclusions")
+        cfg["exclusions_fixture"] = sel["exclusions_fixture"]
+    if source_rules:
+        cfg["source_rules"] = list(source_rules)
+    if resources:
+        cfg["resource_documents"] = list(resources)
+    return cfg
+
+
+def adjust_mixture(spec: dict, task: str, pool, cat) -> tuple[dict | None, dict]:
+    """The spec for this stratum's pool: mixture cells without an eligible document dropped (the
+    rest keep their weights); None if no document is eligible. Returns (spec, info)."""
+    from czech_gen.sample import SpecError, resolve_spec, stratum_of
+    try:
+        res = resolve_spec(cat, task, {**spec, "n": 1})
+    except SpecError as e:
+        return None, {"error": str(e)}
+    elig = pool.eligible(res["select"])
+    mix = spec.get("mixture")
+    if not mix:
+        return (spec if elig else None), {"eligible": len(elig)}
+    cells = Counter(stratum_of(d, mix) for d in elig)
+    keep = {c: w for c, w in mix["weights"].items() if cells.get(c)}
+    info = {"eligible": len(elig), "cells": {c: cells.get(c, 0) for c in mix["weights"]},
+            "dropped_cells": sorted(set(mix["weights"]) - set(keep))}
+    if not keep:
+        return None, info
+    out = copy.deepcopy(spec)
+    out["mixture"] = {**mix, "weights": keep}
+    return out, info
+
+
+def unit_name(sel: dict, stratum: str, depth: int, group: str) -> str:
+    return f"{sel['prefix']}-{stratum.replace('_', '')}-d{depth}{'' if group == 'a' else group}"
+
+
+def cmd_plan(a, dataset_dir: Path | None = None) -> dict:
+    """Resolve the selection and write one run config per (stratum, depth, group) unit and teacher
+    into --out, plus plan.json. Only `name` and `teacher.profile` differ between the teachers of
+    a unit (neither is in the run fingerprint), so all its runs answer identical instances."""
+    from czech_tasks import catalogue as catmod
+    sel = load_selection(a.selection)
+    teachers = teacher_entries(sel)
+    routes = resolve_routes(sel)
+    cat = catmod.load()
+    rules = list(dict.fromkeys(x for r in routes for x in r["source_rules"]))
+    resources = list(dict.fromkeys(x for r in routes for x in r["resource_documents"]))
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    units: dict = {}
+    strata = sel.get("strata", list(STRATA))
+    adjusted: dict = {}
+    for stratum in strata:
+        pool = stratum_pool(sel, stratum, rules, resources, dataset_dir)
+        for r in routes:
+            adjusted[(stratum, id(r))] = adjust_mixture(r["spec"], r["task"], pool, cat)
+    warnings = []
+    for r in routes:
+        local_ok = "local_only" in strata and adjusted[("local_only", id(r))][0] is not None
+        n_local = int(round(r["quota"] * r["local_share"])) if local_ok else 0
+        want = {"open": r["quota"] - n_local, "local_only": n_local}   # no local material: all cases open
+        r["strata"] = {}
+        for stratum in strata:
+            spec, info = adjusted[(stratum, id(r))]
+            n = want[stratum] if spec is not None else 0
+            r["strata"][stratum] = {"n": n, **info}
+            if n <= 0:
+                continue
+            cap = info.get("eligible", 0) * int(spec.get("passages_per_document", 1))
+            if cap < n:
+                warnings.append(f"{r['task']} / {r['generator']} ({stratum}): {info.get('eligible')} eligible documents "
+                                f"for {n} cases (the cell will be short)")
+            units.setdefault((stratum, r["depth"], r["group"]), {})[r["task"]] = {**spec, "n": n}
+        for stratum in strata:
+            info = adjusted[(stratum, id(r))][1]
+            if info.get("error"):
+                warnings.append(f"{r['task']} / {r['generator']} ({stratum}): spec refused: {info['error']}")
+        if "open" in strata and want["open"] and adjusted[("open", id(r))][0] is None:
+            warnings.append(f"{r['task']} / {r['generator']}: no eligible document in the open stratum")
+    by_task_route = {(r["task"], r["group"]): r for r in routes}
+    baseline = sel["baseline"]
+    plan_units = []
+    for (stratum, depth, group), tasks in sorted(units.items(), key=lambda kv: (kv[0][1], kv[0][0], kv[0][2])):
+        # a derived task whose upstream has no cases in this stratum cannot be sampled here
+        ups_ok = {t for (s, d, g), ts in units.items() if s == stratum and g == "a" and d < depth for t in ts}
+        tasks = {t: s for t, s in tasks.items() if all(u in ups_ok for u in from_tasks_of(s))}
+        if not tasks:
+            continue
+        name = unit_name(sel, stratum, depth, group)
+        upstream = [f"{unit_name(sel, stratum, d, 'a')}.{baseline}" for d in range(depth)
+                    if (stratum, d, "a") in units] if depth else []
+        allowed = {t: e for t, e in teachers.items() if e["enabled"] and (stratum == "open" or not e["hosted"])}
+        mine = [by_task_route[(t, group)] for t in tasks]
+        u_rules = [x for x in rules if any(x in r["source_rules"] for r in mine)]
+        u_res = [x for x in resources if any(x in r["resource_documents"] for r in mine)]
+        configs = {}
+        for t, e in allowed.items():
+            cfg = base_config(sel, stratum, u_rules, u_res)
+            cfg["name"] = f"{name}.{t}"
+            if upstream:
+                cfg["upstream_runs"] = upstream
+            cfg["teachers"] = {t: e["profile"]}
+            cfg["teacher"] = {"profile": t, "max_attempts": int(sel.get("max_attempts", 3))}
+            cfg["tasks"] = tasks
+            path = out / f"{name}.{t}.yaml"
+            path.write_text(f"# generated by scripts/teacher_routes_bench.py plan from {a.selection}\n"
+                            f"# {sel['benchmark_version']}, stratum {stratum}, depth {depth}, group {group}, teacher {t}"
+                            f"{' (evaluation-only reference)' if e['evaluation_only'] else ''}\n"
+                            + yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
+            configs[t] = str(path)
+        plan_units.append({"unit": name, "stratum": stratum, "depth": depth, "group": group, "tasks": sorted(tasks),
+                           "case_run": f"{name}.{baseline}", "upstream_runs": upstream, "configs": configs,
+                           "access": "open" if stratum == "open" else "local_only"})
+    plan = {"benchmark_version": sel["benchmark_version"], "prefix": sel["prefix"], "selection": str(a.selection),
+            "selection_sha256": sha256(Path(a.selection).read_text(encoding="utf-8")), "baseline": baseline,
+            "dataset_version": sel["dataset_version"], "exclusions": sel.get("exclusions"),
+            "teachers": teachers, "judges": sel.get("judges") or {}, "units": plan_units,
+            "routes": [{k: v for k, v in r.items() if k != "spec"} | {"spec_sha256": sha256(r["spec"])} for r in routes],
+            "source_rules": rules, "resource_documents": resources}
+    (out / "plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    short = {f"{r['task']}/{r['generator']}": {s: v.get("n", 0) for s, v in r["strata"].items()} for r in routes}
+    for w in warnings:
+        print(f"WARNING: {w}", file=sys.stderr)
+    plan["warnings"] = warnings
+    (out / "plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(json.dumps({"units": [u["unit"] for u in plan_units], "routes": len(routes),
+                      "cases_wanted": sum(v for x in short.values() for v in x.values()),
+                      "trial_routes": [f"{r['task']}/{r['generator']}" for r in routes if r["trial"]]}, indent=1))
+    return plan
+
+
+def load_plan(path: str | Path) -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+# --------------------------------------------------------------------------- runs
+def read_server(path: str | Path | None) -> dict | None:
+    """A server record (JSON or YAML, e.g. written by scripts/serve_vllm.sh with SERVER_RECORD):
+    host, gpus (count), gpu_type, tp, dp, model, revision, quantization, port."""
+    if not path:
+        return None
+    import os
+    p = Path(os.path.expandvars(str(path)))
+    data = yaml.safe_load(p.read_text(encoding="utf-8")) if p.suffix in (".yaml", ".yml") else json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(data.get("gpus"), int) or data["gpus"] < 1:
+        raise SystemExit(f"{p}: the server record needs gpus (an integer >= 1)")
+    return data
+
+
+def run_benchmark(config: str | Path, out: str | Path, cases: str | Path | None = None, server: dict | None = None,
+                  max_rounds: int = 10, overrides: dict | None = None, send=None, dataset_dir: Path | None = None,
+                  cases_manifest: str | Path | None = None) -> dict:
+    """One benchmark run. Case building (no `cases`): sample, generate, teacher-run (the baseline;
+    for derived units its upstream records are the baseline's earlier units). Otherwise the
+    frozen instances of the case run are copied (same fingerprint required) and only the teacher
+    runs. Appends a session to <out>/bench_run.json: wall time of the teacher step, requests,
+    tokens, cost, the server record (GPU count) and the endpoint."""
+    import time
+    from czech_gen.run import Run, load_config, unfinished
+    from czech_gen.schema import sha16
+    from czech_gen.store import read_instances
+    from czech_gen.teacher import load_profile
+    cfg = load_config(config)
+    run = Run.from_config(config, dataset_dir=dataset_dir)
+    out = Path(out)
+    fp = sha16(run.fingerprint_parts())
+    frozen = None
+    if cases is not None:
+        theirs = json.loads((Path(cases) / "run.json").read_text(encoding="utf-8"))
+        if theirs["fingerprint"] != fp:
+            changed = sorted(k for k in set(theirs["fingerprint_parts"]) | set(run.fingerprint_parts())
+                             if theirs["fingerprint_parts"].get(k) != run.fingerprint_parts().get(k))
+            raise SystemExit(f"{config}: another fingerprint than the case run {cases} (changed: {changed})")
+        frozen = list(read_instances(cases))
+        if cases_manifest:
+            want = {c["instance_id"]: c["input_sha256"] for c in jsonl(Path(cases_manifest))
+                    if c.get("unit") == Path(cases).name.rsplit(".", 1)[0]}
+            have = {i["instance_id"]: sha256(i["input"]) for i in frozen}
+            if want != have:
+                raise SystemExit(f"{cases}: its instances differ from the frozen case manifest {cases_manifest}")
+    prof = cfg["teacher"]["profile"]
+    ep = load_profile(cfg, prof, overrides) if send is None else None
+    store = run.open(out, "teacher_routes_bench run" + (f" --cases {cases}" if cases else " (case building)"))
+    t_start = time.time()
+    rep = {}
+    try:
+        if frozen is not None:
+            added = sum(store.add_instance(i) for i in frozen)
+            mine = {i["instance_id"] for i in store.instances()}
+            if mine != {i["instance_id"] for i in frozen}:
+                raise SystemExit(f"{out}: has instances that are not in the case run {cases}")
+            rep["instances_added"] = added
+        else:
+            rep["sample"] = run.sample(store)
+        rep["generate"] = run.generate(store)
+        t0 = time.time()
+        rep["teacher"] = run.teacher_run(store, out / "teacher", max_rounds=max_rounds, overrides=overrides, send=send)
+        teacher_s = time.time() - t0
+        rep["generate_after"] = run.generate(store)
+    finally:
+        store.close({"bench": True})
+    left = unfinished(out)
+    usage = ledger_usage(out) if (out / "teacher" / "ledger.jsonl").exists() else {}
+    path = out / "bench_run.json"
+    rec = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"sessions": []}
+    rec.update({"config": str(config), "config_sha256": sha256(Path(config).read_text(encoding="utf-8")),
+                "fingerprint": fp, "teacher": prof, "case_run": str(cases) if cases else None,
+                "model": ep.model if ep else "stub", "endpoint": ep.base_url if ep else "stub",
+                "endpoint_fingerprint": ep.fingerprint() if ep else None,
+                "server": server or rec.get("server"), "usage": usage, "unfinished": left})
+    rec["sessions"].append({"started": t_start, "wall_s": round(time.time() - t_start, 2), "teacher_s": round(teacher_s, 2),
+                            "rounds": len(rep["teacher"]["rounds"]), "server": server})
+    rec["teacher_s"] = round(sum(s["teacher_s"] for s in rec["sessions"]), 2)
+    gpus = (rec.get("server") or {}).get("gpus")
+    rec["gpu_hours"] = round(rec["teacher_s"] * gpus / 3600, 4) if gpus else None
+    path.write_text(json.dumps(rec, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {"out": str(out), "unfinished": left, "teacher_s": rec["teacher_s"], "usage": usage,
+            "gpu_hours": rec["gpu_hours"], "sample": {t: {k: v for k, v in s.items() if k in ("new", "short")}
+                                                      for t, s in (rep.get("sample") or {}).items()}}
+
+
+def cmd_run(a) -> None:
+    server = read_server(a.server_record)
+    if server is None and a.plan:
+        plan = load_plan(a.plan)
+        t = yaml.safe_load(Path(a.config).read_text(encoding="utf-8"))["teacher"]["profile"]
+        import os
+        srv = (plan["teachers"].get(t) or {}).get("server")
+        server = read_server(srv) if srv and Path(os.path.expandvars(srv)).exists() else None
+        if server is None and not plan["teachers"][t]["hosted"]:
+            print(f"WARNING: no server record for {t}: GPU-hours will be missing", file=sys.stderr)
+    overrides = {k: v for k, v in (("base_url", a.base_url), ("concurrency", a.concurrency)) if v}
+    res = run_benchmark(a.config, a.out, a.cases, server, a.max_rounds, overrides or None, cases_manifest=a.manifest)
+    print(json.dumps(res, indent=1, ensure_ascii=False))
+    if res["unfinished"]:
+        print(f"WARNING: unfinished instances {res['unfinished']} (rerun to resume)", file=sys.stderr)
+
+
+# --------------------------------------------------------------------------- freeze
+def first_attempts(run: Path) -> dict[str, dict[str, dict]]:
+    """instance id -> part -> {request_sha256, base_sha256} of its attempt 1."""
+    out: dict = defaultdict(dict)
+    p = run / "teacher" / "ledger.jsonl"
+    if not p.exists():
+        return out
+    for ev in jsonl(p):
+        if ev.get("type") == "attempt" and ev.get("attempt") == 1 and ev.get("reason") == "new":
+            out[ev["instance_id"]].setdefault(ev["part"], {"request_sha256": ev["request_sha256"],
+                                                           "base_sha256": ev.get("base_sha256")})
+    return out
+
+
+def _safe_params(params: dict) -> dict:
+    """Parameters for the committed manifest: long strings (possibly source text) replaced by a hash."""
+    out = {}
+    for k, v in params.items():
+        flat = json.dumps(v, ensure_ascii=False)
+        out[k] = v if len(flat) <= 80 else {"sha256": sha256(v), "chars": len(flat)}
+    return out
+
+
+def case_id_of(unit: dict, iid: str) -> str:
+    return iid if unit["group"] == "a" else f"{iid}@{unit['group']}"
+
+
+def cmd_freeze(a) -> None:
+    """Freeze the case set from the baseline's case runs: cases.jsonl (ids, unit, access, task,
+    generator, parameters, strata, input hash, source spans with hashes, attempt-1 request hashes),
+    exclusions.json (its documents and split components) and manifest.json; no text. With
+    --register the exclusions are added to benchmark/extra_exclusions.yaml."""
+    from czech_gen import registry
+    from czech_gen.interfaces import TeacherGenerator
+    from czech_gen.run import unfinished
+    from czech_gen.store import read_instances
+    plan = load_plan(a.plan)
+    root, out = Path(a.root), Path(a.out)
+    cases, docs, comps, gens, runs = [], set(), set(), {}, {}
+    for u in plan["units"]:
+        run = root / u["case_run"]
+        if not (run / "run.json").exists():
+            raise SystemExit(f"case run {run} is missing (build it first: run --config {u['configs'][plan['baseline']]})")
+        left = unfinished(run)
+        if left and not a.allow_unfinished:
+            raise SystemExit(f"case run {run} is unfinished: {left}")
+        rj = json.loads((run / "run.json").read_text(encoding="utf-8"))
+        cfg = rj["config"]
+        if not (run / "instances.jsonl").exists():
+            print(f"WARNING: case run {run} has no cases (pool or upstream exhausted); unit left out", file=sys.stderr)
+            runs[u["unit"]] = {"fingerprint": rj["fingerprint"], "config_sha256": sha256(cfg), "instances_sha256": None}
+            continue
+        runs[u["unit"]] = {"fingerprint": rj["fingerprint"], "config_sha256": sha256(cfg),
+                           "instances_sha256": sha256((run / "instances.jsonl").read_text(encoding="utf-8"))}
+        first = first_attempts(run)
+        for inst in read_instances(run):
+            gname = cfg["tasks"][inst["task_id"]]["generator"]
+            if gname not in gens:
+                g = registry.GENERATORS[gname](None)
+                gens[gname] = {"generator": gname, "version": g.version}
+                if isinstance(g, TeacherGenerator):
+                    gens[gname].update(prompt_version=g.prompt_version, prompt_template_sha256=sha256(g.prompt_template()),
+                                       max_output_tokens=g.max_output_tokens)
+            srcs = [{k: s.get(k) for k in ("doc_id", "component", "split", "source", "period", "genre", "text_origin",
+                                            "redistribution", "role", "field", "start", "end", "text_sha1")}
+                    for s in inst["sources"]]
+            if any(s["split"] != "validation" for s in srcs):
+                raise SystemExit(f"{inst['instance_id']}: a source outside the validation split")
+            access = "open" if hosted_problem({"sources": srcs}) is None else "local_only"
+            if u["access"] == "open" and access != "open":
+                raise SystemExit(f"{inst['instance_id']}: a non-allowed source in the open stratum")
+            docs.update(s["doc_id"] for s in srcs)
+            comps.update(s["component"] for s in srcs if s.get("component"))
+            fa = first.get(inst["instance_id"], {})
+            cases.append({"case_id": case_id_of(u, inst["instance_id"]), "instance_id": inst["instance_id"],
+                          "unit": u["unit"], "stratum": u["stratum"], "depth": u["depth"], "access": access,
+                          "task_id": inst["task_id"], "generator": gname, "parameters": _safe_params(inst["parameters"]),
+                          "strata": {k: v for k, v in (inst.get("strata") or {}).items() if isinstance(v, (str, int, float, bool))},
+                          "input_sha256": sha256(inst["input"]), "sources": srcs,
+                          "request_sha256": {p: v["request_sha256"] for p, v in sorted(fa.items())},
+                          "base_sha256": {p: v["base_sha256"] for p, v in sorted(fa.items())}})
+    ids = Counter(c["case_id"] for c in cases)
+    if any(v > 1 for v in ids.values()):
+        raise SystemExit(f"duplicate case ids: {[k for k, v in ids.items() if v > 1][:5]}")
+    cases.sort(key=lambda c: (c["task_id"], c["unit"], c["case_id"]))
+    out.mkdir(parents=True, exist_ok=True)
+    with open(out / "cases.jsonl", "w", encoding="utf-8") as f:
+        for c in cases:
+            f.write(json.dumps(c, ensure_ascii=False, sort_keys=True) + "\n")
+    bv = plan["benchmark_version"]
+    excl = {"benchmark_version": bv, "dataset_version": plan["dataset_version"], "split": "validation",
+            "note": f"documents and split components of the teacher-route case set {bv} (#142); never use them for "
+                    "generation (registered in benchmark/extra_exclusions.yaml)",
+            "documents": sorted(docs), "components": sorted(comps)}
+    (out / "exclusions.json").write_text(json.dumps(excl, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    per = Counter((c["task_id"], c["access"]) for c in cases)
+    manifest = {
+        "benchmark_version": bv, "issue": 142, "dataset_version": plan["dataset_version"],
+        "selection": plan["selection"], "selection_sha256": plan["selection_sha256"], "baseline": plan["baseline"],
+        "units": [{k: u[k] for k in ("unit", "stratum", "depth", "group", "access", "tasks", "case_run", "upstream_runs")}
+                  | runs[u["unit"]] for u in plan["units"]],
+        "routes": [{k: r.get(k) for k in ("task", "generator", "role", "quota", "local_share", "depth", "group", "source",
+                                          "source_sha256", "trial", "spec_sha256", "strata", "why")} for r in plan["routes"]],
+        "generators": sorted(gens.values(), key=lambda g: g["generator"]),
+        "counts": {"cases": len(cases), "documents": len(docs), "components": len(comps),
+                   "open": sum(c["access"] == "open" for c in cases),
+                   "local_only": sum(c["access"] == "local_only" for c in cases),
+                   "per_task": {f"{t} ({acc})": n for (t, acc), n in sorted(per.items())}},
+        "files": {n: sha256((out / n).read_text(encoding="utf-8")) for n in ("cases.jsonl", "exclusions.json")},
+    }
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(json.dumps(manifest["counts"], indent=1))
+    if a.register:
+        register_exclusions(out / "exclusions.json", Path(a.registry) if a.registry else None)
+
+
+def register_exclusions(path: Path, registry: Path | None = None) -> None:
+    """Append a manifest to the extra-exclusion registry (never changes a registered entry)."""
+    from czech_gen.exclusions import EXTRA_REGISTRY, file_sha256
+    reg = registry or EXTRA_REGISTRY
+    rel = str(path.resolve().relative_to(REPO)) if REPO in path.resolve().parents else str(path)
+    text = reg.read_text(encoding="utf-8") if reg.exists() else "manifests:\n"
+    data = yaml.safe_load(text) or {}
+    sha = file_sha256(path)
+    for e in data.get("manifests") or []:
+        if e["path"] == rel:
+            if e["sha256"] != sha:
+                raise SystemExit(f"{rel} is registered with another sha256: a registered manifest is never changed "
+                                 "(freeze a new benchmark version)")
+            print(f"{rel} already registered")
+            return
+    n = json.loads(path.read_text(encoding="utf-8"))
+    reg.write_text(text.rstrip("\n") + f"\n  - path: {rel}   # {n.get('benchmark_version')}, "
+                   f"{len(n.get('documents') or [])} documents\n    sha256: {sha}\n", encoding="utf-8")
+    print(f"registered {rel} in {reg}")
+
+
+# --------------------------------------------------------------------------- completeness and pairing
+def plan_runs(plan: dict, root: Path) -> list[dict]:
+    """Every (unit, enabled teacher) of the plan with its run directory and status: missing,
+    incomplete (instances without a terminal record), mismatch (another fingerprint or other
+    instances than the case run), complete."""
+    from czech_gen.run import unfinished
+    out = []
+    for u in plan["units"]:
+        base = root / u["case_run"]
+        base_inst = sha256((base / "instances.jsonl").read_text(encoding="utf-8")) if (base / "instances.jsonl").exists() else None
+        base_fp = json.loads((base / "run.json").read_text(encoding="utf-8"))["fingerprint"] if (base / "run.json").exists() else None
+        for t in u["configs"]:
+            d = root / f"{u['unit']}.{t}"
+            row = {"unit": u["unit"], "teacher": t, "dir": d, "stratum": u["stratum"], "access": u["access"]}
+            if not (d / "run.json").exists():
+                row["status"] = "missing"
+            else:
+                fp = json.loads((d / "run.json").read_text(encoding="utf-8"))["fingerprint"]
+                inst = sha256((d / "instances.jsonl").read_text(encoding="utf-8")) if (d / "instances.jsonl").exists() else None
+                left = unfinished(d)
+                row["unfinished"] = left
+                row["status"] = ("empty (no cases)" if inst is None else
+                                 "mismatch: fingerprint" if base_fp and fp != base_fp else
+                                 "mismatch: instances" if base_inst and inst != base_inst else
+                                 "incomplete" if left else "complete")
+            out.append(row)
+    return out
+
+
+def pairing_problems(plan: dict, root: Path) -> dict:
+    """Per run: attempt-1 prompt hashes (base_sha256: the request without id and teacher) that
+    differ from the baseline's, and parts the baseline sent that the run never sent."""
+    out = {}
+    for u in plan["units"]:
+        base = first_attempts(root / u["case_run"])
+        for t in u["configs"]:
+            d = root / f"{u['unit']}.{t}"
+            if t == plan["baseline"] or not (d / "run.json").exists():
+                continue
+            mine = first_attempts(d)
+            diff = missing = 0
+            for iid, parts in base.items():
+                for p, h in parts.items():
+                    m = mine.get(iid, {}).get(p)
+                    if m is None:
+                        missing += 1
+                    elif m["base_sha256"] != h["base_sha256"]:
+                        diff += 1
+            out[f"{u['unit']}.{t}"] = {"different_prompts": diff, "unsent_parts": missing}
+    return out
+
+
+def cmd_check(a) -> None:
+    plan = load_plan(a.plan)
+    root = Path(a.root)
+    rows = plan_runs(plan, root)
+    pairs = pairing_problems(plan, root)
+    for r in rows:
+        p = pairs.get(f"{r['unit']}.{r['teacher']}", {})
+        print(f"{r['unit']:<28} {r['teacher']:<26} {r['status']:<22} "
+              f"{json.dumps(r.get('unfinished') or {})} {json.dumps(p) if p else ''}")
+    bad = [r for r in rows if r["status"] != "complete"] + [k for k, v in pairs.items() if any(v.values())]
+    if bad and a.strict:
+        sys.exit(1)
+
+
+# --------------------------------------------------------------------------- mechanical evaluation
+def cmd_evaluate2(a) -> None:
+    """Mechanical results of every run of the plan: per unit, teacher and task (statuses incl.
+    skipped, first-attempt validity, requests, retries, rejection reasons, tokens, cost), the
+    run's bench_run.json (teacher wall time, GPU count, GPU-hours) and its completeness status."""
+    plan = load_plan(a.plan)
+    root = Path(a.root)
+    out = {"runs": {}, "missing": []}
+    for r in plan_runs(plan, root):
+        key = f"{r['unit']}.{r['teacher']}"
+        if r["status"] == "missing":
+            out["missing"].append(key)
+            continue
+        bench = json.loads((r["dir"] / "bench_run.json").read_text(encoding="utf-8")) if (r["dir"] / "bench_run.json").exists() else {}
+        out["runs"][key] = {"unit": r["unit"], "teacher": r["teacher"], "status": r["status"], "access": r["access"],
+                            "unfinished": r.get("unfinished") or {},
+                            "bench": {k: bench.get(k) for k in ("teacher_s", "gpu_hours", "server", "model", "endpoint", "usage")},
+                            "tasks": mechanical(r["dir"])}
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text(json.dumps(out, indent=1, ensure_ascii=False, default=dict) + "\n", encoding="utf-8")
+    print(json.dumps({"runs": len(out["runs"]), "missing": out["missing"]}, indent=1))
+
+
+# --------------------------------------------------------------------------- judging
+SHOWN["canonical"] = ("Each candidate is shown as the content that was kept after automatic parsing and validation "
+                      "(the canonical target that would become training data), rendered in the representation the "
+                      "task requests (named before each candidate). Field names and layout may therefore differ "
+                      "from the answer format in the instructions, and character offsets are omitted: judge the "
+                      "content, not the layout.")
+SHOWN["first"] = ("Each candidate is shown as the annotator's FIRST answer to each request, before any automatic "
+                  "check or retry; it may break the requested format. Judge it as it is.")
+SCORE_KEYS = ("grounding", "completeness", "conventions", "adherence", "overall")
+JUDGE_KEYS = SCORE_KEYS + ("czech", "usable", "errors")
+
+
+def judgement_problem(j) -> str | None:
+    """Why one candidate's judgement is invalid (None if valid): every key present, scores
+    integers 1-5 (czech may be null), usable a JSON boolean, errors a list of at most 3 strings."""
+    if not isinstance(j, dict):
+        return "missing"
+    miss = [k for k in JUDGE_KEYS if k not in j]
+    if miss:
+        return f"missing keys {miss}"
+    for k in SCORE_KEYS + ("czech",):
+        v = j[k]
+        if k == "czech" and v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not 1 <= v <= 5:
+            return f"{k}: {v!r} is not an integer 1-5"
+    if not isinstance(j["usable"], bool):
+        return f"usable: {j['usable']!r} is not a boolean"
+    if not isinstance(j["errors"], list) or not all(isinstance(e, str) for e in j["errors"]) or len(j["errors"]) > 3:
+        return "errors: not a list of at most 3 strings"
+    return None
+
+
+def parse_judgement_strict(text: str | None, labels: list[str]) -> tuple[dict[str, dict], dict[str, str]]:
+    """(valid judgements by label, problems by label). The answer must be one JSON object (after
+    removing reasoning and a code fence) with exactly the candidate labels."""
+    from czech_gen import answers
+    if not text:
+        return {}, {l: "no answer" for l in labels}
+    try:
+        val, _ = answers.parse_json(text)
+    except Exception as e:                       # Reject or JSON error
+        return {}, {l: f"unparseable: {str(e)[:60]}" for l in labels}
+    if not isinstance(val, dict):
+        return {}, {l: "not a JSON object" for l in labels}
+    ok, bad = {}, {}
+    for l in labels:
+        p = judgement_problem(val.get(l))
+        if p:
+            bad[l] = p
+        else:
+            ok[l] = {k: (int(val[l][k]) if k in SCORE_KEYS or (k == "czech" and val[l][k] is not None) else val[l][k])
+                     for k in JUDGE_KEYS}
+    return ok, bad
+
+
+def stable_fraction(key: str, seed: int) -> float:
+    return int(hashlib.sha256(f"{seed}:{key}".encode()).hexdigest()[:12], 16) / 16 ** 12
+
+
+def show_canonical(rec: dict, cat) -> tuple[str, str]:
+    """(text, representation): the accepted target rendered in the record's requested (default)
+    representation; the canonical JSON (offsets removed) if that rendering cannot show it."""
+    from czech_gen.render import render_target
+    from czech_tasks import catalogue as catmod
+    try:
+        rep = catmod.default_representation(cat.task(rec["task_id"]), rec["parameters"])
+        return render_target(rec, rep, cat), rep
+    except Exception:                            # NotDetermined, or a target the renderer cannot take
+        return show_target(rec["target"]), "canonical JSON"
+
+
+def first_answers(run: Path) -> dict[str, dict[str, str]]:
+    """instance id -> part -> the output of its attempt 1 (whatever its outcome)."""
+    out: dict = defaultdict(dict)
+    for iid, parts in ledger_events(run).items():
+        for part, evs in parts.items():
+            first = [e for e in evs if e.get("attempt") == 1]
+            if first:
+                out[iid][part] = first[0].get("output") or ""
+    return out
+
+
+def judge_cases(plan: dict, root: Path, show: str = "canonical", teachers: list[str] | None = None) -> list[dict]:
+    """Every case with at least one candidate: instructions (the baseline's attempt-1 requests),
+    access, and each teacher's candidate: its accepted target (canonical, rendered) or final
+    answer (raw), or its first answer (first; also rejected instances)."""
+    from czech_tasks import catalogue as catmod
+    from czech_gen.store import read_instances
+    cat = catmod.load()
+    out = []
+    for u in plan["units"]:
+        base = root / u["case_run"]
+        if not (base / "run.json").exists():
+            continue
+        reqs = first_requests(base)
+        names = [t for t in u["configs"] if not teachers or t in teachers]
+        recs, ans = {}, {}
+        for t in names:
+            d = root / f"{u['unit']}.{t}"
+            if not (d / "records.jsonl").exists():
+                continue
+            recs[t] = latest_records(d)
+            if show == "raw":
+                ans[t] = final_answers(d)
+            elif show == "first":
+                ans[t] = first_answers(d)
+                # a first answer that was accepted as it is equals the final one: its final judgement
+                # stands for it (report2), so only retried or failed first answers are judged again
+                for iid, parts in ledger_events(d).items():
+                    if parts and all(len(evs) == 1 and evs[0].get("attempt") == 1 and evs[0]["outcome"] == "ok"
+                                     for evs in parts.values()):
+                        ans[t].pop(iid, None)
+        for inst in read_instances(base):
+            iid = inst["instance_id"]
+            cands = {}
+            for t in recs:
+                r = recs[t].get(iid)
+                if show == "first":
+                    if iid in ans[t]:
+                        cands[t] = (show_raw(ans[t][iid]), "answer", r)
+                elif r is not None and r["validation"]["status"] == "accepted":
+                    cands[t] = (show_raw(ans[t].get(iid, {})), "answer", r) if show == "raw" else (*show_canonical(r, cat), r)
+            if not cands:
+                continue
+            try:
+                instr = instructions_of(iid, reqs)
+            except KeyError:
+                continue
+            srcs = [s for _, _, r in cands.values() if r for s in r.get("sources") or []] + list(inst["sources"])
+            out.append({"case_id": case_id_of(u, iid), "unit": u["unit"], "task_id": inst["task_id"],
+                        "access": "open" if hosted_problem({"sources": srcs}) is None else "local_only",
+                        "instructions": instr, "candidates": {t: (txt, rep) for t, (txt, rep, _) in cands.items()}})
+    return out
+
+
+def judge_prompt2(task_id: str, instructions: str, cands: list[tuple[str, str, str]], show: str) -> str:
+    """The pilot's judge prompt; with --show canonical each candidate names its representation."""
+    return judge_prompt(task_id, instructions,
+                        [(l, (f"(representation: {rep})\n" if show == "canonical" else "") + txt) for l, txt, rep in cands],
+                        show)
+
+
+def cmd_judge2_requests(a) -> None:
+    """Judge requests for one judge endpoint. A hosted judge gets only cases whose every source
+    (instance and candidates) is redistributable (czech_gen.policy); the others are counted as
+    needing the local judge (--access local_only with a local endpoint). --fraction selects a
+    stable subset of cases (the second judge); --show canonical (default), raw or first."""
+    from czech_gen.policy import is_hosted
+    from czech_infer.config import load_config as load_ep
+    plan = load_plan(a.plan)
+    ep = load_ep(a.endpoint, {"base_url": a.base_url} if a.base_url else None)
+    hosted = is_hosted(ep)
+    cases = judge_cases(plan, Path(a.root), a.show, a.teachers)
+    skipped = Counter()
+    out, keys, chars = [], {}, 0
+    for c in cases:
+        if a.tasks and c["task_id"] not in a.tasks:
+            continue
+        if a.access != "all" and c["access"] != a.access:
+            skipped[f"access {c['access']}"] += 1
+            continue
+        if hosted and c["access"] != "open":
+            skipped["local_only case for a hosted judge"] += 1
+            continue
+        if a.fraction < 1.0 and stable_fraction(c["case_id"], a.seed) >= a.fraction:
+            continue
+        teachers = sorted(c["candidates"])
+        random.Random(f"{a.seed}:{c['case_id']}").shuffle(teachers)
+        labels = [chr(ord("A") + i) for i in range(len(teachers))]
+        cands = [(l, *c["candidates"][t]) for l, t in zip(labels, teachers)]
+        prompt = judge_prompt2(c["task_id"], c["instructions"], cands, a.show)
+        out.append({"id": c["case_id"], "task_id": c["task_id"],
+                    "messages": [{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": prompt}],
+                    "max_output_tokens": a.max_output_tokens, "temperature": 0.0, "response_format": {"type": "json_object"}})
+        keys[c["case_id"]] = dict(zip(labels, teachers))
+        chars += len(JUDGE_SYSTEM) + len(prompt)
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    with open(a.out, "w", encoding="utf-8") as f:
+        for r in out:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    Path(a.out).with_suffix(".key.json").write_text(json.dumps(keys, indent=1) + "\n", encoding="utf-8")
+    meta = {"plan": a.plan, "endpoint": a.endpoint, "hosted_endpoint": hosted, "show": a.show, "fraction": a.fraction,
+            "seed": a.seed, "access": a.access, "requests": len(out),
+            "local_only_cases": sum(1 for r in out if any(c["case_id"] == r["id"] and c["access"] != "open" for c in cases)),
+            "skipped": dict(skipped)}
+    Path(a.out).with_suffix(".meta.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
+    est_in = chars / 3.0
+    est_out = sum(220 * len(k) + 60 for k in keys.values())
+    print(json.dumps({**meta, "candidates": sum(len(k) for k in keys.values()), "est_prompt_tokens": int(est_in),
+                      "est_completion_tokens": est_out}, indent=1))
+
+
+def load_judgements2(judge_dirs: list[Path], key_path: Path) -> tuple[dict, dict]:
+    """(case id -> teacher -> valid judgement, case id -> teacher -> problem) over several judge
+    run directories; the latest valid judgement wins. A case without any answer is absent (not
+    listed); absent and invalid judgements are missing data, never rejections."""
+    from czech_infer.store import read_results
+    keys = json.loads(key_path.read_text(encoding="utf-8"))
+    ok: dict = defaultdict(dict)
+    bad: dict = defaultdict(dict)
+    for d in judge_dirs:
+        p = Path(d) / "results.jsonl"
+        if not p.exists():
+            continue
+        for rid, r in read_results(p).items():
+            if rid not in keys:
+                continue
+            labels = list(keys[rid])
+            if r.get("status") != "ok":
+                for l in labels:
+                    if keys[rid][l] not in ok[rid]:
+                        bad[rid][keys[rid][l]] = f"judge request {r.get('status')}"
+                continue
+            good, probs = parse_judgement_strict(r.get("output"), labels)
+            for l, j in good.items():
+                ok[rid][keys[rid][l]] = j
+                bad[rid].pop(keys[rid][l], None)
+            for l, pr in probs.items():
+                if keys[rid][l] not in ok[rid]:
+                    bad[rid][keys[rid][l]] = pr
+    return dict(ok), {k: v for k, v in bad.items() if v}
+
+
+# --------------------------------------------------------------------------- gold references
+def cmd_gold_morph(a) -> None:
+    """Morphology routes against the UD gold of the same tokens (czech_gen.pilot.morph_agreement)
+    for every run of the plan with morph.* records."""
+    from czech_gen.pilot import morph_agreement
+    from czech_gen.run import Run
+    from czech_gen.store import read_records
+    plan = load_plan(a.plan)
+    out = {}
+    for r in plan_runs(plan, Path(a.root)):
+        if r["status"] == "missing":
+            continue
+        recs = [x for x in read_records(r["dir"]).values() if x["task_id"].startswith("morph.")]
+        if not recs:
+            continue
+        cfg_path = r["dir"] / "config.bench.yaml"
+        rj = json.loads((r["dir"] / "run.json").read_text(encoding="utf-8"))
+        cfg_path.write_text(yaml.safe_dump(rj["config"], sort_keys=False, allow_unicode=True), encoding="utf-8")
+        run = Run.from_config(cfg_path)
+        out[f"{r['unit']}.{r['teacher']}"] = {"teacher": r["teacher"], **morph_agreement(recs, run.pool)}
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text(json.dumps(out, indent=1, ensure_ascii=False, default=dict) + "\n", encoding="utf-8")
+    print(f"wrote {a.out} ({len(out)} runs)")
+
+
+def cmd_gold_translate(a, send=None) -> dict:
+    """The production `translate` prompt on the bench-0.2 tr.translate cases (cs -> X, human WMT
+    references), scored with chrF (czech_bench.metrics). WMT texts are not redistributable, so a
+    hosted endpoint is refused. Output: <out>/scores.json."""
+    import gzip
+    from czech_bench import metrics as M
+    from czech_gen.answers import final_answer
+    from czech_gen.interfaces import Reject, Skip
+    from czech_gen.policy import is_hosted
+    from czech_gen.teacher import run_requests
+    from czech_gen.teacher_tasks import TranslateTeacher
+    from czech_infer.config import load_config as load_ep
+    ep = load_ep(a.endpoint, {k: v for k, v in (("base_url", a.base_url), ("concurrency", a.concurrency)) if v})
+    if is_hosted(ep):
+        raise SystemExit(f"{a.endpoint}: a hosted endpoint; the WMT references and sources may not leave our servers")
+    gen = TranslateTeacher(None)
+    opener = gzip.open if str(a.cases).endswith(".gz") else open
+    cases = []
+    with opener(a.cases, "rt", encoding="utf-8") as f:
+        for line in f:
+            c = json.loads(line)
+            if c["task_id"] == "tr.translate" and c["parameters"]["direction"].startswith("cs-"):
+                cases.append(c)
+    reqs, insts = [], {}
+    for c in cases[: a.n or None]:
+        inst = {"instance_id": c["case_id"], "task_id": "tr.translate", "input": c["input"],
+                "parameters": {k: v for k, v in c["parameters"].items() if k in ("direction", "style", "preserve")}}
+        try:
+            req = gen.requests(inst)["main"]
+        except Skip:
+            continue
+        reqs.append({"id": c["case_id"], **req})
+        insts[c["case_id"]] = (inst, c["target"]["text"])
+    out = Path(a.out)
+    res = send(reqs) if send else run_requests(ep, reqs, out / "runs" / ep.fingerprint(), "gold-translate")
+    rows = []
+    for cid, (inst, ref) in insts.items():
+        r = res.get(cid) or {}
+        hyp = None
+        if r.get("status") == "ok":
+            try:
+                hyp = gen.parse(inst, final_answer(r.get("output")))["text"]
+            except (Reject, Skip):
+                hyp = None
+        rows.append({"case_id": cid, "direction": inst["parameters"]["direction"], "ok": hyp is not None,
+                     "chrf": M.chrf(hyp, ref) if hyp else 0.0, "hyp": hyp, "ref": ref})
+    ok = [r for r in rows if r["ok"]]
+    summary = {"endpoint": a.endpoint, "model": ep.model, "generator": gen.name, "generator_version": gen.version,
+               "prompt_version": gen.prompt_version, "cases": len(rows), "parsed": len(ok),
+               "chrf_mean": round(sum(r["chrf"] for r in rows) / len(rows), 2) if rows else None,
+               "corpus_chrf": round(M.corpus_chrf([r["hyp"] for r in ok], [r["ref"] for r in ok]), 2) if ok else None,
+               "per_direction": {d: round(sum(r["chrf"] for r in rows if r["direction"] == d) /
+                                          max(1, sum(r["direction"] == d for r in rows)), 2)
+                                 for d in sorted({r["direction"] for r in rows})}}
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "scores.json").write_text(json.dumps({"summary": summary, "cases": rows}, indent=1, ensure_ascii=False) + "\n",
+                                     encoding="utf-8")
+    print(json.dumps(summary, indent=1))
+    return summary
+
+
+# --------------------------------------------------------------------------- report
+def paired_boot(vals: list[float]) -> str:
+    ci = boot_ci(vals)
+    if ci is None:
+        return "–"
+    return fmt_ci(ci) + ("*" if ci[1] > 0 or ci[2] < 0 else "") + f" (n={len(vals)})"
+
+
+def kappa(pairs: list[tuple[bool, bool]]) -> float | None:
+    if not pairs:
+        return None
+    n = len(pairs)
+    po = sum(a == b for a, b in pairs) / n
+    pa, pb = sum(a for a, _ in pairs) / n, sum(b for _, b in pairs) / n
+    pe = pa * pb + (1 - pa) * (1 - pb)
+    return (po - pe) / (1 - pe) if pe < 1 else None
+
+
+def agreement(j1: dict, j2: dict) -> dict:
+    """Agreement of two judges on the targets both judged validly."""
+    pairs, usable, pref_n, pref_same = [], [], 0, 0
+    for cid, by2 in j2.items():
+        by1 = j1.get(cid) or {}
+        common = [t for t in by2 if t in by1]
+        for t in common:
+            pairs.append((by1[t]["overall"], by2[t]["overall"]))
+            usable.append((by1[t]["usable"], by2[t]["usable"]))
+        for x in range(len(common)):
+            for y in range(x + 1, len(common)):
+                a1 = by1[common[x]]["overall"] - by1[common[y]]["overall"]
+                a2 = by2[common[x]]["overall"] - by2[common[y]]["overall"]
+                if a1 or a2:
+                    pref_n += 1
+                    pref_same += bool(a1 and a2 and (a1 > 0) == (a2 > 0))
+    if not pairs:
+        return {"targets": 0}
+    mx, my = sum(p[0] for p in pairs) / len(pairs), sum(p[1] for p in pairs) / len(pairs)
+    vx = sum((p[0] - mx) ** 2 for p in pairs) ** 0.5
+    vy = sum((p[1] - my) ** 2 for p in pairs) ** 0.5
+    r = sum((p[0] - mx) * (p[1] - my) for p in pairs) / (vx * vy) if vx and vy else None
+    k = kappa(usable)
+    return {"targets": len(pairs), "cases": len([c for c in j2 if c in j1]), "mean_primary": round(mx, 2),
+            "mean_second": round(my, 2), "pearson_overall": round(r, 3) if r is not None else None,
+            "identical_overall": round(sum(p[0] == p[1] for p in pairs) / len(pairs), 3),
+            "within_1": round(sum(abs(p[0] - p[1]) <= 1 for p in pairs) / len(pairs), 3),
+            "usable_agreement": round(sum(x == y for x, y in usable) / len(usable), 3),
+            "usable_kappa": round(k, 3) if k is not None else None,
+            "usable_rate_primary": round(sum(x for x, _ in usable) / len(usable), 3),
+            "usable_rate_second": round(sum(y for _, y in usable) / len(usable), 3),
+            "pairwise_preference_same": f"{pref_same}/{pref_n}"}
+
+
+def cmd_report2(a) -> None:
+    plan = load_plan(a.plan)
+    mech = json.loads(Path(a.mechanical).read_text(encoding="utf-8"))
+    judg, jbad = {}, {}
+    for spec in a.judge or []:                   # DIR[,DIR...]:KEY (several judge sets, e.g. hosted open + local)
+        dirs, key = spec.rsplit(":", 1)
+        ok, bad = load_judgements2([Path(d) for d in dirs.split(",")], Path(key))
+        for cid, by in ok.items():
+            judg.setdefault(cid, {}).update(by)
+        for cid, by in bad.items():
+            jbad.setdefault(cid, {}).update({t: p for t, p in by.items() if t not in judg.get(cid, {})})
+    first_j = {}
+    for spec in a.first or []:
+        dirs, key = spec.rsplit(":", 1)
+        ok, _ = load_judgements2([Path(d) for d in dirs.split(",")], Path(key))
+        for cid, by in ok.items():
+            first_j.setdefault(cid, {}).update(by)
+    second = {}
+    if a.second:
+        dirs, key = a.second.rsplit(":", 1)
+        second, _ = load_judgements2([Path(d) for d in dirs.split(",")], Path(key))
+    baseline = plan["baseline"]
+    teachers = [t for t, e in plan["teachers"].items() if e["enabled"]]
+    group_of = {u["unit"]: u["group"] for u in plan["units"]}
+    # route -> teacher -> aggregates
+    agg = defaultdict(lambda: defaultdict(lambda: {"n": 0, "status": Counter(), "first_ok": 0, "requests": 0, "parts": 0,
+                                                   "cost": 0.0, "completion_tokens": 0, "prompt_tokens": 0,
+                                                   "gpu_hours": 0.0, "gpu_known": True, "outcome": {}, "overall": {},
+                                                   "first_usable": {}, "judged_missing": 0}))
+    for key, run in mech["runs"].items():
+        t, unit = run["teacher"], run["unit"]
+        tot_ct = sum(m["completion_tokens"] for m in run["tasks"].values()) or 1
+        gh = (run["bench"] or {}).get("gpu_hours")
+        for tid, m in run["tasks"].items():
+            pr = next((r for r in plan["routes"] if r["task"] == tid and r["group"] == group_of[unit]), None)
+            route = f"{tid} / {pr['generator']}" if pr else tid
+            A = agg[route][t]
+            A["n"] += m["instances"]
+            A["status"].update(m["status"])
+            A["first_ok"] += m["first_attempt_ok"]
+            A["requests"] += m["requests"]
+            A["cost"] += m["cost"]
+            A["completion_tokens"] += m["completion_tokens"]
+            A["prompt_tokens"] += m["prompt_tokens"]
+            if gh is not None:
+                A["gpu_hours"] += gh * m["completion_tokens"] / tot_ct      # the unit's GPU time, by decode share
+            elif not plan["teachers"][t]["hosted"]:
+                A["gpu_known"] = False
+            acc = set(m["accepted_ids"])
+            first_ok = set(m["first_ok_ids"])
+            for iid in m["all_ids"]:
+                cid = iid if group_of[unit] == "a" else f"{iid}@{group_of[unit]}"
+                j = (judg.get(cid) or {}).get(t)
+                if iid not in acc:
+                    A["outcome"][cid] = 0.0                # rejected / skipped / unfinished: no usable target
+                elif j is not None:
+                    A["outcome"][cid] = 1.0 if j["usable"] else 0.0
+                    A["overall"][cid] = float(j["overall"])
+                else:
+                    A["judged_missing"] += 1             # accepted but no valid judgement: missing, not 0
+                fj = (first_j.get(cid) or {}).get(t)
+                if fj is None and first_j and iid in first_ok:
+                    fj = j                               # accepted at attempt 1: the first answer is the final one
+                if fj is not None:
+                    A["first_usable"][cid] = 1.0 if fj["usable"] else 0.0
+    L = [f"# {plan['benchmark_version']}: results\n",
+         f"Generated by `scripts/teacher_routes_bench.py report2`. Baseline: `{baseline}`. "
+         "acc / rej / skip: final statuses; first-ok: every part valid at attempt 1; retries: requests per "
+         "instance minus 1 (multi-part routes count each part); usable: share of validly judged accepted targets "
+         "the judge would keep; yield: usable accepted targets per case with a known outcome (rejected or skipped "
+         "count 0; accepted targets without a valid judgement are *missing* and left out, listed in the column); "
+         "first usable: the judge's verdict on the first answers (separate diagnostic); cost per 1k usable: "
+         "API $ or GPU-hours (the unit's teacher wall time × GPUs, shared among its routes by completion "
+         "tokens).\n"]
+    if mech.get("missing"):
+        L.append(f"**Missing runs** (not run yet; their cases count as missing, not rejected): {', '.join(mech['missing'])}\n")
+    inc = [k for k, r in mech["runs"].items() if r["status"] != "complete"]
+    if inc:
+        L.append("**Incomplete or mismatched runs:** " + ", ".join(f"{k} ({mech['runs'][k]['status']})" for k in inc) + "\n")
+    L += ["## Per route and teacher\n",
+          "| route | teacher | n | acc | rej | skip | first-ok | retries | judged | missing judg. | overall | usable | yield | first usable | tok in/out per case | $ per 1k usable | GPU-h per 1k usable |",
+          "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---:|---|---:|---:|"]
+    for route in sorted(agg):
+        for t in teachers:
+            A = agg[route].get(t)
+            if not A or not A["n"]:
+                continue
+            n = A["n"]
+            ys = list(A["outcome"].values())
+            usable_n = sum(ys)
+            judged = len(A["overall"])
+            ov = list(A["overall"].values())
+            ucount = sum(A["outcome"][c] for c in A["overall"])
+            per_usable_cost = A["cost"] / usable_n * 1000 if usable_n and A["cost"] else None
+            per_usable_gpu = A["gpu_hours"] / usable_n * 1000 if usable_n and A["gpu_hours"] and A["gpu_known"] else None
+            fu = list(A["first_usable"].values())
+            L.append(f"| `{route}` | {t} | {n} | {A['status'].get('accepted', 0)} | {A['status'].get('rejected', 0)} "
+                     f"| {A['status'].get('skipped', 0)} | {A['first_ok'] / n:.0%} | {A['requests'] / n - 1:.2f} | {judged} "
+                     f"| {A['judged_missing']} | {fmt_ci(boot_ci(ov))} | {(ucount / judged) if judged else float('nan'):.0%} "
+                     f"| {fmt_ci(boot_ci(ys))} | {(sum(fu) / len(fu)) if fu else float('nan'):.0%} "
+                     f"| {A['prompt_tokens'] / n:,.0f} / {A['completion_tokens'] / n:,.0f} "
+                     f"| {per_usable_cost if per_usable_cost is not None else float('nan'):.3f} "
+                     f"| {per_usable_gpu if per_usable_gpu is not None else float('nan'):.3f} |")
+    others = [t for t in teachers if t != baseline]
+    L += [f"\n## Paired differences against `{baseline}`\n",
+          "Δ overall: on cases where both have a validly judged accepted target; Δ yield: usable (1/0) on cases where "
+          "both outcomes are known. 95 % paired bootstrap intervals; * marks an interval excluding 0.\n",
+          "| route | teacher | Δ overall | Δ yield |", "|---|---|---|---|"]
+    pooled = defaultdict(lambda: {"ov": [], "y": []})
+    for route in sorted(agg):
+        B = agg[route].get(baseline)
+        if not B:
+            continue
+        for t in others:
+            O = agg[route].get(t)
+            if not O:
+                continue
+            d_ov = [O["overall"][c] - B["overall"][c] for c in sorted(set(O["overall"]) & set(B["overall"]))]
+            d_y = [O["outcome"][c] - B["outcome"][c] for c in sorted(set(O["outcome"]) & set(B["outcome"]))]
+            pooled[t]["ov"] += d_ov
+            pooled[t]["y"] += d_y
+            L.append(f"| `{route}` | {t} | {paired_boot(d_ov)} | {paired_boot(d_y)} |")
+    for t in others:
+        L.append(f"| **all routes (pooled cases)** | {t} | {paired_boot(pooled[t]['ov'])} | {paired_boot(pooled[t]['y'])} |")
+    L += ["\n## Throughput and cost per run\n",
+          "| run | teacher | model | status | teacher wall s | requests | tok in / out | out tok/s | GPUs | GPU-h | API $ |",
+          "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for key, run in sorted(mech["runs"].items()):
+        b = run["bench"] or {}
+        u = b.get("usage") or {}
+        ts = b.get("teacher_s")
+        L.append(f"| {key} | {run['teacher']} | {b.get('model') or ''} | {run['status']} | {ts if ts is not None else '–'} "
+                 f"| {u.get('answers', 0)} | {u.get('prompt_tokens', 0):,} / {u.get('completion_tokens', 0):,} "
+                 f"| {(u.get('completion_tokens', 0) / ts) if ts else float('nan'):.1f} | {((b.get('server') or {}).get('gpus')) or '–'} "
+                 f"| {b.get('gpu_hours') if b.get('gpu_hours') is not None else '–'} | {u.get('cost', 0.0):.4f} |")
+    L += ["\n## Missing and invalid judgements\n"]
+    probs = Counter(p.split(":")[0][:50] for by in jbad.values() for p in by.values())
+    per_t = Counter(t for by in jbad.values() for t in by)
+    L.append(f"{sum(per_t.values())} candidate judgements invalid or failed (missing data): "
+             + (", ".join(f"{k} {v}" for k, v in probs.most_common(6)) or "none")
+             + ("; per teacher: " + ", ".join(f"{t} {n}" for t, n in per_t.most_common()) if per_t else "") + ".")
+    if second:
+        ag = agreement(judg, second)
+        L += ["\n## Second judge (agreement on its subset)\n", "```json", json.dumps(ag, indent=1), "```"]
+    for g in a.gold or []:
+        data = json.loads(Path(g).read_text(encoding="utf-8"))
+        L.append(f"\n## Gold / reference: {Path(g).name}\n")
+        if "summary" in data:                    # gold-translate
+            L.append("```json\n" + json.dumps(data["summary"], indent=1, ensure_ascii=False) + "\n```")
+        else:                                    # gold-morph: run -> task -> agreement
+            L.append("| run | task | records | UPOS acc | lemma acc | feature acc |")
+            L.append("|---|---|---|---:|---:|---:|")
+            for run, by in sorted(data.items()):
+                for tid, v in sorted(by.items()):
+                    if not isinstance(v, dict) or "records" not in v:
+                        continue
+                    L.append(f"| {run} | `{tid}` | {dict(v['records'])} | {v.get('upos_accuracy', '–')} "
+                             f"| {v.get('lemma_accuracy', '–')} | {v.get('feature_accuracy', '–')} |")
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text("\n".join(L) + "\n", encoding="utf-8")
+    print(f"wrote {a.out}")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -836,5 +2236,80 @@ if __name__ == "__main__":
     p.add_argument("--alt-dir", nargs="+", help="judgements of the same cases with candidates shown as targets")
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_report)
+    # ------------------------------------------------------------------ teacher-routes-0.2 (full benchmark)
+    p = sub.add_parser("inventory2", help="re-runnable inventory of every generation config (0.2)")
+    p.add_argument("--out", required=True)
+    p.add_argument("--json", help="also the rows as JSON")
+    p.add_argument("--selection", default=SELECTION_DEFAULT, help="marks the selected routes")
+    p.set_defaults(fn=cmd_inventory2)
+    p = sub.add_parser("plan", help="resolve the selection; one run config per unit and teacher + plan.json")
+    p.add_argument("--selection", default=SELECTION_DEFAULT)
+    p.add_argument("--out", required=True, help="config directory, e.g. $G/tb142x-configs")
+    p.set_defaults(fn=cmd_plan)
+    p = sub.add_parser("run", help="one benchmark run: case building (no --cases) or a teacher on frozen cases")
+    p.add_argument("--config", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--cases", help="the unit's case run (the baseline's run directory)")
+    p.add_argument("--manifest", help="frozen cases.jsonl: the case run's instances must match it")
+    p.add_argument("--server-record", help="server record JSON/YAML (gpus, gpu_type, host, ...)")
+    p.add_argument("--plan", help="plan.json: the teacher's server record if --server-record is not given")
+    p.add_argument("--base-url")
+    p.add_argument("--concurrency", type=int)
+    p.add_argument("--max-rounds", type=int, default=10)
+    p.set_defaults(fn=cmd_run)
+    p = sub.add_parser("freeze", help="freeze the case set from the case runs (cases, exclusions, manifest)")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--root", required=True, help="directory of the run directories ($G)")
+    p.add_argument("--out", required=True, help="e.g. benchmark/teacher-routes-0.2")
+    p.add_argument("--register", action="store_true", help="add exclusions.json to benchmark/extra_exclusions.yaml")
+    p.add_argument("--registry", help=argparse.SUPPRESS)
+    p.add_argument("--allow-unfinished", action="store_true")
+    p.set_defaults(fn=cmd_freeze)
+    p = sub.add_parser("check", help="completeness and pairing of every planned run")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--root", required=True)
+    p.add_argument("--strict", action="store_true", help="exit 1 unless every run is complete and paired")
+    p.set_defaults(fn=cmd_check)
+    p = sub.add_parser("evaluate2", help="mechanical results of every planned run")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--root", required=True)
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_evaluate2)
+    p = sub.add_parser("judge2-requests", help="judge requests for one judge endpoint (policy-checked)")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--root", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--endpoint", required=True, help="the judge's endpoint config (decides hosted vs local)")
+    p.add_argument("--base-url")
+    p.add_argument("--show", choices=["canonical", "raw", "first"], default="canonical")
+    p.add_argument("--access", choices=["open", "local_only", "all"], default="all")
+    p.add_argument("--fraction", type=float, default=1.0, help="stable subset of the cases (second judge)")
+    p.add_argument("--teachers", nargs="*")
+    p.add_argument("--tasks", nargs="*")
+    p.add_argument("--seed", type=int, default=142)
+    p.add_argument("--max-output-tokens", type=int, default=4000)
+    p.set_defaults(fn=cmd_judge2_requests)
+    p = sub.add_parser("gold-morph", help="morphology routes against UD gold")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--root", required=True)
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_gold_morph)
+    p = sub.add_parser("gold-translate", help="production translate prompt on bench-0.2 references (local only)")
+    p.add_argument("--cases", required=True, help="bench-0.2 cases.jsonl.gz")
+    p.add_argument("--endpoint", required=True)
+    p.add_argument("--base-url")
+    p.add_argument("--concurrency", type=int)
+    p.add_argument("--n", type=int, help="at most this many cases")
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_gold_translate)
+    p = sub.add_parser("report2", help="the 0.2 report")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--mechanical", required=True)
+    p.add_argument("--judge", nargs="*", help="DIR[,DIR...]:KEY primary judgements (several: hosted open + local)")
+    p.add_argument("--first", nargs="*", help="DIR[,DIR...]:KEY judgements of the first answers (--show first)")
+    p.add_argument("--second", help="DIR[,DIR...]:KEY second-judge subset")
+    p.add_argument("--gold", nargs="*", help="gold-morph / gold-translate outputs")
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_report2)
     args = ap.parse_args()
     args.fn(args)

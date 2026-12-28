@@ -18,12 +18,16 @@ from ..interfaces import LocalGenerator, Reject
 from ..sample import SpecError
 from ..schema import make_instance, source_ref
 from ..transforms import apply as apply_transform
+from . import ud
 from .common import DetSampler, blocks_window, clean_kind, configured_values, main_text
 
 CONNECTIVES = {"proto", "však", "avšak", "ale", "protože", "neboť", "tedy", "totiž", "také", "pak", "potom",
                "proto", "přesto", "zatímco", "aby", "když", "jestliže", "pokud", "nebo", "ani", "jenž", "který",
                "která", "které", "což", "kde", "kdy", "jako", "než", "tak", "takže", "ačkoli", "i", "a"}
-MAX_GAPS = {"word": 3, "sentence": 2, "paragraph": 1}
+MAX_GAPS = {"word": 3, "phrase": 2, "sentence": 2, "paragraph": 1}
+PHRASE_WORDS = (2, 5)
+PHRASE_HEADS = ("NOUN", "PROPN")
+PHRASE_INNER = {"NOUN", "PROPN", "ADJ", "ADP", "DET", "PRON", "ADV", "CCONJ"}       # no verbs, numerals, punctuation
 
 
 def _word_gaps(text: str, n: int, rng) -> list[tuple[int, int]]:
@@ -43,11 +47,60 @@ def _word_gaps(text: str, n: int, rng) -> list[tuple[int, int]]:
     return sorted(out)
 
 
+def _phrase_gaps(doc: dict, span: tuple[int, int], n: int, rng) -> list[tuple[int, int]]:
+    """gap_unit phrase (#28), UD treebank documents only: a nominal phrase of the manual
+    dependencies (a noun or proper noun with its whole subtree, PHRASE_WORDS words, contiguous,
+    of nouns, adjectives, prepositions, determiners, pronouns, adverbs and conjunctions only: no
+    verb, numeral or punctuation, so no clause or new number is masked) that is not the start of
+    its sentence and whose head lemma occurs elsewhere in the passage (the context constrains
+    it). Offsets relative to the span; gaps 40 characters apart."""
+    from .syntax import Tree, _sentence_tokens
+    sents = [(a, b) for (a, b), _ in (ud.sentences(doc) or []) if a >= span[0] and b <= span[1]]
+    toks_of = []
+    for a, b in sents:
+        toks = _sentence_tokens(doc, (a, b))
+        if toks:
+            toks_of.append((a, toks))
+    lemmas: dict[str, int] = {}
+    for _, toks in toks_of:
+        for t in toks:
+            lemmas[t["lemma"].lower()] = lemmas.get(t["lemma"].lower(), 0) + 1
+    cands = []
+    for a, toks in toks_of:
+        try:
+            tree = Tree(toks)
+        except ValueError:
+            continue
+        for k, t in enumerate(toks):
+            if t["upos"] not in PHRASE_HEADS or t["deprel"] in ("flat", "fixed", "compound", "flat:foreign") \
+                    or lemmas.get(t["lemma"].lower(), 0) < 2:
+                continue
+            sub = sorted(tree.subtree(k))
+            if not PHRASE_WORDS[0] <= len(sub) <= PHRASE_WORDS[1] or sub[-1] - sub[0] + 1 != len(sub) or sub[0] == 0:
+                continue
+            if any(toks[j]["upos"] not in PHRASE_INNER for j in sub if j != k):
+                continue
+            if toks[sub[0]]["upos"] in ("CCONJ", "ADV") or toks[sub[-1]]["upos"] in ("CCONJ", "ADP"):
+                continue
+            x, y = a + toks[sub[0]]["start"] - span[0], a + toks[sub[-1]]["end"] - span[0]
+            cands.append((x, y))
+    rng.shuffle(cands)
+    out: list[tuple[int, int]] = []
+    for x, y in cands:
+        if len(out) >= n:
+            break
+        if all(y + 40 < c or x > d + 40 for c, d in out):
+            out.append((x, y))
+    return sorted(out)
+
+
 class InfillGaps(DetSampler):
     """Passages of clean contemporary or historical text with n_gaps masked units
-    (transform mask_gaps). gap_unit phrase (needs a parser) and continuation are not generated."""
+    (transform mask_gaps). gap_unit phrase (#28) only in UD treebank documents (_phrase_gaps).
+    continuation is not generated: gen.continue (#137) continues a passage with its human-written
+    original."""
     name = "infill_gaps"
-    version = "1"
+    version = "2"           # 2: phrase gaps (#28)
     SUPPORTED = {"gap_unit": tuple(MAX_GAPS)}
 
     def check_spec(self, task, spec):
@@ -78,6 +131,10 @@ class InfillGaps(DetSampler):
             return None
         if unit == "word":
             gaps = _word_gaps(raw, n, rng)
+        elif unit == "phrase":
+            if ud.sentences(doc) is None:
+                return None
+            gaps = _phrase_gaps(doc, span, n, rng)
         elif unit == "sentence":
             ss = [(a - span[0], b - span[0]) for a, b in units.sentence_spans(doc["text"], *span)]
             firsts = {a - span[0] for a, _ in units.block_spans(doc["text"]) if span[0] <= a < span[1]}

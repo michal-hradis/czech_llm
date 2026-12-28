@@ -136,22 +136,67 @@ class DocumentOrder(ReorderTarget):
 
 # ----------------------------------------------------------------------------- split
 
+CLAUSE_GAP = re.compile(r"^[\s,;–—-]*$")
+
+
+def clause_segments(doc: dict, span: tuple[int, int]) -> list[tuple[int, int]] | None:
+    """seg.split unit clause (#28): the clauses of one UD sentence (czech_gen.det.syntax.clauses:
+    main and subordinate clauses from the manual dependencies, the same rules as
+    morph.syntax_constituents) as absolute segments that tile the sentence, each cut where the next
+    clause begins (the separating comma stays with the clause before it). None unless the sentence
+    has at least two clauses, every clause is contiguous, and only commas, semicolons, dashes and
+    spaces stand between them; never with quotation marks, a colon or an abbreviation."""
+    from . import syntax
+    toks = syntax._sentence_tokens(doc, span)
+    if not toks:
+        return None
+    if any(t["form"] in syntax.QUOTES for t in toks) or any(t["feats"].get("Abbr") == "Yes" for t in toks):
+        return None
+    res = syntax.clauses(toks, syntax.CLAUSES)
+    if isinstance(res, str):
+        return None
+    cl = sorted(x for v in res.values() for x in v)
+    if len(cl) < 2:
+        return None
+    text = doc["text"][span[0]:span[1]]
+    for (_, e), (s2, _) in zip(cl, cl[1:]):
+        if s2 < e or not CLAUSE_GAP.match(text[e:s2]):
+            return None
+    if text[:cl[0][0]].strip() or re.search(r"\w", text[cl[-1][1]:]):
+        return None
+    cuts = [0] + [s2 for s2, _ in cl[1:]] + [len(text)]
+    out = []
+    for a, b in zip(cuts, cuts[1:]):
+        seg = text[a:b].strip()
+        if not seg:
+            return None
+        a2 = a + text[a:b].index(seg)
+        out.append((span[0] + a2, span[0] + a2 + len(seg)))
+    return out
+
+
 class SplitUnits(DetSampler):
-    """seg.split, input_layout single_line: consecutive segments joined into one line.
+    """seg.split: consecutive segments joined into one line (input_layout single_line), or laid out
+    as a narrow column whose line breaks are not segment boundaries (ocr_lines, #28: transform
+    column, without hyphenation, so every segment is the column's words up to whitespace).
 
     unit=sentence: UD documents only, so the boundaries are the treebank's gold sentence
     segmentation (including abbreviations and ordinals). A share of the inputs (spec
     single_share, default 0.08) is one sentence that contains a non-final period.
-    unit=paragraph: whole paragraphs of clean text (the source's blank-line breaks)."""
+    unit=paragraph: whole paragraphs of clean text (the source's blank-line breaks).
+    unit=clause (#28): one UD sentence of two or more clauses (clause_segments), single_line only
+    (a column of one sentence would be nearly all layout)."""
     name = "split_units"
-    version = "1"
-    SUPPORTED = {"unit": ("sentence", "paragraph"), "input_layout": ("single_line",)}
+    version = "2"           # 2: unit clause, input_layout ocr_lines (#28)
+    SUPPORTED = {"unit": ("sentence", "paragraph", "clause"), "input_layout": ("single_line", "ocr_lines")}
 
     def make(self, ctx, task, spec, doc, stratum):
         params = self.params(ctx, task, spec, doc)
         unit = params["unit"]
         u = ctx.u(task["id"], "pos", doc["id"])
         lo, hi = spec["length_words"]
+        if unit == "clause" and params.get("input_layout") == "ocr_lines":
+            return None
         if unit == "sentence":
             sents = ud.sentence_spans(doc)
             if not sents:
@@ -188,14 +233,37 @@ class SplitUnits(DetSampler):
             span = _pick(cands, u)
             if not span:
                 return None
+        elif unit == "clause":
+            sents = ud.sentence_spans(doc)
+            if not sents or doc.get("genre") == "spoken":
+                return None
+            order = sorted(range(len(sents)), key=lambda k: ctx.u(task["id"], "clause", doc["id"], k))
+            span = None
+            for k in order[:int(spec.get("tries", 15))]:
+                a, b = sents[k]
+                if "\n" in doc["text"][a:b] or not lo <= len(words(doc["text"][a:b])) <= hi:
+                    continue
+                if clause_segments(doc, (a, b)):
+                    span = (a, b)
+                    break
+            if span is None:
+                return None
         else:
             raise ValueError(f"{self.name}: unit={unit} is not generated")
         raw = doc["text"][span[0]:span[1]]
         if not looks_clean(raw):
             return None
-        tp = {"keep_paragraphs": False}
-        text = apply_transform("join_lines", raw, tp)
-        derived = [{"field": "text", "kind": "transform", "transform": "join_lines", "params": tp}] if text != raw else []
+        if params.get("input_layout") == "ocr_lines":
+            # the joined segments as one column: paragraph breaks are not shown either
+            tp = {"width": ctx.rng(task["id"], "width", doc["id"]).randint(30, 60)}
+            text = apply_transform("column", raw, tp)
+            if "\n" not in text:
+                return None
+            derived = [{"field": "text", "kind": "transform", "transform": "column", "params": tp}]
+        else:
+            tp = {"keep_paragraphs": False}
+            text = apply_transform("join_lines", raw, tp)
+            derived = [{"field": "text", "kind": "transform", "transform": "join_lines", "params": tp}] if text != raw else []
         return make_instance(task_id=task["id"], parameters=params, input={"text": text},
                              sources=[source_ref(doc, span, "main", "text")], sampler=self.info(), seed=ctx.seed,
                              strata=stratum, derived=derived)
@@ -206,18 +274,22 @@ def _collapse(s: str) -> str:
 
 
 class GoldSegments(LocalGenerator):
-    """The segments of the source span: UD gold sentences (unit sentence) or the source's
-    paragraph blocks (unit paragraph), with whitespace collapsed as in the input."""
+    """The segments of the source span: UD gold sentences (unit sentence), the source's paragraph
+    blocks (unit paragraph) or the UD clauses (unit clause, clause_segments), with whitespace
+    collapsed as in the input (whose ocr_lines layout breaks are not boundaries)."""
     name = "gold_segments"
-    version = "1"
+    version = "2"           # 2: clauses, ocr_lines (#28)
     method = "deterministic"
     tools = {"ud_czech": ud.version()}
 
     def target(self, instance):
         s = instance["sources"][0]
         doc = self.pool.get(s["doc_id"])
-        if instance["parameters"]["unit"] == "sentence":
+        unit = instance["parameters"]["unit"]
+        if unit == "sentence":
             spans = [x for x in (ud.sentence_spans(doc) or []) if x[0] >= s["start"] and x[1] <= s["end"]]
+        elif unit == "clause":
+            spans = clause_segments(doc, (s["start"], s["end"])) or []
         else:
             spans = [x for x in units.block_spans(doc["text"]) if x[0] >= s["start"] and x[1] <= s["end"]]
         if not spans:
@@ -226,10 +298,12 @@ class GoldSegments(LocalGenerator):
 
     def validate(self, rec, target):
         p = []
-        if " ".join(target["segments"]) != rec["input"]["text"]:
+        if " ".join(target["segments"]) != _collapse(rec["input"]["text"]):
             p.append("the segments joined by a space are not the input")
         if any(not x.strip() for x in target["segments"]):
             p.append("an empty segment")
+        if rec["parameters"].get("unit") == "clause" and len(target["segments"]) < 2:
+            p.append("unit clause with fewer than two clauses")
         return p
 
 
@@ -264,6 +338,35 @@ def distractor_sentence(ctx, task, doc, item_words, purpose: str):
               and other["text"][s[0]:s[1]][:1].isupper()]
         if ss:
             return other, ss[rng.randrange(len(ss))]
+    return None
+
+
+PARAGRAPH_WORDS = (12, 150)      # words of a paragraph item (seg.intruder / seg.insertion_point unit paragraph)
+
+
+def paragraph_runs(text: str, n: int, item_words: tuple[int, int] = PARAGRAPH_WORDS) -> list[list[tuple[int, int]]]:
+    """Runs of n consecutive paragraph blocks, each a good single-line item (no list items or
+    headings: an item ends like a sentence), all distinct."""
+    blocks = units.block_spans(text)
+    ok = [_good_item(text[a:b], *item_words) and text[a:b].rstrip()[-1:] in ".!?…\"“”)" for a, b in blocks]
+    return [blocks[k:k + n] for k in range(len(blocks) - n + 1)
+            if all(ok[k:k + n]) and len({text[a:b] for a, b in blocks[k:k + n]}) == n]
+
+
+def distractor_paragraph(ctx, task, doc, purpose: str, item_words: tuple[int, int] = PARAGRAPH_WORDS):
+    """A paragraph (a good item ending like a sentence) of another document of the same split,
+    period, genre and text origin (another split component); easy difficulty only (#28)."""
+    cands = _distractor_index(ctx.pool).get((doc.get("period"), doc.get("genre"), doc["text_origin"]), [])
+    rng = ctx.rng(task["id"], purpose, doc["id"])
+    for _ in range(12):
+        if not cands:
+            return None
+        other = cands[rng.randrange(len(cands))]
+        if other["component"] == doc["component"]:
+            continue
+        ps = [r[0] for r in paragraph_runs(other["text"], 1, item_words) if other["text"][r[0][0]:r[0][1]][:1].isupper()]
+        if ps:
+            return other, ps[rng.randrange(len(ps))]
     return None
 
 
@@ -366,7 +469,8 @@ def similar_sentence(ctx, task, doc, host: list[str], purpose: str):
 # ----------------------------------------------------------------------------- intruder
 
 class IntruderItems(DetSampler):
-    """seg.intruder, unit sentence: 3-9 consecutive sentences of one paragraph in document order,
+    """seg.intruder, unit sentence: 3-9 consecutive sentences of one paragraph in document order
+    (unit paragraph, #28: 3-6 consecutive paragraphs of clean text, easy difficulty only),
     with one sentence of another document inserted at a non-initial position; with may_be_none,
     a share (spec none_share, default 0.15) has none. difficulty easy: a random sentence of a
     document of the same period, genre and text origin (distractor_sentence); hard (#136): a
@@ -375,9 +479,9 @@ class IntruderItems(DetSampler):
     is hard, but an unconfigured difficulty stays easy: hard must be configured (the configs
     written before #136 meant easy)."""
     name = "intruder_items"
-    version = "2"
+    version = "3"           # 3: unit paragraph (#28)
     ITEM_WORDS = (4, 40)
-    SUPPORTED = {"unit": ("sentence",), "difficulty": ("easy", "hard")}
+    SUPPORTED = {"unit": ("sentence", "paragraph"), "difficulty": ("easy", "hard")}
 
     def make(self, ctx, task, spec, doc, stratum):
         if doc["text_origin"] not in TEXT_ORIGINS_WITH_SENTENCES:
@@ -385,6 +489,8 @@ class IntruderItems(DetSampler):
         params = self.params(ctx, task, spec, doc)
         if configured_values(spec, "difficulty") is None:
             params["difficulty"] = "easy"      # hard must be asked for (configs before #136 meant easy)
+        if params.get("unit") == "paragraph":
+            return self._paragraphs(ctx, task, spec, doc, stratum, params)
         rng = ctx.rng(task["id"], "n", doc["id"])
         n = rng.randint(*spec.get("n_items", [3, 9]))
         spans = _pick(sentence_runs(doc["text"], n, self.ITEM_WORDS), ctx.u(task["id"], "pos", doc["id"]))
@@ -405,6 +511,30 @@ class IntruderItems(DetSampler):
         if x is None or not words_ok([joined, x[0]["text"][x[1][0]:x[1][1]]], spec):
             return None
         pos = rng.randint(1, n)                        # never first
+        return _items_instance(ctx, task, doc, stratum, spans, list(range(n)), params, self, extra=(pos, *x))
+
+    def _paragraphs(self, ctx, task, spec, doc, stratum, params):
+        """unit paragraph (#28): 3-6 consecutive paragraphs and one paragraph of another document
+        (distractor_paragraph), easy difficulty only (BM25 neighbours are retrieved per sentence)."""
+        if params.get("difficulty") == "hard" or clean_kind(doc) is None:
+            return None
+        rng = ctx.rng(task["id"], "n", doc["id"])
+        n = rng.randint(*spec.get("n_paragraphs", [3, 6]))
+        spans = _pick(paragraph_runs(doc["text"], n), ctx.u(task["id"], "pos", doc["id"]))
+        if not spans:
+            return None
+        joined = "\n\n".join(doc["text"][a:b] for a, b in spans)
+        if not ctx.text_ok(joined, spec) or not looks_clean(joined):
+            return None
+        none = params.get("may_be_none") and ctx.u(task["id"], "none", doc["id"]) < spec.get("none_share", 0.15)
+        if none:
+            if not words_ok([joined], spec):
+                return None
+            return _items_instance(ctx, task, doc, stratum, spans, list(range(n)), params, self)
+        x = distractor_paragraph(ctx, task, doc, "intruder")
+        if x is None or not words_ok([joined, x[0]["text"][x[1][0]:x[1][1]]], spec):
+            return None
+        pos = rng.randint(1, n)
         return _items_instance(ctx, task, doc, stratum, spans, list(range(n)), params, self, extra=(pos, *x))
 
 
@@ -441,25 +571,31 @@ ANCHOR_START = re.compile(r"^(Proto|Však|Avšak|Ale|Pak|Potom|Poté|Tento|Tato|
 
 
 class InsertionGaps(DetSampler):
-    """seg.insertion_point, unit sentence: n+1 consecutive sentences of one paragraph; one is
+    """seg.insertion_point, unit sentence: n+1 consecutive sentences of one paragraph (unit
+    paragraph, #28: n+1 consecutive paragraphs of clean text, 3-5 shown, with the markers and
+    paragraphs separated by blank lines); one is
     removed (preferably one anchored by a connective or a demonstrative at its start) and the
     remaining n are shown with gap markers [1] ... [n+1] (transform gap_markers); the removed
     sentence is the `sentence` input. With may_be_none, a share (spec none_share, default 0.1)
     shows all sentences and a sentence of another document instead."""
     name = "insertion_gaps"
-    version = "1"
+    version = "2"           # 2: unit paragraph (#28)
     ITEM_WORDS = (4, 40)
-    SUPPORTED = {"unit": ("sentence",)}
+    SUPPORTED = {"unit": ("sentence", "paragraph")}
 
     def make(self, ctx, task, spec, doc, stratum):
         if doc["text_origin"] not in TEXT_ORIGINS_WITH_SENTENCES:
             return None
         params = self.params(ctx, task, spec, doc)
+        para = params.get("unit") == "paragraph"
+        if para and clean_kind(doc) is None:
+            return None
         rng = ctx.rng(task["id"], "n", doc["id"])
-        n = rng.randint(*spec.get("n_sentences", [3, 9]))
+        n = rng.randint(*spec.get("n_paragraphs" if para else "n_sentences", [3, 5] if para else [3, 9]))
         none = params.get("may_be_none") and ctx.u(task["id"], "none", doc["id"]) < spec.get("none_share", 0.1)
-        spans = _pick(sentence_runs(doc["text"], n if none else n + 1, self.ITEM_WORDS),
-                      ctx.u(task["id"], "pos", doc["id"]))
+        runs = paragraph_runs(doc["text"], n if none else n + 1) if para else \
+            sentence_runs(doc["text"], n if none else n + 1, self.ITEM_WORDS)
+        spans = _pick(runs, ctx.u(task["id"], "pos", doc["id"]))
         if not spans:
             return None
         span = (spans[0][0], spans[-1][1])
@@ -468,7 +604,8 @@ class InsertionGaps(DetSampler):
             return None
         rel = [[a - span[0], b - span[0]] for a, b in spans]
         if none:
-            x = distractor_sentence(ctx, task, doc, self.ITEM_WORDS, "insertion")
+            x = distractor_paragraph(ctx, task, doc, "insertion") if para else \
+                distractor_sentence(ctx, task, doc, self.ITEM_WORDS, "insertion")
             if x is None:
                 return None
             removed, sdoc, sspan, role = -1, x[0], x[1], "distractor"
@@ -480,6 +617,8 @@ class InsertionGaps(DetSampler):
         if not words_ok([raw, sdoc["text"][sspan[0]:sspan[1]]] if none else [raw], spec):
             return None                 # the whole input: the shown sentences plus the one to insert
         tp = {"units": rel, "removed": removed}
+        if para:
+            tp["joiner"] = "\n\n"      # paragraphs and markers on lines of their own
         text = apply_transform("gap_markers", raw, tp)
         return make_instance(task_id=task["id"], parameters=params,
                              input={"text": text, "sentence": sdoc["text"][sspan[0]:sspan[1]]},

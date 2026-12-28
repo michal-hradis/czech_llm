@@ -42,8 +42,11 @@ from ..pool import _WIKIPEDIA_FOOTER
 from ..schema import item_id, make_instance, source_ref
 from .common import DetSampler
 
-VERSION = "1"
-_LIFE = re.compile(r"^[^.]{0,160}?\((?:\*|†|asi |kolem |cca |\d{1,2}\. \w+ )?\s*\d{3,4}")
+VERSION = "2"
+# life dates in the parenthesis after the name: "(* 1950)", "(1878–1949)", "(* 3. února 1893 Praha",
+# "(asi 1450", "(rozená Nová; * 5. 3. 1901"
+_LIFE = re.compile(r"^[^.]{0,160}?\((?:[^()]{0,60}?;\s*)?(?:\*|†)?\s*(?:asi |kolem |cca )?"
+                   r"(?:\d{1,2}\.\s*(?:\d{1,2}\.|[^\W\d]+)\s*)?\d{3,4}")
 _QUAL = re.compile(r"\s*\(([^()]*)\)$")
 _UPPER = "A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ"
 _INDEX: dict = {}
@@ -71,8 +74,11 @@ def lead_span(text: str) -> tuple[int, int] | None:
 
 
 def is_person(title: str, lead: str) -> bool:
+    """A 2-4 word capitalized title whose first sentence gives life dates after the name and does
+    not describe a place (Moravský Beroun (1869–1910 jen Beroun) je moravské město)."""
     toks = base_title(title).split()
-    return 2 <= len(toks) <= 4 and all(re.match(f"[{_UPPER}]", w) for w in toks) and bool(_LIFE.search(lead))
+    return 2 <= len(toks) <= 4 and all(re.match(f"[{_UPPER}]", w) for w in toks) and bool(_LIFE.search(lead)) \
+        and not _PLACE_LEAD.search(lead)
 
 
 def surname_stem(sur: str) -> str:
@@ -125,6 +131,14 @@ _NOT_PERSON_BEFORE = re.compile(r"(?:firm[ayuoě]\w*|společnost\w*|závod\w*|ul
                                 r"cen[auyě]|nadac\w*|ateliér\w*|hotel\w*|kavárn\w*)\s+$", re.I)
 
 
+# an adjectival surname (Kinský, Španělský, Nováková's -ská) is the person only with a singular
+# adjectival ending; the stem with a noun ending is often a land (Španělsko, Sasku, Dánsku)
+_ADJ_SURNAME = re.compile(r"[sc]k[ýá]$|zk[ýá]$")
+_ADJ_SINGULAR = frozenset("ý ého ému ým á é ou".split())
+# plural endings of a surname: the family or several people (Kinských, Fürstenbergů, Novákové, Novákům)
+_PLURAL = frozenset("ů ové ých ům ými".split())
+
+
 def find_mentions(text: str, a: int, b: int, art: dict) -> list[tuple[int, int]]:
     """Mentions of the article's subject in text[a:b] (absolute offsets); full-name mentions of a
     person first."""
@@ -136,8 +150,14 @@ def find_mentions(text: str, a: int, b: int, art: dict) -> list[tuple[int, int]]
         stem = surname_stem(sur)
         if len(stem) < 3:
             return []
+        adjectival = bool(_ADJ_SURNAME.search(sur))
         for m in re.finditer(rf"(?<![\w-]){re.escape(stem)}[a-záčďéěíňóřšťúůýž]{{0,4}}(?![\w-])", seg):
             s, e = m.start(), m.end()
+            ending = m.group(0)[len(stem):]
+            if adjectival and ending not in _ADJ_SINGULAR:
+                continue                        # Španělska, Sasku: the land of a territorial name (Karel Španělský)
+            if ending in _PLURAL:
+                continue                        # Kinských, Fürstenbergů, Novákové: the family, not the person
             if re.match(r"\s*(?:&|a spol|[-–]\w)", seg[e:e + 8]) or _NOT_PERSON_BEFORE.search(seg[max(0, s - 20):s]):
                 continue
             if re.match(rf"\s+[{_UPPER}]", seg[e:e + 3]) and not re.match(r"\s*[.!?]", seg[e:e + 2]):

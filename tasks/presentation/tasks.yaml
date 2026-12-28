@@ -178,14 +178,37 @@ tasks:
     stated:
       - param: inflect
         text: ["Plné znění uveď ve tvaru, který vyžaduje věta.", "Rozepsané slovo vždy vyskloňuj podle kontextu.", ""]
+      - param: scope
+        when: {scope: [selected]}
+        text: ["Jde o tyto zkratky: {abbreviations}.", "Rozepsat se mají jen tyto zkratky: {abbreviations}.", "Vybrané zkratky: {abbreviations}."]
     unstated: {}
-    supported: {scope: [all], inflect: [true]}
+    supported: {scope: [all, selected], inflect: [true]}
+    core_defaults: {scope: [all]}            # #136: scope selected (an export variant) has cores of its own
+    extra_cells: [{scope: selected}]
+    input_placeholders: [abbreviations]
     input: [{field: text, kind: text}]
 
   corr.spelling_correct:
     empty: true
     partition: {}
-    stated: []
+    core_defaults: {correct_only: [all]}    # #136: the cores asking to correct everything serve correct_only all only
+    stated:
+      # correct_only (#136): only one kind of error is corrected, the others stay
+      - param: correct_only
+        when: {correct_only: [orthography]}
+        text: ["Oprav jen pravopisné chyby (i/y, mě/mně, s-/z-, ú/ů, bě/bje apod.); překlepy a chyby ve velkých písmenech ponech, jak jsou.",
+               "Zajímají mě pouze chyby v pravopisu, jako i/y nebo mě/mně. Překlepy ani velká a malá písmena neopravuj.",
+               "Uprav jen chyby proti pravopisným pravidlům (vyjmenovaná slova, mě/mně, předpony s-/z-, ú/ů); vše ostatní, i překlepy, nech beze změny."]
+      - param: correct_only
+        when: {correct_only: [typos]}
+        text: ["Oprav jen překlepy (přehozená, chybějící nebo navíc napsaná písmena); pravopisné chyby jako i/y a chyby ve velkých písmenech ponech.",
+               "Zajímají mě pouze překlepy z psaní na klávesnici. Pravopis (i/y, mě/mně) ani velká písmena neopravuj.",
+               "Uprav jen slova zkomolená překlepem; ostatní chyby nech, jak jsou."]
+      - param: correct_only
+        when: {correct_only: [capitalization]}
+        text: ["Oprav jen chyby ve velkých a malých písmenech; ostatní chyby (překlepy, i/y apod.) ponech, jak jsou.",
+               "Zajímají mě pouze velká a malá písmena. Překlepy ani jiné pravopisné chyby neopravuj.",
+               "Uprav jen psaní velkých a malých písmen, nic jiného neměň, ani když je to chybně."]
     unstated: {error_types: the kinds of errors injected; the instruction asks to correct every error, n_errors: the input shows it}
     renderings:
       exclude: {flagged_spans: the cores ask to correct; flagging without correcting is corr.ocr_flag}
@@ -239,6 +262,12 @@ tasks:
       - param: keep_paragraphs
         when: {keep_paragraphs: [true], operations: [join_lines, all]}
         text: ["Hranice odstavců zachovej.", "Odstavce oddělené prázdným řádkem ponech.", "Členění na odstavce neměň."]
+      - param: keep_paragraphs
+        when: {keep_paragraphs: [false], operations: [join_lines, all]}
+        text: ["Výsledek spoj do jediného odstavce.", "Odstavce nezachovávej, celý text dej do jednoho odstavce.", "Vrať celý text jako jeden souvislý odstavec bez prázdných řádků."]
+      - param: operations
+        when: {operations: [dehyphenate]}
+        text: ["Rozdělení do řádků jinak ponech.", "Konce řádků zachovej, jen slova spoj.", "Řádky jinak nespojuj."]
     renderings:
       require:          # a joined line would be marked as a replaced line break, an invisible edit
         inline_edit_markup: {operations: [dehyphenate, word_boundaries]}
@@ -877,7 +906,7 @@ tasks:
     input: [{field: text, kind: text}]
 
   seg.split:
-    partition: {unit: [sentence, paragraph]}
+    partition: {unit: [sentence, paragraph, clause]}
     stated: []
     unstated: {input_layout: the input shows it}
     input: [{field: text, kind: text}]
@@ -910,6 +939,27 @@ tasks:
         when: {titles: [excluded], _titled: [true]}
         text: ["Jména osob uváděj bez akademických titulů.", "Tituly jako Ing., prof. nebo Ph.D. ke jménům nepřidávej.",
                "U osob uveď jen jméno, bez titulů."]
+      # roles / organizations (#136, ner_scope_teacher): the excluded / all clauses only where a person in
+      # the text has a role or a party is mentioned (_roled, _parties; contrast projections)
+      - param: roles
+        when: {roles: [included]}
+        text: ["U každé osoby uveď i funkci, povolání nebo hodnost, pokud jsou napsány přímo u jména (např. „starosta Karel Dlouhý“, „Jan Novák, ředitel školy“), a také tituly u jména.",
+               "Osoby vypiš i s jejich funkcí či postavením, jak stojí v textu bezprostředně před jménem nebo hned za ním za čárkou (např. „ministr zahraničí Jan Lipavský“), včetně titulů.",
+               "Ke jménu osoby připoj její funkci, úřad nebo povolání, jsou-li uvedeny přímo u jména, a tituly; příbuzenské vztahy ani oslovení (pan, paní) nepřidávej."]
+      - param: roles
+        when: {roles: [excluded], _roled: [true]}
+        text: ["U osob uveď jen jméno, bez funkce nebo povolání, které stojí u jména.",
+               "Funkce, hodnosti a povolání (např. starosta, ministr) ke jménům nepřidávej.",
+               "Vypiš pouze jména osob, bez jejich funkcí."]
+      - param: organizations
+        when: {organizations: [no_parties]}
+        text: ["Politické strany a hnutí mezi organizace nepočítej a nevypisuj je.",
+               "Vynech politické strany a politická hnutí (i jejich zkratky); ostatní organizace uveď.",
+               "Zajímají mě organizace kromě politických stran."]
+      - param: organizations
+        when: {organizations: [all], _parties: [true]}
+        text: ["Mezi organizace patří i politické strany.", "Uveď všechny organizace včetně politických stran.",
+               "Politické strany a hnutí počítej také."]
     unstated: {dedup: a property of the renderings (span_list lists a string once)}
     input: [{field: text, kind: text}]
 
@@ -2209,6 +2259,38 @@ tasks:
     unstated: {n_violations: the number of violations is what the model finds, source_task: metadata}
     input: [{field: request, kind: request}, {field: response, kind: response}, {field: requirements, kind: requirements}]
 
+  eval.claim_alignment:
+    partition: {}
+    stated:
+      - param: _labels
+        note: the relation names and fields are part of the output specification
+        text:
+          - "Vztahy: shoda, částečná shoda, rozpor, navíc, chybí. U každého záznamu uveď „výrok“ (identifikátor výroku, u chybějícího tvrzení jeho identifikátor), „vztah“ a „odpovídá“ (identifikátory souvisejících tvrzení)."
+          - "Každý výrok označ jako shoda, částečná shoda, rozpor nebo navíc a připiš identifikátory tvrzení, ke kterým se vztahuje; tvrzení bez protějšku uveď se vztahem chybí."
+    unstated: {n_merged: the answer, n_missing: the number of missing claims is what the model finds,
+               n_conflicts: what the model finds, n_new: what the model finds}
+    fill: {json_keys: '"výrok", "vztah" a "odpovídá"', columns: "výrok, vztah, odpovídá",
+           line_template: "„výrok: …; vztah: …; odpovídá: …“ (identifikátory tvrzení oddělené čárkou, prázdný údaj vynech)"}
+    input: [{field: claims, kind: claims}, {field: statements, kind: statements}]
+    items_field: statements
+    fixed_ids: true
+
+  eval.pairwise_compare:
+    partition: {}
+    stated:
+      - param: _fields
+        note: the fields are part of the output specification
+        text:
+          - "U každého kritéria uveď „kritérium“ (jeho identifikátor), „A“ a „B“ (splněno, nebo nesplněno) a „chyby_A“ a „chyby_B“ (seznam chybných míst dané odpovědi, která kritérium porušují, ve tvaru „úryvek“ → „oprava“, „úryvek“ navíc nebo chybí „text“; prázdný, je-li splněno)."
+          - "Pro každé kritérium zapiš „kritérium“, hodnocení odpovědí „A“ a „B“ (splněno / nesplněno) a seznamy „chyby_A“ a „chyby_B“ s chybnými místy („úryvek“ → „oprava“, „úryvek“ navíc, chybí „text“); u splněného kritéria je seznam prázdný."
+    unstated: {source_task: metadata, n_criteria: the input shows it, outcome: the answer}
+    fill: {json_keys: '"kritérium", "A", "B", "chyby_A" a "chyby_B"', columns: "kritérium, A, B, chyby_A, chyby_B",
+           line_template: "„kritérium: …; A: …; B: …; chyby_A: …; chyby_B: …“"}
+    input: [{field: request, kind: request}, {field: response_a, kind: response_a}, {field: response_b, kind: response_b},
+            {field: criteria, kind: criteria}]
+    items_field: criteria
+    fixed_ids: true
+
   comp.retrieve_summarize:
     partition: {}
     stated:
@@ -2374,6 +2456,6 @@ tasks:
       - param: length
         when: {length: [long]}
         text: ["Rozsah: zhruba 250 až 450 slov.", "Text má mít přibližně 250–450 slov.", "Napiš delší text, asi 250 až 450 slov."]
-    unstated: {detail: the input shows it}
+    unstated: {detail: the input shows it, grounding: follows from the text type; the input shows it}
     input_placeholders: [brief]                       # instruction / constraints: the brief is the instruction
     input: [{field: points, kind: points}, {field: outline, kind: outline}, {field: summary, kind: abstract}]

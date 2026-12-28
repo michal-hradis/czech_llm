@@ -414,10 +414,12 @@ tasks:
       notes: >-
         Route synthetic: the bundle is drawn in code from explicit tables (the rename.py name
         table, towns with their locatives, occupations, invented associations); the sampled
-        document is only the sampling unit (none of its text is used). Real retrieved documents
-        with teacher-assisted consolidation are a later route.
+        document is only the sampling unit (none of its text is used). Route retrieved: real
+        passages of different documents about one person (the lead of the person's Wikipedia
+        article, windows of other articles naming the person, the lead of another person with the
+        same surname).
     parameters:
-      - {name: entity_kind, values: [person, association], description: "person: datum narození, místo narození, povolání, bydliště, datum úmrtí; association: rok založení, sídlo, předseda, počet členů, činnost"}
+      - {name: entity_kind, values: [person, association], description: "person: datum narození, místo narození, povolání, bydliště, datum úmrtí (route retrieved: datum narození, místo narození, datum úmrtí, místo úmrtí, povolání); association: rok založení, sídlo, předseda, počet členů, činnost"}
       - {name: source_format, values: [records, passages, mixed]}
       - {name: entity_present, values: [true, false], default: true, description: "false: every source is about another entity with a similar name; the answer is []"}
       - {name: n_sources, values: "1-5"}
@@ -447,6 +449,22 @@ tasks:
         the nominative; passages use template sentences that inflect names and towns and write
         dates in words. The target is computed from the facts (czech_gen/det/consolidate.py).
       resources: [dataset_contemporary]
+      routes:
+        retrieved:
+          method: teacher
+          description: >-
+            Real passages: the lead of a person article of the pool, windows of 1-3 other
+            documents naming the person's full name (a link recovered from the text; names shared
+            by several pool articles are not used) and, in part of the bundles, the lead of
+            another person with the same surname. A teacher consolidates the fixed person fields
+            with an exact quote per cited source; code checks the quotes, the states, date and
+            place values against their quotes, and skips answers citing the other person or
+            missing the life years of the person's own lead (czech_gen/teacher_ext/consolidate.py).
+            Whether a window is about the person is the teacher's judgement.
+          resources: [dataset_contemporary, teacher_llm]
+          select: {source: [wikipedia]}
+          length_words: [40, 400]
+          validation: ["every cited source has a quote located in it", "dates and places found in their quotes, compatible dates are no conflict", "a distractor source is never cited", "the life years of the subject's lead are in the answer", "a conflict with the subject's own lead is skipped (often another person of the same name)"]
     validation:
       evaluation: {approach: [reference]}
       target: [sources re-rendered from the recorded facts, target recomputed from the facts, cited ids exist and are not distractor sources, null exactly for neuvedeno]
@@ -457,10 +475,10 @@ tasks:
       share: 0.1
     benchmark: {initial: false}
     instructions:
-      - {text: "Sluč informace o entitě „{entity}“ z uvedených zdrojů. Pro každý z údajů {fields} uveď hodnotu, identifikátory zdrojů, které ji uvádějí, a stav (shoda, jeden zdroj, rozpor, neuvedeno). Když se zdroje rozcházejí, uveď každou hodnotu zvlášť se svými zdroji a nevybírej mezi nimi. Zdroje o jiných osobách nebo spolcích nepoužívej. Data piš ve tvaru RRRR-MM-DD, jména a místa v 1. pádě.", style: explicit_output}
+      - {text: "Sluč informace o entitě „{entity}“ z uvedených zdrojů. Pro každý z údajů {fields} uveď hodnotu, identifikátory zdrojů, které ji uvádějí, a stav (shoda, jeden zdroj, rozpor, neuvedeno). Když se zdroje rozcházejí, uveď každou hodnotu zvlášť se svými zdroji a nevybírej mezi nimi. Zdroje o jiných osobách nebo spolcích nepoužívej. Data piš ve tvaru RRRR-MM-DD (když zdroje uvádějí jen rok, tak RRRR), jména a místa v 1. pádě.", style: explicit_output}
       - {text: "Dej dohromady, co zdroje říkají o „{entity}“ (údaje: {fields}). U každé hodnoty uveď, ze kterých zdrojů pochází; rozpory nech viditelné a chybějící údaje označ jako neuvedeno.", style: descriptive}
-      - {text: "Mám několik záznamů a textů a potřebuju z nich jeden souhrnný záznam o „{entity}“ – {fields}. Ke každé hodnotě připiš zdroje a stav (shoda / jeden zdroj / rozpor / neuvedeno). Pozor, některé zdroje můžou být o někom jiném. Data jako RRRR-MM-DD, jména a místa v 1. pádě.", style: user_request}
-      - {text: "Konsolidace údajů ({fields}) o „{entity}“ ze zdrojů: hodnota, zdroje, stav (shoda, jeden zdroj, rozpor, neuvedeno); data RRRR-MM-DD, jména a místa v 1. pádě.", style: terse}
+      - {text: "Mám několik záznamů a textů a potřebuju z nich jeden souhrnný záznam o „{entity}“ – {fields}. Ke každé hodnotě připiš zdroje a stav (shoda / jeden zdroj / rozpor / neuvedeno). Pozor, některé zdroje můžou být o někom jiném. Data jako RRRR-MM-DD (nebo jen rok), jména a místa v 1. pádě.", style: user_request}
+      - {text: "Konsolidace údajů ({fields}) o „{entity}“ ze zdrojů: hodnota, zdroje, stav (shoda, jeden zdroj, rozpor, neuvedeno); data RRRR-MM-DD, případně jen RRRR, jména a místa v 1. pádě.", style: terse}
     examples:
       - input:
           entity: "Jan Novák"

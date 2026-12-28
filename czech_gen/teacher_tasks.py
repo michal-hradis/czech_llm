@@ -268,8 +268,14 @@ class NerTeacher(TeacherGenerator):
 LENGTH_EN = {"one_sentence": "in exactly one sentence", "2-3_sentences": "in two or three sentences",
              "max_50_words": "in at most 50 words (aim for about 45 words, so that it stays within the limit)", "max_100_words": "in at most 100 words",
              "max_200_words": "in at most 200 words"}
-AUDIENCE_EN = {"none": "", "general": "Write for a general adult reader.",
-               "expert": "Write for an expert reader; keep the technical terms.",
+AUDIENCE_EN = {"none": "",
+               # sum-3 (#136): general and expert were hardly distinguishable with one-line audiences
+               "general": "Write for a general adult reader without specialist knowledge: use everyday words; replace "
+                          "technical terms, specialised abbreviations and foreign or Latin terms by common words or "
+                          "explain them briefly; leave out details that only a specialist needs.",
+               "expert": "Write for a specialist in the subject of the text: keep its technical terms, abbreviations, "
+                         "names of methods and precise figures without explaining them, and use the space for the "
+                         "specific details a specialist wants rather than background a specialist already knows.",
                "children": "Write for children of about ten: simple words and short sentences, no jargon."}
 SUMMARY_PROMPT = """Summarize the Czech text below {length}.
 
@@ -292,8 +298,8 @@ TEXT:
 
 class SummaryTeacher(TeacherGenerator):
     name = "summary"
-    version = "4"
-    prompt_version = "sum-2"        # 2: max_50_words aims at about 45 words (#66)
+    version = "5"
+    prompt_version = "sum-3"        # 2: max_50_words aims at about 45 words (#66); 3: general / expert audiences (#136)
     max_output_tokens = 600
     SUPPORTED = {"language_of_summary": ("cs",)}
     REQUIRED_PARAMS = ("length",)

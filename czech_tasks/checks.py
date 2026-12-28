@@ -731,13 +731,16 @@ def _segments_reproduce(segs: list[str], src: str, errs: list[str]):
         if not seg:
             errs.append("empty segment")
             return
-        if src[cur:cur + len(seg)] != seg:
+        # verbatim up to whitespace (the catalogue's rule): a line break of the source inside a
+        # segment (seg.split input_layout ocr_lines, #28) may be a space in the segment
+        m = re.compile(r"\s+".join(re.escape(w) for w in seg.split())).match(src, cur) if seg.strip() else None
+        if m is None or (seg.split() and (seg[0].isspace() or seg[-1].isspace())):
             errs.append(f"segment {k + 1} does not reproduce the source exactly")
             return
         if k and cur and src[cur - 1].isalnum() and src[cur].isalnum():
             errs.append(f"segment {k + 1} starts inside a word")
             return
-        cur += len(seg)
+        cur = m.end()
     if src[cur:].strip():
         errs.append("the segments do not cover the whole source")
 

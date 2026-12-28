@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "generator": {
   "model": "google/gemma-4-31b-it",
   "config": "configs/teachers/gemma-4-31b.openrouter.yaml",
@@ -11,9 +11,34 @@
   "config_fingerprint": "e0a36840b6430ab8"
  },
  "tasks": {
+  "corr.capitalization_restore": {
+   "priority": 2,
+   "target": 16,
+   "judge": "google/gemma-4-31b-it",
+   "training_cores": 22,
+   "generated": 22,
+   "seeds": 0,
+   "heldout": 0,
+   "by_cell": {
+    "-": 22
+   },
+   "by_style": {
+    "descriptive": 8,
+    "explicit_output": 6,
+    "terse": 2,
+    "user_request": 6
+   },
+   "candidates": 34,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "over_quota": 4,
+    "specific": 8
+   }
+  },
   "corr.diacritics_restore": {
    "priority": 1,
    "target": 24,
+   "judge": "google/gemma-4-31b-it",
    "training_cores": 32,
    "generated": 32,
    "seeds": 0,
@@ -36,9 +61,36 @@
     "unnatural": 3
    }
   },
+  "corr.grammar_correct": {
+   "priority": 1,
+   "target": 24,
+   "judge": "google/gemma-4-31b-it",
+   "training_cores": 22,
+   "generated": 22,
+   "seeds": 0,
+   "heldout": 3,
+   "by_cell": {
+    "-": 22
+   },
+   "by_style": {
+    "descriptive": 11,
+    "explicit_output": 7,
+    "user_request": 4
+   },
+   "candidates": 50,
+   "checks_rejected": {
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "over_quota": 6,
+    "meaning": 17,
+    "unnatural": 1
+   }
+  },
   "corr.punctuation_restore": {
    "priority": 2,
    "target": 16,
+   "judge": "google/gemma-4-31b-it",
    "training_cores": 32,
    "generated": 32,
    "seeds": 0,
@@ -66,6 +118,7 @@
   "corr.spelling_correct": {
    "priority": 1,
    "target": 24,
+   "judge": "google/gemma-4-31b-it",
    "training_cores": 33,
    "generated": 33,
    "seeds": 0,
@@ -90,9 +143,42 @@
     "specific": 3
    }
   },
+  "corr.whitespace_hyphenation": {
+   "priority": 1,
+   "target": 24,
+   "judge": "google/gemma-4-31b-it",
+   "training_cores": 37,
+   "generated": 37,
+   "seeds": 0,
+   "heldout": 4,
+   "by_cell": {
+    "operations=all": 4,
+    "operations=dehyphenate": 10,
+    "operations=join_lines": 11,
+    "operations=word_boundaries": 12
+   },
+   "by_style": {
+    "descriptive": 10,
+    "explicit_output": 10,
+    "user_request": 10,
+    "terse": 7
+   },
+   "candidates": 64,
+   "checks_rejected": {
+    "format_wording": 2,
+    "not_english": 1
+   },
+   "judge_rejected": {
+    "unnatural": 2,
+    "over_quota": 11,
+    "meaning": 4,
+    "specific": 3
+   }
+  },
   "hist.modernize": {
    "priority": 1,
    "target": 24,
+   "judge": "google/gemma-4-31b-it",
    "training_cores": 30,
    "generated": 30,
    "seeds": 0,
@@ -118,9 +204,140 @@
     "unnatural": 1
    }
   },
+  "ret.query_generate": {
+   "priority": 1,
+   "target": 24,
+   "judge": "google/gemma-4-31b-it",
+   "training_cores": 31,
+   "generated": 31,
+   "seeds": 0,
+   "heldout": 5,
+   "by_cell": {
+    "-": 31
+   },
+   "by_style": {
+    "descriptive": 8,
+    "explicit_output": 8,
+    "terse": 9,
+    "user_request": 6
+   },
+   "candidates": 50,
+   "checks_rejected": {
+    "format_wording": 4,
+    "near_duplicate": 2
+   },
+   "judge_rejected": {
+    "fixed": 3,
+    "meaning": 2,
+    "over_quota": 2,
+    "specific": 1
+   }
+  },
+  "rw.paraphrase": {
+   "priority": 2,
+   "target": 16,
+   "judge": "google/gemma-4-31b-it",
+   "training_cores": 13,
+   "generated": 13,
+   "seeds": 0,
+   "heldout": 1,
+   "by_cell": {
+    "-": 13
+   },
+   "by_style": {
+    "descriptive": 8,
+    "user_request": 5
+   },
+   "candidates": 34,
+   "checks_rejected": {
+    "format_wording": 1
+   },
+   "judge_rejected": {
+    "over_quota": 2,
+    "specific": 11,
+    "meaning": 6
+   }
+  },
+  "rw.register_transfer": {
+   "priority": 2,
+   "target": 16,
+   "judge": "google/gemma-4-31b-it",
+   "training_cores": 14,
+   "generated": 14,
+   "seeds": 0,
+   "heldout": 1,
+   "by_cell": {
+    "-": 14
+   },
+   "by_style": {
+    "descriptive": 7,
+    "explicit_output": 6,
+    "user_request": 1
+   },
+   "candidates": 34,
+   "checks_rejected": {
+    "format_wording": 1,
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "specific": 1,
+    "over_quota": 1,
+    "meaning": 15
+   }
+  },
+  "rw.shorten": {
+   "priority": 1,
+   "target": 24,
+   "judge": "google/gemma-4-31b-it",
+   "training_cores": 12,
+   "generated": 12,
+   "seeds": 0,
+   "heldout": 0,
+   "by_cell": {
+    "-": 12
+   },
+   "by_style": {
+    "terse": 6,
+    "user_request": 6
+   },
+   "candidates": 50,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "meaning": 32,
+    "unnatural": 3,
+    "fixed": 1,
+    "specific": 2
+   }
+  },
+  "rw.simplify": {
+   "priority": 2,
+   "target": 16,
+   "judge": "google/gemma-4-31b-it",
+   "training_cores": 19,
+   "generated": 19,
+   "seeds": 0,
+   "heldout": 2,
+   "by_cell": {
+    "-": 19
+   },
+   "by_style": {
+    "descriptive": 8,
+    "explicit_output": 5,
+    "user_request": 6
+   },
+   "candidates": 34,
+   "checks_rejected": {
+    "format_wording": 3
+   },
+   "judge_rejected": {
+    "fixed": 3,
+    "meaning": 7
+   }
+  },
   "sum.abstractive": {
    "priority": 1,
    "target": 24,
+   "judge": "google/gemma-4-31b-it",
    "training_cores": 31,
    "generated": 31,
    "seeds": 0,
@@ -144,9 +361,40 @@
     "meaning": 3
    }
   },
+  "sum.keywords_generate": {
+   "priority": 2,
+   "target": 16,
+   "judge": "google/gemma-4-31b-it",
+   "training_cores": 16,
+   "generated": 16,
+   "seeds": 0,
+   "heldout": 6,
+   "by_cell": {
+    "kind=keywords": 8,
+    "kind=topic_labels": 8
+   },
+   "by_style": {
+    "descriptive": 7,
+    "explicit_output": 4,
+    "terse": 1,
+    "user_request": 4
+   },
+   "candidates": 36,
+   "checks_rejected": {
+    "format_wording": 1
+   },
+   "judge_rejected": {
+    "fixed": 3,
+    "specific": 2,
+    "meaning": 5,
+    "unnatural": 2,
+    "over_quota": 1
+   }
+  },
   "sum.title": {
    "priority": 1,
    "target": 24,
+   "judge": "google/gemma-4-31b-it",
    "training_cores": 32,
    "generated": 32,
    "seeds": 0,

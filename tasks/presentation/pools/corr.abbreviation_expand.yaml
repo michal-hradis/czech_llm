@@ -11,6 +11,7 @@ judge:
   config_fingerprint: 80777dd6dda7dda1
 cells:
 - '-'
+- scope=selected
 cores:
 - id: seed0
   text: Rozepiš v textu všechny zkratky ve tvaru, který odpovídá větě.
@@ -282,3 +283,328 @@ cores:
   style: user_request
   origin: generated
   heldout: false
+- id: ge4a042b9
+  text: V přiloženém textu nahraď vybrané zkratky jejich plnými tvary. Zaměř se pouze na ty, které jsou specifikovány v doprovodné větě.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: gae3a9b0d
+  text: Najdi v textu zkratky uvedené v seznamu a nahraď je plným zápisem. Všechny ostatní zkratky nechte beze změny.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g1fbc57b3
+  text: V tomto historickém textu rozepiš pouze ty zkratky, které jsou uvedeny v seznamu. Ostatní tvary ponech v původní podobě.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g730f1219
+  text: Projděte text a nahraďte vybrané zkratky plnými formami. Změny proveďte pouze u těch výrazů, které jsou v seznamu.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: gcb67071b
+  text: Nahraďte v textu zkratky z uvedeného seznamu jejich plným značením. Ostatní zkratky v textu neupravujte.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: true
+- id: g4f14d416
+  text: Text může obsahovat historické prvky. Rozepište v něm pouze ty zkratky, které jsou uvedeny v seznamu, a nic jiného neupravujte.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g7f48f6a5
+  text: Do textu zapracujte plné tvary zkratek, které jsou vyjmenovány v seznamu. Ostatní zkratky v textu ponechte tak, jak jsou.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g3de71a52
+  text: V textu nahraďte plným zápisem pouze ty zkratky, které jsou uvedeny v seznamu. Vše ostatní, včetně pravopisu, nechte beze změny.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g7aa541fd
+  text: Pro text platí, že v něm mají být rozepsány pouze ty zkratky, které jsou vyjmenovány v seznamu. Ostatní text zůstane v původní podobě.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g910643ba
+  text: Identifikuj v textu uvedené zkratky a nahraď je jejich plným názvem. Všechny ostatní zkratky a původní pravopis nechte nedotčeny.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g24f238a4
+  text: Dokážeš v textu rozepsat pouze ty zkratky, které jsou v instrukci specifikovány? Ostatní části textu neupravuj.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g5bff2444
+  text: Rozveď v textu plně pouze ty zkratky, které jsou uvedeny v seznamu. Nikdy neměň ostatní slova ani historický zápis.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: gc44dc7ef
+  text: Je potřeba v textu nahradit vybrané zkratky jejich plnými tvary. Změň pouze ty, které jsou v následujícím seznamu.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g64bb90f5
+  text: V textu vyhledej a rozveď plně pouze ty zkratky, které jsou v zadání uvedeny. Ostatní text neupravuj.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g1dbec713
+  text: Mohl bys rozepsat plně jen ty konkrétní zkratky, které jsou vyjmenovány v seznamu? Zbylý text a ostatní zkratky neřeš.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: ge9c48668
+  text: Nahraď v textu vybrané zkratky jejich plným psaním. Zaměř se výhradně na ty, které jsou v textu uvedeny, a nic jiného neměň.
+  style: descriptive
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g283b78b1
+  text: Rozepište v textu pouze ty zkratky, které jsou uvedeny v následujícím seznamu, a ponechte vše ostatní beze změny, včetně historického pravopisu.
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g90420317
+  text: Mohl byste v zadaném textu nahradit plným značením pouze ty zkratky, jež jsou vyjmenovány níže? Ostatní části textu a ostatní zkratky neupravujte.
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: gda3cbf14
+  text: Potřeboval bych rozvést pouze konkrétní zkratky uvedené v další větě; jakékoli jiné zkratky i samotný historický pravopis nechte zachován.
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: ga5221701
+  text: Rozveďte pouze ty zkratky, které jsou uvedeny níže, přičemž ostatní zkratky i původní pravopis textu nechte v původní podobě.
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g98ed1bd0
+  text: Je možné rozepsat v textu pouze ty zkratky, jež jsou uvedeny v následující větě, a ostatní text neupravovat?
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g56af1277
+  text: Nahraďte plným zápisem pouze ty zkratky, které jsou vyjmenovány v seznamu, a v žádném jiném případě text neupravujte, ani v oblasti historického pravopisu.
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g0c0e8562
+  text: Mohl byste rozepsat pouze vyjmenované zkratky a ostatní části textu, včetně jiných zkratek a historického pravopisu, nechat takové, jaké jsou?
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: true
+- id: g085e7abc
+  text: Potřebuji, abyste v textu rozepsal pouze ty zkratky, které jsou uvedeny níže, a v žádném jiném případě text neupravoval.
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g61b52968
+  text: V textu rozepište pouze ty zkratky, které jsou specifikovány v další větě, a ponechte ostatní zkratky i historický pravopis beze změny.
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g4b2fa907
+  text: Mohl byste v textu nahradit pouze ty zkratky, které jsou vyjmenovány níže, a ponechat vše ostatní v původní podobě?
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: gcf498008
+  text: Nahraďte plným značením pouze ty zkratky, jež jsou uvedeny níže, přičemž ostatní části textu a jiné zkratky neupravujte.
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: gfed78e74
+  text: Potřeboval bych rozepsat v textu pouze ty zkratky, které jsou vyjmenovány v následující větě, a v ostatních případech text neupravovat.
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: gba9f1f9d
+  text: Rozveďte pouze ty zkratky, které jsou uvedeny v seznamu, a ponechte ostatní zkratky i historický pravopis beze změny.
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g1003ce1b
+  text: Mohl byste v textu rozepsat pouze ty zkratky, které jsou specifikovány níže, a v žádném jiném případě text neupravovat?
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g83299f8d
+  text: Doplnit plné tvary pouze u zkratek uvedených v navazující větě; jakékoli jiné zkratky i archaické psaní ponechat v původním stavu.
+  style: explicit_output
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: ga4f4fa7b
+  text: Zadaný text upravte tak, že rozvinete pouze specifikované zkratky.
+  style: terse
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g473717ef
+  text: V tomto textu rozveďte pouze ty zkratky, které jsou uvedeny.
+  style: terse
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: ga6bf6706
+  text: Mohl bys v textu nahradit pouze konkrétní zkratky vypsané níže?
+  style: user_request
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g6494f730
+  text: Dokážeš rozepsat pouze ty vybrané zkratky, které ti níže vypíšu?
+  style: user_request
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g04e780e1
+  text: Stačí rozepsat jen ty zkratky, které uvádím níže.
+  style: user_request
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: gf33ac03b
+  text: Nahraď zkratky plnými tvary jen v případě těch, které jsou vyjmenovány.
+  style: user_request
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: ga591c5e4
+  text: Prosím o rozepsání pouze těch zkratek, které najdeš v následujícím seznamu.
+  style: user_request
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g2de6df6b
+  text: Mohl byste rozepsat pouze ty zkratky, které jsou vypsány níže?
+  style: user_request
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+- id: g999a9430
+  text: Potřebuji rozepsat jen ty zkratky, které jsou vyjmenovány v další větě.
+  style: user_request
+  origin: generated
+  when:
+    scope:
+    - selected
+  heldout: false
+cell_judges:
+  scope=selected:
+    model: google/gemma-4-31b-it
+    config: configs/teachers/gemma-4-31b.openrouter.yaml
+    config_fingerprint: e0a36840b6430ab8

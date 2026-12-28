@@ -308,8 +308,12 @@ def test_derinet_index_and_relations(lx):
     assert DV.items(uc, "female", "direct", 3, 1000) == ["učitelka"]            # učitelová: below min_count
     assert DV.items(uc, "base_word", "direct", 1, 1000) == ["učit"]
     # DeriNet is the authority: disabled relations (no label, or etymological roots)
-    assert not {"root", "adjective", "abstract_noun", "agent_noun"} & set(DV.RELATIONS)
+    assert not {"root", "abstract_noun", "agent_noun"} & set(DV.RELATIONS)
     assert DV.items(uc, "possessive", "direct", 3, 1000) == ["učitelův"]
+    # adjective (#28): ADJ children of a noun by DeriNet's part of speech, possessives excluded
+    assert DV.items(_node("pes"), "adjective", "direct", 3, 1000) == ["psí"]
+    assert "učitelův" not in DV.items(uc, "adjective", "direct", 3, 1000)
+    assert DV.items(_node("učit"), "adjective", "direct", 3, 1000) == []           # not a noun
     assert DV.items(_node("pes"), "female", "direct", 3, 1000) == []
     assert not DV.DerivationUdWords._empty_ok(_node("pes"), "female")        # absence is not evidence
     assert not DV.DerivationUdWords._empty_ok(dum, "diminutive")

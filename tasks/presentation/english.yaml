@@ -13,7 +13,7 @@
 # not listed keeps its Czech instruction. A test checks that every task states, in English, the
 # same parameters under the same conditions as tasks.yaml.
 
-version: 1
+version: 2                    # 2: + 9 large single-text tasks (#138 wave 2)
 
 labels:
   text: [Text, Passage, Input]
@@ -40,6 +40,26 @@ renderings:
       - "List only the corrections you made, each on its own line in the form „původní → opravené“ (original → corrected)."
       - "Do not repeat the text; write one correction per line as „wrong form → correct form“."
     empty: ["If there is nothing to correct, write „Žádné“."]
+  text_list.bullets:
+    clauses:
+      - "Put each item on its own line starting with a dash."
+      - "Write them one below the other, each line starting with „- “."
+    empty: ["If there is nothing to list, write „Žádné“."]
+  text_list.numbered:
+    clauses:
+      - "Number the items (1., 2., ...), each on its own line."
+      - "Write them as a numbered list: „1. …“, „2. …“ and so on."
+    empty: ["If there is nothing to list, write „Žádné“."]
+  text_list.comma_separated:
+    clauses:
+      - "Give the items on one line, separated by commas."
+      - "Write them on a single line, separated by a comma and a space."
+    empty: ["If there is nothing to list, write „Žádné“."]
+  text_list.json_array:
+    clauses:
+      - "Reply only with a JSON array of strings."
+      - 'Return them as a JSON list of strings, e.g. ["…", "…"], and nothing else.'
+    empty: ["If there is nothing to list, return an empty array []."]
 
 tasks:
   corr.diacritics_restore:
@@ -47,10 +67,46 @@ tasks:
     stated: []
   corr.spelling_correct:
     renderings: [corrected_text, unchanged_marker, edit_list]
-    stated: []
+    stated:
+      # correct_only (#136): the English cores (no condition) serve correct_only all only
+      # (core_defaults), so these clauses apply only if correct_only cores are added later
+      - param: correct_only
+        when: {correct_only: [orthography]}
+        text: ["Correct only spelling-rule errors (i/y, mě/mně, s-/z-, ú/ů, bě/bje); leave typos and letter case as they are."]
+      - param: correct_only
+        when: {correct_only: [typos]}
+        text: ["Correct only typing errors (swapped, missing or extra letters); leave i/y-type spelling errors and letter case as they are."]
+      - param: correct_only
+        when: {correct_only: [capitalization]}
+        text: ["Correct only upper- and lower-case errors; leave every other error as it is."]
   corr.punctuation_restore:
     renderings: [corrected_text, edit_list]
     stated: []
+  # version 2 (#138 wave 2): the large single-text tasks with an exact English wording
+  corr.capitalization_restore:
+    renderings: [corrected_text, unchanged_marker, edit_list]
+    stated: []
+  corr.grammar_correct:
+    renderings: [corrected_text, unchanged_marker, edit_list]
+    stated:
+      - param: also_spelling
+        when: {also_spelling: [true]}
+        text: ["Correct the spelling mistakes too.", "Fix both grammar and spelling errors.", "Also correct typos and spelling."]
+      - param: also_spelling
+        when: {also_spelling: [false]}
+        text: ["Correct only the grammar; leave the spelling as it is.", "Fix grammatical errors only."]
+  corr.whitespace_hyphenation:
+    renderings: [corrected_text, edit_list]
+    stated:
+      - param: keep_paragraphs
+        when: {keep_paragraphs: [true], operations: [join_lines, all]}
+        text: ["Keep the paragraph boundaries.", "Leave paragraphs separated by an empty line as they are.", "Do not change the division into paragraphs."]
+      - param: keep_paragraphs
+        when: {keep_paragraphs: [false], operations: [join_lines, all]}
+        text: ["Join the result into a single paragraph.", "Do not keep the paragraphs: put the whole text in one paragraph.", "Return the whole text as one continuous paragraph without empty lines."]
+      - param: operations
+        when: {operations: [dehyphenate]}
+        text: ["Otherwise keep the line breaks.", "Keep the line ends, only rejoin the words.", "Do not join the lines otherwise."]
   sum.abstractive:
     renderings: [plain, json_wrapper]
     answer_language: true
@@ -101,3 +157,136 @@ tasks:
         text: ["Turn the text into natural contemporary Czech, including its sentence structure and style.", "Rewrite it so that it reads like a contemporary text, changing word order and style where needed."]
       - param: preserve
         text: ["Keep all names, numbers and dates.", "Do not change proper names, numbers or dates.", ""]
+  rw.paraphrase:
+    renderings: [plain, json_wrapper]
+    answer_language: true
+    stated:
+      - param: degree
+        when: {degree: [strong]}
+        text: ["Use different words and a different sentence structure.", "Both the wording and the sentence structure should differ markedly from the original.", "It must read as if someone else had written it."]
+      - param: degree
+        when: {degree: [light]}
+        text: ["A light rewording is enough; the sentence structure may stay similar.", "Change mainly the words; the sentence structure need not change."]
+      - param: preserve
+        when: {preserve: {contains: names}}
+        text: ["Keep the proper names.", "Do not change the names of people and places."]
+      - param: preserve
+        when: {preserve: {contains: numbers}}
+        text: ["All numbers and dates must stay the same.", "Do not change numbers or dates."]
+      - param: preserve
+        when: {preserve: {contains: quotations}}
+        text: ["Keep quotations in quotation marks word for word.", "Do not change the text in quotation marks."]
+      - param: preserve
+        when: {preserve: {contains: terms}}
+        text: ["Keep the expression „{keep}“ exactly as it is.", "Keep „{keep}“ verbatim."]
+      - param: keep_sentence_count
+        when: {keep_sentence_count: [true]}
+        text: ["Keep the number of sentences.", "The result must have as many sentences as the original."]
+  rw.simplify:
+    renderings: [plain, json_wrapper]
+    answer_language: true
+    stated:
+      - param: audience
+        when: {audience: [general_public]}
+        text: ["Write for an ordinary adult reader without specialist knowledge.", "The text must be understandable to a layperson."]
+      - param: audience
+        when: {audience: [children_10_12]}
+        text: ["Write for children aged 10 to 12.", "A child of about eleven must understand the text."]
+      - param: audience
+        when: {audience: [non_native_b1]}
+        text: ["Write for a foreigner who speaks Czech at level B1.", "A non-native speaker with intermediate Czech must be able to read the text."]
+      - param: audience
+        when: {audience: [plain_language_official]}
+        text: ["This is an official text: turn it into clear, plain Czech for citizens.", "Replace the bureaucratic language with clear, understandable wording."]
+      - param: terms
+        when: {terms: [explain]}
+        text: ["Briefly explain technical terms.", "When you use a technical term, explain it briefly."]
+      - param: terms
+        when: {terms: [replace]}
+        text: ["Replace technical terms with everyday words.", "Use ordinary words instead of technical expressions."]
+      - param: terms
+        when: {terms: [keep]}
+        text: ["Keep technical terms and do not explain them.", "Do not change the technical terms."]
+      - param: may_split_sentences
+        when: {may_split_sentences: [false]}
+        text: ["Do not split or join sentences.", "Keep the number and boundaries of the sentences."]
+      - param: may_split_sentences
+        when: {may_split_sentences: [true]}
+        text: ["You may split long sentences.", ""]
+  rw.register_transfer:
+    renderings: [plain, json_wrapper]
+    answer_language: true
+    stated:
+      - param: target_register
+        when: {target_register: [formal]}
+        text: ["Rewrite it in a formal, polite style.", "Target style: formal."]
+      - param: target_register
+        when: {target_register: [informal]}
+        text: ["Rewrite it in an informal, friendly style.", "Target style: colloquial, as in a message to a friend."]
+      - param: target_register
+        when: {target_register: [journalistic]}
+        text: ["Rewrite it in the style of a news report.", "Target style: journalistic."]
+      - param: target_register
+        when: {target_register: [scientific]}
+        text: ["Rewrite it in a scientific style.", "Target style: academic."]
+      - param: target_register
+        when: {target_register: [administrative]}
+        text: ["Rewrite it in an administrative style.", "Target style: administrative, as in an official document."]
+      - param: target_register
+        when: {target_register: [standard_from_colloquial]}
+        text: ["Convert it from colloquial Czech into standard Czech.", "Replace the non-standard forms with standard ones."]
+      - param: keep_vocabulary
+        when: {keep_vocabulary: [true]}
+        text: ["Change only the non-standard word forms; keep the vocabulary.", "Fix only the forms; do not change the words or the word order."]
+  rw.shorten:
+    renderings: [plain, json_wrapper]
+    answer_language: true
+    stated:
+      - param: max_words
+        text: ["The result may have at most {max_words} words.", "Do not exceed {max_words} words.", "Length: at most {max_words} words."]
+      - param: keep
+        when: {keep: {contains: main_message}}
+        text: ["Keep the main message.", "The main idea must be preserved."]
+      - param: keep
+        when: {keep: {contains: dates}}
+        text: ["Keep all dates.", "Do not leave out any date."]
+      - param: keep
+        when: {keep: {contains: numbers}}
+        text: ["Keep all numbers.", "Do not leave out numbers or amounts."]
+      - param: keep
+        when: {keep: {contains: persons}}
+        text: ["Keep the names of all persons.", "The names of people must stay."]
+      - param: keep
+        when: {keep: {contains: places}}
+        text: ["Keep the names of all places.", "Do not leave out place names."]
+      - param: no_new_information
+        text: ["Do not add any new information.", "Do not make anything up.", "Add nothing that is not in the text."]
+  sum.keywords_generate:
+    renderings: [comma_separated, bullets, json_array]
+    answer_language: true
+    stated:
+      - param: n
+        text: ["Number: {n}.", "Give exactly {n} of them.", "In total, {n} items."]
+      - param: form
+        text: ["Write them in the nominative (base form) and in contemporary spelling, the most important first.", "Give each item in its base form, the most important one first."]
+      - param: kind
+        when: {kind: [topic_labels]}
+        text: ["Instead of single words, write short topic labels (two to five words).", "Name each topic with a short phrase of two to five words."]
+  ret.query_generate:
+    renderings: [bullets, numbered, json_array]
+    answer_language: true
+    stated:
+      - param: n_queries
+        text: ["Write {n_queries_en}.", "I want {n_queries_en}.", "Number: {n_queries_en}."]
+      - param: style
+        when: {style: [keywords]}
+        text: ["Write the queries as keywords for a search engine.", "They should be short keyword queries."]
+      - param: style
+        when: {style: [question]}
+        text: ["Phrase the queries as questions.", "They should be natural questions."]
+      - param: style
+        when: {style: [mixed]}
+        text: ["Mix keyword queries and questions.", "Some queries should be questions, others keywords."]
+      - param: lexical_overlap
+        when: {lexical_overlap: [avoid]}
+        text: ["Do not use words from the text; only proper names are allowed.", "Phrase them in your own words, without expressions from the text (except names)."]

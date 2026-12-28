@@ -176,9 +176,11 @@ def _hyphenator():
     return pyphen.Pyphen(lang="cs_CZ")
 
 
-def reflow(paragraphs: list[str], width: int, rng: random.Random, boundary_errors: int = 0) -> str:
+def reflow(paragraphs: list[str], width: int, rng: random.Random, boundary_errors: int = 0,
+           hyphenate: bool = True) -> str:
     """Lay paragraphs out in lines of about `width` characters, hyphenating words at line ends
-    (Czech patterns), as in a printed column. Words with a real hyphen are never split.
+    (Czech patterns; not with hyphenate=False), as in a printed column. Words with a real hyphen
+    are never split.
     `boundary_errors` words are glued to their neighbour or split, as OCR does on tight
     typesetting. Paragraphs stay separated by a blank line."""
     hy = _hyphenator()
@@ -204,7 +206,7 @@ def reflow(paragraphs: list[str], width: int, rng: random.Random, boundary_error
                 continue
             room = width - len(cur) - (2 if cur else 1)
             split = None
-            if room >= 2 and "-" not in w and w.isalpha():
+            if hyphenate and room >= 2 and "-" not in w and w.isalpha():
                 for left, right in hy.iterate(w):
                     if len(left) <= room and len(left) >= 2 and len(right) >= 2:
                         split = (left, right)

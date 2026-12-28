@@ -299,10 +299,11 @@ tasks:
         good real inputs but need a teacher target.
     parameters:
       - {name: error_types, values: [typos, orthography, capitalization, all], default: all}
-      - {name: n_errors, values: "0-8"}
+      - {name: n_errors, values: "0-8", description: "the errors in the input (all kinds)"}
+      - {name: correct_only, values: [all, typos, orthography, capitalization], default: all, description: "#136 scope variant: only the errors of this kind are corrected, the others stay as they are (error_types all; the input has at least one error of another kind; possibly none of the requested kind = unchanged). Stated in the instruction"}
     canonical_target:
       type: text_edit
-      notes: "Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography."
+      notes: "Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography. With correct_only, the target text keeps the errors of the other kinds and the edits are those of the requested kind."
     representations:
       default: corrected_text
       supported: [corrected_text, unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans, inline_edit_markup]
@@ -325,6 +326,9 @@ tasks:
       - {text: "Oprav pravopisné chyby a překlepy. Nic jiného neměň.", style: terse}
       - {text: "Zkontroluj pravopis následujícího textu. Opravuj jen pravopis a překlepy, ne styl ani slovosled. Pokud je text v pořádku, napiš BEZ ZMĚN.", style: explicit_output}
       - {text: "Projdi text a oprav v něm překlepy a pravopisné chyby, aniž bys měnil cokoli dalšího.", style: descriptive, heldout: true}
+      - {text: "V textu jsou chyby různého druhu. Oprav jen ty, o které tě žádám níže, a jinak text ponech přesně, jak je.", style: descriptive}
+      - {text: "Oprav jen vybraný druh chyb.", style: terse}
+      - {text: "Potřebuju v tomhle textu opravit jen jeden druh chyb, ostatní chci nechat být.", style: user_request}
     examples:
       - input: {text: "Včera jsme byli s dětmi v zoo a viděli jsme malé lvíčata, které si hráli na slunci."}
         parameters: {error_types: all, n_errors: 2}
@@ -763,6 +767,7 @@ tasks:
     feasibility: medium
     inputs:
       - {name: text, description: passage containing abbreviations}
+      - {name: abbreviations, description: "scope selected only: the abbreviations to expand, comma-separated, as the instruction lists them (every occurrence of each)"}
     sources:
       resources: [dataset_historical, dataset_contemporary, abbreviation_list, teacher_llm]
       unit: passage

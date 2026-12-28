@@ -96,13 +96,22 @@ class RestoreDiacritics(RestoreOriginal):
 
 class LayoutReflow(DetSampler):
     """corr.whitespace_hyphenation: whole single-line paragraphs of clean text laid out as a
-    narrow printed column with Czech line-end hyphenation (real hyphens are never split), plus
-    0-2 glued or split words (operations=all); or only glued/split words without line breaks
-    (operations=word_boundaries). A share of the inputs (spec unchanged_share, default 0.08) is
-    left as is."""
+    narrow printed column (real hyphens are never split). By operations:
+
+    * all: Czech line-end hyphenation plus 0-2 glued or split words; the target is the original
+      paragraphs;
+    * word_boundaries: only 1-3 glued or split words, no line breaks;
+    * join_lines (#28): the column without boundary errors, hyphenated at line ends in half of
+      the inputs (joining the lines then removes the hyphenation); the target is the original
+      paragraphs;
+    * dehyphenate (#28): the hyphenated column without boundary errors; the target keeps the
+      layout lines and only rejoins the hyphenated words (dehyphenated()).
+
+    keep_paragraphs false (#28/#136, join_lines and all only): the target joins the paragraphs
+    into one. A share of the inputs (spec unchanged_share, default 0.08) is left as is."""
     name = "layout_reflow"
-    version = "1"
-    SUPPORTED = {"operations": ("all", "word_boundaries"), "keep_paragraphs": (True,)}
+    version = "2"           # 2: join_lines, dehyphenate, keep_paragraphs false (#28)
+    SUPPORTED = {"operations": ("all", "word_boundaries", "join_lines", "dehyphenate"), "keep_paragraphs": (True, False)}
 
     def make(self, ctx, task, spec, doc, stratum):
         if clean_kind(doc) is None:
@@ -115,17 +124,31 @@ class LayoutReflow(DetSampler):
         if not looks_clean(raw):
             return None
         params = self.params(ctx, task, spec, doc)
+        op = params["operations"]
+        if op not in ("join_lines", "all"):
+            params["keep_paragraphs"] = True          # nothing joins paragraphs: the clause is not stated
+        elif params.get("keep_paragraphs") is False and "\n\n" not in raw:
+            return None                               # one paragraph: false would mean nothing
         if ctx.u(task["id"], "unchanged", doc["id"]) < spec.get("unchanged_share", 0.08):
+            if op == "dehyphenate" or (op in ("join_lines", "all") and params.get("keep_paragraphs") is False):
+                return None                           # paragraphs to join, or nothing for dehyphenate to show
             return _instance(ctx, task, spec, doc, stratum, span, params, sampler=self)
         rng = ctx.rng(task["id"], "layout", doc["id"])
-        if params["operations"] == "all":
-            tp = {"width": rng.randint(28, 60), "seed": seed_of(ctx, task["id"], "reflow", doc["id"]),
-                  "boundary_errors": rng.randint(0, 2)}
+        seed = seed_of(ctx, task["id"], "reflow", doc["id"])
+        if op == "all":
+            tp = {"width": rng.randint(28, 60), "seed": seed, "boundary_errors": rng.randint(0, 2)}
+        elif op == "word_boundaries":
+            tp = {"width": 10**6, "seed": seed, "boundary_errors": rng.randint(1, 3)}
+        elif op == "join_lines":
+            tp = {"width": rng.randint(28, 60), "seed": seed, "boundary_errors": 0}
+            if rng.random() < 0.5:
+                tp["hyphenate"] = False
         else:
-            tp = {"width": 10**6, "seed": seed_of(ctx, task["id"], "reflow", doc["id"]),
-                  "boundary_errors": rng.randint(1, 3)}
+            tp = {"width": rng.randint(28, 60), "seed": seed, "boundary_errors": 0}
         text = apply_transform("reflow", raw, tp)
-        if text == raw or (params["operations"] == "all" and "-\n" not in text):
+        if text == raw or (op == "all" and "-\n" not in text) or \
+                (op == "dehyphenate" and not _HYPHEN_BREAK.search(text)) or \
+                (op == "join_lines" and text.count("\n") <= raw.count("\n")):
             return None
         return _instance(ctx, task, spec, doc, stratum, span, params, text=text, sampler=self,
                          derived=[{"field": "text", "kind": "transform", "transform": "reflow", "params": tp}])
@@ -135,20 +158,65 @@ def _letters(s: str) -> str:
     return re.sub(r"[\s\-]", "", s)
 
 
+_HYPHEN_BREAK = re.compile(r"(?<=\w)-\n")
+
+
+def dehyphenated(text: str) -> str:
+    """The column with every line-end hyphenation rejoined and the layout lines otherwise kept:
+    the second part of the word (with its punctuation) moves up to the end of the line, and a
+    line it leaves empty disappears. Only for reflowed inputs, where a hyphen at a line end after
+    a letter is always a hyphenation (reflow never splits a word with a real hyphen)."""
+    pars = []
+    for par in text.split("\n\n"):
+        lines = par.split("\n")
+        i = 0
+        while i < len(lines):
+            while i + 1 < len(lines) and re.search(r"\w-$", lines[i]):
+                head, _, rest = lines[i + 1].partition(" ")
+                lines[i] = lines[i][:-1] + head
+                if rest:
+                    lines[i + 1] = rest
+                else:
+                    del lines[i + 1]
+            i += 1
+        pars.append("\n".join(lines))
+    return "\n\n".join(pars)
+
+
 class RestoreLayout(RestoreOriginal):
-    """Edits from a character alignment widened to tokens (common.char_edits): word-level
-    alignment cannot express line breaks between unchanged words."""
+    """The original paragraphs (joined into one with keep_paragraphs false), or for dehyphenate
+    the input with the hyphenated words rejoined (dehyphenated). Edits from a character alignment
+    widened to tokens (common.char_edits): word-level alignment cannot express line breaks
+    between unchanged words."""
     name = "restore_layout"
+    version = "3"           # 3: dehyphenate, keep_paragraphs false (#28)
     tools = {"align": "czech_gen.det.common.char_edits (rapidfuzz character Levenshtein)"}
 
     def target(self, instance):
-        original = main_text(self.pool, instance)
+        p = instance["parameters"]
+        if p.get("operations") == "dehyphenate":
+            original = dehyphenated(instance["input"]["text"])
+        else:
+            original = main_text(self.pool, instance)
+            if p.get("keep_paragraphs") is False:
+                original = re.sub(r"\s*\n\s*\n\s*", " ", original)
         return {"text": original, "edits": char_edits(instance["input"]["text"], original)}
 
     def validate(self, rec, target):
         p = super().validate(rec, target)
         if _letters(target["text"]) != _letters(rec["input"]["text"]):
             p.append("input and target differ in more than spaces, hyphens and line breaks")
+        op = rec["parameters"].get("operations")
+        if op == "dehyphenate":
+            if _HYPHEN_BREAK.search(target["text"]):
+                p.append("dehyphenate: a hyphenation is left")
+            if target["text"].replace("\n", " ").split() != \
+                    _HYPHEN_BREAK.sub("", rec["input"]["text"]).replace("\n", " ").split():
+                p.append("dehyphenate: the words differ from the input's rejoined words")
+        if op in ("join_lines", "all") and "\n" in target["text"].replace("\n\n", ""):
+            p.append(f"{op}: a layout line break is left in the target")
+        if rec["parameters"].get("keep_paragraphs") is False and "\n" in target["text"]:
+            p.append("keep_paragraphs false, but the target has a paragraph break")
         return p
 
 
@@ -244,6 +312,14 @@ class SpellingNoise(DetSampler):
     name = "spelling_noise"
     version = "1"
 
+    def check_spec(self, task, spec):
+        super().check_spec(task, spec)
+        from ..interfaces import configured_values
+        from ..sample import SpecError
+        only = [v for v in configured_values(spec, task, "correct_only") or [] if v != "all"]
+        if only and (configured_values(spec, task, "error_types") or []) != ["all"]:
+            raise SpecError(f"{task['id']}: correct_only {only} needs error_types all (mixed errors)")
+
     def make(self, ctx, task, spec, doc, stratum):
         if clean_kind(doc) != "contemporary":
             return None
@@ -265,6 +341,15 @@ class SpellingNoise(DetSampler):
         edits = spelling_edits(raw, n, random.Random(seed), lex, ERROR_GROUPS[params["error_types"]])
         if len(edits) < n:
             return None
+        only = params.get("correct_only", "all")
+        if only != "all":
+            # #136 scope variant: mixed errors, at least one of another kind (it stays in the target)
+            if params["error_types"] != "all" or all(e[3] in ERROR_GROUPS[only] for e in edits):
+                return None
+            # none of the requested kind (the answer is the unchanged input) only in only_none_share
+            if not any(e[3] in ERROR_GROUPS[only] for e in edits) and \
+                    ctx.u(task["id"], "only_none", doc["id"]) >= spec.get("only_none_share", 0.15):
+                return None
         tp = {"edits": edits, "recipe": {"rule": f"{self.name}-{self.version}", "seed": seed,
                                          "error_types": params["error_types"],
                                          "lexicon": {"min_count": LEXICON_MIN, "sha16": digest}}}
@@ -282,17 +367,29 @@ class SpellingTarget(LocalGenerator):
     def target(self, instance):
         original = main_text(self.pool, instance)
         d = next((d for d in instance.get("derived") or [] if d["field"] == "text"), None)
-        edits, shift = [], 0
+        only = ERROR_GROUPS[instance["parameters"].get("correct_only", "all")]
+        edits, shift, text, last = [], 0, [], 0
         for s, e, new, typ in (d["params"]["edits"] if d else []):
+            # with correct_only, an error of another kind stays in the target (#136)
+            fix = typ in only
             a = s + shift
-            edits.append({"original": new, "replacement": original[s:e], "start": a, "end": a + len(new), "type": typ})
+            text.append(original[last:s] + (original[s:e] if fix else new))
+            last = e
+            if fix:
+                edits.append({"original": new, "replacement": original[s:e], "start": a, "end": a + len(new),
+                              "type": typ})
             shift += len(new) - (e - s)
-        return {"text": original, "edits": edits}
+        text.append(original[last:])
+        return {"text": "".join(text), "edits": edits}
 
     def validate(self, rec, target):
         p = check_text_edit(rec["input"]["text"], target, EDIT_TYPES)
-        if len(target["edits"]) != rec["parameters"].get("n_errors", 0):
+        only = rec["parameters"].get("correct_only", "all")
+        if only == "all" and len(target["edits"]) != rec["parameters"].get("n_errors", 0):
             p.append(f"{len(target['edits'])} edits, n_errors={rec['parameters'].get('n_errors')}")
+        if only != "all":
+            p += [f"edit type {e['type']} outside correct_only" for e in target["edits"]
+                  if e["type"] not in ERROR_GROUPS[only]]
         allowed = ERROR_GROUPS[rec["parameters"]["error_types"]]
         p += [f"edit type {e['type']} outside error_types" for e in target["edits"] if e["type"] not in allowed]
         return p

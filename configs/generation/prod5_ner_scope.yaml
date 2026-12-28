@@ -1,0 +1,35 @@
+# ext.ner scope variants of #136 (czech_gen/teacher_ext/ner_scope.py, prompt ner-scope-1): persons
+# with the role written next to the name (roles=included, label_set osoba) and organizations other
+# than political parties (organizations=no_parties, label_set organizace). Its own run, because a
+# run has one spec per task (the plain ext.ner of prod3_teacher.yaml is unchanged). The export
+# projects the contrasting request on the same text (ext.ner.scope_contrast in the export config).
+# Teacher: Gemma 4 31B FP8 (local, so every source class); production runs set base_url / concurrency
+# for the serving GPU (trials: concurrency <= 32 on the shared server).
+#
+# Trial evidence (#136 PR; $CZECH_CORPUS_DATA/generation/w2s136-ner-scope-trial{,2,3} on sophie4):
+# roles: 70 of 89 accepted records with a role, about 95 % of the role phrases read as correct;
+# no_parties: party judgements read as correct in all 18 records with a party (Czech, historical and
+# foreign parties), 3-4 % of instances skipped for a party organ.
+name: prod5-ner-scope
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1365
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  ext.ner:
+    # provisional: 8,000 instances -> about 4,500 records (55-60 % kept after plain_keep and skips),
+    # about half of each scope, plus half as many contrast projections; small next to the 60k ext.ner
+    n: 8000
+    sampler: ner_scope_passage
+    generator: ner_scope_teacher
+    max_per_component: 2
+    length_words: [30, 160]
+    hint_share: 0.95
+    plain_keep: 0.3                          # answers without any role / party (= plain NER) kept in 30 %
+    scopes: {no_parties: 1.0, roles: 0.2}    # hinted documents: party hints are rare, role hints common
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}
