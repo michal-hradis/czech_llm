@@ -112,7 +112,8 @@ Routes outside the matrix (no or too few validation cases): `ext.entity_link`,
 ## Decisions for phase 4
 
 Every phase 4 teacher route is settled as ready or excluded in [next-steps.md](next-steps.md), with the
-local judge trial behind it. In short: Gemma 31B FP8 for every route; modernization, atomic claims,
-orthography and Wiktionary query expansion are excluded; questions for an answer, simplifications and
-paraphrases are filtered with a local judge; no hosted filter and no hosted training data. prod4-writing is
+local judge trial behind it. In short: Gemma 31B FP8 for every route; only modernization is excluded;
+atomic claims are generated unfiltered, orthography and Wiktionary query expansion as planned; questions
+for an answer and simplifications are filtered with a local judge at score ≥ 4, paraphrases at score 5
+with a larger quota; no hosted filter and no hosted training data. prod4-writing is
 regenerated and the 378 NER/coreference records with dropped mentions are re-parsed.

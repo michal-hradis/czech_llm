@@ -52,7 +52,7 @@ tasks:
   # sampled, 119 passed over); trial 148 of 180 accepted, ~1.9 items, sampled precision ~85 %;
   # the old query-only route (dropped) had 5k planned. #142 should judge a sample before export
   ret.query_expansion:
-    n: 0  # excluded after the #142 benchmark (docs/experiments/142/next-steps.md); was 3000
+    n: 3000  # kept after #142 (next-steps.md): ~85 % precise
     from_task: ret.query_generate
     route: wiktionary
     sampler: expansion_wiktionary_from_bundle

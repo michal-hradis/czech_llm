@@ -31,7 +31,9 @@ How it was decided:
   Gemma's outputs by Claude (Opus 5.6). The reading was done on samples of about 3 to 60 outputs per
   route and is not a human check.
 * **Rule:** ready when most (about 60 %) of the accepted targets are correct, or when a local filter
-  makes them so at an affordable loss. Otherwise excluded.
+  makes them so at an affordable loss. Otherwise excluded. The training data does not have to be
+  perfect (Michal, 2026-12-28): where the typical fault is mild (an incomplete answer, not wrong
+  Czech or a changed meaning), a route is kept with a lower bar.
 * The Sonnet samples are small (counts are given), so they separate good from bad routes, not
   neighbouring ones.
 
@@ -42,8 +44,8 @@ How it was decided:
 | `sum.abstractive` (prod4_teacher_66) | 16,000 | 0.73 | 7/11 | **ready** |
 | `sum.abstractive`, audiences (prod5_summary_audience) | 6,000 | – | – | **ready**; same teacher and task, audience variant not benchmarked: spot check |
 | `ext.events` (prod4_teacher_66) | 12,000 | 0.56 | 14/23 | **ready**; typical fault is a missed event |
-| `rw.simplify` (prod4_teacher_66) | 10,000 | 0.74 | 9/19 | **ready with the strict local filter** (score 5): expect about 1,600 kept |
-| `rw.paraphrase` (prod4_teacher_66) | 12,000 | 0.56 | 4/17 | **ready with the strict local filter** (score 5): expect about 1,500 kept; unfiltered, about half have wrong Czech or a shifted meaning |
+| `rw.simplify` (prod4_teacher_66) | 10,000 | 0.74 | 9/19 | **ready with the local filter at score ≥ 4**: estimated 4,000 to 5,000 kept at roughly 55 to 70 % right; the added faults are mostly too little simplification (score 5 kept about 1,600, nearly all right, but only mild edits) |
+| `rw.paraphrase` (prod4_teacher_66) | 40,000 (was 12,000) | 0.56 | 4/17 | **ready with the strict local filter** (score 5): expect about 5,000 kept; unfiltered, about half have wrong Czech or a shifted meaning, so the quota is raised instead of the threshold lowered |
 | `gen.question_for_answer` (prod4_teacher_66) | 10,000 | 0.49 | 6/11 | **ready with the local filter**: expect about 4,300 kept |
 | `ext.ner / ner_scope` (prod5_ner_scope) | 8,000 | 0.39 | 4/7 | **ready**; the low yield is mostly skipped instances, 72 % of the accepted are usable |
 | `ret.relevance_classify / criterion_grades` and its `ret.rerank` (prod5_rag35) | 4,000 + 2,000 | 0.77 | 5/7 | **ready** |
@@ -56,18 +58,17 @@ How it was decided:
 | `eval.claim_alignment` (prod_claim_alignment) | 3,000 | – | – | **ready**; 12 of 12 read looked right |
 | `ext.entity_link` (entity_link_checked) | 700 | – | – | **ready**; samples read looked right: spot check |
 | consolidation (consolidate_retrieved) | 800 | – | – | **ready**; watch `povolání` marked "shoda" when the sources give different parts, and namesakes |
-| `hist.modernize` (prod4_teacher_66) | 8,000 | 0.45 | 6/21 | **excluded**: archaic forms left in place, some invented words; even Haiku at score ≥ 4 is right on only 11 of 18 it keeps |
-| `ext.atomic_claims` (prod4_teacher_66) | 8,000 | 0.66 | 10/22 | **excluded**: the only filter that helps needs about 6,500 thinking tokens per target; 12,656 records exist already |
-| `hist.orthography_normalize` (prod5_lexical_teacher) | 5,000 (~1,000 expected) | 0.36 | 1/1 | **excluded**: 27 of 40 trial records were right and 11 kept an old spelling; few and repetitive sources |
-| `ret.query_expansion`, Wiktionary (prod5_rag35) | 3,000 | 0.50 (2 cases) | 1/1 | **excluded**: about 85 % precise; the deterministic prod5_expansion_inflect stays |
+| `ext.atomic_claims` (prod4_teacher_66) | 8,000 | 0.66 | 10/22 | **ready, unfiltered**: about 45 % fully right; the typical fault is a claim that is not fully standalone or merges two facts, and the list stays mostly useful (the only filter that helps needs about 6,500 thinking tokens per target) |
+| `hist.orthography_normalize` (prod5_lexical_teacher) | 5,000 (~1,000 expected) | 0.36 | 1/1 | **ready**: 27 of 40 trial records were right, 11 kept one old spelling, 2 wrong; small because of few and repetitive sources |
+| `ret.query_expansion`, Wiktionary (prod5_rag35) | 3,000 | 0.50 (2 cases) | 1/1 | **ready**: about 85 % precise; the deterministic prod5_expansion_inflect stays too |
+| `hist.modernize` (prod4_teacher_66) | 8,000 | 0.45 | 6/21 | **excluded**: about 29 % right; archaic forms left in place and some invented words teach the opposite of the task; even Haiku at score ≥ 4 is right on only 11 of 18 it keeps |
 | `eval.response_errors`, student assessment (eval_student_teacher) | smoke only | – | – | **excluded**: its generator refuses production until it is calibrated |
 
 The routes without a teacher are ready: prod4_writing (section 2), prod4_expand_notes, prod5_det28 and
 its temporal part, prod5_expansion_inflect, prod5_spelling_scope.
 
-No ready route reads records of an excluded one. The excluded tasks have
-`n: 0` in their production configs in this PR: nothing is generated, and the route definitions the
-benchmark resolves stay in place.
+No ready route reads records of an excluded one. `hist.modernize` has `n: 0` in its production
+config: nothing is generated, and the route definition the benchmark resolves stays in place.
 
 **Multi-hop.** The 0.20 is the yield of the intermediate question, judged alone: Gemma misspells names
 and sometimes pairs unrelated subjects. The chain then answers each question again and keeps it only
@@ -78,7 +79,8 @@ not be exported as `ret.query_generate` examples.
 **Existing records of the weak routes.** prod-export-v4 holds 30,073 paraphrase, 13,455
 modernization and 12,656 claims examples from earlier prompt versions of the same teacher. They stay
 in v4, which is frozen. For prod-export-v5, pass the paraphrases through the same
-strict filter and down-weight or drop modernization: the evidence above applies to them too.
+strict filter, keep the claims (down-weighted if the new ones suffice) and down-weight or drop
+modernization: the evidence above applies to them too.
 
 ### Local judge trial
 
@@ -210,8 +212,9 @@ models, `qwen3-0.6b-prod-v3-…`, `r4090-e2e`) and caches.
 1. Regenerate prod4-writing (section 2) and re-parse the 378 records (section 3).
 2. Generate the ready routes with Gemma 31B FP8 on sophie4, one replica per GPU, with the production
    configs and the benchmark's prompt versions.
-3. Filter with Qwen3.5-122B without thinking: `gen.question_for_answer` (score ≥ 4), `rw.simplify` and
-   `rw.paraphrase` (score 5). Raise their quotas if more records are wanted.
+3. Filter with Qwen3.5-122B without thinking: `gen.question_for_answer` and `rw.simplify` (score ≥ 4),
+   `rw.paraphrase` (score 5; its quota is raised to 40,000 for about 5,000 kept). Count the score-4
+   simplifications early to check the 4,000 to 5,000 estimate.
    The rejected ids go into the export's `drop_records`. The judge script reads benchmark requests, so
    a small adapter that builds the requests from a run's records is still to be written.
 4. Spot check the routes marked so in section 1 before export.
