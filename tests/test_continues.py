@@ -119,6 +119,7 @@ def det_pool_free():
 def test_scaled_batches_extend_the_same_run(det_pool, tmp_path):  # noqa: F811
     from czech_gen.run import scale_n
     cfg = config(task(TID, 8))
+    assert scale_n({"tasks": {"t": {"n": 0}}}, 0.1)["tasks"]["t"]["n"] == 0   # an excluded task stays excluded
     small = scale_n(cfg, 0.25)
     assert small["tasks"][TID]["n"] == 2 and cfg["tasks"][TID]["n"] == 8
     with pytest.raises(ValueError):

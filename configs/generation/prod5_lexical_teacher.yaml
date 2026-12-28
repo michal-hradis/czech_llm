@@ -63,7 +63,7 @@ tasks:
   hist.orthography_normalize:
     # orthography_teacher_strict v2 / ortho-3, bratrský only: 18-28 % accepted (strict gates);
     # independent check of 40 accepted: 27 right, 11 with one old spelling left, 2 wrong. ~1,000 records
-    n: 5000
+    n: 5000  # kept after #142 (next-steps.md): small, the usual fault is one old spelling left
     sampler: orthography_passage
     generator: orthography_teacher_strict
     length_words: [30, 90]
