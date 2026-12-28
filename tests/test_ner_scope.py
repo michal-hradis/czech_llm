@@ -18,7 +18,7 @@ from test_teacher_gen import _text_of, numbered_sentences
 
 ROLES = {"Josef Novák": "Učitel", "Karel Dvořák": "Mlynář"}
 TASK = {"ext.ner": {"n": 4, "sampler": "ner_scope_passage", "generator": "ner_scope_teacher",
-                    "length_words": [30, 300], "hint_share": 1.0, "scopes": {"roles": 1}}}
+                    "length_words": [30, 300], "hint_share": 1.0, "scopes": {"roles": 1.0}}}
 
 
 def _inst(text: str, scope: str) -> dict:

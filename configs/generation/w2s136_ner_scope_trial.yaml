@@ -12,19 +12,20 @@ mode: smoke                    # a trial: never production data
 dataset_version: v0.3
 exclusions: splits/v0.3/exclusions/bench-0.2.json
 splits: [train]
-seed: 13632                    # trial 2 (trial 1: seed 13631, hint_share 0.85, no plain_keep)
+seed: 13635                    # trial 3 (no_parties first); trial 1: seed 13631, hint_share 0.85, no plain_keep;
+                               # trial 2: seed 13632, scopes drawn per document (few no_parties)
 source_rules: [wikipedia_body]
 teachers:
   gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 24}
 teacher: {profile: gemma-31b-fp8, max_attempts: 3}
 tasks:
   ext.ner:
-    n: 150
+    n: 80
     sampler: ner_scope_passage
     generator: ner_scope_teacher
     max_per_component: 2
     length_words: [30, 160]
     hint_share: 0.95
     plain_keep: 0.3                # an answer without any role / party (= the plain NER answer) kept in 30 %
-    scopes: {roles: 1, no_parties: 1}
+    scopes: {no_parties: 1.0, roles: 0.05}   # a hinted document: no_parties if it has a party hint, else roles in 5 %
     mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}

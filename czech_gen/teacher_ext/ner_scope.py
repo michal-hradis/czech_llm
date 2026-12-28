@@ -33,10 +33,12 @@ targets for the same text.
 
 Sampler ner_scope_passage: generic_text, but in `hint_share` of the documents the passage is taken
 around a lexical hint (a role noun before a capitalized word, or a party word), so that the
-variant decides the answer in most instances; the rest are ordinary passages. An answer without any
+variant decides the answer in most instances; the rest are ordinary passages (scope drawn uniformly).
+`scopes` ({no_parties: w, roles: w}) gives, in order, the probability that a hinted document is
+taken for that scope: party hints are rare and role hints common, so e.g. {no_parties: 1.0,
+roles: 0.1} balances them. An answer without any
 role (or party) equals the plain NER answer; such instances are kept in `plain_keep` of the documents
-(default 1.0) and skipped after the call otherwise. The variant is drawn per document from `scopes`
-({roles: w, no_parties: w}).
+(default 1.0) and skipped after the call otherwise.
 """
 
 from __future__ import annotations
@@ -82,7 +84,7 @@ STRONG_PARTY = re.compile(r"(?i:(?<![\w])stran(?:a|y|ě|u|ou|ám|ách|ami|o)?(?!
 PARTY_HINT = re.compile(r"(?i:(?<![\w])(?:politick\w+ (?:stran|hnut)|(?:sociáln|křesťansk|komunistick|demokratick|"
                         r"lidov|národn|agrárn|republikánsk|liberáln|konzervativn|socialistick|zelen|dělnick|pokrokov|"
                         r"radikáln|katolick|svobodn|občansk|pirátsk)\w* stran[aěuyo]\w*|stran[aěuy]\w* zelených|"
-                        r"sociáln\w+ demokrac|hnutí ANO|mladočes|staročes))|(?<![\w])(?:" + _ABBR + r")(?![\w])")
+                        r"sociáln\w+ demokrac|hnutí ANO|mladočech|staročech|(?:mlado|staro)česk\w* stran))|(?<![\w])(?:" + _ABBR + r")(?![\w])")
 
 
 def role_hints(text: str) -> list[int]:
@@ -120,17 +122,24 @@ class NerScopePassage(GenericSampler):
     def make(self, ctx, task, spec, doc, stratum):
         tid = task["id"]
         names, ws = zip(*spec["scopes"].items())
-        scope = ctx.rng(tid, "scope", doc["id"]).choices(names, ws)[0]
         hinted = ctx.u(tid, "hinted", doc["id"]) < spec.get("hint_share", 0.85)
         if hinted:
-            pos = HINTS[scope](doc["text"])
-            if not pos:
+            # the first scope (in config order) whose hint the document has, accepted with its weight:
+            # party hints are rare and role hints common, so the weights balance the two
+            scope = pos = None
+            for name, w in zip(names, ws):
+                found = HINTS[name](doc["text"])
+                if found and ctx.u(tid, "accept", name, doc["id"]) < w:
+                    scope, pos = name, found
+                    break
+            if scope is None:
                 return None
             at = pos[int(ctx.u(tid, "hint", doc["id"]) * len(pos))]
             span = units.take(spec["unit"], doc["text"], at / max(1, len(doc["text"])), tuple(spec["length_words"]))
             if span is None or not any(span[0] <= p < span[1] for p in pos):
                 return None
         else:
+            scope = ctx.rng(tid, "scope", doc["id"]).choices(names, [1] * len(names))[0]
             span = units.take(spec["unit"], doc["text"], ctx.u(tid, "pos", doc["id"]), tuple(spec["length_words"]))
             if span is None:
                 return None
@@ -207,7 +216,8 @@ SCOPE_SPEC = {
                    "extra": ORGS_EXTRA, "key": "organizations"},
 }
 MAX_ROLE_WORDS = 10
-NOT_ROLE_WORDS = {"pan", "pana", "panu", "panem", "pane", "paní", "slečna", "slečny", "slečně", "slečnu", "p.", "pí.",
+NOT_ROLE_WORDS = {"kolega", "kolegy", "kolegu", "kolegovi", "kolegou", "kolego", "kolegyně", "kolegyni", "kolegyní",
+                  "předchůdce", "předchůdci", "nástupce", "nástupci", "pan", "pana", "panu", "panem", "pane", "paní", "slečna", "slečny", "slečně", "slečnu", "p.", "pí.",
                   "sl.", "sv.", "svatý", "svatého", "svatému", "svatým", "svatá", "svaté", "svatou", "blahoslavený",
                   "blahoslaveného", "blahoslavená", "blahoslavené", "blahoslavenou"}
 _DASH = r"\s*(?:,|–|—|-)\s*"
