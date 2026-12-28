@@ -2248,12 +2248,17 @@ def cmd_report2(a) -> None:
     if second:
         ag = agreement(judg, second)
         L += ["\n## Second judge (agreement on its subset)\n", "```json", json.dumps(ag, indent=1), "```"]
-    for g in a.gold or []:
-        data = json.loads(Path(g).read_text(encoding="utf-8"))
-        L.append(f"\n## Gold / reference: {Path(g).name}\n")
-        if "summary" in data:                    # gold-translate
-            L.append("```json\n" + json.dumps(data["summary"], indent=1, ensure_ascii=False) + "\n```")
-        else:                                    # gold-morph: run -> task -> agreement
+    gold = [(g, json.loads(Path(g).read_text(encoding="utf-8"))) for g in a.gold or []]
+    tr = [d["summary"] for _, d in gold if "summary" in d]
+    if tr:                                       # gold-translate: one row per endpoint
+        L += ["\n## Gold / reference: translation (bench-0.2 WMT, chrF)\n",
+              "| model | endpoint | cases | parsed | chrF mean | corpus chrF | per direction |", "|---|---|---:|---:|---:|---:|---|"]
+        for s_ in sorted(tr, key=lambda s_: -(s_.get("corpus_chrf") or 0)):
+            L.append(f"| {s_.get('model')} | `{s_.get('endpoint')}` | {s_.get('cases')} | {s_.get('parsed')} "
+                     f"| {s_.get('chrf_mean')} | {s_.get('corpus_chrf')} | {s_.get('per_direction')} |")
+    for g, data in gold:
+        if "summary" not in data:                # gold-morph: run -> task -> agreement
+            L.append(f"\n## Gold / reference: {Path(g).name}\n")
             L.append("| run | task | records | UPOS acc | lemma acc | feature acc |")
             L.append("|---|---|---|---:|---:|---:|")
             for run, by in sorted(data.items()):
