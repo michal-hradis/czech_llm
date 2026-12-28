@@ -39,6 +39,9 @@ Status: **prod** = in a production config of the first dataset ([production.md](
 | `tr.error_detect` | `translation_with_errors` → `translation_corrections` | hybrid | `eval_injected.yaml` | prod2 (`prod2_local.yaml`) |
 | `sem.paraphrase_identify` (binary) | `paraphrase_pairs` → `paraphrase_verifier` | hybrid (construction + blind teacher agreement) | `eval_paraphrase.yaml` | smoke |
 | `sem.assertion_status` | `assertion_statements` → `assertion_status_teacher` | hybrid (cue rules + blind teacher agreement) | `eval_assertion.yaml` | smoke |
+| `eval.response_errors`, `eval.refine` (candidate student, exact) | `student_response` → `response_errors`, `refined_response` | deterministic (real student answers, errors against the one correct answer) | `eval_student.yaml` | smoke |
+| `eval.response_errors` (route `student_teacher`) | `student_response` → `student_assessment` | teacher (verdict, localized errors, feedback, minimal correction) | `eval_student_teacher.yaml` | smoke |
+| `eval.refine` (route `student_teacher`) | `refine_from_assessment` → `assessed_refinement` | projection of the assessment | `eval_student_teacher.yaml` | smoke |
 
 Inputs and targets:
 
@@ -132,6 +135,178 @@ chybný formát, neopravená chyba, nežádoucí změna.
 **eval.refine:** the target is the correct answer. `feedback: given` adds one line per error in
 fixed Czech templates (some give the fix, some only the place); with `feedback: none` a correct
 response is returned unchanged.
+
+## Real student responses (`candidate: student`)
+
+`student.py`, `scripts/student_candidates.py`, `scripts/calibrate_assessment.py`. The perturbation
+routes above only ever show the canonical answer and controlled edits of it. This route shows
+what small student models actually answer, so the evaluation and correction data contain
+realistic errors, correct answers worded by a student and valid alternatives.
+
+**Candidates.** `student_candidates.py prompts` takes accepted records of training runs on the
+train split, a stratified sample per task, and presents each exactly as `responses.py` does (a
+localizable rendering; seed and epoch recorded). Only records of the actual student-train
+partition are used: `--train-split` (required) names the split directory of `czech-train split`
+(#135: `split.json`, `train.jsonl`, `validation.jsonl`, `validation_new.jsonl`) or its
+`train.jsonl`. Every source of a record (main, context and auxiliary inputs) and of a
+demonstration of its presented example must have its split key (component without the `base:`
+prefix, as `czech_train.data.unit_key`) among the sources of `train.jsonl`, and neither its key nor
+its document may occur in a validation file; a `split.json` with an unclean audit is refused.
+Held-out compositions and held-out evaluation runs are refused through the shared guard
+(`czech_gen.heldout.training_problem`); benchmark documents are excluded by the upstream runs'
+`exclusions`. Each prompt row records the split files read and their sha256 (`train_split`).
+`student_candidates.py generate` (the
+vLLM environment) lets every student answer every request with its training chat template
+(`apply_chat_template(..., enable_thinking=False)`, then tokenized without special tokens, as in
+`scripts/fluency_eval.py`). A candidate row keeps the request, the correct answer, the rendering,
+the presentation seed/epoch and version, the train-split provenance, the model, its path and a
+checkpoint fingerprint (config, tokenizer config, weight file names, sizes and first/last MiB), the
+decoding settings, the chat template, the output, the finish reason and the token counts. A cached
+row is reused only when its checkpoint, decoding settings, chat template, request and train split
+match the current run; any mismatch stops `generate` (write to a new directory). The
+`student_response` sampler re-presents the upstream record and refuses a candidate whose request,
+correct answer or rendering no longer match, a record the held-out guard refuses, and in production
+mode a candidate without train-split and checkpoint/decoding provenance. The
+response's `derived` entry is `generator: student`, `method: student_model`, with the student
+information and the upstream record. Parameters `candidate: student` and `error_scheme` (exact |
+semantic) mark these records (catalogue defaults: perturbation, exact). Spec keys: `from_runs`,
+`candidates`, `assess` (exact | semantic), optional `models`, `decoding`, `max_errors` (default 5),
+`max_words` (default 900), `prefer_flawed` (take a student answer with errors when one of the
+document's candidates has some).
+
+**Exact assessment** (`assess: exact`, error_scheme exact). Only upstream tasks with one correct
+answer and a gold target (`EXACT`: synthetic corrections, selections, segmentation, UD-derived
+morphology and syntax, metadata, format conversion, record operations; not seg.reorder,
+corr.grammar_correct, morph.agreement_transform (assessed semantically), ext.text_diff (a change can
+be divided into hunks in more than one way), gen.infill, query rewriting or rule-based extraction
+that may be incomplete). Before any diff the answers are compared by meaning (`canonical`): parsed
+JSON with key order and layout ignored, markdown table cells, an unordered selection (item_selection,
+seg.unit_align pairs) as a set, text with runs of spaces (also no-break) and spaces at line ends
+normalised (not for corr.whitespace_hyphenation, seg.split, seg.structure_restore, where whitespace
+is the answer). An equivalent rendering is not an error, but not the canonical text either, so the
+candidate is not used; nor is one where object keys or selected items both answers share are in
+another order and other differences exist (a token diff would report the valid reordering as
+errors). Free correction tasks (`FREE_EDIT`: corr.spelling_correct, corr.ocr_correct,
+corr.punctuation_restore, corr.artifact_cleanup), whose input may hold real errors the gold keeps,
+are assessed only in the corrected-text rendering, and a candidate that changes text the gold keeps
+from the input (a possibly valid alternative correction) is not used. On the third-campaign
+candidates this removes 50 corrected-text answers (31 of corr.punctuation_restore) and the
+other renderings of these tasks. The student's answer is compared with the correct one by units: words for running
+text, single labels, identifiers and one JSON object; lines for other multi-line answers and
+labels; objects for JSON arrays of objects. Each differing region is one error (regions separated
+only by a space, or within a line by up to three non-word characters, are merged, so "1900–1944"
+is one label). Types:
+
+| Situation | `typ` |
+|---|---|
+| correction task in the corrected-text rendering: the student keeps the input's text where a correction is needed | neopravená chyba |
+| ... changes text that the correct answer keeps from the input | nežádoucí změna |
+| ... any other differing correction | chybná hodnota |
+| text only in the response / only in the correct answer / in both | nadbytečný údaj / chybějící údaj / chybná hodnota |
+| another item identifier (item_selection) | chybný identifikátor |
+| only JSON brackets, quotes or commas; commentary around an answer the format clause wants alone | chybný formát |
+
+Localization is `perturb.localize` (word units) or whole units, so undoing the records gives the
+correct answer and the existing generators and checks (`check_errors`) apply unchanged. Not used:
+more than `max_errors` errors, errors that touch or cannot be told apart, an error quoting more than
+40 words, commentary that the request allows (its correction would not be the canonical answer),
+an empty answer. An answer equal to the correct one is an error-free record.
+
+**Teacher assessment** (`assess: semantic`, route `student_teacher`). Free-text upstream tasks
+(`SEMANTIC`: sum.abstractive, sum.structured, sum.title, rw.simplify, rw.shorten, rw.paraphrase,
+rw.register_transfer, hist.modernize, ret.grounded_answer, sem.multi_passage_qa,
+gen.question_for_answer) whose sources all have `redistribution: allowed` (the sampler refuses any
+other record, so nothing else reaches a hosted teacher). One call (`student_assessment`, prompt
+`student-assess-2`) gets the request, the response and the upstream answer as a non-binding
+reference, and returns a verdict (correct / flawed / unusable), up to 6 errors (type, verbatim
+quote, fix, one Czech feedback sentence) and the corrected response. Types: unsupported →
+nepodložené tvrzení, contradiction → rozpor se zdrojem, omission → chybějící údaj, meaning_shift →
+posun významu, scope → mimo zadání, extra → nadbytečný údaj, format → chybný formát, language →
+jazyková chyba. The prompt says that valid alternatives (other wording, another valid selection, a
+shorter adequate answer, details only the reference has) are not errors. Checks (Reject and retry
+with the reason): every quote verbatim and unique (whitespace-tolerant), quotes not overlapping,
+verdict consistent with the errors, feedback present; the corrected response is **built in code**
+from the quote → fix replacements; an omission's insertion is taken from the teacher's corrected
+text, which may differ from the replacements only by insertions; the result may not contain a
+new repeated word, space before punctuation or conjunction before punctuation (a fix that does not
+fit its quote). The target is the records (`typ`, `uryvek`, `spravne`) plus the `assessment`.
+The route is smoke-only until calibrated: the generator refuses production records. A "correct"
+(no error) verdict has no independent check (no exact answer exists for these tasks), so the
+assessment marks it `uncertain: true`; there is no second judge per record.
+
+**Refinement projection** (`eval.refine`, route `student_teacher`, `from_task:
+eval.response_errors`): the corrected response (flawed), the response itself (correct; feedback
+none only; only with `include_uncertain: true`, since the verdict is uncertain), or the canonical
+upstream answer (unusable: no local fix exists). With feedback given,
+the feedback is the teacher's sentences, one per error. Silver, `n_errors` = the teacher's count.
+
+**Presentation.** The error-type clause of eval.response_errors is chosen per generator
+(`_generator`): the exact scheme for `response_errors`, the semantic one for `student_assessment`
+(which also says that another correct solution is not an error). The explicit-types seed core is
+limited to `response_errors`.
+
+### Smoke run (2026-12-27)
+
+Upstream: a stratified sample of 120 accepted records per task of the v0.3 production runs
+`prod3-local`, `prod3-teacher`, `prod3-topup-local`, `prod3-topup-teacher`, `prod3-topup-rag`
+(train split; teacher tasks only from allowed sources), copied to `$G/fb36-upstream`. Candidates
+(`$G/fb36-candidates`): 50 prompts per task, 52 tasks, 2,600 prompts, answered greedily by three
+0.6B students: D (`qwen3-0.6b-prod-v3-lr5e-5-b128-s0/final`, trained on prod-export-v3, which does
+not contain these v0.3 records) and the #137 runs A and B (120k-example subsets of prod-export-v4);
+7,800 candidates in about 10 minutes on the RTX 4090 (under 16 GB).
+
+Exact tasks: the student answer equals the correct one for 61 % (D), 43 % (A) and 42 % (B) of the
+1,600 candidates each. Of all 4,800: 2,334 correct, 1,836 with 1–5 localized errors, 372 with
+too many errors, 147 with an error quoting too much, 77 not localizable, 34 with allowed
+commentary. Run `$G/fb36-exact` (`eval_student.yaml`): 700 eval.response_errors and 500 eval.refine
+records, all accepted, from 32 upstream tasks.
+
+Teacher route, run `$G/fb36-teacher` (`eval_student_teacher.yaml`, Gemma 4 31B through OpenRouter):
+450 assessments, 414 accepted, 36 rejected after 3 attempts (10 corrected texts with other changes
+than the listed fixes, 6 overlapping quotes, 3 fixes leaving a seam, the rest quotes not verbatim or
+not unique); 366 eval.refine projections. Cost $0.16 (557 calls).
+
+Error and verdict distribution, real vs synthetic:
+
+| | real, exact (700 eval.response_errors) | real, teacher (414 assessments) | synthetic `prod-eval` (15,000) |
+|---|---:|---:|---:|
+| correct responses | 41 % | 22 % (correct), 69 % flawed, 9 % unusable | 34 % |
+| errors per flawed response | 1.5 | 1.9 | 1.2 |
+| chybná hodnota | 56 % | – | 34 % |
+| nadbytečný údaj | 15 % | 1 % | 6 % |
+| neopravená chyba | 12 % | – | 9 % |
+| chybný identifikátor | 8 % | – | 3 % |
+| chybějící údaj | 5 % | 13 % | 8 % |
+| nežádoucí změna | 4 % | – | 12 % |
+| chybné pořadí | 0 | – | 3 % |
+| chybný formát | 0 | 0 | 26 % |
+| jazyková chyba | – | 29 % | – |
+| posun významu | – | 21 % | – |
+| mimo zadání | – | 17 % | – |
+| rozpor se zdrojem | – | 9 % | – |
+| nepodložené tvrzení | – | 9 % | – |
+
+(Shares of errors: 640 exact, 602 teacher, 11,908 synthetic.) The students hardly ever break the output
+format of these tasks, while a quarter of the synthetic errors are format errors; the real errors
+are mostly wrong values and missed or wrong corrections, several per answer, often whole wrong
+lines. In free text the students mostly write ungrammatical Czech, shift the meaning of what they
+rewrite, ignore the requested register or simplification, and invent or contradict facts. Verdicts
+per student: D 43 correct / 89 flawed / 2 unusable, A 23 / 92 / 20, B 25 / 104 / 16.
+
+**Calibration** (`calibrate_assessment.py`, 50 accepted assessments stratified by verdict 15/25/10
+and by task; judge Claude Sonnet 5.5 through OpenRouter with the teacher's prompt; Sonnet 5.6 was
+unavailable to the account at the time; $0.57): the judge's answer failed the checks in 4 cases
+(truncated), so 49 verdicts compare. Verdict agreement 0.88 (Cohen's κ 0.79), correct vs not 0.90.
+Teacher → judge: correct→correct 11, correct→flawed 4, flawed→flawed 24, flawed→correct 1,
+unusable→unusable 8, unusable→flawed 1. On responses both call flawed or unusable, 41 of the
+teacher's 49 errors overlap a judge error (precision 0.84) and 41 of the judge's 56 errors are found
+by the teacher (recall 0.73); matched errors have the same type in 78 %. Reading the disagreements:
+the judge is right in the four "correct→flawed" cases (an archaic spelling left in a modernization,
+a summary that misattributes who stabilizes what, a shortened speech that changes the subject of a
+clause, a title that narrows the topic); the one "flawed→correct" is a strict reading of "do not copy
+the sentence" by the teacher. So the teacher's errors are mostly real, but it misses subtle meaning
+errors: about a quarter of its "correct" verdicts are not, and these records teach accepting a
+flawed answer. Records: `$G/fb36-calibration`.
 
 ## Instruction compliance (`eval.instruction_compliance`)
 
@@ -338,13 +513,22 @@ The deterministic configs (`eval_responses*`, `eval_compliance*`) need only acce
 ([teacher_generation.md](teacher_generation.md#running)) before `generate` for the projections.
 `eval_claims_second_verifier.yaml` and `eval_claims_verbalized.yaml` read an earlier
 `eval_claims_teacher.yaml` run. Production: `prod_eval.yaml` runs after all other production runs.
-Tests: `tests/test_eval_{responses,compliance,claims,verbalized,injected,paraphrase,assertion}.py`.
+Tests: `tests/test_eval_{responses,compliance,claims,verbalized,injected,paraphrase,assertion,student}.py`.
+`eval_student.yaml` needs the candidate file of `scripts/student_candidates.py`; `eval_student_teacher.yaml`
+follows the claims pattern (sample, teacher-run, sample again for the refine projections, generate).
 
 ## Limitations
 
 - **Simpler than real errors:** perturbations are regular and local; only the canonical answer and
-  its perturbations appear, so another valid answer is never shown. Real model responses judged by a
-  teacher are a later route.
+  its perturbations appear, so another valid answer is never shown. Real student responses
+  (`candidate: student`) complement them; only their teacher route shows valid alternatives.
+- **Student route:** the exact assessment is only as good as the "one correct answer" assumption
+  (equivalent renderings, reorderings and free corrections are skipped, but a segmentation or
+  diacritics variant that is also acceptable still counts as an error); answers with
+  many errors are dropped, so the hardest failures are under-represented. The teacher route is one
+  teacher's silver judgement that misses subtle meaning errors (calibration above) and sees the
+  upstream answer, which may bias it towards that answer's content. Claim alignment and pairwise
+  comparison of candidates are not generated yet.
 - **Conservative policy:** omissions in non-exhaustive annotations, plausible reorderings and
   semantic errors of silver tasks are not labelled; free text gets only changed-number content
   errors.
