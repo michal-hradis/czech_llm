@@ -1,0 +1,61 @@
+# Production routes of #35 / #136 that share the query, candidate and grade annotations of an
+# existing production RAG run (upstream_runs: prod3-topup-rag, dataset v0.3; no new bundles):
+#   ret.relevance_classify criteria user_defined (czech_gen/rag/criteria.py): a general graded
+#     record's candidates under the broad request of its bundle question, with the question's need
+#     as the stated criterion; graded binary per candidate (criterion-grade-1) and kept only when
+#     the general grades agree.
+#   ret.rerank by the criterion: the projection of the accepted criterion records (no teacher).
+#   ret.query_expansion synonyms, route wiktionary (czech_gen/rag/expansion.py): the teacher
+#     chooses, by sense, among the synonyms Czech Wiktionary lists for the query's words
+#     (expansion-wiktionary-1); an empty answer is valid (empty_keep_share).
+# Teacher: Gemma 4 31B IT FP8 (local). Needs MorfFlex (uv sync --extra morph) and the Wiktionary
+# dump (czech-gen resources fetch wiktionary).
+#
+#   scripts/gen_chain.sh configs/generation/prod5_rag35.yaml $CZECH_CORPUS_DATA/generation/prod5-rag35 "" 3
+#   (CZECH_GEN="uv run --extra morph czech-gen" so that MorfFlex is importable)
+name: prod5-rag35
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 3505
+source_rules: [wikipedia_body]
+upstream_runs: [prod3-topup-rag]   # a sibling of the output directory
+resource_documents: [wiktionary]
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 32                 # the shared local teacher; raise for a dedicated campaign server
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  # 4k: about half of the 15.5k upstream relevance records have a question-word query with a
+  # broad / context variant, and the trial kept ~70 % after the agreement check; the general
+  # ret.relevance_classify has ~40k records, so criterion records stay a ~10 % slice
+  ret.relevance_classify:
+    n: 4000
+    from_task: ret.relevance_classify
+    sampler: criterion_from_relevance
+    generator: criterion_grades
+    parameters: {label_set: binary, criteria: user_defined}
+    query_variants: {broad: 3, context: 1}
+    plain_keep: 0.6                 # favour records with a partially relevant candidate (the visible contrast)
+  # 2k: half of the criterion records, listwise with the relevant_only cutoff mostly (a ranking
+  # by a binary criterion has no order within the relevant passages)
+  ret.rerank:
+    n: 2000
+    from_task: ret.relevance_classify
+    sampler: rerank_from_relevance
+    generator: rank_from_grades
+    criteria: user_defined
+    parameters: {cutoff: {choice: {relevant_only: 3, none: 1}}}
+  # 3k: ~40 % of bundle queries have a word with Wiktionary synonyms; the old query-only route
+  # (dropped) had 5k planned; empty answers ~20 % (no useful synonym is a valid answer)
+  ret.query_expansion:
+    n: 3000
+    from_task: ret.query_generate
+    route: wiktionary
+    sampler: expansion_wiktionary_from_bundle
+    generator: expansion_wiktionary_teacher
+    variants: {keywords: 3, query: 1}
+    parameters: {expansion_type: synonyms, max_items: {choice: {5: 1, 8: 2}}}
+    empty_keep_share: 0.2
