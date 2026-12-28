@@ -30,6 +30,8 @@ variant and inflected forms, synonyms and closely related terms actually used in
 
 from __future__ import annotations
 
+import re
+
 from czech_bench.cases import period_group
 from czech_bench.silver import terms
 from czech_bench.text import words
@@ -483,3 +485,262 @@ class ExpansionInflectMorfflex(LocalGenerator):
 
 SAMPLERS[ExpansionInflectUd.name] = ExpansionInflectUd()
 GENERATORS[ExpansionInflectMorfflex.name] = ExpansionInflectMorfflex
+
+
+# ============================================================================ Wiktionary synonyms
+#
+# ret.query_expansion with expansion_type synonyms, route wiktionary (#35, review of #152): the
+# candidate expressions come from a lexical resource, never from the teacher's own knowledge.
+# For the lower-case content words of a bundle query (keyword form or the query), MorfFlex gives
+# the lemmas (noun, adjective, verb, adverb); a Czech Wiktionary entry of that lemma and part of
+# speech (a train-split resource document of the pool: run config resource_documents: [wiktionary])
+# lists synonyms per sense (plain items only: labelled ones, "hovor.", "zast.", are a register or
+# meaning shift and are not offered). The teacher sees the query and, per word, the senses with
+# their synonyms; it names the sense the word has in the query (or none) and chooses the synonyms
+# that keep the meaning of the query. Every chosen item must be listed for the chosen sense, and
+# no item may be a form of a query word. Choosing nothing is a valid answer (kept for the share
+# `empty_keep_share`, as the corpus route): expansion is never forced.
+
+WIKT_POS = {"N": "podstatné jméno", "A": "přídavné jméno", "V": "sloveso", "D": "příslovce"}
+LEX_FIELD = "expansion@lexicon"
+MAX_TERMS = 3
+MAX_SENSES = 6
+
+
+def _wikt_titles(pool) -> dict:
+    """{(title, pos): [documents]} of the Wiktionary resource documents of the pool (train split
+    only: the pool reads only its splits), cached on the pool."""
+    idx = pool.__dict__.get("_wikt_by_title")
+    if idx is None:
+        idx = {}
+        for d in pool.eligible({"source": ["wiktionary"]}):
+            if "wiktionary" in d:
+                idx.setdefault((d["wiktionary"]["title"], d["wiktionary"]["pos"]), []).append(d)
+        pool.__dict__["_wikt_by_title"] = idx
+    return idx
+
+
+def _synonyms(doc: dict, k: int) -> list[str]:
+    """The plain synonyms Wiktionary lists for sense k (not the title, not duplicates; at most 4
+    words each)."""
+    title = doc["wiktionary"]["title"].casefold()
+    out = []
+    for x in doc["wiktionary"]["senses"][k].get("synonyms") or []:
+        x = " ".join(x.split()).strip(" ,;.")
+        if x and x.casefold() != title and x not in out and len(x.split()) <= 4 and re.search(r"[^\W\d_]", x):
+            out.append(x)
+    return out
+
+
+def lexicon_terms(pool, query: str) -> list[dict]:
+    """The query words with Wiktionary synonyms: [{"term", "lemma", "pos", "senses": [{"doc_id",
+    "sense", "definition", "synonyms"}]}] for lower-case words of 3+ letters whose MorfFlex lemma
+    (one part of speech among N, A, V, D) has an entry of that part of speech with at least one
+    usable sense listing synonyms. Words that MorfFlex reads as several lemmas of different
+    parts of speech are left out (the sense is then unclear before the senses are even shown)."""
+    from ..det import inflect as infl
+    from ..wiktionary import usable
+    if not infl.available():
+        return []
+    titles = _wikt_titles(pool)
+    out, seen = [], set()
+    for w in words(query):
+        if not w.isalpha() or len(w) < 3 or not w.islower() or w in seen:
+            continue
+        seen.add(w)
+        an = {(lexres_raw(lem), tag[0]) for lem, tag in infl.lex().analyze(w) if tag[0] in WIKT_POS}
+        if len({p for _, p in an}) != 1:
+            continue
+        (lemma, pos), *rest = sorted(an)
+        if rest:                                   # homonymous lemmas of one part of speech: unclear
+            continue
+        senses = []
+        for d in titles.get((lemma, WIKT_POS[pos]), []):
+            for k, s in enumerate(d["wiktionary"]["senses"]):
+                syn = _synonyms(d, k)
+                if syn and usable(s):
+                    a, b = s["definition"]
+                    senses.append({"doc_id": d["id"], "sense": k, "span": [a, b], "definition": d["text"][a:b],
+                                   "synonyms": syn})
+        if senses and len(senses) <= MAX_SENSES:
+            out.append({"term": w, "lemma": lemma, "pos": WIKT_POS[pos], "senses": senses})
+        if len(out) >= MAX_TERMS:
+            break
+    return out
+
+
+class ExpansionWiktionaryFromBundle(ExpansionFromBundle):
+    """ret.query_expansion (synonyms, route wiktionary): a bundle query or its keyword form whose
+    words have Wiktionary synonyms (lexicon_terms); the entries' sense definitions are reference
+    sources (`expansion@lexicon.<i>`), never student input."""
+    name = "expansion_wiktionary_from_bundle"
+    version = "1"
+
+    def check_spec(self, task, spec):
+        from ..sample import SpecError
+        bad = [v for v in (configured_values(spec, task, "expansion_type") or []) if v != "synonyms"]
+        if bad:
+            raise SpecError(f"{task['id']}: route wiktionary generates expansion_type synonyms only (got {bad})")
+
+    def make_derived(self, ctx, task, spec, rec, stratum):
+        cs = context_source(ctx, rec)
+        if cs is None or not (rec.get("target") or {}).get("items"):
+            return None
+        doc, src = cs
+        built = self.build(ctx, task, spec, rec, doc)
+        if built is None:
+            return None
+        fixed, inp, derived, extra = built
+        terms_ = lexicon_terms(ctx.pool, inp["query"])
+        if not terms_:
+            return None
+        refs, i = [], 0
+        for t in terms_:
+            for s in t["senses"]:
+                d = ctx.pool.get(s["doc_id"])
+                refs.append(source_ref(d, tuple(s["span"]), "reference", f"{LEX_FIELD}.{i}"))
+                s["ref"] = i
+                i += 1
+        params = {k: v for k, v in ctx.parameters(task, spec, doc, expansion_type="synonyms", **fixed).items()
+                  if v is not None}
+        keep_empty = ctx.u(task["id"], "keep_empty", rec["record_id"]) < spec.get("empty_keep_share", 0.2)
+        return make_instance(task_id=task["id"], parameters=params, input=inp, sources=[src] + refs,
+                             sampler=self.info(), seed=ctx.seed, derived=derived,
+                             strata={**stratum, "from_record": rec["record_id"], **extra, "route": "wiktionary",
+                                     "lexicon": terms_, "keep_empty": keep_empty})
+
+
+WIKT_PROMPT = """A user searches a collection of Czech documents with the query below. The search can add
+synonyms of the query's words, so that documents using other words for the same thing are found
+too. For some words of the query, the Czech Wiktionary lists senses and the synonyms of each sense.
+
+For every listed word:
+- "sense": the number of the sense the word has in this query, or null if none of the listed senses
+  fits or the query does not make the sense clear.
+- "synonyms": the listed synonyms of that sense that mean the same thing in this query, so that a
+  document using one of them instead would still answer the user's need. Leave out synonyms that
+  are broader or narrower in meaning, expressive, slang, archaic or rare, or that would change what
+  the query asks for. An empty list is fine; never add a word that is not listed for the sense.
+
+QUERY: {query}
+
+WORDS:
+{words}
+
+JSON: {"words": [{"word": 1, "sense": 1, "synonyms": ["..."]}]}"""
+
+
+class ExpansionWiktionaryTeacher(TeacherGenerator):
+    """The teacher chooses among the Wiktionary synonyms (see the section comment)."""
+    name = "expansion_wiktionary_teacher"
+    version = "1"
+    prompt_version = "expansion-wiktionary-1"
+    route = "wiktionary"
+    max_output_tokens = 500
+    SUPPORTED = {"expansion_type": ("synonyms",)}
+    checks = ("every listed word answered once with a listed sense number or null (else rejected, retried)",
+              "every chosen synonym is listed by Wiktionary for the chosen sense (else rejected, retried)",
+              "a synonym that is a form of a query word or already in the query is left out with a note",
+              "at most max_items items (the rest left out with a note)",
+              "nothing chosen: an empty answer, kept only for the instances marked keep_empty "
+              "(empty_keep_share), else skipped")
+    diagnostics = ("words answered with sense null",)
+    limitations = ("the sense choice and the synonym choice are the teacher's (one prompt, no judge)",
+                   "only words with a Wiktionary entry that lists synonyms; names, multiword terms and historical "
+                   "vocabulary are not expanded on this route",
+                   "items are lemmas (dictionary forms), not the query's inflected forms")
+
+    def prompt_template(self):
+        return WIKT_PROMPT
+
+    @staticmethod
+    def _words_block(terms_: list[dict]) -> str:
+        lines = []
+        for i, t in enumerate(terms_, 1):
+            lines.append(f'{i}. "{t["term"]}" ({t["lemma"]}, {t["pos"]})')
+            for j, s in enumerate(t["senses"], 1):
+                lines.append(f"   sense {j}: {s['definition']} | synonyms: {', '.join(s['synonyms'])}")
+        return "\n".join(lines)
+
+    def request(self, inst):
+        prompt = fill(WIKT_PROMPT, query=inst["input"]["query"], words=self._words_block(inst["strata"]["lexicon"]))
+        return {"messages": [{"role": "system", "content": SYSTEM_JSON}, {"role": "user", "content": prompt}],
+                "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
+                "temperature": self.temperature}
+
+    def parse(self, inst, output):
+        d, notes = parse_json(output)
+        for n in notes:
+            self.note(n)
+        terms_ = inst["strata"]["lexicon"]
+        ws = d.get("words")
+        if not isinstance(ws, list):
+            raise Reject('"words" must be a list of {"word": number, "sense": number or null, "synonyms": [...]}')
+        by = {}
+        for x in ws:
+            if not isinstance(x, dict) or not isinstance(x.get("word"), int) or not 1 <= x["word"] <= len(terms_):
+                raise Reject(f'every entry needs "word", a number from 1 to {len(terms_)}')
+            if x["word"] in by:
+                raise Reject(f"word {x['word']} is answered twice")
+            by[x["word"]] = x
+        if set(by) != set(range(1, len(terms_) + 1)):
+            raise Reject(f"answer every listed word (1 to {len(terms_)}) once")
+        query, mx = inst["input"]["query"], int(inst["parameters"].get("max_items", 8))
+        items, support, problems = [], [], []
+        for i, t in enumerate(terms_, 1):
+            x, sense = by[i], by[i].get("sense")
+            syn = x.get("synonyms") or []
+            if sense is None:
+                self.note(f"diagnostic: {t['term']!r}: no listed sense fits")
+                if syn:
+                    problems.append(f"word {i}: synonyms without a sense")
+                continue
+            if not isinstance(sense, int) or not 1 <= sense <= len(t["senses"]):
+                problems.append(f"word {i}: sense must be null or a number from 1 to {len(t['senses'])}")
+                continue
+            s = t["senses"][sense - 1]
+            if not isinstance(syn, list) or any(not isinstance(e, str) for e in syn):
+                problems.append(f"word {i}: synonyms must be a list of strings")
+                continue
+            unlisted = [e for e in syn if e not in s["synonyms"]]
+            if unlisted:
+                problems.append(f"word {i}: {', '.join(unlisted[:3])} not listed for sense {sense} "
+                                f"(listed: {', '.join(s['synonyms'])})")
+                continue
+            for e in syn:
+                if e in items:
+                    continue
+                if in_query(e, query) or any(same_word(e, q) for q in words(query) if q.isalpha()):
+                    self.note(f"diagnostic: left out: {e!r} is a form of a query word")
+                    continue
+                if len(items) >= mx:
+                    self.note(f"diagnostic: left out: {e!r} (more than max_items {mx})")
+                    continue
+                items.append(e)
+                support.append({"term": t["term"], "lemma": t["lemma"], "doc_id": s["doc_id"], "sense": s["sense"],
+                                "relation": "synonymum"})
+        if problems:
+            raise Reject("; ".join(problems))
+        if not items and not (inst.get("strata") or {}).get("keep_empty"):
+            raise Skip("no synonym chosen: an empty answer, not kept (empty_keep_share)")
+        return {"items": items, "ordered": False, "support": support}
+
+    def validate(self, rec, target):
+        terms_ = (rec.get("strata") or {}).get("lexicon") or []
+        listed = {(s["doc_id"], s["sense"]): s["synonyms"] for t in terms_ for s in t["senses"]}
+        sup = target.get("support") or []
+        if len(sup) != len(target["items"]):
+            return ["every synonym needs its Wiktionary sense"]
+        p = []
+        for e, s in zip(target["items"], sup):
+            if e not in listed.get((s.get("doc_id"), s.get("sense")), []):
+                p.append(f"{e!r} is not listed for its sense")
+            elif in_query(e, rec["input"]["query"]):
+                p.append(f"{e!r} is already in the query")
+        if len(target["items"]) > int(rec["parameters"].get("max_items", 8)):
+            p.append("more items than max_items")
+        return p
+
+
+SAMPLERS[ExpansionWiktionaryFromBundle.name] = ExpansionWiktionaryFromBundle()
+GENERATORS[ExpansionWiktionaryTeacher.name] = ExpansionWiktionaryTeacher

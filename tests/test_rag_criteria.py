@@ -132,3 +132,58 @@ def test_criterion_disagreement_is_skipped(pool, tmp_path):
     crit = [r for r in recs if r["task_id"] == "ret.relevance_classify"]
     assert crit and {r["validation"]["status"] for r in crit} == {"skipped"}
     assert all("disagrees with the question's grade" in " ".join(r["validation"]["problems"]) for r in crit)
+
+
+# ----------------------------------------------------------------------------- ret.query_expansion, route wiktionary
+
+from czech_gen import wiktionary as W                                     # noqa: E402
+from czech_gen.det import inflect as IF                                    # noqa: E402
+from czech_gen.interfaces import Reject, Skip                              # noqa: E402
+from czech_gen.rag.expansion import ExpansionWiktionaryTeacher, lexicon_terms   # noqa: E402
+
+from test_gen_inflect_derivation import FakeMorfFlex                       # noqa: E402
+from test_lexical_wiktionary import WIKT_SHA, _corpus_docs, entries        # noqa: E402,F401
+
+WLEX = {"kolej": [("kolej", "NNFS1-----A----"), ("koleje", "NNFS2-----A----")],
+        "Brno_;G": [("Brně", "NNNS6-----A----")],
+        "studentský": [("studentské", "AAFS2----1A----")]}
+
+
+@pytest.fixture
+def wpool(entries, monkeypatch):
+    monkeypatch.setattr(IF, "_LEX", FakeMorfFlex(WLEX))
+    p = SourcePool(_corpus_docs(), Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
+    p.add_resource_documents(W.documents(entries, WIKT_SHA), "wiktionary", WIKT_SHA)
+    return p
+
+
+def _wiki_inst(pool, query, keep_empty=False):
+    return {"task_id": "ret.query_expansion", "input": {"query": query},
+            "parameters": {"expansion_type": "synonyms", "max_items": 8},
+            "strata": {"lexicon": lexicon_terms(pool, query), "keep_empty": keep_empty}}
+
+
+def test_wiktionary_expansion(wpool):
+    terms = lexicon_terms(wpool, "kolej v Brně")
+    assert [t["term"] for t in terms] == ["kolej"]                          # Brně is a name
+    syn = [s["synonyms"] for s in terms[0]["senses"]]
+    assert ["rýha", "stopa"] in syn and ["internát", "ubytovna"] in syn
+    assert not any("koleje" in s for s in syn)                              # a labelled item is not offered
+    g = ExpansionWiktionaryTeacher(wpool)
+    inst = _wiki_inst(wpool, "kolej v Brně")
+    dorm = 1 + next(i for i, s in enumerate(terms[0]["senses"]) if "internát" in s["synonyms"])
+    out = g.parse(inst, json.dumps({"words": [{"word": 1, "sense": dorm, "synonyms": ["internát"]}]},
+                                   ensure_ascii=False))
+    assert out["items"] == ["internát"] and out["support"][0]["relation"] == "synonymum"
+    rec = {**inst, "target": out}
+    assert g.validate(rec, out) == []
+    assert g.validate(rec, {**out, "items": ["kolejnice"]})
+    with pytest.raises(Reject, match="not listed"):                         # another sense's synonym
+        g.parse(inst, json.dumps({"words": [{"word": 1, "sense": dorm, "synonyms": ["stopa"]}]}, ensure_ascii=False))
+    with pytest.raises(Reject, match="once"):
+        g.parse(inst, json.dumps({"words": []}))
+    none = json.dumps({"words": [{"word": 1, "sense": None, "synonyms": []}]})
+    with pytest.raises(Skip):                                               # no forced expansion; empty kept by share
+        g.parse(inst, none)
+    assert g.parse(_wiki_inst(wpool, "kolej v Brně", keep_empty=True), none)["items"] == []
+    assert "rýha" in g.request(inst)["messages"][1]["content"]
