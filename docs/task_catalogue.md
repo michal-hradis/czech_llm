@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**127 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**129 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -18,13 +18,13 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 7 | 3 | 2 |
 | [translation](#translation) | 5 | 1 | 1 |
-| [generation](#generation) | 9 | 2 | 0 |
+| [generation](#generation) | 11 | 3 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 5 | 4 | 0 |
 
-Generation method: annotation 7, deterministic 32, hybrid 72, teacher 15, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 42, reference+judge 12, reference+silver 8, silver 40, silver+judge 9.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 13, `text` 23, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 7, deterministic 32, hybrid 73, teacher 16, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 42, reference+judge 13, reference+silver 8, silver 40, silver+judge 10.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 13, `text` 25, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -5269,9 +5269,9 @@ Output:
 V Hradci Králové byla 3. září 1925 otevřena nová měšťanská škola. Má 12 tříd, které navštěvuje 480 žáků, a jejím ředitelem je Josef Kalous.
 ```
 
-**Limitations:** Connectives inevitably add relations (causality, sequence) not in the notes; the judge rejects only relations that change facts. Distinct from gen.data_to_text, which starts from structured records rather than free notes.
+**Limitations:** Connectives inevitably add relations (causality, sequence) not in the notes; the judge rejects only relations that change facts. Distinct from gen.data_to_text, which starts from structured records rather than free notes. Distinct from gen.text_from_brief_teacher (key points or an outline from a teacher brief, a whole human text as the target that may add facts): this task is the grounded one, the text adds nothing to the notes.
 
-Related: `gen.data_to_text`, `seg.reorder`, `rw.shorten`
+Related: `gen.data_to_text`, `gen.text_from_brief_teacher`, `seg.reorder`, `rw.shorten`
 
 ### `rw.simplify` – Zjednodušení textu pro čtenáře
 
@@ -6938,6 +6938,8 @@ Generation that is tightly constrained by the input: filling gaps in real text, 
 | [`gen.record_operations`](#genrecord_operations--operace-se-záznamy-výběr-řazení-seskupení-spojení) | Operace se záznamy (výběr, řazení, seskupení, spojení) | 2 | `records` | deterministic |  |
 | [`gen.continue`](#gencontinue--pokračování-textu) | Pokračování textu | 1 | `text` | deterministic |  |
 | [`gen.text_from_brief`](#gentext_from_brief--text-podle-zadání-titulek-heslo-oddíl) | Text podle zadání (titulek, heslo, oddíl) | 1 | `text` | deterministic |  |
+| [`gen.brief_for_text`](#genbrief_for_text--zadání-k-hotovému-textu) | Zadání k hotovému textu | 2 | `text` | teacher |  |
+| [`gen.text_from_brief_teacher`](#gentext_from_brief_teacher--text-podle-podrobného-zadání-body-osnova-souhrn-požadavky) | Text podle podrobného zadání (body, osnova, souhrn, požadavky) | 1 | `text` | hybrid |  |
 
 ### `gen.infill` – Doplnění vynechaného textu
 
@@ -7512,7 +7514,108 @@ Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářů
 
 **Limitations:** The target contains facts that the brief does not give (names, numbers, dates); the model learns genre, structure and fluency from them, but also to supply plausible details. Use it together with the grounded tasks (rw.expand_notes, gen.data_to_text) and measure invented facts on the fluency prompts. Wikipedia text may be in the base model's pre-training data.
 
-Related: `gen.continue`, `rw.expand_notes`, `gen.data_to_text`, `sum.title`
+Related: `gen.continue`, `gen.text_from_brief_teacher`, `rw.expand_notes`, `gen.data_to_text`, `sum.title`
+
+### `gen.brief_for_text` – Zadání k hotovému textu
+
+Write the brief (assignment) a finished human text could have been commissioned with - a list of points, a request, an outline, a summary to expand, or a request with requirements on form - at a given level of detail, without copying or referring to the text. The upstream annotation of gen.text_from_brief_teacher.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / medium |
+| Inputs | `text`: the human text (40-450 words of whole prose paragraphs); `title`: optional context: the headline, entry title, page title or work title; `section`: optional context: the heading of an encyclopedia section |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`; select: text_origin: born_digital, transcription; genre: news, encyclopedic, web, fiction, nonfiction; unit: document_excerpt; length: 40–450 words. The document selection and target spans of gen.text_from_brief (Wikipedia leads and sections, BUT-LCC news and web pages, the corpus quality band) and, for the instruction and constraints styles, the opening prose paragraphs of pre-1945 Wikisource works (stories, essays, letters, speeches; verse is excluded by paragraph length). A hosted teacher gets only sources whose redistribution is allowed (the run's redistribution list); BUT-LCC texts need a local teacher. |
+| Canonical target | `text` – The brief in Czech: a paragraph for instruction, constraints and summary; "- " lines for key_points; numbered "1. " lines for outline. It states no length (the student instruction's length clause is computed from the human text). |
+| Representations | **plain** (default) |
+| Generation | **teacher** – The teacher reads the text and writes the brief in the requested style and detail (czech_gen/teacher_ext/briefs.py, brief_teacher). Checks in code: no word 8-gram shared with the text and at most 20 % of the brief's content-word 4-grams; every number and capitalised name of the brief in the text, title or heading (by stem); length per style and detail (words, items, sentences) and well below the text's; no reference to the text or a source, no length requirement; requests for instruction and constraints, statements for summary and points; Czech script, no English. |
+| Evaluation | silver, judge – a judge on a sample: does the text fulfil the brief, and how much of the text is not inferable from it |
+| Benchmark candidate | no |
+
+**Parameters:** `brief_style` (key_points, instruction, outline, summary, constraints) – key_points = 3-8 points the text covers; instruction = a 1-4 sentence request (kind of text, topic, reader or purpose); outline = a plan, one item per part; summary = a 1-3 sentence abstract to expand; constraints = a request plus requirements on form the text meets (audience, tone, register, addressing the reader, things avoided); `detail` (low, medium, high) – low = topic, kind and purpose only; medium = the main points with a few facts; high = most facts a writer could not invent; `text_type` (news_article, encyclopedia_lead, encyclopedia_section, web_article, prose_work) – the kind of the human text (from its source); `length` (short, medium, long) – the human text's word count class: short <= 120, medium 121-250, long 251-450 words
+
+**Validation:** target – not copied from the text (word 8-grams; content-word 4-grams); names and numbers grounded in the text; length of the style and detail; no meta reference; no length requirement. Format – non-empty Czech text; list styles as list lines. Metric – judge (the text fulfils the brief; facts of the text not in the brief); copy rate; acceptance by gate.
+
+**Empty / no-change cases:** A low-detail brief leaves most facts of the text to the writer; this is intended for free writing, but such briefs are a minority. (share 0.0)
+
+**Instruction seeds:**
+
+- „Napiš zadání, podle kterého by mohl vzniknout tento text. Na text samotný se neodkazuj.“ *(descriptive)*
+- „Jaké zadání by mohl dostat autor tohoto textu?“ *(user_request)*
+- „Sepiš body, které musí text obsahovat, aby odpovídal tomuto textu. Nekopíruj jeho formulace.“ *(explicit_output)*
+
+**Example 1** (representation `plain`; brief_style: instruction; detail: medium; text_type: news_article; length: short):
+
+```text
+{
+ "text": "Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářům. Oprava stála čtyři miliony korun a knihovna nově nabízí dětský koutek i bezbariérový vstup.",
+ "title": "V Lhotě otevřeli zrekonstruovanou knihovnu"
+}
+```
+
+Output:
+
+```text
+Napiš do místních novin krátkou zprávu o znovuotevření knihovny v Lhotě po rekonstrukci; zmiň, co oprava přinesla.
+```
+
+**Limitations:** Whether the text actually fulfils the brief is not checked in code: grounding and copy checks keep the brief anchored in the text and not copied from it, but a point the text does not cover, or a requirement on form it does not meet, passes. The records are intermediate annotations and are not presented as a student task (instruction back-translation could be presented later).
+
+Related: `gen.text_from_brief_teacher`, `gen.text_from_brief`, `sum.abstractive`, `sum.title`
+
+### `gen.text_from_brief_teacher` – Text podle podrobného zadání (body, osnova, souhrn, požadavky)
+
+Write a whole text from a specific brief - a list of points, a request naming the topic, reader and purpose, an outline, a summary to expand, or a request with requirements on audience, tone and form - in the requested genre and length; the answer is a real human text.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / medium |
+| Inputs | `brief`: instruction / constraints: the request itself (shown as the instruction); `points`: key_points: the points the text must cover, one per line; `outline`: outline: the plan of the text, numbered lines; `summary`: summary: an abstract of 1-3 sentences to expand |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`; select: text_origin: born_digital, transcription; genre: news, encyclopedic, web, fiction, nonfiction; unit: document_excerpt; length: 40–450 words. Derived from accepted gen.brief_for_text records (from_task): the teacher's brief is the input, the human text it was written for is the target. The same texts as gen.text_from_brief (Wikipedia, BUT-LCC news and web) plus pre-1945 Wikisource prose for the instruction and constraints styles. length_words is the target's length. |
+| Canonical target | `text` – The human text, verbatim, in whole paragraphs (paragraph breaks kept). One good answer among many; at low detail it contains facts the brief does not give. |
+| Representations | **plain** (default) |
+| Generation | **hybrid** – Reverse construction: a teacher writes the brief for a human text (gen.brief_for_text, czech_gen/teacher_ext/briefs.py), the text is the target (brief_from_record -> brief_original, no further teacher call). The teacher writes only the prompt, so the targets keep human fluency and style. The length clause comes from the target's word count, not from the teacher. |
+| Evaluation | reference, judge – the human text is a reference only; a judge rates fulfilment of the brief, genre, fluency and length, and facts not in the brief (detail low) |
+| Benchmark candidate | no |
+
+**Parameters:** `brief_style` (key_points, instruction, outline, summary, constraints); `detail` (low, medium, high) – how much of the text the brief gives; not stated (the input shows it); `text_type` (news_article, encyclopedia_lead, encyclopedia_section, web_article, prose_work) – stated for key_points, outline and summary; the request of instruction and constraints names the kind of text itself; `length` (short, medium, long) – always stated, computed from the target's word count: short <= 120, medium 121-250, long 251-450 words
+
+**Validation:** target – the target is the upstream text verbatim (its source span); the input is the upstream brief; the brief passes the brief gates; the length class matches the target's word count. Format – non-empty plain text. Metric – judge (fulfils the brief; genre and register; fluency; length; invented detail beyond the brief); perplexity of the reference.
+
+**Empty / no-change cases:** At low detail the brief names only the topic and purpose; the target then contains many facts the brief does not give (free writing), kept to a minority share. (share 0.2)
+
+**Instruction seeds:**
+
+- „{brief}“ *(user_request)*
+- „Zadání: {brief}“ *(terse)*
+- „Napiš text podle tohoto zadání: {brief}“ *(descriptive)*
+- „{brief} Odpověz jen samotným textem, bez nadpisu a komentáře.“ *(explicit_output)*
+- „Napiš text, který pokryje následující body. Body neopakuj jako seznam, piš souvislý text.“ *(descriptive)*
+- „Rozepiš tyto body do souvislého textu.“ *(terse)*
+- „Potřebuji text, ve kterém bude všechno z tohoto seznamu. Napíšeš mi ho?“ *(user_request)*
+- „Napiš text podle této osnovy. Drž se pořadí jejích bodů, nadpisy do textu nepiš.“ *(descriptive)*
+- „Podle osnovy napiš souvislý text.“ *(terse)*
+- „Rozveď tento souhrn do celého textu.“ *(terse)*
+- „Z následujícího shrnutí napiš plný text, který ho rozvede. Shrnutí neopakuj doslova.“ *(descriptive)*
+- „Mám jen krátký souhrn. Můžeš z něj napsat celý text?“ *(user_request)*
+- „Mám tyhle body a potřebuju z nich udělat pořádný text. Pomůžeš?“ *(user_request, held out)*
+
+**Example 1** (representation `plain`; brief_style: key_points; detail: high; text_type: news_article; length: short):
+
+```text
+{
+ "points": "- znovuotevření obecní knihovny v Lhotě\n- roční rekonstrukce a její cena\n- dětský koutek a bezbariérový vstup"
+}
+```
+
+Output:
+
+```text
+Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářům. Oprava stála čtyři miliony korun a knihovna nově nabízí dětský koutek i bezbariérový vstup.
+```
+
+**Limitations:** Whether the human text fulfils the brief is only as good as the teacher's brief: the code checks grounding and copying, not coverage, so a point the text does not develop or a form requirement it does not meet can remain. At low detail the target contains facts that the brief does not give, so the student also learns to supply plausible details; keep low detail a minority and measure invented facts. Compared with rw.expand_notes (grounded: the notes are atomic claims of one paragraph and the text adds nothing), this task is open writing from a brief: the canonical grounded route stays rw.expand_notes; key_points at high detail is the nearest variant here, but its target may add facts. Wikipedia text may be in the base model's pre-training data. Wikisource targets keep their period language, which the constraints brief names.
+
+Related: `gen.text_from_brief`, `gen.brief_for_text`, `rw.expand_notes`, `gen.data_to_text`, `gen.continue`
 
 ## composite
 

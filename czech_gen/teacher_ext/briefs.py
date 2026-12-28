@@ -31,7 +31,8 @@ Gates in code (brief_teacher; a rejected answer is retried with the problems as 
   requirement (the length clause is computed from the target in code and added by the presenter),
   no markup or braces;
 * instruction / constraints are requests (a writing verb or "potřebuji", "chci"); a summary and
-  the list items are not;
+  the list items are not (no sentence or item opens with an imperative), and a summary states the
+  content instead of labelling the topic ("Popis …");
 * Czech: no letters outside the Czech alphabet that the text does not have, no other script, no
   English function words.
 
@@ -98,9 +99,9 @@ LENGTH_REQ = re.compile(
     r"\bdélk\w*\s+(?:textu|článku|zhruba|asi|do|kolem)\b|"
     r"\b(?:krátk\w*|dlouh\w*|delší\w*|kratší\w*|stručn\w*)\s+(?:text|článek|zprávu|odstavec|pojednání)\w*\s+(?:o\s+)?(?:\d+|do)\b",
     re.I)
-REQUEST = re.compile(r"\b(?:napiš\w*|napište|sepiš\w*|sepište|vytvoř\w*|připrav\w*|zpracuj\w*|zpracujte|popiš\w*|"
-                     r"popište|vylič\w*|vyličte|shrň\w*|potřebuj\w*|chci|chtěl\w*|rád\w*\s+bych|prosím|"
-                     r"mohl\w*\s+bys|mohl\w*\s+byste|vypravuj\w*|převyprávěj\w*|sestav\w*|navrhni|navrhněte)\b", re.I)
+REQUEST = re.compile(r"\b(?:napiš|sepiš|vytvoř|připrav|zpracuj|popiš|vylič|shrň|vypravuj|převyprávěj|sestav|slož|"
+                     r"navrhni|navrhn[ěe]te)(?:te)?\b|\b(?:potřebuj(?:i|u|eme)|chci|chceme|chtěl[a]?\s+bych|"
+                     r"chtěli\s+bychom|rád[a]?\s+bych|prosím|mohl[a]?\s+bys(?:te)?)\b", re.I)
 # an imperative that makes a list item or a summary an instruction ("Popište …", "Zmiň …")
 IMPERATIVE = re.compile(r"^\W*(?:napiš|popiš|uveď|zmiň|vysvětli|doplň|shrň|zaměř|přidej|vytvoř|představ|"
                         r"charakterizuj|rozveď|definuj|připomeň|vylič|nastiň|sepiš)(?:te)?\b", re.I)
@@ -260,7 +261,8 @@ Rules:
   assignment, not a rewrite.
 {style_rules}
 JSON: {json}"""
-ADDRESS_EN = ' Address the writer in the second person singular (e.g. "Napiš ...").'
+ADDRESS_EN = (' Address the writer in the second person singular, and vary the request as different people '
+              'would ("Napiš …", "Potřebuji …", "Připrav …", "Sepiš …", "Chtěl bych …").')
 STYLE_EN = {
     "key_points": "a list of {n} points the text must cover, in the text's order; each point a short noun phrase "
                   "or clause (at most {item_words} words), not a full rewritten sentence of the text and not an "
@@ -421,7 +423,8 @@ def brief_problems(params: dict, brief: str, text: str, context: str = "") -> li
         slo, shi = SUMMARY_SENTENCES[detail] if style == "summary" else REQUEST_SENTENCES[detail]
         if not slo <= ns <= shi:
             p.append(f"{ns} sentences; the {style} style at {detail} detail needs {slo}-{shi}")
-        if style == "summary" and (REQUEST.search(brief) or any(IMPERATIVE.match(x) for x in _units(style, brief))):
+        if style == "summary" and any(REQUEST.match(x.lstrip("„\"( ")) or IMPERATIVE.match(x)
+                                      for x in _units(style, brief)):
             p.append("a summary must state the content, not ask for a text (no imperative)")
         elif style == "summary" and SUMMARY_LABEL.match(brief):
             p.append("a summary must state what the text says (e.g. \"X je …, vznikl …\"), not label its topic "
@@ -460,8 +463,8 @@ def brief_problems(params: dict, brief: str, text: str, context: str = "") -> li
 class BriefTeacher(TeacherGenerator):
     """The brief of a human text (gen.brief_for_text): see the module docstring."""
     name = "brief_teacher"
-    version = "2"
-    prompt_version = "brief-2"
+    version = "3"
+    prompt_version = "brief-3"
     max_output_tokens = 500
     SUPPORTED = {"brief_style": STYLES, "detail": DETAILS}
     checks = ("no shared word 8-gram with the text; at most 20 % of the brief's content-word 4-grams in the text",
