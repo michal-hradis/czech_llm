@@ -268,3 +268,19 @@ def test_verifier_descriptions_follow_label_from_and_keep_provenance():
         text = " ".join(g.checks)
         assert "label_from verifier (default)" in text and "label_from agreement" in text
         assert (g.version, g.prompt_version) == (version, prompt)
+
+
+def test_claim_cap_scales_with_the_passage():
+    """#66 wave 2 (#142 pilot): 12 claims, or one per 10 words of a longer passage (at most 24)."""
+    from czech_gen.evaluation.claims import max_claims
+    assert max_claims("slovo " * 60) == 12 and max_claims("slovo " * 150) == 15 and max_claims("slovo " * 400) == 24
+    t = ClaimsTeacher()
+    text = " ".join(f"Obec číslo {i} má školu a kostel a hřbitov a rybník u lesa." for i in range(1, 11))   # 130 words
+    claims = [{"claim": f"Obec číslo {i} má školu.", "type": "fact", "explicit": True, "sentence": i} for i in range(1, 11)]
+    claims += [{"claim": f"Obec číslo {i} má kostel.", "type": "fact", "explicit": True, "sentence": i} for i in range(1, 4)]
+    assert len(t.parse(_inst(text), json.dumps({"claims": claims}, ensure_ascii=False))["claims"]) == 13
+    assert "at most 13 claims" in t.request(_inst(text))["messages"][1]["content"]
+    more = claims + [{"claim": f"Obec číslo {i} má rybník.", "type": "fact", "explicit": True, "sentence": i}
+                     for i in range(1, 3)]
+    with pytest.raises(Reject, match="15 claims, at most 13"):
+        t.parse(_inst(text), json.dumps({"claims": more}, ensure_ascii=False))

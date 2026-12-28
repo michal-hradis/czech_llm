@@ -1,0 +1,122 @@
+# Production generation of the eight teacher routes whose prompts and validators were revised after
+# the #142 pilot (#66 wave 2, PR "w2-66-prompts"): ext.events (events_teacher 3 / events-3),
+# ext.atomic_claims (claims_teacher 4 / claims-3), sum.abstractive (summary 6 / sum-4), hist.modernize
+# (modernize 5 / mod-4), rw.paraphrase (paraphrase_teacher 3 / paraphrase-2), rw.simplify
+# (simplify_teacher 3 / simplify-2), gen.question_for_answer (question_teacher 3 / qfa-3, sampler
+# answer_passage 3), ret.query_generate (query_bundle 8 / bundle-7). Task settings are those of the
+# latest production config of each route (named per task); passages of the earlier runs are skipped.
+#
+# Quotas are PROVISIONAL (expanded dataset of #33): about half of each route's earlier production
+# volume, new passages, so that the earlier records (judged 37-63 % usable on the weak routes) can be
+# down-weighted or replaced at export. They are to be set after the #142 benchmark on these prompts.
+# The query bundles feed derived routes (relevance, grounded answers, highlights, rewrite/decompose/
+# clarify projections) that need their own derived config on top of this run.
+#
+#   scripts/gen_chain.sh configs/generation/prod4_teacher_66.yaml $G/prod4-teacher-66 "" 1
+name: prod4-teacher-66
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1466
+source_rules: [wikipedia_body]
+continues: [pilot-teacher, pilot-teacher-2, prod-teacher, prod-teacher-ext, prod2-teacher, prod2-teacher-c, prod3-teacher,
+            prod3-topup-teacher, prod-rag, prod3-topup-rag]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 256}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  ext.events:                    # prod2_teacher.yaml (prod3 keeps only periods before 2010)
+    n: 12000
+    sampler: events_passage
+    generator: events_teacher
+    length_words: [40, 350]
+    hint_share: 0.75
+    plain_share: 0.05
+    field_sets:
+      udalost datum misto citace: 3
+      udalost datum misto ucastnici vysledek citace: 2
+      udalost datum citace: 1
+    parameters:
+      event_filter: {choice: {none: 3, type: 1}}
+      n_documents: 1
+    mixture: {by: period_group, weights: {contemporary: 1, historical: 1}}
+    passages_per_document: 2
+    max_per_component: 3
+  ext.atomic_claims:             # prod3_teacher.yaml
+    n: 8000
+    sampler: generic_text
+    generator: claims_teacher
+    length_words: [60, 180]
+    select: {genre: [news, periodical, encyclopedic]}
+    parameters:
+      include_inferred: {choice: {false: 2, true: 1}}
+      structure: {choice: {claims: 2, with_triples: 1}}
+      claim_types: {choice: {all: 3, facts_only: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
+  sum.abstractive:               # prod3_topup_teacher.yaml
+    n: 16000
+    sampler: generic_text
+    generator: summary
+    max_per_component: 3
+    length_words: [120, 500]
+    passages_per_document: 2
+    parameters:
+      length: {choice: {one_sentence: 1, 2-3_sentences: 1, max_50_words: 1}}
+    mixture: {by: text_origin, weights: {born_digital: 3, transcription: 2, ocr: 1}}
+  hist.modernize:                # prod3_topup_teacher.yaml
+    n: 8000
+    sampler: generic_text
+    generator: modernize
+    max_per_component: 3
+    length_words: [40, 200]
+    passages_per_document: 3
+    parameters:
+      degree: {choice: {light: 2, full: 1}}
+    mixture: {by: period, weights: {1850-1899: 1, 1900-1944: 1}}
+  rw.paraphrase:                 # prod2_teacher.yaml (the general spec; prod3 adds a genre subset)
+    n: 12000
+    sampler: rewrite_passage
+    generator: paraphrase_teacher
+    length_words: [15, 150]
+    keep_share: 0.25
+    parameters:
+      degree: {choice: {strong: 1, light: 2}}
+      keep_sentence_count: {choice: {false: 3, true: 1}}
+    passages_per_document: 2
+    max_per_component: 3
+  rw.simplify:                   # prod3_topup_teacher.yaml
+    n: 10000
+    sampler: rewrite_passage
+    generator: simplify_teacher
+    length_words: [40, 220]
+    parameters:
+      audience: {choice: {general_public: 2, children_10_12: 1, non_native_b1: 1, plain_language_official: 1}}
+      terms: {choice: {explain: 3, replace: 1, keep: 1}}
+      may_split_sentences: {choice: {true: 4, false: 1}}
+    passages_per_document: 2
+  gen.question_for_answer:       # prod3_topup_teacher.yaml
+    n: 10000
+    sampler: answer_passage
+    generator: question_teacher
+    length_words: [20, 200]
+    confusable_share: 0.3
+    name_only_skip: 0.85
+    parameters:
+      mode: {choice: {question: 2, multiple_choice: 1}}
+      n_distractors: {choice: {2: 1, 3: 2, 4: 1}}
+      paraphrased: {choice: {false: 1, true: 1}}
+    mixture: {by: period_group, weights: {contemporary: 2, historical: 1}}
+    passages_per_document: 2
+    max_per_component: 3
+  ret.query_generate:            # prod3_topup_rag.yaml
+    n: 20000
+    sampler: generic_text
+    generator: query_bundle
+    max_per_component: 3
+    length_words: [50, 150]
+    passages_per_document: 2
+    parameters:
+      n_queries: {choice: {2: 2, 3: 1}}
+      style: {choice: {question: 3, mixed: 1}}
+    mixture: {by: text_origin, weights: {ocr: 3, transcription: 6, born_digital: 11}}

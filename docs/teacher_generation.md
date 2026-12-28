@@ -454,6 +454,13 @@ On reading, the sum-3 expert summaries keep figures, abbreviations and instituti
 Production config: `configs/generation/prod5_summary_audience.yaml` (children 3 : general 2 :
 expert 2, provisional n 6,000).
 
+**sum-4 (#66 wave 2, SummaryTeacher 6).** On top of the sum-3 audience clauses: keep relations
+exactly (who did what; an accusation or plan is not a fact), existing Czech words only, no comment
+about the text. Commentary openers ("Text popisuje …"), letters of other scripts or languages and
+letter-case glitches are rejected. Re-trial on the #142 pilot cases:
+[docs/experiments/142/retrial_66.md](experiments/142/retrial_66.md). A run of
+`prod5_summary_audience.yaml` now uses sum-4.
+
 Cost of the trial: $0.06. The variants other than audience are not yet in a production config; suggested shares for
 a next teacher run: `audience` children 0.15, general 0.1, the rest `none` (`expert` adds little);
 `lexical_overlap: avoid` 0.25 of the queries; `max_spans: one` 0.3 of the highlights.

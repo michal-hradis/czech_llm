@@ -135,3 +135,6 @@ def test_quotation_checks():
     t = qt.parse(ind, json.dumps(ok, ensure_ascii=False))          # direct entries ignored
     assert t["records"] == [{"citace": "vláda podceňuje výdaje na zdravotnictví", "typ": "nepřímá"}]
     assert list(t["fields"]) == ["citace", "typ"]
+    over = {**ok, "indirect": ok["indirect"] + [{"citace": "podceňuje výdaje", "sentence": 2, "mluvci": "Opozice"}]}
+    with pytest.raises(Reject, match="overlapping"):                # one quotation in two parts (#66)
+        qt.parse(inst, json.dumps(over, ensure_ascii=False))

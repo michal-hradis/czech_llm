@@ -191,7 +191,8 @@ class NerPassage(GenericSampler):
 
 class NerTeacher(TeacherGenerator):
     name = "ner_teacher"
-    version = "4"           # 4: anchoring through OCR line-break hyphens, glued tokens, per-entity numbers (#66)
+    version = "5"           # 4: anchoring through OCR line-break hyphens, glued tokens, per-entity numbers (#66)
+    #                         5: "Moraw= ského" for "Moraw=\nského" anchored again; malformed/ambiguous occurrences (#150 review)
     prompt_version = "ner-2"
     max_output_tokens = 2000
     SUPPORTED = {"label_set": ("all", "subset"), "allow_nested": (False, True), "dedup": ("types", "occurrences")}
@@ -283,7 +284,10 @@ Guidelines:
 - Write in standard contemporary Czech, also when the text is historical or contains OCR errors
   (read past the errors; do not copy them). Past events in the past tense.
 - Only what the text states: no outside knowledge, no evaluation, nothing invented. Keep names,
-  numbers and dates exactly as they are meant in the text.
+  numbers and dates exactly as they are meant in the text, and keep the relations exactly: who did
+  what, a cause or purpose only where the text states it, an accusation, plan or claim not turned
+  into a fact.
+- Common, existing Czech words in correct forms; no words of another language.
 - Cover the main point first, then the most important details that fit the length.
 - {audience}
 - One paragraph of running text: no title, no label such as "Shrnutí:", no list, no Markdown, no
@@ -296,14 +300,24 @@ TEXT:
 >>>"""
 
 
+# a summary that opens with a comment about its source (#142 pilot: "Text popisuje …")
+ABOUT_TEXT = re.compile(r"^\W*(?:(?:tento|daný|uvedený|celý)\s+)?(?:text|úryvek|článek|pasáž|dokument|příspěvek|"
+                        r"autor(?:\s+textu)?)\s+(?:se\s+)?(?:popisuje|pojednává|zabývá|uvádí|informuje|"
+                        r"shrnuje|líčí|představuje|vypráví|hovoří|mluví|týká|říká|přináší)\b", re.I)
+
+
 class SummaryTeacher(TeacherGenerator):
     name = "summary"
-    version = "5"
-    prompt_version = "sum-3"        # 2: max_50_words aims at about 45 words (#66); 3: general / expert audiences (#136)
+    version = "6"                   # 5: (#136); 6: commentary openers, other scripts and letter-case glitches rejected (#142 pilot)
+    prompt_version = "sum-4"        # 2: max_50_words aims at about 45 words (#66); 3: general / expert audiences (#136);
+    #                                 4: relations kept, existing words (#66 wave 2)
     max_output_tokens = 600
     SUPPORTED = {"language_of_summary": ("cs",)}
     REQUIRED_PARAMS = ("length",)
     checks = ("non-empty plain paragraph without label, list, Markdown or commentary",
+              "no opening comment about the text ('Text popisuje', 'Článek pojednává')",
+              "no letters of another script or outside the Czech alphabet that the source does not have, no word "
+              "with a letter-case glitch ('TřebízskéhoH')",
               "length: the requested sentence count or word limit")
     diagnostics = ("language id, numbers not in the source, not shorter than the source (notes, not gates)",)
     limitations = ("faithfulness and coverage are the teacher's; assessed on the pilot sample (#8)",
@@ -338,28 +352,55 @@ class SummaryTeacher(TeacherGenerator):
             problems.append(f"the summary has {n_words} words; at most {m.group(1)} are allowed")
         src = rec["input"]["text"]
         diagnose(self, text, src, "cs", shorter=True)
-        return problems
+        from .teacher_ext.common import foreign_letters
+        from .teacher_ext.rewrite import case_problems, odd_letters
+        if ABOUT_TEXT.match(text):
+            problems.append("the summary comments on the text; state its content directly")
+        alien = foreign_letters(text, src) + odd_letters(text, src)
+        if alien:
+            problems.append(f"letters that are not Czech: {''.join(alien[:10])} (write in Czech)")
+        return problems + case_problems(src, text)
 
 
 # ============================================================================ hist.modernize
 
 DEGREE_EN = {
     "light": "Change only what is archaic: old spelling, archaic word forms and obsolete words. Keep the "
-             "sentence structure, word order and style wherever they are still correct contemporary Czech.",
+             "sentence structure, word order and style wherever they are still correct contemporary Czech "
+             "(transgressives such as \"vyslechnuv\" may stay).",
     "full": "Rewrite it fully into natural contemporary Czech: spelling, word forms, vocabulary, and also "
-            "sentence structure and style, so that a reader today reads it as a contemporary text.",
+            "sentence structure and style, so that a reader today reads it as a contemporary text "
+            "(transgressives become clauses: \"vyslechnuv\" -> \"když vyslechl\").",
 }
 MODERNIZE_PROMPT = """Rewrite the historical Czech text below into contemporary standard Czech.
 
 {degree}
 
-Guidelines:
-- Keep the meaning exactly: every fact, statement, negation, modality and the order of the content.
-  Do not add explanations, do not leave anything out, do not summarize.
+What to change (examples):
+- spelling: "theolog" -> "teolog", "president" -> "prezident", "universita" -> "univerzita",
+  "po prvé" -> "poprvé", "s" / "z" by today's rules;
+- archaic forms: "jest" -> "je", "žeś" -> "že jsi", every infinitive in -ti ("býti", "žíti",
+  "vyprávěti", "nadotazovati") -> -t, "pijem" -> "pijeme",
+  "v Polště" -> "v Polsku"; a possessive form stays possessive ("nemoci králově" -> "králově
+  nemoci", never another person);
+- obsolete words that a reader today does not understand, by their exact contemporary
+  equivalent: "ježto" -> "protože", "neděle" (= week) -> "týden", "odvece" -> "odvětil".
+
+What not to change:
+- In light mode, words that are still correct today stay, even when old-fashioned or literary
+  ("tázal se", "kterak", "rek"). In full mode, replace them and the old-fashioned constructions and
+  word order by their usual contemporary counterparts, with the same meaning. Never replace a word by one with another meaning; if
+  you do not know what an old word means, keep it.
+- Keep the meaning exactly: every fact, statement, negation, modality, number and the order of the
+  content. Do not add explanations, do not leave anything out (also pronunciations or notes in
+  brackets), do not summarize.
 - Keep all names of persons, places and institutions (in modern spelling, inflected as the sentence
-  needs) and all numbers and dates.
+  needs), titles of works, all numbers and dates, and abbreviations as they are (do not expand
+  abbreviations).
+- Verse stays verse: the same lines, modernized word by word, not reworded.
 - Correct obvious OCR errors silently; keep paragraphs and line breaks between paragraphs.
 - If the text is already contemporary Czech, return it unchanged.
+- Write only Czech words in the Latin alphabet (no English, no Cyrillic).
 - Answer with the rewritten text only: no added title, label, note or comment.
 
 TEXT:
@@ -370,11 +411,14 @@ TEXT:
 
 class ModernizeTeacher(TeacherGenerator):
     name = "modernize"
-    version = "4"
-    prompt_version = "mod-2"
+    version = "5"           # 5: letters of another script / outside the Czech alphabet and letter-case glitches rejected (#66)
+    prompt_version = "mod-4"        # 3: #142 pilot: what to change and what not (no lexical substitution, abbreviations, verse)
+    #                                 4 (after the re-trial): -ti infinitives always; full mode rephrases old-fashioned wording
     max_output_tokens = 600
     SUPPORTED = {"preserve": ("names", "numbers")}     # the prompt always asks for both
-    checks = ("non-empty text, kept as the teacher gave it (only reasoning and a code fence removed)",)
+    checks = ("non-empty text, kept as the teacher gave it (only reasoning and a code fence removed)",
+              "no letters of another script or outside the Czech alphabet that the source does not have, no word "
+              "with a letter-case glitch ('TřebízskéhoH')")
     diagnostics = ("language id, numbers of the source missing, word-count ratio, paragraph count, "
                    "unchanged text (notes, not gates: an unchanged rewrite is valid)",)
     limitations = ("meaning preservation and modernity are the teacher's; assessed on the pilot sample (#8)",
@@ -396,11 +440,16 @@ class ModernizeTeacher(TeacherGenerator):
         return {"text": text}
 
     def validate(self, rec, target):
+        from .teacher_ext.common import foreign_letters
+        from .teacher_ext.rewrite import odd_letters
         src, text = rec["input"]["text"], target["text"]
         diagnose(self, text, src, "cs", ratio=True, paragraphs=True)
         if " ".join(text.split()) == " ".join(src.split()):
             self.note("unchanged")
-        return []
+        from .teacher_ext.rewrite import case_problems
+        alien = foreign_letters(text, src) + odd_letters(text, src)
+        return ([f"letters that are not Czech: {''.join(alien[:10])} (write in Czech)"] if alien else []) + \
+            case_problems(src, text)
 
 
 # ============================================================================ tr.translate

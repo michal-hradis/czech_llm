@@ -273,7 +273,9 @@ def test_filter_sort_extract_chain(chron_pool, tmp_path):
             if "dokument" in t["fields"] and t["records"] and ex["meta"].get("rendering") == "json":
                 shown = {x["dokument"] for x in json.loads(ex["messages"][1]["content"])}
                 assert not shown & set(r["input"]["documents"])          # displayed ids, not canonical
-    assert sorts == {"chronological", "reverse_chronological"}
+    # both orders are drawn; which drawn combinations are accepted depends on the record ids (the
+    # request hashes), so the accepted ones need not cover both
+    assert sorts <= {r["parameters"]["sort"] for r in comp} == {"chronological", "reverse_chronological"}
 
 
 def test_filter_sort_ties_and_overlaps():

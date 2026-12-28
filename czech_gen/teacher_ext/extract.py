@@ -35,6 +35,7 @@ from czech_bench.text import words
 
 from .. import units
 from ..anchor import anchor_located, find
+from .common import foreign_letters
 from ..answers import parse_json
 from ..interfaces import GenericSampler, Reject, Skip, TeacherGenerator
 from ..schema import make_instance
@@ -241,7 +242,7 @@ NESTED = {False: " Do not list an expression inside another listed expression.",
 
 class CustomEntitiesTeacher(TeacherGenerator):
     name = "custom_entities_teacher"
-    version = "1"
+    version = "2"           # 2: shared anchoring of #150 (OCR hyphenation incl. "= ", ambiguous occurrences)
     prompt_version = "custom-ent-1"
     max_output_tokens = 1500
     SUPPORTED = {"category_source": ("open_category", "role_constraint"), "exclusion": ("none", "explicit"),
@@ -599,27 +600,42 @@ class EventsPassage(GenericSampler):
 EVENTS_PROMPT = """List the events reported in the Czech text below{filter}.
 
 An event is something that happened or is reported to happen at a particular time: one record per
-finite predicate describing a change (a construction, an election, a fire, a death, a meeting, a
-visit, ...). Descriptions of states, opinions and general statements are not events. Mentions of
-the same event are merged into one record (keep the first citation).
+finite predicate describing a change (a construction, an election, a fire, a birth, a death, an
+appointment, a founding, a publication, a meeting, a visit, a decision, ...). Descriptions of
+states, properties, opinions, decisions of attitude ("rozhodujeme se pro Evropu"), general
+statements and mere references to a document ("zákon ze dne 19. prosince 1918", a title) are not
+events. Mentions of the same event are
+merged into one record (keep the first citation). List every event of the text, not only the
+dated ones; return an empty list only when the text reports no event at all (a pure description or
+definition).
 
 For each event:
-- "udalost": a short Czech description of the event (at most 12 words, in contemporary Czech, no
-  date and no place in it).
+- "udalost": a short Czech description of the event as a noun phrase or a short clause (at most 12
+  words, in contemporary Czech, no date and no place in it) that says who or what it concerns, e.g.
+  "narození Josefa Kajetána Tyla", "zvolení Nováka starostou", "otevření nové školy", not only
+  "narození" or "účast v seriálu".
 - "citace": the sentence or clause of the text that reports the event, copied exactly
-  (characters, spelling and OCR errors as in the text; a continuous part of the text).
-- "datum_text": the date expression exactly as written in the citation ("3. září 1891", "roku
-  1848", "v květnu 1920"), or null if the citation has none. "datum": its value as YYYY,
-  YYYY-MM or YYYY-MM-DD with exactly the precision written (no invented day or month); the year
-  must be written in the citation. Use null for a relative date ("o týden později", "loni") and
-  for a date without a written year.
-- "misto": the place where the event happened, copied exactly from the citation, or null if the
-  citation does not state it (never fill in an implied place).
-- "ucastnici": the people or bodies taking part, each copied exactly from the text, as a list
+  (characters, spelling and OCR errors as in the text; a continuous part of the text). A birth or
+  death given only as a date in parentheses after a name ("(* 3. května 1820 v Praze)", "(1661–1743)")
+  is an event too: its citation is that parenthesis content without the brackets.
+- "datum_text": the date expression exactly as written in the citation, without a leading "v" or
+  "ve" ("3. září 1891", "roku 1848", "květnu 1920" from "v květnu 1920"), or null if the
+  citation has none. "datum": its value as YYYY, YYYY-MM or YYYY-MM-DD with exactly the precision
+  written (no invented day or month); the year must be written in the citation. For a period
+  ("od února do dubna 2003", "1914–1918") give the whole expression as datum_text and its
+  beginning as datum. Use null for a relative date ("o týden později", "loni", "včera") and for a
+  date without a written year.
+- "misto": the geographical place where the event happened (a country, town, street, building or
+  venue), copied exactly from the citation in the form written there, without a preposition
+  ("Praze" from "v Praze"), or null if the citation does not state it. Not an institution, a
+  person, an electoral district or the destination of a journey, and never an implied place.
+- "ucastnici": the people, groups or institutions taking part, each named and copied exactly from
+  the text (a name or a noun phrase, never a pronoun such as "on", "ho", "jeho"), as a list
   (possibly empty).
-- "vysledek": the outcome in a few Czech words, or null if the text does not state one.
+- "vysledek": the outcome in a few Czech words (who won, what was decided, how many votes), or null
+  if the text does not state one; not a repetition of the description.
 
-Records in the order of the text. If there is no such event, return an empty list.
+Records in the order of the text.
 
 TEXT:
 <<<
@@ -628,6 +644,22 @@ TEXT:
 
 JSON: {"events": [{"udalost": "...", "citace": "...", "datum_text": null, "datum": null, "misto": null,
                     "ucastnici": [], "vysledek": null}]}"""
+
+# a locative preposition in front of a date expression or a place ("v květnu 1920", "v Praze"):
+# removed, the rest is still inside the citation (#66, #142 pilot: inconsistent datum_text, misto
+# "v Praze"). Prepositions that change the meaning ("před rokem 1900", "od února", "do Egypta") stay.
+_LEAD_PREP = {"date": re.compile(r"^(?:v|ve)\s+(?=\S)", re.I),
+              "place": re.compile(r"^(?:v|ve|na|u|při)\s+(?=\S)", re.I)}
+PRONOUNS = {"on", "ona", "ono", "oni", "ony", "ho", "jej", "jeho", "ji", "jí", "je", "jim", "jich", "jemu", "mu",
+            "něj", "něho", "ní", "nich", "nim", "nimi", "ním", "já", "my", "vy", "ty", "se", "sebe", "který",
+            "která", "které", "kteří", "jenž", "jež", "ten", "ta", "to", "ti", "ty"}
+
+
+def strip_preposition(x: str | None, kind: str) -> str | None:
+    if not x:
+        return x
+    y = _LEAD_PREP[kind].sub("", x, count=1).strip()
+    return y or x
 
 
 def iso_problem(iso: str, date_text: str) -> str | None:
@@ -656,13 +688,17 @@ def iso_problem(iso: str, date_text: str) -> str | None:
 
 class EventsTeacher(TeacherGenerator):
     name = "events_teacher"
-    version = "2"
-    prompt_version = "events-1"
+    version = "3"           # 3: a leading locative preposition removed from datum_text and misto; pronoun participants
+    #                         and letters of another script in udalost/vysledek rejected (#66)
+    prompt_version = "events-3"     # 2: #142 pilot: every event, lifespan parentheses, dates without preposition,
+    #                                 periods, misto a geographical place, named participants; 3 (after the re-trial):
+    #                                 descriptions name what they concern, no attitudes or document references
     max_output_tokens = 2000
     SUPPORTED = {"event_filter": ("none", "type", "topic"), "n_documents": (1,)}
     checks = ("valid JSON; udalost non-empty, at most 12 words",
               "citace verbatim in the text (exact, or up to whitespace and line-break hyphenation); misto and the "
-              "date expression inside the citation; every participant verbatim in the text",
+              "date expression inside the citation (a leading v/ve, for places also na/u/při, removed); every participant verbatim "
+              "in the text and not a pronoun",
               "datum YYYY / YYYY-MM / YYYY-MM-DD with its year written in the date expression; day and month by "
               "position against the date as written (numeric, Roman or named month), the written precision kept; "
               "a date expression in another form (a feast day) keeps the teacher's value (a note)",
@@ -707,7 +743,8 @@ class EventsTeacher(TeacherGenerator):
             try:
                 ud, cit, dt, iso = (_clean(e.get("udalost")), _clean(e.get("citace")), _clean(e.get("datum_text")),
                                     _clean(e.get("datum")))
-                misto, vys = _clean(e.get("misto")), _clean(e.get("vysledek"))
+                misto, vys = strip_preposition(_clean(e.get("misto")), "place"), _clean(e.get("vysledek"))
+                dt = strip_preposition(dt, "date")
             except Reject as ex:
                 problems.append(str(ex))
                 continue
@@ -716,6 +753,15 @@ class EventsTeacher(TeacherGenerator):
                 problems.append('"ucastnici" must be a list of strings')
                 continue
             parts = [x.strip(_EDGE) for x in parts if x.strip(_EDGE)]
+            alien = foreign_letters((ud or "") + " " + (vys or ""), text)
+            if alien:
+                problems.append(f"udalost/vysledek {ud!r} contains letters of another script: {''.join(alien)}")
+                continue
+            pron = [x for x in parts if x.lower() in PRONOUNS]
+            if pron:
+                problems.append(f"participants {pron!r} are pronouns: name the participant as the text does or leave "
+                                "it out")
+                continue
             if not ud or len(words(ud)) > 12:
                 problems.append(f"udalost {ud!r} must be a description of at most 12 words")
                 continue

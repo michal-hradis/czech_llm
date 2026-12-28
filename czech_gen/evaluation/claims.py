@@ -50,7 +50,9 @@ from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, _prepare_index, fill
 
 KINDS = {"fact": "fakt", "opinion": "názor", "assumption": "předpoklad"}
 CHANGES = ("negation", "quantity", "name", "date", "temporal", "modality")
-MAX_CLAIMS = 12
+MAX_CLAIMS = 12                # the cap of a short passage; longer passages: max_claims() (#66, #142 pilot)
+WORDS_PER_CLAIM = 10           # informative Czech prose has about one atomic claim per 8-12 words
+MAX_CLAIMS_CAP = 24
 LONG_CLAIM_WORDS = 45          # a diagnostic note only: length is no test of atomicity
 MAX_EDIT_WORDS = 6             # selects small edits; it is no proof that an edit contradicts
 LABEL_FROM = ("agreement", "verifier")
@@ -81,8 +83,10 @@ CLAIMS
   names the person a pronoun refers to, or the other premises of an inferred claim; usually [].
 - "subject", "relation", "object": short Czech phrases when the claim is a simple relation
   between two things (e.g. "Karel Čapek" / "napsal" / "R.U.R."), otherwise null.
-- Cover all informative content of the passage, at most {max_claims} claims. Skip headings,
-  boilerplate and fragments without a claim.
+- Cover all informative content of the passage: every sentence with information gets at least one
+  claim. Use at most {max_claims} claims; if that is not enough to split everything, keep closely
+  related details of one thing together in one claim rather than leave a sentence out. Skip
+  headings, boilerplate and fragments without a claim.
 
 CONTRADICTIONS (for checking claim verification)
 - For up to 3 explicit claims, write a minimally edited version that the passage clearly
@@ -104,6 +108,13 @@ SENTENCES:
 
 JSON: {"claims": [{"claim": "...", "type": "fact|opinion|assumption", "explicit": true, "sentence": 1, "also": [], "subject": null, "relation": null, "object": null}], "contradictions": [{"claim": 1, "text": "...", "change": "negation|quantity|name|date|temporal|modality"}], "unstated": [{"text": "...", "sentence": 1}]}
 "claim" in "contradictions" is the position of the edited claim in your "claims" list (1 = first)."""
+
+
+def max_claims(text: str) -> int:
+    """The claim cap of a passage: 12, or one claim per 10 words of a longer passage (at most 24).
+    A fixed 12 conflicted with "cover all informative content" on 120-180-word passages: the
+    #142 pilot's first attempts listed 13-16 claims, and the retry then dropped content."""
+    return max(MAX_CLAIMS, min(MAX_CLAIMS_CAP, -(-len(text.split()) // WORDS_PER_CLAIM)))
 
 
 def _norm(s: str) -> str:
@@ -131,10 +142,10 @@ class ClaimsTeacher(TeacherGenerator):
     prompt does not depend on the parameters, so one annotation serves every configuration and
     the derived tasks."""
     name = "claims_teacher"
-    version = "3"
-    prompt_version = "claims-2"
+    version = "4"                   # 4: the claim cap scales with the passage length (max_claims, #66)
+    prompt_version = "claims-3"     # 3: the scaled cap; coverage before splitting fine details
     max_output_tokens = 3000
-    checks = ("valid JSON; 1-12 distinct claims, each with a kind, explicitness and valid sentence numbers",
+    checks = ("valid JSON; 1-max_claims distinct claims (12, or one per 10 words of the passage, at most 24), each with a kind, explicitness and valid sentence numbers",
               "no claim introduces letters of a script the passage does not have (Cyrillic, Greek, ...: a "
               "known Gemma slip)",
               f"claims over {LONG_CLAIM_WORDS} words get a diagnostic note (not rejected)",
@@ -156,7 +167,7 @@ class ClaimsTeacher(TeacherGenerator):
     def request(self, inst):
         text = inst["input"]["text"]
         numbered = "\n".join(f"[{i}] {text[a:b]}" for i, (a, b) in enumerate(self._sentences(inst), 1))
-        prompt = fill(CLAIMS_PROMPT, max_claims=MAX_CLAIMS, numbered=numbered)
+        prompt = fill(CLAIMS_PROMPT, max_claims=max_claims(text), numbered=numbered)
         return {"messages": [{"role": "system", "content": SYSTEM_JSON}, {"role": "user", "content": prompt}],
                 "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
                 "temperature": self.temperature}
@@ -199,8 +210,10 @@ class ClaimsTeacher(TeacherGenerator):
             claims.append({"claim": claim, "type": c.get("type"), "explicit": c.get("explicit"),
                            "sentence": k, "start": a, "end": b, "also": also,
                            "ev_start": sents[min(ev) - 1][0], "ev_end": sents[max(ev) - 1][1], **triple})
-        if len(claims) > MAX_CLAIMS:
-            problems.append(f"{len(claims)} claims, at most {MAX_CLAIMS}")
+        cap = max_claims(text)
+        if len(claims) > cap:
+            problems.append(f"{len(claims)} claims, at most {cap}: merge the least informative details, but keep "
+                            "every sentence of the passage covered")
         if len({c["claim"].casefold() for c in claims}) != len(claims):
             problems.append("a claim is listed twice")
         if problems:

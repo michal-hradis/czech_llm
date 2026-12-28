@@ -131,7 +131,7 @@ def _pronoun(m: str) -> bool:
 
 class CorefTeacher(TeacherGenerator):
     name = "coref_teacher"
-    version = "3"
+    version = "4"           # 4: shared anchoring of #150 (OCR hyphenation incl. "= ", ambiguous occurrences)
     prompt_version = "coref-2"
     max_output_tokens = 1500
     SUPPORTED = {"mode": ("given_entity", "clusters"), "include_pronouns": (True, False),
@@ -347,7 +347,7 @@ INDIRECT_TASK = ("- List the indirect quotations: reported speech or thought (\"
 
 class QuotationTeacher(TeacherGenerator):
     name = "quotation_teacher"
-    version = "3"
+    version = "4"           # 4: overlapping quotations rejected (#66)
     prompt_version = "quotes-2"
     max_output_tokens = 1500
     SUPPORTED = {"quote_type": ("direct", "indirect", "both"), "with_speaker": (True, False)}
@@ -449,7 +449,7 @@ class QuotationTeacher(TeacherGenerator):
                 problems.append(str(ex))
                 continue
             who = self._speaker(text, sents, self._sentence_of(sents, a), who, marks) if who else None
-            rows.append((a, {"citace": text[a:b], "mluvci": who, "typ": "přímá"}))
+            rows.append((a, {"citace": text[a:b], "mluvci": who, "typ": "přímá"}, b))
         if qs and len(seen) != len(qs) and not problems:
             problems.append(f"decide every quoted span: missing {sorted(set(f'Q{i}' for i in range(1, len(qs) + 1)) - seen)}")
         if qt in ("indirect", "both"):
@@ -482,10 +482,13 @@ class QuotationTeacher(TeacherGenerator):
                     problems.append(f"citace {cit[:40]!r} lies inside a quoted span: that is a direct quotation")
                     continue
                 who = self._speaker(text, sents, k, who, marks) if who else None
-                rows.append((a, {"citace": text[a:b], "mluvci": who, "typ": "nepřímá"}))
+                rows.append((a, {"citace": text[a:b], "mluvci": who, "typ": "nepřímá"}, b))
         if problems:
             raise Reject("; ".join(dict.fromkeys(problems)))
-        rows.sort(key=lambda r: r[0])
+        rows.sort(key=lambda r: (r[0], r[2]))
+        over = [(x[1]["citace"], y[1]["citace"]) for x, y in zip(rows, rows[1:]) if y[0] < x[2]]
+        if over:            # one quotation listed twice in overlapping parts (#66): not two quotations
+            raise Reject(f"overlapping quotations {over[0][0][:40]!r} / {over[0][1][:40]!r}: list each quotation once")
         recs = [r[1] for r in rows]
         if len({(r["citace"], r["typ"]) for r in recs}) != len(recs):
             raise Reject("a quotation is listed twice")

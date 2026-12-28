@@ -36,6 +36,11 @@ def occurrences(source: str, mention: str) -> list[tuple[int, int]]:
 # "¬", the soft hyphen and the Unicode hyphens. Only at a line end between two letters.
 LINE_HYPHENS = "-=\u2e17\u00ac\u00ad\u2010\u2011"
 _LINE_HYPHEN = re.compile(f"[{re.escape(LINE_HYPHENS)}][ \\t]*\\n\\s*")
+# "=", "⸗" and "¬" are never a hyphen of running text: followed by spaces only (the teacher wrote
+# the line break of "Moraw=\nského" as a space, "Moraw= ského"), they are a line-break hyphen too.
+# A plain hyphen before a space stays ("dvou- a třípokojový"). The pre-#150 anchoring accepted these
+# copies through whitespace matching; 25 accepted NER/custom-entity records would otherwise be lost.
+_SPACED_HYPHEN = re.compile("[=\u2e17\u00ac][ \\t]+")
 HYPHEN_MODES = ("join", "hyphen", "keep")
 
 
@@ -53,7 +58,8 @@ def normalize(s: str, hyphen: str = "join") -> tuple[str, list[int]]:
     out, idx, i = [], [], 0
     while i < len(s):
         c = s[i]
-        m = _LINE_HYPHEN.match(s, i) if c in LINE_HYPHENS else None
+        m = (_LINE_HYPHEN.match(s, i) or (_SPACED_HYPHEN.match(s, i) if c in "=\u2e17\u00ac" else None)) \
+            if c in LINE_HYPHENS else None
         if m and i > 0 and s[i - 1].isalpha() and m.end() < len(s) and s[m.end()].isalpha():
             if hyphen != "join":
                 out.append("-" if hyphen == "hyphen" else c)

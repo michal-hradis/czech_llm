@@ -163,3 +163,25 @@ def test_events_checks():
     assert event_fields({"fields": ["citace", "udalost"]}) == ["udalost", "citace"]
     with pytest.raises(Skip):
         event_fields({"fields": ["datum"]})
+
+
+def test_events_prepositions_and_pronoun_participants():
+    """#66 wave 2 (#142 pilot): a leading v/ve is removed from datum_text and misto (na/u/při too
+    for places), a meaning-bearing preposition stays, a pronoun participant is a reject."""
+    text = "V květnu 1920 navštívil prezident Masaryk v Táboře výstavu. Před rokem 1900 ho zvolili starostou."
+    inst = {"input": {"text": text}, "parameters": {"fields": ["udalost", "datum", "misto", "ucastnici", "citace"]}}
+    et = EventsTeacher(None)
+    ev = {"udalost": "návštěva výstavy", "citace": "V květnu 1920 navštívil prezident Masaryk v Táboře výstavu.",
+          "datum_text": "V květnu 1920", "datum": "1920-05", "misto": "v Táboře", "ucastnici": ["prezident Masaryk"],
+          "vysledek": None}
+    t = et.parse(inst, json.dumps({"events": [ev]}, ensure_ascii=False))
+    assert t["records"][0]["misto"] == "Táboře" and t["date_expressions"] == ["květnu 1920"]
+    before = {"udalost": "zvolení starostou", "citace": "Před rokem 1900 ho zvolili starostou.",
+              "datum_text": "Před rokem 1900", "datum": "1900", "misto": None, "ucastnici": ["ho"], "vysledek": None}
+    with pytest.raises(Reject, match="pronouns"):
+        et.parse(inst, json.dumps({"events": [before]}, ensure_ascii=False))
+    t = et.parse(inst, json.dumps({"events": [{**before, "ucastnici": []}]}, ensure_ascii=False))
+    assert t["date_expressions"] == ["Před rokem 1900"]
+    with pytest.raises(Reject, match="another script"):
+        et.parse(inst, json.dumps({"events": [{**before, "ucastnici": [], "udalost": "vzятí na vědomí"}]},
+                                  ensure_ascii=False))

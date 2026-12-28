@@ -321,6 +321,10 @@ tasks:
   `license.redistribution` is listed, for every role (main, candidate, context), e.g. for a run that
   sends its inputs to a hosted model (#142). It is part of the fingerprint, and `upstream_runs` must
   have the same setting.
+* **Re-trials on a case set.** An evaluation run with `evaluates_benchmarks: [teacher-routes-0.1]`
+  can re-answer the cases of a frozen case set with new prompts (`configs/generation/w2q66_routes.yaml`).
+  As a changed sampler would draw other cases, the instances are copied from the case-set run
+  (`scripts/teacher_routes_bench.py seed-cases`, checked against the case manifest's input hashes).
 * **Source rules.** `source_rules: [wikipedia_body]` cuts Wikipedia appendix sections (Odkazy,
   Reference, ...) from the pool's documents; offsets and text hashes stay those of the full text.
 * **Resource documents.** `resource_documents: [wiktionary]` adds the Czech Wiktionary entries

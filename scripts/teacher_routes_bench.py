@@ -829,6 +829,47 @@ def cmd_report(a) -> None:
     print(f"wrote {a.out}")
 
 
+
+# --------------------------------------------------------------------------- re-trials on the case set
+def cmd_seed_cases(a) -> None:
+    """Copy the case-set instances of the tasks of a new run into its (empty) instances.jsonl, so
+    that a later prompt or teacher re-trial answers exactly the same cases (#66 wave 2). Every run
+    excludes the registered case sets (benchmark/extra_exclusions.yaml); the run config's
+    `evaluates_benchmarks` lifts this one for the evaluation run, and copying (rather than sampling) keeps the
+    cases when a sampler version changed. The copied instances keep their ids and inputs, checked
+    against the case manifest (input sha256). The new run must be evaluation-only and must exist
+    (run.json, made by `czech-gen generate --config ... --out ...`) and have no instances yet."""
+    run, src = Path(a.run), Path(a.source)
+    meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
+    parts = meta["fingerprint_parts"]
+    if parts.get("purpose") != "heldout_evaluation" or parts.get("splits") != ["validation"]:
+        raise SystemExit(f"{run}: only an evaluation run (purpose heldout_evaluation, validation split) may take cases")
+    version = json.loads((Path(a.cases) / "exclusions.json").read_text(encoding="utf-8"))["benchmark_version"]
+    if version not in (parts.get("evaluates_benchmarks") or []):
+        raise SystemExit(f"{run}: the run config needs evaluates_benchmarks: [{version}] "
+                         "(else every case is excluded from its pool)")
+    inst_path = run / "instances.jsonl"
+    if inst_path.exists() and inst_path.stat().st_size:
+        raise SystemExit(f"{inst_path}: not empty")
+    cases = {c["case_id"]: c for c in jsonl(Path(a.cases) / "cases.jsonl")}
+    tasks = set(parts["specs"])
+    out, n = [], Counter()
+    for inst in jsonl(src / "instances.jsonl"):
+        cid = f"{inst['task_id']}/{inst['instance_id'].split('/', 1)[-1]}"
+        if inst["task_id"] not in tasks or cid not in cases:
+            continue
+        if sha256(inst["input"]) != cases[cid]["input_sha256"]:
+            raise SystemExit(f"{cid}: the input differs from the case manifest")
+        if hosted_problem(inst) and a.hosted:
+            raise SystemExit(f"{cid}: {hosted_problem(inst)}")
+        out.append(inst)
+        n[inst["task_id"]] += 1
+    with open(inst_path, "a", encoding="utf-8") as f:
+        for inst in out:
+            f.write(json.dumps(inst, ensure_ascii=False) + "\n")
+    print(json.dumps(dict(sorted(n.items()))))
+
+
 def latest_ids(m: dict) -> list[str]:
     return list(m.get("all_ids") or m["accepted_ids"])
 
@@ -2236,6 +2277,12 @@ if __name__ == "__main__":
     p.add_argument("--alt-dir", nargs="+", help="judgements of the same cases with candidates shown as targets")
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_report)
+    p = sub.add_parser("seed-cases", help="copy case-set instances into a new evaluation run (prompt re-trials)")
+    p.add_argument("--run", required=True, help="the new run directory (run.json present, no instances)")
+    p.add_argument("--source", required=True, help="a run directory holding the case instances (tb142-routes.*)")
+    p.add_argument("--cases", default=str(REPO / "benchmark" / "teacher-routes-0.1"), type=lambda x: str(Path(x).resolve()))
+    p.add_argument("--hosted", action="store_true", help="the new run uses a hosted teacher: check the source policy")
+    p.set_defaults(fn=cmd_seed_cases)
     # ------------------------------------------------------------------ teacher-routes-0.2 (full benchmark)
     p = sub.add_parser("inventory2", help="re-runnable inventory of every generation config (0.2)")
     p.add_argument("--out", required=True)
