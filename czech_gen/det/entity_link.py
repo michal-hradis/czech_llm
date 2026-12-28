@@ -43,7 +43,10 @@ from ..schema import item_id, make_instance, source_ref
 from .common import DetSampler
 
 VERSION = "2"
-_LIFE = re.compile(r"^[^.]{0,160}?\((?:\*|†|asi |kolem |cca |\d{1,2}\. \w+ )?\s*\d{3,4}")
+# life dates in the parenthesis after the name: "(* 1950)", "(1878–1949)", "(* 3. února 1893 Praha",
+# "(asi 1450", "(rozená Nová; * 5. 3. 1901"
+_LIFE = re.compile(r"^[^.]{0,160}?\((?:[^()]{0,60}?;\s*)?(?:\*|†)?\s*(?:asi |kolem |cca )?"
+                   r"(?:\d{1,2}\.\s*(?:\d{1,2}\.|[^\W\d]+)\s*)?\d{3,4}")
 _QUAL = re.compile(r"\s*\(([^()]*)\)$")
 _UPPER = "A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ"
 _INDEX: dict = {}
