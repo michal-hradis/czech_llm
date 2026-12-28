@@ -655,7 +655,7 @@ JSON: {"words": [{"word": 1, "sense": 1, "synonyms": ["..."]}]}"""
 class ExpansionWiktionaryTeacher(TeacherGenerator):
     """The teacher chooses among the Wiktionary synonyms (see the section comment)."""
     name = "expansion_wiktionary_teacher"
-    version = "2"
+    version = "3"
     prompt_version = "expansion-wiktionary-2"
     route = "wiktionary"
     max_output_tokens = 500
@@ -699,7 +699,10 @@ class ExpansionWiktionaryTeacher(TeacherGenerator):
         if not isinstance(ws, list):
             raise Reject('"words" must be a list of {"word": number, "sense": number or null, "synonyms": [...]}')
         by = {}
+        names = [t["term"] for t in terms_]
         for x in ws:
+            if isinstance(x, dict) and isinstance(x.get("word"), str) and x["word"].strip() in names:
+                x = {**x, "word": names.index(x["word"].strip()) + 1}      # the word itself instead of its number
             if not isinstance(x, dict) or not isinstance(x.get("word"), int) or not 1 <= x["word"] <= len(terms_):
                 raise Reject(f'every entry needs "word", a number from 1 to {len(terms_)}')
             if x["word"] in by:

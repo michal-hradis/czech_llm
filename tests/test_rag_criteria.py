@@ -182,6 +182,9 @@ def test_wiktionary_expansion(wpool):
     assert g.validate(rec, {**out, "items": ["kolejnice"]})
     with pytest.raises(Reject, match="not listed"):                         # another sense's synonym
         g.parse(inst, json.dumps({"words": [{"word": 1, "sense": dorm, "synonyms": ["stopa"]}]}, ensure_ascii=False))
+    by_word = g.parse(inst, json.dumps({"words": [{"word": "kolej", "sense": dorm, "synonyms": ["internát"]}]},
+                                       ensure_ascii=False))            # the word itself instead of its number
+    assert by_word["items"] == ["internát"]
     with pytest.raises(Reject, match="once"):
         g.parse(inst, json.dumps({"words": []}))
     none = json.dumps({"words": [{"word": 1, "sense": None, "synonyms": []}]})
