@@ -263,6 +263,8 @@ class SufficiencyMock(EvidenceMock):
 
 def test_sufficiency_teacher_route(pool, tmp_path):
     tasks = {k: TASKS[k] for k in ("ret.query_generate", "ret.grounded_answer")}
+    # every decision must occur: enough removed-source passages whatever the seeded draws give
+    tasks["ret.grounded_answer"] = {**TASKS["ret.grounded_answer"], "unanswerable_share": 0.6}
     tasks["ret.evidence_sufficiency"] = {"n": 8, "from_task": "ret.grounded_answer",
                                          "sampler": "sufficiency_teacher_input", "generator": "sufficiency_teacher",
                                          "underspecified_share": 0.5}
