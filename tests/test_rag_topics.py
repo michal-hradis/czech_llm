@@ -153,3 +153,21 @@ def test_topic_followup_must_keep_the_names():
          "underspecified": "Kdo byl ten muž?", "clarification": "Kterého muže myslíte?"}
     v = gen._variants(q["query"], q)
     assert "context" not in v and "followup" not in v and "underspecified" in v
+
+
+def test_topic_forms_do_not_leak_the_catalogue():
+    """#66: a form naming the title/author that the request does not, or a clarification naming them
+    that the underspecified request does not, is left out (document-free targets must not know the
+    document)."""
+    gen = TopicBundleTeacher()
+    stems = catalogue_stems({"název": "Babička", "autor": "Božena Němcová"})
+    q = {"query": "Hledám román o venkovském životě v 19. století", "keywords": "román venkov",
+         "verbose": "Dobrý den, hledám Babičku od Němcové.", "english": "novel about rural life",
+         "context": "Čtu o venkově.", "followup": "Jaký román o něm?",
+         "underspecified": "Hledám tu knihu", "clarification": "Myslíte Babičku od Boženy Němcové?"}
+    v = gen._variants(q["query"], q, stems)
+    assert "verbose" not in v and "keywords" in v
+    assert "clarification" not in v and "underspecified" not in v
+    named = {**q, "query": "Babička celý text", "clarification": "Kterou knihu myslíte?"}
+    v = gen._variants(named["query"], named, stems)
+    assert {"verbose", "clarification", "underspecified"} <= set(v)

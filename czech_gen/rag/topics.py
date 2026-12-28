@@ -157,7 +157,7 @@ class TopicBundleTeacher(QueryBundleTeacher):
     surname, by its stem). Variants as query_bundle's (a failing variant is left out)."""
     name = "topic_bundle"
     route = "document_free"
-    version = "2"
+    version = "3"           # 3: forms and clarifications naming catalogue values the request does not are left out (#66)
     prompt_version = "topic-1"
     max_output_tokens = 2200
     SUPPORTED = {"query_intent": INTENTS, "lexical_overlap": ("allowed",)}
@@ -169,7 +169,9 @@ class TopicBundleTeacher(QueryBundleTeacher):
               "underspecified/clarification only as pairs, keywords at most 8 words and not a question, "
               "clarification a question",
               "context/followup left out when a name of the request (a capitalized word not starting it) is in "
-              "neither, by stem")
+              "neither, by stem",
+              "catalogue leakage: a form naming a title word or the author's surname that the request does not "
+              "name, or a clarification naming one that the underspecified request does not, is left out")
     diagnostics = ("discovery: a request with a digit-only or very short single-fact form (a lexical cue only)",
                    "a variant left out of the bundle, with the reason")
     limitations = ("the intent is the instruction's; whether a request is exploratory or names the document is "
@@ -233,13 +235,25 @@ class TopicBundleTeacher(QueryBundleTeacher):
         if problems:
             raise Reject("; ".join(problems))
         good = [q for q in qs if isinstance(q.get("query"), str) and q["query"].strip()]
-        variants = [self._variants(query, q) for query, q in zip(items, good)]
+        variants = [self._variants(query, q, stems) for query, q in zip(items, good)]
         return {"items": items, "ordered": False, "variants": variants, "combined": None,
                 "intents": [intent] * len(items)}
 
-    def _variants(self, query: str, q: dict) -> dict:
+    def _variants(self, query: str, q: dict, stems: set[str] = frozenset()) -> dict:
         v = self.query_variants(query, {k: q.get(k) for k in TOPIC_VARIANTS})
         v.pop("broad", None)
+        # catalogue leakage (#66): a form that names the title or author when the request does not, or a
+        # clarification that names them when the underspecified request does not (the document-free
+        # query_clarify target would then know the document)
+        for k in [k for k in v if k not in ("clarification", "underspecified")]:
+            if names_value(v[k], stems) and not names_value(query, stems):
+                self.note(f"diagnostic: variant {k} left out: names the catalogue information, the request does not")
+                v.pop(k)
+        if "clarification" in v and names_value(v["clarification"], stems) and \
+                not names_value(v.get("underspecified", ""), stems):
+            self.note("diagnostic: variant underspecified/clarification left out: the clarification names the "
+                      "catalogue information")
+            v.pop("clarification")
         if "followup" in v:
             lost = names_lost(query, v["context"] + " " + v["followup"])
             if lost:                # the conversation would not mean the request: no resolve_context item

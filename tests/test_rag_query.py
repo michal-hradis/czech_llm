@@ -320,7 +320,13 @@ def test_bundle_forms_that_point_at_the_passage_or_lose_the_subject():
     for change, gone in (({"broad": "Mosty v tomto článku"}, {"broad"}),
                          ({"english": "Who built the bridge in the text?"}, {"english"}),
                          ({"followup": "Kdo postavil Karlův most?"}, {"context", "followup"}),
+                         ({"context": "Zajímám se o Karlův most."}, set()),
                          ({"context": "Zajímám se o mosty."}, {"context", "followup"}),
                          ({"underspecified": "Kdo ho postavil?"}, {"underspecified", "clarification"})):
         v = gen.parse(inst, json.dumps({"queries": [{**q, **change}]}, ensure_ascii=False))["variants"][0]
         assert gone.isdisjoint(v) and "keywords" in v, change
+    # a context that starts with its subject; a follow-up naming another entity of the same kind
+    v = gen.parse(inst, json.dumps({"queries": [{**q, "context": "Karlův most mě zajímá.",
+                                                 "followup": "Postavil ho Parléř podle plánů z Karlova Týna?"}]},
+                                   ensure_ascii=False))["variants"][0]
+    assert {"context", "followup"} <= set(v)

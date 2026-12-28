@@ -182,3 +182,6 @@ def test_events_prepositions_and_pronoun_participants():
         et.parse(inst, json.dumps({"events": [before]}, ensure_ascii=False))
     t = et.parse(inst, json.dumps({"events": [{**before, "ucastnici": []}]}, ensure_ascii=False))
     assert t["date_expressions"] == ["Před rokem 1900"]
+    with pytest.raises(Reject, match="another script"):
+        et.parse(inst, json.dumps({"events": [{**before, "ucastnici": [], "udalost": "vzятí na vědomí"}]},
+                                  ensure_ascii=False))

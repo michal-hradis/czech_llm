@@ -196,7 +196,8 @@ def test_question_words_and_answer_candidates_after_the_pilot():
     from czech_gen.teacher_ext.generate import asks_kind
     assert asks_kind("Kterého dne byla otevřena škola?", "date") and asks_kind("Ke kterému dni platí?", "date")
     assert asks_kind("Ve kterém roce zemřel?", "year") and asks_kind("Kterého roku zemřel?", "year")
-    assert asks_kind("Jaký počet obyvatel měla obec?", "number")
+    assert asks_kind("Jaký počet obyvatel měla obec?", "number") and asks_kind("V jaké vzdálenosti stojí kostel?", "number")
+    assert asks_kind("Jak vysoké jsou stěny?", "number")
     assert not asks_kind("Kdo školu navrhl?", "year") and not asks_kind("Jaký rozpočet měla obec?", "number")
     text = "Přeložil 25 dramatických her. Rychlost byla 20 mnohem vyšší. Oblast Natura 2000 vznikla. Měla 12 domů."
     got = [(k, text[a:b]) for k, a, b in answer_candidates(text)]

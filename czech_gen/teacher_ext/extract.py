@@ -35,6 +35,7 @@ from czech_bench.text import words
 
 from .. import units
 from ..anchor import anchor_located, find
+from .common import foreign_letters
 from ..answers import parse_json
 from ..interfaces import GenericSampler, Reject, Skip, TeacherGenerator
 from ..schema import make_instance
@@ -601,15 +602,18 @@ EVENTS_PROMPT = """List the events reported in the Czech text below{filter}.
 An event is something that happened or is reported to happen at a particular time: one record per
 finite predicate describing a change (a construction, an election, a fire, a birth, a death, an
 appointment, a founding, a publication, a meeting, a visit, a decision, ...). Descriptions of
-states, properties, opinions and general statements are not events. Mentions of the same event are
+states, properties, opinions, decisions of attitude ("rozhodujeme se pro Evropu"), general
+statements and mere references to a document ("zákon ze dne 19. prosince 1918", a title) are not
+events. Mentions of the same event are
 merged into one record (keep the first citation). List every event of the text, not only the
 dated ones; return an empty list only when the text reports no event at all (a pure description or
 definition).
 
 For each event:
 - "udalost": a short Czech description of the event as a noun phrase or a short clause (at most 12
-  words, in contemporary Czech, no date and no place in it), e.g. "narození", "zvolení starostou",
-  "otevření nové školy".
+  words, in contemporary Czech, no date and no place in it) that says who or what it concerns, e.g.
+  "narození Josefa Kajetána Tyla", "zvolení Nováka starostou", "otevření nové školy", not only
+  "narození" or "účast v seriálu".
 - "citace": the sentence or clause of the text that reports the event, copied exactly
   (characters, spelling and OCR errors as in the text; a continuous part of the text). A birth or
   death given only as a date in parentheses after a name ("(* 3. května 1820 v Praze)", "(1661–1743)")
@@ -684,9 +688,11 @@ def iso_problem(iso: str, date_text: str) -> str | None:
 
 class EventsTeacher(TeacherGenerator):
     name = "events_teacher"
-    version = "3"           # 3: a leading locative preposition removed from datum_text and misto; pronoun participants rejected (#66)
-    prompt_version = "events-2"     # 2: #142 pilot: every event, lifespan parentheses, dates without preposition,
-    #                                 periods, misto a geographical place, named participants
+    version = "3"           # 3: a leading locative preposition removed from datum_text and misto; pronoun participants
+    #                         and letters of another script in udalost/vysledek rejected (#66)
+    prompt_version = "events-3"     # 2: #142 pilot: every event, lifespan parentheses, dates without preposition,
+    #                                 periods, misto a geographical place, named participants; 3 (after the re-trial):
+    #                                 descriptions name what they concern, no attitudes or document references
     max_output_tokens = 2000
     SUPPORTED = {"event_filter": ("none", "type", "topic"), "n_documents": (1,)}
     checks = ("valid JSON; udalost non-empty, at most 12 words",
@@ -747,6 +753,10 @@ class EventsTeacher(TeacherGenerator):
                 problems.append('"ucastnici" must be a list of strings')
                 continue
             parts = [x.strip(_EDGE) for x in parts if x.strip(_EDGE)]
+            alien = foreign_letters((ud or "") + " " + (vys or ""), text)
+            if alien:
+                problems.append(f"udalost/vysledek {ud!r} contains letters of another script: {''.join(alien)}")
+                continue
             pron = [x for x in parts if x.lower() in PRONOUNS]
             if pron:
                 problems.append(f"participants {pron!r} are pronouns: name the participant as the text does or leave "

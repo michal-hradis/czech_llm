@@ -372,15 +372,17 @@ MODERNIZE_PROMPT = """Rewrite the historical Czech text below into contemporary 
 What to change (examples):
 - spelling: "theolog" -> "teolog", "president" -> "prezident", "universita" -> "univerzita",
   "po prvé" -> "poprvé", "s" / "z" by today's rules;
-- archaic forms: "jest" -> "je", "žeś" -> "že jsi", "býti" / "žíti" -> "být" / "žít",
+- archaic forms: "jest" -> "je", "žeś" -> "že jsi", every infinitive in -ti ("býti", "žíti",
+  "vyprávěti", "nadotazovati") -> -t, "pijem" -> "pijeme",
   "v Polště" -> "v Polsku"; a possessive form stays possessive ("nemoci králově" -> "králově
   nemoci", never another person);
 - obsolete words that a reader today does not understand, by their exact contemporary
   equivalent: "ježto" -> "protože", "neděle" (= week) -> "týden", "odvece" -> "odvětil".
 
 What not to change:
-- Words that are still correct today stay, even when old-fashioned or literary ("tázal se",
-  "kterak", "rek" may stay in light mode). Never replace a word by one with another meaning; if
+- In light mode, words that are still correct today stay, even when old-fashioned or literary
+  ("tázal se", "kterak", "rek"). In full mode, replace them and the old-fashioned constructions and
+  word order by their usual contemporary counterparts, with the same meaning. Never replace a word by one with another meaning; if
   you do not know what an old word means, keep it.
 - Keep the meaning exactly: every fact, statement, negation, modality, number and the order of the
   content. Do not add explanations, do not leave anything out (also pronunciations or notes in
@@ -403,7 +405,8 @@ TEXT:
 class ModernizeTeacher(TeacherGenerator):
     name = "modernize"
     version = "5"           # 5: letters of another script / outside the Czech alphabet and letter-case glitches rejected (#66)
-    prompt_version = "mod-3"        # 3: #142 pilot: what to change and what not (no lexical substitution, abbreviations, verse)
+    prompt_version = "mod-4"        # 3: #142 pilot: what to change and what not (no lexical substitution, abbreviations, verse)
+    #                                 4 (after the re-trial): -ti infinitives always; full mode rephrases old-fashioned wording
     max_output_tokens = 600
     SUPPORTED = {"preserve": ("names", "numbers")}     # the prompt always asks for both
     checks = ("non-empty text, kept as the teacher gave it (only reasoning and a code fence removed)",

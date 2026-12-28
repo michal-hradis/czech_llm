@@ -254,8 +254,11 @@ KIND_RE = {"date": re.compile(rf"\b{_WHICH}\s+{_DAY}\b|\b(?:v|ve|k|ke|od|do)\s+{
            "year": re.compile(rf"\b(?:v|ve|od|do|k|ke|po|před)?\s*{_WHICH}\s+{_YEARWORD}\b", re.I)}
 # kolik and its inflected forms (genitive / dative / locative / instrumental "kolika", rarely
 # "kolikem"), alone or after a preposition: "O kolika miliardách…?" for an answer "33 miliardách";
-# also "jaký počet" ("kolikrát" asks a multiplier, not a count)
-KOLIK = re.compile(r"\bkolik(?:a|em)?\b|\b(?:jak|kter)(?:ý|ého|ému|ém|ým)\s+(?:počt|počet)\w*", re.I)
+# also "jaký počet" and a measure ("Jak vysoký …?", "V jaké vzdálenosti …?" for "250 metrů");
+# "kolikrát" asks a multiplier, not a count
+KOLIK = re.compile(r"\bkolik(?:a|em)?\b|\b(?:jak|kter)(?:ý|ého|ému|ém|ým)\s+(?:počt|počet)\w*|"
+                   r"\bjak\s+(?:daleko|dlouho|vysok|dlouh|velk|širok|hlubok|těžk|star|rychl)\w*|"
+                   r"\b(?:v|ve|do|z|ze)\s+jak(?:é|ou)\s+(?:vzdálenost|výš|hloubc|hloubk|délc|délk|rychlost)\w*", re.I)
 
 
 def asks_kind(q: str, kind: str) -> bool:
@@ -439,7 +442,7 @@ def content_words(s: str) -> set[str]:
 
 class QuestionTeacher(TeacherGenerator):
     name = "question_teacher"
-    version = "3"           # 3: question words kterého dne / ve kterém roce / jaký počet accepted (#66, #142 pilot)
+    version = "3"           # 3: question words kterého dne / ve kterém roce / jaký počet / jak vysoký accepted (#66, #142 pilot)
     prompt_version = "qfa-3"        # 3: the question word agrees with the case of the stored answer
     max_output_tokens = 300
     SUPPORTED = {"mode": ("question", "multiple_choice"), "question_type": ("any", "kdy", "kolik"),

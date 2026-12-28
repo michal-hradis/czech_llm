@@ -139,7 +139,7 @@ class QueryBundleTeacher(QueryTeacher):
         "a variant is kept only if it is a non-empty single line and does not point at the passage; "
         "context/followup and underspecified/clarification only as pairs",
         "context/followup: the context names a name of the query (when the query has one) and the follow-up "
-        "repeats no name of the context; underspecified differs from the follow-up",
+        "does not repeat all the names of the context; underspecified differs from the follow-up",
         "keywords: at most 8 words, not a question; followup, underspecified, broad and combined differ "
         "from the query",
         "clarification is a question (ends with '?')")
@@ -224,11 +224,12 @@ class QueryBundleTeacher(QueryTeacher):
             if name in v and name != "clarification" and points_at_passage(v[name]):
                 drop.add((name, "refers to the passage"))
         if "context" in v and "followup" in v and self.name in STRICT_FORMS:
-            qn, cn, fn = (_name_keys(query), _name_keys(v["context"]), _name_keys(v["followup"]))
+            qn, cn, fn = _name_keys(query), _name_keys(v["context"], initial=True), _name_keys(v["followup"])
             if qn and not qn & cn:
                 drop.add(("context", "names none of the query's names"))
-            if cn & fn:
-                drop.add(("followup", "repeats a name of the context"))
+            cn_inner = _name_keys(v["context"])
+            if cn_inner and cn_inner <= fn:
+                drop.add(("followup", "repeats the names of the context"))
         if "underspecified" in v and "followup" in v and self.name in STRICT_FORMS and \
                 v["underspecified"].casefold() == v["followup"].casefold():
             drop.add(("underspecified", "equal to the follow-up"))
@@ -280,9 +281,11 @@ def points_at_passage(s: str) -> bool:
     return bool(PASSAGE_REF_STRICT.search(s or ""))
 
 
-def _name_keys(s: str) -> set[str]:
-    """Names (capitalized inside a sentence) of s by their first four folded letters."""
-    return {_fold(w)[:4] for w in _names(s) if len(w) >= 3}
+def _name_keys(s: str, initial: bool = False) -> set[str]:
+    """Names (capitalized inside a sentence; with `initial` every capitalized word, as a context
+    sentence may start with its subject) of s by their first four folded letters."""
+    ws = {w.casefold() for w in re.findall(r"[^\W\d_]+", s) if w[:1].isupper()} if initial else _names(s)
+    return {_fold(w)[:4] for w in ws if len(w) >= 3}
 
 
 def refers_to_passage(s: str) -> bool:
