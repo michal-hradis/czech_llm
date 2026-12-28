@@ -36,7 +36,7 @@ from .register import match, register
 
 PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
 ITEM_KINDS = ("items", "candidates", "requirements", "passages", "options", "version_a", "version_b", "claims",
-              "sentences", "source_sentences", "translated_sentences", "texts", "documents", "statements")
+              "sentences", "source_sentences", "translated_sentences", "texts", "documents", "statements", "senses")
 LANG_TO = {"cs": "do češtiny", "en": "do angličtiny", "de": "do němčiny", "sk": "do slovenštiny", "pl": "do polštiny"}
 LANG_NAME = {"cs": "čeština", "en": "angličtina", "de": "němčina", "sk": "slovenština", "pl": "polština"}
 LANG_FROM = {"cs": "z češtiny", "en": "z angličtiny", "de": "z němčiny", "sk": "ze slovenštiny", "pl": "z polštiny"}
@@ -394,6 +394,8 @@ class Presenter:
         for k in self._tspec(rec).get("input_placeholders") or []:      # given texts named in cores
             if isinstance(inp.get(k), str):
                 f[k] = inp[k]
+            elif isinstance(inp.get(k), list) and len(inp[k]) == 1 and isinstance(inp[k][0], str):
+                f[k] = inp[k][0]                # one given expression names itself; several only as a field
         for k in self._tspec(rec).get("param_placeholders") or []:      # scalar parameters named in cores
             if k in p:
                 f[k] = p[k]
@@ -561,6 +563,8 @@ class Presenter:
                 sep = "\n\n" if any("\n" in v for v in value.values()) or rec["parameters"].get("unit") == "paragraph" \
                     else "\n"
                 text = sep.join(tmpl.format(id=k, text=v) for k, v in value.items())
+            elif isinstance(value, list):              # a list of given strings (expressions), one a line
+                text = "\n".join(str(v) for v in value)
             else:
                 text = value
             blocks.append(self._wrap(text, label, lab["tag"], layout["wrapper"], len(self._tspec(rec)["input"]) > 1))

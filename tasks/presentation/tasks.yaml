@@ -662,6 +662,53 @@ tasks:
     unstated: {}
     input: []
 
+  lex.word_sense:
+    # answers without a fitting sense (none_share) can occur for any record: the clause is drawn
+    # for every record and does not give the answer away
+    empty: true
+    partition: {}
+    input_placeholders: [word]
+    stated:
+      - param: word
+        text: ["Posuzované slovo: „{word}“.", "Jde o slovo „{word}“ v uvedeném textu.", "Urči význam slova „{word}“ v textu."]
+    unstated: {n_senses: the input shows it, include_correct: the empty-answer clause is drawn for every record}
+    supported: {explain: [false]}
+    input: [{field: text, kind: text}, {field: senses, kind: senses}]
+    shuffle: true
+
+  lex.lexical_relations:
+    partition: {}
+    input_placeholders: [word]
+    param_placeholders: [n_items]
+    stated:
+      - param: relation
+        when: {relation: [synonym]}
+        text: ["Uveď synonyma slova „{word}“ ve významu, který má v textu.", "Napiš slova stejného významu, jaký má v textu slovo „{word}“."]
+      - param: relation
+        when: {relation: [antonym]}
+        text: ["Uveď antonyma slova „{word}“ ve významu, který má v textu.", "Napiš slova opačného významu k významu, jaký má v textu slovo „{word}“."]
+      - param: n_items
+        text: ["Uveď nejvýše {n_items}.", "Nanejvýš {n_items}."]
+      - param: form
+        note: lemmas only (context_form is not generated)
+        text: ["Slova uveď v základním tvaru.", "Každé slovo napiš v základním tvaru."]
+    unstated: {}
+    supported: {relation: [synonym, antonym], form: [lemma]}
+    input: [{field: text, kind: text}]
+
+  lex.expression_explain:
+    partition: {}
+    input_placeholders: [expressions]
+    stated:
+      - param: _fields
+        note: the fields of a record are part of the output specification
+        text:
+          - "Ke každému výrazu uveď jako „vyznam“ jeho stručný význam v tomto textu (nejvýše 12 slov) a výraz opiš přesně, jak je v textu."
+          - "U každého výrazu napiš krátké vysvětlení jeho významu v textu; výraz ponech v podobě z textu."
+    unstated: {expression_type: the input shows it}
+    supported: {mode: [explain], given: [true]}
+    input: [{field: text, kind: text}, {field: expressions, kind: expressions}]
+
   ext.text_diff:
     empty: true
     partition: {unit: [word, sentence]}
@@ -965,8 +1012,9 @@ tasks:
     input: [{field: text, kind: text}]
 
   hist.archaism_explain:
-    empty: true
+    empty: {mode: [find_and_explain]}         # given expressions are always explained
     partition: {}
+    input_placeholders: [expressions]
     stated:
       - param: _fields
         note: the fields of a record are part of the output specification
@@ -974,11 +1022,12 @@ tasks:
           - "Ke každému výrazu uveď jako „vyznam“ jeho stručný význam v dnešní češtině (nejvýše 12 slov) a výraz opiš přesně, jak je v textu."
           - "U každého výrazu napiš krátké vysvětlení v současné češtině; výraz ponech v podobě z textu."
       - param: max_items
+        when: {mode: [find_and_explain]}
         text: ["Uveď nejvýše {max_items} výrazů.", "Vyber nanejvýš {max_items} nejdůležitější."]
-    unstated: {}
-    supported: {mode: [find_and_explain]}
+    unstated: {max_items: "given_expressions: the input lists the expressions"}
+    supported: {mode: [find_and_explain, given_expressions]}
     param_placeholders: [max_items]
-    input: [{field: text, kind: text}]
+    input: [{field: text, kind: text}, {field: expressions, kind: expressions}]
 
   hist.modernize:
     partition: {}

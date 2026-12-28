@@ -601,7 +601,14 @@ def test_export_takes_production_records_only_by_default(tmp_path, records):
     smoke = [r for r in records if r["provenance"]["mode"] != "production"]
     assert smoke                                   # the fixture holds #23 smoke records
     rep = exp.export([FIX], tmp_path / "x")
-    assert rep["not_exported"] == {"mode 'smoke'": len(smoke)}
+    versions = exp.load_config()["require"]["dataset_version"]
+    other = [r for r in records if r["provenance"]["mode"] == "production"
+             and r["provenance"]["dataset_version"] not in ([versions] if isinstance(versions, str) else versions)]
+    expected = {"mode 'smoke'": len(smoke)}
+    for r in other:                                # v0.3 records (#34 Wiktionary) under an older export config
+        key = f"dataset {r['provenance']['dataset_version']!r}"
+        expected[key] = expected.get(key, 0) + 1
+    assert rep["not_exported"] == expected
     for line in (tmp_path / "x" / "train.jsonl").open():
         rid = json.loads(line)["meta"]["record_id"].split("~")[0]
         assert next(r for r in records if r["record_id"] == rid)["provenance"]["mode"] == "production"

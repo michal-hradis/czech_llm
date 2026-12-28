@@ -1,0 +1,41 @@
+# Lexical tasks with gold targets from Czech Wiktionary usage examples (#34, route wiktionary):
+# lex.word_sense (the sense an example is attached to, homonyms and other senses of the word as
+# candidates), lex.lexical_relations (the synonyms / antonyms Wiktionary lists for that sense) and
+# lex.expression_explain (a phrase entry's example and its definition as the gloss). No teacher.
+# The Wiktionary entries are resource documents of the pool (resource_documents; their split by a
+# hash of the title, test ~10 % never read). czech_gen/det/wiktionary_lex.py, docs/generation_deterministic.md.
+#
+#   uv run czech-gen sample   --config configs/generation/det_wiktionary_lex.yaml --out $G/lex34-wiktionary
+#   uv run czech-gen generate --config configs/generation/det_wiktionary_lex.yaml --out $G/lex34-wiktionary
+#   uv run czech-gen validate --config configs/generation/det_wiktionary_lex.yaml --out $G/lex34-wiktionary
+name: det-wiktionary-lex
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 3434
+resource_documents: [wiktionary]
+tasks:
+  lex.word_sense:
+    n: 3700
+    route: wiktionary
+    sampler: wiktionary_sense_example
+    generator: wiktionary_sense_label
+    length_words: [3, 60]
+    none_share: 0.1
+  lex.lexical_relations:
+    n: 1600
+    route: wiktionary
+    sampler: wiktionary_relation_example
+    generator: wiktionary_relation_items
+    length_words: [3, 40]
+    parameters:
+      relation: {choice: {synonym: 4, antonym: 1}}
+      n_items: {choice: {1: 1, 2: 1, 3: 2, 5: 1}}
+  lex.expression_explain:
+    n: 300
+    route: wiktionary
+    sampler: wiktionary_phrase_example
+    generator: wiktionary_phrase_gloss
+    length_words: [3, 150]
+    parameters: {mode: explain, given: true}
