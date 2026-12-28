@@ -30,7 +30,9 @@ teachers:
                    concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/qwen4-35b-a3b.json, role: practical candidate (staged), enabled: false}
   gpt-oss-120b:   {endpoint: configs/teachers/gpt-oss-120b.medium.yaml, base_url: "http://127.0.0.1:8020/v1",
                    concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/gpt-oss-120b.json, role: larger local 1, enabled: false}
-  # larger local 2: a 70B+ dense or larger-active MoE once a multi-GPU server is available (TP=2)
+  # larger local 2: Qwen3.5-122B-A10B FP8 (Apache 2.0), TP 2 on GPUs 1 and 7 after the other runs
+  qwen35-122b:    {endpoint: configs/teachers/qwen3.5-122b-a10b-fp8.nothink.yaml, base_url: "http://127.0.0.1:8021/v1",
+                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/qwen35-122b.json, role: larger local 2, enabled: false}
   # closed references, evaluation only (open stratum only; czech_gen.policy refuses the rest)
   gpt-6-luna:     {endpoint: configs/teachers/gpt-6-luna.medium.yaml, evaluation_only: true, role: closed reference,
                    enabled: false}
@@ -41,10 +43,13 @@ teachers:
                    enabled: false}
 
 judges:
-  primary: {endpoint: configs/teachers/judge_sonnet.yaml, cases: open}           # independent family (#6)
-  second:  {endpoint: configs/inference/openrouter_primary.yaml, fraction: 0.2}   # GPT-6.2 sol, agreement subset
-  local:   {endpoint: configs/teachers/gpt-oss-120b.medium.yaml, cases: local_only,
-            note: "only if gpt-oss-120b is not itself a candidate in the comparison; else a larger local model"}
+  # Haiku judges every open case; Sonnet a stable 15 % subset (agreement with the stronger judge, within
+  # the #33 budget); local_only cases go to the strongest local model, whose own candidate is reported
+  # separately (self-preference), calibrated against Haiku on the open cases it also judges
+  primary: {endpoint: configs/teachers/judge_haiku.yaml, cases: open}             # independent family (#6)
+  second:  {endpoint: configs/teachers/judge_sonnet.yaml, fraction: 0.15}         # agreement subset
+  local:   {endpoint: configs/teachers/qwen3.5-122b-a10b-fp8.nothink.yaml, cases: local_only,
+            note: "a candidate itself: its own answers are flagged in the report; calibrated on open cases"}
 
 # ~40 teacher routes: volume, difficulty and novelty (docs/experiments/142/inventory-0.2.md).
 # quota: cases over both strata; local_share 0 where the route has no restricted/OCR material.
@@ -65,14 +70,14 @@ routes:
   - {task: ret.relevance_classify, generator: relevance_grades, why: "56k; derived"}
   - {task: ret.grounded_answer, generator: grounded_answer_teacher, why: "27k; derived"}
   # --- high-volume routes without comparative evidence (report section 1/9)
-  - {task: rw.register_transfer, generator: register_teacher}
+  - {task: rw.register_transfer, generator: register_teacher, local_share: 0.9, why: "2 open documents qualify"}
   - {task: rw.shorten, generator: shorten_teacher}
   - {task: sum.title, generator: title_teacher}
   - {task: sum.keywords_generate, generator: keywords_teacher}
   - {task: ext.keyphrases, generator: keyphrase_teacher}
   - {task: ext.custom_entities, generator: custom_entities_teacher, why: "#14"}
   - {task: tr.constrained_translate, generator: constrained_translate_teacher}
-  - {task: cls.sentiment_stance, generator: sentiment_teacher}
+  - {task: cls.sentiment_stance, generator: sentiment_teacher, local_share: 0.7, why: "11 open documents qualify"}
   - {task: sum.structured, generator: structured_teacher}
   - {task: cls.custom_categories, generator: categories_teacher}
   - {task: ret.query_classify, generator: classify_teacher, why: "derived from the queries"}
@@ -90,6 +95,17 @@ routes:
   - {task: hist.archaism_explain, generator: archaism_gloss_teacher, quota: 40, local_share: 0.4, why: "#34 Wiktionary-grounded"}
   - {task: lex.word_sense, generator: sense_teacher, quota: 40, local_share: 0.0, why: "#34 corpus teacher route"}
   - {task: ext.schema_records, generator: schema_teacher}
+  # --- wave-2 routes (#14, #34, #35, #36, #136, #138): final prompts of the merged production configs
+  - {task: ext.ner, generator: ner_scope_teacher, quota: 40, why: "#136 role-inclusive persons / organizations without parties (8k)"}
+  - {task: seg.intruder, generator: intruder_checked, quota: 30, why: "#136 judge-checked hard intruders (6k)"}
+  - {task: ret.relevance_classify, generator: criterion_grades, quota: 40, why: "#35 user-defined relevance criterion (4k)"}
+  - {task: ret.query_expansion, generator: expansion_wiktionary_teacher, quota: 40, local_share: 0.0, why: "#35 Wiktionary synonyms; judged sample required before export"}
+  - {task: ret.query_generate, generator: multi_hop_teacher, quota: 40, local_share: 0.0, why: "#35 bridge/comparison/temporal pairs (9k, Wikipedia)"}
+  - {task: lex.expression_explain, generator: phrase_explain_teacher, quota: 30, local_share: 0.0, why: "#34 (900)"}
+  - {task: hist.orthography_normalize, generator: orthography_teacher_strict, quota: 30, local_share: 1.0, why: "#34 bratrský semANT text: local teachers only (5k)"}
+  - {task: eval.claim_alignment, generator: alignment_verifier, quota: 40, why: "#36 (3k)"}
+  - {task: rw.shorten, generator: shorter_followup_teacher, quota: 30, why: "#138 shorter follow-up (3k)"}
+  - {task: sem.consolidate, generator: consolidate_teacher, quota: 30, why: "#14 retrieved consolidation (800)"}
   # --- gold references
   - {task: morph.lemmatize, generator: morph_teacher, quota: 40, why: "UD gold (gold-morph)"}
   - {task: sum.extractive, generator: extractive_teacher, quota: 30}

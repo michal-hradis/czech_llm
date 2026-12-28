@@ -1174,7 +1174,10 @@ def resolve_routes(sel: dict, index: list[dict] | None = None) -> list[dict]:
     depth: dict[str, int] = {}
 
     def depth_of(x, seen=()):
-        if x["task"] in seen:
+        # a route deriving from its own task id (e.g. criterion grades over the relevance records of
+        # another generator) reads that task's group-a route, one depth earlier
+        key = (x["task"], x["group"])
+        if key in seen:
             raise SystemExit(f"from_task cycle at {x['task']}")
         ups = from_tasks_of(x["spec"])
         if not ups:
@@ -1184,12 +1187,16 @@ def resolve_routes(sel: dict, index: list[dict] | None = None) -> list[dict]:
             prim = [y for y in by_task[up] if y["group"] == "a"]
             if not prim:
                 raise SystemExit(f"{x['task']}: upstream {up} has no group-a route")
-            d = max(d, depth_of(prim[0], seen + (x["task"],)) + 1)
+            if prim[0] is x:
+                raise SystemExit(f"{x['task']} / {x['generator']}: derives from its own task, so it cannot be the "
+                                 f"task's group-a route (select the upstream generator first)")
+            d = max(d, depth_of(prim[0], seen + (key,)) + 1)
         return d
+
+    # a derived route in a later group (a second generator of its task) is a leaf: downstream
+    # routes and upstream_runs only read group-a units
     for x in routes:
         x["depth"] = depth_of(x)
-        if x["depth"] and x["group"] != "a":
-            raise SystemExit(f"{x['task']} / {x['generator']}: a derived route must be the task's group-a route")
         depth[x["task"]] = x["depth"]
     return routes
 
