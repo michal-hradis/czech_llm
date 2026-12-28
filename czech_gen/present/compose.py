@@ -268,7 +268,7 @@ class Presenter:
             return None
         u = lambda *part: stable_unit(seed, rec["record_id"], epoch, *part)          # noqa: E731
         rng = lambda *part: random.Random(stable_hash(seed, rec["record_id"], epoch, *part))   # noqa: E731
-        layout = self._layout(u, len(self._tspec(rec)["input"]))
+        layout = self._layout(u, len(self._tspec(rec)["input"]), self._tspec(rec).get("id_schemes"))
         shown = self._shown(rec, layout, rng)
         offered = self.offered(rec)
         if rendering is not None:
@@ -303,9 +303,9 @@ class Presenter:
                 return k
         return items[-1][0]
 
-    def _layout(self, u, n_fields: int = 1) -> dict:
+    def _layout(self, u, n_fields: int = 1, schemes: list | None = None) -> dict:
         L = self.spec.layouts
-        scheme = self._draw(L["id_schemes"], u("ids"))
+        scheme = self._draw(L["id_schemes"], u("ids"), lambda k: not schemes or k in schemes)
         deco = self._draw(L["id_decorations"], u("deco"),
                           lambda k: scheme not in (L["id_decorations"][k].get("not_with") or []))
         return {"position": self._draw(L["position"], u("position")),

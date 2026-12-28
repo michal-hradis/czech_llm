@@ -66,7 +66,7 @@ def main() -> None:
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
         for r in out:
-            f.write(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n")
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")      # the order of input items is content
     print(f"{len(out)} records of {len(by_task)} tasks -> {args.out}")
 
 
