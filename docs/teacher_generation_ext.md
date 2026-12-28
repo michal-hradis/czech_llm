@@ -24,15 +24,15 @@ out of production on purpose. All configs are in `configs/generation/`.
 
 | Task | Sampler → generator | Target | Config | Status |
 |---|---|---|---|---|
-| `corr.ocr_correct` (route `teacher`) | `real_ocr_passage` → `ocr_teacher_conservative` (`ocr_teacher` for analysis) | text_edit of a real OCR passage | `teacher_ext_rewrite.yaml` | opt-in |
+| `corr.ocr_correct` (route `teacher`) | `real_ocr_passage` → `ocr_teacher_conservative` (`ocr_teacher` for analysis) | text_edit of a real OCR passage | `teacher_ext_rewrite.yaml`, `teacher_lexical.yaml` | deferred (#34 trial: 50/59 passages unchanged, 4 of 11 edits wrong) |
 | `corr.ocr_flag` (route `teacher`) | `real_ocr_passage` → `ocr_teacher_conservative` | the same edits as flagged spans | `teacher_ext_rewrite.yaml` | opt-in |
 | `hist.orthography_normalize` | `orthography_passage` → `orthography_teacher_conservative` or `orthography_teacher` | text_edit of spelling changes | `teacher_ext_rewrite.yaml` | dropped after the 1 % check |
-| `hist.orthography_normalize` (strict, #34) | `orthography_passage` → `orthography_teacher_strict` | text_edit, edits only by a whitelist of spelling rules | `teacher_lexical.yaml` (smoke) | deferred: not in any production config (trial: almost only unchanged passages) |
+| `hist.orthography_normalize` (strict, #34) | `orthography_passage` → `orthography_teacher_strict` | text_edit, edits only by a whitelist of spelling rules | `prod5_lexical_teacher.yaml` | prod5 (bratrský semANT text, local teacher); 19th century deferred |
 | `hist.archaism_explain` (`find_and_explain`) | `generic_text` → `archaism_teacher` | records (vyraz, vyznam) | `teacher_ext_history.yaml` | opt-in |
-| `hist.archaism_explain` (`given_expressions`, #34) | `archaism_candidates` → `archaism_gloss_teacher` | records (vyraz, vyznam), glosses grounded in Wiktionary's archaic senses | `teacher_lexical.yaml` | smoke |
-| `lex.word_sense` (route `teacher`, #34) | `corpus_sense_context` → `sense_teacher` | item_selection: the Wiktionary sense, two agreeing runs | `teacher_lexical.yaml` | smoke |
-| `lex.lexical_relations` (route `teacher`, #34) | `corpus_relation_context` → `relation_fit_teacher` | Wiktionary synonyms that fit the context, two runs intersected | `teacher_lexical.yaml` | smoke |
-| `lex.expression_explain` (route `teacher`, #34) | `corpus_phrase_context` → `phrase_explain_teacher` | records (vyraz, vyznam), gloss grounded in the phrase's definition | `teacher_lexical.yaml` | smoke |
+| `hist.archaism_explain` (`given_expressions`, #34) | `archaism_candidates` → `archaism_gloss_teacher` | records (vyraz, vyznam), glosses grounded in Wiktionary's archaic senses | `prod5_lexical_teacher.yaml` | prod5 |
+| `lex.word_sense` (route `teacher`, #34) | `corpus_sense_context` → `sense_teacher` | item_selection: the Wiktionary sense, two agreeing runs | `prod5_lexical_teacher.yaml` | prod5 |
+| `lex.lexical_relations` (route `teacher`, #34) | `corpus_relation_context` → `relation_fit_teacher` | Wiktionary synonyms that fit the context, two runs intersected | `teacher_lexical.yaml` | deferred (independent check: 62 % of records fully right); the gold route covers the task |
+| `lex.expression_explain` (route `teacher`, #34) | `corpus_phrase_context` → `phrase_explain_teacher` | records (vyraz, vyznam), gloss grounded in the phrase's definition | `prod5_lexical_teacher.yaml` | prod5 |
 | `rw.shorten` | `shorten_passage` → `shorten_teacher` | text within `max_words` | `teacher_ext_rewrite.yaml` | prod |
 | `rw.paraphrase` | `rewrite_passage` → `paraphrase_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
 | `rw.simplify` | `rewrite_passage` → `simplify_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
@@ -144,15 +144,15 @@ rejected after 3 attempts. **Trial** (`teacher_lexical.yaml`, 40 Wikisource pass
 (Wikisource transcriptions are modernized; real bratrský text is in ~10–20 train documents). The
 rejections are partly right (ssoužení → sounce, ſenž → jenž) and partly rules missing from the
 whitelist (žádosť → žádost, oučel → účel, předkuv → předkův, Whltava → Vltava). The route gives
-no-change controls, not normalization targets. **Deferred:** the route is in no production
-config (only the smoke config `teacher_lexical.yaml`) and stays out until suitable old-spelling
-text is found: real targets need old-spelling text that may be sent (or a local teacher for
-semANT) and a longer whitelist.
+no-change controls, not normalization targets. **Update (wave 2):** with the local teacher the
+route runs on bratrský semANT text before 1850 and is in `prod5_lexical_teacher.yaml`; see
+[Wave 2](#wave-2-local-teacher-trials-and-production-routes-34-prod5_lexical_teacheryaml).
 
 ### Archaisms (`hist.archaism_explain`)
 
-**Opt-in only:** Gemma 4 31B invented or misexplained some glosses. The config keeps
-`mode: smoke`, and `tests/test_correction_history.py` fails if a production config lists the task.
+**`find_and_explain` is opt-in only:** Gemma 4 31B invented or misexplained some glosses. The config
+keeps `mode: smoke`, and `tests/test_correction_history.py` fails if a production config lists the
+task with another route than `given_expressions` / `archaism_gloss_teacher` (below).
 
 - **Input:** historical transcriptions, 20–150 words, pre-1800 to 1900–1944; `max_items` 3/5/8.
 - **Teacher:** lists archaic or obsolete expressions with a contemporary gloss in context; the
@@ -176,7 +176,7 @@ definition, at most half of the content words new; sense null → skipped. **Tri
 7 skipped, 5 rejected; 37 distinct words (juž → již, berně → daň, sirek → zápalka, purkmistrem →
 nejvyšší představitel obce, neteří → dcera sestry nebo bratra). Of the 38, 4 were form
 descriptions (béře, béřeme, spat, polednách; now excluded) and ~3 doubtful (fysiky is a spelling,
-not an archaism; odpočine, sklán). Kept to smoke until a larger checked sample.
+not an archaism; odpočine, sklán). Promoted after the wave-2 trials (below).
 
 ## Lexical tasks (#34)
 
@@ -206,8 +206,71 @@ Inspected 15 / 14 / 18: word_sense right in 14 (ekonomické účinnosti → "sou
 ekonomičností", debatable); relations right (operace → zákrok; nedostatek → chudoba, nouze, bída;
 "Diagnóza vražda", a title, → zavraždění); expressions mostly right (stůj co stůj → za všech
 podmínek, hrobové ticho), 1 wrong sense (záhadnými nápisy glossed as the puzzle) and 2 glosses
-tied to the context rather than the definition (a sice, na rozdíl od). Kept to smoke: the gold
-routes are the production candidates.
+tied to the context rather than the definition (a sice, na rozdíl od). Wave 2 (below) promoted
+word sense and expressions with the local teacher and deferred relations.
+
+### Wave 2: local-teacher trials and production routes (#34, `prod5_lexical_teacher.yaml`)
+
+All routes now follow the run-level source policy (`czech_gen.policy`): the samplers no longer
+filter by redistribution class, so with the local production teacher (Gemma 4 31B IT FP8 on vLLM)
+restricted semANT text may be read, and a hosted teacher needs `redistribution: [allowed]`.
+Trials (`teacher_lexical.yaml` and two narrower variants, v0.3 train, local teacher, no hosted
+spending): trial 1 (739 + retries requests), trial 2 (relations, expressions, archaisms,
+orthography), trial 3 (archaisms, orthography). Every accepted sample was checked by an
+independent annotator (a separate model instance that saw only the sheets; for word sense and
+relations without the teacher's answer).
+
+| Route | Final version | Accepted | Independent check | Outcome |
+|---|---|---|---|---|
+| `lex.word_sense` teacher | `sense_teacher` v1, prompt `sense-1` | 94/120 (6 none, 20 disagreement or unclear) | blind re-labelling: 40/50 same sense, 5 within senses the annotator found ambiguous, 5 different (all overlapping Wiktionary senses) | prod5, n 3000 |
+| `lex.expression_explain` teacher | `phrase_explain_teacher` v2, `phrase-2`; sampler v2 | 84/99, 87/99 | 28 OK, 9 minor, 3 wrong of 40 (2 restated the sentence) | prod5, n 900 (capacity ~920 instances) |
+| `hist.archaism_explain` given_expressions | `archaism_gloss_teacher` v2, `archgloss-2`; sampler v3 | 76/100, 71/100, 45/60 | trial 2: 6 wrong of 40 (4 "aneb"); trial 3: 34 OK, 4 minor, 6 wrong of 44 (3 "toť"); ~10 % flagged as current words | prod5, n 1200 |
+| `hist.orthography_normalize` strict bratrský | `orthography_teacher_strict` v2, `ortho-3` | 16/80, 18/100, 22/80 | 27 right, 11 with one old spelling left, 2 wrong of 40 | prod5, n 5000 instances (~1,000 records) |
+| `lex.lexical_relations` teacher | `relation_fit_teacher` v2, `relfit-2` | 54/80 | 25/40 records fully right, 41/58 items confirmed (wrong senses, antonyms such as hostitel for návštěvník, "game" for hra) | deferred |
+| `corr.ocr_correct` teacher (conservative) | `ocr_teacher_conservative` v3, `ocr-2` | 59/60 | 50 passages unchanged (not verified clean), 4 of 11 edits wrong (shořelať → shořela, loďovitý → lodovité, guesses) | deferred |
+
+Changes made from the checks:
+
+- **Expressions:** "slovní spojení" entries starting with a function word (a to, a sice, mimo jiné,
+  na rozdíl od, dejme tomu) are not sampled; the prompt asks for the meaning, not the sentence;
+  a gloss that takes capitalized words from the sentence (not in the definition) is refused.
+- **Archaisms:** finite forms of an archaic `-ti` infinitive entry (odpočinul of odpočinouti) are
+  not candidates, only the infinitive itself; `aneb`, `ana` and `toť` are never candidates (their
+  Wiktionary senses miss the usual use or describe a function); `jest` is kept with p 0.04; glosses
+  describing grammar or function (spojka, částice, vyjadřuje ...) are refused; the prompt asks for
+  null when the use is not one of the listed senses.
+- **Relations:** the prompt asks for substitutes of the same meaning and style (no broader or
+  narrower terms, diminutives or colloquial words in neutral text, true opposites only). Still
+  62 % fully right: Wiktionary's candidate lists are mostly off-sense or of another register, and
+  the gold route (`det_wiktionary_lex.yaml`) remains the source of the task.
+- **Orthography:** see below.
+
+**Old-spelling text in v0.3 (measured).** A lower-case word counts as an old spelling when MorfFlex
+does not know it as a standard form while a rewrite by the bratrský whitelist is one
+(`geho` → `jeho`). In a sample of up to 3,000 train documents per cell, 150-word passages with at
+least 5 such words: semANT pre-1800 6,955 of 7,567, semANT 1800–1849 32,086 of 33,775 (of 4,695
+documents), semANT 1850–1899 851 of 31,497, semANT 1900–1944 100 of 30,880, Wikisource
+1800–1849 43 of 1,577, 1850–1899 25 of 23,826 (Wikisource transcriptions are modernized), psp
+1850–1944 13 of 31,513. So bratrský text is plentiful in semANT before 1850 (restricted: local
+teacher only); 19th-century orthography after 1849 differs from today's only in rare loanword
+spellings (spůsob, analysa), mostly not checkable by rules: **deferred**.
+
+**Strict bratrský route.** The whitelist gained positional rules (`^ou`/`^au` → ú, final `sť` →
+st, final `uw`/`uv` → ův) and `cy`/`cý` → ci/cí, `sy`/`sý`/`zy`/`zý` → si/sí/zi/zí, the conjunction
+`y` → i. A completeness gate refuses targets with words left in the old spelling: besides the
+regular expression of `left_old`, any word (capitalized included) unknown to MorfFlex as a standard
+form whose rule rewrite is a MorfFlex form (any variant, so archaic `pohnouti` counts), and the
+homographs `gest`, `gen`. Teacher errors refused by the gates are frequent (gesstě → jestě,
+wessel → všel, Persšanského; Polish or Slovak passages): 18–28 % of passages are accepted, from
+~4,700 documents × 2 passages. Re-checking the accepted targets of trials 2–3 with the final
+completeness gate refuses 6 more of the 11 with a left word. The remaining misses are isolated
+words that MorfFlex does not know in any spelling (Nowinárna, Hamalejewky).
+
+**Final teacher prompt versions for the #142 benchmark:** `sense-1` (sense_teacher v1),
+`phrase-2` (phrase_explain_teacher v2), `archgloss-2` (archaism_gloss_teacher v2), `ortho-3`
+(orthography_teacher_strict v2). Only the first two can be run with hosted teachers (allowed
+sources); the bratrský route needs semANT and so a local teacher, and archaisms with a hosted
+teacher are limited to Wikisource.
 
 ## Rewriting
 
