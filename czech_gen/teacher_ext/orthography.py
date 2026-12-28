@@ -38,7 +38,7 @@ from czech_bench.text import words
 from ..answers import plain_text
 from ..det.common import apply_edits, check_text_edit
 from ..det.correction import _norm_token
-from ..interfaces import GenericSampler, Reject, Skip, TeacherGenerator
+from ..interfaces import GenericSampler, Reject, TeacherGenerator
 from ..schema import make_instance
 from ..teacher_tasks import SYSTEM, fill
 
@@ -65,7 +65,8 @@ ORTHOGRAPHY_EN = {
                 "(\"kterau\" -> \"kterou\"), g -> j (\"gak\" -> \"jak\"), j -> í (\"prawdiwj\" -> "
                 "\"pravdiví\", \"tjm\" -> \"tím\"), consonantal y -> j (\"ney\" -> \"nej\", \"kraygem\" "
                 "-> \"krajem\"), ss / ſſ -> š (\"wssecko\" -> \"všecko\", \"nasse\" -> \"naše\"), "
-                "cž -> č, rž -> ř, ſ -> s, ľ -> l, = at a line end -> -. Apply them to every word.",
+                "cž -> č, rž -> ř, ſ -> s, ľ -> l, ou at the start of a word -> ú (\"ouřad\" -> \"úřad\"), "
+                "final -sť -> -st (\"radosť\" -> \"radost\"), = at a line end -> -. Apply them to every word.",
     "19th_century": "The text is in 19th-century Czech orthography (e.g. s/z in prefixes and loanwords "
                     "such as \"sjednati\", \"analysa\", \"these\"; ie, older length marks).",
     "early_20th_century": "The text is in early 20th-century Czech orthography (e.g. s for z in loanwords "
@@ -286,7 +287,7 @@ class OrthographyTeacher(TeacherGenerator):
     name = "orthography_teacher"
     version = "7"
     conservative = False       # the conservative subclass retries, then excludes, answers with other edits
-    prompt_version = "ortho-2"
+    prompt_version = "ortho-3"
     max_output_tokens = 800
     SUPPORTED = {"keep_archaic_forms": (True,)}
     checks = ("the rewritten words aligned to the input words; added or removed words (other than a split "
@@ -376,9 +377,11 @@ VOWELS = "aeiouyáéíóúůýě"
 # whitelist of the historical spelling rules; every other letter must stay as it is, except
 # ů for ú / ó inside a word (STRICT_LENGTH). A vowel length change, i / y, s / z (bratrsky),
 # c / k, j / i or a doubled consonant is not orthographic here and is typed `other`.
+# A rule "^ou" applies only at the start of a word, "sť$" only at its end.
 STRICT_RULES = {
     "bratrsky": [("w", "v"), ("g", "j"), ("j", "í"), ("au", "ou"), ("ss", "š"), ("ſſ", "š"), ("sſ", "š"),
-                 ("ſs", "š"), ("ſ", "s"), ("ß", "ss"), ("cž", "č"), ("rž", "ř"), ("ie", "í"), ("=", "-")]
+                 ("ſs", "š"), ("ſ", "s"), ("ß", "ss"), ("cž", "č"), ("rž", "ř"), ("ie", "í"), ("=", "-"),
+                 ("^ou", "ú"), ("sť$", "st"), ("uw$", "ův"), ("uv$", "ův")]
                 + [(v + "y", v + "j") for v in VOWELS if v != "y"],
     "19th_century": [("ſ", "s"), ("=", "-"), ("th", "t"), ("ph", "f")]
                     + [(a + "s" + b, a + "z" + b) for a in VOWELS for b in VOWELS],
@@ -405,6 +408,14 @@ def _strict_corresponds(o: str, r: str, rules: list[tuple[str, str]]) -> tuple[b
                 res = (True, sub[1] or o[i] != r[j])
         if res is None:
             for a, b in rules:
+                if a[:1] == "^":
+                    if i != 0 or j != 0:
+                        continue
+                    a = a[1:]
+                if a[-1:] == "$":
+                    a, b = a[:-1], b
+                    if i + len(a) != len(o) or j + len(b) != len(r):
+                        continue
                 if o.startswith(a, i) and r.startswith(b, j):
                     sub = go(i + len(a), j + len(b))
                     if sub:
@@ -438,16 +449,72 @@ def strict_edit_type(o: str, r: str, orthography: str) -> str | None:
     lo, lr = o.lower(), r.lower()
     if len(lo) == len(lr) and all(a == b or (a, b) in STRICT_LENGTH for a, b in zip(lo, lr)):
         return "quantity"
-    return "digraph" if any(len(a) > 1 or len(b) > 1 for a, b in rules if a in lo and b in lr) else "graph"
+    return "digraph" if any(len(a.strip("^$")) > 1 or len(b) > 1 for a, b in rules
+                            if a.strip("^$") in lo and b in lr) else "graph"
 
 
 _LEFT = re.compile(r"[wſ]|au$|[aeouáéíóúůý]y$")
+_LEX = None                 # the lexicon of left_unnormalized (MorfFlex; tests set a synthetic one)
+
+
+def _lexicon():
+    """MorfFlex (standard forms only, see lexres.STANDARD_VARIANTS), or None when not installed."""
+    from .. import lexres
+    if _LEX is not None:
+        return _LEX
+    if not lexres.morfflex_available():
+        return None
+    try:
+        return lexres.morfflex()
+    except ImportError:                    # the dictionary without ufal.morphodita (extra "morph")
+        return None
+
+
+def _standard(lex, w: str) -> bool:
+    from ..lexres import STANDARD_VARIANTS, VAR
+    return any(t[VAR] in STANDARD_VARIANTS for _, t in lex.analyze(w))
+
+
+def rule_rewrites(w: str, rules: list[tuple[str, str]], cap: int = 64) -> set[str]:
+    """Spellings of w with any of the rules applied at any of its positions (a bounded set)."""
+    out = {w}
+    for i in range(len(w)):
+        new = set()
+        for c in out:
+            for a, b in rules:
+                a0 = a.strip("^$")
+                if (a[:1] == "^" and i) or (a[-1:] == "$" and i + len(a0) != len(c)):
+                    continue
+                if c.startswith(a0, i):
+                    new.add(c[:i] + b + c[i + len(a0):])
+        out |= new
+        if len(out) > cap:
+            break
+    out.discard(w)
+    return out
 
 
 def left_old(text: str) -> list[str]:
     """Lower-case words of a bratrsky target that still show the old spelling (w, ſ, final -au,
     vowel + final y); capitalized words (names, possibly foreign) are not counted."""
     return [w for w in words(text) if w[:1].islower() and _LEFT.search(w)]
+
+
+def left_unnormalized(text: str, orthography: str = "bratrsky") -> list[str] | None:
+    """Lower-case words of a target that the lexicon does not know as standard forms while one of
+    their rewrites by the orthography's rules is one (geho -> jeho, gj -> jí, nenj -> není): the
+    teacher left them in the old spelling. None when no lexicon is installed (check not made)."""
+    lex = _lexicon()
+    if lex is None:
+        return None
+    rules = STRICT_RULES.get(orthography, STRICT_RULES["19th_century"])
+    out = []
+    for w in dict.fromkeys(words(text)):
+        if not w[:1].islower() or len(w) < 2 or _standard(lex, w):
+            continue
+        if any(_standard(lex, c) for c in rule_rewrites(w, rules)):
+            out.append(w)
+    return out
 
 
 class StrictOrthographyTeacher(ConservativeOrthographyTeacher):
@@ -458,22 +525,18 @@ class StrictOrthographyTeacher(ConservativeOrthographyTeacher):
     bratrsky passage a lower-case word still in the old spelling (w, ſ, final -au, vowel + y) is
     a gate too (incomplete normalization)."""
     name = "orthography_teacher_strict"
-    version = "1"
+    version = "2"
     checks = ConservativeOrthographyTeacher.checks + (
         "strict: each change explained by the orthography's whitelist of rules (bratrsky: w>v, g>j, j>í, au>ou, "
         "ss/ſſ>š, ſ>s, cž>č, rž>ř, ie>í, vowel+y>vowel+j; 19th / early 20th century: intervocalic s>z, th>t, "
         "ph>f, ſ>s); ů for ú/ó inside a word is the only length change; anything else is retried, then excluded",
         "strict bratrsky: lower-case words left in the old spelling (w, ſ, final -au, vowel + y) are retried, "
-        "then excluded", "strict: only sources allowed for redistribution are sent")
+        "then excluded",
+        "strict bratrsky: lower-case words that MorfFlex does not know as standard forms while a rewrite by the "
+        "rules is one (geho -> jeho, nenj -> není) are left in the old spelling: retried, then excluded")
     limitations = ConservativeOrthographyTeacher.limitations + (
         "strict: valid normalizations outside the whitelist (vowel length in loanwords: analysa > analýza; "
         "i/y after c, s, z) exclude the record; quality over coverage",)
-
-    def request(self, inst):
-        for s in inst["sources"]:           # the strict route is run with hosted teachers: allowed text only
-            if s.get("redistribution") != "allowed":
-                raise Skip(f"source {s['doc_id']} is not allowed for redistribution: not sent to a hosted teacher")
-        return super().request(inst)
 
     def parse(self, inst, output):
         out, notes = plain_text(output, source=inst["input"]["text"])
@@ -495,7 +558,7 @@ class StrictOrthographyTeacher(ConservativeOrthographyTeacher):
                             f"this orthography), {len(bad)} of {changed} changed words: {listed}")
         target = {"text": apply_edits(src, edits), "edits": edits}
         if orth == "bratrsky":
-            left = left_old(target["text"])
+            left = list(dict.fromkeys(left_old(target["text"]) + (left_unnormalized(target["text"], orth) or [])))
             if left:
                 problems.append(f"words still in the old spelling: {', '.join(left[:12])}")
         if problems:

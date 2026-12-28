@@ -3,9 +3,9 @@ and hist.archaism_explain for expressions attested in Wiktionary with an archaic
 
 The Wiktionary entries are resource documents of the pool (czech_gen.wiktionary; run config
 `resource_documents: [wiktionary]`); candidate senses and definitions are quoted as spans of
-them. Only dataset documents whose `license.redistribution` is `allowed` are sampled (the
-samplers check it, and every generator refuses a request with any other source), since the
-prompts go to a hosted teacher.
+them. Which documents may be sent to the teacher is the run's source policy (czech_gen.policy:
+a hosted teacher needs `redistribution: [allowed]`; the local production teacher may read every
+class); the samplers only keep Wiktionary entries out of the main inputs.
 
 * lex.word_sense, route teacher (`corpus_sense_context` -> `sense_teacher`): a sentence with a
   word that is a form (title or inflection-table form) of exactly one Wiktionary title among all
@@ -52,15 +52,12 @@ IDIOM_POS = ("idiom", "fráze", "přísloví", "rčení", "úsloví", "pořekadl
 DIALECT = ("nář.", "obl.", "Mor.", "Slez.", "Čech.", "chods.")
 MAX_GLOSS_WORDS = 12
 _WORD = re.compile(r"[^\W\d_]+")
-def allowed(doc: dict) -> bool:
-    return (doc.get("license") or {}).get("redistribution") == "allowed" and doc.get("source") != SOURCE
 
 
-def check_allowed(pool, inst) -> None:
-    """Refuse a request whose sources are not all allowed for redistribution (hosted teachers)."""
-    for s in inst["sources"]:
-        if s.get("redistribution") != "allowed":
-            raise Skip(f"source {s['doc_id']} is not allowed for redistribution: not sent to a hosted teacher")
+def main_doc(doc: dict) -> bool:
+    """A dataset document (not a Wiktionary entry) may be a main input; the redistribution class is
+    the run's policy (czech_gen.policy), not the sampler's."""
+    return doc.get("source") != SOURCE
 
 
 def consistency(gloss: str, definition: str, context: str = "", expression: str = "") -> tuple[int, float]:
@@ -207,11 +204,11 @@ def bare_definition(doc: dict, k: int) -> str:
 # ----------------------------------------------------------------------------- samplers
 
 class _CorpusSentences(DetSampler):
-    """Sentences of an allowed dataset document, in a seeded order."""
+    """Sentences of a dataset document, in a seeded order."""
     version = "1"
 
     def sentences(self, ctx, task, spec, doc):
-        if not allowed(doc):
+        if not main_doc(doc):
             return []
         spans = units.sentence_spans(doc["text"])
         lo, hi = spec["length_words"]
@@ -377,7 +374,7 @@ FREQUENT = {"jest": 0.08, "neb": 0.3, "sou": 0.3}
 
 
 class ArchaismCandidates(DetSampler):
-    """hist.archaism_explain, mode given_expressions: a historical passage of an allowed document
+    """hist.archaism_explain, mode given_expressions: a historical passage of a dataset document
     and up to max_items words that are forms of entries with only archaic senses."""
     name = "archaism_candidates"
     version = "2"
@@ -385,7 +382,7 @@ class ArchaismCandidates(DetSampler):
     SUPPORTED = {"mode": ("given_expressions",)}
 
     def make(self, ctx, task, spec, doc, stratum):
-        if not allowed(doc):
+        if not main_doc(doc):
             return None
         span = units.take(spec["unit"], doc["text"], ctx.u(task["id"], "pos", doc["id"]), tuple(spec["length_words"]))
         if span is None:
@@ -474,8 +471,7 @@ class SenseTeacher(TeacherGenerator):
     route = "teacher"
     max_output_tokens = 60
     SUPPORTED = {"include_correct": (True,), "explain": (False,)}
-    checks = ("only sources allowed for redistribution are sent",
-              "two requests (sense orders and wordings differ) name the same sense; unclear or a disagreement "
+    checks = ("two requests (sense orders and wordings differ) name the same sense; unclear or a disagreement "
               "rejects; none skips (the instance promised the correct sense)")
     limitations = ("silver: two runs of the same teacher, no independent judge",
                    "the candidates are all senses of the word in Wiktionary (2-5); a sense missing there is 'none' "
@@ -488,7 +484,6 @@ class SenseTeacher(TeacherGenerator):
         return list(inst["input"]["senses"])
 
     def requests(self, inst):
-        check_allowed(self.pool, inst)
         ids = self._order(inst)
         s = inst["input"]["senses"]
         a = fill(SENSE_A, word=inst["input"]["word"], text=inst["input"]["text"], senses=_numbered([s[i] for i in ids]))
@@ -553,8 +548,7 @@ class RelationFitTeacher(TeacherGenerator):
     route = "teacher"
     max_output_tokens = 200
     SUPPORTED = {"relation": ("synonym", "antonym"), "form": ("lemma",)}
-    checks = ("only sources allowed for redistribution are sent",
-              "every kept item is a Wiktionary candidate of the word (copied exactly); the items are those both "
+    checks = ("every kept item is a Wiktionary candidate of the word (copied exactly); the items are those both "
               "runs (candidate orders and wordings differ) keep, in Wiktionary order, cut to n_items; an empty "
               "intersection skips")
     limitations = ("the candidates are Wiktionary's lists (incomplete); the teacher adds no words",
@@ -567,7 +561,6 @@ class RelationFitTeacher(TeacherGenerator):
         return list(inst["strata"]["wiktionary"]["candidates"])
 
     def requests(self, inst):
-        check_allowed(self.pool, inst)
         c = self._cands(inst)
         rel = REL_EN[inst["parameters"]["relation"]]
         kw = {"word": inst["input"]["word"], "text": inst["input"]["text"], "relation": rel}
@@ -645,8 +638,7 @@ class PhraseExplainTeacher(TeacherGenerator):
     max_output_tokens = 200
     SUPPORTED = {"mode": ("explain",), "given": (True,)}
     MAX_NEW = 0.5
-    checks = ("only sources allowed for redistribution are sent",
-              "use 'defined' (literal or unclear uses are skipped); the definition number exists",
+    checks = ("use 'defined' (literal or unclear uses are skipped); the definition number exists",
               "vyznam 1-12 words, not the expression, Czech letters only; it shares at least one content-word stem "
               "with the chosen definition and at most half of its content-word stems are in neither the "
               "definition, the sentence nor the expression")
@@ -664,7 +656,6 @@ class PhraseExplainTeacher(TeacherGenerator):
         return out
 
     def request(self, inst):
-        check_allowed(self.pool, inst)
         defs = self._defs(inst)
         if not defs:
             raise Skip("the Wiktionary entry has no usable definition")
@@ -775,8 +766,7 @@ class ArchaismGlossTeacher(TeacherGenerator):
     max_output_tokens = 500
     SUPPORTED = {"mode": ("given_expressions",)}
     MAX_NEW = 0.5
-    checks = ("only sources allowed for redistribution are sent",
-              "one item per given word, in order; sense from that word's archaic Wiktionary senses (a word with "
+    checks = ("one item per given word, in order; sense from that word's archaic Wiktionary senses (a word with "
               "no fitting sense skips the record)",
               "vyznam 1-12 words, not the word itself; it shares a content-word stem with the chosen definition "
               "(or is one of its words) and adds at most half new content stems")
@@ -804,7 +794,6 @@ class ArchaismGlossTeacher(TeacherGenerator):
         return out
 
     def request(self, inst):
-        check_allowed(self.pool, inst)
         senses = self._senses(inst)
         if any(not s for s in senses):
             raise Skip("a given word has no archaic Wiktionary definition")

@@ -425,13 +425,13 @@ TEACH = {
 
 
 def test_teacher_routes(pool, tmp_path):
-    run = Run(config(TEACH), pool, CAT)
+    run = Run(config(TEACH, redistribution=["allowed"]), pool, CAT)     # the run-level policy of a hosted teacher
     out = tmp_path / "run"
     with run.open(out, "s") as st:
         run.sample(st)
         rep = run.teacher_run(st, out / "teacher", send=Mock(teacher))
         recs = list(st.records().values())
-    assert all(s["redistribution"] == "allowed" for r in recs for s in r["sources"])     # never restricted text
+    assert all(s["redistribution"] == "allowed" for r in recs for s in r["sources"])     # restricted text left out
     by = {}
     for r in recs:
         by.setdefault(r["task_id"], []).append(r)
@@ -448,6 +448,22 @@ def test_teacher_routes(pool, tmp_path):
     ar = by["hist.archaism_explain"][0]
     assert ar["input"]["expressions"] == ["rychtář"] and ar["target"]["records"][0]["vyznam"] == "představený obce"
     _present(run, pool, recs)
+
+
+def test_teacher_routes_local_policy(entries, tmp_path):
+    """Without a run-level restriction (a local teacher) the samplers take restricted documents too
+    (here a PDT-C-like UD treebank): the source policy is the run's (czech_gen.policy), not the
+    sampler's. Wiktionary entries are never main inputs."""
+    docs = _corpus_docs()
+    docs[-1]["source"] = "ud"
+    p = SourcePool(docs, Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
+    p.add_resource_documents(W.documents(entries, WIKT_SHA), "wiktionary", WIKT_SHA)
+    run = Run(config({"lex.word_sense": {**TEACH["lex.word_sense"], "select": {"source": ["ud"]}}}), p, CAT)
+    with run.open(tmp_path / "run", "s") as st:
+        run.sample(st)
+        recs = list(st.instances())
+    assert recs and all(r["sources"][0]["redistribution"] == "restricted" for r in recs)
+    assert not any(s["doc_id"].startswith("wiktionary:") and s["role"] == "main" for r in recs for s in r["sources"])
 
 
 def test_gloss_consistency():
@@ -478,6 +494,28 @@ def test_strict_orthography_rules():
         assert t(o, r, "bratrsky") is None, (o, r)              # forms, length and i/y are not spelling here
     assert t("w", "v", "19th_century") is None                  # w only in the older orthography
     assert left_old("Pan Wagner přišel s kterau") == ["kterau"]
+    assert t("oučel", "účel", "bratrsky") and t("radosť", "radost", "bratrsky") and t("předkuw", "předkův", "bratrsky")
+    assert t("kouř", "kúř", "bratrsky") is None and t("chuť", "chut", "bratrsky") is None   # positional rules only
+
+
+class _Lex:
+    """A synthetic MorfFlex: standard forms -> one analysis with variant '-'."""
+    def __init__(self, forms):
+        self.forms = set(forms)
+
+    def analyze(self, w):
+        return [(w, "NNIS1-----A----")] if w in self.forms else []
+
+
+def test_left_unnormalized(monkeypatch):
+    from czech_gen.teacher_ext import orthography as O
+    monkeypatch.setattr(O, "_LEX", _Lex({"jeho", "není", "dům", "pán", "jest", "pak"}))
+    assert O.left_unnormalized("Geho dům geho pán nenj, jest pak xqz.") == ["geho", "nenj"]
+    gen = StrictOrthographyTeacher(None)
+    rec = {"input": {"text": "Pán geho dům."}, "parameters": {"orthography": "bratrsky"}, "sources": []}
+    with pytest.raises(Reject, match="old spelling: geho"):
+        gen.parse(rec, "Pán geho dům.")
+    assert gen.parse(rec, "Pán jeho dům.")["text"] == "Pán jeho dům."
 
 
 def test_strict_orthography_parse():
