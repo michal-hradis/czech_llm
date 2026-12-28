@@ -17,6 +17,7 @@ tasks:
     generator: spelling_inverse
     length_words: [20, 150]
     passages_per_document: 2
+    only_none_share: 0.15            # inputs without an error of the requested kind (answer: unchanged) kept in 15 %
     parameters:
       error_types: all
       correct_only: {choice: {orthography: 2, typos: 1, capitalization: 1}}

@@ -278,6 +278,10 @@ class SpellingNoise(DetSampler):
             # #136 scope variant: mixed errors, at least one of another kind (it stays in the target)
             if params["error_types"] != "all" or all(e[3] in ERROR_GROUPS[only] for e in edits):
                 return None
+            # none of the requested kind (the answer is the unchanged input) only in only_none_share
+            if not any(e[3] in ERROR_GROUPS[only] for e in edits) and \
+                    ctx.u(task["id"], "only_none", doc["id"]) >= spec.get("only_none_share", 0.15):
+                return None
         tp = {"edits": edits, "recipe": {"rule": f"{self.name}-{self.version}", "seed": seed,
                                          "error_types": params["error_types"],
                                          "lexicon": {"min_count": LEXICON_MIN, "sha16": digest}}}
