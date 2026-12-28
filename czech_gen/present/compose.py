@@ -542,6 +542,10 @@ class Presenter:
                          "shown": shown["view"].to_shown} if shown["view"] else None)}
         return {"messages": [{"role": "user", "content": content}, {"role": "assistant", "content": output}],
                 "meta": meta, "_shown": shown, "_instruction": instruction,
+                # the parts the prompt-structure variants (#138, structure.py) rearrange: the core
+                # (the short task), the rest (stated, format and empty-answer clauses) and the input
+                "_task": parts[0].strip(), "_constraints": " ".join(p.strip() for p in parts[1:] if p and p.strip()),
+                "_block": block, "_format_clause": clause_txt,
                 "_input_dependent": any("{" + x + "}" in t for t in used + [clause]
                                         for x in INPUT_DEPENDENT | set(self._tspec(rec).get("input_placeholders") or []))}
 

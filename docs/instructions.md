@@ -309,6 +309,109 @@ their runs and are counted under `not_exported`:
 only format, identifier and grounding constraints, through the renderer and the catalogue's
 format checks in the displayed context, so an invalid presentation is never written.
 
+## Prompt structure (#138)
+
+`czech_gen/present/structure.py` varies the structure of an example around the composed
+instruction; the export applies it when its config has a `structure:` block
+(`configs/presentation/export.yaml`; without it every example is one user turn, positioned by
+`layouts.yaml`). The wording is in `tasks/presentation/structure.yaml` and
+`tasks/presentation/english.yaml`. It is a re-export only: no new records and no teacher calls.
+Every draw is `stable_unit(seed, record_id, epoch, "structure", part)`, so the same seed gives the
+same export. `epoch_examples(..., structure=cfg["structure"])` gives the same per epoch.
+
+| structure | share in `export.yaml` | what changes |
+|---|---|---|
+| position | before 0.6, after 0.25, split 0.15 | split: the core (the short task) before the input, the stated, format and empty-answer clauses after it; only when there are such clauses |
+| system message | none 0.75, generic 0.1, task 0.08, instruction 0.07 | generic: a fixed assistant description; task: names the catalogue task („Jsi asistent pro úlohu „Abstraktivní shrnutí“.“); instruction: the whole instruction is the system message and the user turn is only the input |
+| English instruction | 0.1 of the examples of the listed tasks and renderings | an English instruction over the unchanged Czech input and answer |
+| combined requests | 0.15 of the eligible same-text groups, at most 2000 per task pair | an extra example: two requests about one text, one answer with a heading per part |
+| follow-up turns | subset 0.15, correction 0.08, reformat 0.03 of the eligible records | an extra two-turn example |
+
+**Direction words.** An instruction that points forward („následující text“, „níže“,
+"following", "below"; prefixes match inflected forms) is never put after the input, one that
+points back („výše“, "above") never before it. Some catalogue seeds and generated cores have
+such words, which the plain `after` position of `layouts.yaml` (20%) still ignores.
+
+**English instructions.** `english.yaml` lists the tasks whose English rendering stays exact:
+`corr.diacritics_restore`, `corr.spelling_correct`, `corr.punctuation_restore` (corrected text,
+unchanged marker, edit list), `sum.abstractive`, `sum.title` and `hist.modernize` (plain and JSON
+text). Other renderings of these tasks, and all other tasks, keep the Czech instruction. Not
+included: label tasks and NER, whose label names and answer markers are Czech and would have to be
+quoted inside an English sentence, and translation, where the instruction language and the target
+language interact. The instruction is composed like the Czech one:
+* an English core from `tasks/presentation/pools_en/<task>.yaml`. These are made by the same pool
+  pipeline (`configs/presentation/pools_en.yaml`, `language: en`): the English generation prompt,
+  checks for English (no Czech letters or words) and English format wording, and a Gemma 4 31B
+  judge. Pool version 1: 190 training cores and 22 held out over 6 tasks, cost under $0.01;
+* the English text of every stated clause, under the same conditions as `tasks.yaml` (tested);
+* the English format clause of the rendering. „BEZ ZMĚN“, „Žádné“ and „původní → opravené“ stay
+  quoted literally, since they are the answer strings;
+* „Answer in Czech.“ (or a variant) for tasks whose answer is new text (summaries, titles,
+  modernization). The corrected texts are the input itself.
+
+The input label is English (`Text`, `Passage`, `Input`) and the wrapper is the drawn one.
+`english: {cores: heldout}` uses only the held-out English cores, for evaluating instruction
+generalization in the English structure. The example's `meta.core` then names the English core,
+with `language: en`.
+
+**Two requests in one message** (`combined`). Two accepted records qualify when:
+* both are of tasks listed in `combined.tasks`;
+* both show only a `text` input, and the displayed text is identical;
+* their source components are the same, so they are always in the same split;
+* their tasks differ;
+* together they cover no reserved held-out composition.
+
+The held-out check uses the catalogue's `composes` of `comp.ocr_extract_normalize` and
+`comp.translate_extracted`, widened by `heldout_related` in `structure.yaml`. For example,
+`ext.keyphrases` counts as `ext.ner` and `corr.ocr_flag` as `corr.ocr_correct`, so no extraction is
+ever combined with an OCR correction or a translation.
+
+Each request is the instruction the presenter composes for its record, from a presentation:
+* whose format clause does not say "only" or "nothing else" („pouze“, „jen“, „nic jiného“),
+* that is not a seed with its own output format,
+* whose answer is not empty,
+* and whose form of address matches the other request.
+
+A variant clause defines the combined answer: `Úkol 1:` / `Úkol 2:`, `1)` / `2)`, or `### Odpověď 1` /
+`### Odpověď 2` on their own lines, each heading followed by that request's answer. The input is
+shown once, after the requests. Both records also keep their own single examples. The example's
+`meta.task_id` is the first part's task; `meta.structure.parts` names both records, tasks,
+renderings and cores.
+
+**Follow-up turns** (`followup`). The first turn is another presentation of an accepted record,
+not the record's single example, with its answer. The second user turn asks for an exact
+derivative of the same canonical target, and the second answer is that derivative:
+* `subset`: an `ext.ner` record of all types with nested annotation, then „A teď z toho vypiš jen
+  osoby a místa.“ The answer is the all → subset projection (as in the export projections), in the
+  first turn's rendering. It must not be empty and must differ from the first answer. A single
+  requested type is listed without type labels, as in every single-type NER answer, so the
+  phrases do not promise an unchanged layout.
+* `correction`: the first turn asks for a subset of types (a projection), then „Ne, myslel jsem
+  data.“ The answer is another non-empty subset projection of the same annotation.
+* `reformat`: any record whose target type is in `reformat_types` (text lists, spans, records,
+  labels): „Totéž prosím jinak.“ plus the format clause of another offered rendering (for
+  example bullets: „v bodech“). The answer is the same target in that rendering, rendered and
+  checked in the first turn's displayed context. This is `gen.format_convert` applied to the
+  first answer.
+
+Not implemented: „kratší“ through `rw.shorten`/`sum.abstractive`. It needs two summaries of one
+text with different lengths (or a shortening of the first answer), and no accepted run has such
+pairs; it would need a teacher trial. czech_train supervises only the last assistant turn.
+
+**Statistics.** Every example's `meta.structure` records the kind, position, system mode and
+variant, and the language (plus the English core, clause and answer-language variant). The manifest
+counts them in `counts.structure`, including `pair:` counts of the combined task pairs, and
+`scripts/export_stats.py` adds a prompt-structure table to the statistics page. Token statistics
+(`scripts/token_stats.py`) count a combined example under its first task.
+
+**Smoke re-export** (`$CZECH_CORPUS_DATA/generation/s138-*`, with the shares above):
+
+| runs | examples | extra examples | English | position before/after/split/system | system none |
+|---|---|---|---|---|---|
+| subset of prod2/prod3 teacher runs (21,256 records) | 22,255 | 460 combined, 91 subset, 59 correction, 389 reformat | 164 | 58% / 22% / 13% / 7% | 76% |
+| pilot-local-2 (corrections, morphology, segmentation; 24,658) | 24,702 | 44 reformat | 448 | 57% / 23% / 13% / 7% | 75% |
+| prod4-writing (61,059) | 61,059 | none (no eligible tasks) | 0 | 37% / 12% / 8% / 4% (38% have no input block) | 78% |
+
 ## Tests (`tests/test_present.py`)
 
 The fixture `tests/fixtures/present/records.jsonl` holds 308 actual accepted records
@@ -344,8 +447,8 @@ to `tasks/presentation/tasks.yaml` needs fixture records: `scripts/make_present_
 * Core concentration within a pooled task follows the style shares: the style is drawn first,
   so a style with few compatible cores gives each of them a large share
   (`corr.whitespace_hyphenation`: 3 descriptive cores at ~10% each).
-* Only Czech instructions are composed. The catalogue's 5% English instructions are not yet
-  supported.
+* English instructions (#138) cover only six tasks (see Prompt structure). The catalogue's 5%
+  English instructions for the other tasks are not supported.
 * `school_10` POS tagging, user-defined relevance criteria, and `relevant_only` / `top_k`
   reranking are not generated. They are declared unsupported until they have clauses.
 * Generated cores come in one pass. Raising the targets needs another generation with a new pool

@@ -151,6 +151,15 @@ The prompt is tokenised on its own and the response as its continuation, so the 
 matches the served prompt token for token. For Qwen3 with `{enable_thinking: false}`, the prompt
 ends with an empty `<think>\n\n</think>\n\n` block and the response is `content<|endoftext|>`.
 
+**System messages and multi-turn examples** (#138, [instructions.md](instructions.md#prompt-structure-138)).
+A system message and the earlier user and assistant turns of a follow-up example are all prompt:
+only the last assistant turn is supervised, as in a single-turn example. Checked with the real
+Qwen3 (0.6B-Base) and Qwen3.5 templates and with `chatml.jinja`: the system message is rendered
+first, an earlier assistant turn is rendered without a `<think>` block (as the template renders
+conversation history at inference) and the last answer gets the empty think block of the
+generation prompt. A combined-request example whose parts (`meta.structure.parts`) include a
+held-out composition is refused like the composition itself.
+
 **Loss and end token.** The loss covers the response tokens only, the end token included. Every
 answer ends with the model's own EOS (`data.end_token: eos`: `<|endoftext|>` for Qwen3, `</s>` for
 EuroLLM), not with the template's `<|im_end|>`: a base model already uses its EOS to end a text,

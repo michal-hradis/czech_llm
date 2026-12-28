@@ -1,0 +1,77 @@
+# Prompt structure variants (#138, czech_gen/present/structure.py, docs/instructions.md). The
+# shares are in the export config (`structure:`); this file holds the wording. Every choice is
+# drawn reproducibly per example (stable_unit of seed, record, epoch and the part's name).
+
+version: 1
+
+# where the instruction goes: before the input, after it, or split (the core before the input,
+# the stated, format and empty-answer clauses after it). An instruction that points forward
+# ("následující text", "below") is never put after the input, one that points back ("výše",
+# "above") never before it. A word ending with * is a prefix (every inflected form).
+direction_words:
+  forward: ["následující*", "níže", "dole", "tento text níže", "following", "below"]
+  backward: ["výše", "nahoře", "předchozí*", "uvedený výše", "above", "preceding"]
+
+# system messages. generic: says nothing about the task; task: names the catalogue task ({name},
+# the catalogue's Czech task name); the instruction itself as the system message (mode
+# `instruction`) uses no template. English examples take the English generic messages.
+system:
+  generic:
+    - "Jsi užitečný asistent."
+    - "Jsi pečlivý a přesný asistent. Drž se zadání."
+    - "Jsi jazykový asistent, který pomáhá se zpracováním textů."
+    - "Jsi asistent. Odpovídej věcně a přesně podle pokynů uživatele."
+  task:
+    - "Jsi asistent pro úlohu „{name}“."
+    - "Pomáháš s úlohou „{name}“."
+    - "Tvoje specializace: {name}. Řiď se pokyny uživatele."
+  generic_en:
+    - "You are a helpful assistant."
+    - "You are a careful assistant that follows instructions exactly."
+
+# two requests about one input in one message, with a combined answer. Each variant defines how
+# the requests are announced, the clause that specifies the combined answer and the headings
+# the answer uses (the answer is the heading of each part on its own line, then the part).
+combined:
+  intro: ["K textu mám dva požadavky.", "Dva úkoly k jednomu textu.", "Úkoly k textu:", ""]
+  variants:
+    - request: "Úkol {n}: "
+      clause: "Odpověz na oba úkoly zvlášť: nejdřív řádek „Úkol 1:“ a pod ním odpověď na první úkol, potom řádek „Úkol 2:“ a pod ním odpověď na druhý."
+      heading: "Úkol {n}:"
+    - request: "{n}. "
+      clause: "Odpovědi odděl: na samostatný řádek napiš „1)“ a pod něj odpověď na první úkol, potom „2)“ a odpověď na druhý."
+      heading: "{n})"
+    - request: "{n}) "
+      clause: "Každou odpověď uveď pod vlastním nadpisem: nejdřív „### Odpověď 1“ a odpověď na první úkol, potom „### Odpověď 2“ a odpověď na druhý."
+      heading: "### Odpověď {n}"
+
+# follow-up turns derived from existing records (the second answer is an existing canonical
+# target): {types_pl} is the requested entity types in the plural (ner_plural). The second answer
+# is in the rendering of the first; the phrases do not promise an unchanged layout, because a
+# single requested type is listed without type labels (as in every single-type NER answer).
+followup:
+  subset:
+    - "A teď z toho vypiš jen {types_pl}."
+    - "Zajímají mě jen {types_pl}. Ostatní vynech."
+    - "Nech tam jen {types_pl}."
+    - "Teď prosím jen {types_pl}."
+  correction:
+    - "Ne, myslel jsem {types_pl}."
+    - "Ne, šlo mi o {types_pl}. Uprav to."
+    - "To není ono, chci jen {types_pl}."
+    - "Oprava zadání: chci jen {types_pl}."
+  reformat:
+    - "Napiš to ještě jednou v jiném tvaru."
+    - "Totéž prosím jinak."
+    - "Můžeš to přepsat do jiné podoby?"
+    - "Stejný obsah, ale jinak zapsaný."
+
+ner_plural: {osoba: osoby, místo: místa, organizace: organizace, událost: události, datum: data, dílo: díla, produkt: produkty}
+
+# conservative extension of the reserved held-out compositions (variation.yaml#heldout,
+# catalogue `composes`): a component also stands for these related tasks, so no combined or
+# multi-turn example ever puts e.g. an extraction next to an OCR correction or a translation.
+heldout_related:
+  ext.ner: [ext.keyphrases, ext.custom_entities, ext.temporal_expressions]
+  corr.ocr_correct: [corr.ocr_flag, corr.ocr_select, corr.ocr_consolidate]
+  tr.translate: [tr.constrained_translate]

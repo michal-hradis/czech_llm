@@ -83,7 +83,30 @@ def main() -> None:
     out += ["", "| source | documents | words | avg document (words) |", "|---|---:|---:|---:|"]
     out += [f"| {k} | {c:,} | {words[k]:,} | {words[k] / c:,.0f} |" for k, c in by_source.most_common()]
     out.append(f"| **all** | {len(used):,} | {sum(words.values()):,} | {sum(words.values()) / len(used):,.0f} |")
+    out += structure_table(a.export)
     a.out.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def structure_table(export: Path) -> list[str]:
+    """The prompt-structure mixture (#138, meta["structure"]): example kinds, instruction position,
+    system messages and instruction language, as counts and shares (empty for an export without it)."""
+    from czech_gen.present.structure import count_keys
+
+    c, n = Counter(), 0
+    for m in rows(export):
+        if "structure" in m:
+            n += 1
+            c.update(count_keys(m))
+    if not n:
+        return []
+    out = ["", "| prompt structure | examples | share |", "|---|---:|---:|"]
+    for group in ("kind", "position", "system", "language"):
+        out += [f"| {k} | {v:,} | {v / n:.1%} |" for k, v in sorted(c.items()) if k.split(":")[0] == group]
+    pairs = [(k, v) for k, v in c.items() if k.startswith("pair:")]
+    if pairs:
+        out += ["", "| combined task pair | examples |", "|---|---:|"]
+        out += [f"| {k[5:]} | {v:,} |" for k, v in sorted(pairs, key=lambda x: -x[1])]
+    return out
 
 
 if __name__ == "__main__":

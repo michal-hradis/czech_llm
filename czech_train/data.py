@@ -1,6 +1,8 @@
 """Dataset adapter: training exports (#24) -> tokenised examples with response-only labels.
 
-An example is the export's ``messages``; the last message is the assistant target. It is encoded the
+An example is the export's ``messages``; the last message is the assistant target. Earlier messages
+(a system message, earlier user and assistant turns of a multi-turn example, #138) are all prompt:
+only the last assistant turn is supervised. It is encoded the
 way inference sees it: the prompt is the chat template applied to the earlier messages with the
 generation prompt (``add_generation_prompt=True``), the response is what the template appends for the
 assistant message, cut at its end token and closed with the end-of-response token (the model's EOS). The prompt is tokenised
@@ -289,9 +291,12 @@ def _read_rows(paths: list, split: int | None, fraction: float, seed: int):
                     continue
                 row = json.loads(line)
                 task = (row.get("meta") or {}).get("task_id", "?")
-                if task in heldout_compositions():
-                    raise ValueError(f"{path}: an example of the held-out composition {task} "
-                                     "(variation.yaml#heldout): never training data")
+                # a combined request (#138) shows several records: every part's task counts
+                parts = ((row.get("meta") or {}).get("structure") or {}).get("parts") or []
+                for t in [task, *(x.get("task_id") for x in parts)]:
+                    if t in heldout_compositions():
+                        raise ValueError(f"{path}: an example of the held-out composition {t} "
+                                         "(variation.yaml#heldout): never training data")
                 s = split if split is not None else assign_split(row, fraction, seed)
                 yield row["messages"], s, task, source_keys(row)
 

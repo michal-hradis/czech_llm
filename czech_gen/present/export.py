@@ -45,6 +45,7 @@ from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 from ..heldout import training_problem
 from ..store import read_records
 from .compose import Presenter
+from .structure import Structurer, count_keys
 
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "presentation" / "export.yaml"
 
@@ -325,14 +326,17 @@ def _dropped(path: str | None) -> dict[str, str]:
 
 
 def epoch_examples(presenter: Presenter, records: list[dict], *, epoch: int = 0, seed: int = 0,
-                   demos: list[dict] | None = None):
-    """The rendering API for training: one example per record and epoch (None skipped)."""
+                   demos: list[dict] | None = None, structure: dict | None = None):
+    """The rendering API for training: one example per record and epoch (None skipped). With
+    `structure` (the export config's), the prompt-structure variants and extra examples (#138)."""
+    records = [r for r in records if not training_problem(r)]   # held-out: never a training example
+    st = Structurer(presenter, structure, seed) if structure else None
     for rec in records:
-        if training_problem(rec):          # held-out: never a training example (czech_gen.heldout)
-            continue
-        ex = presenter.example(rec, seed=seed, epoch=epoch, demos=demos)
+        ex = st.example(rec, epoch, demos) if st else presenter.example(rec, seed=seed, epoch=epoch, demos=demos)
         if ex is not None:
             yield ex
+    if st:
+        yield from st.extra(records, epoch)
 
 
 def export(runs: list[str | Path], out: Path, config: dict | None = None, presenter: Presenter | None = None,
@@ -348,24 +352,34 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
     records = records + projections(records, cfg, seed)
     records.sort(key=lambda r: r["record_id"])
     demos = records if cfg.get("demonstrations", False) else None
+    # prompt-structure variants (#138, structure.py): without `structure` every example is one user turn
+    st = Structurer(p, cfg["structure"], seed) if cfg.get("structure") else None
     out.mkdir(parents=True, exist_ok=True)
     counts: dict[str, Counter] = {k: Counter() for k in ("task", "rendering", "style", "core_origin", "scheme",
                                                           "wrapper", "skipped", "demonstration", "projection")}
+    if st:
+        counts["structure"] = Counter()
     h = hashlib.sha256()
     n = 0
     with open(out / "train.jsonl", "w", encoding="utf-8") as f:
         for epoch in range(int(cfg.get("presentations", 1))):
-            for rec in records:
-                ex = p.example(rec, seed=seed, epoch=epoch, demos=demos)
-                if ex is None:
-                    counts["skipped"][rec["task_id"]] += 1
-                    continue
-                m = ex["meta"]
-                m["sources"] = [{k: s.get(k) for k in ("doc_id", "component", "redistribution")} for s in rec["sources"]]
-                m["label_quality"] = rec["generation"].get("label_quality")
-                if rec["generation"].get("projection"):
-                    m["projection"] = rec["generation"]["projection"]
-                    counts["projection"][rec["task_id"]] += 1
+            for rec in records + (st.extra(records, epoch) if st else []):
+                if "messages" in rec:          # a combined or multi-turn example (structure.extra), meta complete
+                    ex, m = rec, rec["meta"]
+                    rec = {"task_id": m["task_id"]}
+                else:
+                    ex = st.example(rec, epoch, demos) if st else p.example(rec, seed=seed, epoch=epoch, demos=demos)
+                    if ex is None:
+                        counts["skipped"][rec["task_id"]] += 1
+                        continue
+                    m = ex["meta"]
+                    m["sources"] = [{k: s.get(k) for k in ("doc_id", "component", "redistribution")} for s in rec["sources"]]
+                    m["label_quality"] = rec["generation"].get("label_quality")
+                    if rec["generation"].get("projection"):
+                        m["projection"] = rec["generation"]["projection"]
+                        counts["projection"][rec["task_id"]] += 1
+                if st:
+                    counts["structure"].update(count_keys(m))
                 line = json.dumps(ex, ensure_ascii=False, sort_keys=True) + "\n"
                 f.write(line)
                 h.update(line.encode())
