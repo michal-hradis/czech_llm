@@ -23,8 +23,8 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [evaluation](#evaluation) | 5 | 4 | 0 |
 
 Generation method: annotation 9, deterministic 33, hybrid 73, teacher 16, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 45, reference+judge 13, reference+silver 8, silver 40, silver+judge 10.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 6, `labels` 19, `ordering` 1, `ranking` 1, `records` 24, `segmentation` 3, `spans` 13, `text` 25, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Evaluation approach: judge 14, judge+silver 2, reference 45, reference+judge 13, reference+silver 9, reference+silver+judge 2, silver 39, silver+judge 8.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 7, `labels` 18, `ordering` 1, `ranking` 1, `records` 24, `segmentation` 3, `spans` 13, `text` 25, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -35,7 +35,7 @@ Candidates for a representative teacher-selection benchmark; #4 selects among th
 | `morph.lemmatize` | contemporary, historical | `token_annotation` | lemmatized_text |
 | `morph.inflect` | contemporary | `records` | lines |
 | `morph.agreement_transform` | contemporary | `text` | plain |
-| `lex.word_sense` | contemporary | `labels` | label_only |
+| `lex.word_sense` | contemporary | `item_selection` | ids |
 | `corr.ocr_correct` | ocr, historical, applications | `text_edit` | corrected_text |
 | `corr.spelling_correct` | contemporary | `text_edit` | corrected_text |
 | `corr.diacritics_restore` | contemporary, historical | `text_edit` | corrected_text |
@@ -101,7 +101,7 @@ A teacher is used only where the task needs contextual rewriting or a gloss (agr
 | [`morph.syntax_constituents`](#morphsyntax_constituents--určení-větných-členů-a-vět) | Určení větných členů a vět | 2 | `spans` | annotation |  |
 | [`lex.lexical_relations`](#lexlexical_relations--synonyma-antonyma-nadřazená-a-příbuzná-slova) | Synonyma, antonyma, nadřazená a příbuzná slova | 2 | `text_list` | hybrid |  |
 | [`lex.derivation`](#lexderivation--slovotvorba-a-odvozená-slova) | Slovotvorba a odvozená slova | 2 | `text_list` | annotation |  |
-| [`lex.word_sense`](#lexword_sense--význam-slova-v-kontextu) | Význam slova v kontextu | 1 | `labels` | hybrid | ✓ |
+| [`lex.word_sense`](#lexword_sense--význam-slova-v-kontextu) | Význam slova v kontextu | 1 | `item_selection` | hybrid | ✓ |
 | [`lex.expression_explain`](#lexexpression_explain--vysvětlení-nebo-nahrazení-idiomu-či-odborného-výrazu) | Vysvětlení nebo nahrazení idiomu či odborného výrazu | 2 | `records` | hybrid |  |
 
 ### `morph.lemmatize` – Lematizace
@@ -672,7 +672,9 @@ Give synonyms, antonyms, hypernyms, hyponyms or related words for a word used in
 | Canonical target | `text_list` – Items ordered by judged fit (best first). For context_form the items are generated from lemmas with the word's tag via MorfFlex. |
 | Representations | **comma_separated** (default), bullets, numbered, json_array |
 | Generation | **hybrid** – Candidates from Wiktionary (synonyma, antonyma, hyperonyma, hyponyma sections) and Czech WordNet for the lemma; a teacher filters them for the sense used in the sentence and may add at most two candidates of its own, which must exist in MorfFlex; context forms by MorfFlex inflection. A judge checks substitutability in the sentence. |
-| Evaluation | silver, judge – recall against filtered resource lists; precision by judge |
+| Route `wiktionary` | **annotation** – Czech Wiktionary usage examples (czech_gen.det.wiktionary_lex): the context is a usage example of one sense of a noun, adjective, verb or adverb whose title has at least two clean senses (polysemous_only, default), the word its bold headword; the items are the synonyms or antonyms Wiktionary lists for that sense (its numbered relation lines aligned with the senses), in Wiktionary's order, without the word itself and without labelled items (hovor., zast., expr. ...: register or meaning shifts), cut to n_items. Lemmas only (context_form is not generated). Hypernyms, hyponyms and related words are not generated (Wiktionary has almost no such sections). Derivational relatives (DeriNet) are never used as synonyms. No empty answers: a missing list is not evidence that no synonym or antonym exists. |
+| Route `teacher` | **teacher** – Trial: a sentence of an allowed dataset document (czech_gen.teacher_ext.lexical) with a word that is a form of exactly one Wiktionary title and part of speech with at least two senses, and the unlabelled Wiktionary synonyms (or antonyms) of all its senses as candidates. Two teacher requests (candidate orders and wordings differ) select the candidates that fit the word's meaning in this sentence; the items are the candidates both select, in Wiktionary order. An empty intersection skips the record. The teacher adds no items of its own. |
+| Evaluation | reference, silver, judge – wiktionary route: the resource's list for the sense; otherwise recall against filtered resource lists, precision by judge |
 | Benchmark candidate | no |
 
 **Parameters:** `relation` (synonym, antonym, hypernym, hyponym, related); `n_items` (1-5); `form` (lemma, context_form) – context_form = each item inflected to fit the slot of the word in the sentence (substitutable)
@@ -686,6 +688,9 @@ Give synonyms, antonyms, hypernyms, hyponyms or related words for a word used in
 - „Uveď tři synonyma slova „{word}“ v tomto významu.“ *(terse)*
 - „Najdi slovo opačného významu k vyznačenému slovu tak, jak je použito ve větě. Pokud takové slovo neexistuje, napiš „Žádné“.“ *(explicit_output)*
 - „Čím bych ve větě mohl nahradit slovo „{word}“, aby se smysl nezměnil? Navrhni pár možností ve správném tvaru.“ *(user_request)*
+- „Uveď slova, kterými lze v tomto textu nahradit slovo „{word}“, aniž by se změnil smysl.“ *(descriptive)*
+- „Jaká slova mají opačný význam než „{word}“ v tomto textu?“ *(user_request)*
+- „Najdi ke slovu z textu slova v požadovaném významovém vztahu, a to v tom významu, který slovo v textu má.“ *(terse)*
 
 **Example 1** (representation `comma_separated`; relation: synonym; n_items: 3; form: context_form):
 
@@ -821,86 +826,87 @@ Determine the contextual meaning of a polysemous word or homonym by choosing amo
 | | |
 |---|---|
 | Priority / feasibility | P1 / medium |
-| Inputs | `text`: context: 1-3 sentences; `word`: target word or expression (verbatim); `senses`: numbered candidate senses (from Wiktionary), or candidate interpretations |
-| Sources | resources: `wiktionary_cs`, `dataset_contemporary`, `dataset_historical`, `udpipe`, `teacher_llm`, `judge_llm`; select: period: 1945-1989, 1990-2009, 2010+; unit: sentence; length: 5–60 words. Two sources of items: (a) Wiktionary usage examples, which are attached to a specific sense (gold label, the example is the context); (b) dataset sentences containing a polysemous lemma (UDPipe lemma), labelled by the teacher and a judge independently. Senses are shown in random order and renumbered; for each item 2-5 senses, sometimes without the correct one (expected answer: none). Hard cases: homonyms with the same POS (kolej, zámek, koruna, oko, list), figurative uses. |
-| Canonical target | `labels` – The label is the number of the sense as shown in the input (after shuffling); explanation (teacher) only when explain=true. |
-| Representations | **label_only** (default), label_with_reason, json |
-| Generation | **hybrid** – Wiktionary example sentences give gold labels directly. Dataset sentences are labelled by the teacher; kept only when an independent judge call agrees. Explanations are teacher-written and judged. |
-| Evaluation | silver |
-| Benchmark candidate | yes (contemporary) – Benchmark items only from Wiktionary-labelled examples and manually checked dataset sentences of the test split. |
+| Inputs | `text`: context: 1-3 sentences; `word`: target word or expression (verbatim); `senses`: 2-5 candidate senses with ids (Wiktionary definitions of the word's title and part of speech, homonyms included), in random order |
+| Sources | resources: `wiktionary_cs`, `dataset_contemporary`, `dataset_historical`, `udpipe`, `teacher_llm`, `judge_llm`; select: period: 1945-1989, 1990-2009, 2010+; unit: sentence; length: 3–60 words. Two sources of items: (a) Wiktionary usage examples, which are attached to a specific sense (gold label, the example is the context); (b) dataset sentences containing a polysemous lemma, labelled by the teacher (two agreeing runs). Senses are shown in random order with display ids; for each item 2-5 senses, sometimes without the correct one (expected answer: none). Hard cases: homonyms with the same POS (kolej, zámek, koruna, oko, list), figurative uses. |
+| Canonical target | `item_selection` – selected = [id of the sense used in the context] or [] when none of the candidates fits. An explanation (explain=true) is not generated. |
+| Representations | **ids** (default), json_ids, quoted_items |
+| Generation | **hybrid** – Wiktionary example sentences give gold labels directly. Dataset sentences are labelled by the teacher; kept only when two teacher runs with different sense orders agree. |
+| Route `wiktionary` | **annotation** – Czech Wiktionary usage examples (czech_gen.det.wiktionary_lex; Wiktionary entries are resource documents of the pool, run config resource_documents: [wiktionary], their split by a hash of the title, test ~10 % never read). The context is a usage example of one sense of a noun, adjective, verb or adverb entry with at least two clean, distinct senses (homonym blocks of the same title and part of speech pooled); the word is the example's bold headword (one distinct string; without bold, the one occurrence of the title or a form of its inflection table); the candidates are other definitions of the same title and part of speech (the hardest distractors are the other senses of the same word) plus the example's own sense, or without it in none_share of the instances (default 0.1, answer none). An example attached to two senses of the entry is not used. Definitions are Wiktionary's text with its labels written out in parentheses. |
+| Route `teacher` | **teacher** – A sentence of an allowed dataset document (Wikipedia, Wikisource, psp.cz, UD with redistribution allowed; czech_gen.teacher_ext.lexical) with a word that is a form (title or inflection-table form) of exactly one Wiktionary title and part of speech among the content-word entries, with 2-5 clean distinct senses (all shown, in random order). Two teacher requests with the senses in two orders and two wordings must give the same sense, or both "none"; "unclear" or a disagreement rejects the record. Trial only. |
+| Evaluation | reference, silver |
+| Benchmark candidate | yes (contemporary) – Benchmark items only from Wiktionary-labelled examples of test-split entries and manually checked dataset sentences of the test split. |
 
 **Parameters:** `n_senses` (2-5); `include_correct` (True, False) – false = none of the senses fits (answer 'žádný'); `explain` (True, False) – one-sentence justification (only when requested)
 
-**Validation:** target – teacher and judge agree (dataset items); the sentence is not the Wiktionary example of another sense; explanation consistent with the label. Format – label from label_set; explanation one sentence. Metric – accuracy; accuracy on items without the correct sense.
+**Validation:** target – wiktionary route the label of the usage example; teacher route two agreeing teacher runs; the sentence is not the Wiktionary example of another sense. Format – ids_from_candidates; at most one id. Metric – accuracy; accuracy on items without the correct sense.
 
 **Empty / no-change cases:** None of the listed senses fits the context - "žádný". (share 0.1)
 
 **Instruction seeds:**
 
-- „V jakém významu je ve větě použito slovo „{word}“? Odpověz číslem významu.“ *(terse)*
+- „V jakém významu je ve větě použito slovo „{word}“? Odpověz identifikátorem významu.“ *(terse)*
 - „Vyber z nabídnutých významů ten, ve kterém je slovo použito v tomto kontextu. Pokud žádný neodpovídá, odpověz „žádný“.“ *(descriptive)*
 - „Ve větě je slovo „{word}“ dvojznačné. Který z uvedených výkladů odpovídá kontextu? Napiš číslo výkladu a na další řádek jednou větou proč.“ *(explicit_output, held out)*
 
-**Example 1** (representation `label_only`; n_senses: 3; include_correct: True; explain: False):
+**Example 1** (representation `ids`; n_senses: 3; include_correct: True; explain: False):
 
 ```text
 {
  "text": "Po zkouškovém období se studenti vrátili na kolej až v září.",
  "word": "kolej",
- "senses": [
-  "1: železniční trať",
-  "2: vysokoškolská ubytovna",
-  "3: vyjetá rýha na cestě"
- ]
+ "senses": {
+  "A": "železniční trať",
+  "B": "vysokoškolská ubytovna",
+  "C": "vyjetá rýha na cestě"
+ }
 }
 ```
 
 Output:
 
 ```text
-2
+B
 ```
 
-**Example 2** (representation `label_with_reason`; n_senses: 2; include_correct: True; explain: True):
+**Example 2** (representation `json_ids`; n_senses: 2; include_correct: True; explain: False):
 
 ```text
 {
  "text": "Zámek na dveřích sklepa byl úplně rezavý.",
  "word": "Zámek",
- "senses": [
-  "1: panské sídlo, budova",
-  "2: zařízení k uzavírání dveří"
- ]
+ "senses": {
+  "1": "panské sídlo, budova",
+  "2": "zařízení k uzavírání dveří"
+ }
 }
 ```
 
 Output:
 
 ```text
-2
-Rezavý zámek na dveřích sklepa je uzavírací mechanismus, nikoli budova.
+["2"]
 ```
 
-**Example 3** (representation `label_only`; n_senses: 2; include_correct: False; explain: False):
+**Example 3** (representation `ids`; n_senses: 2; include_correct: False; explain: False):
 
 ```text
 {
  "text": "Koruna stromu se rozkládala nad celou zahradou.",
  "word": "Koruna",
- "senses": [
-  "1: měnová jednotka",
-  "2: ozdoba hlavy panovníka"
- ]
+ "senses": {
+  "A": "měnová jednotka",
+  "B": "ozdoba hlavy panovníka"
+ }
 }
 ```
 
 Output:
 
 ```text
-žádný
+Žádný
 ```
 
-**Limitations:** There is no Czech sense-annotated corpus in resources.yaml; dataset items rely on teacher-judge agreement. Wiktionary sense granularity is uneven. Free-text explanation of a meaning without candidate senses belongs to lex.expression_explain.
+**Limitations:** There is no Czech sense-annotated corpus in resources.yaml; the gold items are Wiktionary usage examples (uneven sense granularity, some overlapping definitions, literary quotations of any period), dataset items rely on the agreement of two teacher runs. The explanation (explain=true) is not generated. Free-text explanation of a meaning without candidate senses belongs to lex.expression_explain.
 
 Related: `lex.expression_explain`, `lex.lexical_relations`, `sem.assertion_status`
 
@@ -916,7 +922,9 @@ Explain an idiom, fixed expression or unfamiliar/technical term in context, or g
 | Canonical target | `records` – Fields: vyraz (verbatim span of the input), vyznam (gloss or replacement). One record per expression in order of occurrence. |
 | Representations | **lines** (default), json, markdown_table |
 | Generation | **hybrid** – Expression spans from Wiktionary matching (idioms) or term lists (terms); the teacher writes the gloss/replacement in context; the Wiktionary definition is given to the teacher and the judge as a reference. In replace mode the replacement is checked by substituting it into the sentence and re-parsing. |
-| Evaluation | silver, judge – expression recall automatic; glosses by judge |
+| Route `wiktionary` | **annotation** – Czech Wiktionary usage examples of phrase entries (idiom, fráze, rčení, přísloví, úsloví, pořekadlo: expression_type idiom; slovní spojení: any; czech_gen.det.wiktionary_lex): the context is a usage example, the given expression its bold span (all words of the phrase, possibly inflected), the gloss the sense's definition as Wiktionary gives it (labels removed; 1-12 words, else not used). Mode explain with the expression given; no literal uses. |
+| Route `teacher` | **teacher** – Trial: a sentence of an allowed dataset document (czech_gen.teacher_ext.lexical) that contains a Wiktionary phrase entry (two or more words; words of five or more letters matched by their stem, so inflected forms match, shorter words exactly; contiguous, in order). The teacher gets the sentence, the expression and the Wiktionary definitions, says whether the expression is used in its idiomatic sense here (literal or unclear uses are skipped) and writes a short explanation in context that stays within the definition. Gates: 1-12 words, not the expression itself, at least one content-word stem of the definition, at most half of the explanation's content-word stems new (in neither the definition, the sentence nor the expression); retried with feedback. |
+| Evaluation | reference, silver, judge – wiktionary route: the resource's definition; otherwise expression recall automatic, glosses by judge |
 | Benchmark candidate | no |
 
 **Parameters:** `mode` (explain, replace) – replace = vyznam is a substitute inflected to fit the sentence; `expression_type` (idiom, term, any); `given` (True, False) – whether the expressions are listed in the input
@@ -930,6 +938,7 @@ Explain an idiom, fixed expression or unfamiliar/technical term in context, or g
 - „Vysvětli, co ve větě znamená výraz „{expressions}“.“ *(terse)*
 - „Najdi v textu ustálená slovní spojení a ke každému napiš jeho význam. Odpověz řádky ve tvaru „výraz: význam“.“ *(explicit_output)*
 - „Nahraď odborné výrazy v textu běžnými slovy. Ke každému výrazu uveď náhradu ve tvaru, který se do věty hodí.“ *(descriptive)*
+- „Vysvětli, co v textu znamenají uvedené výrazy.“ *(descriptive)*
 
 **Example 1** (representation `lines`; mode: explain; expression_type: idiom; given: True):
 
@@ -1882,7 +1891,7 @@ Identify archaic words/expressions in a historical passage and explain their mea
 | Sources | resources: `dataset_historical`, `wiktionary_cs`, `teacher_llm`; select: period: pre1800, 1800-1849, 1850-1899, 1900-1944; unit: passage; length: 20–200 words |
 | Canonical target | `records` – Fields: vyraz (verbatim span), vyznam (short contemporary gloss); vyraz is span-anchored. |
 | Representations | **lines** (default), json, markdown_table |
-| Generation | **hybrid** – Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present. Implemented (#34), without Wiktionary and judge: find_and_explain by the teacher (expressions anchored verbatim by code, glosses at most 12 words; czech_gen/teacher_ext/archaism.py). given_expressions is not generated yet. |
+| Generation | **hybrid** – Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present. Implemented (#34), without Wiktionary and judge: find_and_explain by the teacher (expressions anchored verbatim by code, glosses at most 12 words; czech_gen/teacher_ext/archaism.py). given_expressions (smoke, #34): words of entries whose Wiktionary senses are all archaic, the teacher picks the archaic sense and glosses it, the gloss grounded in that definition (czech_gen/teacher_ext/lexical.py). |
 | Evaluation | silver, judge – expression recall against silver list automatic; glosses by judge |
 | Benchmark candidate | yes (historical) |
 
@@ -1897,6 +1906,7 @@ Identify archaic words/expressions in a historical passage and explain their mea
 - „Vypiš z textu zastaralá slova a slovní spojení a ke každému uveď jeho význam v dnešní češtině.“ *(descriptive)*
 - „Co v této větě znamená výraz „{expressions}“?“ *(user_request)*
 - „Najdi v úryvku výrazy, kterým by dnešní čtenář nemusel rozumět, a stručně je vysvětli.“ *(descriptive, held out)*
+- „Vysvětli, co v tomto dobovém textu znamenají uvedená zastaralá slova.“ *(descriptive)*
 
 **Example 1** (representation `lines`; mode: find_and_explain; max_items: 3):
 

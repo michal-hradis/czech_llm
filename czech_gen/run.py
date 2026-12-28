@@ -101,6 +101,16 @@ def from_tasks(spec: dict) -> list[str]:
         return []
     return [up] if isinstance(up, str) else list(up)
 
+def _wiktionary_documents():
+    from . import wiktionary
+    idx = wiktionary.index()
+    return wiktionary.documents(idx["entries"], idx["source_sha256"]), idx["source_sha256"]
+
+
+# run config `resource_documents`: name -> () -> (documents, sha256 of the resource file)
+RESOURCE_DOCUMENTS = {"wiktionary": _wiktionary_documents}
+
+
 class Run:
     def __init__(self, cfg: dict, pool: SourcePool, cat: catmod.Catalogue | None = None, samplers=None,
                  generators=None):
@@ -114,6 +124,12 @@ class Run:
             if getattr(pool, "source_rules", None):
                 raise ValueError(f"the pool already applies source rules {pool.source_rules}")
             self.source_rule_stats = pool.apply_source_rules(self.source_rules)
+        for name in cfg.get("resource_documents") or []:     # lexical-resource documents (pool.py)
+            if name not in pool.resources:
+                if name not in RESOURCE_DOCUMENTS:
+                    raise ValueError(f"unknown resource_documents {name!r} (known: {sorted(RESOURCE_DOCUMENTS)})")
+                docs, sha = RESOURCE_DOCUMENTS[name]()
+                pool.add_resource_documents(docs, name, sha)
         self.redistribution = list(cfg.get("redistribution") or [])
         if self.redistribution and getattr(pool, "redistribution", None) != self.redistribution:
             if getattr(pool, "redistribution", None):
@@ -194,6 +210,8 @@ class Run:
             **({"upstream_runs": list(self.cfg["upstream_runs"])} if self.cfg.get("upstream_runs") else {}),
             **({"source_rules": self.source_rules} if self.source_rules else {}),
             **({"redistribution": self.redistribution} if self.redistribution else {}),
+            **({"resource_documents": {k: v["sha256"] for k, v in sorted(self.pool.resources.items())}}
+               if getattr(self.pool, "resources", None) else {}),
             **({"purpose": self.purpose} if self.purpose != "training" else {}),
         }
 

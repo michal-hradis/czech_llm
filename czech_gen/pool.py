@@ -6,6 +6,18 @@ demonstration. `get()` of an excluded or unknown id raises. Records are checked 
 validation (`validate.check_sources`), so a sampler that bypassed the pool is caught.
 
 The pool reads only the configured splits (default: train). The test split is never read.
+
+**Resource documents** (`add_resource_documents`, run config `resource_documents: [name]`): texts
+of a lexical resource made into documents (e.g. the Czech Wiktionary entries of
+czech_gen.wiktionary, whose usage examples are the contexts of lex.word_sense). They pass the
+exclusions and the split selection like dataset documents (a resource assigns its own splits),
+are returned by `get()` and count for `in`, but never by `docs()` or `len()` and only by an
+`eligible()` selection that names their source explicitly (`select: {source: [wiktionary]}`), so
+no other task samples them, also not as distractors or demonstrations. Every resource document
+must carry its provenance (licence with `redistribution`, `resource` name and sha256 of the
+resource file, `text_sha1` of its text) and pass the resource's own check (RESOURCE_CHECKS: for
+Wiktionary, the split and component recomputed from the title, so a held-out title group cannot
+be relabelled train); a document that fails is an error, not a silent drop.
 """
 
 from __future__ import annotations
@@ -112,6 +124,37 @@ def check_projection(root: Path, exclusions: Exclusions) -> None:
                              f"that hold benchmark documents, e.g. {sorted(missing)[:3]}")
 
 
+def _check_wiktionary(doc: dict) -> str | None:
+    from .wiktionary import check_document
+    return check_document(doc)
+
+
+# resource name -> check of one resource document (None if fine, else the problem); a resource
+# without a check cannot be added (fail closed)
+RESOURCE_CHECKS = {"wiktionary": _check_wiktionary}
+
+
+def resource_problem(doc: dict, name: str, sha256: str | None) -> str | None:
+    """Why a document may not be a resource document of `name` (provenance missing or
+    inconsistent), or None."""
+    for k in ("id", "text", "source", "component", "split"):
+        if not doc.get(k):
+            return f"no {k}"
+    lic = doc.get("license") or {}
+    if lic.get("redistribution") not in ("allowed", "noncommercial", "restricted", "unknown"):
+        return f"licence without a redistribution value: {lic!r}"
+    res = doc.get("resource") or {}
+    if res.get("name") != name:
+        return f"resource {res.get('name')!r} is not {name!r}"
+    if sha256 is not None and res.get("sha256") != sha256:
+        return f"resource sha256 {str(res.get('sha256'))[:12]} differs from {sha256[:12]}"
+    if doc.get("text_sha1") != _sha1(doc["text"]):
+        return "text_sha1 does not match the text"
+    if name not in RESOURCE_CHECKS:
+        return f"no document check for resource {name!r} (known: {sorted(RESOURCE_CHECKS)})"
+    return RESOURCE_CHECKS[name](doc)
+
+
 class SourcePool:
     def __init__(self, docs: Iterable[dict], exclusions: Exclusions, splits: Iterable[str] = ("train",),
                  dataset_version: str | None = None, dataset_build_sha256: str | None = None,
@@ -127,6 +170,8 @@ class SourcePool:
         self.base = base          # build.json `base`: the version whose documents this one carries unchanged
         self.excluded: Counter = Counter()
         self._docs: dict[str, dict] = {}
+        self._resource: dict[str, dict] = {}
+        self.resources: dict[str, dict] = {}
         for d in docs:
             why = exclusions.reason(d)
             if why is None and d.get("split") not in splits:
@@ -172,21 +217,70 @@ class SourcePool:
         return len(self._docs)
 
     def __contains__(self, doc_id: str) -> bool:
-        return doc_id in self._docs
+        """Membership as `get()`: dataset and resource documents."""
+        return doc_id in self._docs or doc_id in self._resource
+
+    def resource_docs(self, name: str | None = None) -> list[dict]:
+        """The resource documents (of one resource), in id order."""
+        return [self._resource[k] for k in sorted(self._resource)
+                if name is None or self._resource[k]["resource"]["name"] == name]
 
     def get(self, doc_id: str) -> dict:
         try:
             return self._docs[doc_id]
         except KeyError:
+            pass
+        try:
+            return self._resource[doc_id]
+        except KeyError:
             raise ExcludedDocument(f"{doc_id} is not in the pool (excluded, another split, or unknown)") from None
 
     def docs(self) -> list[dict]:
+        """The dataset documents (resource documents are not included)."""
         return [self._docs[k] for k in sorted(self._docs)]
 
     def eligible(self, select: dict) -> list[dict]:
         """Documents matching a selection: genre / text_origin / period / source value lists and
-        `requires` flags (all must hold)."""
-        return [d for d in self.docs() if matches(d, select)]
+        `requires` flags (all must hold). Resource documents only when the selection names their
+        source."""
+        out = [d for d in self.docs() if matches(d, select)]
+        named = set(select.get("source") or ())
+        if named and self._resource:
+            out += [self._resource[k] for k in sorted(self._resource)
+                    if self._resource[k]["source"] in named and matches(self._resource[k], select)]
+        return out
+
+    def add_resource_documents(self, docs: Iterable[dict], name: str, sha256: str | None = None) -> dict:
+        """Add the documents of a lexical resource (see the module docstring). Each needs an id,
+        text, source, component, split and license like a dataset document, and the resource
+        provenance (`resource_problem`; a document without it raises); excluded documents and
+        other splits are dropped and counted. Returns {name, sha256, documents, excluded}."""
+        if name in self.resources:
+            raise ValueError(f"resource documents {name!r} are already in the pool")
+        n, excl, licences = 0, Counter(), Counter()
+        for d in docs:
+            bad = resource_problem(d, name, sha256)
+            if bad:
+                raise ExclusionError(f"resource document {d.get('id')!r} of {name}: {bad}")
+            why = self.exclusions.reason(d)
+            if why is None and d.get("split") not in self.splits:
+                why = f"split_not_selected:{d.get('split')}"
+            red = d["license"].get("redistribution") or "unknown"
+            if why is None and getattr(self, "redistribution", None) and red not in self.redistribution:
+                why = f"redistribution:{red}"       # a run restricted for hosted inference (czech_gen.policy)
+            if why:
+                excl[why] += 1
+                continue
+            if d["id"] in self._docs or d["id"] in self._resource:
+                raise ValueError(f"duplicate document id {d['id']}")
+            self._resource[d["id"]] = d
+            lic = d["license"]
+            licences[(lic.get("id") or lic.get("name") or "?", lic["redistribution"])] += 1
+            n += 1
+        self.resources[name] = {"sha256": sha256, "documents": n, "excluded": dict(sorted(excl.items())),
+                                "licences": [{"id": k[0], "redistribution": k[1], "documents": v}
+                                             for k, v in sorted(licences.items())]}
+        return {"name": name, **self.resources[name]}
 
     def restrict_redistribution(self, classes) -> dict:
         """Keep only documents whose `license.redistribution` is one of `classes` (run config
@@ -199,12 +293,13 @@ class SourcePool:
         if not classes or unknown:
             raise ValueError(f"redistribution must list classes of {list(REDISTRIBUTION)} (got {classes})")
         removed: Counter = Counter()
-        for k, d in list(self._docs.items()):
-            red = (d.get("license") or {}).get("redistribution") or "unknown"
-            if red not in classes:
-                del self._docs[k]
-                removed[red] += 1
-                self.excluded[f"redistribution:{red}"] += 1
+        for store in (self._docs, self._resource):     # lexical-resource documents too
+            for k, d in list(store.items()):
+                red = (d.get("license") or {}).get("redistribution") or "unknown"
+                if red not in classes:
+                    del store[k]
+                    removed[red] += 1
+                    self.excluded[f"redistribution:{red}"] += 1
         self.redistribution = classes
         return dict(sorted(removed.items()))
 
@@ -236,4 +331,5 @@ class SourcePool:
                 "splits": list(self.splits), "exclusions": self.exclusions.summary(),
                 "documents": len(self._docs), "excluded": dict(sorted(self.excluded.items())),
                 **({"source_rules": self.source_rules} if getattr(self, "source_rules", None) else {}),
-                **({"redistribution": self.redistribution} if getattr(self, "redistribution", None) else {})}
+                **({"redistribution": self.redistribution} if getattr(self, "redistribution", None) else {}),
+                **({"resource_documents": self.resources} if self.resources else {})}

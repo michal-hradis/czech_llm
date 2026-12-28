@@ -174,7 +174,22 @@ seeds:
     3: {when: {relation: [all_derivatives]}, states: [word, relation]}
     4: {states: [word]}
   hist.archaism_explain:
+    0: {when: {mode: [find_and_explain]}}
     1: {when: {mode: [given_expressions]}}
+    3: {when: {mode: [given_expressions]}}
+  lex.word_sense:
+    0: {states: [word], renderings: [ids]}
+  lex.lexical_relations:
+    0: {exclude: "asks for exactly three synonyms; Wiktionary may list fewer"}
+    1: {exclude: "refers to a marked word; the input does not mark it"}
+    2: {exclude: "asks for forms that fit the sentence; only lemmas are generated"}
+    3: {when: {relation: [synonym]}, states: [relation]}
+    4: {when: {relation: [antonym]}, states: [relation]}
+  lex.expression_explain:
+    0: {when: {mode: [explain], given: [true]}}
+    1: {when: {given: [false]}}
+    2: {when: {mode: [replace]}}
+    3: {when: {mode: [explain], given: [true]}}
   rw.paraphrase:
     2: {when: {preserve: {contains: terms}}}
   rw.simplify:

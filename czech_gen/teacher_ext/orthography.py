@@ -38,7 +38,7 @@ from czech_bench.text import words
 from ..answers import plain_text
 from ..det.common import apply_edits, check_text_edit
 from ..det.correction import _norm_token
-from ..interfaces import GenericSampler, Reject, TeacherGenerator
+from ..interfaces import GenericSampler, Reject, Skip, TeacherGenerator
 from ..schema import make_instance
 from ..teacher_tasks import SYSTEM, fill
 
@@ -369,5 +369,160 @@ class ConservativeOrthographyTeacher(OrthographyTeacher):
         "spellings the classes do not cover; a retry may leave a word in its old spelling",)
 
 
+# ----------------------------------------------------------------------------- strict route (#34 repair)
+
+VOWELS = "aeiouyáéíóúůýě"
+# per orthography: the only rewritings of an old letter sequence (lower case, old -> current), a
+# whitelist of the historical spelling rules; every other letter must stay as it is, except
+# ů for ú / ó inside a word (STRICT_LENGTH). A vowel length change, i / y, s / z (bratrsky),
+# c / k, j / i or a doubled consonant is not orthographic here and is typed `other`.
+STRICT_RULES = {
+    "bratrsky": [("w", "v"), ("g", "j"), ("j", "í"), ("au", "ou"), ("ss", "š"), ("ſſ", "š"), ("sſ", "š"),
+                 ("ſs", "š"), ("ſ", "s"), ("ß", "ss"), ("cž", "č"), ("rž", "ř"), ("ie", "í"), ("=", "-")]
+                + [(v + "y", v + "j") for v in VOWELS if v != "y"],
+    "19th_century": [("ſ", "s"), ("=", "-"), ("th", "t"), ("ph", "f")]
+                    + [(a + "s" + b, a + "z" + b) for a in VOWELS for b in VOWELS],
+}
+STRICT_RULES["early_20th_century"] = STRICT_RULES["19th_century"]
+STRICT_LENGTH = {("ú", "ů"), ("ó", "ů"), ("ů", "ů")}
+
+
+def _strict_corresponds(o: str, r: str, rules: list[tuple[str, str]]) -> tuple[bool, bool]:
+    """(o rewrites into r letter by letter with only the orthography's rules, a rule was used).
+    Lower-case input; old print letters (ľ, ṡ, ...) map to their current forms."""
+    memo: dict = {}
+
+    def go(i: int, j: int):
+        if (i, j) in memo:
+            return memo[(i, j)]
+        if i == len(o) and j == len(r):
+            return (True, False)
+        res = None
+        if i < len(o) and j < len(r) and (o[i] == r[j] or OLD_PRINT.get(o[i]) == r[j] or
+                                          ((o[i], r[j]) in STRICT_LENGTH and 0 < j)):
+            sub = go(i + 1, j + 1)
+            if sub:
+                res = (True, sub[1] or o[i] != r[j])
+        if res is None:
+            for a, b in rules:
+                if o.startswith(a, i) and r.startswith(b, j):
+                    sub = go(i + len(a), j + len(b))
+                    if sub:
+                        res = (True, True)
+                        break
+        memo[(i, j)] = res
+        return res
+
+    got = go(0, 0)
+    return (True, got[1]) if got else (False, False)
+
+
+def strict_edit_type(o: str, r: str, orthography: str) -> str | None:
+    """The orthographic class of a change under the orthography's whitelist (STRICT_RULES), or None."""
+    rules = STRICT_RULES.get(orthography, STRICT_RULES["19th_century"])
+    o, r = _norm_token(o), _norm_token(r)
+    if " " in o or " " in r:
+        jo, jr = o.replace(" ", ""), r.replace(" ", "")
+        if jo.lower() == jr.lower() or _strict_corresponds(jo.lower(), jr.lower(), rules)[0]:
+            return "word_separation"
+        return None
+    if o == r:
+        return None
+    if o.lower() == r.lower():
+        return "capitalization"
+    if o[:1].isupper() != r[:1].isupper() and o[1:].lower() == r[1:].lower():
+        return "capitalization"
+    ok, _ = _strict_corresponds(o.lower(), r.lower(), rules)
+    if not ok:
+        return None
+    lo, lr = o.lower(), r.lower()
+    if len(lo) == len(lr) and all(a == b or (a, b) in STRICT_LENGTH for a, b in zip(lo, lr)):
+        return "quantity"
+    return "digraph" if any(len(a) > 1 or len(b) > 1 for a, b in rules if a in lo and b in lr) else "graph"
+
+
+_LEFT = re.compile(r"[wſ]|au$|[aeouáéíóúůý]y$")
+
+
+def left_old(text: str) -> list[str]:
+    """Lower-case words of a bratrsky target that still show the old spelling (w, ſ, final -au,
+    vowel + final y); capitalized words (names, possibly foreign) are not counted."""
+    return [w for w in words(text) if w[:1].islower() and _LEFT.search(w)]
+
+
+class StrictOrthographyTeacher(ConservativeOrthographyTeacher):
+    """The strict route (#34 repair of the route dropped after the 1 % check, docs/production.md):
+    every change must be explained letter by letter by the whitelist of historical spelling rules of
+    the passage's orthography (STRICT_RULES; character-level alignment by dynamic programming),
+    otherwise it is `other`: retried with the changes listed, then the record is excluded. In a
+    bratrsky passage a lower-case word still in the old spelling (w, ſ, final -au, vowel + y) is
+    a gate too (incomplete normalization)."""
+    name = "orthography_teacher_strict"
+    version = "1"
+    checks = ConservativeOrthographyTeacher.checks + (
+        "strict: each change explained by the orthography's whitelist of rules (bratrsky: w>v, g>j, j>í, au>ou, "
+        "ss/ſſ>š, ſ>s, cž>č, rž>ř, ie>í, vowel+y>vowel+j; 19th / early 20th century: intervocalic s>z, th>t, "
+        "ph>f, ſ>s); ů for ú/ó inside a word is the only length change; anything else is retried, then excluded",
+        "strict bratrsky: lower-case words left in the old spelling (w, ſ, final -au, vowel + y) are retried, "
+        "then excluded", "strict: only sources allowed for redistribution are sent")
+    limitations = ConservativeOrthographyTeacher.limitations + (
+        "strict: valid normalizations outside the whitelist (vowel length in loanwords: analysa > analýza; "
+        "i/y after c, s, z) exclude the record; quality over coverage",)
+
+    def request(self, inst):
+        for s in inst["sources"]:           # the strict route is run with hosted teachers: allowed text only
+            if s.get("redistribution") != "allowed":
+                raise Skip(f"source {s['doc_id']} is not allowed for redistribution: not sent to a hosted teacher")
+        return super().request(inst)
+
+    def parse(self, inst, output):
+        out, notes = plain_text(output, source=inst["input"]["text"])
+        for n in notes:
+            self.note(n)
+        src = inst["input"]["text"]
+        orth = inst["parameters"].get("orthography", "19th_century")
+        edits, _other, changed = orthographic_edits(src, out)
+        bad = []
+        for e in edits:
+            typ = strict_edit_type(e["original"], e["replacement"], orth)
+            e["type"] = typ or "other"
+            if typ is None:
+                bad.append((e["original"], e["replacement"]))
+        problems = []
+        if bad:
+            listed = ", ".join(f"{o!r} -> {r!r}" for o, r in bad[:12])
+            problems.append(f"suspected changes of the word or its form (not covered by the spelling rules of "
+                            f"this orthography), {len(bad)} of {changed} changed words: {listed}")
+        target = {"text": apply_edits(src, edits), "edits": edits}
+        if orth == "bratrsky":
+            left = left_old(target["text"])
+            if left:
+                problems.append(f"words still in the old spelling: {', '.join(left[:12])}")
+        if problems:
+            raise Reject("; ".join(problems))
+        return target
+
+    def feedback(self, problems):
+        return super().feedback(problems) + (
+            " Also make sure that every word in the old spelling is rewritten (w -> v, au -> ou, g -> j, j -> í, "
+            "ſ -> s ...), names included, but only the spelling.")
+
+    def validate(self, rec, target):
+        src = rec["input"]["text"]
+        orth = rec["parameters"].get("orthography", "19th_century")
+        p = check_text_edit(src, target, EDIT_TYPES)
+        for e in target["edits"]:
+            typ = strict_edit_type(" ".join(e["original"].split()), e["replacement"], orth)
+            if typ is None:
+                p.append(f"edit {e['original']!r} -> {e['replacement']!r} is not covered by the spelling rules")
+            elif typ != e.get("type"):
+                p.append(f"edit {e['original']!r} -> {e['replacement']!r} is typed {e.get('type')}, not {typ}")
+            if "\n" in e["original"]:
+                p.append(f"edit {e['original']!r} crosses a line break")
+        if orth == "bratrsky" and left_old(target["text"]):
+            p.append("words left in the old spelling")
+        return p
+
+
 SAMPLERS = [OrthographyPassage()]
-GENERATORS = [OrthographyTeacher, ConservativeOrthographyTeacher]
+GENERATORS = [OrthographyTeacher, ConservativeOrthographyTeacher, StrictOrthographyTeacher]

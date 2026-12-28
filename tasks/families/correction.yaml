@@ -1071,7 +1071,9 @@ tasks:
         context; glosses checked against Wiktionary senses where present. Implemented (#34),
         without Wiktionary and judge: find_and_explain by the teacher (expressions anchored
         verbatim by code, glosses at most 12 words; czech_gen/teacher_ext/archaism.py).
-        given_expressions is not generated yet.
+        given_expressions (smoke, #34): words of entries whose Wiktionary senses are all archaic,
+        the teacher picks the archaic sense and glosses it, the gloss grounded in that definition
+        (czech_gen/teacher_ext/lexical.py).
       resources: [wiktionary_cs, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver, judge], notes: "expression recall against silver list automatic; glosses by judge"}
@@ -1088,6 +1090,7 @@ tasks:
       - {text: "Vypiš z textu zastaralá slova a slovní spojení a ke každému uveď jeho význam v dnešní češtině.", style: descriptive}
       - {text: "Co v této větě znamená výraz „{expressions}“?", style: user_request}
       - {text: "Najdi v úryvku výrazy, kterým by dnešní čtenář nemusel rozumět, a stručně je vysvětli.", style: descriptive, heldout: true}
+      - {text: "Vysvětli, co v tomto dobovém textu znamenají uvedená zastaralá slova.", style: descriptive}
     examples:
       - input: {text: "Dal sobě zhotoviti nový kabát u krejčího a zaplatil zaň dva zlaté rýnské.", expressions: null}
         parameters: {mode: find_and_explain, max_items: 3}

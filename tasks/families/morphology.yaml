@@ -1032,8 +1032,44 @@ tasks:
         add at most two candidates of its own, which must exist in MorfFlex; context forms by
         MorfFlex inflection. A judge checks substitutability in the sentence.
       resources: [wiktionary_cs, czech_wordnet, morfflex, teacher_llm, judge_llm]
+      routes:
+        wiktionary:
+          method: annotation
+          description: >-
+            Czech Wiktionary usage examples (czech_gen.det.wiktionary_lex): the context is a usage
+            example of one sense of a noun, adjective, verb or adverb whose title has at least two
+            clean senses (polysemous_only, default), the word its bold headword; the items are the
+            synonyms or antonyms Wiktionary lists for that sense (its numbered relation lines
+            aligned with the senses), in Wiktionary's order, without the word itself and without
+            labelled items (hovor., zast., expr. ...: register or meaning shifts), cut to n_items.
+            Lemmas only (context_form is not generated). Hypernyms, hyponyms and related words are
+            not generated (Wiktionary has almost no such sections). Derivational relatives (DeriNet)
+            are never used as synonyms. No empty answers: a missing list is not evidence that no
+            synonym or antonym exists.
+          resources: [wiktionary_cs]
+          select: {source: [wiktionary]}
+          length_words: [3, 40]
+          validation:
+            - the context is the usage example of exactly one sense; the items are recomputed from that sense's relation list
+            - items distinct, unlabelled, not the word itself, at most n_items, at least one
+        teacher:
+          method: teacher
+          description: >-
+            Trial: a sentence of an allowed dataset document (czech_gen.teacher_ext.lexical) with a
+            word that is a form of exactly one Wiktionary title and part of speech with at least two
+            senses, and the unlabelled Wiktionary synonyms (or antonyms) of all its senses as
+            candidates. Two teacher requests (candidate orders and wordings differ) select the
+            candidates that fit the word's meaning in this sentence; the items are the candidates
+            both select, in Wiktionary order. An empty intersection skips the record. The teacher
+            adds no items of its own.
+          resources: [wiktionary_cs, teacher_llm]
+          select: {source: [wikipedia, wikisource, psp, ud]}
+          length_words: [5, 40]
+          validation:
+            - the source document's redistribution is allowed
+            - every item is a Wiktionary candidate of the word, selected by both runs
     validation:
-      evaluation: {approach: [silver, judge], notes: "recall against filtered resource lists; precision by judge"}
+      evaluation: {approach: [reference, silver, judge], notes: "wiktionary route: the resource's list for the sense; otherwise recall against filtered resource lists, precision by judge"}
       target: [every item is a MorfFlex lemma or form, items differ from the word's lemma, judge accepts each item for the sense in context, at least one item comes from a lexical resource]
       format: [item count <= n_items, no duplicates]
       metric: [precision judged in context, recall against the filtered resource list]
@@ -1045,6 +1081,9 @@ tasks:
       - {text: "Uveď tři synonyma slova „{word}“ v tomto významu.", style: terse}
       - {text: "Najdi slovo opačného významu k vyznačenému slovu tak, jak je použito ve větě. Pokud takové slovo neexistuje, napiš „Žádné“.", style: explicit_output}
       - {text: "Čím bych ve větě mohl nahradit slovo „{word}“, aby se smysl nezměnil? Navrhni pár možností ve správném tvaru.", style: user_request}
+      - {text: "Uveď slova, kterými lze v tomto textu nahradit slovo „{word}“, aniž by se změnil smysl.", style: descriptive}
+      - {text: "Jaká slova mají opačný význam než „{word}“ v tomto textu?", style: user_request}
+      - {text: "Najdi ke slovu z textu slova v požadovaném významovém vztahu, a to v tom významu, který slovo v textu má.", style: terse}
     examples:
       - input: {text: "Přednáška byla tak nudná, že polovina sálu usnula.", word: "nudná"}
         parameters: {relation: synonym, n_items: 3, form: context_form}
@@ -1167,38 +1206,75 @@ tasks:
     inputs:
       - {name: text, description: "context: 1-3 sentences"}
       - {name: word, description: target word or expression (verbatim)}
-      - {name: senses, description: "numbered candidate senses (from Wiktionary), or candidate interpretations"}
+      - {name: senses, description: "2-5 candidate senses with ids (Wiktionary definitions of the word's title and part of speech, homonyms included), in random order"}
     sources:
       resources: [wiktionary_cs, dataset_contemporary, dataset_historical, udpipe, teacher_llm, judge_llm]
       select: {period: [1945-1989, 1990-2009, 2010+]}
       unit: sentence
-      length_words: [5, 60]
+      length_words: [3, 60]
       notes: >-
         Two sources of items: (a) Wiktionary usage examples, which are attached to a specific sense
         (gold label, the example is the context); (b) dataset sentences containing a polysemous
-        lemma (UDPipe lemma), labelled by the teacher and a judge independently. Senses are shown
-        in random order and renumbered; for each item 2-5 senses, sometimes without the correct
-        one (expected answer: none). Hard cases: homonyms with the same POS (kolej, zámek,
-        koruna, oko, list), figurative uses.
+        lemma, labelled by the teacher (two agreeing runs). Senses are shown in random order with
+        display ids; for each item 2-5 senses, sometimes without the correct one (expected answer:
+        none). Hard cases: homonyms with the same POS (kolej, zámek, koruna, oko, list), figurative
+        uses.
     parameters:
       - {name: n_senses, values: "2-5"}
       - {name: include_correct, values: [true, false], default: true, description: "false = none of the senses fits (answer 'žádný')"}
       - {name: explain, values: [true, false], default: false, description: one-sentence justification (only when requested)}
     canonical_target:
-      type: labels
-      label_set: ["1", "2", "3", "4", "5", "žádný"]
-      notes: The label is the number of the sense as shown in the input (after shuffling); explanation (teacher) only when explain=true.
+      type: item_selection
+      notes: "selected = [id of the sense used in the context] or [] when none of the candidates fits. An explanation (explain=true) is not generated."
     representations:
-      default: label_only
-      supported: [label_only, label_with_reason, json]
+      default: ids
+      supported: [ids, json_ids, quoted_items]
     generation:
       method: hybrid
-      description: Wiktionary example sentences give gold labels directly. Dataset sentences are labelled by the teacher; kept only when an independent judge call agrees. Explanations are teacher-written and judged.
-      resources: [wiktionary_cs, teacher_llm, judge_llm]
+      description: Wiktionary example sentences give gold labels directly. Dataset sentences are labelled by the teacher; kept only when two teacher runs with different sense orders agree.
+      resources: [wiktionary_cs, teacher_llm]
+      routes:
+        wiktionary:
+          method: annotation
+          description: >-
+            Czech Wiktionary usage examples (czech_gen.det.wiktionary_lex; Wiktionary entries are
+            resource documents of the pool, run config resource_documents: [wiktionary], their
+            split by a hash of the title, test ~10 % never read). The context is a usage example of
+            one sense of a noun, adjective, verb or adverb entry with at least two clean, distinct
+            senses (homonym blocks of the same title and part of speech pooled); the word is the
+            example's bold headword (one distinct string; without bold, the one occurrence of the
+            title or a form of its inflection table); the candidates are other definitions of the
+            same title and part of speech (the hardest distractors are the other senses of the same
+            word) plus the example's own sense, or without it in none_share of the instances
+            (default 0.1, answer none). An example attached to two senses of the entry is not
+            used. Definitions are Wiktionary's text with its labels written out in parentheses.
+          resources: [wiktionary_cs]
+          select: {source: [wiktionary]}
+          length_words: [3, 60]
+          validation:
+            - the context is the usage example of exactly one sense, recomputed from the Wiktionary document
+            - the selected candidate is that sense's definition span, or none when it was left out
+            - 2-5 candidates with distinct definitions; the word occurs in the context
+        teacher:
+          method: teacher
+          description: >-
+            A sentence of an allowed dataset document (Wikipedia, Wikisource, psp.cz, UD with
+            redistribution allowed; czech_gen.teacher_ext.lexical) with a word that is a form (title
+            or inflection-table form) of exactly one Wiktionary title and part of speech among the
+            content-word entries, with 2-5 clean distinct senses (all shown, in random order). Two
+            teacher requests with the senses in two orders and two wordings must give the same
+            sense, or both "none"; "unclear" or a disagreement rejects the record. Trial only.
+          resources: [wiktionary_cs, teacher_llm]
+          select: {source: [wikipedia, wikisource, psp, ud]}
+          length_words: [5, 60]
+          validation:
+            - the source document's redistribution is allowed (only such text is sent to a hosted teacher)
+            - two runs (sense orders and wordings differ) agree; unclear or disagreement rejects
+            - the word is a form of one Wiktionary title and part of speech; 2-5 candidates
     validation:
-      evaluation: {approach: [silver]}
-      target: [teacher and judge agree (dataset items), the sentence is not the Wiktionary example of another sense, explanation consistent with the label]
-      format: [label from label_set, explanation one sentence]
+      evaluation: {approach: [reference, silver]}
+      target: [wiktionary route the label of the usage example, teacher route two agreeing teacher runs, the sentence is not the Wiktionary example of another sense]
+      format: [ids_from_candidates, at most one id]
       metric: [accuracy, accuracy on items without the correct sense]
     edge_cases:
       description: None of the listed senses fits the context - "žádný".
@@ -1206,43 +1282,42 @@ tasks:
     benchmark:
       initial: true
       slices: [contemporary]
-      notes: Benchmark items only from Wiktionary-labelled examples and manually checked dataset sentences of the test split.
+      notes: Benchmark items only from Wiktionary-labelled examples of test-split entries and manually checked dataset sentences of the test split.
     instructions:
-      - {text: "V jakém významu je ve větě použito slovo „{word}“? Odpověz číslem významu.", style: terse}
+      - {text: "V jakém významu je ve větě použito slovo „{word}“? Odpověz identifikátorem významu.", style: terse}
       - {text: "Vyber z nabídnutých významů ten, ve kterém je slovo použito v tomto kontextu. Pokud žádný neodpovídá, odpověz „žádný“.", style: descriptive}
       - {text: "Ve větě je slovo „{word}“ dvojznačné. Který z uvedených výkladů odpovídá kontextu? Napiš číslo výkladu a na další řádek jednou větou proč.", style: explicit_output, heldout: true}
     examples:
       - input:
           text: "Po zkouškovém období se studenti vrátili na kolej až v září."
           word: "kolej"
-          senses: ["1: železniční trať", "2: vysokoškolská ubytovna", "3: vyjetá rýha na cestě"]
+          senses: {"A": "železniční trať", "B": "vysokoškolská ubytovna", "C": "vyjetá rýha na cestě"}
         parameters: {n_senses: 3, include_correct: true, explain: false}
-        target: {labels: ["2"], label_set: ["1", "2", "3", "žádný"]}
-        representation: label_only
-        output: "2"
+        target: {selected: ["B"]}
+        representation: ids
+        output: "B"
       - input:
           text: "Zámek na dveřích sklepa byl úplně rezavý."
           word: "Zámek"
-          senses: ["1: panské sídlo, budova", "2: zařízení k uzavírání dveří"]
-        parameters: {n_senses: 2, include_correct: true, explain: true}
-        target:
-          labels: ["2"]
-          label_set: ["1", "2", "žádný"]
-          explanation: "Rezavý zámek na dveřích sklepa je uzavírací mechanismus, nikoli budova."
-        representation: label_with_reason
-        output: "2\nRezavý zámek na dveřích sklepa je uzavírací mechanismus, nikoli budova."
+          senses: {"1": "panské sídlo, budova", "2": "zařízení k uzavírání dveří"}
+        parameters: {n_senses: 2, include_correct: true, explain: false}
+        target: {selected: ["2"]}
+        representation: json_ids
+        output: '["2"]'
       - input:
           text: "Koruna stromu se rozkládala nad celou zahradou."
           word: "Koruna"
-          senses: ["1: měnová jednotka", "2: ozdoba hlavy panovníka"]
+          senses: {"A": "měnová jednotka", "B": "ozdoba hlavy panovníka"}
         parameters: {n_senses: 2, include_correct: false, explain: false}
-        target: {labels: ["žádný"], label_set: ["1", "2", "žádný"]}
-        representation: label_only
-        output: "žádný"
+        target: {selected: []}
+        representation: ids
+        output: "Žádný"
     limitations: >-
-      There is no Czech sense-annotated corpus in resources.yaml; dataset items rely on
-      teacher-judge agreement. Wiktionary sense granularity is uneven. Free-text explanation of a
-      meaning without candidate senses belongs to lex.expression_explain.
+      There is no Czech sense-annotated corpus in resources.yaml; the gold items are Wiktionary
+      usage examples (uneven sense granularity, some overlapping definitions, literary quotations of
+      any period), dataset items rely on the agreement of two teacher runs. The explanation
+      (explain=true) is not generated. Free-text explanation of a meaning without candidate senses
+      belongs to lex.expression_explain.
     related: [lex.expression_explain, lex.lexical_relations, sem.assertion_status]
 
   - id: lex.expression_explain
@@ -1284,8 +1359,42 @@ tasks:
         judge as a reference. In replace mode the replacement is checked by substituting it into
         the sentence and re-parsing.
       resources: [wiktionary_cs, udpipe, morfflex, teacher_llm, judge_llm]
+      routes:
+        wiktionary:
+          method: annotation
+          description: >-
+            Czech Wiktionary usage examples of phrase entries (idiom, fráze, rčení, přísloví,
+            úsloví, pořekadlo: expression_type idiom; slovní spojení: any;
+            czech_gen.det.wiktionary_lex): the context is a usage example, the given expression
+            its bold span (all words of the phrase, possibly inflected), the gloss the sense's
+            definition as Wiktionary gives it (labels removed; 1-12 words, else not used). Mode
+            explain with the expression given; no literal uses.
+          resources: [wiktionary_cs]
+          select: {source: [wiktionary]}
+          length_words: [3, 150]
+          validation:
+            - the context is the usage example of exactly one sense of a phrase entry; the gloss is recomputed from it
+            - vyraz is the given expression, a span of the context; gloss 1-12 words
+        teacher:
+          method: teacher
+          description: >-
+            Trial: a sentence of an allowed dataset document (czech_gen.teacher_ext.lexical) that
+            contains a Wiktionary phrase entry (two or more words; words of five or more letters
+            matched by their stem, so inflected forms match, shorter words exactly; contiguous, in
+            order). The teacher gets the sentence, the expression and the Wiktionary definitions,
+            says whether the expression is used in its idiomatic sense here (literal or unclear uses
+            are skipped) and writes a short explanation in context that stays within the
+            definition. Gates: 1-12 words, not the expression itself, at least one content-word stem
+            of the definition, at most half of the explanation's content-word stems new (in neither
+            the definition, the sentence nor the expression); retried with feedback.
+          resources: [wiktionary_cs, teacher_llm]
+          select: {source: [wikipedia, wikisource, psp, ud]}
+          length_words: [5, 80]
+          validation:
+            - the source document's redistribution is allowed
+            - idiomatic use according to the teacher; the explanation shares a stem with the definition and adds at most half new content stems
     validation:
-      evaluation: {approach: [silver, judge], notes: "expression recall automatic; glosses by judge"}
+      evaluation: {approach: [reference, silver, judge], notes: "wiktionary route: the resource's definition; otherwise expression recall automatic, glosses by judge"}
       target: [vyraz is a substring of the input, gloss <= 12 words, "replace mode: substituted sentence parses with the same dependency role and agreement (UDPipe)", judge agrees with the gloss in context and with the Wiktionary definition]
       format: [schema valid]
       metric: [judge accuracy of glosses, recall of reference expressions in find mode]
@@ -1297,6 +1406,7 @@ tasks:
       - {text: "Vysvětli, co ve větě znamená výraz „{expressions}“.", style: terse}
       - {text: "Najdi v textu ustálená slovní spojení a ke každému napiš jeho význam. Odpověz řádky ve tvaru „výraz: význam“.", style: explicit_output}
       - {text: "Nahraď odborné výrazy v textu běžnými slovy. Ke každému výrazu uveď náhradu ve tvaru, který se do věty hodí.", style: descriptive}
+      - {text: "Vysvětli, co v textu znamenají uvedené výrazy.", style: descriptive}
     examples:
       - input: {text: "Po třech neúspěšných pokusech hodil flintu do žita a přihlášku už nepodal.", expressions: ["hodil flintu do žita"]}
         parameters: {mode: explain, expression_type: idiom, given: true}

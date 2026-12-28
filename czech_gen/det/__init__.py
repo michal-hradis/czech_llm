@@ -46,6 +46,8 @@ Task-specific samplers and local generators, by family:
 * entity_normalize.py named-entity mentions with their nominative (UD gold, synthetic) (#14)
 * entity_link.py     a mention linked to one of several Wikipedia candidate records (#14)
 * consolidate.py     records merged across synthetic sources with attribution and conflicts (#14)
+* wiktionary_lex.py  word senses, synonyms / antonyms and phrase glosses of Czech Wiktionary usage
+                     examples (gold from the resource, route wiktionary) (#34)
 * writing.py         open-ended writing with human-written targets: continuation of a passage and a
                      text from its brief (headline, entry title, section heading) (#137)
 
@@ -60,14 +62,14 @@ from . import (abbreviations, agreement, alignment, anonymize, asr, classificati
                derivation, discourse, documents, entity_link, entity_normalize, grammar, hypotheses, infill, inflect,
                inline, lemma_restore, lexical, metadata, minimal_pairs, mixed_language, morph_tool, morphology, numeric,
                record_ops, record_synth, records, rename, rename_ud, sections, segmentation, selective, structure,
-               syntax, ud_extract, versions, writing)
+               syntax, ud_extract, versions, wiktionary_lex, writing)
 from .common import rechecked
 
 MODULES = (correction, segmentation, infill, classification, morphology, lemma_restore, documents, hypotheses,
            structure, versions, selective, inline, numeric, records, record_ops, anonymize, rename, alignment,
            lexical, mixed_language, sections, ud_extract, metadata, record_synth, rename_ud, colloquial,
            grammar, abbreviations, morph_tool, agreement, syntax, minimal_pairs, inflect, derivation, writing, asr,
-           discourse, entity_normalize, entity_link, consolidate)
+           discourse, entity_normalize, entity_link, consolidate, wiktionary_lex)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 # every target here is a function of the sources: validation recomputes and compares it

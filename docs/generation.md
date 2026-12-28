@@ -323,6 +323,9 @@ tasks:
   have the same setting.
 * **Source rules.** `source_rules: [wikipedia_body]` cuts Wikipedia appendix sections (Odkazy,
   Reference, ...) from the pool's documents; offsets and text hashes stay those of the full text.
+* **Resource documents.** `resource_documents: [wiktionary]` adds the Czech Wiktionary entries
+  as documents of the pool, split by title hash, eligible only for tasks whose `select.source`
+  names `wiktionary` ([generation_deterministic.md](generation_deterministic.md#wiktionary-gold-lexical-tasks-34)).
 * **Batches.** `sample --n-scale f` samples `ceil(f · n)` of every task into the same run; a later
   larger factor or the full config extends it ([production.md](production.md)).
 * **Resuming.** Every step can be repeated and adds only what is missing. Lines are flushed as
