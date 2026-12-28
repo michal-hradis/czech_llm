@@ -74,8 +74,11 @@ def lead_span(text: str) -> tuple[int, int] | None:
 
 
 def is_person(title: str, lead: str) -> bool:
+    """A 2-4 word capitalized title whose first sentence gives life dates after the name and does
+    not describe a place (Moravský Beroun (1869–1910 jen Beroun) je moravské město)."""
     toks = base_title(title).split()
-    return 2 <= len(toks) <= 4 and all(re.match(f"[{_UPPER}]", w) for w in toks) and bool(_LIFE.search(lead))
+    return 2 <= len(toks) <= 4 and all(re.match(f"[{_UPPER}]", w) for w in toks) and bool(_LIFE.search(lead)) \
+        and not _PLACE_LEAD.search(lead)
 
 
 def surname_stem(sur: str) -> str:

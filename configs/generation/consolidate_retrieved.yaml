@@ -2,7 +2,7 @@
 # about one person (czech_gen/teacher_ext/consolidate.py): the lead of a person article of the
 # pool, windows of 1-3 other Wikipedia articles naming the person, and in part of the bundles the
 # lead of another person with the same surname. Teacher: the local production teacher (Gemma 4
-# 31B IT FP8, thinking off); prompt consolidate-retrieved-1. Wikipedia only (redistribution
+# 31B IT FP8, thinking off); prompt consolidate-retrieved-2. Wikipedia only (redistribution
 # allowed). The synthetic route stays in det_entities.yaml (it covers conflicts systematically).
 #
 #   uv run czech-gen sample      --config configs/generation/consolidate_retrieved.yaml --out DIR

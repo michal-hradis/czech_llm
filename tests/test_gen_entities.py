@@ -446,8 +446,7 @@ def test_retrieved_bundle_and_teacher(bundle_pool, tmp_path):
         g.parse(inst, variant(2, zdroje=[{"zdroj": main, "citace": "zemřel roku 1950"}]))
     with pytest.raises(Reject, match="year 1951"):
         g.parse(inst, variant(2, hodnota="1951-04-15"))
-    with pytest.raises(Reject, match="stav shoda"):
-        g.parse(inst, variant(2, stav="shoda"))
+    assert g.parse(inst, variant(2, stav="shoda"))["records"][2]["stav"] == "jeden zdroj"     # set from the count
     with pytest.raises(Reject, match="not in every quote"):
         g.parse(inst, variant(3, hodnota="Brno"))
     with pytest.raises(Reject, match="field datum úmrtí is missing"):
@@ -461,6 +460,15 @@ def test_retrieved_bundle_and_teacher(bundle_pool, tmp_path):
          "zdroje": [{"zdroj": gal, "citace": "narodil v Praze roku 1893"}]}]
     with pytest.raises(Reject, match="compatible dates"):
         g.parse(inst, json.dumps(conf, ensure_ascii=False))
+    # a conflict with the person's own entry is skipped (often another person of the same name)
+    inst2 = copy.deepcopy(inst)
+    inst2["input"]["sources"][gal] = inst2["input"]["sources"][gal].replace("1893", "1894")
+    conf["records"][1]["hodnota"] = "1894"
+    conf["records"][1]["zdroje"] = [{"zdroj": gal, "citace": "narodil v Praze roku 1894"}]
+    conf["records"][2]["zdroje"] = conf["records"][2]["zdroje"][:1]       # místo narození: the lead only
+    conf["records"][2]["stav"] = "jeden zdroj"
+    with pytest.raises(Skip, match="own entry"):
+        g.parse(inst2, json.dumps(conf, ensure_ascii=False))
     # skips: the other person cited; the lead's death year left out
     with pytest.raises(Skip, match="distractor"):
         g.parse(inst, variant(4, stav="shoda", zdroje=good["records"][4]["zdroje"] +

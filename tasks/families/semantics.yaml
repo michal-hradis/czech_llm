@@ -464,7 +464,7 @@ tasks:
           resources: [dataset_contemporary, teacher_llm]
           select: {source: [wikipedia]}
           length_words: [40, 400]
-          validation: ["every cited source has a quote located in it", "dates and places found in their quotes, compatible dates are no conflict", "a distractor source is never cited", "the life years of the subject's lead are in the answer"]
+          validation: ["every cited source has a quote located in it", "dates and places found in their quotes, compatible dates are no conflict", "a distractor source is never cited", "the life years of the subject's lead are in the answer", "a conflict with the subject's own lead is skipped (often another person of the same name)"]
     validation:
       evaluation: {approach: [reference]}
       target: [sources re-rendered from the recorded facts, target recomputed from the facts, cited ids exist and are not distractor sources, null exactly for neuvedeno]
