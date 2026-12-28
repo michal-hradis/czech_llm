@@ -124,8 +124,16 @@ def _input_desc(spec_task: dict) -> str:
              "summary": "a summary of the text", "text_a": "a first sentence or passage",
              "text_b": "a second sentence or passage", "translation_source": "the original (source) text",
              "translation": "its translation into Czech", "request": "a task request given to an assistant",
-             "response": "the assistant's response to it"}
-    return ", ".join(kinds[f["kind"]] for f in spec_task["input"])
+             "response": "the assistant's response to it",
+             "claim": "a claim to verify", "premise": "a text", "hypothesis": "a statement about it",
+             "statements": "statements taken from the text, each with an identifier",
+             "sentences": "the numbered sentences of an assistant's answer, each citing a source",
+             "text_va": "version A of a text", "text_vb": "version B of the same text",
+             "version_a": "a first version of a text divided into numbered segments",
+             "version_b": "a second version of the same text, divided differently",
+             "source_sentences": "the numbered sentences of an original text",
+             "translated_sentences": "the sentences of its translation, each with an identifier"}
+    return ", ".join(kinds[f["kind"]] for f in spec_task["input"]) or "none (the data are stated after the instruction)"
 
 
 def generation_prompt(cfg: dict, task_id: str, cell: dict, style: str, n: int, examples: list[str], form: str,
@@ -246,6 +254,29 @@ def trigrams(text: str) -> set[str]:
 
 def jaccard(a: set, b: set) -> float:
     return len(a & b) / len(a | b) if a and b else 0.0
+
+
+WORD = re.compile(r"[^\W\d_]+")
+
+
+def lexicon_check(cfg: dict):
+    """The build-stage word check (#136): a function returning the words of a core that MorfFlex
+    does not know (misspelt or invented forms such as "Urč", "vyjmij", "Doplněte" that the judge
+    lets through), or None when `checks.lexicon` is not configured. Needs the morph extra and the
+    morfflex resource (`uv run --extra morph`, `czech-gen resources fetch morfflex`)."""
+    lx = (cfg.get("checks") or {}).get("lexicon")
+    if not lx:
+        return None
+    from ..lexres import morfflex
+    m = morfflex()
+    allow = {w.casefold() for w in lx.get("allow") or []}
+    prefixes = tuple(w.casefold() for w in lx.get("allow_prefixes") or [])
+
+    def unknown(text: str) -> list[str]:
+        return [w for w in WORD.findall(PLACEHOLDER.sub(" ", text))
+                if w.casefold() not in allow and not w.casefold().startswith(prefixes)
+                and not m.analyze(w) and not m.analyze(w.lower())]
+    return unknown
 
 
 def cheap_problems(cfg: dict, task_id: str, text: str) -> list[str]:
@@ -425,6 +456,7 @@ def build(cfg: dict, cands: list[dict], judged: dict[str, dict], stats: Counter,
     report = {"version": cfg["version"], "generator": identity.get("generator"), "judge": identity.get("judge"),
               "tasks": {}}
     judges = identity.get("judges") or {}
+    unknown_words = lexicon_check(cfg)
     for task_id in sorted(cfg["tasks"]):
         st = spec.tasks[task_id]
         cs = cells(st)
@@ -440,6 +472,9 @@ def build(cfg: dict, cands: list[dict], judged: dict[str, dict], stats: Counter,
                 continue
             if not v["ok"]:
                 judge_rej[v["problems"][0]] += 1
+                continue
+            if unknown_words and unknown_words(c["text"]):
+                judge_rej["lexicon"] += 1        # after the judge, so that the judge batches stay as they are
                 continue
             cap = math.ceil(quota(cfg, cat, task_id, n_base_cells(st), c["style"]) * cfg.get("cap_factor", 1.5))
             if per_cell_style[(c["cell"], c["style"])] >= cap:

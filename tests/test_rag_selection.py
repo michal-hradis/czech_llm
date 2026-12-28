@@ -25,7 +25,7 @@ CAT = catmod.load()
 
 SUMMARY = {
     "ret.query_generate": RET["ret.query_generate"],
-    "ret.relevance_classify": {**RET["ret.relevance_classify"], "n": 6, "n_candidates": [3, 5]},
+    "ret.relevance_classify": {**RET["ret.relevance_classify"], "n": 6, "n_candidates": [4, 5]},   # 4+: room for a no_relevant instance
     "comp.retrieve_summarize": {"n": 6, "from_task": "ret.relevance_classify",
                                 "sampler": "retrieve_summarize_from_relevance",
                                 "generator": "retrieve_summarize_teacher", "empty_share": 0.3,

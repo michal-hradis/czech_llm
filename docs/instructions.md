@@ -232,6 +232,20 @@ uv run czech-gen pools build --out DIR                              # tasks/pres
   version 1 pools rebuild byte-identically from it. Cost: generation $0.03, judging $0.04.
   Judge verdicts are keyed by batch, so a changed check that removes candidates of a task
   requires judging that task again.
+* **Second batch (#136, pool version 2).** The 34 presented tasks over 1,000 examples that a
+  single seed still dominated got pools of target 40 by the same route (cost: generation
+  $0.06, judging $0.09). Where a brief listed the possible answers (`sem.nli`,
+  `sem.claim_verify`, `eval.citation_check`), the judge first rejected cores that described
+  them as stating the labels; revision 2 of these briefs allows a description in the core's
+  own words and leaves only the exact label words to the stated clause. Tasks whose input
+  placeholder has no stated clause require it in the core (`ext.schema_records` `{schema}`,
+  `sum.focused` `{focus}`, `ret.query_classify` `{label_set}`).
+* **Lexicon check (build).** The judge lets misspelt or invented forms through ("Urč", "vyjmij",
+  "Doplněte", "vyestrahovat"). `checks.lexicon` drops at build a generated core with a word that
+  MorfFlex does not know, minus an allow list of valid technical words (`lemata`, `koreference`).
+  It removed 3.7% of the generated cores of all pools (209 of 5,595). It runs after the judge,
+  so judge batches stay valid. The build needs the morph extra
+  (`uv run --extra morph czech-gen pools build ...`) and the morfflex resource.
 * **Top-ups.** `extra_requests` adds full-size requests for a task after a first build. A task's
   `revision` regenerates only that task after its brief changes. Stored answers of the other
   tasks stay valid, and answers to outdated requests are ignored.
@@ -344,9 +358,14 @@ these results:
 * **Demonstrations.** 137,289 examples (7.3%).
 * **Core concentration.** Tasks with over 1,000 examples whose most frequent core gives more than
   half of them: 46 in v4, 34 here. The 16 newly pooled tasks fell, for example `rw.shorten` 99%
-  → 7%, `sum.faithfulness_check` 100% → 6%, `sem.multi_passage_qa` 94% → 4%. The remaining 34
-  (e.g. `ext.quotations`, `sem.assertion_status`, `sum.structured`, `sum.extractive`) still have
-  catalogue seeds only and need pools before the acceptance criterion of #136 holds.
+  → 7%, `sum.faithfulness_check` 100% → 6%, `sem.multi_passage_qa` 94% → 4%. After the second
+  pool batch (a re-export with the same config, `i136-export-v5ex2`, 1,885,870 examples, now
+  with the NER titles projection): **none of the 108 tasks with over 1,000 examples**, so the
+  acceptance criterion of #136 holds, e.g. `sum.structured` 93% → 13%, `sem.assertion_status`
+  82% → 5%, `sum.extractive` 81% → 5%, `ext.quotations` 76% → 3%. Five tasks without a pool
+  are just under the limit (`ret.query_clarify` 49.2%, `ext.atomic_claims`,
+  `ret.evidence_sufficiency`, `seg.structure_restore`, `corr.ocr_consolidate` 48–49%) and are
+  the next pool candidates.
 
 **Content rules** (`exclude` in the export config, `export.content_problem` and
 `export.accepted`). Accepted records that should not be training targets are left out, stay in
@@ -400,11 +419,14 @@ to `tasks/presentation/tasks.yaml` needs fixture records: `scripts/make_present_
 
 ## Limitations
 
-* 39 tasks have generated pools: 23 in version 1, and 16 added by #136 with 30–60 target
-  cores each. The other presented tasks are shown with their catalogue seeds alone (mostly 2–5
-  seeds, minus the held-out one), so their wording varies little. In a re-export of the v4 runs
-  a single core gives over half of the examples of 34 tasks with over 1,000 examples. This is a
-  pool gap, not a composition restriction; see [production.md](production.md#presentation).
+* 73 tasks have generated pools: 23 from the first version, and 50 added by #136 with 30–60
+  target cores each. The other presented tasks are shown with their catalogue seeds alone
+  (mostly 2–5 seeds, minus the held-out one), so their wording varies little. In a re-export of the v4 runs no
+  task with over 1,000 examples has one core in more than half of them, but five pool-less
+  tasks are at 48–49%. See [production.md](production.md#presentation).
+* Gemma writes non-words or mixed-language forms in about 4% of its cores, and Haiku accepts
+  some of them. The lexicon check catches unknown words, but not existing words in the wrong
+  form or a wrong word choice.
 * Core concentration within a pooled task follows the style shares: the style is drawn first,
   so a style with few compatible cores gives each of them a large share
   (`corr.whitespace_hyphenation`: 3 descriptive cores at ~10% each).

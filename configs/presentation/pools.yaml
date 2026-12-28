@@ -2,11 +2,12 @@
 #
 #   OPENROUTER_API_KEY=... uv run czech-gen pools generate --config configs/presentation/pools.yaml --out DIR
 #   OPENROUTER_API_KEY=... uv run czech-gen pools judge    --config ... --out DIR
-#   uv run czech-gen pools build --config ... --out DIR    # tasks/presentation/pools/*.yaml + report
+#   uv run --extra morph czech-gen pools build --config ... --out DIR    # tasks/presentation/pools/*.yaml + report
 #
 # The generator is an Apache 2.0 open model, so its cores may be training data (docs/teachers.md).
 # The judge only filters (accept/reject per core); none of its text enters a pool.
-version: 1                       # pool version: raise it when the pools are regenerated
+version: 2                       # pool version: raise it when the pools are regenerated (2: #136, the
+                                 # second batch of pools and the lexicon check)
 seed: 0
 generator: configs/teachers/gemma-4-31b.openrouter.yaml
 judge: configs/teachers/judge_sonnet.yaml
@@ -21,6 +22,10 @@ extra_requests:                  # full-size requests added after a first build,
   morph.syntax_constituents: 6
   sum.faithfulness_check: 3
   rw.simplify: 2
+  sum.structured: 4              # #136 second batch: few timeline cores, few accepted
+  ret.query_classify: 3
+  sem.claim_verify: 5
+  tr.crosslingual_summary: 4
 targets: {1: 120, 2: 60, 3: 30}  # distinct training cores per task by catalogue priority (issue #24: 100–200 /
                                  # 50–100 / 20–50 for frequently sampled / common / specialized tasks)
 styles:                          # share of a cell's cores by style, and what the style means
@@ -33,6 +38,9 @@ checks:
   max_words: 60
   near_duplicate: 0.7            # char-trigram Jaccard at or above which a core duplicates an earlier one
   heldout_similarity: 0.55       # ... or paraphrases a held-out catalogue instruction
+  lexicon:                       # at build: a generated core with a word MorfFlex does not know is dropped
+    allow_prefixes: [lemat, koreferen]          # (misspelt imperatives such as "Urč", "vyjmij", "Doplněte"; 3.7 %
+    allow: [staromodně, pojmenovující, absentní, digitizace]   # of the cores of version 1); known valid words
   forbidden:                     # output-format and answer wording: the format clause is composed separately
                                  # (case-sensitive when it starts with a capital letter or a quote/bracket)
     - JSON
@@ -281,3 +289,239 @@ tasks:
         single: "choose exactly one, the main category"
         multi: "choose all categories that apply (one or more)"
     fixed: [the list of categories, what to answer when no category fits]
+  # #136 second batch: the presented tasks over 1,000 examples still dominated by one seed text
+  # (prod export v5 example). Target 40 each; a judge of the same kind as the first batch.
+  cls.custom_categories:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Sort the given passages into categories chosen by the user (the categories are listed after the instruction)."
+    cells:
+      multi_label:
+        true: "a passage may belong to several categories"
+        false: "each passage gets exactly one category"
+    fixed: [the list of categories, what to write for a passage that fits no category]
+  cls.text_type:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Determine the type of text (e.g. news report, commentary, interview, advertisement; the types are listed after the instruction) of each given passage. There may be only one passage or several, so the instruction must read naturally for both (e.g. refer to 'each passage' or 'the passage(s)' neutrally, not to a particular number)."
+    cells:
+      multi_label:
+        true: "a passage may have more than one type"
+        false: "each passage gets exactly one type"
+    fixed: [the list of types, what to write for a passage of none of the types]
+  comp.retrieve_summarize:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Given a search query and a set of passages, pick the passages relevant to the query and summarize what they say about it, ignoring the irrelevant ones. Possibly no passage is relevant."
+    fixed: [the maximum number of sentences of the summary, what to write when no passage is relevant]
+  corr.abbreviation_expand:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Expand the abbreviations in a Czech text (possibly historical) to their full forms; change nothing else, including historical spelling."
+    fixed: [whether the expanded form must be inflected to fit the sentence]
+  corr.duplicate_remove:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Some parts of a text were accidentally repeated (duplicated); remove the repetitions so that each part occurs once, and change nothing else."
+    cells:
+      unit:
+        line: "the repeated parts are lines"
+        sentence: "the repeated parts are sentences"
+        paragraph: "the repeated parts are paragraphs"
+  corr.grammar_correct:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Correct the grammatical errors (agreement, case endings, verb forms, word forms) in a Czech text with minimal changes, keeping its style, vocabulary and meaning."
+    fixed: [whether spelling errors are corrected too]
+  eval.citation_check:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    revision: 2                  # r1: the judge rejected nearly all (labels described, or one of the four missing)
+    brief: "Check the citations of an assistant's answer: each sentence of the answer cites one of the given source passages; for each sentence decide whether the cited source supports it, another source supports it instead, a source contradicts it, or no source supports it. An instruction may describe these four judgments in its own words, or not list them at all; if it describes them, it must describe all four correctly. Only the exact label words are stated separately."
+    fixed: [the exact label words]
+  ext.coreference:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Find the mentions in a text that refer to the same person or organization (coreference)."
+    cells:
+      mode:
+        given_entity: "find all mentions of one given person or organization (it is named after the instruction; do not name or presuppose it)"
+        clusters: "group all mentions of the people and organizations in the text by whom they refer to"
+    fixed: [which entity is meant, whether pronouns count, whether descriptive mentions count, how the groups are labelled]
+  ext.custom_entities:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Find in a text all expressions of the categories requested by the user (custom categories listed after the instruction, e.g. kinds of objects or people in a particular role)."
+    fixed: [the categories, whether expressions are copied verbatim]
+  ext.events:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Extract the events reported in a text as separate records (what happened and further details of each event)."
+    fixed: [which details (date, place, participants, outcome, quotation) are recorded, whether only events of a certain kind are wanted]
+  ext.keyphrases:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Pick the most important keywords or key phrases of a text, taken from the text itself (as they occur in it)."
+    fixed: [the number of expressions, their order, whether single words or multi-word phrases]
+  ext.quotations:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Extract the quotations (what someone said, as reported by the text) from a text."
+    fixed: [whether direct, indirect or both kinds of quotation are wanted, whether the speaker is given, how the kind of quotation is marked]
+  ext.schema_records:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Extract records from a text according to a schema given by the user. The schema (its fields) is inserted with the placeholder {schema}; every core contains {schema} exactly once, e.g. 'podle tohoto schématu: {schema}' or '... pole {schema}' (it stands for a list of fields or a schema, not a sentence)."
+    placeholders: [schema]
+    cells:
+      verbatim_policy:
+        verbatim: "the values are copied exactly as written in the text"
+        normalized: "some values (dates, numbers, places) are converted to a normalized form specified after the instruction"
+    fixed: [the exact copying or normalization rules, what to write for a missing value]
+  ext.statements:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Find the sentences of a text that express a given kind of statement."
+    cells:
+      statement_type:
+        fact: "sentences that state only facts (verifiable information), without opinion or evaluation"
+        opinion: "sentences that express an opinion or evaluation (of the author or of someone else)"
+    fixed: [whether whole sentences are copied]
+  lex.derivation:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Answer a question about Czech word formation: words derived from a given word, or the word it is derived from (the word and the kind of relation are stated after the instruction)."
+    fixed: [the word, the kind of derivational relation (base word, diminutive, adjective, female counterpart, ...), how many words to give]
+  ret.crosslingual_relevance:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Judge the relevance of Czech passages to a search query written in another language (the query language is not Czech; do not name a particular language)."
+    fixed: [the relevance labels]
+  ret.query_classify:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Classify a user's search query (an earlier message of the conversation may be shown as context) into categories. The allowed categories are inserted with the placeholder {label_set}; every core contains {label_set} exactly once (it stands for a list of category names, e.g. 'Kategorie: {label_set}.' or '... do jedné z těchto skupin: {label_set}')."
+    placeholders: [label_set]
+    revision: 2                  # r1: cores asking for "one of" the categories (single label is stated separately)
+    fixed: [the aspect of the query that is classified (intent, form, specificity, ...), whether one or several categories may be chosen (so never say 'one of' or 'all that apply')]
+  ret.query_title:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Write a short title for the part of a given article that is relevant to a search query (not a title of the whole article)."
+    fixed: [the maximum number of words]
+  seg.article_split:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "A text is the transcript of a whole page of an old newspaper; split it into the separate articles, reports and notices it consists of, without changing the wording (not even recognition errors)."
+  seg.topic_segment:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Divide a text without headings into topically coherent sections, without changing its wording."
+    cells:
+      titles:
+        none: "only mark the sections; no headings"
+        generated: "give each section a short heading"
+        original: "give each section a short heading (the text originally had headings that were removed)"
+    fixed: [the number of sections]
+  seg.unit_align:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Two versions of the same text are divided into segments differently (and the second may be damaged by transcription errors); match the segments of the first version with the segments of the second version that contain the same text."
+    fixed: [whether one segment may match several, whether a segment may have no counterpart]
+  sem.assertion_status:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "For statements taken from a text, determine how the text presents each one: as a fact, a denial, a mere possibility, a condition, an opinion, or a claim attributed to someone else. There may be one statement or several, so do not presuppose their number."
+    fixed: [the names of the statuses, which qualification decides when several apply]
+  sem.claim_verify:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    revision: 2                  # r1: the judge rejected cores that described the verdicts or named only two
+    brief: "Verify a claim using only the given excerpts (not outside knowledge): do they support it, refute it, or is there not enough information? An instruction may describe these three outcomes in its own words, or not list them at all; if it describes them, it must name all three. Only the exact verdict words are stated separately."
+    fixed: [the exact verdict words]
+  sem.nli:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    revision: 2                  # r1: the judge rejected cores that described the three relations
+    brief: "Decide whether a statement follows from a given text, contradicts it, or cannot be determined from it (natural language inference, using only the text). An instruction may describe these three relations in its own words (that is expected), or not list them at all; if it describes them, it must name all three. Only the exact answer words are stated separately."
+    fixed: [the exact answer words]
+  sem.shared_unique:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Compare the information content of two texts."
+    cells:
+      mode:
+        shared: "list the information that both texts contain"
+        unique_to_b: "list the information that only the second text gives and the first does not"
+  sem.version_diff:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Compare two versions (A and B) of a text and find the factual differences between them, ignoring differences in style and wording."
+    fixed: [what to give for each difference]
+  sum.extractive:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Select the sentences of a text (its sentences are listed with identifiers) that best summarize it (extractive summary)."
+    fixed: [the number of sentences, their order]
+  sum.focused:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Summarize what a text says about a given topic or question, leaving out everything else. The topic is inserted with the placeholder {focus}; every core contains {focus} exactly once (it stands for a noun phrase or a question, e.g. 'k tématu {focus}' or 'z hlediska: {focus}'). The answer is written as points."
+    placeholders: [focus]
+    fixed: [the number of points]
+  sum.keywords_generate:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    revision: 2                  # r1: few accepted
+    brief: "Propose expressions that capture the content of a text, e.g. for a catalogue or a search index. Do not require that they occur in the text, nor that they do not."
+    cells:
+      kind:
+        keywords: "keywords: single words or short terms characterizing the text (like index terms or tags)"
+        topic_labels: "short labels naming the main topics of the text"
+    fixed: [the number of expressions, their grammatical form and order]
+  sum.structured:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Summarize a text in a structured way."
+    cells:
+      mode:
+        timeline: "a timeline: the events of the text with their dates, in chronological order"
+        arguments: "the main arguments of the author"
+        thesis: "the main thesis (central claim) of the text"
+    fixed: [the maximum number of items, the form of dates, the order of the arguments]
+  sum.title:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Write something that characterizes a text briefly."
+    cells:
+      kind:
+        title: "a fitting title (headline) for the text"
+        annotation: "a short annotation of the text (one or two sentences, as in a library catalogue)"
+    fixed: [the style (newspaper or scholarly)]
+  tr.align:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Match the sentences of an original text with the corresponding sentences of its translation (sentence alignment)."
+    fixed: [whether a sentence may have no counterpart, the languages]
+  tr.constrained_translate:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    brief: "Translate a Czech text into another language while keeping a formal constraint on the text."
+    cells:
+      constraint:
+        markup: "the text contains HTML tags that must be kept unchanged around the corresponding words"
+        layout_lines: "the line layout (number of lines, empty lines) must be kept"
+        translate_only_marked: "only a marked part (in quotation marks) is to be translated; the rest stays unchanged"
+        keep_quotations_original: "quotations in quotation marks are not translated but kept in the original"
+    fixed: [the target language, the exact rule of the constraint]
+  tr.crosslingual_summary:
+    target: 40
+    judge: configs/teachers/claude-haiku-5.5.none.yaml
+    revision: 2                  # r1: the judge wanted the exact length in the core, which is stated separately
+    brief: "Summarize in Czech a text written in another language (do not name a particular language). The exact length of the summary is stated separately after the instruction: an instruction may ask for a short or brief summary, but must not name a number of sentences or words."
+    cells:
+      length:
+        one_sentence: "a very short summary (exactly one sentence, stated separately)"
+        2-3_sentences: "a short summary (two or three sentences, stated separately)"
+        max_80_words: "a short summary of limited length (the limit is stated separately)"
+    fixed: [the exact length]

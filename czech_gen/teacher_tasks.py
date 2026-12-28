@@ -483,8 +483,10 @@ STYLE_Q = {"keywords": "keyword queries as typed into a search box (a name, a ti
            "mixed": "a mix of keyword queries and natural questions"}
 OVERLAP_Q = {"allowed": "Write the queries as real users would: they may use words, names, exact titles or "
                         "phrases of the passage, and may be short or long.",
-             "avoid": "Use your own words: no content word of the passage may appear in a query (names of "
-                      "persons and places excepted); describe the information instead."}
+             "avoid": "Use your own words: no content word of the passage may appear in a query, not even in "
+                      "another form or as part of a compound (names of persons and places and numbers "
+                      "excepted); use synonyms and describe the information instead. This is checked "
+                      "automatically, and queries that break it are discarded."}
 QUERY_PROMPT = """The Czech passage below comes from a collection of Czech documents (contemporary,
 historical or OCR-scanned, so OCR errors are possible). Write {n} different realistic search queries in
 Czech that a user of a search engine or digital library might type, for which this passage is a
@@ -508,16 +510,38 @@ PASSAGE:
 JSON: {"queries": [{"query": "...", "evidence": ["..."]{style_json}}]}"""
 
 
+AVOID_EXTRA = 3          # lexical_overlap=avoid: queries asked beyond n_queries, the first compliant n are kept
+
+
+# a query that points at the passage ("tento předpis", "v textu") instead of naming what it asks about:
+# the usual way out of lexical_overlap=avoid, and not a query that makes sense without the passage
+DEICTIC = re.compile(r"\b(?:tent[oa]|tat[oa]|toto|tyto|tito|těchto|tohoto|této|tomto|touto|tímto|těmito|těmto|"
+                     r"text[ua]?|textem|článk[uy]|úryvk[uy]|pasáž[ie]?)\b", re.I)
+
+
+def shared_terms(query: str, text: str) -> list[str]:
+    """Index terms (czech_bench.silver.terms: folded 6-character prefixes) a query shares with the
+    passage, leaving out names (words capitalized in the passage) and numbers: what
+    lexical_overlap=avoid forbids."""
+    names = {w.casefold() for w in words(text) if w[:1].isupper()}
+
+    def content(s):
+        return set(terms(" ".join(w for w in words(s) if w.casefold() not in names and not w.isdigit())))
+    return sorted(content(query) & content(text))
+
+
 class QueryTeacher(TeacherGenerator):
     name = "query_teacher"
-    version = "4"
-    prompt_version = "query-3"
+    version = "5"
+    prompt_version = "query-4"
     max_output_tokens = 800
     SUPPORTED = {"query_intent": ("factual",)}   # document-free intents: topic_bundle (rag/topics.py)
     checks = ("exactly n_queries non-empty, distinct queries",
               "each query has one or more evidence quotes, each found verbatim in the passage",
-              "style=mixed: the teacher's style (keywords / question) of each query, kept in the target")
-    diagnostics = ("lexical_overlap=avoid: content words shared with the passage (a note, not a gate)",)
+              "style=mixed: the teacher's style (keywords / question) of each query, kept in the target",
+              "lexical_overlap=avoid: n_queries + 3 asked; the first n_queries sharing no index term with "
+              "the passage (names and numbers excepted) nor point at it ('tento předpis', 'v textu') are kept, "
+              "fewer is a reject")
     limitations = ("style, specificity and answerability are the teacher's; assessed on the pilot sample (#8)",
                    "no retriever check that the passage ranks in the top 10 of its split",
                    "relevance_grades grades the passage again for the query it is used with")
@@ -528,7 +552,7 @@ class QueryTeacher(TeacherGenerator):
     def request(self, inst):
         p = inst["parameters"]
         mixed = p.get("style", "mixed") == "mixed"
-        prompt = fill(QUERY_PROMPT, n=p.get("n_queries", 3), style=STYLE_Q[p.get("style", "mixed")],
+        prompt = fill(QUERY_PROMPT, n=self.n_asked(p), style=STYLE_Q[p.get("style", "mixed")],
                       overlap=OVERLAP_Q[p.get("lexical_overlap", "allowed")], text=inst["input"]["text"],
                       style_field='\n- For each query say whether it is a keyword query ("keywords") or a question '
                                   '("question").' if mixed else "",
@@ -536,6 +560,27 @@ class QueryTeacher(TeacherGenerator):
         return {"messages": [{"role": "system", "content": SYSTEM_JSON}, {"role": "user", "content": prompt}],
                 "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
                 "temperature": self.temperature}
+
+    @staticmethod
+    def n_asked(p: dict) -> int:
+        return int(p.get("n_queries", 3)) + (AVOID_EXTRA if p.get("lexical_overlap", "allowed") == "avoid" else 0)
+
+    @staticmethod
+    def selected(inst: dict, qs: list[dict]) -> list[dict]:
+        """The teacher's queries that make the target: for lexical_overlap=avoid the first
+        n_queries that share no index term with the passage and do not point at it (#136: enforced,
+        not a note; fewer is a reject), otherwise all of them."""
+        p, text = inst["parameters"], inst["input"]["text"]
+        if p.get("lexical_overlap", "allowed") != "avoid":
+            return qs
+        n = int(p.get("n_queries", 3))
+        ok = [q for q in qs if isinstance(q.get("query"), str) and q["query"].strip()
+              and not shared_terms(q["query"], text) and not DEICTIC.search(q["query"])]
+        if len(ok) < n:
+            shared = sorted({t for q in qs if isinstance(q.get("query"), str) for t in shared_terms(q["query"], text)})
+            raise Reject(f"{len(ok)} of {len(qs)} queries avoid the passage's words and name what they ask "
+                         f"about, {n} required (shared: {', '.join(shared[:8])})")
+        return ok[:n]
 
     def parse(self, inst, output):
         d, notes = parse_json(output)
@@ -547,12 +592,12 @@ class QueryTeacher(TeacherGenerator):
         p, text = inst["parameters"], inst["input"]["text"]
         n = int(p.get("n_queries", 3))
         problems = []
-        if len(qs) != n:
+        if p.get("lexical_overlap", "allowed") == "avoid":
+            qs = self.selected(inst, qs)
+        elif len(qs) != n:
             problems.append(f"{len(qs)} queries given, exactly {n} required")
         items, styles = [], []
         mixed = p.get("style", "mixed") == "mixed"
-        names = {w.casefold() for w in words(text) if w[:1].isupper()}
-        src_terms = set(terms(" ".join(w for w in words(text) if w.casefold() not in names)))
         for q in qs:
             query, ev = q.get("query"), q.get("evidence", q.get("answer_sentence"))
             if not isinstance(query, str) or not query.strip():
@@ -564,10 +609,6 @@ class QueryTeacher(TeacherGenerator):
                 problems.append(f"{query!r} needs one or more evidence quotes")
             elif not all(find(text, e.strip().strip('„“"')) for e in ev):
                 problems.append(f"an evidence quote of {query!r} is not quoted exactly from the passage")
-            if p.get("lexical_overlap", "allowed") == "avoid":
-                shared = sorted(set(terms(" ".join(w for w in words(query) if w.casefold() not in names))) & src_terms)
-                if shared:
-                    self.note(f"diagnostic: lexical_overlap=avoid query shares {', '.join(shared[:5])}")
             if mixed:
                 if q.get("style") not in ("keywords", "question"):
                     problems.append(f'{query!r} needs "style": "keywords" or "question"')

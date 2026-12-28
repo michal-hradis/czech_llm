@@ -879,3 +879,39 @@ def test_record_and_ledger_lookups_scale(tmp_path, monkeypatch):
     st.close()
     assert len(reqs) == n and stats["accepted"] == n and progress == {"accepted": n}
     assert elapsed < 120, elapsed
+
+
+def test_query_lexical_overlap_avoid_is_enforced():
+    """#136: lexical_overlap=avoid asks n_queries + 3 and keeps the first n that share no index
+    term with the passage (names and numbers excepted) and do not point at it."""
+    from czech_gen.teacher_tasks import AVOID_EXTRA, QueryTeacher, shared_terms
+    text = "Rudolf Welser zemřel roku 1873 v Praze. Jeho život byl spojen s armádou a s vojenskou službou."
+    assert shared_terms("Kdy zemřel Rudolf Welser?", text) == ["zemrel"]
+    assert shared_terms("V jakém roce 1873 skonal Welser?", text) == []          # names and numbers excepted
+    g = QueryTeacher.__new__(QueryTeacher)
+    g.note = lambda *a: None
+    inst = {"parameters": {"n_queries": 2, "style": "question", "lexical_overlap": "avoid"},
+            "input": {"text": text}}
+    assert "Write 5 different" in g.request(inst)["messages"][1]["content"] and AVOID_EXTRA == 3
+    ev = ["Rudolf Welser zemřel roku 1873 v Praze."]
+    qs = [{"query": "Kdy zemřel Rudolf Welser?", "evidence": ev},            # shares "zemřel"
+          {"query": "Kdy skonal tento šlechtic?", "evidence": ev},           # points at the passage
+          {"query": "V kterém roce skonal Welser?", "evidence": ev},
+          {"query": "Ve kterém městě Welser skonal?", "evidence": ev},
+          {"query": "Kde Welser naposledy vydechl?", "evidence": ev}]
+    out = g.parse(inst, json.dumps({"queries": qs}))
+    assert out["items"] == ["V kterém roce skonal Welser?", "Ve kterém městě Welser skonal?"]
+    with pytest.raises(Reject, match="1 of 3 queries avoid"):
+        g.parse(inst, json.dumps({"queries": qs[:3]}))
+    allowed = {**inst, "parameters": {**inst["parameters"], "lexical_overlap": "allowed"}}
+    assert "Write 2 different" in g.request(allowed)["messages"][1]["content"]
+    assert g.parse(allowed, json.dumps({"queries": qs[:2]}))["items"] == [q["query"] for q in qs[:2]]
+    # the bundle route (production ret.query_generate) keeps the same queries, with their own evidence
+    from czech_gen.rag.queries import QueryBundleTeacher
+    b = QueryBundleTeacher.__new__(QueryBundleTeacher)
+    b.note = lambda *a: None
+    qs[3] = {**qs[3], "evidence": ["Jeho život byl spojen s armádou"]}
+    out = b.parse(inst, json.dumps({"queries": qs, "combined": "x"}))
+    assert out["items"] == ["V kterém roce skonal Welser?", "Ve kterém městě Welser skonal?"]
+    assert out["evidence"][1] == [[text.index("Jeho"), text.index("Jeho") + len("Jeho život byl spojen s armádou")]]
+    assert out["combined"] is None

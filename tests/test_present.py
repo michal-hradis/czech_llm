@@ -577,6 +577,26 @@ def test_pool_candidates_are_deduplicated():
     assert stats[("corr.spelling_correct", "near_duplicate")] >= 1
 
 
+def test_pool_lexicon_check(monkeypatch):
+    """#136: a generated core with a word MorfFlex does not know is dropped at build (allow list and
+    prefixes for valid technical words); no check without `checks.lexicon`."""
+    import czech_gen.lexres as lexres
+    known = {"urči", "lemma", "slov", "v", "textu", "vyjmi", "ze", "slova"}
+    monkeypatch.setattr(lexres, "morfflex", lambda: types.SimpleNamespace(
+        analyze=lambda w: [("x", "y")] if w.lower() in known else []))
+    assert pools.lexicon_check({"checks": {}}) is None
+    unknown = pools.lexicon_check({"checks": {"lexicon": {"allow_prefixes": ["lemat"], "allow": ["koreference"]}}})
+    assert unknown("Urči lemma slov v textu.") == []
+    assert unknown("Urč lemata slov v {text}.") == ["Urč"]          # placeholders are not words
+    assert unknown("Vyjmij ze textu slova, koreference.") == ["Vyjmij"]
+
+
+def test_pool_input_description_without_inputs():
+    assert pools._input_desc({"input": []}).startswith("none")
+    assert pools._input_desc({"input": [{"field": "a", "kind": "premise"}, {"field": "b", "kind": "hypothesis"}]}) \
+        == "a text, a statement about it"
+
+
 def test_pool_judge_verdicts_parse():
     reqs = [{"id": "j", "ids": ["g1", "g2", "g3"]}]
     res = {"j": {"status": "ok", "output": json.dumps({"verdicts": [

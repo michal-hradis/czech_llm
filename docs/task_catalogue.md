@@ -1962,7 +1962,7 @@ Find named entities (persons, places, organizations, events, dates, works, produ
 | Evaluation | reference, silver – gold CNEC/PDT-C for contemporary, manually checked silver for historical/OCR |
 | Benchmark candidate | yes (contemporary, historical, ocr, applications) – Benchmark uses gold CNEC/PDT-C sentences for contemporary and manually checked silver annotation for historical and OCR passages from the test split. |
 
-**Parameters:** `label_set` (all, subset) – subset = 1-3 types named in the instruction, the rest are not extracted; `allow_nested` (False, True) – true: e.g. both 'Univerzita Karlova v Praze' (organizace) and 'Praze' (místo); `dedup` (types, occurrences) – list repeated strings once (span_list) or every occurrence (offset/inline renderings)
+**Parameters:** `label_set` (all, subset) – subset = 1-3 types named in the instruction, the rest are not extracted; `allow_nested` (False, True) – true: e.g. both 'Univerzita Karlova v Praze' (organizace) and 'Praze' (místo); `dedup` (types, occurrences) – list repeated strings once (span_list) or every occurrence (offset/inline renderings); `titles` (excluded, included) – included = a person span also covers the academic titles written directly before or after the name (prof. MUDr. ..., ..., CSc.; a closed list, czech_gen/titles.py); functions and roles (starosta) stay outside. Stated only when a person in the text has a title
 
 **Validation:** target – every span is a substring of the source at its offsets; no leading/trailing whitespace or punctuation; labels in label_set; no crossing spans; NameTag agreement (span F1) >= 0.6 on silver items, else judge review; judge spot-check of recall on 5 % of silver items. Format – representation checks (lines are substrings; tags strip to the source; JSON parses). Metric – span-level exact-match precision/recall/F1 per type; partial-match F1 (overlap); type accuracy on matched spans.
 
@@ -2872,7 +2872,7 @@ Compare two passages (pairwise) or order a candidate list (listwise) by relevanc
 | Evaluation | silver |
 | Benchmark candidate | yes (applications, contemporary, historical) |
 
-**Parameters:** `mode` (pairwise, listwise); `n_candidates` (2-10); `cutoff` (none, relevant_only, top_k) – relevant_only = return only candidates with grade >= 1 (may be empty); top_k = return k ids
+**Parameters:** `mode` (pairwise, listwise); `n_candidates` (2-10); `cutoff` (none, relevant_only, top_k) – relevant_only = return only candidates with grade >= 1 (may be empty); top_k = return k ids; `k` (1-9) – the number of ids returned with cutoff=top_k; only grade boundaries (the k-th and the (k+1)-th candidate differ in grade), so the set does not depend on tie-breaking
 
 **Validation:** target – ranking consistent with grades; pairwise teacher preferences order-consistent; relevant position balanced. Format – ids from candidates; no duplicates; all ids present unless a cutoff is requested. Metric – nDCG@k; MRR; pairwise accuracy; exact match of the relevant set when cutoff=relevant_only.
 
