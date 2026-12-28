@@ -545,7 +545,7 @@ def order_problems(q: str, ans: str, entities: list[str], by: dict) -> list[str]
 class MultiHopTeacher(TeacherGenerator):
     """The question, answer and per-passage evidence of a linked pair (intermediate record)."""
     name = "multi_hop_teacher"
-    version = "4"
+    version = "5"
     prompt_version = "multi-hop-3"
     max_output_tokens = 600
     checks = ("one-line question ending with '?', not referring to the passages, no demonstrative or 'zmíněný' "
@@ -677,6 +677,11 @@ class MultiHopTeacher(TeacherGenerator):
                 out.append("the answer must come from the quote from passage 2")
         elif r == "comparison":
             out += self._both_named(q, st["entities"])
+            if not (any(re.search(r"\d", x) for x in by[0]) and any(re.search(r"\d", x) for x in by[1])):
+                # a value comparison: without a number on each side the questions were mostly
+                # "which of them is X" over the category both leads share ("Oba"), wave-2 trial
+                out.append("compare a value both passages give as a number (a size, count, height, year): "
+                           "quote the number from each passage")
             nums = answer_numbers(ans)
             if nums and not nums <= set(re.findall(r"\d+", " ".join(by[0] + by[1]))):
                 self.note("diagnostic: a number of the answer is not in the quotes")

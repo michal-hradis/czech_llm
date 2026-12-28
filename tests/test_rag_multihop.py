@@ -220,6 +220,12 @@ def test_temporal_full_dates_and_order():
     assert comp.parse(cinst, json.dumps({**c, "answer": "Horní Lhota"}, ensure_ascii=False))
     younger = {**c, "question": "Která obec je mladší, Horní Lhota, nebo Dolní Lhota?"}
     assert comp.parse(cinst, json.dumps(younger, ensure_ascii=False))
+    # a comparison needs a number on each side (no "which of them is X" over a shared category)
+    kind = {"question": "Která obec je známá kostelem, Horní Lhota, nebo Dolní Lhota?", "answer": "Horní Lhota",
+            "evidence": [{"passage": 1, "quote": "dnes je známá svým barokním kostelem"},
+                         {"passage": 2, "quote": "dnes je známá rybníkem"}]}
+    with pytest.raises(Reject, match="as a number"):
+        comp.parse(cinst, json.dumps(kind, ensure_ascii=False))
 
 
 # ----------------------------------------------------------------------------- the chain

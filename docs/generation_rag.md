@@ -38,7 +38,11 @@ Production configs are described in [production.md](production.md) and, for `pro
 | `ret.query_generate` (`multi_hop` pairs, intermediate) | teacher | `multi_hop_pair` → `multi_hop_teacher` | `rag_multihop.yaml` | no |
 | `sem.multi_passage_qa` (`bridge`, `comparison`, `temporal`) | teacher | `multi_hop_from_pair` → `grounded_answer_teacher` | `rag_multihop.yaml` | no |
 | `ret.evidence_sufficiency` (route `iterative`) | teacher | `iterative_from_pair` → `iterative_search_teacher` | `rag_iterative.yaml` | no |
-| `ret.query_expansion` (`inflected_forms`, route `morfflex`) | tool | `expansion_inflect_ud` → `expansion_inflect_morfflex` | `rag_expansion_inflect.yaml` | no |
+| `ret.query_expansion` (`inflected_forms`, route `morfflex`) | tool | `expansion_inflect_ud` → `expansion_inflect_morfflex` | `rag_expansion_inflect.yaml` | `prod5_expansion_inflect.yaml` |
+| `ret.query_expansion` (`synonyms`, route `wiktionary`) | teacher over a lexicon | `expansion_wiktionary_from_bundle` → `expansion_wiktionary_teacher` | (`prod5_rag35.yaml` at `--n-scale`) | `prod5_rag35.yaml` |
+| `ret.relevance_classify` (`criteria: user_defined`) | teacher | `criterion_from_relevance` → `criterion_grades` | (`prod5_rag35.yaml` at `--n-scale`) | `prod5_rag35.yaml` |
+| `ret.rerank` (`criteria: user_defined`) | projection | `rerank_from_relevance` (spec `criteria`) → `rank_from_grades` | (`prod5_rag35.yaml` at `--n-scale`) | `prod5_rag35.yaml` |
+| `ret.evidence_select` | projection / teacher | `evidence_select_from_multihop` → `evidence_select_teacher` | `rag_evidence_select_trial_local.yaml` | see the decision below |
 | `ret.evidence_sufficiency` (projection) | projection | `sufficiency_from_grounded` (both) | `rag_evidence.yaml` | `prod_rag.yaml` |
 | `ret.evidence_sufficiency` (teacher) | teacher | `sufficiency_teacher_input` → `sufficiency_teacher` | `rag_sufficiency.yaml` | prod2 (`prod2_derived.yaml`) |
 | `comp.retrieve_summarize` | teacher | `retrieve_summarize_from_relevance` → `retrieve_summarize_teacher` | `rag_selection.yaml` | prod2 (`prod2_derived.yaml`) |
@@ -53,7 +57,7 @@ after the 1 % check (expansions mostly wrong; [production.md](production.md)).
 
 Not generated: German queries, `doptat se` in the sufficiency projection, `show_selection=true`,
 `extract_heading`, `multi_document` focused summaries, conflicting evidence in multi-passage
-questions, complementary evidence selection (redundant / complementary / conflicting sets).
+questions, conflicting evidence in ret.evidence_select (a passage giving another value).
 
 The v0.3 smoke configs of this section load only `allowed` sources (`pool: {sources: [...],
 redistribution: [allowed]}`, a run-config section that filters the pool when it is loaded and is
