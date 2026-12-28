@@ -1,0 +1,24 @@
+# corr.spelling_correct correct_only (#136): mixed errors in the input, only one kind corrected,
+# the others kept in the target (czech_gen/det/correction.py). Deterministic, no teacher. Its own run,
+# so that the plain records of prod3_topup_local.yaml are unchanged; passages used there are skipped.
+name: prod5-spelling-scope
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1368
+source_rules: [wikipedia_body]
+continues: [prod3-topup-local]
+tasks:
+  corr.spelling_correct:
+    # provisional: 4,000 (about 8 % of the 45k spelling records); every record keeps some error
+    n: 4000
+    sampler: spelling_noise
+    generator: spelling_inverse
+    length_words: [20, 150]
+    passages_per_document: 2
+    parameters:
+      error_types: all
+      correct_only: {choice: {orthography: 2, typos: 1, capitalization: 1}}
+      n_errors: {choice: {2: 1, 3: 2, 4: 2, 6: 1}}
+    mixture: {by: source, weights: {wikipedia: 1, butlcc: 1, ud: 1}}
