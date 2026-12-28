@@ -1128,10 +1128,24 @@ recomputes it.
   used). The scores are in `$CZECH_CORPUS_DATA/resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz`.
 - **Score-file provenance.** A manifest next to the file (`*.manifest.json`) names the dataset
   version and build (sha256 of `build.json`), the split, the model and revision and the window
-  settings; every record carries the `text_sha1` of the scored text. The samplers refuse a file
-  without a manifest or one computed for a build other than the pool's, and skip a document whose
-  text hash differs. The v0.3 file got its manifest and hashes afterwards (`--add-provenance`, which
-  first checks every record's length and window offsets against the dataset text).
+  settings; every record carries the `text_sha1` of the scored text. The spec must name the scorer it
+  expects (`quality.scorer`: model, revision, window, max_windows). The run fails closed
+  (`QualityFileError`, checked when the run is set up and again per span) on a file without a
+  manifest, a scorer other than the spec's, a dataset version or build other than the pool's (a pool
+  without a build hash is refused too), or a scored document whose text no longer has the scored hash.
+  The hash is that of the full text: a source rule's cut (`wikipedia_body`) keeps it in
+  `doc["text_sha1"]`. Before this fix the check hashed the cut text, so every Wikipedia article with
+  an appendix heading was silently ineligible (the existing `prod4-writing` run was sampled so). The
+  score file's sha256 and manifest are part of the run fingerprint (`quality_files`). The v0.3 file
+  got its manifest and hashes afterwards (`--add-provenance`, which first checks every record's
+  length and window offsets against the dataset text).
+- **Overlapping targets** (`czech_gen/target_spans.py`). The routes with verbatim human targets
+  (`gen.continue`, `gen.text_from_brief`, `gen.text_from_brief_teacher`, `rw.expand_notes`) can pick
+  the same passage. In `prod4-writing`, 7.1k of the 25k `gen.text_from_brief` targets overlap a
+  `gen.continue` target by more than half of the shorter span. A sampler spec can skip passages that
+  overlap a target of earlier runs (`avoid_targets: {runs: [...], max_overlap: 0}`, `brief_from_document`
+  and `brief_source`); the export keeps one record per overlapping passage and at most N targets per
+  document (`target_overlap`, [instructions.md](instructions.md#training-export-czech_genpresentexportpy)).
 - **Continuation parameters.** `length=long` starts at a paragraph, so it never combines with
   `cut=mid_sentence`. A spec where some configured value has no compatible partner (for example a
   fixed `long` with a fixed `mid_sentence`) is refused when the run is set up; when both vary, an
@@ -1143,6 +1157,15 @@ limitations). Wikipedia and web text may be in the base model's pre-training dat
 `prod-export-v4` for other tasks are not avoided.
 Teacher-written, specific briefs for the same texts (the human text still the target) are
 `gen.text_from_brief_teacher` (#141, [teacher_generation_ext.md](teacher_generation_ext.md)).
+
+**Found summaries, deferred (#137).** A Wikipedia lead as the summary of the article body (lead
+removed from the input) is not a reliable pair in v0.3: of 9,780 articles with a 40–150-word lead
+and a 200–1,500-word body, the body states a median of 60 % of the lead's specific facts (digit
+groups, names; p25 41 %) and 45 % of its content words; all lead facts (3 or more) are in the body in
+5 % of the articles, and 316 articles (3 %) reach 90 % of the facts and 70 % of the content words.
+Leads add birth dates, alternative names and definitions the body does not repeat, so the target
+would teach unsupported summary content. News headline / perex ↔ article for `sum.title` is
+already the reverse direction of `gen.text_from_brief` and needs no new route.
 
 ## Spoken transcriptions with ASR noise (#28)
 

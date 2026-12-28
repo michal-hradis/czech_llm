@@ -3,7 +3,12 @@
 # The corpus quality file (scripts/corpus_quality.py, Qwen3-0.6B-Base scores of the non-OCR train
 # documents) keeps spans whose scored windows lie between the 10th and 98th percentile of their
 # source group's window perplexity: the low tail is template text (stubs, notices),
-# lively, colloquial text around p85-p95 is kept. Windows under 64 tokens are ignored.
+# lively, colloquial text around p85-p95 is kept. Windows under 64 tokens are ignored. The spec names the
+# expected scorer; a score file of another build or scorer, or a changed document text, stops the run.
+# The existing $G/prod4-writing run was sampled before that check compared the full-text hash
+# correctly: Wikipedia articles with an appendix heading (cut by wikipedia_body) were silently not
+# eligible. A rerun would select other Wikipedia texts. Its gen.text_from_brief and gen.continue
+# targets overlap in about 7k records: the export keeps one (target_overlap).
 #
 #   uv run czech-gen sample   --config configs/generation/prod4_writing.yaml --out $G/prod4-writing
 #   uv run czech-gen generate --config configs/generation/prod4_writing.yaml --out $G/prod4-writing

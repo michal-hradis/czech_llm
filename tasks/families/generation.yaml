@@ -812,7 +812,11 @@ tasks:
         capitalised name of the brief in the text, title or heading (by stem); length per style
         and detail (words, items, sentences) and well below the text's; no reference to the text
         or a source, no length requirement; requests for instruction and constraints, statements
-        for summary and points; Czech script, no English.
+        for summary and points; Czech script, no English. Fulfilment (brief-5): grounded briefs
+        name 40 / 60 % of the text's names and numbers at medium / high detail, low detail only
+        for fact-sparse texts and without requests for ungiven specifics; points, items and
+        summary sentences anchored in the text and in its order; claimed form (dialogue,
+        quotations, first person, addressing the reader, questions, numbers) met by the text.
       resources: [teacher_llm]
     validation:
       evaluation: {approach: [silver, judge], notes: "a judge on a sample: does the text fulfil the brief, and how much of the text is not inferable from it"}

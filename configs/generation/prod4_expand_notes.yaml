@@ -6,8 +6,9 @@
 # the notes (czech_gen/teacher_ext/notes.py), unlike gen.text_from_brief_teacher, whose target may
 # add facts.
 # n: every eligible record (claim_types all, contemporary, one paragraph of 2-8 sentences, the claims
-# cover every sentence and number). The yield was measured on prod3-teacher (see #137). It is a
-# small share of the writing routes' response tokens; no separate quota (#137).
+# cover every sentence and number). Measured on prod3-teacher: 346 of its 5,227 accepted claim
+# records qualify (26k target words), validated without problems. A small supplement, no separate
+# quota (#137); more needs new ext.atomic_claims records with claim_types all.
 #
 #   uv run czech-gen sample   --config configs/generation/prod4_expand_notes.yaml --out $G/prod4-expand-notes
 #   uv run czech-gen generate --config configs/generation/prod4_expand_notes.yaml --out $G/prod4-expand-notes
