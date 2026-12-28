@@ -155,6 +155,22 @@ class ChunkUnits(DetSampler):
     SUPPORTED = {"level": ("paragraph", "section"), "unit": ("sentence", "line", "paragraph"),
                  "chunk_words": ("free", "100", "200", "300", "500")}
 
+    @staticmethod
+    def _windows(text, runs, lo, hi, single):
+        """Windows of consecutive groups with lo-hi words, the longest from each start (single:
+        one group); as (first, end, run, words per group)."""
+        out = []
+        for run in runs:
+            size = [sum(len(words(text[a:b])) for a, b in g) for g in run]
+            for i in range(len(run)):
+                j, n = i, 0
+                while j < len(run) and n + size[j] <= hi and (not single or j == i):
+                    n += size[j]
+                    j += 1
+                if n >= lo and (single or j - i >= 2):
+                    out.append((i, j, run, size))
+        return out
+
     def make(self, ctx, task, spec, doc, stratum):
         p = self.params(ctx, task, spec, doc)
         if p is None or clean_kind(doc) is None or (p["level"], p["unit"]) == ("paragraph", "paragraph"):
@@ -166,18 +182,11 @@ class ChunkUnits(DetSampler):
             runs = [[[x] for x in run] for run in paragraph_runs(doc)]
         lo, hi = spec["length_words"]
         single = p["chunk_words"] == "free" and rng.random() < spec.get("single_share", 0.08)
-        if not single:                    # a length band per instance: short texts must not fill the quota
-            lo, hi = rng.choice(spec.get("length_bands") or [[lo, hi]])
-        cands = []
-        for run in runs:
-            size = [sum(len(words(text[a:b])) for a, b in g) for g in run]
-            for i in range(len(run)):
-                j, n = i, 0
-                while j < len(run) and n + size[j] <= hi and (not single or j == i):
-                    n += size[j]
-                    j += 1
-                if n >= lo and (single or j - i >= 2):
-                    cands.append((i, j, run, size))
+        # a length band per instance, so that short texts do not fill the quota; the other bands in
+        # random order when the document has no such text
+        bands = [[lo, hi]] if single else [list(b) for b in spec.get("length_bands") or [[lo, hi]]]
+        rng.shuffle(bands)
+        cands = next((c for b in bands if (c := self._windows(text, runs, *b, single))), [])
         if not cands:
             return None
         i, j, run, size = cands[rng.randrange(len(cands))]

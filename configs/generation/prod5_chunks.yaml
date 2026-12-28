@@ -19,13 +19,14 @@ tasks:
     generator: chunk_starts
     length_words: [60, 1500]
     length_bands: [[150, 300], [300, 600], [600, 1000], [1000, 1500]]    # one is drawn per text
+    passages_per_document: 4         # passages that do not overlap; few documents fit every draw
     max_units: 150
     max_chars: 14000
     max_per_component: 3             # pages of one historical work are distinct passages
     single_share: 0.04               # accepted more often than long texts: about 8 % of the records
     select: {source: [wikipedia, wikisource, butlcc]}
     parameters:
-      level: {choice: {section: 6, paragraph: 1}}   # sections are rarer: more draws give about half
+      level: {choice: {section: 2, paragraph: 1}}   # sections are rarer, so they need more draws
       unit: {choice: {sentence: 3, line: 1, paragraph: 1}}
       chunk_words: {choice: {free: 4, "100": 1, "200": 1, "300": 1, "500": 1}}
     mixture: {by: source, weights: {wikipedia: 5, wikisource: 3, butlcc: 2}}
