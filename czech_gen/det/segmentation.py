@@ -8,6 +8,7 @@ canonical ids (schema.item_id); student-facing letters or numbers are a renderin
 
 from __future__ import annotations
 
+import itertools
 import re
 
 from czech_bench.cases import _shuffle_ids
@@ -19,7 +20,7 @@ from ..fixtures import ReorderTarget
 from ..interfaces import LocalGenerator, Reject
 from ..schema import item_id, make_instance, source_ref
 from ..transforms import apply as apply_transform
-from . import ud
+from . import chunks, ud
 from .common import DetSampler, clean_kind, configured_values, words_ok
 
 TEXT_ORIGINS_WITH_SENTENCES = ("born_digital", "transcription", "ocr_corrected")
@@ -183,11 +184,13 @@ class SplitUnits(DetSampler):
     unit=sentence: UD documents only, so the boundaries are the treebank's gold sentence
     segmentation (including abbreviations and ordinals). A share of the inputs (spec
     single_share, default 0.08) is one sentence that contains a non-final period.
-    unit=paragraph: whole paragraphs of clean text (the source's blank-line breaks).
+    unit=paragraph: whole paragraphs of clean text (the source's breaks); every segment reads as
+    prose (chunks.prose_line / prose_block, #171: no headings or list items). A share (spec
+    paragraph_single_share, default 0.08) is one paragraph of two or more sentences.
     unit=clause (#28): one UD sentence of two or more clauses (clause_segments), single_line only
     (a column of one sentence would be nearly all layout)."""
     name = "split_units"
-    version = "2"           # 2: unit clause, input_layout ocr_lines (#28)
+    version = "3"           # 3: only prose paragraphs, single paragraphs (#171); 2: unit clause, ocr_lines (#28)
     SUPPORTED = {"unit": ("sentence", "paragraph", "clause"), "input_layout": ("single_line", "ocr_lines")}
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -227,9 +230,15 @@ class SplitUnits(DetSampler):
             if clean_kind(doc) is None:
                 return None
             n = ctx.rng(task["id"], "n", doc["id"]).randint(*spec.get("n_segments", [2, 5]))
-            blocks = units.block_spans(doc["text"])
-            cands = [(blocks[k][0], blocks[k + n - 1][1]) for k in range(len(blocks) - n + 1)
-                     if lo <= len(words(doc["text"][blocks[k][0]:blocks[k + n - 1][1]])) <= hi]
+            if ctx.u(task["id"], "single", doc["id"]) < spec.get("paragraph_single_share", 0.08):
+                n = 1
+            # block_spans too: the generator reads the segments from the blocks of the source span
+            blocks = set(units.block_spans(doc["text"]))
+            runs = [list(g) for r in chunks.paragraph_runs(doc)
+                    for own, g in itertools.groupby(r, key=lambda x: x in blocks) if own]
+            cands = [(r[k][0], r[k + n - 1][1]) for r in runs for k in range(len(r) - n + 1)
+                     if lo <= len(words(doc["text"][r[k][0]:r[k + n - 1][1]])) <= hi
+                     and (n > 1 or len(units.sentence_spans(doc["text"], *r[k])) > 1)]
             span = _pick(cands, u)
             if not span:
                 return None

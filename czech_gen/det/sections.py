@@ -10,11 +10,11 @@ seg.article_split.
   sentences a section, no list items, verse or unreliable lines. A titles=generated record gets
   its headings from the teacher (teacher_ext/topics.py), which never moves a boundary. A share
   (`single_share`, the catalogue's edge case) is one section: one segment. Instances whose
-  sampled document is a Wikipedia article are the synthetic multi-document variant (the catalogue
-  allows at most 25 %; the run's source mixture sets the share): 2-4 runs of whole paragraphs of
+  sampled document is a Wikipedia article use the article's own sections (#171, headings
+  recognized by chunks.wikipedia_sections) or, in the spec's `synthetic_share` (default 1, as before
+  #171), the synthetic multi-document variant (the catalogue allows at most 25 % of the task): 2-4 runs of whole paragraphs of
   different documents of the same period, genre and text origin (titles none or generated
-  only). Wikipedia section titles are plain lines in dataset v0.2 (no markup), so Wikipedia gives
-  no natural route here.
+  only).
 * **seg.section_type** (`typed_blocks`): 3-12 consecutive blocks of such a Wikisource page; the
   type of each comes from the markup: heading, list item (shown with its bullet "•" or its number,
   as the page renders it) or paragraph. The label set is a subset of a small pool (with
@@ -41,6 +41,7 @@ from ..interfaces import LocalGenerator, Reject
 from ..pool import matches
 from ..schema import item_id, make_instance, source_ref
 from ..transforms import apply as apply_transform
+from .chunks import wikipedia_sections
 from .common import DetSampler, clean_kind
 from .segmentation import _distractor_index
 from .structure import _blocks, structure_index
@@ -140,9 +141,13 @@ def _good_section(text: str, s: dict | None, max_title_words: int) -> str | None
 
 
 def section_runs(text: str, marked: list, max_title_words: int) -> list[list[tuple[dict, str]]]:
+    return good_runs(text, page_sections(text, marked), max_title_words)
+
+
+def good_runs(text: str, sections: list, max_title_words: int) -> list[list[tuple[dict, str]]]:
     """Maximal runs of consecutive usable sections, as (section, title)."""
     runs, cur = [], []
-    for s in page_sections(text, marked):
+    for s in sections:
         t = _good_section(text, s, max_title_words)
         if t is None:
             if cur:
@@ -164,7 +169,7 @@ class TopicSections(DetSampler):
     generated), n_segments (given: the number of sections is part of the instruction),
     paragraph_breaks (kept: one paragraph a line; removed: one line)."""
     name = "topic_sections"
-    version = "1"
+    version = "2"           # 2: natural sections of Wikipedia articles (#171)
     SUPPORTED = {"titles": ("generated", "original", "none"), "n_segments": ("free", "given"),
                  "paragraph_breaks": ("kept", "removed")}
 
@@ -172,17 +177,22 @@ class TopicSections(DetSampler):
         p = self.params(ctx, task, spec, doc)
         if p is None:
             return None
-        if doc["source"] == "wikipedia":      # the synthetic route (the source mixture sets its share)
-            if p.get("titles") == "original":
-                return None                   # no original headings across documents
-            return self._synthetic(ctx, task, spec, doc, stratum, p)
-        if doc["source"] != "wikisource":
+        text, max_title = doc["text"], int(spec.get("max_title_words", 8))
+        if doc["source"] == "wikipedia":
+            # synthetic_share: the share of Wikipedia instances made of several documents; the
+            # default 1 is the behaviour of the configs written before #171
+            if ctx.u(task["id"], "route", doc["id"]) < float(spec.get("synthetic_share", 1)):
+                if p.get("titles") == "original":
+                    return None               # no original headings across documents
+                return self._synthetic(ctx, task, spec, doc, stratum, p)
+            runs = good_runs(text, wikipedia_sections(text), max_title)
+        elif doc["source"] == "wikisource":
+            marked = structure_index(ctx.pool).get(doc["id"])
+            if not marked:
+                return None
+            runs = section_runs(text, marked, max_title)
+        else:
             return None
-        marked = structure_index(ctx.pool).get(doc["id"])
-        if not marked:
-            return None
-        text = doc["text"]
-        runs = section_runs(text, marked, int(spec.get("max_title_words", 8)))
         if not runs:
             return None
         rng = ctx.rng(task["id"], "sections", doc["id"])
@@ -214,7 +224,7 @@ class TopicSections(DetSampler):
                 spans.append([a - a0, b - a0])
             sections.append(len(s["body"]))
         raw = text[a0:b0]
-        recipe = {"rule": f"{self.name}-{self.version}", "route": "wikisource_headings",
+        recipe = {"rule": f"{self.name}-{self.version}", "route": f"{doc['source']}_headings",
                   "sections": sections, "titles": [t for _s, t in w]}
         tp = {"spans": spans, "seps": seps, "collapse": True, "recipe": recipe}
         inp = apply_transform("join_spans", raw, tp)

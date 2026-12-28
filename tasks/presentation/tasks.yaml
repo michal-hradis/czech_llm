@@ -862,6 +862,23 @@ tasks:
     input: [{field: text, kind: text}, {field: candidates, kind: options}]
     shuffle: true
 
+  seg.chunk_boundaries:
+    empty: true
+    partition: {level: [paragraph, section]}
+    id_schemes: [num1]
+    param_placeholders: [chunk_words]
+    stated:
+      - param: first_unit
+        note: the first unit always begins a chunk and is not named
+        text: ["Začátek textu mezi hranice nepočítej.", "První číslo neuváděj, tam začíná text sám.", "Začátek celého textu neuváděj."]
+      - param: chunk_words
+        when: {chunk_words: ["100", "200", "300", "500"]}
+        text: ["Nevypisuj všechny hranice, ale jen ty, které text rozdělí na úseky dlouhé zhruba {chunk_words} slov.",
+               "Úseky mají mít přibližně {chunk_words} slov, kratší sousední části proto nech pohromadě.",
+               "Vyber jen takové hranice, aby jednotlivé úseky měly kolem {chunk_words} slov."]
+    unstated: {unit: the input shows it}
+    input: [{field: items, kind: items}]
+
   seg.topic_segment:
     partition: {titles: [none, generated, original]}
     param_placeholders: [n_sections]

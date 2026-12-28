@@ -1,0 +1,53 @@
+# Text chunking (#171) on dataset v0.3: a smoke batch of the three routes (paragraph and section
+# boundaries over numbered units, natural topic sections, filtered paragraph splits). No teacher.
+#
+#   uv run czech-gen sample   --config configs/generation/chunks_smoke.yaml --out DIR
+#   uv run czech-gen generate --config ... --out DIR
+#   uv run czech-gen validate --config ... --out DIR
+name: chunks-smoke
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 171
+tasks:
+  seg.chunk_boundaries:
+    n: 400
+    sampler: chunk_units
+    generator: chunk_starts
+    length_words: [60, 1500]
+    length_bands: [[150, 300], [300, 600], [600, 1000], [1000, 1500]]    # one is drawn per text
+    max_units: 150
+    max_chars: 14000
+    max_per_component: 3             # pages of one historical work are distinct passages
+    single_share: 0.08
+    select: {source: [wikipedia, wikisource, butlcc]}
+    parameters:
+      level: {choice: {section: 4, paragraph: 1}}
+      unit: {choice: {sentence: 3, line: 1, paragraph: 1}}
+      chunk_words: {choice: {free: 4, "100": 1, "200": 1, "300": 1, "500": 1}}
+    mixture: {by: source, weights: {wikipedia: 5, wikisource: 3, butlcc: 2}}
+  seg.topic_segment:
+    n: 100
+    sampler: topic_sections
+    generator: topic_segments
+    length_words: [100, 1200]
+    max_title_words: 8
+    n_sections: [2, 6]
+    single_share: 0.07
+    synthetic_share: 0.1
+    max_per_component: 3
+    parameters:
+      titles: {choice: {original: 1, none: 1}}
+      n_segments: {choice: {free: 3, given: 1}}
+      paragraph_breaks: {choice: {kept: 1, removed: 1}}
+    mixture: {by: source, weights: {wikipedia: 6, wikisource: 1}}
+  seg.split:
+    n: 100
+    sampler: split_units
+    generator: gold_segments
+    length_words: [20, 300]
+    select: {source: [wikipedia, wikisource, butlcc]}
+    parameters:
+      unit: paragraph
+      input_layout: {choice: {single_line: 1, ocr_lines: 1}}

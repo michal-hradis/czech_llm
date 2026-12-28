@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**135 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**136 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [extraction](#extraction) | 17 | 6 | 5 |
 | [retrieval](#retrieval) | 15 | 6 | 5 |
 | [semantics](#semantics) | 9 | 3 | 3 |
-| [discourse](#discourse) | 12 | 5 | 3 |
+| [discourse](#discourse) | 13 | 6 | 3 |
 | [rewriting](#rewriting) | 10 | 2 | 1 |
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 7 | 3 | 2 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 7 | 6 | 0 |
 
-Generation method: annotation 9, deterministic 34, hybrid 75, teacher 16, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 46, reference+judge 13, reference+silver 9, reference+silver+judge 2, silver 41, silver+judge 8.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 7, `labels` 19, `ordering` 1, `ranking` 1, `records` 26, `segmentation` 3, `spans` 13, `text` 25, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 9, deterministic 35, hybrid 75, teacher 16, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 47, reference+judge 13, reference+silver 9, reference+silver+judge 2, silver 41, silver+judge 8.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 8, `labels` 19, `ordering` 1, `ranking` 1, `records` 26, `segmentation` 3, `spans` 13, `text` 25, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -4516,6 +4516,7 @@ Recovering the structure of a text: where sentences, paragraphs, topical section
 | id | name | P | target | method | benchmark |
 |---|---|---|---|---|---|
 | [`seg.split`](#segsplit--rozdělení-textu-na-věty-a-odstavce) | Rozdělení textu na věty a odstavce | 2 | `segmentation` | deterministic |  |
+| [`seg.chunk_boundaries`](#segchunk_boundaries--hranice-úseků-v-číslovaném-textu) | Hranice úseků v číslovaném textu | 1 | `item_selection` | deterministic |  |
 | [`seg.topic_segment`](#segtopic_segment--tematické-členění-textu-s-nadpisy) | Tematické členění textu s nadpisy | 1 | `segmentation` | hybrid | ✓ |
 | [`seg.article_split`](#segarticle_split--rozdělení-stránky-novin-na-samostatné-články) | Rozdělení stránky novin na samostatné články | 1 | `segmentation` | hybrid | ✓ |
 | [`seg.section_type`](#segsection_type--určení-typu-úseku-dokumentu) | Určení typu úseku dokumentu | 2 | `labels` | hybrid |  |
@@ -4536,7 +4537,7 @@ Split running text into sentences, paragraphs or clauses (unit parameter) withou
 |---|---|
 | Priority / feasibility | P2 / high |
 | Inputs | `text`: passage whose segment boundaries were removed (sentences joined on one line, paragraph breaks removed, or laid out as an OCR-like column), 20-300 words; for clauses one compound sentence of 8 or more words |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `ud_czech`, `sentence_splitter`; select: text_origin: born_digital, transcription, ocr_corrected, ocr; unit: passage; length: 8–300 words. Sentence boundaries: UD documents (requires ud_annotation; gold sentence segmentation, including hard cases such as "r. 1852", "12. března", "prof.") and edited text split with the sentence_splitter, kept only where splitter and UDPipe agree. Paragraph boundaries: documents with the paragraphs flag (Wikipedia, Wikisource, psp.cz); the original blank-line breaks are the target. Sample passages rich in abbreviations and ordinal numbers (historical administrative text, psp.cz) at least 30 % of the time. Clauses (#28): one UD sentence of two or more contiguous clauses (main and subordinate clauses from the manual dependencies, the morph.syntax_constituents rules), cut where each clause begins. ocr_lines (#28): the joined segments laid out as one unhyphenated column, whose line breaks are not boundaries. Use length_words of at least 20 for sentences and paragraphs. |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `ud_czech`, `sentence_splitter`; select: text_origin: born_digital, transcription, ocr_corrected, ocr; unit: passage; length: 8–300 words. Sentence boundaries: UD documents (requires ud_annotation; gold sentence segmentation, including hard cases such as "r. 1852", "12. března", "prof.") and edited text split with the sentence_splitter, kept only where splitter and UDPipe agree. Paragraph boundaries: documents with the paragraphs flag (Wikipedia, Wikisource, psp.cz); the original blank-line breaks are the target; headings, list items and table rows are not paragraphs and do not occur in the targets (#171). Sample passages rich in abbreviations and ordinal numbers (historical administrative text, psp.cz) at least 30 % of the time. Clauses (#28): one UD sentence of two or more contiguous clauses (main and subordinate clauses from the manual dependencies, the morph.syntax_constituents rules), cut where each clause begins. ocr_lines (#28): the joined segments laid out as one unhyphenated column, whose line breaks are not boundaries. Use length_words of at least 20 for sentences and paragraphs. |
 | Canonical target | `segmentation` – Boundaries are character offsets in the input; segments concatenate to the input up to whitespace. Labels and titles are not used. |
 | Representations | **line_per_segment** (default), blank_line_separated, separator_tag, numbered_segments, json_segments |
 | Generation | **deterministic** – Take the gold segmentation (UD sentence ids, source paragraph breaks) and join the segments with a single space (or keep the OCR line breaks); the original segmentation is the target. Clauses come from UD dependency subtrees of finite verbs and are used only when the clause span is contiguous. |
@@ -4600,6 +4601,78 @@ Output:
 
 Related: `corr.punctuation_restore`, `seg.topic_segment`, `seg.structure_restore`
 
+### `seg.chunk_boundaries` – Hranice úseků v číslovaném textu
+
+Given a text as numbered sentences, printed lines or paragraphs, name only the units where a new paragraph or a new topical section begins, optionally for chunks of a requested size. For chunking texts for retrieval, classification and other processing without copying them.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `items`: the text as numbered units in document order (sentences, printed lines or whole paragraphs), 60-1500 words; headings and paragraph breaks are removed |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `sentence_splitter`; select: text_origin: born_digital, transcription, ocr_corrected; unit: multi_paragraph; length: 60–1500 words. The breaks are those of the source (#171, czech_gen/det/chunks.py). Paragraphs: consecutive prose paragraphs of Wikipedia, web and news texts and Wikisource. Sections: consecutive sections of Wikipedia articles (headings recognized by a heuristic) and Wikisource pages (wikitext headings), with the headings removed. No documents are joined artificially. OCR texts have no reliable breaks and are not used; unit=line imitates a printed column. |
+| Canonical target | `item_selection` – selected = ids of the units that begin a chunk, without the first unit, in document order; [] when the text is one chunk. |
+| Representations | **ids** (default), json_ids |
+| Generation | **deterministic** – The source's breaks over the units of the window. For a chunk size, the breaks with the least sum of squared differences between the chunk lengths and the size (on a tie the fewest chunks). |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `level` (paragraph, section) – what begins at a boundary: a paragraph, or a section on another topic; `unit` (sentence, line, paragraph) – what is numbered; paragraph only for level=section; `chunk_words` (free, 100, 200, 300, 500) – free = every break; a number = the subset of the breaks whose chunks are closest to that many words
+
+**Validation:** target – every chunk start follows a line break of the source; no break of the source is missing when no size is asked for. Format – ids_from_candidates. Metric – boundary F1 exact and with a one-sentence tolerance; WindowDiff / Pk; false-alarm rate on texts without a break.
+
+**Empty / no-change cases:** A text that is one paragraph or one section: empty selection, output Žádný / []. (share 0.08)
+
+**Instruction seeds:**
+
+- „Text je rozdělený na očíslované části. Urči, u kterých začíná nové téma.“ *(descriptive)*
+- „Najdi hranice odstavců.“ *(terse)*
+- „Potřebuju text nasekat na tematicky ucelené kusy pro vyhledávání. Ve kterých místech ho mám rozdělit?“ *(user_request)*
+- „Text přišel o členění na odstavce. Zjisti, kde jednotlivé odstavce začínají.“ *(descriptive)*
+- „Urči místa, kde text přechází k jinému tématu.“ *(terse)*
+- „Rozčleň text na oddíly podle toho, o čem pojednávají, a uveď, kde každý další oddíl začíná.“ *(explicit_output)*
+- „Potřebuju v tomhle textu obnovit odstavce, poraď mi, kde mají začínat.“ *(user_request)*
+- „Rozčleň text na odstavce a uveď, kde každý další začíná.“ *(explicit_output)*
+
+**Example 1** (representation `ids`; level: section; unit: sentence; chunk_words: free):
+
+```text
+{
+ "items": {
+  "1": "Obec Lhota leží v údolí potoka Bělé, dvě hodiny cesty od Chrudimě.",
+  "2": "Čítá 64 čísel a 412 obyvatelů.",
+  "3": "Škola byla v obci zřízena roku 1787.",
+  "4": "Nejprve se vyučovalo v chalupě, teprve roku 1846 byla vystavěna nová budova."
+ }
+}
+```
+
+Output:
+
+```text
+3
+```
+
+**Example 2** (representation `ids`; level: paragraph; unit: sentence; chunk_words: free):
+
+```text
+{
+ "items": {
+  "1": "Rozhledna stojí na vrcholu od roku 1935.",
+  "2": "Je vysoká 22 metrů a za dobré viditelnosti je z ní vidět až na Sněžku."
+ }
+}
+```
+
+Output:
+
+```text
+Žádný
+```
+
+**Limitations:** Paragraph breaks are partly the author's choice and a source's sections are one valid division among several, so scoring needs a tolerance. The breaks of historical texts come only from Wikisource; OCR texts are not covered.
+
+Related: `seg.topic_segment`, `seg.split`, `seg.article_split`
+
 ### `seg.topic_segment` – Tematické členění textu s nadpisy
 
 Divide a text into topically coherent sections without changing its wording and optionally give each section a short heading (issue example "Rozděl text na tematicky souvislé úseky a pro každý vytvoř krátký nadpis. Zachovej přesné znění původních úseků.").
@@ -4608,7 +4681,7 @@ Divide a text into topically coherent sections without changing its wording and 
 |---|---|
 | Priority / feasibility | P1 / medium |
 | Inputs | `text`: text of 2-6 sections whose headings and section breaks were removed (paragraph breaks may be kept or removed), 100-1200 words |
-| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`, `judge_llm`; select: period: 1800-1849, 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+; text_origin: born_digital, transcription, ocr_corrected; requires: headings; unit: multi_paragraph; length: 100–1200 words. Natural structure: consecutive sections of Wikipedia articles and Wikisource works (chapters, numbered sections of regional histories, chronicles, statutes) with their headings removed; the original section breaks are the target and the original headings the extracted titles. Hard variants: sections of the same article whose topics are close (e.g. "Historie" vs. "Školství" of one village), and paragraph breaks removed so that the boundary must be found inside running text. Synthetic multi-document variant: 2-4 passages of different documents of the same genre and period concatenated (boundaries known), used for at most 25 % of the task and never in the benchmark. Historical benchmark items come from Wikisource / semANT-transcribed texts of 1800-1944. Implemented (#34, czech_gen/det/sections.py): Wikisource pages whose wikitext marks the headings (#28 line map); Wikipedia headings are unmarked plain lines in dataset v0.2, so Wikipedia documents feed only the synthetic multi-document variant (titles none or generated), whose share the run's source mixture sets. |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`, `judge_llm`; select: period: 1800-1849, 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+; text_origin: born_digital, transcription, ocr_corrected; requires: headings; unit: multi_paragraph; length: 100–1200 words. Natural structure: consecutive sections of Wikipedia articles and Wikisource works (chapters, numbered sections of regional histories, chronicles, statutes) with their headings removed; the original section breaks are the target and the original headings the extracted titles. Hard variants: sections of the same article whose topics are close (e.g. "Historie" vs. "Školství" of one village), and paragraph breaks removed so that the boundary must be found inside running text. Synthetic multi-document variant: 2-4 passages of different documents of the same genre and period concatenated (boundaries known), used for at most 25 % of the task and never in the benchmark. Historical benchmark items come from Wikisource / semANT-transcribed texts of 1800-1944. Implemented (#34, #171, czech_gen/det/sections.py): Wikisource pages whose wikitext marks the headings (#28 line map) and Wikipedia articles, whose headings are unmarked plain lines recognized by a heuristic (short capitalised lines directly before prose). The synthetic variant (titles none or generated) has the spec's synthetic_share. |
 | Canonical target | `segmentation` – unit=topic. Boundaries from the source structure; titles from the source headings (original) or from the teacher (generated). |
 | Representations | **titled_segments** (default), blank_line_separated, separator_tag, numbered_segments, json_segments, first_words |
 | Generation | **hybrid** – Boundaries are deterministic (removed section breaks). For titles=generated the teacher writes one short heading per given section (it never chooses the boundaries); for titles=original the source headings are used directly. Sections whose heading is non-topical ("Odkazy", "Reference", "Poznámky", numbered chapters without a title) are dropped before building the input. |

@@ -291,11 +291,24 @@ renderings:
       - "Odpověz pouze identifikátorem (nebo identifikátory oddělenými čárkou)."
       - "Napiš jen jeho označení."
     empty: ["Pokud žádný takový není, napiš „Žádný“.", "Když žádný nevyhovuje, odpověz „Žádný“."]
+    variants:                    # seg.chunk_boundaries (#171): several numbers, or none
+      - when: {chunk_words: [free, "100", "200", "300", "500"]}
+        clauses:
+          - "Odpověz pouze čísly oddělenými čárkou."
+          - "Napiš jen čísla těchto míst, oddělená čárkou."
+          - "Vypiš pouze příslušná čísla a odděl je čárkou."
+        empty: ["Pokud se text dělit nemá, napiš „Žádný“.", "Když žádná hranice v textu není, odpověz „Žádný“."]
   item_selection.json_ids:
     clauses:
       - "Odpověz pouze polem JSON s identifikátory."
       - "Vrať JSON pole s vybranými označeními."
     empty: ["Pokud žádný nevyhovuje, vrať []."]
+    variants:                    # seg.chunk_boundaries (#171): several numbers, or none
+      - when: {chunk_words: [free, "100", "200", "300", "500"]}
+        clauses:
+          - "Odpověz pouze polem JSON s příslušnými čísly jako řetězci."
+          - "Vrať jen JSON pole řetězců s čísly těchto míst."
+        empty: ["Pokud žádná hranice v textu není, vrať []."]
   item_selection.quoted_items:
     clauses:
       - "Vypiš vybrané úseky v přesném znění."
