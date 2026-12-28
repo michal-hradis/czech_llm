@@ -56,6 +56,6 @@ tasks:
     route: wiktionary
     sampler: expansion_wiktionary_from_bundle
     generator: expansion_wiktionary_teacher
-    variants: {keywords: 3, query: 1}
+    variants: {keywords: 1}        # questions expanded function words in the trial
     parameters: {expansion_type: synonyms, max_items: {choice: {5: 1, 8: 2}}}
     empty_keep_share: 0.2

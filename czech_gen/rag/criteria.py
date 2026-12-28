@@ -47,6 +47,9 @@ YES_NO_START = re.compile(r"^(?:je|jsou|byl|byla|bylo|byli|byly|má|mají|měl|m
                           r"lze|může|mohl\w*|patří|patřil\w*|leží|ležel\w*|vznikl\w*|získal\w*|hrál\w*|"
                           r"působil\w*|zemřel\w*|narodil\w*|bude|budou)\b", re.I)
 MAX_CRITERION_WORDS = 25
+# a demonstrative or "uvedený" points at a context the request does not have (wave-2 trial)
+REFERENCE = re.compile(r"\b(?:tento|tato|toto|tyto|tohoto|této|tomto|tomuto|touto|těchto|těmto|tímto|tento|"
+                       r"(?:uveden|zmíněn|daný|daná|dané|daného)\w*)\b", re.I)
 
 
 def criterion_clause(question: str) -> str | None:
@@ -76,7 +79,7 @@ class CriterionFromRelevance(Sampler):
     1.0) is the share of general records without a candidate graded částečně relevantní that are
     used (those are the cases where the criterion and the broad request differ most visibly)."""
     name = "criterion_from_relevance"
-    version = "1"
+    version = "2"
     needs_records = True
 
     def make_derived(self, ctx, task, spec, rec, stratum):
@@ -112,8 +115,8 @@ class CriterionFromRelevance(Sampler):
                 variant = v
                 break
         broad = " ".join(bundle["target"]["variants"][k][variant].split())
-        if broad.casefold() == query.casefold():
-            return None
+        if broad.casefold() == query.casefold() or REFERENCE.search(broad) or REFERENCE.search(crit):
+            return None                            # "Jaký je vztah této rostliny k hmyzu?": unresolved
         ctx_src = next((s for s in rec["sources"] if s["role"] == "context"), None)
         if ctx_src is None:
             return None

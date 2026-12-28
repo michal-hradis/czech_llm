@@ -501,7 +501,12 @@ GENERATORS[ExpansionInflectMorfflex.name] = ExpansionInflectMorfflex
 # no item may be a form of a query word. Choosing nothing is a valid answer (kept for the share
 # `empty_keep_share`, as the corpus route): expansion is never forced.
 
-WIKT_POS = {"N": "podstatné jméno", "A": "přídavné jméno", "V": "sloveso", "D": "příslovce"}
+# nouns and adjectives only: in the wave-2 trial, verbs and adverbs of questions ("mají", "tvoří",
+# "znovu", "předtím") were expanded with synonyms useless for search
+WIKT_POS = {"N": "podstatné jméno", "A": "přídavné jméno"}
+# general nouns whose synonyms do not help find documents (rok -> kalendářní rok, část -> díl)
+GENERIC = frozenset("""rok část počet stav místo doba den druh typ způsob věc strana číslo případ oblast
+skupina řada konec začátek začátek forma úroveň míra otázka informace údaj období""".split())
 LEX_FIELD = "expansion@lexicon"
 MAX_TERMS = 3
 MAX_SENSES = 6
@@ -552,7 +557,7 @@ def lexicon_terms(pool, query: str) -> list[dict]:
         if len({p for _, p in an}) != 1:
             continue
         (lemma, pos), *rest = sorted(an)
-        if rest:                                   # homonymous lemmas of one part of speech: unclear
+        if rest or lemma in GENERIC:               # homonymous lemmas of one part of speech: unclear
             continue
         senses = []
         for d in titles.get((lemma, WIKT_POS[pos]), []):
@@ -574,7 +579,7 @@ class ExpansionWiktionaryFromBundle(ExpansionFromBundle):
     words have Wiktionary synonyms (lexicon_terms); the entries' sense definitions are reference
     sources (`expansion@lexicon.<i>`), never student input."""
     name = "expansion_wiktionary_from_bundle"
-    version = "1"
+    version = "2"
 
     def check_spec(self, task, spec):
         from ..sample import SpecError
