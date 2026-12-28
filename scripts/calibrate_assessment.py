@@ -16,6 +16,9 @@ only) and reports the agreement:
         --endpoint configs/teachers/judge_sonnet.yaml --model anthropic/claude-sonnet-5.6 --n 50 \\
         --out $G/fb36-calibration
 
+--shares oversamples a verdict (e.g. the teacher's "correct" verdicts, which nothing else checks);
+only records whose every source may be sent to a hosted model are sampled (czech_gen.policy).
+
 Writes OUT/judged.jsonl (record id, teacher's and judge's assessments) and OUT/summary.json; the
 judge's responses are kept in OUT/infer (resumable).
 """
@@ -30,6 +33,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from czech_gen import policy
 from czech_gen.evaluation import student
 from czech_gen.interfaces import Reject
 from czech_gen.store import read_records
@@ -95,19 +99,26 @@ def main() -> int:
     ap.add_argument("--n", type=int, default=50)
     ap.add_argument("--seed", type=int, default=36)
     ap.add_argument("--max-cost", type=float, default=1.0, help="stop before sending if the estimate exceeds it")
+    ap.add_argument("--shares", default="correct=0.3,flawed=0.5,unusable=0.2",
+                    help="sample shares by teacher verdict, e.g. correct=0.6,flawed=0.3,unusable=0.1 to check the "
+                         "no-error verdicts")
+    ap.add_argument("--price", default="2,10", help="judge price per million input,output tokens for the estimate")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
 
     recs = [r for r in read_records(args.run).values() if r["task_id"] == "eval.response_errors"
-            and r["validation"]["status"] == "accepted" and r["generation"].get("route") == "student_teacher"]
-    picked = sample(recs, args.n, args.seed, {"correct": 0.3, "flawed": 0.5, "unusable": 0.2})
+            and r["validation"]["status"] == "accepted" and r["generation"].get("route") == "student_teacher"
+            and policy.hosted_problem(r) is None]          # only records a hosted judge may see
+    shares = {k: float(v) for k, v in (x.split("=") for x in args.shares.split(","))}
+    picked = sample(recs, args.n, args.seed, shares)
     gen = student.StudentAssessment(None)
     reqs = []
     for r in picked:
         q = gen.request(r)
         reqs.append({"id": r["record_id"].replace("/", "_"), "task": "calibration", **q})
     chars = sum(len(m["content"]) for q in reqs for m in q["messages"])
-    est = chars / 3.0 * 2e-6 + len(reqs) * 700 * 1e-5          # sonnet-class prices, rough
+    p_in, p_out = (float(x) * 1e-6 for x in args.price.split(","))
+    est = chars / 3.0 * p_in + len(reqs) * 700 * p_out
     print(f"{len(reqs)} requests, ~{chars / 3:.0f} prompt tokens, estimated ${est:.2f}", file=sys.stderr)
     if est > args.max_cost:
         raise SystemExit(f"estimate ${est:.2f} exceeds --max-cost {args.max_cost}")

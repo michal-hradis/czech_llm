@@ -1,0 +1,42 @@
+# Production (#33 expanded dataset, #36): eval.claim_alignment from the accepted production claim
+# verbalizations of the second campaign (prod2-derived: gen.data_to_text, route claims, 6,932
+# accepted), with one blind alignment by the production teacher (Gemma 4 31B IT FP8, our server,
+# prompt align-verify-1). Relations are known by construction (czech_gen/evaluation/alignment.py);
+# a record is kept only when the blind alignment agrees on every statement.
+# Trial (eval_claim_alignment.yaml, w2c36-align): 268 of 300 accepted (89 %); an independent
+# blind alignment by Claude Haiku 5.5 on the 177 allowed-source records reproduced 85 % of the
+# relations (rozpor / navíc / chybí >= 94 %, shoda 81 %, částečná shoda 57 %: the shoda/partial
+# boundary is the soft spot, docs/generation_evaluation.md).
+#
+#   G=$CZECH_CORPUS_DATA/generation
+#   uv run czech-gen sample      --config configs/generation/prod_claim_alignment.yaml --out $G/prod5-claim-alignment
+#   uv run czech-gen teacher-run --config configs/generation/prod_claim_alignment.yaml --out $G/prod5-claim-alignment
+#   uv run czech-gen generate    --config configs/generation/prod_claim_alignment.yaml --out $G/prod5-claim-alignment
+#   uv run czech-gen validate    --config configs/generation/prod_claim_alignment.yaml --out $G/prod5-claim-alignment
+name: prod-claim-alignment
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 3637
+source_rules: [wikipedia_body]
+
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 32                  # the shared server; raise when the campaign has it alone
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+
+tasks:
+  eval.claim_alignment:
+    # provisional: about half of the ~6,900 verbalized passages (one instance per document; 89 %
+    # trial yield), so the task stays beside eval.claim_coverage / eval.citation_check of the same
+    # texts instead of outweighing them
+    n: 3000
+    sampler: alignment_from_verbalized
+    generator: alignment_verifier
+    from_runs: [$CZECH_CORPUS_DATA/generation/prod2-derived]
+    select: {genre: [news, periodical, encyclopedic]}
+    max_per_component: 1000          # the upstream verbalizations decide which documents occur
+    merges: {0: 2, 1: 2, 2: 1}
+    missing: {0: 1, 1: 2, 2: 2, 3: 1}

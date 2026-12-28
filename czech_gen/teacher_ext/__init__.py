@@ -25,6 +25,8 @@
                   re-parsing with UDPipe)
 * taxonomy.py     cls.taxonomy_generate (categories named and assigned for a collection of passages)
 * entity_link.py  ext.entity_link, route teacher_checked (gold identity kept when the teacher agrees)
+* consolidate.py  sem.consolidate, route retrieved (a person's lead, windows of other documents naming them,
+                  a same-surname distractor; teacher consolidation with located quotes)
 * lexical.py      lex.word_sense, lex.lexical_relations, lex.expression_explain on dataset sentences
                   with Czech Wiktionary candidates and definitions (trial routes), and
                   hist.archaism_explain for words attested in Wiktionary with archaic labels
@@ -39,13 +41,13 @@ See docs/teacher_generation_ext.md for what each generator checks and its limits
 
 from __future__ import annotations
 
-from . import (agreement, agreement_transform, archaism, briefs, classify, entity_link, extract, generate, keywords, lexical,
+from . import (agreement, agreement_transform, archaism, briefs, classify, consolidate, entity_link, extract, generate, keywords, lexical,
                intruder_check, mentions, ner_scope, notes, ocr, orthography, rename, rewrite, schema, select_extract, shorten, summaries, taxonomy,
                topics, translation)
 
 MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics, translation, agreement, generate,
            extract, mentions, schema, rename, rewrite, notes, archaism, select_extract, agreement_transform, taxonomy,
-           briefs, entity_link, lexical, ner_scope, intruder_check)
+           briefs, entity_link, consolidate, lexical, ner_scope, intruder_check)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

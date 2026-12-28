@@ -1128,10 +1128,24 @@ recomputes it.
   used). The scores are in `$CZECH_CORPUS_DATA/resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz`.
 - **Score-file provenance.** A manifest next to the file (`*.manifest.json`) names the dataset
   version and build (sha256 of `build.json`), the split, the model and revision and the window
-  settings; every record carries the `text_sha1` of the scored text. The samplers refuse a file
-  without a manifest or one computed for a build other than the pool's, and skip a document whose
-  text hash differs. The v0.3 file got its manifest and hashes afterwards (`--add-provenance`, which
-  first checks every record's length and window offsets against the dataset text).
+  settings; every record carries the `text_sha1` of the scored text. The spec must name the scorer it
+  expects (`quality.scorer`: model, revision, window, max_windows). The run fails closed
+  (`QualityFileError`, checked when the run is set up and again per span) on a file without a
+  manifest, a scorer other than the spec's, a dataset version or build other than the pool's (a pool
+  without a build hash is refused too), or a scored document whose text no longer has the scored hash.
+  The hash is that of the full text: a source rule's cut (`wikipedia_body`) keeps it in
+  `doc["text_sha1"]`. Before this fix the check hashed the cut text, so every Wikipedia article with
+  an appendix heading was silently ineligible (the existing `prod4-writing` run was sampled so). The
+  score file's sha256 and manifest are part of the run fingerprint (`quality_files`). The v0.3 file
+  got its manifest and hashes afterwards (`--add-provenance`, which first checks every record's
+  length and window offsets against the dataset text).
+- **Overlapping targets** (`czech_gen/target_spans.py`). The routes with verbatim human targets
+  (`gen.continue`, `gen.text_from_brief`, `gen.text_from_brief_teacher`, `rw.expand_notes`) can pick
+  the same passage. In `prod4-writing`, 7.1k of the 25k `gen.text_from_brief` targets overlap a
+  `gen.continue` target by more than half of the shorter span. A sampler spec can skip passages that
+  overlap a target of earlier runs (`avoid_targets: {runs: [...], max_overlap: 0}`, `brief_from_document`
+  and `brief_source`); the export keeps one record per overlapping passage and at most N targets per
+  document (`target_overlap`, [instructions.md](instructions.md#training-export-czech_genpresentexportpy)).
 - **Continuation parameters.** `length=long` starts at a paragraph, so it never combines with
   `cut=mid_sentence`. A spec where some configured value has no compatible partner (for example a
   fixed `long` with a fixed `mid_sentence`) is refused when the run is set up; when both vary, an
@@ -1143,6 +1157,15 @@ limitations). Wikipedia and web text may be in the base model's pre-training dat
 `prod-export-v4` for other tasks are not avoided.
 Teacher-written, specific briefs for the same texts (the human text still the target) are
 `gen.text_from_brief_teacher` (#141, [teacher_generation_ext.md](teacher_generation_ext.md)).
+
+**Found summaries, deferred (#137).** A Wikipedia lead as the summary of the article body (lead
+removed from the input) is not a reliable pair in v0.3: of 9,780 articles with a 40–150-word lead
+and a 200–1,500-word body, the body states a median of 60 % of the lead's specific facts (digit
+groups, names; p25 41 %) and 45 % of its content words; all lead facts (3 or more) are in the body in
+5 % of the articles, and 316 articles (3 %) reach 90 % of the facts and 70 % of the content words.
+Leads add birth dates, alternative names and definitions the body does not repeat, so the target
+would teach unsupported summary content. News headline / perex ↔ article for `sum.title` is
+already the reverse direction of `gen.text_from_brief` and needs no new route.
 
 ## Spoken transcriptions with ASR noise (#28)
 
@@ -1210,10 +1233,19 @@ label set is always the full default set.
 
 ## Entities: normalization, linking and consolidation (#14)
 
-Three tasks of #14 section 1, all with checkable targets. Run configs:
-`configs/generation/det_entities.yaml` (the three default routes),
-`det_entity_normalize_synthetic.yaml` (synthetic normalization) and `entity_link_checked.yaml`
-(the teacher check of the linking route).
+Three tasks of #14 section 1. Production configs (provisional quotas, local production teacher
+for the teacher routes):
+
+| Config | Task / route | Quota | Teacher prompt |
+|---|---|---|---|
+| `det_entities.yaml` | `ext.entity_normalize` ud_gold, `sem.consolidate` synthetic | 3000, 1500 | none |
+| `det_entity_normalize_synthetic.yaml` | `ext.entity_normalize` synthetic | 600 | none |
+| `entity_link_checked.yaml` | `ext.entity_link` teacher_checked | 700 (all eligible) | `entity-link-check-1` (`entity_link_checked` v2) |
+| `consolidate_retrieved.yaml` | `sem.consolidate` retrieved | 800 (all eligible) | `consolidate-retrieved-2` (`consolidate_teacher` v1) |
+
+The heuristic-only gold route of `ext.entity_link` (`entity_link_gold`) stays for tests and
+diagnostics but is not a production route: an article's subject identity does not prove that
+the passage lets a reader choose, and the teacher check also catches wrong gold (below).
 
 **`ext.entity_normalize`** (`czech_gen/det/entity_normalize.py`). The answer gives each mention
 as written (verbatim, value-span anchored) and its normalized form, the name in the nominative.
@@ -1252,10 +1284,17 @@ in a passage and 2–6 candidate records (opaque ids). The answer is the matchin
 * Candidates are the first sentences of pool Wikipedia articles. They share a title apart from
   the qualifier (same_title, places and buildings only, by the first sentence), or they are
   people (life dates in the first sentence) who share a surname (same_surname).
+* People are titles of 2–4 capitalized words whose first sentence gives life dates after the
+  name ("(* 1950)", "(1878–1949)", "(* 3. února 1893 Praha", "(rozená X; * ...") and does not
+  describe a place. Version 2 accepts full dates and birth names, which doubled the eligible
+  articles (311 → 662).
 * The passage is a later paragraph of one candidate's article that mentions its own subject:
   * a person's surname stem, optionally with the given name. The occurrence is skipped when a
     different capitalized word precedes it, when it is followed by "&" or another capitalized
-    word, or when it comes after firm, street or prize words;
+    word, or when it comes after firm, street or prize words. An adjectival surname (Španělský,
+    Kinský) needs a singular adjectival ending (the stem with a noun ending is a land:
+    Španělska, Sasku, Dánsku), and plural forms (Kinských, Fürstenbergů, Novákové) are the
+    family, not the person (version 2; 7 of the 18 skips of the first trial were lands);
   * or the exact title of a place, not at a sentence start.
 * Gold is the article identity. With match=none the article is removed from the candidates, and
   people may be added for small groups.
@@ -1281,6 +1320,32 @@ its sources, and no value is picked. Distractor sources are never cited. The ans
 when no source is about the entity. Validation re-renders every source from the recipe's facts
 and recomputes the target.
 
+**`sem.consolidate`, route `retrieved`** (`czech_gen/teacher_ext/consolidate.py`, sampler
+`wiki_entity_bundle`, generator `consolidate_teacher`). Real passages of different documents
+about one person:
+
+* the lead (first sentences, 15–90 words) of a person article of the pool (role main);
+* windows (20–100 words, one prose paragraph: no lists, tables or bibliographies) of 1–3 other
+  Wikipedia articles of other split components that name the person's full title, found with
+  the #35 link recovery (`multihop.title_mentions`; role candidate). At least one window has a
+  field cue (a year, narodil, zemřel...). Names that are the title of several pool articles are
+  not used;
+* in 40 % of the bundles, the lead of another person with the same surname (role distractor).
+
+The fields are datum narození, místo narození, datum úmrtí, místo úmrtí, povolání. The target
+has the synthetic route's records plus `evidence`, the located quotes {údaj, hodnota, source_id,
+start, end, text} in the representation of the #35 grounded answers and the #36 claim
+verifier. Code checks every quote (located in the source it names), the states (shoda / jeden
+zdroj are set from the number of sources), dates against their quotes (year in every quote, a
+full date's day in one; compatible dates such as 1874 and 1874-03-12 are no conflict), places
+(inflected, in every quote) and occupations (a shared word, at most 12 words). Skipped, never
+retried: a distractor cited; a birth or death year of the person's own lead missing; a conflict
+that involves the person's own lead. In the first trial such conflicts were another person of
+the same name (Oldřich Černý * 1946 and a violinist * 1901), so only conflicts among the other
+sources are kept; real conflicts are rare and the synthetic route covers them.
+Whether a window is about the person is the teacher's judgement; full-name matches of
+homonyms (Karel Kraus 1920–2014 and Karel Kraus 1891–1944) were left uncited in the samples.
+
 **Trial on v0.3 train (bench-0.2 exclusions).**
 
 | Task | Route | Accepted | Rejected | Skipped | Mix |
@@ -1289,17 +1354,26 @@ and recomputes the target.
 | `ext.entity_normalize` | synthetic | 200 | 0 | 0 | 130 all_mentions, 70 given_mention |
 | `ext.entity_link` | gold | 300 | 0 | 0 | present 244, none 56; same_surname 244, same_title 56 |
 | `ext.entity_link` | teacher_checked (Gemma 4 31B, OpenRouter) | 293 | 0 | 18 | The 18 skipped are 12 "none", 5 another id and 1 "unclear". Cost about $0.06. |
+| `ext.entity_link` | teacher_checked v1 (local Gemma 4 31B FP8, w2e14) | 293 | 0 | 18 | the same 311 instances and outcome as on OpenRouter; 7 skips were lands of territorial surnames (fixed in v2) |
+| `ext.entity_link` | teacher_checked v2 (local, w2e14) | 570 | 0 | 30 | 600 of 662 eligible; present 458 (same_surname 409), none 112. Skips: context without overlapping facts ("unclear", 6), a relative or namesake with the same name (gold wrong: Horáček ml., Harcourt's father), the place vs. its castle |
 | `sem.consolidate` | synthetic | 300 | 0 | 0 | 150 person, 150 association; 171 with conflicts, 187 with a distractor |
+| `sem.consolidate` | retrieved (local, w2e14, prompt 2) | 736 | 20 | 17 | all 773 eligible; 417 of 1049 mention windows cited; shoda: povolání 350, datum narození 17, datum úmrtí 42; 0 conflicts kept; skips: 6 conflicts with the own lead, 11 missing lead years |
 
-The pool's Wikipedia groups are small: 27k documents gave 311 linking instances, which is close
-to everything available. Linking therefore needs more candidate sources before it can scale.
+A teacher-checked linking record is kept only when a teacher answering without the gold agrees,
+so the gold of the kept records is confirmed twice; ambiguous contexts are skipped, not labelled.
 
-**Not done yet.**
-* Aliases, historical spellings and alternative place names: there is no verified
-  correspondence list.
-* Ambiguous linking contexts: there is no checkable gold.
-* Teacher consolidation of real retrieved documents (#35).
-* Linking candidates other than Wikipedia first sentences.
+**Not done yet, and why.**
+* Aliases, historical spellings and alternative place names: the pool has no redirect or alias
+  list. Wikipedia leads state some (německy 363, dříve 162, latinsky 107, rodným jménem 48
+  leads of 27.5k), but an occurrence of an alias in another document (Neustadt, Beneschau) is
+  not shown to be that place; a route would need a teacher check like linking. Deferred.
+* Organizations in normalization: the usable UD documents have 36 NameType=Com tokens (mostly
+  PUD company names); organization names with common nouns (Národní divadlo) carry no NameType,
+  so targets would be incomplete. Deferred.
+* More linking candidates: the raw cs Wikipedia dump (parquet, no redirects) would give
+  candidates for many more pool articles, but its articles are outside the v0.3 split and the
+  record validation reads every source from the pool; it needs a pool-level decision on how
+  such candidate-only documents get split units. Deferred.
 
 ## Not generated here, and other limits
 

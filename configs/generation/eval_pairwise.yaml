@@ -1,0 +1,38 @@
+# Pairwise comparison under explicit criteria (#36): eval.pairwise_compare on the real student
+# candidates of eval_student.yaml (the answers of D and the #137 runs A and B to presented requests
+# of accepted v0.3 train records, scripts/student_candidates.py). Content criteria (správnost,
+# úplnost, přesnost) only for upstream tasks with one correct answer, from the exact assessment;
+# requirement clauses of the request for every task. Deterministic, no teacher. Smoke: the pilot
+# candidates predate the #143 split manifest, so a production run needs candidates generated from
+# a real student-train split (the sampler refuses candidates without that provenance in production).
+#
+#   G=$CZECH_CORPUS_DATA/generation
+#   uv run czech-gen sample   --config configs/generation/eval_pairwise.yaml --out $G/w2c36-pairwise
+#   uv run czech-gen generate --config configs/generation/eval_pairwise.yaml --out $G/w2c36-pairwise
+#   uv run czech-gen validate --config configs/generation/eval_pairwise.yaml --out $G/w2c36-pairwise
+name: eval-pairwise
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 37
+source_rules: [wikipedia_body]
+tasks:
+  eval.pairwise_compare:
+    n: 600
+    sampler: student_pair
+    generator: pairwise_labels
+    from_runs:
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-local
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-teacher
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-topup-local
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-topup-teacher
+      - $CZECH_CORPUS_DATA/generation/fb36-upstream/prod3-topup-rag
+    candidates: [$CZECH_CORPUS_DATA/generation/fb36-candidates/candidates.jsonl]
+    with_correct: 0.15
+    prefer_different: 0.7
+    ties: 0.3                        # both meet every criterion: mostly a format clause both keep
+    content: {0: 1, 1: 3, 2: 2}
+    max_errors: 5
+    max_words: 1200
+    max_per_component: 10

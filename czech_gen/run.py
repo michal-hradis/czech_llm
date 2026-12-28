@@ -94,16 +94,31 @@ def run_mode(cfg: dict) -> str:
     return mode
 
 
+def evaluated_benchmarks(cfg: dict) -> tuple[str, ...]:
+    """`evaluates_benchmarks: [teacher-routes-0.2]`: the registered benchmark case sets whose own
+    documents this run reads (the benchmark's teacher runs, #142). Only a held-out evaluation run
+    (purpose heldout_evaluation: validation split only, never training data) may state it; every
+    other registered extra manifest still applies, and exports always apply all of them."""
+    names = cfg.get("evaluates_benchmarks") or []
+    if isinstance(names, str) or not all(isinstance(x, str) and x for x in names):
+        raise ExclusionError("evaluates_benchmarks must be a list of benchmark versions")
+    if names and heldout.run_purpose(cfg) != heldout.EVALUATION:
+        raise ExclusionError(f"evaluates_benchmarks {names}: only a purpose: {heldout.EVALUATION} run may read "
+                             "the documents of a registered benchmark")
+    return tuple(sorted(names))
+
+
 def load_exclusions(cfg: dict) -> Exclusions:
     mode = run_mode(cfg)
+    exempt = evaluated_benchmarks(cfg)
     if "exclusions_fixture" in cfg:
         if mode != "smoke":
             raise ExclusionError("exclusions_fixture is only allowed with mode: smoke")
         fx = cfg["exclusions_fixture"]
-        return Exclusions.fixture(cfg["dataset_version"], **fx).with_extra()
+        return Exclusions.fixture(cfg["dataset_version"], **fx).with_extra(exempt=exempt)
     if not cfg.get("exclusions"):
         raise ExclusionError("no exclusion manifest configured (exclusions: benchmark/<version>/exclusions.json)")
-    return Exclusions.load(cfg["exclusions"]).with_extra()     # + registered extra benchmarks (#142)
+    return Exclusions.load(cfg["exclusions"]).with_extra(exempt=exempt)   # + registered extra benchmarks (#142)
 
 
 
@@ -229,7 +244,27 @@ class Run:
                if getattr(self.pool, "resources", None) else {}),
             **({"pool": pool_filter(self.cfg)} if pool_filter(self.cfg) else {}),
             **({"purpose": self.purpose} if self.purpose != "training" else {}),
+            **({"quality_files": self.quality_files()} if self.quality_files() else {}),
+            **({"evaluates_benchmarks": list(evaluated_benchmarks(self.cfg))} if self.cfg.get("evaluates_benchmarks") else {}),
         }
+
+    def quality_files(self) -> dict:
+        """The corpus quality score files of the specs (`quality.file`, #137): their sha256 and
+        manifest, so that a run resumed or validated with other scores no longer matches its
+        fingerprint."""
+        from .det.tool_annotation import data_path, file_sha256
+        from .det.writing import manifest_path
+        out = {}
+        for spec in self.specs.values():
+            f = (spec.get("quality") or {}).get("file")
+            if f and f not in out:
+                p = data_path(f)
+                if not p.exists():
+                    raise ValueError(f"quality file {p} does not exist")
+                out[f] = {"sha256": file_sha256(str(p)),
+                          "manifest": json.loads(manifest_path(p).read_text(encoding="utf-8"))
+                          if manifest_path(p).exists() else None}
+        return out
 
     def provenance(self, store: RunStore) -> dict:
         return {"run_fingerprint": store.fingerprint, "dataset_version": self.pool.dataset_version,

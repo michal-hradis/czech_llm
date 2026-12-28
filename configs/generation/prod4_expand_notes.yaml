@@ -1,0 +1,30 @@
+# rw.expand_notes by reverse construction (#34, #137, #141), production, dataset v0.3: the notes are
+# the explicit atomic claims of the accepted ext.atomic_claims records of prod3-teacher (Gemma 4 31B,
+# already generated), the target is the human paragraph verbatim. No teacher call, so the run does
+# not wait for the #142 teacher selection. The grounded notes-to-text route of the writing family:
+# every sentence of the paragraph states an explicit claim and every number of the paragraph is in
+# the notes (czech_gen/teacher_ext/notes.py), unlike gen.text_from_brief_teacher, whose target may
+# add facts.
+# n: every eligible record (claim_types all, contemporary, one paragraph of 2-8 sentences, the claims
+# cover every sentence and number). Measured on prod3-teacher: 346 of its 5,227 accepted claim
+# records qualify (26k target words), validated without problems. A small supplement, no separate
+# quota (#137); more needs new ext.atomic_claims records with claim_types all.
+#
+#   uv run czech-gen sample   --config configs/generation/prod4_expand_notes.yaml --out $G/prod4-expand-notes
+#   uv run czech-gen generate --config configs/generation/prod4_expand_notes.yaml --out $G/prod4-expand-notes
+#   uv run czech-gen validate --config configs/generation/prod4_expand_notes.yaml --out $G/prod4-expand-notes
+name: prod4-expand-notes
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1414
+upstream_runs: [prod3-teacher]          # a sibling of the output directory: $G/prod3-teacher
+tasks:
+  rw.expand_notes:
+    n: 3000
+    from_task: ext.atomic_claims
+    sampler: notes_from_claims
+    generator: expand_notes_original
+    parameters:
+      ordered: {choice: {true: 2, false: 1}}

@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**132 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**134 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -20,11 +20,11 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [translation](#translation) | 5 | 1 | 1 |
 | [generation](#generation) | 11 | 3 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
-| [evaluation](#evaluation) | 5 | 4 | 0 |
+| [evaluation](#evaluation) | 7 | 6 | 0 |
 
-Generation method: annotation 9, deterministic 33, hybrid 73, teacher 16, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 45, reference+judge 13, reference+silver 9, reference+silver+judge 2, silver 39, silver+judge 8.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 7, `labels` 18, `ordering` 1, `ranking` 1, `records` 24, `segmentation` 3, `spans` 13, `text` 25, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 9, deterministic 34, hybrid 74, teacher 16, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 46, reference+judge 13, reference+silver 9, reference+silver+judge 2, silver 40, silver+judge 8.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 7, `labels` 18, `ordering` 1, `ranking` 1, `records` 26, `segmentation` 3, `spans` 13, `text` 25, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -4205,14 +4205,15 @@ Merge what several sources (records or short passages) say about one named entit
 |---|---|
 | Priority / feasibility | P2 / high |
 | Inputs | `entity`: the entity's name in the nominative (part of the instruction); `fields`: the fields to fill, comma-separated (part of the instruction); `sources`: 2-5 sources with fixed ids (Z1.., A.., 1..): key-value records and/or passages of 1-6 sentences |
-| Sources | resources: `dataset_contemporary`; select: source: wikipedia; unit: multi_document; length: 15–300 words. Route synthetic: the bundle is drawn in code from explicit tables (the rename.py name table, towns with their locatives, occupations, invented associations); the sampled document is only the sampling unit (none of its text is used). Real retrieved documents with teacher-assisted consolidation are a later route. |
+| Sources | resources: `dataset_contemporary`; select: source: wikipedia; unit: multi_document; length: 15–300 words. Route synthetic: the bundle is drawn in code from explicit tables (the rename.py name table, towns with their locatives, occupations, invented associations); the sampled document is only the sampling unit (none of its text is used). Route retrieved: real passages of different documents about one person (the lead of the person's Wikipedia article, windows of other articles naming the person, the lead of another person with the same surname). |
 | Canonical target | `records` – One record per field of the schema, in schema order: údaj (the field name), hodnota (the normalized value: dates as YYYY-MM-DD, places, names and occupations in the nominative, numbers in digits; null when no source gives it), zdroje (the ids of every source about the entity that gives this value, in input order) and stav: shoda (two or more sources agree, also when worded differently), jeden zdroj, rozpor (sources disagree: one record per value with its own sources, in order of first appearance; no value is preferred) or neuvedeno (hodnota null, zdroje empty). Sources about another entity are never cited. [] when no source is about the entity. |
 | Representations | **json** (default), markdown_table, lines |
 | Generation | **deterministic** – Facts of the target entity are drawn in code and distributed over 2-4 sources (each field to 1-3 sources, 0-2 fields to none), 0-2 fields get a different value (a nearby date or number, another town) in part of their sources, and 0-1 source describes a similar entity with its own values. Records show dates in digits or ISO and values in the nominative; passages use template sentences that inflect names and towns and write dates in words. The target is computed from the facts (czech_gen/det/consolidate.py). |
+| Route `retrieved` | **teacher** – Real passages: the lead of a person article of the pool, windows of 1-3 other documents naming the person's full name (a link recovered from the text; names shared by several pool articles are not used) and, in part of the bundles, the lead of another person with the same surname. A teacher consolidates the fixed person fields with an exact quote per cited source; code checks the quotes, the states, date and place values against their quotes, and skips answers citing the other person or missing the life years of the person's own lead (czech_gen/teacher_ext/consolidate.py). Whether a window is about the person is the teacher's judgement. |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `entity_kind` (person, association) – person: datum narození, místo narození, povolání, bydliště, datum úmrtí; association: rok založení, sídlo, předseda, počet členů, činnost; `source_format` (records, passages, mixed); `entity_present` (True, False) – false: every source is about another entity with a similar name; the answer is []; `n_sources` (1-5); `conflicts` (0-2) – fields on which the sources disagree; `distractor` (True, False) – a source about a similar but different entity (the same surname, a relative, another association of the same kind)
+**Parameters:** `entity_kind` (person, association) – person: datum narození, místo narození, povolání, bydliště, datum úmrtí (route retrieved: datum narození, místo narození, datum úmrtí, místo úmrtí, povolání); association: rok založení, sídlo, předseda, počet členů, činnost; `source_format` (records, passages, mixed); `entity_present` (True, False) – false: every source is about another entity with a similar name; the answer is []; `n_sources` (1-5); `conflicts` (0-2) – fields on which the sources disagree; `distractor` (True, False) – a source about a similar but different entity (the same surname, a relative, another association of the same kind)
 
 **Validation:** target – sources re-rendered from the recorded facts; target recomputed from the facts; cited ids exist and are not distractor sources; null exactly for neuvedeno. Format – JSON parse; schema valid. Metric – record-level exact match; value accuracy per field; source-attribution F1; conflict recall (both values reported); false-merge rate of distractor sources.
 
@@ -4220,10 +4221,10 @@ Merge what several sources (records or short passages) say about one named entit
 
 **Instruction seeds:**
 
-- „Sluč informace o entitě „{entity}“ z uvedených zdrojů. Pro každý z údajů {fields} uveď hodnotu, identifikátory zdrojů, které ji uvádějí, a stav (shoda, jeden zdroj, rozpor, neuvedeno). Když se zdroje rozcházejí, uveď každou hodnotu zvlášť se svými zdroji a nevybírej mezi nimi. Zdroje o jiných osobách nebo spolcích nepoužívej. Data piš ve tvaru RRRR-MM-DD, jména a místa v 1. pádě.“ *(explicit_output)*
+- „Sluč informace o entitě „{entity}“ z uvedených zdrojů. Pro každý z údajů {fields} uveď hodnotu, identifikátory zdrojů, které ji uvádějí, a stav (shoda, jeden zdroj, rozpor, neuvedeno). Když se zdroje rozcházejí, uveď každou hodnotu zvlášť se svými zdroji a nevybírej mezi nimi. Zdroje o jiných osobách nebo spolcích nepoužívej. Data piš ve tvaru RRRR-MM-DD (když zdroje uvádějí jen rok, tak RRRR), jména a místa v 1. pádě.“ *(explicit_output)*
 - „Dej dohromady, co zdroje říkají o „{entity}“ (údaje: {fields}). U každé hodnoty uveď, ze kterých zdrojů pochází; rozpory nech viditelné a chybějící údaje označ jako neuvedeno.“ *(descriptive)*
-- „Mám několik záznamů a textů a potřebuju z nich jeden souhrnný záznam o „{entity}“ – {fields}. Ke každé hodnotě připiš zdroje a stav (shoda / jeden zdroj / rozpor / neuvedeno). Pozor, některé zdroje můžou být o někom jiném. Data jako RRRR-MM-DD, jména a místa v 1. pádě.“ *(user_request)*
-- „Konsolidace údajů ({fields}) o „{entity}“ ze zdrojů: hodnota, zdroje, stav (shoda, jeden zdroj, rozpor, neuvedeno); data RRRR-MM-DD, jména a místa v 1. pádě.“ *(terse)*
+- „Mám několik záznamů a textů a potřebuju z nich jeden souhrnný záznam o „{entity}“ – {fields}. Ke každé hodnotě připiš zdroje a stav (shoda / jeden zdroj / rozpor / neuvedeno). Pozor, některé zdroje můžou být o někom jiném. Data jako RRRR-MM-DD (nebo jen rok), jména a místa v 1. pádě.“ *(user_request)*
+- „Konsolidace údajů ({fields}) o „{entity}“ ze zdrojů: hodnota, zdroje, stav (shoda, jeden zdroj, rozpor, neuvedeno); data RRRR-MM-DD, případně jen RRRR, jména a místa v 1. pádě.“ *(terse)*
 
 **Example 1** (representation `json`; entity_kind: person; source_format: mixed; entity_present: True; n_sources: 4; conflicts: 1; distractor: True):
 
@@ -7729,11 +7730,11 @@ Write the brief (assignment) a finished human text could have been commissioned 
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`; select: text_origin: born_digital, transcription; genre: news, encyclopedic, web, fiction, nonfiction; unit: document_excerpt; length: 40–450 words. The document selection and target spans of gen.text_from_brief (Wikipedia leads and sections, BUT-LCC news and web pages, the corpus quality band) and, for the instruction and constraints styles, the opening prose paragraphs of pre-1945 Wikisource works (stories, essays, letters, speeches; verse is excluded by paragraph length). A hosted teacher gets only sources whose redistribution is allowed (the run's redistribution list); BUT-LCC texts need a local teacher. |
 | Canonical target | `text` – The brief in Czech: a paragraph for instruction, constraints and summary; "- " lines for key_points; numbered "1. " lines for outline. It states no length (the student instruction's length clause is computed from the human text). |
 | Representations | **plain** (default) |
-| Generation | **teacher** – The teacher reads the text and writes the brief in the requested style and detail (czech_gen/teacher_ext/briefs.py, brief_teacher). Checks in code: no word 8-gram shared with the text and at most 20 % of the brief's content-word 4-grams; every number and capitalised name of the brief in the text, title or heading (by stem); length per style and detail (words, items, sentences) and well below the text's; no reference to the text or a source, no length requirement; requests for instruction and constraints, statements for summary and points; Czech script, no English. |
+| Generation | **teacher** – The teacher reads the text and writes the brief in the requested style and detail (czech_gen/teacher_ext/briefs.py, brief_teacher). Checks in code: no word 8-gram shared with the text and at most 20 % of the brief's content-word 4-grams; every number and capitalised name of the brief in the text, title or heading (by stem); length per style and detail (words, items, sentences) and well below the text's; no reference to the text or a source, no length requirement; requests for instruction and constraints, statements for summary and points; Czech script, no English. Fulfilment (brief-5): grounded briefs name 40 / 60 % of the text's names and numbers at medium / high detail, low detail only for fact-sparse texts and without requests for ungiven specifics; points, items and summary sentences anchored in the text and in its order; claimed form (dialogue, quotations, first person, addressing the reader, questions, numbers) met by the text. |
 | Evaluation | silver, judge – a judge on a sample: does the text fulfil the brief, and how much of the text is not inferable from it |
 | Benchmark candidate | no |
 
-**Parameters:** `brief_style` (key_points, instruction, outline, summary, constraints) – key_points = 3-8 points the text covers; instruction = a 1-4 sentence request (kind of text, topic, reader or purpose); outline = a plan, one item per part; summary = a 1-3 sentence abstract to expand; constraints = a request plus requirements on form the text meets (audience, tone, register, addressing the reader, things avoided); `detail` (low, medium, high) – low = topic, kind and purpose only; medium = the main points with a few facts; high = most facts a writer could not invent; `text_type` (news_article, encyclopedia_lead, encyclopedia_section, web_article, prose_work) – the kind of the human text (from its source); `length` (short, medium, long) – the human text's word count class: short <= 120, medium 121-250, long 251-450 words
+**Parameters:** `brief_style` (key_points, instruction, outline, summary, constraints) – key_points = 3-8 points the text covers; instruction = a 1-4 sentence request (kind of text, topic, reader or purpose); outline = a plan, one item per part; summary = a 1-3 sentence abstract to expand; constraints = a request plus requirements on form the text meets (audience, tone, register, addressing the reader, things avoided); `detail` (low, medium, high) – low = topic, kind and purpose only; medium = the main points with a few facts; high = most facts a writer could not invent; `text_type` (news_article, encyclopedia_lead, encyclopedia_section, web_article, prose_work) – the kind of the human text (from its source); `length` (short, medium, long) – the human text's word count class: short <= 120, medium 121-250, long 251-450 words; `grounding` (grounded, open) – from the text type: grounded = a factual text (news, encyclopedia, web) whose facts a writer cannot invent (the brief names them, more with more detail); open = a literary work (prose_work), a creative request whose details the writer invents
 
 **Validation:** target – not copied from the text (word 8-grams; content-word 4-grams); names and numbers grounded in the text; length of the style and detail; no meta reference; no length requirement. Format – non-empty Czech text; list styles as list lines. Metric – judge (the text fulfils the brief; facts of the text not in the brief); copy rate; acceptance by gate.
 
@@ -7779,7 +7780,7 @@ Write a whole text from a specific brief - a list of points, a request naming th
 | Evaluation | reference, judge – the human text is a reference only; a judge rates fulfilment of the brief, genre, fluency and length, and facts not in the brief (detail low) |
 | Benchmark candidate | no |
 
-**Parameters:** `brief_style` (key_points, instruction, outline, summary, constraints); `detail` (low, medium, high) – how much of the text the brief gives; not stated (the input shows it); `text_type` (news_article, encyclopedia_lead, encyclopedia_section, web_article, prose_work) – stated for key_points, outline and summary; the request of instruction and constraints names the kind of text itself; `length` (short, medium, long) – always stated, computed from the target's word count: short <= 120, medium 121-250, long 251-450 words
+**Parameters:** `brief_style` (key_points, instruction, outline, summary, constraints); `detail` (low, medium, high) – how much of the text the brief gives; not stated (the input shows it); `text_type` (news_article, encyclopedia_lead, encyclopedia_section, web_article, prose_work) – stated for key_points, outline and summary; the request of instruction and constraints names the kind of text itself; `length` (short, medium, long) – always stated, computed from the target's word count: short <= 120, medium 121-250, long 251-450 words; `grounding` (grounded, open) – the upstream brief's: grounded = a factual text, the brief names its main facts (low detail a minority); open = a creative request for a literary text; not stated (the input shows it)
 
 **Validation:** target – the target is the upstream text verbatim (its source span); the input is the upstream brief; the brief passes the brief gates; the length class matches the target's word count. Format – non-empty plain text. Metric – judge (fulfils the brief; genre and register; fluency; length; invented detail beyond the brief); perplexity of the reference.
 
@@ -8135,6 +8136,8 @@ Shared rules:
 | [`eval.instruction_compliance`](#evalinstruction_compliance--kontrola-dodržení-pokynů-zadání) | Kontrola dodržení pokynů zadání | 2 | `labels` | deterministic |  |
 | [`eval.claim_coverage`](#evalclaim_coverage--pokrytí-referenčních-tvrzení-v-textu) | Pokrytí referenčních tvrzení v textu | 1 | `labels` | teacher |  |
 | [`eval.citation_check`](#evalcitation_check--kontrola-citací-a-nepodložených-tvrzení) | Kontrola citací a nepodložených tvrzení | 1 | `labels` | teacher |  |
+| [`eval.claim_alignment`](#evalclaim_alignment--párování-tvrzení-dvou-zdrojů) | Párování tvrzení dvou zdrojů | 1 | `records` | hybrid |  |
+| [`eval.pairwise_compare`](#evalpairwise_compare--porovnání-dvou-odpovědí-podle-kritérií) | Porovnání dvou odpovědí podle kritérií | 1 | `records` | deterministic |  |
 
 ### `eval.response_errors` – Nalezení chyb v odpovědi
 
@@ -8409,3 +8412,111 @@ Output:
 **Limitations:** Only the composition's own facts occur: the other source is unrelated, so a wrong citation is easy to see, and a sentence never mixes a supported and an unsupported fact. The verbalization is checked for numbers and dates only, not by a judge.
 
 Related: `eval.claim_coverage`, `sem.claim_verify`, `ret.grounded_answer`, `sum.faithfulness_check`
+
+### `eval.claim_alignment` – Párování tvrzení dvou zdrojů
+
+Given reference claims (A) and the statements of another text (B), say for each statement whether it states the same as one or more claims, overlaps them only partly, contradicts a claim or adds information no claim has, and list the claims no statement covers; supports semantic deduplication, coverage and conflict detection across differently worded claims.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / medium |
+| Inputs | `claims`: 2-9 reference claims with ids A1, A2, ... (standalone Czech sentences, a reference statement may join two claims); `statements`: 2-8 statements with ids B1, B2, ...: consecutive sentences of one text in its order (a pronoun may refer to an earlier statement); a statement may join two sentences |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `teacher_llm`; select: genre: news, periodical, encyclopedic; unit: passage; length: 30–200 words. Built from a verbalized claim subset (gen.data_to_text, route claims) of a claim annotation of a real passage (ext.atomic_claims): the claims are the annotation's claims, the statements the teacher's sentences, each written from one known fact (a kept claim, an unstated claim, a contradicting edit of a claim). The relations are known from the construction; adjacent sentences are joined into one statement and two claims into one reference statement to make many-to-one equivalences and partial overlaps. |
+| Canonical target | `records` – One record per statement in input order, then one per uncovered claim in claim order. Fields: výrok (the statement's id, or the claim's id for chybí), vztah (shoda: says the same as the listed claims together, in any wording; částečná shoda: shares content with them but one says something the other does not; rozpor: cannot be true together with the listed claim; navíc: no claim says anything it states, which is not a contradiction; chybí: a claim no statement states, fully or in part), odpovídá (the ids of the related claims in claim order; [] for navíc and chybí). |
+| Representations | **json** (default) |
+| Generation | **hybrid** – Projection of an accepted gen.data_to_text record (route claims): kept claims give shoda, the contradicting edit rozpor with its original claim, unstated claims navíc, left-out claims chybí; two adjacent sentences of kept claims joined give shoda with both claims, a kept and an unstated sentence joined give částečná shoda, and two kept claims joined as one reference statement with only the first one's sentence kept (the last sentence of the text dropped) give částečná shoda. One blind teacher call aligns the displayed lists without the construction; the record is kept only when every relation and claim list agrees (unclear answers and disagreements are skipped, never retried). |
+| Evaluation | silver – the claims and sentences are a teacher's; the relations are known by construction and confirmed by a blind alignment |
+| Benchmark candidate | no |
+
+**Parameters:** `n_merged` (0-2) – statements or reference claims made by joining two (equivalence to several claims, partial overlap); not stated; `n_missing` (0-3) – reference claims no statement covers; not stated; `n_conflicts` (0-1) – statements that contradict a claim; not stated; `n_new` (0-2) – statements with information no claim has; not stated
+
+**Validation:** target – every statement once, in input order, then the uncovered claims; the relations and claim lists recomputed from the construction and the upstream verbalization; the blind alignment equals the construction. Format – JSON parse; schema valid; ids exist. Metric – per-statement relation accuracy; claim-list exact match; recall of rozpor and chybí.
+
+**Empty / no-change cases:** Every claim covered and nothing added (only shoda), and a statement equivalent to two claims together. (share 0.2)
+
+**Instruction seeds:**
+
+- „Porovnej výroky s referenčními tvrzeními. U každého výroku urči, zda říká totéž co jedno nebo více tvrzení (shoda), zda se s nimi shoduje jen zčásti (částečná shoda), zda je s některým v rozporu (rozpor), nebo zda přináší informaci, kterou žádné tvrzení nemá (navíc). Nakonec uveď tvrzení, která žádný výrok nepokrývá (chybí).“ *(descriptive)*
+- „Spáruj výroky s tvrzeními: shoda, částečná shoda, rozpor, navíc, chybí.“ *(terse)*
+- „Mám seznam tvrzení a text rozdělený na výroky. Zjisti, co z toho je totéž jen jinými slovy, co se překrývá jen zčásti, co si odporuje, co je v textu navíc a co v něm chybí.“ *(user_request)*
+- „Ke každému výroku napiš jeho vztah k tvrzením (shoda, částečná shoda, rozpor, navíc) a identifikátory tvrzení, k nimž se vztahuje; tvrzení, která žádný výrok neobsahuje ani zčásti, uveď jako chybí. To, že výrok něco neuvádí, není rozpor.“ *(explicit_output, held out)*
+
+**Example 1** (representation `json`; n_merged: 1; n_missing: 1; n_conflicts: 1; n_new: 1):
+
+```text
+{
+ "claims": {
+  "A1": "Továrna v Olomouci zaměstná 300 lidí.",
+  "A2": "Výroba v továrně začne v lednu.",
+  "A3": "Investice dosáhla dvou miliard korun.",
+  "A4": "Továrnu postavila firma Kovo."
+ },
+ "statements": {
+  "B1": "Firma Kovo postavila v Olomouci továrnu. Práci v ní najde 300 lidí.",
+  "B2": "Výrobu chce firma zahájit v březnu.",
+  "B3": "Továrna bude vyrábět součástky pro auta."
+ }
+}
+```
+
+Output:
+
+```text
+[{"výrok": "B1", "vztah": "shoda", "odpovídá": ["A1", "A4"]}, {"výrok": "B2", "vztah": "rozpor", "odpovídá": ["A2"]}, {"výrok": "B3", "vztah": "navíc", "odpovídá": []}, {"výrok": "A3", "vztah": "chybí", "odpovídá": []}]
+```
+
+**Limitations:** Only the composition's own facts occur: equivalences are a teacher's rewording of one claim (or two joined), partial overlaps are made by joining, and the claims of one passage can overlap, so a blind alignment that relates a left-out claim to a stated one skips the record. Real cross-document pairs (two reports of one event) and graded uncertainty are not generated; ambiguous alignments are skipped rather than labelled uncertain.
+
+Related: `eval.claim_coverage`, `sem.shared_unique`, `sem.consolidate`, `sem.paraphrase_identify`, `ext.atomic_claims`
+
+### `eval.pairwise_compare` – Porovnání dvou odpovědí podle kritérií
+
+Given a task request, two responses (A, B) and explicit evaluation criteria, decide for each criterion which responses meet it and localize each response's errors under that criterion; criteria not listed are not judged.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `request`: the complete task prompt: instruction and input, as presented to a student model; `response_a`: response A: a real student model's answer, or the correct answer; `response_b`: response B: another student model's answer to the same request, or the correct answer; `criteria`: 1-4 criteria with ids k1, ...: content criteria (correctness, completeness, nothing extra) and requirement clauses quoted verbatim from the request (format, length, number of items, line breaks) |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. As eval.response_errors (candidate student): requests and correct answers are #24 presentations of accepted upstream records, the responses are answers of small student models to exactly that request (scripts/student_candidates.py); the sources are the upstream record's. |
+| Canonical target | `records` – One record per criterion in input order: kritérium (its id), A and B (splněno / nesplněno), chyby_A and chyby_B (the response's errors under this criterion: „úryvek“ → „oprava“, „úryvek“ navíc, chybí „text“, or a short statement of a broken requirement such as „3 věty“; [] when met). Content criteria use the errors against the one correct answer (exact upstream tasks only): správnost every content error, úplnost omissions and missed corrections, nic navíc extra content and unwanted changes. An equivalent rendering of the correct answer (other key order or spacing) meets the content criteria. A limit is met by a shorter answer. |
+| Representations | **json** (default) |
+| Generation | **deterministic** – Two candidates of the same presented request (different students, or a student and the correct answer). Content errors come from the exact assessment of eval.response_errors (czech_gen/evaluation/student.py student_errors); requirement clauses are the checkable clauses of eval.instruction_compliance (czech_gen/evaluation/compliance.py), checked on both responses and on the correct answer, which must meet them all. Free-text upstream tasks get requirement criteria only (no content criterion without an exact answer). |
+| Evaluation | reference – gold upstream tasks only for content criteria; requirement checks are mechanical |
+| Benchmark candidate | no |
+
+**Parameters:** `source_task` (task id of the upstream record) – metadata: the task of the request; `n_criteria` (1-4) – number of criteria; the input shows it; `outcome` (a_better, b_better, tie_both_meet, tie_both_fail, mixed) – metadata: A fails a strict subset of the criteria B fails (a_better) or the reverse; both meet all; both fail the same criteria; each fails one the other meets (mixed)
+
+**Validation:** target – labels and errors recomputed from the candidates and the correct answer; every requirement clause verbatim in the request; the correct answer meets every requirement; met exactly when no error is listed. Format – JSON parse; schema valid; every criterion once. Metric – per-criterion label accuracy; preference accuracy; error localization F1.
+
+**Empty / no-change cases:** Both responses meet every criterion (tie), or both fail the same one. (share 0.25)
+
+**Instruction seeds:**
+
+- „Porovnej obě odpovědi na zadání podle uvedených kritérií. U každého kritéria urči, zda ho odpověď A a odpověď B splňuje, a vypiš chyby, kvůli kterým ho nesplňuje. Jiná hlediska než uvedená kritéria neposuzuj.“ *(descriptive)*
+- „Která z odpovědí splňuje jednotlivá kritéria?“ *(terse)*
+- „Mám dvě odpovědi na stejné zadání. Projdi kritéria jedno po druhém a řekni mi, která odpověď je splňuje a kde má která chyby.“ *(user_request)*
+- „Pro každé kritérium napiš „splněno“, nebo „nesplněno“ zvlášť pro odpověď A a pro odpověď B a u nesplněného kritéria uveď chybná místa dané odpovědi. Posuzuj jen uvedená kritéria; omezení typu „nejvýše“ splňuje i kratší odpověď.“ *(explicit_output, held out)*
+
+**Example 1** (representation `json`; source_task: corr.diacritics_restore; n_criteria: 2; outcome: a_better):
+
+```text
+{
+ "request": "Doplň do textu chybějící diakritiku.\n\nText:\nKarel Capek napsal hru R.U.R. v roce 1920.",
+ "response_a": "Karel Čapek napsal hru R.U.R. v roce 1920.",
+ "response_b": "Karel Capek napsal hru R.U.R. v roce 1920.",
+ "criteria": {
+  "k1": "Odpověď nic nevynechává: obsahuje vše, co zadání požaduje.",
+  "k2": "Odpověď neobsahuje nic, co tam nepatří."
+ }
+}
+```
+
+Output:
+
+```text
+[{"kritérium": "k1", "A": "splněno", "B": "nesplněno", "chyby_A": [], "chyby_B": ["„Capek“ → „Čapek“"]}, {"kritérium": "k2", "A": "splněno", "B": "splněno", "chyby_A": [], "chyby_B": []}]
+```
+
+**Limitations:** Content criteria exist only for upstream tasks with one correct answer; free-text requests are compared on mechanically checkable requirements only (no semantic comparison: the teacher assessment of free text is not calibrated well enough, docs/generation_evaluation.md). Requirements on audience, style or topic are not used. Both responses are judged against the same correct answer, so a valid alternative other than an equivalent rendering is not recognised (exact tasks are chosen to have none).
+
+Related: `eval.response_errors`, `eval.instruction_compliance`, `eval.refine`, `ret.rerank`

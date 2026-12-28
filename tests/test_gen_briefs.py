@@ -50,11 +50,14 @@ def good_brief(req, attempt):
     style = re.search(r"Brief style: (\w+)", c).group(1)
     detail = re.search(r"Level of detail: (\w+)", c).group(1)
     t = _title(c)
-    if style == "key_points":
-        body = ["poloha a velikost obce", "dějiny od středověku po dnešek", "řemesla dávné minulosti", "dnešní cestovní ruch a slavnosti"]
-        return json.dumps({"body": body[:3] if detail == "low" else body})
-    if style == "outline":
-        return json.dumps({"body": ["Poloha obce a její okolí", "Dějiny od středověku po dnešek", "Současný život a cestovní ruch"]})
+    if style in ("key_points", "outline"):
+        # points anchored in the text: the 1st and 3rd long word of each of its first sentences, in order
+        text = re.search(r"<<<\n(.*?)\n>>>", c, re.S).group(1)
+        sents = [x for x in re.split(r"(?<=\.)\s+", text) if x]
+        pairs = [[w.lower() for w in words(x) if len(w) >= 5 and not w[0].isupper()][0:3:2] for x in sents]
+        body = list(dict.fromkeys(f"jak spolu souvisí {p[0]} a {p[1]}" for p in pairs if len(p) == 2))
+        body = body[:3 if detail == "low" or style == "outline" else 4]
+        return json.dumps({"body": body})
     if style == "summary":
         return json.dumps({"zadani": "Obec s bohatou historií sahající do středověku dnes láká návštěvníky hlavně na tradiční dřevěné stavby a slavnosti."})
     if style == "constraints":
@@ -119,7 +122,7 @@ def test_gates():
     assert briefs.brief_problems(s, "Obec v údolí láká turisty na dřevěné stavby a slavnosti.", text) == []
     assert any("summary" in x for x in briefs.brief_problems(s, "Napiš o obci v údolí pro turisty a návštěvníky.", text))
     k = {"brief_style": "key_points", "detail": "medium"}
-    items = briefs.render_brief("key_points", ["poloha obce v malebném údolí", "dějiny obce od středověku", "tradiční řemesla minulosti", "turisté a místní slavnosti"])
+    items = briefs.render_brief("key_points", ["poloha obce v malebném údolí", "písemná zmínka a klášter", "tkalcovství a sklářství", "turisté a místní slavnosti"])
     assert briefs.brief_items("key_points", items)[0] == "poloha obce v malebném údolí"
     assert briefs.brief_problems(k, items, text) == []
     assert any("items" in x for x in briefs.brief_problems(k, briefs.render_brief("key_points", ["obec", "údolí"]), text))
@@ -204,3 +207,61 @@ def test_request_mentions_style_detail_and_title(pool, tmp_path):
     c = mock.calls[0]["messages"][1]["content"]
     assert "Brief style:" in c and "Level of detail: medium" in c and "Do not state any length" in c
     assert len(words(c)) < 1200
+
+
+NEWS = ("Ve středu otevřeli v Brně novou knihovnu. Stavba stála 40 milionů korun a navrhl ji architekt Jan Novák. "
+        "Knihovnu slavnostně otevřel primátor Petr Dvořák, podle něhož ji ročně navštíví 20 tisíc čtenářů. "
+        "Knihovna nabízí dětské oddělení, studovnu a kavárnu.")
+
+
+def test_fulfilment_measures():
+    got, n = briefs.fact_coverage("Napiš o knihovně v Brně za 40 milionů od architekta Nováka.", NEWS)
+    assert n == len(briefs.text_facts(NEWS)) and got == 3            # Brně, 40, Novák (by stem)
+    assert "Brně" in briefs.text_facts(NEWS) and "Ve" not in briefs.text_facts(NEWS)
+    pts = briefs.render_brief("key_points", ["otevření nové knihovny", "náklady stavby", "zahraniční turistika a lázně"])
+    assert briefs.unsupported_units("key_points", pts, NEWS) == ["zahraniční turistika a lázně"]
+    assert briefs.unsupported_units("instruction", "Napiš o lázních.", NEWS) == []      # requests: not checked
+    order = briefs.render_brief("outline", ["kavárna a studovna", "primátor a čtenáři", "otevření knihovny"])
+    inv, pairs = briefs.order_inversions("outline", order, NEWS)
+    assert pairs == 3 and inv == 3
+    assert briefs.form_mismatches("Napiš zprávu s přímou řečí primátora.", NEWS) == ["dialogue („přímou řečí“)"]
+    assert briefs.form_mismatches("Napiš zprávu bez přímé řeči, s konkrétními čísly.", NEWS) == []
+    assert briefs.form_mismatches("Napiš zprávu bez čísel.", NEWS) == ["no numbers („čísel“)"]
+    assert briefs.form_mismatches("Vykresli atmosféru otevření.", NEWS) == []           # not "vykej"
+    assert briefs.form_mismatches("Oslovuj přímo čtenáře.", NEWS) == ["address („Oslovuj přímo čtenáře“)"]
+
+
+def test_fulfilment_gates():
+    g = {"brief_style": "instruction", "detail": "high", "grounding": "grounded"}
+    thin = "Napiš zprávu o otevření nové knihovny v Brně pro místní čtenáře a rodiny s dětmi."
+    probs = briefs.fulfilment_problems(g, thin, NEWS)
+    assert any("specific facts" in x and "Dvořák" in x for x in probs)             # lists what to add
+    full = ("Napiš zprávu o tom, jak v Brně ve středu otevřeli knihovnu za 40 milionů od architekta Jana Nováka; "
+            "otevřel ji primátor Petr Dvořák a čeká 20 tisíc čtenářů ročně.")
+    assert briefs.fulfilment_problems(g, full, NEWS) == []
+    assert briefs.fulfilment_problems({**g, "grounding": "open"}, thin, NEWS) == []
+    low = {"brief_style": "constraints", "detail": "low", "grounding": "grounded"}
+    assert any("invent" in x for x in briefs.fulfilment_problems(
+        low, "Napiš zprávu o nové knihovně. Uveď konkrétní data a jména osob.", NEWS))
+    assert briefs.fulfilment_problems({**low, "grounding": None}, "Uveď konkrétní data.", NEWS) == []
+    assert briefs.grounding_of("prose_work", "fiction") == "open"
+    assert briefs.grounding_of("prose_work", "nonfiction") == briefs.grounding_of("news_article") == "grounded"
+
+
+def test_low_detail_is_a_minority_and_needs_a_sparse_text(pool, tmp_path):
+    with pytest.raises(SpecError, match="minority"):
+        Run(config({"gen.brief_for_text": {**TASKS["gen.brief_for_text"],
+                                           "parameters": {"detail": {"choice": {"low": 1, "medium": 1}}}}}), pool, CAT)
+    tasks = {"gen.brief_for_text": {**TASKS["gen.brief_for_text"], "n": 20,
+                                    "parameters": {"brief_style": "instruction",
+                                                   "detail": {"choice": {"low": 1, "medium": 3}}}}}
+    run = Run(config(tasks), pool, CAT)
+    with run.open(tmp_path / "run", "s") as st:
+        run.sample(st)
+        insts = [i for i in st.instances() if i["task_id"] == "gen.brief_for_text"]
+    assert insts
+    for i in insts:
+        p = i["parameters"]
+        assert p["grounding"] == ("open" if p["text_type"] == "prose_work" else "grounded")
+        if p["grounding"] == "grounded" and p["detail"] == "low":
+            assert len(briefs.text_facts(i["input"]["text"])) <= briefs.LOW_MAX_FACTS

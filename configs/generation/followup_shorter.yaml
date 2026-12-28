@@ -1,0 +1,34 @@
+# "Kratší" follow-up turns (#138): rw.shorten of the summaries of accepted sum.abstractive records,
+# so that the export can build the dialogue summary -> „Zkrať to.“ -> shorter summary
+# (czech_gen/present/structure.py, followup `shorter`). The input is the teacher's summary
+# (sampler followup_shorter), the target its shorter version within a catalogue word limit of
+# 30-70 % of the summary, checked by the rw.shorten gates plus containment (shorter_followup_teacher:
+# nothing that the summary does not say). Local Gemma 4 31B FP8 teacher: any source class; the
+# outputs stay under $CZECH_CORPUS_DATA. It stays on dataset v0.2, because the summaries are in
+# v0.2 runs (`upstream_runs`, siblings of the output directory).
+#   uv run czech-gen sample      --config configs/generation/followup_shorter.yaml --out $G/followup-shorter
+#   uv run czech-gen teacher-run --config configs/generation/followup_shorter.yaml --out $G/followup-shorter
+#   uv run czech-gen validate    --config configs/generation/followup_shorter.yaml --out $G/followup-shorter
+name: followup-shorter
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 1381
+upstream_runs: [prod-teacher]
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 32
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  rw.shorten:
+    # provisional quota: the follow-up share of the export (structure.followup.shorter 0.1 of the
+    # ~24k summaries) needs a few thousand; the trial (w2p138-followup-shorter) used n: 300
+    n: 3000
+    from_task: sum.abstractive
+    sampler: followup_shorter
+    generator: shorter_followup_teacher
+    length_words: [60, 600]         # the catalogue range (unused: the input is the summary, 30-70 % rule)
+    max_per_component: 3

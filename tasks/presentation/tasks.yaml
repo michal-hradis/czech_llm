@@ -2233,6 +2233,38 @@ tasks:
     unstated: {n_violations: the number of violations is what the model finds, source_task: metadata}
     input: [{field: request, kind: request}, {field: response, kind: response}, {field: requirements, kind: requirements}]
 
+  eval.claim_alignment:
+    partition: {}
+    stated:
+      - param: _labels
+        note: the relation names and fields are part of the output specification
+        text:
+          - "Vztahy: shoda, částečná shoda, rozpor, navíc, chybí. U každého záznamu uveď „výrok“ (identifikátor výroku, u chybějícího tvrzení jeho identifikátor), „vztah“ a „odpovídá“ (identifikátory souvisejících tvrzení)."
+          - "Každý výrok označ jako shoda, částečná shoda, rozpor nebo navíc a připiš identifikátory tvrzení, ke kterým se vztahuje; tvrzení bez protějšku uveď se vztahem chybí."
+    unstated: {n_merged: the answer, n_missing: the number of missing claims is what the model finds,
+               n_conflicts: what the model finds, n_new: what the model finds}
+    fill: {json_keys: '"výrok", "vztah" a "odpovídá"', columns: "výrok, vztah, odpovídá",
+           line_template: "„výrok: …; vztah: …; odpovídá: …“ (identifikátory tvrzení oddělené čárkou, prázdný údaj vynech)"}
+    input: [{field: claims, kind: claims}, {field: statements, kind: statements}]
+    items_field: statements
+    fixed_ids: true
+
+  eval.pairwise_compare:
+    partition: {}
+    stated:
+      - param: _fields
+        note: the fields are part of the output specification
+        text:
+          - "U každého kritéria uveď „kritérium“ (jeho identifikátor), „A“ a „B“ (splněno, nebo nesplněno) a „chyby_A“ a „chyby_B“ (seznam chybných míst dané odpovědi, která kritérium porušují, ve tvaru „úryvek“ → „oprava“, „úryvek“ navíc nebo chybí „text“; prázdný, je-li splněno)."
+          - "Pro každé kritérium zapiš „kritérium“, hodnocení odpovědí „A“ a „B“ (splněno / nesplněno) a seznamy „chyby_A“ a „chyby_B“ s chybnými místy („úryvek“ → „oprava“, „úryvek“ navíc, chybí „text“); u splněného kritéria je seznam prázdný."
+    unstated: {source_task: metadata, n_criteria: the input shows it, outcome: the answer}
+    fill: {json_keys: '"kritérium", "A", "B", "chyby_A" a "chyby_B"', columns: "kritérium, A, B, chyby_A, chyby_B",
+           line_template: "„kritérium: …; A: …; B: …; chyby_A: …; chyby_B: …“"}
+    input: [{field: request, kind: request}, {field: response_a, kind: response_a}, {field: response_b, kind: response_b},
+            {field: criteria, kind: criteria}]
+    items_field: criteria
+    fixed_ids: true
+
   comp.retrieve_summarize:
     partition: {}
     stated:
@@ -2398,6 +2430,6 @@ tasks:
       - param: length
         when: {length: [long]}
         text: ["Rozsah: zhruba 250 až 450 slov.", "Text má mít přibližně 250–450 slov.", "Napiš delší text, asi 250 až 450 slov."]
-    unstated: {detail: the input shows it}
+    unstated: {detail: the input shows it, grounding: follows from the text type; the input shows it}
     input_placeholders: [brief]                       # instruction / constraints: the brief is the instruction
     input: [{field: points, kind: points}, {field: outline, kind: outline}, {field: summary, kind: abstract}]
