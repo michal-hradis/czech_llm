@@ -39,6 +39,9 @@ tasks:
     generator: gold_segments
     length_words: [10, 200]          # clauses: one sentence of 10+ words; the other units need 2+ segments anyway
     passages_per_document: 2
+    mixture:                         # clause and sentence units come only from UD treebanks (29 % of the
+      by: source                     # smoke records at the default mix, clause 11 %); half the quota to UD
+      weights: {ud: 3, wikipedia: 2, wikisource: 1}
     parameters:
       unit: {choice: {clause: 2, sentence: 1, paragraph: 1}}
       input_layout: {choice: {single_line: 1, ocr_lines: 1}}  # a clause draw with ocr_lines gives no instance

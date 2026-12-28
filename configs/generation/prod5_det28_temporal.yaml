@@ -15,7 +15,7 @@ splits: [train]
 seed: 529
 tasks:
   sem.temporal_causal:
-    n: 1000                        # provisional: about all temporal pairs PDT-C offers (see the smoke yield)
+    n: 60                          # all there is: a full pass over v0.3 train gives 55 temporal pairs (w2d28-temporal-probe)
     route: explicit_connective
     sampler: connective_events
     generator: connective_event_relation
