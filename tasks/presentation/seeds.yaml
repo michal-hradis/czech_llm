@@ -405,6 +405,11 @@ seeds:
     1: {when: {n_statements: [1]}}
   eval.instruction_compliance:
     3: {states: [_labels]}
+  eval.claim_alignment:
+    0: {states: [_labels]}
+    3: {states: [_labels]}
+  eval.pairwise_compare:
+    3: {states: [_fields]}
   sem.multi_passage_qa:
     1: {renderings: [answer_with_quote]}
 
