@@ -1,0 +1,31 @@
+# Iterative search (#35): ret.evidence_sufficiency route iterative - the next step of a search
+# assistant from the user's multi-hop question, the queries already issued and everything they
+# returned (czech_gen/rag/multihop.py, docs/generation_rag.md). Built from the accepted pair records
+# of the rag_multihop.yaml run (upstream_runs, no new pair inference). Only `allowed` sources are
+# loaded (the passages go to a hosted teacher). Teacher: Gemma 4 31B IT through OpenRouter.
+#
+#   scripts/gen_chain.sh configs/generation/rag_iterative.yaml $CZECH_CORPUS_DATA/generation/rag-35-iterative "" 1
+name: rag-iterative
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 35
+source_rules: [wikipedia_body]
+pool: {sources: [wikipedia, wikisource, psp], redistribution: [allowed]}
+upstream_runs: [rag-35-multihop]       # a sibling of the output directory
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+tasks:
+  ret.evidence_sufficiency:
+    n: 110
+    from_task: ret.query_generate
+    route: iterative
+    sampler: iterative_from_pair
+    generator: iterative_search_teacher
+    length_words: [40, 150]
+    parameters: {n_passages: {choice: {3: 1, 4: 1}}}
+    steps: {found_first: 2, found_both: 1, nothing: 1}
+    retrieval_docs: 6000

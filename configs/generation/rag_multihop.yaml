@@ -1,0 +1,40 @@
+# Multi-passage questions over linked passage pairs (#35): sem.multi_passage_qa with reasoning
+# bridge, comparison and temporal (czech_gen/rag/multihop.py, docs/generation_rag.md). Small smoke
+# batch on dataset v0.3 train with the bench-0.2 exclusions; only `allowed` sources are loaded
+# (the passages go to a hosted teacher). Teacher: Gemma 4 31B IT through OpenRouter.
+#
+# Chain: pair records (ret.query_generate, query_intent multi_hop; teacher) -> sem.multi_passage_qa
+# (grounded_answer_teacher over the pair + distractors, must agree with the pair record).
+#   scripts/gen_chain.sh configs/generation/rag_multihop.yaml $CZECH_CORPUS_DATA/generation/rag-35-multihop
+name: rag-multihop
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 35
+source_rules: [wikipedia_body]
+pool: {sources: [wikipedia, wikisource, psp], redistribution: [allowed]}
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+tasks:
+  ret.query_generate:              # intermediate pair records (not presented)
+    n: 150
+    sampler: multi_hop_pair
+    generator: multi_hop_teacher
+    select: {source: [wikipedia]}
+    length_words: [40, 300]
+    pair_words: [40, 120]
+    reasonings: {bridge: 6, comparison: 2, temporal: 2}   # most documents have no usable link
+    parameters: {n_queries: 1, style: question, query_intent: multi_hop}
+  sem.multi_passage_qa:
+    n: 150
+    from_task: ret.query_generate
+    sampler: multi_hop_from_pair
+    generator: grounded_answer_teacher
+    parameters: {n_passages: {choice: {3: 1, 4: 2, 5: 1}}, reasoning: {choice: {bridge: 1, comparison: 1, temporal: 1}}}
+    insufficient_share: 0.2
+    select: {source: [wikipedia, wikisource, psp]}
+    length_words: [40, 150]
+    retrieval_docs: 6000

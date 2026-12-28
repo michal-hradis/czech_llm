@@ -66,6 +66,17 @@ def scale_n(cfg: dict, factor: float) -> dict:
     return {**cfg, "tasks": tasks}
 
 
+def pool_filter(cfg: dict) -> dict:
+    """The optional `pool` section of a run config: load only documents of the listed `sources`
+    and `redistribution` classes (e.g. only `allowed` texts for a hosted teacher, and a smaller
+    pool in memory). Part of the run fingerprint."""
+    p = cfg.get("pool") or {}
+    unknown = set(p) - {"sources", "redistribution"}
+    if unknown:
+        raise ValueError(f"pool: unknown keys {sorted(unknown)} (known: sources, redistribution)")
+    return {k: list(p[k]) for k in ("sources", "redistribution") if p.get(k)}
+
+
 MODES = ("production", "smoke")
 
 
@@ -162,7 +173,7 @@ class Run:
             cfg = scale_n(cfg, n_scale)
         excl = load_exclusions(cfg)
         pool = SourcePool.from_dataset(cfg["dataset_version"], excl, cfg.get("splits", ["train"]),
-                                       dataset_dir=dataset_dir)
+                                       dataset_dir=dataset_dir, **pool_filter(cfg))
         return cls(cfg, pool)
 
     # ------------------------------------------------------------------ fingerprint, provenance
@@ -184,6 +195,7 @@ class Run:
             **({"continues": list(self.cfg["continues"])} if self.cfg.get("continues") else {}),
             **({"upstream_runs": list(self.cfg["upstream_runs"])} if self.cfg.get("upstream_runs") else {}),
             **({"source_rules": self.source_rules} if self.source_rules else {}),
+            **({"pool": pool_filter(self.cfg)} if pool_filter(self.cfg) else {}),
             **({"purpose": self.purpose} if self.purpose != "training" else {}),
         }
 

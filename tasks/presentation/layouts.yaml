@@ -32,6 +32,7 @@ labels:
   hypothesis: {labels: [Hypotéza, Tvrzení, Věta ke kontrole], tag: hypoteza}
   requirements: {labels: [Požadavky, Požadavky zadání, Body ke kontrole], tag: pozadavky}
   history: {labels: [Předchozí konverzace, Kontext rozhovoru, Předchozí zpráva uživatele], tag: kontext}
+  search_history: {labels: [Dosavadní vyhledávací dotazy, Již provedená vyhledávání, Předchozí dotazy do vyhledávače], tag: hledani}
   schema: {labels: [Schéma vyhledávání, Popis vyhledávacího rozhraní, Rozhraní vyhledávače], tag: schema}
   passages: {labels: [Pasáže, Nalezené pasáže, Výsledky vyhledávání, Zdroje], tag: pasaze}
   options: {labels: [Možná pokračování, Možnosti, Varianty pokračování], tag: moznosti}

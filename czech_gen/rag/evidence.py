@@ -73,7 +73,8 @@ class RetrievedPassages(Sampler):
         self._key = _prepare_index(self._index, ctx, task, spec)
 
     def negatives(self, ctx, tid, rec, query: str, doc: dict, k: int, avoid: list[str],
-                  same_entity: str | None = None, years: frozenset = frozenset()) -> list[dict] | None:
+                  same_entity: str | None = None, years: frozenset = frozenset(),
+                  exclude: frozenset | set = frozenset()) -> list[dict] | None:
         """k passages: BM25 hard negatives first, then (only if BM25 finds too few) passages
         drawn at random by a seeded bounded sampler; never one of `doc`'s component, two of one
         document, or one containing an `avoid` quote. None if fewer than k are found.
@@ -83,18 +84,20 @@ class RetrievedPassages(Sampler):
         mentions the same name, preferring one
         with a year other than the question's evidence `years` (kind same_entity_other_date,
         else same_entity); when none is found the negatives are ordinary BM25 ones. Each
-        returned passage carries its `kind` (same_entity_other_date, same_entity, bm25, random)."""
+        returned passage carries its `kind` (same_entity_other_date, same_entity, bm25, random).
+        `exclude`: further components none may come from (the other passage of a pair)."""
         if k <= 0:
             return []
         passages, index = self._index[self._key]
-        ok = lambda i: passages[i]["doc"]["component"] != doc["component"]          # noqa: E731
+        banned = {doc["component"], *exclude}
+        ok = lambda i: passages[i]["doc"]["component"] not in banned          # noqa: E731
         out, seen = [], set()
 
         def text_of(p):
             return p["doc"]["text"][slice(*p["span"])]
 
         def usable(p) -> bool:
-            return not (p["doc"]["component"] == doc["component"] or p["doc"]["id"] in seen or
+            return not (p["doc"]["component"] in banned or p["doc"]["id"] in seen or
                         any(q and q in text_of(p) for q in avoid))
 
         def take(p, kind) -> bool:
@@ -345,7 +348,7 @@ class GroundedAnswerTeacher(TeacherGenerator):
     version = "2"
     prompt_version = "grounded-1"
     max_output_tokens = 700
-    SUPPORTED = {"reasoning": ("aggregation",)}
+    SUPPORTED = {"reasoning": ("aggregation", "bridge", "comparison", "temporal")}
     checks = ("every quote is located in the passage it names (exact or up to whitespace) and is at most one "
               "sentence of at most 60 words; the stored evidence is the passage's own text",
               "answer_type=span: the answer occurs in a quote (stored as the passage text); short_free: at most 15 words",
@@ -354,9 +357,11 @@ class GroundedAnswerTeacher(TeacherGenerator):
                    "elsewhere), answerable or complete not answered",
                    "answerable: the evidence does not cite the question's own passage; complete: not every part cited",
                    "a lexical cue that the answer refers to the passages")
+    checks = checks + ("bridge / comparison / temporal (multihop.py): skipped unless the answer agrees with the pair "
+                       "record's (complete: answered, both pair passages cited, answers_agree; missing_pair: null)",)
     limitations = ("no judge: whether the answer follows from the quotes is the teacher's",
-                   "multi-passage questions are aggregation only (a bundle's combined question); bridge, comparison "
-                   "and temporal reasoning are not generated",
+                   "aggregation questions are a bundle's combined question; bridge, comparison and temporal ones "
+                   "come from linked passage pairs (multihop.py)",
                    "negatives are BM25 and random passages; no dense retriever")
 
     def prompt_template(self):
@@ -400,6 +405,7 @@ class GroundedAnswerTeacher(TeacherGenerator):
                 raise Reject('a null answer has no evidence: {"answer": null, "evidence": []}')
             if cons in ("answerable", "complete"):
                 self.note(f"diagnostic: construction {cons} not answered")
+            self._agree(inst, None, [])
             return {"answer": None, "answer_is_span": False, "answerable": False, "evidence": []}
         ans = one_line(ans, "answer")
         problems, evidence = [], []
@@ -450,7 +456,31 @@ class GroundedAnswerTeacher(TeacherGenerator):
             self.note("diagnostic: the evidence does not cite the question's own passage")
         if cons == "complete" and not set(inst["strata"]["part_ids"]) <= cited:
             self.note("diagnostic: construction complete, not every part cited")
+        self._agree(inst, ans, evidence)
         return {"answer": ans, "answer_is_span": is_span, "answerable": True, "evidence": evidence}
+
+
+    def _agree(self, inst, ans, evidence) -> None:
+        """Linked-pair questions (bridge, comparison, temporal): a Skip unless this independent
+        answer agrees with the pair record's (never a retry towards it)."""
+        if inst["parameters"].get("reasoning") not in ("bridge", "comparison", "temporal"):
+            return
+        from .multihop import answers_agree
+        st = inst["strata"]
+        pair = self.records.get(st.get("from_record"))
+        if pair is None:
+            raise Skip("the pair record is not available")
+        if st["construction"] == "missing_pair":
+            if ans is not None:
+                raise Skip("missing_pair answered: a remaining passage may answer it, or the answer is unsupported")
+            return
+        if ans is None:
+            raise Skip("complete not answered")
+        cited = {e["source_id"] for e in evidence}
+        if not set(st["part_ids"]) <= cited:
+            raise Skip("complete: not both pair passages cited")
+        if not answers_agree(ans, pair["target"]["answer"]):
+            raise Skip(f"the answer disagrees with the pair record's ({pair['target']['answer']!r})")
 
 
 # ============================================================================ ret.evidence_sufficiency

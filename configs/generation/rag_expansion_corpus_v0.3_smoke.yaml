@@ -1,0 +1,41 @@
+# Corpus-informed query expansion (#35), grounded prompt expansion-corpus-2: every expression names
+# the query term it stands for and its relation (synonymum, starší výraz, starší pravopis,
+# související); forms of the query word are left out; older expressions must be attested in a
+# historical passage. A smoke batch on dataset v0.3 train with only `allowed` sources loaded
+# (the passages go to a hosted teacher). Teacher: Gemma 4 31B IT through OpenRouter. Not production.
+#
+#   scripts/gen_chain.sh configs/generation/rag_expansion_corpus_v0.3_smoke.yaml $CZECH_CORPUS_DATA/generation/rag-35-expansion-corpus
+name: rag-expansion-corpus-v0.3-smoke
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 351
+source_rules: [wikipedia_body]
+pool: {sources: [wikipedia, wikisource, psp], redistribution: [allowed]}
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+teacher: {profile: gemma-or, max_attempts: 3}
+tasks:
+  ret.query_generate:            # query bundles; half on historical passages
+    n: 48
+    sampler: generic_text
+    generator: query_bundle
+    length_words: [60, 200]
+    parameters: {n_queries: 2, style: question}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
+  ret.query_expansion:
+    n: 48
+    from_task: ret.query_generate
+    sampler: expansion_corpus_from_bundle
+    generator: expansion_corpus_teacher
+    parameters:
+      expansion_type: {choice: {historical_vocabulary: 2, synonyms: 1, related_entities: 1, mixed: 1}}
+      max_items: 8
+    n_passages: 5
+    own_passage: true
+    empty_keep_share: 0.25
+    length_words: [60, 200]
+    retrieval_docs: 8000
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
