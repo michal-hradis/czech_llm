@@ -661,3 +661,52 @@ def test_extractive_select_all_needs_no_request(pool, tmp_path):
     for r in acc:
         assert r["target"]["selected"] == list(r["input"]["sentences"]) and len(r["input"]["sentences"]) == 2
     _check_and_present(run, pool, acc)
+
+
+# ----------------------------------------------------------------------------- shorter follow-up (#138)
+
+def _summary_record(pool, summary: str) -> dict:
+    from czech_gen.schema import source_ref
+    doc = next(d for d in pool._docs.values() if d["genre"] == "encyclopedic")
+    span = (0, min(len(doc["text"]), 400))
+    return {"record_id": "inst-sum@gen", "task_id": "sum.abstractive", "validation": {"status": "accepted"},
+            "parameters": {"length": "2-3_sentences"}, "input": {"text": doc["text"][span[0]:span[1]]},
+            "target": {"text": summary}, "sources": [source_ref(doc, span, "main", "text")],
+            "generation": {"method": "teacher", "generator": "summary", "generator_version": "3", "model": "m",
+                           "prompt_sha256": "p", "request_sha256": "r"}}
+
+
+def test_followup_shorter_instance_is_the_summary_with_a_real_limit(pool):
+    """#138: rw.shorten of an accepted summary, sourced by the summarized passage (role context),
+    with a catalogue limit of 30-70 % of the summary; a summary too short for any limit is skipped."""
+    from czech_gen.sample import SampleCtx
+    from czech_gen.teacher_ext.shorten import FollowupShorter
+    from czech_gen.validate import check_instance
+    summary = " ".join(["Obecní zastupitelstvo schválilo rozpočet na příští rok a rozhodlo o opravě knihovny."] * 5)
+    rec = _summary_record(pool, summary)
+    ctx = SampleCtx(pool, CAT, 0, "smoke")
+    task = CAT.task("rw.shorten")
+    inst = FollowupShorter().make_derived(ctx, task, {"length_words": [60, 600]}, rec, {"cell": "all"})
+    assert inst is not None and inst["input"]["text"] == summary
+    n, p = len(summary.split()), inst["parameters"]
+    assert 0.3 * n <= p["max_words"] <= 0.7 * n and p["keep"] == ["main_message"] and p["no_new_information"] is True
+    assert inst["sources"][0]["role"] == "context" and inst["derived"][0]["record_id"] == rec["record_id"]
+    assert check_instance(inst, pool, CAT) == []
+    short = _summary_record(pool, "Zastupitelstvo schválilo rozpočet.")
+    assert FollowupShorter().make_derived(ctx, task, {"length_words": [60, 600]}, short, {"cell": "all"}) is None
+
+
+def test_shorter_followup_teacher_checks_containment():
+    from czech_gen.teacher_ext.shorten import ShorterFollowupTeacher
+    gen = ShorterFollowupTeacher.__new__(ShorterFollowupTeacher)
+    gen._notes = []
+    gen.note = lambda m: gen._notes.append(m)
+    src = ("Obecní zastupitelstvo v Lipnici schválilo rozpočet na příští rok. Rozhodlo také o opravě knihovny "
+           "a o nákupu nového hasičského vozu. Starosta Novák ocenil práci všech zastupitelů a poděkoval jim. "
+           "Příští zasedání se uskuteční v březnu v sále místní sokolovny.")
+    rec = {"input": {"text": src}, "parameters": {"max_words": 30, "keep": ["main_message"]}}
+    ok = "Zastupitelstvo v Lipnici schválilo rozpočet na příští rok, opravu knihovny a nákup nového hasičského vozu."
+    assert gen.validate(rec, {"text": ok}) == []
+    bad = "Zastupitelstvo v Brně schválilo rozpočet na příští rok a výstavbu nového koupaliště pro děti."
+    probs = gen.validate(rec, {"text": bad})
+    assert any("not in the text" in p for p in probs), probs

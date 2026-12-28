@@ -56,13 +56,19 @@ structure:                   # prompt-structure variants (#138, czech_gen/presen
   system: {none: 0.75, generic: 0.1, task: 0.08, instruction: 0.07}  # instruction: the instruction is the system message
   english: {share: 0.1}      # English instruction, Czech answer: share of the examples of the english.yaml tasks/renderings
   combined:                  # two requests about one text (an extra example; both records stay single examples too):
-    share: 0.15              #   share of the eligible same-text, same-source groups
+    share: 0.3               #   share of the eligible same-text, same-source groups (#138 wave 2: 0.15 -> 0.3 and
+                             #   8 more tasks: 5,193 -> 16,170 combined examples on the integrated re-export's records)
     max_per_pair: 2000       #   at most this many per task pair (extraction pairs dominate the same-text groups)
     tasks: [ext.ner, ext.events, ext.atomic_claims, ext.statements, ext.relations, ext.schema_records, ext.custom_entities,
             ext.keyphrases, cls.topic, sum.abstractive, sum.title, sum.keywords_generate, rw.paraphrase, rw.simplify,
-            rw.shorten, rw.register_transfer]
+            rw.shorten, rw.register_transfer,
+            ret.query_generate, hist.modernize, ext.quotations, cls.genre_register, cls.sentiment_stance,
+            cls.period_estimate, sum.structured, rw.speech_perspective]
+                             #   reserved pairs (structure.yaml heldout.pairs) are never combined in training
   followup:                  # an extra two-turn example: share of the eligible records (ext.ner subset/correction:
     subset: 0.15             #   all-type records with nested annotation; reformat: records of reformat_types)
     correction: 0.08
     reformat: 0.03
     reformat_types: [text_list, spans, records, labels]
+    bullets: 0.05            #   sum.abstractive (bullets_tasks): the summary, then „v bodech“ (one sentence a line)
+    shorter: 0.5             #   summaries with an rw.shorten record of their text (configs/generation/followup_shorter.yaml)

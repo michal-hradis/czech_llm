@@ -34,6 +34,7 @@ out of production on purpose. All configs are in `configs/generation/`.
 | `lex.lexical_relations` (route `teacher`, #34) | `corpus_relation_context` → `relation_fit_teacher` | Wiktionary synonyms that fit the context, two runs intersected | `teacher_lexical.yaml` | smoke |
 | `lex.expression_explain` (route `teacher`, #34) | `corpus_phrase_context` → `phrase_explain_teacher` | records (vyraz, vyznam), gloss grounded in the phrase's definition | `teacher_lexical.yaml` | smoke |
 | `rw.shorten` | `shorten_passage` → `shorten_teacher` | text within `max_words` | `teacher_ext_rewrite.yaml` | prod |
+| `rw.shorten` of a summary (`from_task: sum.abstractive`, #138 follow-ups) | `followup_shorter` → `shorter_followup_teacher` | a shorter version of the summary | `followup_shorter.yaml` | production-ready (trial 300/300) |
 | `rw.paraphrase` | `rewrite_passage` → `paraphrase_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
 | `rw.simplify` | `rewrite_passage` → `simplify_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
 | `rw.register_transfer` (teacher registers) | `rewrite_passage` → `register_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
@@ -223,6 +224,22 @@ routes are the production candidates.
 - **Gates:** ≤ `max_words` and ≥ half of it; digit groups of kept dates/numbers present; no digit
   group absent from the passage; no foreign script.
 - **Diagnostics:** lost capitalized words (no NER); persons and places are not checked.
+
+**Shorter follow-up (#138).** `followup_shorter` (`from_task: sum.abstractive`, `upstream_runs`)
+makes an rw.shorten instance of an accepted summary: the input is the summary itself (a generated
+input, `derived` names the summary's record), the source is the summarized passage as the
+generation context, so the record is in the summary's split unit. `max_words` is a catalogue limit
+between 30 % and 70 % of the summary (and below its length; shorter summaries are skipped), `keep`
+only the main message. `shorter_followup_teacher` asks with the same prompt (`shorten-2`) and adds a
+containment gate to the rw.shorten gates: at most max(1, 10 %) of the output's content-word stems
+(5-letter prefixes of 4+ letter words) may be absent from the summary, and no capitalized word whose
+stem the summary lacks. The export pairs the two records into the dialogue summary → „Zkrať to.“ →
+shorter summary (structure follow-up `shorter`, [instructions.md](instructions.md#prompt-structure-138)).
+Trial (`w2p138-followup-shorter`, 300 summaries of `prod-teacher`, local Gemma 4 31B FP8): 300
+accepted (238 at the first attempt, 61 at the second, 1 at the third), output/summary length median
+0.52 (0.32–0.67), almost all at the 30-word limit (the summaries are 43–100 words). In the inspected
+samples the shorter version keeps the main facts and adds none; rare slips: a grammatical error in
+a rephrased plural, a conditional made indicative.
 
 ### Paraphrase, simplification, register, perspective
 
