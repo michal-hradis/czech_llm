@@ -30,7 +30,8 @@ tasks:
     generator: brief_teacher
     length_words: [40, 450]
     max_per_component: 2
-    quality: {file: resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz, quantiles: [0.10, 0.98]}
+    quality: {file: resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz, quantiles: [0.10, 0.98],
+               scorer: {model: Qwen/Qwen3-0.6B-Base, revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd, window: 512, max_windows: 8}}
     parameters:
       brief_style: {choice: {key_points: 1, instruction: 1, outline: 1, summary: 1, constraints: 1}}
       detail: {choice: {low: 1, medium: 2, high: 2}}

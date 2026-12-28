@@ -17,7 +17,10 @@ every window of the used spans that a base language model scored (scripts/corpus
 lie inside the perplexity band of its source group: the quantiles `quality.quantiles` of all
 scored windows of that group. Windows under 64 tokens (document ends, starting inside a word) are
 ignored, and a span must overlap at least one usable window. The score file must carry a manifest
-for the pool's dataset build and the scored text's hash (see `quality_ok`). That drops broken text and code (high perplexity) and boilerplate,
+for the pool's dataset build and the scored text's hash, and the spec must name the scorer it
+expects (`quality.scorer`: model, revision, window, max_windows), compared with the manifest; any
+mismatch, or a scored document whose text is no longer the scored one, stops the run
+(`QualityFileError`) instead of silently dropping documents (see `quality_ok`). That drops broken text and code (high perplexity) and boilerplate,
 lists and repetition (low perplexity). Documents without scores are not used then.
 
 The targets are verbatim source spans, so validation recomputes them from the sources. They are
@@ -114,8 +117,13 @@ def balanced(s: str) -> bool:
 PROVENANCE = ("dataset_version", "dataset_build_sha256", "split", "model", "revision", "window", "max_windows")
 
 
+# the scorer settings a spec must state (`quality.scorer`), compared with the manifest
+SCORER_KEYS = ("model", "revision", "window", "max_windows")
+
+
 class QualityFileError(ValueError):
-    """A score file without provenance, or one computed for another dataset build."""
+    """A score file without provenance, one computed for another dataset build or by another
+    scorer than the spec expects, or one whose scored text differs from the pool's."""
 
 
 def manifest_path(path: str | Path) -> Path:
@@ -161,28 +169,58 @@ def text_sha1(text: str) -> str:
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
 
+def check_quality_spec(task_id: str, spec: dict) -> dict | None:
+    """The manifest of the spec's quality file, after checking that the spec names the scorer
+    (`quality.scorer` with SCORER_KEYS) and that the manifest has the same values: a score file
+    made by another model, revision or window setting is refused (QualityFileError, or
+    SpecError for a spec without `scorer`). None without a configured quality file."""
+    q = spec.get("quality")
+    if not q:
+        return None
+    want = q.get("scorer")
+    if not isinstance(want, dict) or any(want.get(k) in (None, "") for k in SCORER_KEYS):
+        raise SpecError(f"{task_id}: quality.scorer must name {', '.join(SCORER_KEYS)} of the expected scorer")
+    lo_q, hi_q = q.get("quantiles", [0.05, 0.85])
+    path = str(data_path(q["file"]))
+    manifest = _quality(path, float(lo_q), float(hi_q))[2]
+    diff = [f"{k} {manifest.get(k)!r} (spec {want[k]!r})" for k in SCORER_KEYS if manifest.get(k) != want[k]]
+    if diff:
+        raise QualityFileError(f"{path}: scored with {', '.join(diff)}")
+    return manifest
+
+
 def quality_ok(spec: dict, doc: dict, spans: list[tuple[int, int]], ctx=None) -> bool:
     """Every span lies within the scored part of the document, is covered by at least one usable
     window (64 tokens or more), and every usable window overlapping it is inside the group's band.
-    The document's text must be the one scored (text_sha1). With a context, the file must have
-    been computed for the pool's dataset build (else QualityFileError). True without a
-    configured quality file."""
+    Fails closed (QualityFileError) when the provenance does not match: the spec's scorer
+    (`check_quality_spec`); with a context, the pool's dataset version and build (a pool without
+    a build hash is refused too); a scored document whose text is not the one scored (text_sha1
+    of the full text: a source rule's cut keeps the original hash in doc["text_sha1"]). An
+    unscored document is not used (False). True without a configured quality file."""
     q = spec.get("quality")
     if not q:
         return True
+    manifest = check_quality_spec(spec.get("id", "task"), spec)
     lo_q, hi_q = q.get("quantiles", [0.05, 0.85])
     path = str(data_path(q["file"]))
-    docs, bands, manifest = _quality(path, float(lo_q), float(hi_q))
-    pool = getattr(ctx, "pool", None)
-    for key in ("dataset_build_sha256", "dataset_version"):
-        want = getattr(pool, key, None)
-        if want is not None and manifest[key] != want:
-            raise QualityFileError(f"{path}: scored on {key} {manifest[key]}, the pool is {want}")
+    docs, bands, _ = _quality(path, float(lo_q), float(hi_q))
+    if ctx is not None:
+        pool = getattr(ctx, "pool", None)
+        for key in ("dataset_build_sha256", "dataset_version"):
+            want = getattr(pool, key, None)
+            if want is None:
+                raise QualityFileError(f"{path}: the pool has no {key}, the score file cannot be matched to it")
+            if manifest[key] != want:
+                raise QualityFileError(f"{path}: scored on {key} {manifest[key]}, the pool is {want}")
     entry = docs.get(doc["id"])
     if entry is None or not entry[1]:
         return False
     g, ws, sha = entry
-    if g not in bands or sha != _doc_sha1(doc["id"], doc["text"]):
+    have = doc.get("text_sha1") if doc.get("source_rules") else _doc_sha1(doc["id"], doc["text"])
+    if sha != have:
+        raise QualityFileError(f"{path}: document {doc['id']} was scored as text_sha1 {sha[:12]}, the pool's "
+                               f"text is {str(have)[:12]}")
+    if g not in bands:
         return False
     lo, hi = bands[g]
     scored_end = ws[-1][1]
@@ -225,8 +263,10 @@ class ContinuationPrefix(DetSampler):
 
     def check_spec(self, task, spec):
         """Long continuations start at a paragraph, so never with cut=mid_sentence: every
-        configured length and cut must have a compatible partner, else the run is refused."""
+        configured length and cut must have a compatible partner, else the run is refused. The
+        quality file must match the spec's scorer (check_quality_spec)."""
         super().check_spec(task, spec)
+        check_quality_spec(task["id"], spec)
         lengths = values_or_default(spec, task, "length") or ["paragraph"]
         cuts = values_or_default(spec, task, "cut") or ["sentence_end"]
         for l in lengths:
@@ -437,6 +477,10 @@ class BriefFromDocument(DetSampler):
     version = "2"
     SUPPORTED = {"text_type": ("news_article", "encyclopedia_lead", "encyclopedia_section", "web_article"),
                  "given": ("title", "title_lead"), "length": tuple(LENGTH_CLASSES)}
+
+    def check_spec(self, task, spec):
+        super().check_spec(task, spec)
+        check_quality_spec(task["id"], spec)
 
     def select(self, ctx, task, spec, doc):
         """(text_type, given, length class, brief fields, target span) of the document, or None:
