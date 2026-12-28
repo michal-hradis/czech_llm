@@ -431,6 +431,20 @@ tasks:
       method: hybrid
       description: Labels from PDiT annotation and explicit dates/connectives (deterministic mapping); teacher labels for implicit relations, kept only with judge agreement.
       resources: [pdt_c, teacher_llm, judge_llm]
+      routes:
+        explicit_connective:
+          method: annotation
+          description: >-
+            Two clauses of one PDT-C sentence joined by an explicit connective from a fixed table
+            (protože, pokud, když, kdyby, poté co, než, jakmile, zatímco, takže, neboť) whose
+            tectogrammatical functor in UD Czech-PDT agrees (CAUS, COND, TWHEN, CSQ, REAS); the
+            events are the two clauses as verbatim phrases (without the connective), in a seeded
+            A/B order (czech_gen/det/discourse.py). "nelze určit" and "bez příčinné souvislosti"
+            are not produced. PDT-C is noncommercial.
+          select: {source: [ud], requires: [ud_annotation]}
+          length_words: [15, 150]
+          resources: [pdt_c, ud_czech]
+          validation: ["connective and functor agree", "events are verbatim clauses occurring once", "label recomputed from the treebank"]
     validation:
       evaluation: {approach: [silver]}
       target: [event phrases occur in the text, mapping from annotation/connective unambiguous, judge agreement for teacher labels]

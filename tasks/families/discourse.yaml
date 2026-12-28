@@ -567,6 +567,22 @@ tasks:
       method: hybrid
       description: Annotation (PDiT) and deterministic connective-based labels where available; teacher for the rest, checked by the judge. Ambiguous pairs get a set of acceptable labels instead of a single one.
       resources: [pdt_c, udpipe, teacher_llm, judge_llm]
+      routes:
+        explicit_connective:
+          method: annotation
+          description: >-
+            connective kept. A PDT-C sentence cut at the comma before or after a clause whose
+            explicit connective (fixed table) agrees with its tectogrammatical functor (protože +
+            CAUS, pokud/když + COND, poté co / než + TWHEN, ačkoli + CNCS, zatímco + CONTRD,
+            takže + CSQ, neboť + REAS, ale + ADVS), or two adjacent sentences of a paragraph whose
+            second one starts with an unambiguous connective (Proto, Přesto, Naopak, Například,
+            Potom, Avšak, ...; "totiž" second). bez vztahu: sentences of two documents of the same
+            treebank and genre. rozvedení and shrnutí are not produced; removed and implicit
+            connectives are not generated (czech_gen/det/discourse.py). PDT-C is noncommercial.
+          select: {source: [ud], requires: [ud_annotation]}
+          length_words: [6, 120]
+          resources: [pdt_c, ud_czech]
+          validation: ["connective and functor agree (intra-sentence)", "segments are verbatim spans", "label recomputed from the treebank"]
     validation:
       evaluation: {approach: [reference, silver], notes: "PDiT gold where available"}
       target: [connective-derived labels only from an unambiguous connective list, removed-connective sentences are grammatical (judge), teacher and judge agree]

@@ -1,0 +1,34 @@
+# seg.discourse_relation and sem.temporal_causal, route explicit_connective (#28): explicit
+# connectives that agree with the PDT-C tectogrammatical functors kept in UD Czech-PDT
+# (czech_gen/det/discourse.py, docs/generation_deterministic.md). PDT-C is CC BY-NC-SA: the
+# records are noncommercial and never go to a hosted model. No teacher.
+#
+#   D=$CZECH_CORPUS_DATA/generation/det-discourse
+#   uv run czech-gen sample   --config configs/generation/det_discourse.yaml --out $D
+#   uv run czech-gen generate --config configs/generation/det_discourse.yaml --out $D
+#   uv run czech-gen validate --config configs/generation/det_discourse.yaml --out $D
+name: det-discourse
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 282
+tasks:
+  seg.discourse_relation:
+    n: 300
+    route: explicit_connective
+    sampler: connective_segments
+    generator: connective_relation
+    length_words: [8, 80]
+    none_share: 0.08               # two sentences of different documents (bez vztahu)
+    parameters: {connective: kept, multi_label: false}
+  sem.temporal_causal:
+    n: 300
+    route: explicit_connective
+    sampler: connective_events
+    generator: connective_event_relation
+    length_words: [15, 100]
+    parameters:
+      # follows from the connective; a document whose drawn relation has the other type gives
+      # no instance when the spec fixes one
+      relation_type: {choice: {temporal: 1, causal_conditional: 1}}

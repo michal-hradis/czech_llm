@@ -484,6 +484,21 @@ tasks:
     input: [{field: text, kind: text}]
 
   # ------------------------------------------------------------------ segmentation
+  seg.discourse_relation:
+    partition: {}
+    stated:
+      - param: label_set
+        text: ["Vyber jednu z možností: {label_set}.", "Možnosti: {label_set}.", "Odpověz jedním z označení: {label_set}."]
+      - param: _direction
+        note: what the directional labels mean
+        text: ["„příčina“ znamená, že druhý úsek uvádí příčinu prvního, „důsledek“, že uvádí jeho důsledek, a „časová následnost“, že popisuje, co nastalo potom.",
+               "Hodnoť druhý úsek vzhledem k prvnímu: „příčina“ = druhý úsek vysvětluje, proč nastal první; „důsledek“ = druhý úsek z prvního vyplývá; „časová následnost“ = druhý úsek popisuje pozdější děj."]
+    unstated: {connective: the input shows it}
+    supported: {connective: [kept], multi_label: [false]}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason, label_list: one label per pair (multi_label false)}
+    input: [{field: segment_a, kind: segment_a}, {field: segment_b, kind: segment_b}]
+
   seg.reorder:
     partition: {unit: [sentence, line, paragraph]}
     stated:
@@ -1926,6 +1941,19 @@ tasks:
     input: [{field: text_a, kind: text_a}, {field: text_b, kind: text_b}]
     renderings:
       exclude: {label_with_reason: no format clauses for a reason yet (the target keeps the explanation)}
+
+  sem.temporal_causal:
+    partition: {relation_type: [temporal, causal_conditional]}
+    stated:
+      - param: _labels
+        note: the label set of the relation type is part of the output specification
+        text: ["Odpověz jednou z možností: {label_set}.", "Možnosti: {label_set}.", "Vyber jedno z označení: {label_set}."]
+      - param: _events
+        note: the events are the given phrases of the text
+        text: ["Událost A a událost B jsou uvedené úryvky textu.", "A a B označují děje popsané uvedenými úryvky."]
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: text, kind: text}, {field: event_a, kind: event_a}, {field: event_b, kind: event_b}]
 
   sem.assertion_status:
     partition: {}
