@@ -1043,3 +1043,68 @@ def test_singleton_fallback_only_for_document_level_numbers():
     for j in (3, 99):                                                 # beyond the string's count in the text
         with pytest.raises(Reject, match=f"no occurrence {j}"):
             anchor_located(src, sents, [{"text": "Rusku", "label": "místo", "sentence": 1, "occurrence": j}])
+
+
+def _requests(run, st, out):
+    f = run.teacher_requests(st, out / "req")["ext.ner"]
+    return [json.loads(x) for x in Path(f["file"]).read_text().splitlines()] if f.get("file") else []
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_resume_keeps_the_retry_sampling_a_run_was_issued_with(pool, tmp_path, capsys, legacy):
+    """Review of #150: a run whose retries were issued greedily (before retry_temperature
+    existed, or with it set to 0) resumes unchanged under the new default: the outstanding retry
+    is rebuilt byte for byte and later retries stay greedy; the pinned value is reported."""
+    out = tmp_path / "run"
+    wrong = json.dumps({"entities": [{"text": "Josefa Nováka", "typ": "osoba", "sentence": 1}]})
+    reject = Mock(lambda r, a: wrong)
+    greedy = config({"ext.ner": dict(NER["ext.ner"], n=1)},
+                    teacher={"profile": "mock", "max_attempts": 4, "retry_temperature": 0})
+    run1 = Run(greedy, pool, CAT)
+    with run1.open(out, "s1") as st:
+        run1.sample(st)
+        first = _requests(run1, st, out)
+        run1.teacher_collect(st, reject("mock", first))
+        second = _requests(run1, st, out)                 # attempt 2 issued, never answered
+    assert [r["id"].rsplit("~", 1)[-1] for r in second] == ["a2"] and "seed" not in second[0]
+    led = out / "teacher" / "ledger.jsonl"
+    if legacy:                                            # as written by the code before #66
+        evs = [json.loads(x) for x in led.read_text().splitlines()]
+        assert all(e.get("retry_temperature") == 0 for e in evs if e["type"] == "attempt")
+        led.write_text("".join(json.dumps({k: v for k, v in e.items() if k != "retry_temperature"},
+                                          ensure_ascii=False) + "\n" for e in evs))
+    run2 = Run(config({"ext.ner": dict(NER["ext.ner"], n=1)}, teacher={"profile": "mock", "max_attempts": 4}),
+               pool, CAT)                                 # the default retry_temperature 0.5
+    with run2.open(out, "s2") as st:
+        again = _requests(run2, st, out)
+        assert again == second                            # the in-flight request is unchanged
+        assert "keep retry_temperature 0.0" in capsys.readouterr().err
+        run2.teacher_collect(st, reject("mock", again))
+        third = _requests(run2, st, out)
+        assert [r["id"].rsplit("~", 1)[-1] for r in third] == ["a3"]
+        assert "seed" not in third[0] and third[0]["temperature"] == 0.0          # still greedy
+        run2.teacher_collect(st, Mock(lambda r, a: ner_answer(_text_of(r)))("mock", third))
+        rec = next(iter(st.records().values()))
+    assert rec["validation"]["status"] == "accepted" and "retry_sampling" not in rec["generation"]
+
+
+def test_in_flight_sampled_retries_keep_their_temperature(pool, tmp_path):
+    """A job issued with retry_temperature 0.5 keeps it when the configuration changes to 0;
+    the temperature and seed are part of the request (and its hash)."""
+    out = tmp_path / "run"
+    wrong = json.dumps({"entities": [{"text": "Josefa Nováka", "typ": "osoba", "sentence": 1}]})
+    run1 = Run(config({"ext.ner": dict(NER["ext.ner"], n=1)}, teacher={"profile": "mock", "max_attempts": 4}),
+               pool, CAT)
+    with run1.open(out, "s1") as st:
+        run1.sample(st)
+        run1.teacher_collect(st, Mock(lambda r, a: wrong)("mock", _requests(run1, st, out)))
+        second = _requests(run1, st, out)
+    assert (second[0]["temperature"], second[0]["seed"]) == (0.5, 2)
+    assert request_sha256(second[0]) != request_sha256(dict(second[0], temperature=0.0, seed=None))
+    run2 = Run(config({"ext.ner": dict(NER["ext.ner"], n=1)},
+                      teacher={"profile": "mock", "max_attempts": 4, "retry_temperature": 0}), pool, CAT)
+    with run2.open(out, "s2") as st:
+        assert _requests(run2, st, out) == second
+        run2.teacher_collect(st, Mock(lambda r, a: wrong)("mock", second))
+        third = _requests(run2, st, out)
+        assert (third[0]["temperature"], third[0]["seed"]) == (0.5, 3)

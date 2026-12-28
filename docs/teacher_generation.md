@@ -83,10 +83,15 @@ wording, format or id scheme never calls the teacher again.
     labels only the first "Růže". A repeated string without an index, where the teacher lists
     fewer entries than occurrences, is ambiguous and rejected (retried with that feedback).
     Occurrence numbers counted per entity are accepted only where that reading is unambiguous
-    (#66): without nesting, occurrences inside another listed mention are not counted ("Praze
-    10 … Praze": "Praze", occurrence 1, is the standalone one); a number beyond the sentence's
+    (#66): without nesting, occurrences inside the occurrences selected for another listed
+    (longer) mention are not counted ("Praze 10 … Praze": "Praze", occurrence 1, is the
+    standalone one). When the longer string repeats and only some of its occurrences are listed,
+    and counting per string, skipping the selected longer occurrences and skipping all of them
+    give different answers, the mention is rejected as ambiguous. A number beyond the sentence's
     occurrences is read over the whole text when that occurrence lies in the sentence; the only
-    occurrence of a string listed once in its sentence is taken whatever its number.
+    occurrence of a string listed once in its sentence is taken when its number is within the
+    string's occurrences in the whole text. An occurrence that is not a positive integer (a
+    bool, 0, a negative number, a string or a float) is rejected.
   * Verbatim anchoring (NER mentions, query evidence quotes, grounded-answer quotes and answers,
     and every other `anchor.find` user) goes exact match first, then through one shared
     reversible normalization (`anchor.normalize`, an offset map back to the exact source span):
@@ -213,8 +218,12 @@ usage). The state of every job is a fold over the ledger, so every step can be r
 * **Retry sampling (#66).** At temperature 0 a teacher often repeated a rejected answer byte for
   byte. The retry's temperature and seed are part of its request (and hash), entered with the
   attempt in the ledger (`sampling`) and listed in the record's `generation.retry_sampling`.
-  `retry_temperature: 0` retries greedily as before; set it to resume a run whose retries were
-  issued before this change (an outstanding retry is otherwise not rebuilt identically). In the
+  `retry_temperature: 0` retries greedily as before. The value is pinned by the ledger, so a
+  resumed run never changes its retries silently: every attempt records the `retry_temperature`
+  it was issued under and a job keeps the value of its first attempt (an outstanding retry is
+  rebuilt byte for byte); a run whose attempts predate the setting keeps retrying as it did
+  (greedily, or at the temperature its retries were sampled with), also for its new jobs. A
+  configured value that differs from the pinned one is reported on stderr. In the
   #66 smoke (Gemma 4 31B via OpenRouter) 6 of 11 retries still repeated the rejected answer
   (13 of 20 with greedy retries): the feedback, not the sampling, does most of the work.
 * **Raising `max_attempts`.** A later run with a higher `max_attempts` resumes the rejected jobs;
