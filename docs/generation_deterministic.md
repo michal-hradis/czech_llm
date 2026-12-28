@@ -1165,11 +1165,11 @@ and recomputes the target.
 
 | Task | Route | Accepted | Rejected | Skipped | Mix |
 |---|---|---|---|---|---|
-| `ext.entity_normalize` | default | 300 | 0 | 0 | 164 all_mentions (35 with an empty answer), 136 given_mention. 285 of the main sources are noncommercial PDT-C/FicTree, 15 allowed. Of the 422 mention records, 204 are inflected and 218 nominative. |
+| `ext.entity_normalize` | default | 300 | 0 | 0 | 164 all_mentions (21 with an empty answer), 136 given_mention. 285 of the main sources are noncommercial PDT-C/FicTree, 15 allowed. Of the 422 mention records, 204 are inflected and 218 nominative. |
 | `ext.entity_normalize` | synthetic | 200 | 0 | 0 | 130 all_mentions, 70 given_mention |
 | `ext.entity_link` | gold | 300 | 0 | 0 | present 244, none 56; same_surname 244, same_title 56 |
 | `ext.entity_link` | teacher_checked (Gemma 4 31B, OpenRouter) | 293 | 0 | 18 | The 18 skipped are 12 "none", 5 another id and 1 "unclear". Cost about $0.06. |
-| `sem.consolidate` | synthetic | 300 | 0 | 0 | 147 person, 153 association; 173 with conflicts, 187 with a distractor |
+| `sem.consolidate` | synthetic | 300 | 0 | 0 | 150 person, 150 association; 171 with conflicts, 187 with a distractor |
 
 The pool's Wikipedia groups are small: 27k documents gave 311 linking instances, which is close
 to everything available. Linking therefore needs more candidate sources before it can scale.
