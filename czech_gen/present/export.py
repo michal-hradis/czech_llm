@@ -62,6 +62,7 @@ from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 
 from ..exclusions import extra_exclusion_problem
 from ..heldout import training_problem
+from ..pilot import REDISTRIBUTION_ORDER
 from ..store import read_records
 from ..teacher_tasks import DEICTIC, cut_ranking, rerank_problems, shared_terms, top_k_values
 from ..titles import titled, with_titles
@@ -644,6 +645,14 @@ def epoch_examples(presenter: Presenter, records: list[dict], *, epoch: int = 0,
         yield from st.extra(records, epoch)
 
 
+def redistribution_class(sources: list[dict]) -> str:
+    """The most restrictive license.redistribution class among an example's sources (#28: e.g.
+    the noncommercial PDT-C records of the discourse routes): counted per export in the manifest
+    (counts.redistribution); every source keeps its own class in meta.sources."""
+    have = {s.get("redistribution") or "unknown" for s in sources}
+    return next((c for c in REDISTRIBUTION_ORDER if c in have), "unknown")
+
+
 def export(runs: list[str | Path], out: Path, config: dict | None = None, presenter: Presenter | None = None,
            allow_smoke: bool = False) -> dict:
     """Export the runs. Only production records with the configured dataset and benchmark
@@ -656,7 +665,7 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                        _dropped(cfg.get("drop_records")))
     counts: dict[str, Counter] = {k: Counter() for k in ("task", "rendering", "style", "core_origin", "scheme",
                                                           "wrapper", "skipped", "demonstration", "projection",
-                                                          "variant", "core", "relabel")}
+                                                          "variant", "core", "relabel", "redistribution")}
     records = overlap_gated(records, not_exported, counts["relabel"])
     records = variants(records, cfg, seed, counts["variant"])
     records = records + projections(records, cfg, seed)
@@ -711,6 +720,7 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                 counts["scheme"][(m.get("ids") or {}).get("scheme", "none")] += 1
                 counts["wrapper"][m["layout"]["wrapper"]] += 1
                 counts["core"][f"{rec['task_id']}:{m['core']['id']}"] += 1
+                counts["redistribution"][redistribution_class(m.get("sources") or [])] += 1
                 if m.get("demonstration"):
                     counts["demonstration"][rec["task_id"]] += 1
     manifest = {

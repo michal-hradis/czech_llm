@@ -24,8 +24,12 @@ Labels (seg.discourse_relation, of the second segment relative to the first): p�
 the cause of the first), důsledek (it is the consequence), podmínka (one segment is the
 condition of the other), časová následnost (it happens after the first; only orders where the
 second segment is the later event), kontrast (contrast and concession), příklad. "bez vztahu"
-pairs two sentences of different documents (`none_share`). rozvedení and shrnutí are never
-produced: no connective marks them reliably.
+pairs two sentences of different documents of the same treebank and genre (`none_share`): a
+constructed negative, not an annotation, so it is filtered conservatively (negative_problems: no
+opening connective, conjunction or anaphor in the second sentence, no shared content lemma) and
+labelled (strata construction constructed_negative and segment_b's source role context; the
+positives have construction explicit_connective). rozvedení and shrnutí are never produced: no
+connective marks them reliably.
 
 sem.temporal_causal: event A and event B are the two clauses as verbatim phrases (without the
 connective), assigned to A and B in a seeded order. temporal: A před B / A po B / současně;
@@ -328,7 +332,7 @@ class DiscoursePairs(DetSampler):
     """Two adjacent segments related by an explicit connective (see the module doc), or two
     sentences of different documents of the same treebank (none_share)."""
     name = "connective_segments"
-    version = "1"
+    version = "2"           # 2: conservative constructed negatives with provenance (#28)
     SUPPORTED = {"connective": ("kept",), "multi_label": (False,)}
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -354,7 +358,8 @@ class DiscoursePairs(DetSampler):
             task_id=task["id"], parameters=params,
             input={"segment_a": doc["text"][a[0]:a[1]], "segment_b": doc["text"][b[0]:b[1]], "label_set": LABEL_SET},
             sources=[source_ref(doc, a, "main", "segment_a"), source_ref(doc, b, "main", "segment_b")],
-            sampler=self.info(), seed=ctx.seed, strata=stratum, derived=given)
+            sampler=self.info(), seed=ctx.seed, strata={**stratum, "construction": "explicit_connective"},
+            derived=given)
 
     @staticmethod
     def _ok(ta: str, tb: str, spec) -> bool:
@@ -362,6 +367,11 @@ class DiscoursePairs(DetSampler):
         return lo <= _words(ta) + _words(tb) <= hi and _words(ta) >= 3 and _words(tb) >= 3 and "\n" not in ta + tb
 
     def _none(self, ctx, task, spec, doc, stratum, rng, params, given):
+        """A constructed negative (#28): a sentence of this document and one of another document
+        of the same treebank and genre, which a reader should see as unrelated. Not an annotated
+        absence of a relation, so it is filtered conservatively (negative_problems) and labelled
+        as such: strata construction `constructed_negative` (the positives: explicit_connective), and
+        segment_b's source has the role context."""
         sents = _sentences(doc)
         if not sents:
             return None
@@ -370,23 +380,64 @@ class DiscoursePairs(DetSampler):
                   and d["meta"]["ud"].get("treebank") == tb_name and d.get("genre") == doc.get("genre")]
         if not others:
             return None
-        other = others[int(ctx.u(task["id"], "other", doc["id"]) * len(others))]
-        osents = _sentences(other)
-        if not osents:
-            return None
-        for _ in range(5):
-            a = sents[int(rng.random() * len(sents))][0]
-            b = osents[int(rng.random() * len(osents))][0]
-            ta, tb = doc["text"][a[0]:a[1]], other["text"][b[0]:b[1]]
-            if self._ok(ta, tb, spec) and min(_words(ta), _words(tb)) >= 5 and ":" not in ta + tb and \
-                    ta.endswith((".", "?", "!")) and tb.endswith((".", "?", "!")):
-                break
-        else:
-            return None
-        return make_instance(
-            task_id=task["id"], parameters=params, input={"segment_a": ta, "segment_b": tb, "label_set": LABEL_SET},
-            sources=[source_ref(doc, a, "main", "segment_a"), source_ref(other, b, "context", "segment_b")],
-            sampler=self.info(), seed=ctx.seed, strata=stratum, derived=given)
+        for j in range(NEGATIVE_DOCS):
+            other = others[int(ctx.u(task["id"], "other", doc["id"], j) * len(others)) if j else
+                           int(ctx.u(task["id"], "other", doc["id"]) * len(others))]
+            osents = _sentences(other)
+            if not osents:
+                continue
+            for _ in range(NEGATIVE_TRIES):
+                a = sents[int(rng.random() * len(sents))][0]
+                b = osents[int(rng.random() * len(osents))][0]
+                ta, tb = doc["text"][a[0]:a[1]], other["text"][b[0]:b[1]]
+                if not (self._ok(ta, tb, spec) and min(_words(ta), _words(tb)) >= 5 and ":" not in ta + tb and
+                        ta.endswith((".", "?", "!")) and tb.endswith((".", "?", "!"))):
+                    continue
+                if negative_problems(_sent_tokens(doc, a), _sent_tokens(other, b)):
+                    continue
+                return make_instance(
+                    task_id=task["id"], parameters=params,
+                    input={"segment_a": ta, "segment_b": tb, "label_set": LABEL_SET},
+                    sources=[source_ref(doc, a, "main", "segment_a"), source_ref(other, b, "context", "segment_b")],
+                    sampler=self.info(), seed=ctx.seed, strata={**stratum, "construction": "constructed_negative"},
+                    derived=given)
+        return None
+
+
+# constructed negatives (#28): a sentence that opens with a connective, a reference to its context
+# or a conjunction would invite a relation; so would a shared content word
+NEGATIVE_DOCS = 4               # other documents tried per negative
+NEGATIVE_TRIES = 8              # sentence pairs tried per other document
+CONTEXT_OPENERS = set(INTER) | {"však", "ale", "a", "i", "pak", "tedy", "také", "rovněž", "dále", "navíc", "zároveň",
+                                "tehdy", "tam", "tak", "proto", "přitom", "současně", "naproti", "kromě", "ten",
+                                "tento", "takový", "on", "jeho", "její", "jejich", "což", "tím", "zde", "nato",
+                                "později", "nakonec", "konečně", "především", "hlavně", "ovšem", "zato"}
+CONTENT_UPOS = {"NOUN", "PROPN", "VERB", "ADJ"}
+
+
+def negative_problems(toks_a: list[dict] | None, toks_b: list[dict] | None) -> list[str]:
+    """Why a cross-document pair may not be unrelated for a reader, from the UD annotation of the
+    two sentences: no annotation; the second sentence (or its first two words) opens with a
+    connective, a conjunction, an anaphoric or demonstrative word (CONTEXT_OPENERS, a personal,
+    demonstrative or relative pronoun or determiner); or the two share a content lemma (noun,
+    proper noun, verb other than být/mít, adjective)."""
+    if not toks_a or not toks_b:
+        return ["no UD annotation"]
+    p = []
+    body = [t for t in toks_b if t["upos"] != "PUNCT"]
+    for t in body[:2]:
+        pron = set((t.get("feats") or {}).get("PronType", "").split(","))
+        if t["lemma"].lower() in CONTEXT_OPENERS or t["upos"] in ("CCONJ", "SCONJ") or \
+                (t["upos"] in ("PRON", "DET") and pron & {"Prs", "Dem", "Rel"}):
+            p.append(f"segment B opens with a word that refers to its context ({t['form']})")
+            break
+
+    def content(toks):
+        return {t["lemma"].lower() for t in toks if t["upos"] in CONTENT_UPOS and t["lemma"].lower() not in ("být", "mít")}
+    shared = content(toks_a) & content(toks_b)
+    if shared:
+        p.append(f"a shared content word ({', '.join(sorted(shared)[:3])})")
+    return p
 
 
 class EventPairs(DetSampler):
@@ -458,7 +509,7 @@ class ConnectiveRelation(LocalGenerator):
     between the two segments, recomputed from the treebank; "bez vztahu" for segments of two
     documents."""
     name = "connective_relation"
-    version = "1"
+    version = "2"           # 2: "bez vztahu" only for constructed negatives with their provenance (#28)
     method = "annotation"
     route = "explicit_connective"
     tools = {"ud_czech": ud.version(), "functors": "PDT-C tectogrammatical functors (UD Czech-PDT MISC)",
@@ -468,6 +519,8 @@ class ConnectiveRelation(LocalGenerator):
         src = {s["field"]: s for s in instance["sources"]}
         a, b = src["segment_a"], src["segment_b"]
         if a["doc_id"] != b["doc_id"]:
+            if (instance.get("strata") or {}).get("construction") != "constructed_negative" or b["role"] != "context":
+                raise Reject("segments of two documents without the constructed-negative provenance")
             return {"labels": ["bez vztahu"], "label_set": list(DISCOURSE_LABELS)}
         doc = self.pool.get(a["doc_id"])
         for cand in _candidates(doc):
