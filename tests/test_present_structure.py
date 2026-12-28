@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from czech_gen.present.compose import source_meta
+
 from czech_gen.present import Presenter
 from czech_gen.present import export as exp
 from czech_gen.present import pools
@@ -226,7 +228,7 @@ def test_two_requests_about_one_text(presenter, records):
     ans = ex["messages"][1]["content"]
     assert ans.startswith(var["heading"].format(n=1) + "\n") and "\n\n" + var["heading"].format(n=2) + "\n" in ans
     assert ex["messages"][0]["content"].count(a["input"]["text"]) == 1
-    assert ex["meta"]["sources"] == [{k: x.get(k) for k in ("doc_id", "component", "redistribution")} for x in a["sources"]]
+    assert ex["meta"]["sources"] == source_meta(a["sources"])
 
 
 def test_combined_cap_per_task_pair(presenter, records):

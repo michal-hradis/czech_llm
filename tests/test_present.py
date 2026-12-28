@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from czech_gen.present.compose import source_meta
 from czech_gen.present import Presenter
 from czech_gen.present import export as exp
 from czech_gen.present import pools
@@ -533,6 +534,42 @@ def test_demonstrations_come_from_other_records(presenter, records):
             assert demo["sources"][0]["component"] != rec["sources"][0]["component"]
             assert "Příklad:" in ex["messages"][0]["content"]
     assert seen >= 1
+
+
+def test_demonstration_sources_are_in_export_provenance(tmp_path, records):
+    """A demonstration shows another record's input and answer: its sources are in the example's
+    meta.sources (role demonstration), so the split and its audit see every text of the prompt
+    (#135). A split then never puts a training prompt on a held-out document."""
+    from czech_train.data import make_split, source_docs
+
+    base = exp.load_config()
+    cfg = {**base, "demonstrations": True, "presenter": {**(base.get("presenter") or {}), "demo_share": 1.0}}
+    exp.export([FIX], tmp_path / "e", config=cfg, allow_smoke=True)
+    rows = [json.loads(x) for x in (tmp_path / "e" / "train.jsonl").open()]
+    by_id = {r["record_id"]: r for r in records}
+    demo = [r for r in rows if r["meta"].get("demonstration")]
+    assert demo
+    for r in demo:
+        m = r["meta"]
+        assert "demonstration_sources" not in m
+        d = by_id[m["demonstration"]]
+        assert [s for s in m["sources"] if s.get("role") == "demonstration"] == \
+            [{**s, "role": "demonstration"} for s in source_meta(d["sources"])]
+    # hold out plain examples of the demonstrated documents: no training prompt shows those
+    # documents, neither as its input nor as a demonstration
+    demo_docs = {s["doc_id"] for r in demo for s in r["meta"]["sources"] if s.get("role") == "demonstration"}
+    fixed_rows = [r for r in rows if not r["meta"].get("demonstration") and set(source_docs(r)) & demo_docs]
+    assert fixed_rows
+    fixed = tmp_path / "fixed.jsonl"
+    fixed.write_text("".join(json.dumps(r) + "\n" for r in fixed_rows))
+    held = {d for r in fixed_rows for d in source_docs(r)}
+    make_split([tmp_path / "e" / "train.jsonl"], tmp_path / "s", 0.0, 0, [fixed])
+    train = [json.loads(x) for x in (tmp_path / "s" / "train.jsonl").open()]
+    assert train and not any(set(source_docs(r)) & held for r in train)
+    # independent of meta.sources: the demonstrated record's own documents
+    shown = [{s["doc_id"] for s in by_id[r["meta"]["demonstration"]]["sources"]}
+             for r in train if r["meta"].get("demonstration")]
+    assert not any(d & held for d in shown)
 
 
 # ----------------------------------------------------------------------------- export
