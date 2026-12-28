@@ -368,6 +368,11 @@ these results:
   * `ret.evidence_sufficiency` odpovědět: 15,085 → 8,696 (−6,389);
   * `cls.text_type` zpráva: 3,918 → 2,800 (−1,118);
   * `cls.custom_categories` „jiné“: −141.
+  * The fixed-point `balance_counts` gives the same counts from the same before-counts (checked
+    on the `i136-export-v5ex2` manifest), except `ret.evidence_sufficiency` odpovědět 8,697
+    instead of 8,696: the earlier code lost one record to floating-point rounding (8,697 of
+    14,495 is exactly the 0.6 cap). The example config has one cap per task, so the stale
+    totals of the earlier loop did not matter there.
 * **Caps without effect.** The `ret.relevance_classify` and `sem.assertion_status` caps do not
   bind. Their skew is within multi-item records (only 7.6% of relevance records have every
   passage irrelevant; 43% of assertion records are all „text to tvrdí“), so caps on whole
