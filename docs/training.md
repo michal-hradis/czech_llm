@@ -195,11 +195,16 @@ czech-train split $D/generation/prod-export-v5/train.jsonl --out $D/training/spl
 czech-train check-split train=.../train.jsonl validation=.../validation.jsonl validation_new=.../validation_new.jsonl
 ```
 
-`split` keeps the examples of an established validation set in `validation.jsonl` (so validation
-loss stays comparable between runs), puts the other examples of held-out units in
-`validation_new.jsonl`, and writes `split.json` (counts, hashes, audit). `check-split` (also run by
-`split`, which fails on a leak) counts documents, components, keys and units that the training
-file shares with each other file; all must be zero. The export writes `unit` per source
+`split` copies the established validation file(s) byte for byte into `validation.jsonl` (so
+validation loss stays comparable between runs even when a new export renders, replaces or drops
+those records) and holds out every split unit of every source of those examples, whether or not the
+new export still contains them; it refuses a fixed validation example without `meta.sources`. New
+renderings of the fixed records are dropped (`fixed_rerendered`), the other examples of held-out units
+go to `validation_new.jsonl`, and `split.json` records counts (including fixed records missing from the
+export and duplicate ids), hashes and the audit. Both split paths (`split` and the trainer's
+`data.validation` / `val_fraction`) refuse a held-out composition, also as a part of a combined
+request. `check-split` (also run by `split`, which fails on a leak) needs a file named `train` and
+counts documents, components, keys and units that it shares with each other file; all must be zero. The export writes `unit` per source
 (`czech_gen.present.export.split_unit`).
 
 The cache build records the distinct source keys of each split and their intersection

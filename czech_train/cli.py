@@ -55,14 +55,17 @@ def cmd_split(args) -> None:
     from .data import make_split
 
     info = make_split(args.exports, args.out, args.fraction, args.seed, args.fixed_validation)
-    print(json.dumps({k: info[k] for k in ("counts", "fixed_validation_missing", "sha256")}, indent=1))
+    print(json.dumps({k: info[k] for k in ("counts", "fixed_validation_records", "fixed_validation_missing", "sha256")}, indent=1))
     print("disjoint:", info["audit"]["disjoint"])
 
 
 def cmd_check_split(args) -> None:
     from .data import audit_split
 
-    res = audit_split(dict(f.split("=", 1) if "=" in f else (Path(f).stem, f) for f in args.files))
+    try:
+        res = audit_split(dict(f.split("=", 1) if "=" in f else (Path(f).stem, f) for f in args.files))
+    except ValueError as e:
+        raise SystemExit(f"check-split: {e}")
     print(json.dumps(res, indent=1))
     if not res["disjoint"]:
         raise SystemExit(1)

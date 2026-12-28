@@ -97,10 +97,44 @@ def test_make_split_keeps_fixed_validation_and_audits(tmp_path):
     info = D.make_split([export], tmp_path / "split", 0.05, 0, [fixed])
     assert info["audit"]["disjoint"] and info["fixed_validation_missing"] == 0
     c = info["counts"]
-    assert c["validation"] == 2 and c["validation_new"] >= 6 and c["train"] + c["validation"] + c["validation_new"] == 1200
+    assert c["validation"] == 2 and c["fixed_rerendered"] == 2 and c["validation_new"] >= 6
+    assert c["train"] + c["fixed_rerendered"] + c["validation_new"] + c.get("straddle", 0) == 1200
     val_new = [json.loads(x)["meta"]["record_id"] for x in (tmp_path / "split/validation_new.jsonl").open()]
     assert {"v3/5", "v3b/5", "v2b/5", "v3/17"} <= set(val_new)  # the fixed examples' whole units
+    assert not {"v2/5", "v2/17"} & set(val_new)                 # not twice
     assert json.loads((tmp_path / "split/split.json").read_text())["sha256"]["train"]
+
+
+def test_fixed_validation_is_copied_verbatim_and_held_when_the_export_changes(tmp_path):
+    """A new export may render the fixed records differently, replace them by variants or drop
+    them: validation.jsonl stays byte-identical and its units stay out of training."""
+    rows = mixed_export(50)
+    fixed_rows = [r for r in rows if r["meta"]["record_id"] in {"v2/5", "v2/7"}]
+    fixed = tmp_path / "fixed.jsonl"
+    fixed.write_text("".join(json.dumps(r) + "\n" for r in fixed_rows))  # ASCII escapes: a distinct rendering
+    changed = []
+    for r in rows:
+        if r["meta"]["record_id"] == "v2/7":
+            continue                                    # dropped from the new export
+        r = json.loads(json.dumps(r))
+        r["messages"][0]["content"] += " (nová formulace)"
+        changed.append(r)
+    info = D.make_split([write(tmp_path / "e.jsonl", changed)], tmp_path / "s", 0.0, 0, [fixed])
+    assert (tmp_path / "s/validation.jsonl").read_bytes() == fixed.read_bytes()
+    assert info["sha256"]["validation"] == D.file_digest(fixed)
+    assert info["fixed_validation_missing"] == 1 and info["counts"]["validation"] == 2
+    train = [json.loads(x) for x in (tmp_path / "s/train.jsonl").open()]
+    assert not {"d5", "x5", "d7", "x7"} & {s["doc_id"] for r in train for s in r["meta"]["sources"]}
+
+
+def test_fixed_validation_without_sources_or_with_duplicates(tmp_path):
+    export = write(tmp_path / "e.jsonl", mixed_export(5))
+    bare = write(tmp_path / "bare.jsonl", [{"messages": [], "meta": {"task_id": "corr.test", "record_id": "z"}}])
+    with pytest.raises(ValueError, match="without meta.sources"):
+        D.make_split([export], tmp_path / "s1", 0.0, 0, [bare])
+    one = ex("v2/1", ("d1", "c1"))
+    info = D.make_split([export], tmp_path / "s2", 0.0, 0, [write(tmp_path / "dup.jsonl", [one, one])])
+    assert info["fixed_validation_duplicate_ids"] == 1 and info["counts"]["validation"] == 2
 
 
 def test_audit_split_reports_shared_documents(tmp_path):
@@ -119,3 +153,24 @@ def test_make_split_refuses_heldout_compositions(tmp_path):
     export = write(tmp_path / "e.jsonl", [ex("1", ("d1", "c1"), task=task)])
     with pytest.raises(ValueError):
         D.make_split([export], tmp_path / "s", 0.1, 0)
+
+
+def test_combined_request_with_a_heldout_part_is_refused_in_both_split_paths(tmp_path):
+    from czech_gen.heldout import compositions
+
+    bad = ex("1", ("d1", "c1"))
+    bad["meta"]["structure"] = {"kind": "combined",
+                                "parts": [{"task_id": "ext.ner"}, {"task_id": sorted(compositions())[0]}]}
+    path = write(tmp_path / "e.jsonl", [bad])
+    with pytest.raises(ValueError, match="held-out composition"):
+        D.make_split([path], tmp_path / "s", 0.1, 0)
+    with pytest.raises(ValueError, match="held-out composition"):
+        D.split_rows([path], [], 0.1, 0)
+    with pytest.raises(ValueError, match="held-out composition"):
+        D.split_rows([write(tmp_path / "t.jsonl", [ex("2", ("d2", "c2"))])], [path], 0.0, 0)
+
+
+def test_check_split_needs_the_training_file(tmp_path):
+    a = write(tmp_path / "a.jsonl", [ex("1", ("d1", "c1"))])
+    with pytest.raises(ValueError, match="no training file"):
+        D.audit_split({"validation": a, "validation_new": a})

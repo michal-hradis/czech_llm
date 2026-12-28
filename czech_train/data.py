@@ -363,10 +363,24 @@ def _read_rows(paths: list):
                     continue
                 row = json.loads(line)
                 task = (row.get("meta") or {}).get("task_id", "?")
-                if task in heldout_compositions():
-                    raise ValueError(f"{path}: an example of the held-out composition {task} "
-                                     "(variation.yaml#heldout): never training data")
+                check_training_row(row, path)
                 yield row["messages"], task, source_keys(row), _paired(row)
+
+
+def row_tasks(row: dict) -> list[str]:
+    """Every task an example shows: its own task and, for a combined request (#138), each part's."""
+    meta = row.get("meta") or {}
+    parts = (meta.get("structure") or {}).get("parts") or []
+    return [t for t in [meta.get("task_id"), *(p.get("task_id") for p in parts)] if t]
+
+
+def check_training_row(row: dict, where: str | Path = "") -> None:
+    """Refuse an example that shows a held-out composition (variation.yaml#heldout), also as a part
+    of a combined request: never training data, in either split path."""
+    for t in row_tasks(row):
+        if t in heldout_compositions():
+            raise ValueError(f"{where}: an example of the held-out composition {t} "
+                             "(variation.yaml#heldout): never training data")
 
 
 def split_rows(train_paths: list, validation_paths: list, fraction: float, seed: int) -> tuple[list, Counter]:
@@ -413,6 +427,8 @@ def audit_split(files: dict[str, str | Path], train: str = "train") -> dict:
     components, split keys and split units (keys joined through shared documents across all the
     files) shared by two files. ``disjoint``: the ``train`` file shares nothing with any other one
     (held-out files may share sources with each other)."""
+    if train not in files:
+        raise ValueError(f"no training file named {train!r} among {sorted(files)}: nothing to check against")
     per: dict[str, dict[str, set]] = {}
     pairs = []
     for name, path in files.items():
@@ -444,27 +460,47 @@ def make_split(exports: list[str | Path], out: str | Path, fraction: float, seed
                fixed_validation: list[str | Path] | None = None) -> dict:
     """Explicit split files of one or more exports, for training with ``data.validation``:
 
-    * ``validation.jsonl``: the export examples whose record ids are in ``fixed_validation`` (an
-      established validation set, so runs stay comparable), when given;
-    * ``validation_new.jsonl``: other examples of held-out units (``held_units``, plus every unit
-      of a fixed validation example), for evaluation afterwards;
+    * ``validation.jsonl``: the established validation file(s) ``fixed_validation``, copied byte for
+      byte (so runs stay comparable even when a new export renders the same records differently,
+      replaces them by variants or drops them); every split unit of every source of these examples
+      is held out, whether or not the new export still has the example;
+    * ``validation_new.jsonl``: export examples of held-out units (``held_units``, plus the fixed
+      validation units), except new renderings of the fixed examples (same record id, dropped);
     * ``train.jsonl``: the rest, except examples whose units fall on both sides (dropped,
       counted as straddling).
 
     Units join source keys across dataset versions (``unit_key``, ``Units``), so a document
-    carried from v0.2 to v0.3 cannot land on both sides. Writes ``split.json`` with counts, file
-    hashes and the disjointness audit; refuses to finish if the audit is not clean."""
+    carried from v0.2 to v0.3 cannot land on both sides. Refuses fixed validation examples without
+    source provenance (their units could not be held out) and held-out compositions (also as a
+    part of a combined request). Writes ``split.json`` with counts, file hashes and the
+    disjointness audit; refuses to finish if the audit is not clean or the copied validation file
+    does not hash like its inputs."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    fixed_ids, fixed_pairs = set(), []
-    for p in fixed_validation or []:
-        with open(p) as f:
-            for line in f:
-                if line.strip():
-                    row = json.loads(line)
-                    fixed_ids.add((row.get("meta") or {}).get("record_id"))
-                    fixed_pairs.append(_paired(row))
-    fixed_ids.discard(None)
+    fixed_ids, fixed_pairs, fixed_dup = set(), [], 0
+    fixed_hash, fixed_rows = hashlib.sha256(), 0
+    with open(out / "validation.jsonl", "wb") as dst:
+        for p in fixed_validation or []:
+            data = Path(p).read_bytes()
+            if data and not data.endswith(b"\n"):
+                data += b"\n"
+            dst.write(data)
+            fixed_hash.update(data)
+            for n, line in enumerate(data.decode("utf-8").splitlines(), 1):
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                check_training_row(row, f"{p}:{n}")
+                if not (row.get("meta") or {}).get("sources"):
+                    raise ValueError(f"{p}:{n}: a fixed validation example without meta.sources: its "
+                                     "split units cannot be held out")
+                rid = (row.get("meta") or {}).get("record_id")
+                if rid in fixed_ids:
+                    fixed_dup += 1
+                elif rid is not None:
+                    fixed_ids.add(rid)
+                fixed_pairs.append(_paired(row))
+                fixed_rows += 1
 
     def rows():
         for p in exports:
@@ -475,35 +511,48 @@ def make_split(exports: list[str | Path], out: str | Path, fraction: float, seed
 
     units = Units.of([_paired(r) for _, r in rows()] + fixed_pairs)
     held = held_units(units, fraction, seed) | {units.find(k) for keys, _ in fixed_pairs for k in keys}
-    names = ("train", "validation", "validation_new")
+    names = ("train", "validation_new")
     files = {n: open(out / f"{n}.jsonl", "w", encoding="utf-8") for n in names}
     hashes = {n: hashlib.sha256() for n in names}
     counts: Counter = Counter()
+    seen_fixed: set = set()
     try:
         for line, row in rows():
             meta = row.get("meta") or {}
-            if meta.get("task_id") in heldout_compositions():
-                raise ValueError(f"an example of the held-out composition {meta['task_id']}: never training data")
+            check_training_row(row, "export")
             side = {units.find(k) in held for k in source_keys(row)}
             if len(side) > 1:
                 counts["straddle"] += 1
                 continue
-            name = ("validation" if meta.get("record_id") in fixed_ids else "validation_new") if side.pop() else "train"
-            files[name].write(line if line.endswith("\n") else line + "\n")
-            hashes[name].update((line if line.endswith("\n") else line + "\n").encode())
+            if side.pop():
+                if meta.get("record_id") in fixed_ids:
+                    seen_fixed.add(meta["record_id"])
+                    counts["fixed_rerendered"] += 1
+                    continue
+                name = "validation_new"
+            else:
+                name = "train"
+            line = line if line.endswith("\n") else line + "\n"
+            files[name].write(line)
+            hashes[name].update(line.encode())
             counts[name] += 1
     finally:
         for f in files.values():
             f.close()
-    audit = audit_split({n: out / f"{n}.jsonl" for n in names})
+    counts["validation"] = fixed_rows
+    digest = file_digest(out / "validation.jsonl")
+    if digest != fixed_hash.hexdigest():
+        raise RuntimeError("validation.jsonl does not hash like the fixed validation inputs")
+    audit = audit_split({n: out / f"{n}.jsonl" for n in ("train", "validation", "validation_new")})
     info = {"exports": [{"path": str(p), "sha256": file_digest(p)} for p in exports],
             "fixed_validation": [{"path": str(p), "sha256": file_digest(p)} for p in fixed_validation or []],
             "rule": f"split units (components without the 'base:' prefix, joined through shared documents); "
                     f"a unit is held out when any key hashes below {fraction} (seed {seed}) or it contains a "
-                    f"fixed validation example; straddling examples dropped",
+                    f"fixed validation example; fixed validation copied verbatim; straddling examples dropped",
             "fraction": fraction, "seed": seed, "counts": dict(counts),
-            "fixed_validation_missing": len(fixed_ids) - counts["validation"],
-            "sha256": {n: h.hexdigest() for n, h in hashes.items()}, "audit": audit}
+            "fixed_validation_records": len(fixed_ids), "fixed_validation_duplicate_ids": fixed_dup,
+            "fixed_validation_missing": len(fixed_ids - seen_fixed),
+            "sha256": {"validation": digest, **{n: h.hexdigest() for n, h in hashes.items()}}, "audit": audit}
     (out / "split.json").write_text(json.dumps(info, indent=1, ensure_ascii=False) + "\n")
     if not audit["disjoint"]:
         raise RuntimeError(f"split files share sources: {audit['shared']}")
