@@ -153,6 +153,7 @@ tasks:
       unit:
         sentence: "split it into sentences"
         paragraph: "split it into paragraphs"
+        clause: "split one compound sentence (souvětí) into its clauses (věty: main and subordinate clauses)"
   ext.ner:
     brief: "Find the named entities in a Czech text (persons, places, organizations, ...). The entity types to use are listed after the instruction."
     fixed: [which entity types, whether nested entities are included, what to answer when there are none]

@@ -64,6 +64,9 @@ tasks:
       - {text: "Rozděl text na jednotlivé věty. Znění textu neměň.", style: terse}
       - {text: "Text ztratil původní členění na odstavce. Urči, kde začínají jednotlivé odstavce, a text jimi rozděl. Slova, interpunkci ani jejich pořadí neměň.", style: descriptive}
       - {text: "Potřebuju tenhle přepis rozsekat po větách, ale pozor na zkratky a data, za kterými věta nekončí.", style: user_request}
+      - {text: "Rozděl souvětí na jednotlivé věty (hlavní i vedlejší). Slova ani interpunkci neměň.", style: terse}
+      - {text: "Toto souvětí se skládá z několika vět. Rozděl ho na jednotlivé věty tak, jak jdou za sebou; čárku ponech u věty před ní a znění neměň.", style: descriptive}
+      - {text: "Potřebuju to souvětí rozdělit na jednotlivé věty, můžeš mi s tím pomoct?", style: user_request}
     examples:
       - input: {text: "Prof. Josef Novák přednášel na pražské technice od r. 1852. Zemřel 1. srpna 1887 v Praze. Jeho sbírky převzalo Národní muzeum."}
         parameters: {unit: sentence, input_layout: single_line}

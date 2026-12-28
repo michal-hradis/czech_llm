@@ -326,6 +326,9 @@ seeds:
     0: {when: {unit: [sentence]}}
     1: {when: {unit: [paragraph]}}
     2: {when: {unit: [sentence]}}
+    3: {when: {unit: [clause]}}
+    4: {when: {unit: [clause]}}
+    5: {when: {unit: [clause]}}
   sum.abstractive:
     0: {when: {length: [one_sentence]}, states: [length]}
     1: {states: [length]}

@@ -434,12 +434,12 @@ def test_malformed_targets_and_inputs_are_rejected(det_pool, tmp_path):
 # ----------------------------------------------------------------------------- configured parameters
 
 @pytest.mark.parametrize("tid,spec,why", [
-    ("seg.intruder", {"parameters": {"unit": "paragraph"}}, "unit"),
+    ("seg.section_type", {"parameters": {"multi_label": True}}, "multi_label"),
     ("seg.reorder", {"parameters": {"unit": "section"}}, "unit"),
     ("corr.ocr_correct", {"parameters": {"keep_line_breaks": False}}, "keep_line_breaks"),
-    ("corr.whitespace_hyphenation", {"parameters": {"operations": "dehyphenate"}}, "operations"),
+    ("corr.ocr_flag", {"parameters": {"granularity": "character_span"}}, "granularity"),
     ("gen.infill", {"parameters": {"gap_unit": "paragraph", "n_gaps": 3}}, "gap_unit paragraph"),
-    ("gen.infill", {"parameters": {"gap_unit": "phrase"}}, "gap_unit"),
+    ("gen.infill", {"parameters": {"gap_unit": "continuation"}}, "gap_unit"),
     ("morph.feature_identify", {"parameters": {"n_words": 2}}, "n_words"),
     ("morph.lemmatize", {"parameters": {"period": "historical"}}, "period"),
 ])

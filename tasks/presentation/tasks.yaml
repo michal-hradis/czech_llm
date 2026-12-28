@@ -239,6 +239,12 @@ tasks:
       - param: keep_paragraphs
         when: {keep_paragraphs: [true], operations: [join_lines, all]}
         text: ["Hranice odstavců zachovej.", "Odstavce oddělené prázdným řádkem ponech.", "Členění na odstavce neměň."]
+      - param: keep_paragraphs
+        when: {keep_paragraphs: [false], operations: [join_lines, all]}
+        text: ["Výsledek spoj do jediného odstavce.", "Odstavce nezachovávej, celý text dej do jednoho odstavce.", "Vrať celý text jako jeden souvislý odstavec bez prázdných řádků."]
+      - param: operations
+        when: {operations: [dehyphenate]}
+        text: ["Rozdělení do řádků jinak ponech.", "Konce řádků zachovej, jen slova spoj.", "Řádky jinak nespojuj."]
     renderings:
       require:          # a joined line would be marked as a replaced line break, an invisible edit
         inline_edit_markup: {operations: [dehyphenate, word_boundaries]}
@@ -877,7 +883,7 @@ tasks:
     input: [{field: text, kind: text}]
 
   seg.split:
-    partition: {unit: [sentence, paragraph]}
+    partition: {unit: [sentence, paragraph, clause]}
     stated: []
     unstated: {input_layout: the input shows it}
     input: [{field: text, kind: text}]
