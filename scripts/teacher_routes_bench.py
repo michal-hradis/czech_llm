@@ -1177,22 +1177,31 @@ def resolve_routes(sel: dict, index: list[dict] | None = None) -> list[dict]:
     depth: dict[str, int] = {}
 
     def depth_of(x, seen=()):
-        if x["task"] in seen:
+        # a route deriving from its own task id (e.g. criterion grades over the relevance records of
+        # another generator) reads that task's group-a route, one depth earlier
+        key = (x["task"], x["group"])
+        if key in seen:
             raise SystemExit(f"from_task cycle at {x['task']}")
         ups = from_tasks_of(x["spec"])
         if not ups:
             return 0
         d = 0
         for up in ups:
-            prim = [y for y in by_task[up] if y["group"] == "a"]
+            want = (x.get("upstream_generator") or {}).get(up)   # records of another generator of the task
+            prim = [y for y in by_task[up] if (y["generator"] == want if want else y["group"] == "a")]
             if not prim:
-                raise SystemExit(f"{x['task']}: upstream {up} has no group-a route")
-            d = max(d, depth_of(prim[0], seen + (x["task"],)) + 1)
+                raise SystemExit(f"{x['task']}: upstream {up} has no " + (f"{want} route" if want else "group-a route"))
+            x.setdefault("upstream_groups", {})[up] = prim[0]["group"]
+            if prim[0] is x:
+                raise SystemExit(f"{x['task']} / {x['generator']}: derives from its own task, so it cannot be the "
+                                 f"task's group-a route (select the upstream generator first)")
+            d = max(d, depth_of(prim[0], seen + (key,)) + 1)
         return d
+
+    # a derived route in a later group (a second generator of its task) is a leaf: downstream
+    # routes and upstream_runs only read group-a units
     for x in routes:
         x["depth"] = depth_of(x)
-        if x["depth"] and x["group"] != "a":
-            raise SystemExit(f"{x['task']} / {x['generator']}: a derived route must be the task's group-a route")
         depth[x["task"]] = x["depth"]
     return routes
 
@@ -1213,7 +1222,8 @@ def _route(sel: dict, r: dict, c: dict, spec: dict) -> dict:
         spec[k] = v
     return {"task": r["task"], "generator": gname, "spec": spec, "quota": int(r.get("quota", sel.get("default_quota", 50))),
             "local_share": float(r.get("local_share", sel.get("local_share", 0.3))), "role": r.get("role", "selected"),
-            "why": r.get("why", ""), "group": r.get("group"), "source": c["path"], "source_stem": c["stem"],
+            "why": r.get("why", ""), "group": r.get("group"), "upstream_generator": dict(r.get("upstream_generator") or {}),
+            "source": c["path"], "source_stem": c["stem"],
             "source_mode": c["mode"], "source_sha256": c["sha256"], "trial": c["mode"] != "production",
             "source_rules": list(src_cfg.get("source_rules") or []),
             "resource_documents": list(src_cfg.get("resource_documents") or [])}
@@ -1273,6 +1283,20 @@ def adjust_mixture(spec: dict, task: str, pool, cat) -> tuple[dict | None, dict]
     return out, info
 
 
+# instance strata whose values are model output (a teacher-written query of an upstream record),
+# hashed in the committed case manifest: no model output or source text enters the repository
+FREE_TEXT_STRATA = ("need_query",)
+
+
+def frozen_strata(strata: dict | None) -> dict:
+    out = {}
+    for k, v in (strata or {}).items():
+        if not isinstance(v, (str, int, float, bool)):
+            continue
+        out[k] = "sha256:" + sha256(v)[:16] if k in FREE_TEXT_STRATA and isinstance(v, str) else v
+    return out
+
+
 def unit_name(sel: dict, stratum: str, depth: int, group: str) -> str:
     return f"{sel['prefix']}-{stratum.replace('_', '')}-d{depth}{'' if group == 'a' else group}"
 
@@ -1323,15 +1347,23 @@ def cmd_plan(a, dataset_dir: Path | None = None) -> dict:
     by_task_route = {(r["task"], r["group"]): r for r in routes}
     baseline = sel["baseline"]
     plan_units = []
+    def up_unit(stratum, depth, task, up):
+        """The (stratum, depth, group) unit holding the upstream route of `task` (its group-a route
+        unless `upstream_generator` names another), if it has cases in this stratum."""
+        g = (by_task_route[(task, group)].get("upstream_groups") or {}).get(up, "a")
+        d = by_task_route[(up, g)]["depth"]
+        key = (stratum, d, g)
+        return key if d < depth and up in units.get(key, {}) else None
     for (stratum, depth, group), tasks in sorted(units.items(), key=lambda kv: (kv[0][1], kv[0][0], kv[0][2])):
         # a derived task whose upstream has no cases in this stratum cannot be sampled here
-        ups_ok = {t for (s, d, g), ts in units.items() if s == stratum and g == "a" and d < depth for t in ts}
-        tasks = {t: s for t, s in tasks.items() if all(u in ups_ok for u in from_tasks_of(s))}
+        tasks = {t: s for t, s in tasks.items() if all(up_unit(stratum, depth, t, u) for u in from_tasks_of(s))}
         if not tasks:
             continue
         name = unit_name(sel, stratum, depth, group)
-        upstream = [f"{unit_name(sel, stratum, d, 'a')}.{baseline}" for d in range(depth)
-                    if (stratum, d, "a") in units] if depth else []
+        extra = sorted({k for t, s in tasks.items() for u in from_tasks_of(s)
+                        for k in [up_unit(stratum, depth, t, u)] if k[2] != "a"}, key=lambda k: (k[1], k[2]))
+        upstream = ([f"{unit_name(sel, stratum, d, 'a')}.{baseline}" for d in range(depth)
+                     if (stratum, d, "a") in units] + [f"{unit_name(sel, *k)}.{baseline}" for k in extra]) if depth else []
         from czech_gen.policy import HOSTED_CLASSES
         hosted_ok = set(STRATA[stratum]) <= set(HOSTED_CLASSES)   # policy: which classes may go to hosted models
         allowed = {t: e for t, e in teachers.items() if e["enabled"] and (hosted_ok or not e["hosted"])}
@@ -1558,7 +1590,7 @@ def cmd_freeze(a) -> None:
             cases.append({"case_id": case_id_of(u, inst["instance_id"]), "instance_id": inst["instance_id"],
                           "unit": u["unit"], "stratum": u["stratum"], "depth": u["depth"], "access": access,
                           "task_id": inst["task_id"], "generator": gname, "parameters": _safe_params(inst["parameters"]),
-                          "strata": {k: v for k, v in (inst.get("strata") or {}).items() if isinstance(v, (str, int, float, bool))},
+                          "strata": frozen_strata(inst.get("strata")),
                           "input_sha256": sha256(inst["input"]), "sources": srcs,
                           "request_sha256": {p: v["request_sha256"] for p, v in sorted(fa.items())},
                           "base_sha256": {p: v["base_sha256"] for p, v in sorted(fa.items())}})

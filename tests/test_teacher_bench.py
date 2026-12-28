@@ -316,6 +316,32 @@ def test_inventory_and_selection_resolve():
     assert by[("ret.evidence_sufficiency", "sufficiency_teacher")]["depth"] == 2
     assert by[("ret.query_generate", "search_bundle")]["group"] == "b"
     assert by[("ret.query_generate", "query_bundle")]["group"] == "a"
+    crit = by[("ret.relevance_classify", "criterion_grades")]   # derives from its own task id
+    assert (crit["depth"], crit["group"]) == (2, "b")
+    mpqa = [r for r in routes if r["task"] == "sem.multi_passage_qa" and r["upstream_generator"]][0]
+    assert mpqa["upstream_groups"] == {"ret.query_generate": by[("ret.query_generate", "multi_hop_teacher")]["group"]}
+    assert mpqa["depth"] == 1
+    short = by[("rw.shorten", "shorter_followup_teacher")]    # derived second generator of rw.shorten
+    assert (short["depth"], short["group"]) == (by[("sum.abstractive", "summary")]["depth"] + 1, "b")
     for r in routes:
         assert "profile" not in (r["spec"].get("teacher") or {})
     assert sum(1 for r in routes if r["role"] == "selected") >= 35
+
+
+def test_self_derived_route_needs_the_upstream_generator():
+    """A route reading the records of its own task id must follow that task's group-a route."""
+    sel = {"default_quota": 10, "routes": [
+        {"task": "ret.relevance_classify", "spec": {"from_task": "ret.relevance_classify", "generator": "criterion_grades"}}]}
+    with pytest.raises(SystemExit, match="derives from its own task"):
+        trb.resolve_routes(sel, index=[])
+    sel["routes"].insert(0, {"task": "ret.relevance_classify", "spec": {"generator": "relevance_grades"}})
+    routes = trb.resolve_routes(sel, index=[])
+    by = {r["generator"]: r for r in routes}
+    assert (by["relevance_grades"]["depth"], by["relevance_grades"]["group"]) == (0, "a")
+    assert (by["criterion_grades"]["depth"], by["criterion_grades"]["group"]) == (1, "b")
+
+
+def test_frozen_strata_hash_model_output():
+    st = trb.frozen_strata({"need_query": "Kdy vyšla monografie?", "period": "1850-1899", "n": 3, "x": [1]})
+    assert st["need_query"].startswith("sha256:") and "monografie" not in st["need_query"]
+    assert st["period"] == "1850-1899" and st["n"] == 3 and "x" not in st

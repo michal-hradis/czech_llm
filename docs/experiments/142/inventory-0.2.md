@@ -8,46 +8,46 @@ Priority (teacher routes only): volume (log10 of the latest
 production n, or 3 for a trial-only route), no comparative evidence (+2), a route of the
 current expansion issues (+1.5), low judged yield in the pilot (difficulty, up to +1.5).
 
-Counts: annotation 25, deterministic 60, hybrid 3, projection 6, teacher 85, tool 2; teacher routes with a production config: 62, trial only: 21, no config: 2.
+Counts: annotation 24, deterministic 61, hybrid 3, projection 6, teacher 93, tool 2; teacher routes with a production config: 75, trial only: 16, no config: 2.
 
 ## Teacher routes
 
 | task | generator | status | n latest | n sum | latest production config | trial configs | upstream | version / prompt | evidence | issue | priority | selected |
 |---|---|---|---:|---:|---|---|---|---|---|---|---:|---|
-| `gen.brief_for_text` | `brief_teacher` | production | 24,000 | 24,000 | prod4_briefs | teacher_briefs |  | 3 / brief-3 | – | #141 | 7.88 | yes |
+| `gen.brief_for_text` | `brief_teacher` | production | 24,000 | 24,000 | prod4_briefs | pilot_briefs_local, teacher_briefs |  | 5 / brief-5 | – | #141 | 7.88 | yes |
 | `ret.query_generate` | `search_bundle` | production | 10,000 | 10,000 | prod_search | rag_search_v0.3_smoke, rag_search_ext, rag_search |  | 6 / search-4 | – | #35 | 7.50 | yes |
 | `sem.nli` | `nli_verifier` | production | 10,000 | 10,000 | prod_teacher_ext | eval_claims_teacher | ext.atomic_claims | 2 / nli-2 | – | #36 | 7.50 | yes |
-| `ext.custom_entities` | `custom_entities_teacher` | production | 9,000 | 21,000 | prod3_topup_teacher | teacher_ext_extract |  | 1 / custom-ent-1 | – | #14 | 7.45 | yes |
+| `ext.custom_entities` | `custom_entities_teacher` | production | 9,000 | 21,000 | prod3_topup_teacher | teacher_ext_extract |  | 2 / custom-ent-1 | – | #14 | 7.45 | yes |
+| `ret.query_generate` | `multi_hop_teacher` | production | 9,000 | 9,000 | prod5_multihop | rag_multihop_trial_local, rag_multihop |  | 5 / multi-hop-3 | – | #35 | 7.45 |  |
 | `sem.assertion_status` | `assertion_status_teacher` | production | 6,000 | 6,000 | prod3_teacher | eval_assertion |  | 2 / assertion-1 | – | #36 | 7.28 |  |
-| `sem.multi_passage_qa` | `grounded_answer_teacher` | production | 6,000 | 10,000 | prod3_topup_rag | rag_multihop, rag_evidence, rag_sufficiency | ret.query_generate | 3 / grounded-1 | – | #35 | 7.28 | yes |
-| `ret.query_generate` | `query_bundle` | production | 22,000 | 74,000 | prod3_topup_rag | rag_expansion_corpus_v0.3_smoke, issue66_smoke, rag_selection |  | 7 / bundle-6 | teacher-routes-0.1 | #35 | 7.21 | yes |
+| `hist.orthography_normalize` | `orthography_teacher_strict` | production | 5,000 | 5,000 | prod5_lexical_teacher | teacher_lexical |  | 2 / ortho-3 | – | #34 | 7.20 | yes |
 | `ret.evidence_sufficiency` | `sufficiency_teacher` | production | 5,000 | 5,000 | prod2_derived | rag_sufficiency | ret.grounded_answer, sem.multi_passage_qa | 2 / sufficiency-3 | – | #35 | 7.20 | yes |
+| `sem.multi_passage_qa` | `grounded_answer_teacher` | production | 5,000 | 15,000 | prod5_multihop | rag_multihop_trial_local, rag_multihop, rag_evidence | ret.query_generate | 3 / grounded-1 | – | #35 | 7.20 | yes |
+| `ret.query_generate` | `query_bundle` | production | 20,000 | 94,000 | prod4_teacher_66 | w2q66_routes, rag_expansion_corpus_v0.3_smoke, issue66_smoke |  | 8 / bundle-7 | teacher-routes-0.1 | #35 | 7.17 | yes |
 | `rw.entity_replace` | `rename_teacher` | production | 4,000 | 4,000 | prod2_teacher_b | teacher_entity_rename |  | 1 / rename-1 | – | #14 | 7.10 |  |
-| `ext.coreference` | `coref_teacher` | production | 3,000 | 8,000 | prod3_topup_teacher | teacher_ext_mentions |  | 3 / coref-2 | – | #14 | 6.98 | yes |
-| `hist.modernize` | `modernize` | production | 6,000 | 15,300 | prod3_topup_teacher | teacher_smoke, eval_injected |  | 4 / mod-2 | bench-0.2, pilot-alt (Qwen3.8), teacher-routes-0.1 | #34 | 6.78 | yes |
+| `ext.coreference` | `coref_teacher` | production | 3,000 | 8,000 | prod3_topup_teacher | teacher_ext_mentions |  | 4 / coref-2 | – | #14 | 6.98 | yes |
+| `lex.word_sense` | `sense_teacher` | production | 3,000 | 3,000 | prod5_lexical_teacher | teacher_lexical |  | 1 / sense-1 | – | #34 | 6.98 | yes |
+| `hist.modernize` | `modernize` | production | 8,000 | 23,300 | prod4_teacher_66 | w2q66_routes, teacher_smoke, eval_injected |  | 5 / mod-4 | bench-0.2, pilot-alt (Qwen3.8), teacher-routes-0.1 | #34 | 6.91 | yes |
+| `hist.archaism_explain` | `archaism_gloss_teacher` | production | 1,200 | 1,200 | prod5_lexical_teacher | teacher_lexical |  | 2 / archgloss-2 | – | #34 | 6.58 | yes |
 | `comp.translate_extracted` | `translate_items_teacher` | trial only | 0 | 0 |  | heldout_translate_extract | ext.keyphrases, ext.ner | 1 / translate-items-1 | – | #107 | 6.50 |  |
-| `corr.ocr_correct` | `ocr_teacher_conservative` | trial only | 0 | 0 |  | teacher_ext_rewrite |  | 3 / ocr-2 | – | #34 | 6.50 |  |
+| `corr.ocr_correct` | `ocr_teacher_conservative` | trial only | 0 | 0 |  | teacher_lexical, teacher_ext_rewrite |  | 3 / ocr-2 | – | #34 | 6.50 |  |
 | `corr.ocr_flag` | `ocr_teacher_conservative` | trial only | 0 | 0 |  | teacher_ext_rewrite |  | 3 / ocr-2 | – | #34 | 6.50 |  |
 | `eval.response_errors` | `student_assessment` | trial only | 0 | 0 |  | eval_student_teacher |  | 1 / student-assess-2 | – | #36 | 6.50 |  |
-| `ext.entity_link` | `entity_link_checked` | trial only | 0 | 0 |  | entity_link_checked |  | 1 / entity-link-check-1 | – | #14 | 6.50 | yes |
-| `hist.archaism_explain` | `archaism_gloss_teacher` | trial only | 0 | 0 |  | teacher_lexical |  | 1 / archgloss-1 | – | #34 | 6.50 | yes |
 | `hist.archaism_explain` | `archaism_teacher` | trial only | 0 | 0 |  | teacher_ext_history |  | 1 / arch-1 | – | #34 | 6.50 |  |
-| `hist.orthography_normalize` | `orthography_teacher_conservative` | trial only | 0 | 0 |  | teacher_ext_rewrite |  | 7 / ortho-2 | – | #34 | 6.50 |  |
-| `hist.orthography_normalize` | `orthography_teacher_strict` | trial only | 0 | 0 |  | teacher_lexical |  | 1 / ortho-2 | – | #34 | 6.50 |  |
-| `lex.expression_explain` | `phrase_explain_teacher` | trial only | 0 | 0 |  | teacher_lexical |  | 1 / phrase-1 | – | #34 | 6.50 |  |
-| `lex.lexical_relations` | `relation_fit_teacher` | trial only | 0 | 0 |  | teacher_lexical |  | 1 / relfit-1 | – | #34 | 6.50 |  |
-| `lex.word_sense` | `sense_teacher` | trial only | 0 | 0 |  | teacher_lexical |  | 1 / sense-1 | – | #34 | 6.50 | yes |
-| `ret.evidence_sufficiency` | `iterative_search_teacher` | trial only | 0 | 0 |  | rag_iterative | ret.query_generate | 2 / iterative-1 | – | #35 | 6.50 |  |
+| `hist.orthography_normalize` | `orthography_teacher_conservative` | trial only | 0 | 0 |  | teacher_ext_rewrite |  | 7 / ortho-3 | – | #34 | 6.50 |  |
+| `lex.lexical_relations` | `relation_fit_teacher` | trial only | 0 | 0 |  | teacher_lexical |  | 2 / relfit-2 | – | #34 | 6.50 |  |
+| `ret.evidence_sufficiency` | `iterative_search_teacher` | trial only | 0 | 0 |  | rag_multihop_trial_local, rag_iterative | ret.query_generate | 2 / iterative-1 | – | #35 | 6.50 |  |
 | `ret.query_expansion` | `expansion_corpus_teacher` | trial only | 0 | 0 |  | rag_expansion_corpus_v0.3_smoke, rag_expansion_corpus | ret.query_generate | 3 / expansion-corpus-2 | – | #35 | 6.50 |  |
 | `ret.query_expansion` | `expansion_teacher` | trial only | 0 | 0 |  | rag_query_topics, rag_query | ret.query_generate | 6 / expansion-3 | – | #35 | 6.50 |  |
-| `ret.query_generate` | `multi_hop_teacher` | trial only | 0 | 0 |  | rag_multihop |  | 3 / multi-hop-2 | – | #35 | 6.50 |  |
 | `sem.nli` | `nli_reverifier` | trial only | 0 | 0 |  | eval_claims_second_verifier |  | 1 / nli-2 | – | #36 | 6.50 |  |
+| `lex.expression_explain` | `phrase_explain_teacher` | production | 900 | 900 | prod5_lexical_teacher | teacher_lexical |  | 2 / phrase-2 | – | #34 | 6.45 | yes |
+| `ext.entity_link` | `entity_link_checked` | production | 700 | 700 | entity_link_checked |  |  | 2 / entity-link-check-1 | – | #14 | 6.35 | yes |
 | `sum.focused` | `focused_teacher` | production | 10,000 | 10,000 | prod_rag_focus | rag_focused, rag_focused_exact | ret.query_generate | 4 / focused-3 | – |  | 6.00 | yes |
 | `ret.relevance_classify` | `relevance_grades` | production | 16,000 | 61,500 | prod3_topup_rag | teacher_smoke, rag_selection | ret.query_generate | 2 / grade-1 | bench-0.2 (relevance, other format), teacher-routes-0.1 | #35/#136 | 5.95 | yes |
 | `ret.grounded_answer` | `grounded_answer_teacher` | production | 12,000 | 27,000 | prod3_topup_rag | rag_evidence, rag_sufficiency | ret.query_generate | 3 / grounded-1 | bench-0.2, teacher-routes-0.1 | #35 | 5.93 | yes |
 | `comp.retrieve_summarize` | `retrieve_summarize_teacher` | production | 8,000 | 8,000 | prod2_derived | rag_selection | ret.relevance_classify | 1 / retrieve-summarize-1 | – |  | 5.90 |  |
 | `ret.query_decompose` | `facets_teacher` | production | 8,000 | 8,000 | prod2_derived | rag_facets | ret.query_generate | 1 / facets-1 | – |  | 5.90 |  |
-| `ret.query_generate` | `topic_bundle` | production | 8,000 | 8,000 | prod2_topics | rag_query_topics |  | 2 / topic-1 | – |  | 5.90 |  |
+| `ret.query_generate` | `topic_bundle` | production | 8,000 | 8,000 | prod2_topics | rag_query_topics |  | 3 / topic-1 | – |  | 5.90 |  |
 | `ret.query_title` | `query_title_teacher` | production | 8,000 | 8,000 | prod_rag_focus | rag_focused | ret.query_generate | 2 / title-1 | – |  | 5.90 |  |
 | `rw.register_transfer` | `register_teacher` | production | 8,000 | 26,000 | prod3_topup_teacher | teacher_ext_rewriting |  | 1 / register-1 | – |  | 5.90 | yes |
 | `rw.shorten` | `shorten_teacher` | production | 8,000 | 23,000 | prod3_topup_teacher | teacher_ext_rewrite |  | 2 / shorten-2 | – |  | 5.90 | yes |
@@ -59,12 +59,13 @@ Counts: annotation 25, deterministic 60, hybrid 3, projection 6, teacher 85, too
 | `cls.custom_categories` | `categories_teacher` | production | 6,000 | 14,000 | prod3_topup_teacher | teacher_ext_keywords |  | 3 / cat-2 | – |  | 5.78 | yes |
 | `cls.sentiment_stance` | `sentiment_teacher` | production | 6,000 | 15,000 | prod3_topup_teacher | teacher_ext_labels_v0.3_smoke, teacher_ext_labels |  | 1 / sentiment-1 | – |  | 5.78 | yes |
 | `cls.text_type` | `text_type_teacher` | production | 6,000 | 12,000 | prod3_topup_teacher | teacher_ext_labels_v0.3_smoke, teacher_ext_labels |  | 1 / text-type-1 | – |  | 5.78 |  |
-| `ext.quotations` | `quotation_teacher` | production | 6,000 | 12,000 | prod3_topup_teacher | teacher_ext_mentions |  | 3 / quotes-2 | – |  | 5.78 |  |
+| `ext.quotations` | `quotation_teacher` | production | 6,000 | 12,000 | prod3_topup_teacher | teacher_ext_mentions |  | 4 / quotes-2 | – |  | 5.78 |  |
 | `ext.schema_records` | `schema_teacher` | production | 6,000 | 12,000 | prod3_topup_teacher | teacher_ext_schema |  | 2 / schema-2 | – |  | 5.78 | yes |
 | `ret.crosslingual_relevance` | `crosslingual_grades` | production | 6,000 | 6,000 | prod2_derived | rag_selection | ret.query_generate | 1 / grade-1 | – |  | 5.78 |  |
+| `seg.intruder` | `intruder_checked` | production | 6,000 | 6,000 | prod5_intruder_hard | w2s136_intruder_checked_trial |  | 1 / intruder-check-1 | – |  | 5.78 | yes |
 | `sum.structured` | `structured_teacher` | production | 6,000 | 14,000 | prod3_topup_teacher | teacher_ext_summaries |  | 4 / struct-3 | – |  | 5.78 | yes |
 | `tr.crosslingual_summary` | `crosslingual_summary_teacher` | production | 6,000 | 6,000 | prod2_teacher | teacher_ext_translation | tr.translate | 1 / xsum-1 | – |  | 5.78 |  |
-| `ext.ner` | `ner_teacher` | production | 12,000 | 58,500 | prod3_teacher | issue66_smoke, comp_select, heldout_translate_extract |  | 4 / ner-2 | bench-0.2, teacher-routes-0.1 | #14/#136 | 5.75 | yes |
+| `ext.ner` | `ner_teacher` | production | 12,000 | 58,500 | prod3_teacher | issue66_smoke, comp_select, heldout_translate_extract |  | 5 / ner-2 | bench-0.2, teacher-routes-0.1 | #14/#136 | 5.75 | yes |
 | `rw.speech_perspective` | `perspective_teacher` | production | 5,000 | 5,000 | prod2_teacher | teacher_ext_rewriting |  | 1 / perspective-1 | – |  | 5.70 |  |
 | `sum.extractive` | `extractive_teacher` | production | 5,000 | 10,000 | prod3_topup_teacher | teacher_ext_summaries |  | 2 / ext-1 | – |  | 5.70 | yes |
 | `tr.constrained_translate` | `constrained_translate_teacher` | production | 5,000 | 19,000 | prod3_topup_teacher | teacher_ext_translation |  | 1 / tr-constrained-1 | – |  | 5.70 | yes |
@@ -75,27 +76,34 @@ Counts: annotation 25, deterministic 60, hybrid 3, projection 6, teacher 85, too
 | `ret.query_generate` | `query_teacher` | production | 3,500 | 5,500 | pilot2_teacher | teacher_variants_trial, teacher_smoke |  | 7 / query-6 | – |  | 5.54 |  |
 | `sem.claim_verify` | `claim_verifier` | production | 10,000 | 10,000 | prod_teacher_ext | eval_claims_teacher | ext.atomic_claims | 2 / verify-2 | bench-0.2 (claims, other format) | #36 | 5.50 | yes |
 | `comp.filter_sort_extract` | `filter_sort_teacher` | production | 3,000 | 3,000 | prod3_teacher | comp_select | ext.events | 1 / filter-sort-1 | – |  | 5.48 |  |
-| `ext.events` | `events_teacher` | production | 12,000 | 24,000 | prod3_teacher | comp_select, teacher_ext_extract |  | 2 / events-1 | teacher-routes-0.1 |  | 5.48 | yes |
+| `eval.claim_alignment` | `alignment_verifier` | production | 3,000 | 3,000 | prod_claim_alignment | eval_claim_alignment |  | 1 / align-verify-1 | – |  | 5.48 | yes |
+| `ext.events` | `events_teacher` | production | 12,000 | 36,000 | prod4_teacher_66 | w2q66_routes, comp_select, teacher_ext_extract |  | 3 / events-3 | teacher-routes-0.1 |  | 5.48 | yes |
 | `morph.agreement_transform` | `agreement_teacher` | production | 3,000 | 3,000 | prod3_teacher_b | teacher_agreement |  | 2 / agreement-2 | – |  | 5.48 |  |
+| `ret.query_expansion` | `expansion_wiktionary_teacher` | production | 3,000 | 3,000 | prod5_rag35 |  | ret.query_generate | 3 / expansion-wiktionary-2 | – |  | 5.48 | yes |
+| `rw.shorten` | `shorter_followup_teacher` | production | 3,000 | 3,000 | followup_shorter |  | sum.abstractive | 1 / shorten-2 | – |  | 5.48 | yes |
 | `gen.data_to_text` | `data_to_text_teacher` | production | 2,500 | 2,500 | prod2_teacher | teacher_ext_generate |  | 4 / d2t-1 | – |  | 5.40 |  |
+| `rw.paraphrase` | `paraphrase_teacher` | production | 12,000 | 43,000 | prod4_teacher_66 | w2q66_routes, eval_paraphrase, teacher_ext_rewriting |  | 3 / paraphrase-2 | teacher-routes-0.1 |  | 5.23 | yes |
 | `cls.taxonomy_generate` | `taxonomy_teacher` | production | 1,500 | 1,500 | prod3_taxonomy | teacher_taxonomy |  | 2 / tax-3 | – |  | 5.18 |  |
-| `sum.abstractive` | `summary` | production | 16,000 | 50,000 | prod3_topup_teacher | teacher_variants_trial, issue66_smoke, teacher_smoke |  | 4 / sum-2 | bench-0.2, teacher-routes-0.1 |  | 5.15 | yes |
-| `rw.simplify` | `simplify_teacher` | production | 10,000 | 28,000 | prod3_topup_teacher | teacher_ext_rewriting |  | 2 / simplify-1 | teacher-routes-0.1 |  | 5.05 | yes |
+| `rw.simplify` | `simplify_teacher` | production | 10,000 | 38,000 | prod4_teacher_66 | w2q66_routes, teacher_ext_rewriting |  | 3 / simplify-2 | teacher-routes-0.1 |  | 5.05 | yes |
 | `eval.refine` | `assessed_refinement` | trial only | 0 | 0 |  | eval_student_teacher | eval.response_errors | 1 / None | – |  | 5.00 |  |
-| `rw.paraphrase` | `paraphrase_teacher` | production | 6,000 | 31,000 | prod3_teacher | eval_paraphrase, teacher_ext_rewriting |  | 2 / paraphrase-1 | teacher-routes-0.1 |  | 4.93 | yes |
-| `ext.atomic_claims` | `claims_teacher` | production | 6,000 | 16,000 | prod3_teacher | teacher_ext_rewriting, eval_claims_teacher |  | 3 / claims-2 | teacher-routes-0.1 |  | 4.58 | yes |
+| `ret.evidence_select` | `evidence_select_teacher` | trial only | 0 | 0 |  | rag_evidence_select_trial_local | sem.multi_passage_qa | 1 / grounded-1 | – |  | 5.00 |  |
+| `sem.consolidate` | `consolidate_teacher` | production | 800 | 800 | consolidate_retrieved |  |  | 1 / consolidate-retrieved-2 | – |  | 4.90 | yes |
+| `sum.abstractive` | `summary` | production | 6,000 | 72,000 | prod5_summary_audience | w2s136_audience_trial, w2q66_routes, teacher_variants_trial |  | 6 / sum-4 | bench-0.2, teacher-routes-0.1 |  | 4.72 | yes |
+| `ext.atomic_claims` | `claims_teacher` | production | 8,000 | 24,000 | prod4_teacher_66 | w2q66_routes, teacher_ext_rewriting, eval_claims_teacher |  | 4 / claims-3 | teacher-routes-0.1 |  | 4.71 | yes |
+| `gen.question_for_answer` | `question_teacher` | production | 10,000 | 30,000 | prod4_teacher_66 | w2q66_routes, teacher_ext_generate |  | 3 / qfa-3 | teacher-routes-0.1 |  | 4.56 | yes |
 | `ext.relations` | `relations_teacher` | production | 8,000 | 14,000 | prod3_topup_teacher | teacher_ext_extract |  | 2 / relations-2 | teacher-routes-0.1 |  | 4.50 | yes |
 | `sem.claim_verify` | `claim_reverifier` | trial only | 0 | 0 |  | eval_claims_second_verifier |  | 1 / verify-2 | bench-0.2 (claims, other format) | #36 | 4.50 |  |
-| `gen.question_for_answer` | `question_teacher` | production | 8,000 | 20,000 | prod3_topup_teacher | teacher_ext_generate |  | 2 / qfa-2 | teacher-routes-0.1 |  | 4.46 | yes |
 | `tr.translate` | `translate` | production | 15,000 | 49,300 | prod2_teacher | teacher_smoke, eval_injected, teacher_ext_translation |  | 4 / tr-2 | bench-0.2, pilot-alt (Gemma 26B), teacher-routes-0.1 |  | 4.18 | yes |
+| `ext.ner` | `ner_scope_teacher` | production | 8,000 | 8,000 | prod5_ner_scope | w2s136_ner_scope_trial |  | 1 / ner-scope-1 | bench-0.2 |  | 4.08 | yes |
 | `morph.lemmatize` | `morph_teacher` | production | 10,000 | 13,800 | prod_teacher | teacher_morph_inverse, teacher_morphology |  | 3 / morph-2 | bench-0.2, ud-gold |  | 4.00 | yes |
 | `ret.relevant_span_highlight` | `highlight_teacher` | production | 10,000 | 39,000 | prod3_topup_rag | teacher_variants_trial, teacher_smoke | ret.query_generate | 2 / hl-2 | bench-0.2 |  | 4.00 | yes |
 | `sum.abstractive` | `summary_teacher` | trial only | 0 | 0 |  | smoke |  | 1 / fixture-1 | bench-0.2 |  | 3.95 |  |
 | `cls.topic` | `topic_teacher` | production | 8,000 | 23,000 | prod3_topup_teacher | teacher_ext_keywords |  | 2 / topic-1 | teacher-routes-0.1 |  | 3.90 | yes |
 | `morph.pos_tag` | `morph_teacher` | production | 8,000 | 11,300 | prod_teacher | teacher_morphology |  | 3 / morph-2 | ud-gold |  | 3.90 |  |
+| `ret.relevance_classify` | `criterion_grades` | production | 4,000 | 4,000 | prod5_rag35 |  | ret.relevance_classify | 1 / criterion-grade-1 | bench-0.2 (relevance, other format) |  | 3.85 | yes |
 | `morph.lemmatize` | `morph_teacher_ud` | production | 4,000 | 4,000 | morph_teacher_ud | morph_prompt_check |  | 2 / morph-3 | bench-0.2, ud-gold |  | 3.60 |  |
 | `?` | `ocr_teacher` | no config | 0 | 0 |  |  |  | 3 / ocr-2 | – | #34 | 3.50 |  |
-| `?` | `orthography_teacher` | no config | 0 | 0 |  |  |  | 7 / ortho-2 | – | #34 | 3.50 |  |
+| `?` | `orthography_teacher` | no config | 0 | 0 |  |  |  | 7 / ortho-3 | – | #34 | 3.50 |  |
 | `morph.feature_identify` | `morph_teacher` | production | 3,000 | 14,300 | morph_teacher_ud | issue66_smoke, teacher_morphology |  | 3 / morph-2 | ud-gold |  | 3.48 |  |
 | `morph.pos_tag` | `morph_teacher_ud` | production | 3,000 | 3,000 | morph_teacher_ud | morph_prompt_check |  | 2 / morph-3 | ud-gold |  | 3.48 |  |
 | `morph.feature_identify` | `morph_teacher_ud` | trial only | 0 | 0 |  | morph_prompt_check |  | 2 / morph-3 | ud-gold |  | 3.00 |  |
@@ -109,7 +117,7 @@ Counts: annotation 25, deterministic 60, hybrid 3, projection 6, teacher 85, too
 | `comp.ocr_extract_normalize` | `ocr_entities_projection` | projection | projected from upstream records (no new call) | 0 | ext.ner | (heldout_ocr_extract) |
 | `corr.abbreviation_expand` | `expand_abbreviations` | deterministic | deterministic target (no teacher) | 3,000 |  | prod3_topup_local |
 | `corr.artifact_cleanup` | `artifact_removal` | deterministic | deterministic target (no teacher) | 6,000 |  | prod3_topup_local |
-| `corr.asr_cleanup` | `asr_transcript` | deterministic | deterministic target (no teacher) | 300 |  | det_asr |
+| `corr.asr_cleanup` | `asr_transcript` | deterministic | deterministic target (no teacher) | 4,000 |  | prod5_det28 |
 | `corr.capitalization_restore` | `restore_case` | deterministic | deterministic target (no teacher) | 4,000 |  | prod3_topup_local |
 | `corr.diacritics_restore` | `diacritics_restore` | deterministic | deterministic target (no teacher) | 0 |  | (smoke) |
 | `corr.diacritics_restore` | `restore_diacritics` | deterministic | deterministic target (no teacher) | 8,000 |  | prod3_topup_local |
@@ -121,16 +129,16 @@ Counts: annotation 25, deterministic 60, hybrid 3, projection 6, teacher 85, too
 | `corr.ocr_flag` | `ocr_reference` | deterministic | deterministic target (no teacher) | 5,000 |  | prod3_topup_local |
 | `corr.ocr_select` | `best_hypothesis` | deterministic | deterministic target (no teacher) | 4,000 |  | prod3_topup_local |
 | `corr.punctuation_restore` | `restore_punctuation` | deterministic | deterministic target (no teacher) | 8,000 |  | prod3_topup_local |
-| `corr.spelling_correct` | `spelling_inverse` | deterministic | deterministic target (no teacher) | 10,000 |  | prod3_topup_local |
-| `corr.whitespace_hyphenation` | `restore_layout` | deterministic | deterministic target (no teacher) | 8,000 |  | prod3_topup_local |
+| `corr.spelling_correct` | `spelling_inverse` | deterministic | deterministic target (no teacher) | 4,000 |  | prod5_spelling_scope |
+| `corr.whitespace_hyphenation` | `restore_layout` | deterministic | deterministic target (no teacher) | 6,000 |  | prod5_det28 |
 | `eval.citation_check` | `citation_projection` | projection | projected from upstream records (no new call) | 7,000 | gen.data_to_text | prod2_derived |
 | `eval.claim_coverage` | `coverage_projection` | projection | projected from upstream records (no new call) | 7,000 | gen.data_to_text | prod2_derived |
 | `eval.instruction_compliance` | `compliance_labels` | deterministic | deterministic target (no teacher) | 8,000 |  | prod2_eval |
+| `eval.pairwise_compare` | `pairwise_labels` | deterministic | deterministic target (no teacher) | 0 |  | (eval_pairwise) |
 | `eval.refine` | `refined_response` | deterministic | deterministic target (no teacher) | 8,000 |  | prod2_eval |
 | `eval.response_errors` | `response_errors` | deterministic | deterministic target (no teacher) | 10,000 |  | prod2_eval |
-| `ext.entity_link` | `entity_link_gold` | annotation | gold annotation (no teacher) | 300 |  | det_entities |
-| `ext.entity_normalize` | `synthetic_entity_normalize` | deterministic | deterministic target (no teacher) | 200 |  | det_entity_normalize_synthetic |
-| `ext.entity_normalize` | `ud_entity_normalize` | annotation | gold annotation (no teacher) | 300 |  | det_entities |
+| `ext.entity_normalize` | `synthetic_entity_normalize` | deterministic | deterministic target (no teacher) | 600 |  | det_entity_normalize_synthetic |
+| `ext.entity_normalize` | `ud_entity_normalize` | annotation | gold annotation (no teacher) | 3,000 |  | det_entities |
 | `ext.language_spans` | `language_spans` | deterministic | deterministic target (no teacher) | 8,000 | tr.translate | prod2_local |
 | `ext.lexical_match` | `lexical_spans` | deterministic | deterministic target (no teacher) | 3,000 |  | prod3_topup_local |
 | `ext.lexical_match` | `tool_lexical_spans` | annotation | gold annotation (no teacher) | 200 |  | morph_tool |
@@ -141,7 +149,7 @@ Counts: annotation 25, deterministic 60, hybrid 3, projection 6, teacher 85, too
 | `ext.text_diff` | `version_changes` | deterministic | deterministic target (no teacher) | 5,000 |  | prod3_topup_local |
 | `gen.continue` | `source_continuation` | deterministic | deterministic target (no teacher) | 40,000 |  | prod4_writing |
 | `gen.format_convert` | `catalogue_records` | deterministic | deterministic target (no teacher) | 6,000 |  | prod3_topup_local |
-| `gen.infill` | `masked_original` | deterministic | deterministic target (no teacher) | 8,000 |  | prod3_topup_local |
+| `gen.infill` | `masked_original` | deterministic | deterministic target (no teacher) | 3,000 |  | prod5_det28 |
 | `gen.minimal_pairs` | `minimal_pair_rules` | annotation | gold annotation (no teacher) | 6,000 |  | prod3_local |
 | `gen.record_operations` | `record_operations` | deterministic | deterministic target (no teacher) | 3,000 |  | prod3_topup_local |
 | `gen.record_operations` | `record_operations_synthetic` | deterministic | deterministic target (no teacher) | 8,000 |  | prod2_local_b |
@@ -168,33 +176,33 @@ Counts: annotation 25, deterministic 60, hybrid 3, projection 6, teacher 85, too
 | `ret.evidence_sufficiency` | `sufficiency_from_grounded` | deterministic | deterministic target (no teacher) | 6,000 | ret.grounded_answer | prod3_topup_rag |
 | `ret.query_clarify` | `clarify_from_bundle` | deterministic | deterministic target (no teacher) | 1,500 | ret.query_generate | prod2_topics |
 | `ret.query_decompose` | `decompose_from_bundle` | deterministic | deterministic target (no teacher) | 4,000 | ret.query_generate | prod3_topup_rag |
-| `ret.query_expansion` | `expansion_inflect_morfflex` | tool | tool annotation (no teacher) | 0 |  | (rag_expansion_inflect) |
+| `ret.query_expansion` | `expansion_inflect_morfflex` | tool | tool annotation (no teacher) | 3,000 |  | prod5_expansion_inflect |
 | `ret.query_rewrite` | `rewrite_from_bundle` | deterministic | deterministic target (no teacher) | 6,000 | ret.query_generate | prod3_topup_rag |
-| `ret.rerank` | `rank_from_grades` | projection | projected from upstream records (no new call) | 25,000 | ret.relevance_classify | prod_rag |
+| `ret.rerank` | `rank_from_grades` | projection | projected from upstream records (no new call) | 2,000 | ret.relevance_classify | prod5_rag35 |
 | `ret.search_request` | `search_request_ext` | deterministic | deterministic target (no teacher) | 4,000 | ret.query_generate | prod2_derived |
 | `ret.search_request` | `search_request_from_bundle` | deterministic | deterministic target (no teacher) | 10,000 | ret.query_generate | prod_search |
 | `rw.anonymize` | `anonymize_target` | deterministic | deterministic target (no teacher) | 4,000 |  | prod3_topup_local |
 | `rw.apply_inline_edits` | `inline_applied` | deterministic | deterministic target (no teacher) | 3,000 |  | prod3_topup_local |
 | `rw.entity_replace` | `rename_target` | deterministic | deterministic target (no teacher) | 3,000 |  | prod3_topup_local |
 | `rw.entity_replace` | `ud_rename_target` | annotation | gold annotation (no teacher) | 5,000 |  | prod2_local_b |
-| `rw.expand_notes` | `expand_notes_original` | deterministic | deterministic target (no teacher) | 0 | ext.atomic_claims | (teacher_ext_rewriting) |
+| `rw.expand_notes` | `expand_notes_original` | deterministic | deterministic target (no teacher) | 3,000 | ext.atomic_claims | prod4_expand_notes |
 | `rw.register_transfer` | `standard_original` | deterministic | deterministic target (no teacher) | 6,000 |  | prod2_local_b |
-| `rw.selective_edit` | `selective_target` | deterministic | deterministic target (no teacher) | 12,000 |  | prod2_local |
+| `rw.selective_edit` | `selective_target` | deterministic | deterministic target (no teacher) | 1,500 |  | prod5_det28 |
 | `seg.article_split` | `page_articles` | deterministic | deterministic target (no teacher) | 6,000 |  | prod3_teacher |
 | `seg.continuation_select` | `original_continuation` | deterministic | deterministic target (no teacher) | 3,000 |  | prod3_topup_local |
 | `seg.discontinuity` | `defect_spans` | deterministic | deterministic target (no teacher) | 4,000 |  | prod3_topup_local |
-| `seg.discourse_relation` | `connective_relation` | annotation | gold annotation (no teacher) | 300 |  | det_discourse |
-| `seg.insertion_point` | `removed_gap` | deterministic | deterministic target (no teacher) | 4,000 |  | prod3_topup_local |
-| `seg.intruder` | `inserted_item` | deterministic | deterministic target (no teacher) | 4,000 |  | prod3_topup_local |
+| `seg.discourse_relation` | `connective_relation` | annotation | gold annotation (no teacher) | 3,000 |  | prod5_det28 |
+| `seg.insertion_point` | `removed_gap` | deterministic | deterministic target (no teacher) | 2,000 |  | prod5_det28 |
+| `seg.intruder` | `inserted_item` | deterministic | deterministic target (no teacher) | 2,000 |  | prod5_det28 |
 | `seg.reorder` | `document_order` | deterministic | deterministic target (no teacher) | 0 |  | (smoke) |
 | `seg.reorder` | `document_order_v2` | deterministic | deterministic target (no teacher) | 6,000 |  | prod3_topup_local |
 | `seg.section_type` | `markup_block_types` | deterministic | deterministic target (no teacher) | 4,000 |  | prod3_teacher |
-| `seg.split` | `gold_segments` | deterministic | deterministic target (no teacher) | 6,000 |  | prod3_topup_local |
+| `seg.split` | `gold_segments` | deterministic | deterministic target (no teacher) | 5,000 |  | prod5_det28 |
 | `seg.structure_restore` | `markdown_structure` | deterministic | deterministic target (no teacher) | 4,000 |  | prod3_local |
 | `seg.unit_align` | `aligned_units` | deterministic | deterministic target (no teacher) | 3,000 |  | prod3_topup_local |
-| `sem.consolidate` | `consolidate_target` | deterministic | deterministic target (no teacher) | 300 |  | det_entities |
+| `sem.consolidate` | `consolidate_target` | deterministic | deterministic target (no teacher) | 1,500 |  | det_entities |
 | `sem.shared_unique` | `shared_projection` | projection | projected from upstream records (no new call) | 5,000 | gen.data_to_text | prod2_derived |
-| `sem.temporal_causal` | `connective_event_relation` | annotation | gold annotation (no teacher) | 300 |  | det_discourse |
+| `sem.temporal_causal` | `connective_event_relation` | annotation | gold annotation (no teacher) | 2,000 |  | prod5_det28 |
 | `sem.version_diff` | `version_differences` | hybrid | deterministic target on upstream teacher records (no new call) | 5,000 | hist.modernize | prod2_local |
 | `sum.faithfulness_check` | `faithfulness_errors` | hybrid | deterministic target on upstream teacher records (no new call) | 10,000 | sum.abstractive | prod2_local |
 | `tr.align` | `pivot_alignment` | deterministic | deterministic target (no teacher) | 12,000 | tr.translate | prod2_teacher |
