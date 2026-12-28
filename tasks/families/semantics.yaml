@@ -469,7 +469,7 @@ tasks:
             Z1: "jméno: Jan Novák\ndatum narození: 12. 3. 1874\npovolání: učitel"
             Z2: "Jan Novák se narodil 12. března 1874 v Kolíně. Novák žil v Táboře."
             Z3: "Petr Novák se narodil 3. května 1880 v Písku."
-            Z4: "jméno: Jan Novák\nbydliště: Plzeň"
+            Z4: "jméno: Jan Novák\nmísto narození: Plzeň"
         parameters: {entity_kind: person, source_format: mixed, entity_present: true, n_sources: 4, conflicts: 1, distractor: true}
         target:
           fields:
@@ -479,14 +479,14 @@ tasks:
             stav: {type: enum, enum: [shoda, jeden zdroj, rozpor, neuvedeno]}
           records:
             - {údaj: "datum narození", hodnota: "1874-03-12", zdroje: [Z1, Z2], stav: shoda}
-            - {údaj: "místo narození", hodnota: "Kolín", zdroje: [Z2], stav: jeden zdroj}
+            - {údaj: "místo narození", hodnota: "Kolín", zdroje: [Z2], stav: rozpor}
+            - {údaj: "místo narození", hodnota: "Plzeň", zdroje: [Z4], stav: rozpor}
             - {údaj: "povolání", hodnota: "učitel", zdroje: [Z1], stav: jeden zdroj}
-            - {údaj: "bydliště", hodnota: "Tábor", zdroje: [Z2], stav: rozpor}
-            - {údaj: "bydliště", hodnota: "Plzeň", zdroje: [Z4], stav: rozpor}
+            - {údaj: "bydliště", hodnota: "Tábor", zdroje: [Z2], stav: jeden zdroj}
             - {údaj: "datum úmrtí", hodnota: null, zdroje: [], stav: neuvedeno}
           as_list: true
         representation: json
-        output: '[{"údaj": "datum narození", "hodnota": "1874-03-12", "zdroje": ["Z1", "Z2"], "stav": "shoda"}, {"údaj": "místo narození", "hodnota": "Kolín", "zdroje": ["Z2"], "stav": "jeden zdroj"}, {"údaj": "povolání", "hodnota": "učitel", "zdroje": ["Z1"], "stav": "jeden zdroj"}, {"údaj": "bydliště", "hodnota": "Tábor", "zdroje": ["Z2"], "stav": "rozpor"}, {"údaj": "bydliště", "hodnota": "Plzeň", "zdroje": ["Z4"], "stav": "rozpor"}, {"údaj": "datum úmrtí", "hodnota": null, "zdroje": [], "stav": "neuvedeno"}]'
+        output: '[{"údaj": "datum narození", "hodnota": "1874-03-12", "zdroje": ["Z1", "Z2"], "stav": "shoda"}, {"údaj": "místo narození", "hodnota": "Kolín", "zdroje": ["Z2"], "stav": "rozpor"}, {"údaj": "místo narození", "hodnota": "Plzeň", "zdroje": ["Z4"], "stav": "rozpor"}, {"údaj": "povolání", "hodnota": "učitel", "zdroje": ["Z1"], "stav": "jeden zdroj"}, {"údaj": "bydliště", "hodnota": "Tábor", "zdroje": ["Z2"], "stav": "jeden zdroj"}, {"údaj": "datum úmrtí", "hodnota": null, "zdroje": [], "stav": "neuvedeno"}]'
     limitations: >-
       Synthetic bundles only: the wording comes from a few templates per field, the entities
       from small tables, and identity is signalled by the name (a distractor always has a

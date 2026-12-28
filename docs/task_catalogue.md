@@ -4205,7 +4205,7 @@ Merge what several sources (records or short passages) say about one named entit
   "Z1": "jméno: Jan Novák\ndatum narození: 12. 3. 1874\npovolání: učitel",
   "Z2": "Jan Novák se narodil 12. března 1874 v Kolíně. Novák žil v Táboře.",
   "Z3": "Petr Novák se narodil 3. května 1880 v Písku.",
-  "Z4": "jméno: Jan Novák\nbydliště: Plzeň"
+  "Z4": "jméno: Jan Novák\nmísto narození: Plzeň"
  }
 }
 ```
@@ -4213,7 +4213,7 @@ Merge what several sources (records or short passages) say about one named entit
 Output:
 
 ```text
-[{"údaj": "datum narození", "hodnota": "1874-03-12", "zdroje": ["Z1", "Z2"], "stav": "shoda"}, {"údaj": "místo narození", "hodnota": "Kolín", "zdroje": ["Z2"], "stav": "jeden zdroj"}, {"údaj": "povolání", "hodnota": "učitel", "zdroje": ["Z1"], "stav": "jeden zdroj"}, {"údaj": "bydliště", "hodnota": "Tábor", "zdroje": ["Z2"], "stav": "rozpor"}, {"údaj": "bydliště", "hodnota": "Plzeň", "zdroje": ["Z4"], "stav": "rozpor"}, {"údaj": "datum úmrtí", "hodnota": null, "zdroje": [], "stav": "neuvedeno"}]
+[{"údaj": "datum narození", "hodnota": "1874-03-12", "zdroje": ["Z1", "Z2"], "stav": "shoda"}, {"údaj": "místo narození", "hodnota": "Kolín", "zdroje": ["Z2"], "stav": "rozpor"}, {"údaj": "místo narození", "hodnota": "Plzeň", "zdroje": ["Z4"], "stav": "rozpor"}, {"údaj": "povolání", "hodnota": "učitel", "zdroje": ["Z1"], "stav": "jeden zdroj"}, {"údaj": "bydliště", "hodnota": "Tábor", "zdroje": ["Z2"], "stav": "jeden zdroj"}, {"údaj": "datum úmrtí", "hodnota": null, "zdroje": [], "stav": "neuvedeno"}]
 ```
 
 **Limitations:** Synthetic bundles only: the wording comes from a few templates per field, the entities from small tables, and identity is signalled by the name (a distractor always has a different name; same-name records of different entities are not generated because the bundle could not decide them). Differently worded paraphrases beyond date formats and inflection, partial overlaps of free-text values and real cross-document evidence need the teacher route over retrieved documents (#35), which is not implemented yet.
