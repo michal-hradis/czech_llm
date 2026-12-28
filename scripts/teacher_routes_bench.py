@@ -38,6 +38,8 @@ from pathlib import Path
 
 import yaml
 
+from czech_gen.policy import hosted_problem
+
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
@@ -211,7 +213,7 @@ def cmd_manifest(a) -> None:
             srcs = [{k: s.get(k) for k in ("doc_id", "component", "split", "source", "period", "genre", "text_origin",
                                             "redistribution", "role", "field", "start", "end", "text_sha1")}
                     for s in inst["sources"]]
-            assert all(s["redistribution"] == "allowed" and s["split"] == "validation" for s in srcs), inst["instance_id"]
+            assert hosted_problem({"sources": srcs}) is None and all(s["split"] == "validation" for s in srcs), inst["instance_id"]
             docs.update(s["doc_id"] for s in srcs)
             comps.update(s["component"] for s in srcs)
             cases.append({"case_id": inst["instance_id"], "task_id": inst["task_id"], "generator": gname,

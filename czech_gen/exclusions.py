@@ -4,6 +4,13 @@ Training generation must not use, as main input or as any auxiliary context (can
 distractor, demonstration ...), a document of an excluded split, of an excluded source (any
 split), a listed document, or any document of a listed split component.
 
+Extra benchmark exclusions (#142): `benchmark/extra_exclusions.yaml` registers further manifests
+(documents and split components of later benchmarks, e.g. teacher-routes-0.1) with their sha256.
+They are always applied, on top of the main manifest: by every run (`with_extra`, checked in
+`reason`) and by every export (`extra_exclusion_problem`, any source of a record, by document id
+or split unit, across dataset versions). A registered manifest that is missing or changed fails
+closed.
+
 `Exclusions.load` fails closed: the manifest must exclude the test split and WMT, and it must
 agree with the benchmark manifest next to it (benchmark and dataset version, every case document
 excluded, the recorded document and component counts); the pool then checks the dataset build.
@@ -15,10 +22,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+EXTRA_REGISTRY = REPO_ROOT / "benchmark" / "extra_exclusions.yaml"
 REQUIRED = ("benchmark_version", "dataset_version", "splits", "sources", "components", "documents")
 REQUIRED_SOURCES = ("wmt",)
 LIST_FIELDS = ("splits", "sources", "components", "documents", "non_test_documents")          # benchmark-only sources: never training material
@@ -51,6 +60,8 @@ class Exclusions:
     base_sha256: str | None = None     # sha256 of the original manifest these were carried from
     projected: bool = False            # carried to a later version: SourcePool checks it is complete
     extra: dict = field(default_factory=dict, compare=False)
+    extra_documents: frozenset = frozenset()     # registered extra manifests (load_extra)
+    extra_components: frozenset = frozenset()   # split units (components without base:)
 
     @classmethod
     def load(cls, path: str | Path) -> "Exclusions":
@@ -168,11 +179,67 @@ class Exclusions:
             return "component"
         if self.base_components and (doc.get("base") or {}).get("component") in self.base_components:
             return "base_component"
+        if doc.get("id") in self.extra_documents or _unit(doc["component"]) in self.extra_components \
+                or _unit((doc.get("base") or {}).get("component")) in self.extra_components:
+            return "extra_benchmark"
         return None
+
+    def with_extra(self, registry: str | Path | None = None) -> "Exclusions":
+        """These exclusions plus every registered extra manifest (all dataset versions: document
+        ids are stable, components are compared as split units)."""
+        ex = load_extra(str(registry or EXTRA_REGISTRY))
+        return replace(self, extra_documents=ex["documents"], extra_components=ex["components"],
+                       extra={**self.extra, "extra_manifests": ex["manifests"]})
 
     def summary(self) -> dict:
         return {"origin": self.origin, "sha256": self.sha256, "fixture": self.fixture_only,
+                **({"extra_manifests": self.extra["extra_manifests"]} if self.extra.get("extra_manifests") else {}),
                 "benchmark_version": self.benchmark_version, "dataset_version": self.dataset_version,
                 "dataset_build_sha256": self.dataset_build_sha256,
                 "counts": {"splits": sorted(self.splits), "sources": sorted(self.sources),
                            "components": len(self.components), "documents": len(self.documents)}}
+
+
+def _unit(component: str | None) -> str | None:
+    return component.removeprefix("base:") if component else None
+
+
+@lru_cache(maxsize=4)
+def load_extra(registry: str) -> dict:
+    """The registered extra exclusion manifests: {documents, components (split units), manifests:
+    [{path, sha256, benchmark_version, documents, components}]}. A registered manifest that is
+    missing or whose sha256 differs is an error (fail closed)."""
+    import yaml
+
+    reg = Path(registry)
+    if not reg.exists():
+        return {"documents": frozenset(), "components": frozenset(), "manifests": []}
+    docs, comps, info = set(), set(), []
+    for e in (yaml.safe_load(reg.read_text(encoding="utf-8")) or {}).get("manifests") or []:
+        path = REPO_ROOT / e["path"]
+        if not path.exists():
+            raise ExclusionError(f"{reg}: registered exclusions {path} are missing")
+        sha = file_sha256(path)
+        if sha != e.get("sha256"):
+            raise ExclusionError(f"{reg}: {path} changed (sha256 {sha[:12]}, registered {str(e.get('sha256'))[:12]})")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        d, c = set(data.get("documents") or []), {_unit(x) for x in data.get("components") or []}
+        if not d and not c:
+            raise ExclusionError(f"{path}: no documents or components")
+        docs |= d
+        comps |= c
+        info.append({"path": e["path"], "sha256": sha, "benchmark_version": data.get("benchmark_version"),
+                     "documents": len(d), "components": len(c)})
+    return {"documents": frozenset(docs), "components": frozenset(comps), "manifests": info}
+
+
+def extra_exclusion_problem(rec: dict, registry: str | Path | None = None) -> str | None:
+    """Why a record may not be training data under the registered extra exclusions: any source
+    (input, candidate, distractor, context ...) that is a listed document or in a listed unit."""
+    ex = load_extra(str(registry or EXTRA_REGISTRY))
+    if not ex["manifests"]:
+        return None
+    for s in rec.get("sources") or []:
+        if s.get("doc_id") in ex["documents"] or _unit(s.get("component")) in ex["components"]:
+            return "extra_benchmark_excluded"
+    return None

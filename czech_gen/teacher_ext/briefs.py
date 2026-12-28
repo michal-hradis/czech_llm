@@ -36,8 +36,8 @@ Gates in code (brief_teacher; a rejected answer is retried with the problems as 
 * Czech: no letters outside the Czech alphabet that the text does not have, no other script, no
   English function words.
 
-Restricted sources: the run config's `redistribution` list (e.g. [allowed]) keeps restricted
-documents out of a hosted teacher; it is checked by the sampler, on top of `select`.
+Restricted sources: the run config's `redistribution: [allowed]` keeps restricted documents out of
+a hosted teacher (czech_gen.policy; a run with a hosted profile is refused without it).
 """
 
 from __future__ import annotations
@@ -158,9 +158,8 @@ class BriefSource(BriefFromDocument):
 
     def check_spec(self, task, spec):
         super().check_spec(task, spec)
-        red = spec.get("redistribution")
-        if red is not None and not (isinstance(red, list) and red):
-            raise SpecError(f"{task['id']}: redistribution must be a non-empty list (e.g. [allowed])")
+        if "redistribution" in spec:
+            raise SpecError(f"{task['id']}: redistribution is a run setting (czech_gen.policy), not a task one")
 
     def _prose_work(self, ctx, task, spec, doc):
         if doc.get("text_origin") != "transcription" or doc.get("genre") not in ("fiction", "nonfiction") or \
@@ -179,9 +178,6 @@ class BriefSource(BriefFromDocument):
         return "prose_work", "title", cls, {"title": title}, span
 
     def make(self, ctx, task, spec, doc, stratum):
-        red = spec.get("redistribution")
-        if red is not None and (doc.get("license") or {}).get("redistribution") not in red:
-            return None
         made = self._prose_work(ctx, task, spec, doc) if doc["source"] == "wikisource" else \
             self.select(ctx, task, spec, doc)
         if made is None:

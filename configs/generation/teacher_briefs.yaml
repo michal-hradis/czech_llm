@@ -22,6 +22,7 @@ teachers:
     endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
     concurrency: 16
 teacher: {profile: gemma-31b, max_attempts: 3}
+redistribution: [allowed]      # hosted teacher: czech_gen.policy
 tasks:
   gen.brief_for_text:
     n: 200
@@ -29,7 +30,6 @@ tasks:
     generator: brief_teacher
     length_words: [40, 450]
     select: {source: [wikipedia, wikisource]}
-    redistribution: [allowed]
     quality: {file: resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz, quantiles: [0.10, 0.98]}
     parameters:
       brief_style: {choice: {key_points: 1, instruction: 1, outline: 1, summary: 1, constraints: 1}}

@@ -175,13 +175,20 @@ def test_brief_records(pool, tmp_path):
 
 
 def test_restricted_sources_never_reach_the_teacher(pool, tmp_path):
-    tasks = {"gen.brief_for_text": {**TASKS["gen.brief_for_text"], "n": 30, "redistribution": ["allowed"]}}
-    run, recs, mock = _run(pool, tmp_path, tasks, good_brief)
+    tasks = {"gen.brief_for_text": {**TASKS["gen.brief_for_text"], "n": 30}}
+    run = Run(config(tasks, redistribution=["allowed"]), pool, CAT)
+    out = tmp_path / "run"
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=Mock(good_brief))
+        run.sample(st)
+        run.generate(st)
+        recs = list(st.records().values())
     docs = {s["doc_id"] for r in recs for s in r["sources"]}
     assert docs and all(pool.get(d)["license"]["redistribution"] == "allowed" for d in docs)
     assert not any(d.startswith("butlcc") for d in docs)
-    with pytest.raises(SpecError):
-        Run(config({"gen.brief_for_text": {**TASKS["gen.brief_for_text"], "redistribution": "allowed"}}), pool, CAT)
+    with pytest.raises(SpecError, match="run setting"):   # one policy: no per-task source filter
+        Run(config({"gen.brief_for_text": {**TASKS["gen.brief_for_text"], "redistribution": ["allowed"]}}), pool, CAT)
 
 
 def test_copying_is_retried(pool, tmp_path):

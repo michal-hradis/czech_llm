@@ -42,6 +42,7 @@ import yaml
 
 from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 
+from ..exclusions import extra_exclusion_problem
 from ..heldout import training_problem
 from ..store import read_records
 from .compose import Presenter, example_sources, split_unit  # noqa: F401 (split_unit re-exported)
@@ -297,8 +298,8 @@ def accepted(runs: list[str | Path], require: dict | None = None, rejected: Coun
             if r["validation"]["status"] != "accepted" or r.get("target") is None:
                 continue
             # held-out compositions and held-out evaluation runs: never, whatever `require` is
-            why = (training_problem(r) or provenance_problem(r, require) or content_problem(r, exclude)
-                   or (drop or {}).get(rid))
+            why = (training_problem(r) or provenance_problem(r, require) or extra_exclusion_problem(r)
+                   or content_problem(r, exclude) or (drop or {}).get(rid))
             if why:
                 if rejected is not None:
                     rejected[why] += 1

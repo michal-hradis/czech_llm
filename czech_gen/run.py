@@ -39,6 +39,7 @@ from .pool import SourcePool, matches
 from .sample import SampleCtx, quotas, resolve_spec, sample_task, stratum_of
 from .schema import SCHEMA_VERSION, make_record, primary_source, sha16
 from .store import RunStore, StoreError, read_instances, read_records
+from .policy import check_hosted
 from .teacher import Ledger, TeacherJobs, load_profile, resolve_settings, run_requests, teacher_identity
 from .validate import check_instance, check_record
 
@@ -85,10 +86,10 @@ def load_exclusions(cfg: dict) -> Exclusions:
         if mode != "smoke":
             raise ExclusionError("exclusions_fixture is only allowed with mode: smoke")
         fx = cfg["exclusions_fixture"]
-        return Exclusions.fixture(cfg["dataset_version"], **fx)
+        return Exclusions.fixture(cfg["dataset_version"], **fx).with_extra()
     if not cfg.get("exclusions"):
         raise ExclusionError("no exclusion manifest configured (exclusions: benchmark/<version>/exclusions.json)")
-    return Exclusions.load(cfg["exclusions"])
+    return Exclusions.load(cfg["exclusions"]).with_extra()     # + registered extra benchmarks (#142)
 
 
 
@@ -159,6 +160,9 @@ class Run:
                     if prof:
                         self.teacher_identity[tid] = teacher_identity(cfg, prof)
                 self.generators[tid] = gen
+        # text of restricted documents never goes to a hosted model (czech_gen.policy)
+        profiles = {i["profile"]: load_profile(cfg, i["profile"]) for i in self.teacher_identity.values()}
+        check_hosted(self.redistribution, profiles)
 
     @classmethod
     def from_config(cls, path: str | Path, dataset_dir: Path | None = None, n_scale: float | None = None) -> "Run":
