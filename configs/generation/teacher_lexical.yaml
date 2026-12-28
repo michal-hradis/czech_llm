@@ -1,0 +1,70 @@
+# Trial teacher routes of #34 on dataset v0.3 (mode smoke; Gemma 4 31B IT through OpenRouter):
+# Wiktionary-grounded lexical tasks on dataset sentences (lex.word_sense, lex.lexical_relations,
+# lex.expression_explain, route teacher), hist.archaism_explain for words Wiktionary marks as
+# archaic (given_expressions), and the strict orthography normalization route. Only documents
+# whose redistribution is allowed (Wikipedia, Wikisource, psp.cz, UD CAC/CLTT/PUD) are sampled and
+# sent: the samplers check it and the generators refuse anything else.
+# czech_gen/teacher_ext/lexical.py, czech_gen/teacher_ext/orthography.py, docs/teacher_generation_ext.md.
+#
+#   OPENROUTER_API_KEY=... uv run --extra morph czech-gen sample      --config configs/generation/teacher_lexical.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/teacher_lexical.yaml --out DIR
+#   uv run czech-gen validate --config configs/generation/teacher_lexical.yaml --out DIR
+name: teacher-lexical
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 3435
+source_rules: [wikipedia_body]
+resource_documents: [wiktionary]
+
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+
+tasks:
+  lex.word_sense:
+    n: 60
+    route: teacher
+    sampler: corpus_sense_context
+    generator: sense_teacher
+    length_words: [8, 40]
+    mixture: {by: source, weights: {wikipedia: 2, wikisource: 1, psp: 1}}
+  lex.lexical_relations:
+    n: 40
+    route: teacher
+    sampler: corpus_relation_context
+    generator: relation_fit_teacher
+    length_words: [8, 40]
+    parameters:
+      relation: synonym
+      n_items: {choice: {2: 1, 3: 2}}
+    mixture: {by: source, weights: {wikipedia: 2, wikisource: 1, psp: 1}}
+  lex.expression_explain:
+    n: 60
+    route: teacher
+    sampler: corpus_phrase_context
+    generator: phrase_explain_teacher
+    length_words: [8, 60]
+    parameters: {mode: explain, given: true}
+    mixture: {by: source, weights: {wikipedia: 1, wikisource: 1, psp: 1}}
+  hist.archaism_explain:
+    n: 50
+    sampler: archaism_candidates
+    generator: archaism_gloss_teacher
+    length_words: [20, 150]
+    select: {text_origin: [transcription], period: [pre1800, 1800-1849, 1850-1899, 1900-1944]}
+    parameters:
+      mode: given_expressions
+      max_items: {choice: {1: 1, 2: 1, 3: 1}}
+  hist.orthography_normalize:
+    n: 40
+    sampler: orthography_passage
+    generator: orthography_teacher_strict
+    teacher: {max_attempts: 3}
+    length_words: [30, 200]
+    select: {text_origin: [transcription]}
+    parameters: {orthography: {choice: {bratrsky: 3, 19th_century: 1}}}
+    mixture: {by: period, weights: {pre1800: 1, 1800-1849: 2, 1850-1899: 1}}

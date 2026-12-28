@@ -27,7 +27,12 @@ out of production on purpose. All configs are in `configs/generation/`.
 | `corr.ocr_correct` (route `teacher`) | `real_ocr_passage` → `ocr_teacher_conservative` (`ocr_teacher` for analysis) | text_edit of a real OCR passage | `teacher_ext_rewrite.yaml` | opt-in |
 | `corr.ocr_flag` (route `teacher`) | `real_ocr_passage` → `ocr_teacher_conservative` | the same edits as flagged spans | `teacher_ext_rewrite.yaml` | opt-in |
 | `hist.orthography_normalize` | `orthography_passage` → `orthography_teacher_conservative` or `orthography_teacher` | text_edit of spelling changes | `teacher_ext_rewrite.yaml` | dropped after the 1 % check |
+| `hist.orthography_normalize` (strict, #34) | `orthography_passage` → `orthography_teacher_strict` | text_edit, edits only by a whitelist of spelling rules | `teacher_lexical.yaml` | opt-in (trial: almost only unchanged passages) |
 | `hist.archaism_explain` (`find_and_explain`) | `generic_text` → `archaism_teacher` | records (vyraz, vyznam) | `teacher_ext_history.yaml` | opt-in |
+| `hist.archaism_explain` (`given_expressions`, #34) | `archaism_candidates` → `archaism_gloss_teacher` | records (vyraz, vyznam), glosses grounded in Wiktionary's archaic senses | `teacher_lexical.yaml` | smoke |
+| `lex.word_sense` (route `teacher`, #34) | `corpus_sense_context` → `sense_teacher` | item_selection: the Wiktionary sense, two agreeing runs | `teacher_lexical.yaml` | smoke |
+| `lex.lexical_relations` (route `teacher`, #34) | `corpus_relation_context` → `relation_fit_teacher` | Wiktionary synonyms that fit the context, two runs intersected | `teacher_lexical.yaml` | smoke |
+| `lex.expression_explain` (route `teacher`, #34) | `corpus_phrase_context` → `phrase_explain_teacher` | records (vyraz, vyznam), gloss grounded in the phrase's definition | `teacher_lexical.yaml` | smoke |
 | `rw.shorten` | `shorten_passage` → `shorten_teacher` | text within `max_words` | `teacher_ext_rewrite.yaml` | prod |
 | `rw.paraphrase` | `rewrite_passage` → `paraphrase_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
 | `rw.simplify` | `rewrite_passage` → `simplify_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
@@ -127,6 +132,19 @@ wrong edits, 17/31 accepted; [production.md](production.md)).
   rejects the record (answers stay in the ledger). Some excluded edits may be valid spellings.
 - **Diagnostics:** old spellings left in a `bratrsky` target (w, final -au, consonant + j, ss).
 
+**Strict variant (#34, `orthography_teacher_strict`, opt-in).** Only `allowed` sources are sent.
+Every changed word must be explained, by character-level alignment, by a whitelist of the
+orthography's rules (`STRICT_RULES`: bratrský w→v, g→j, j→í, au→ou, ss/ſ→š/s, cž→č, rž→ř,
+ie→í, vowel + y → vowel + j, = → -; 19th century ſ→s, th→t, ph→f, intervocalic s→z; ú/ó→ů
+inside a word); any other change, and old spellings left in a bratrský target, are fed back and
+rejected after 3 attempts. **Trial** (`teacher_lexical.yaml`, 40 Wikisource passages, pre-1800 to
+1850–1899): 31 accepted, 9 rejected — and 30 of the 31 accepted passages needed no change
+(Wikisource transcriptions are modernized; real bratrský text is in ~10–20 train documents). The
+rejections are partly right (ssoužení → sounce, ſenž → jenž) and partly rules missing from the
+whitelist (žádosť → žádost, oučel → účel, předkuv → předkův, Whltava → Vltava). The route gives
+no-change controls, not normalization targets: kept out of production. Real targets would need
+old-spelling text that may be sent (or a local teacher for semANT) and a longer whitelist.
+
 ### Archaisms (`hist.archaism_explain`)
 
 **Opt-in only:** Gemma 4 31B invented or misexplained some glosses. The config keeps
@@ -138,8 +156,54 @@ wrong edits, 17/31 accepted; [production.md](production.md)).
 - **Gates:** at most `max_items`; each expression verbatim at word boundaries, ≤ 5 words, distinct,
   non-overlapping; glosses 1–12 words, not the expression itself. An empty list is the "Žádné"
   case. Records in text order, spans stored.
-- **Not generated:** `given_expressions` (would need the task derived from itself; a run has one
-  spec per task); Wiktionary candidates, period-frequency contrast, judge.
+- **Not generated:** period-frequency contrast, judge.
+
+**`given_expressions` from Wiktionary (#34, smoke).** `archaism_candidates` takes a historical
+passage of an `allowed` source (20–150 words) and up to `max_items` words that are forms of
+Wiktionary entries whose senses are all labelled archaic (zast., arch., dř., stč., zastar.;
+dialect senses aside); a form shared with a non-archaic entry, form-description senses
+("třetí osoba … slovesa brát"), names and words under 3 letters are excluded; very frequent forms
+are thinned (`FREQUENT`: jest kept with p 0.08, neb, sou 0.3). The entries are reference sources.
+`archaism_gloss_teacher` gets the archaic definitions of each word, picks the sense and glosses it
+in contemporary Czech. **Gates:** ≤ 12 words, not repeating the expression (as words), not a
+grammatical description (genitiv, plurál, tvar …), at least one word shared with the chosen
+definition, at most half of the content words new; sense null → skipped. **Trials:** first run 50
+→ 42 accepted, but "jest" in two thirds of them; with the thinning (seed 3436) 50 → 38 accepted,
+7 skipped, 5 rejected; 37 distinct words (juž → již, berně → daň, sirek → zápalka, purkmistrem →
+nejvyšší představitel obce, neteří → dcera sestry nebo bratra). Of the 38, 4 were form
+descriptions (béře, béřeme, spat, polednách; now excluded) and ~3 doubtful (fysiky is a spelling,
+not an archaism; odpočine, sklán). Kept to smoke until a larger checked sample.
+
+## Lexical tasks (#34)
+
+`teacher_lexical.yaml` (smoke), `czech_gen/teacher_ext/lexical.py`. The corpus routes complement
+the Wiktionary gold routes ([generation_deterministic.md](generation_deterministic.md#wiktionary-gold-lexical-tasks-34)):
+the teacher only chooses among, or checks, what Wiktionary states; it never invents senses or
+synonyms. Only `allowed` sources are sampled and sent (`check_allowed` skips anything else); the
+matching Wiktionary entries are reference sources of the instance.
+
+- **`lex.word_sense`** (`corpus_sense_context` → `sense_teacher`): a corpus sentence with a form
+  of a polysemous Wiktionary lemma (unambiguous form → lemma); candidates are its usable senses
+  (2–5). Two runs with different prompts; accepted when they agree; both "none" → skipped;
+  disagreement or "unclear" → rejected.
+- **`lex.lexical_relations`** (`corpus_relation_context` → `relation_fit_teacher`): the synonyms of
+  all senses of the lemma are candidates; two runs choose those that fit the context; the target
+  is their intersection; empty → skipped. DeriNet derivations are never synonyms.
+- **`lex.expression_explain`** (`corpus_phrase_context` → `phrase_explain_teacher`): a corpus
+  occurrence of a Wiktionary phrase (stem pattern over its words); the teacher says whether it is
+  used in the defined sense (literal or unclear → skipped) and paraphrases the definition for the
+  context. Gates as for archaism glosses (≤ 12 words, shared word with the definition, ≤ 50 % new
+  content words).
+
+**Smoke** (v0.3 train; Wikipedia, Wikisource, psp; Gemma 4 31B, 381 calls with the orthography
+and archaism trials, **$0.022**): word_sense 60 → 43 accepted, 8 skipped, 9 rejected
+(disagreement); relations 40 → 29 accepted, 11 skipped; expressions 60 → 49 accepted, 11 skipped.
+Inspected 15 / 14 / 18: word_sense right in 14 (ekonomické účinnosti → "související s
+ekonomičností", debatable); relations right (operace → zákrok; nedostatek → chudoba, nouze, bída;
+"Diagnóza vražda", a title, → zavraždění); expressions mostly right (stůj co stůj → za všech
+podmínek, hrobové ticho), 1 wrong sense (záhadnými nápisy glossed as the puzzle) and 2 glosses
+tied to the context rather than the definition (a sice, na rozdíl od). Kept to smoke: the gold
+routes are the production candidates.
 
 ## Rewriting
 
