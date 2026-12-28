@@ -85,6 +85,26 @@ then lack their primary scores. `vllm_local.yaml` sends
 `chat_template_kwargs: {enable_thinking: false}`, which must match the
 `data.chat_template_kwargs` the student was trained with ([Outputs](#outputs-and-export)).
 
+### Perplexity comparable between models
+
+The eval loss in the training log is per token, so it cannot be compared between models with different
+tokenizers. `scripts/text_perplexity.py` divides the summed negative log-likelihood of the same texts by their
+words (word perplexity) or characters (bits per character) instead. It scores held-out corpus documents as plain
+text (`raw`) and as a chat answer (`chat`), and the reference answers of a training export's validation file
+(`answers`). `RUN/final:base` scores the untrained base model of a run.
+
+```bash
+D=$CZECH_CORPUS_DATA; R=$D/training/runs; O=$D/training/eval/ppl
+CUDA_VISIBLE_DEVICES=0 uv run python scripts/text_perplexity.py score --out $O \
+    --docs $D/dataset/v0.3/validation.jsonl.gz --answers $D/training/splits/<export>/validation.jsonl \
+    $R/<run>/final $R/<run>/final:base
+uv run python scripts/text_perplexity.py report $O --reference <run>    # paired differences, bootstrap intervals
+```
+
+Results hold counts and likelihoods per text, never the text. Perplexity measures how well a model predicts
+given text, not the quality of what it writes; use it next to the benchmark. Base models have not been trained
+on our chat format, so read their `raw` and `chat` results together.
+
 ### Commands
 
 | command | does | options |
