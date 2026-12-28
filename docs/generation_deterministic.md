@@ -1087,6 +1087,8 @@ Limits: the targets are one good answer among many, and `gen.text_from_brief` ta
 that the brief does not give, so the student also learns to supply plausible details (see the catalogue
 limitations). Wikipedia and web text may be in the base model's pre-training data. Documents used by
 `prod-export-v4` for other tasks are not avoided.
+Teacher-written, specific briefs for the same texts (the human text still the target) are
+`gen.text_from_brief_teacher` (#141, [teacher_generation_ext.md](teacher_generation_ext.md)).
 
 ## Not generated here, and other limits
 

@@ -52,6 +52,9 @@ labels:
   translation: {labels: [Překlad, Překlad ke kontrole, Český překlad], tag: preklad}
   notes: {labels: [Poznámky, Body, Podklady], tag: poznamky}
   lead: {labels: [Perex, Perex článku, Úvodní odstavec], tag: perex}
+  points: {labels: [Body, Hlavní body, Co má text obsahovat], tag: body}
+  outline: {labels: [Osnova, Plán textu, Struktura textu], tag: osnova}
+  abstract: {labels: [Souhrn, Shrnutí obsahu, Abstrakt], tag: souhrn}
   texts: {labels: [Pasáže, Texty, Úryvky], tag: pasaze}
   documents: {labels: [Dokumenty, Zápisy, Texty], tag: dokumenty}
 

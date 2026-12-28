@@ -54,6 +54,8 @@ out of production on purpose. All configs are in `configs/generation/`.
 | `ext.schema_records` | `schema_passage` → `schema_teacher` | records following a schema | `teacher_ext_schema.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `gen.data_to_text` (catalogue records) | `data_record` → `data_to_text_teacher` | text | `teacher_ext_generate.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `gen.question_for_answer` | `answer_passage` → `question_teacher` | record {otazka, odpoved, distraktory} | `teacher_ext_generate.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `gen.brief_for_text` (#141, intermediate, not presented) | `brief_source` → `brief_teacher` | a brief of a human text | `teacher_briefs.yaml` (trial), `prod4_briefs.yaml` | smoke; production config ready (local teacher) |
+| `gen.text_from_brief_teacher` (`from_task: gen.brief_for_text`) | `brief_from_record` → `brief_original` | the human text verbatim (no call) | `teacher_briefs.yaml`, `prod4_briefs.yaml` | smoke |
 | `seg.topic_segment` (titles=generated) | `topic_sections` → `topic_titles_teacher` | segmentation with headings | `teacher_ext_segments.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `tr.translate` (pivot input) | `sentence_lines` → `translate` (#23) | text, one sentence a line | `teacher_ext_translation.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `tr.constrained_translate` (cs → en / de) | `constrained_passage` → `constrained_translate_teacher` | text | `teacher_ext_translation.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
@@ -423,6 +425,74 @@ The claims route of this task is in [generation_evaluation.md](generation_evalua
   word when required; `paraphrased`: ≤ half of its content words from the answer's sentence;
   multiple choice: `n_distractors` distinct same-kind distractors absent from the passage.
 - **Not generated:** judge round-trip QA, NameTag/UDPipe answer spans.
+
+### Teacher briefs for human texts (`gen.brief_for_text` → `gen.text_from_brief_teacher`, #141)
+
+`briefs.py`. `gen.text_from_brief` (#140) takes its briefs from the document (headline, entry title,
+section heading). Here the teacher reads a human text and writes the brief it could have been
+commissioned with; the target stays the human text, verbatim. Two stages, like `rw.expand_notes`:
+the teacher records (`gen.brief_for_text`) are intermediate annotations (not presented), and
+`gen.text_from_brief_teacher` takes their brief as the input and the text as the target, with no
+further call.
+
+- **Why a new task id, not `brief: teacher` on gen.text_from_brief:** the inputs differ (a brief,
+  a list of points, an outline or a summary instead of title / section / perex), the partition is
+  the brief style instead of the text type, the method is hybrid (teacher brief) instead of
+  deterministic, and the cores of gen.text_from_brief all need `{title}`. A parameter would
+  partition every core twice and mix two validation regimes under one id.
+- **Relation to `rw.expand_notes`:** that task is the grounded one (atomic claims of one paragraph,
+  the text adds nothing); here the target is a whole human text that may add facts (by design at
+  low detail). `key_points` at high detail is the nearest variant. Both catalogue entries say so.
+- **Texts:** `BriefFromDocument.select` of gen.text_from_brief (Wikipedia leads and sections, BUT-LCC
+  news and web, the quality band) plus `prose_work`: the first run of prose paragraphs (each ≥ 10
+  words, mean ≥ 20, so verse drops out) of a pre-1945 Wikisource fiction / nonfiction work, only with
+  the instruction and constraints styles. `redistribution: [allowed]` in the spec keeps restricted
+  documents (BUT-LCC) from a hosted teacher; the trial config also selects Wikipedia and Wikisource.
+- **Parameters:** `brief_style` key_points / instruction / outline / summary / constraints; `detail`
+  low / medium / high (a text under 80 words never gets high: redrawn among the configured details);
+  `text_type`; `length` from the text's word count.
+- **Teacher prompt:** the kind of text and its title / heading, the style and detail, an explicit
+  word range for the brief (per style and detail, capped at 35 / 45 / 55 % of the text), no reference
+  to the text or a source, no copied phrases, only facts the text supports, no length requirement;
+  constraints must name form features specific to the text.
+- **Gates:** no word 8-gram shared with the text, at most 20 % of the brief's content-word 4-grams;
+  every digit group of the brief in the text, every capitalised non-initial word in the text, title
+  or heading by stem (`gen.data_to_text`'s rule, short names may change the last letter; initials
+  and "19. století" of prose works are not checked); word range, item counts (key_points 3–4 / 3–6 /
+  5–8, outline 2–5 / 2–7 / 3–8, item length 10 / 16 / 25 words) and sentence counts (summary 1 / 1–2
+  / 2–3); requests for instruction and constraints, statements for summaries and items (no
+  imperative, no topic label such as "Popis …"); meta references, length requirements, markup;
+  Czech alphabet and script, English function words not in the text.
+- **Presentation:** instruction / constraints: the brief is the instruction (`{brief}`, optionally
+  "Zadání:" or a short frame); key_points and outline as list input fields, summary as a labelled
+  input (Souhrn / Shrnutí obsahu / Abstrakt); the text type is stated for these three; the length
+  clause always comes from the target.
+
+**Trial** (`teacher_briefs.yaml`, v0.3 train, 160 Wikipedia + 40 Wikisource texts, Gemma 4 31B via
+OpenRouter; four tuning rounds of 200 before the final one, $0.20 in all with the judge): final
+round 196/200 accepted (156 at the first attempt, 35 after one retry, 5 after two). First-attempt
+gate hits: summary written as a request 15, ungrounded name or number 12 (mostly abbreviations the
+text does not use, such as USA, SSSR, CHKO), item counts 8, word range 4, too long for the text 3.
+Final rejections: too long for the text 2, ungrounded 1, copied 4-grams 1. Every style/detail cell
+≥ 91 %. Thresholds changed during the trial: the ratio cap was the main reject (high detail on
+40–70-word texts restated the text) until the prompt stated the word range and high detail
+needed ≥ 80 words; "originální název" and "územní rozsah" were false meta / length hits; English
+titles of the text ("Black and Blue") were false English hits; outline numbering counted as numbers.
+
+**Does the human text fulfil the brief?** A Gemma judge on all 196 accepted pairs (diagnostic, same
+model family, so lenient): fulfils yes / partly / no = 48 / 4 / 0 at high detail, 93 / 3 / 0 at
+medium, 44 / 3 / 1 at low; no contradiction found. The judged share of the text's facts not
+inferable from the brief has a median of 60 % at high, 80 % at medium and 100 % at low detail. Read
+samples agree: high-detail briefs are fulfilled almost by construction (they are written from the
+text) but leave connective detail open; low-detail briefs name topic, kind and reader, so the
+target is free writing with many facts the brief does not give (the hallucination risk the issue
+names). The "partly" cases are mostly constraints that claim a form the text does not fully have
+(an "encyclopedic style" for a chatty Wikipedia section, "angry tone" for a pleading one, original
+titles "for every example") and outline / key points promising an explanation the text only
+announces. Encyclopedia sections are the weakest group (72/80 yes): the human sections are uneven.
+Instructions repeat openings ("Napiš úvod do encyklopedického hesla …" in a third of the requests;
+the prompt now asks for varied phrasings). BUT-LCC news and web were sampled locally (26 instances,
+nothing sent) but have no teacher trial.
 
 ## Section headings (`seg.topic_segment`, titles=generated)
 
