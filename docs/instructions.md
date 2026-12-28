@@ -315,8 +315,11 @@ records:
 | `ret.rerank` | listwise → pairwise (#65) | two passages with different grades, the more relevant (grade > 0) first; only from complete listwise rankings (`cutoff: none`) with at least three graded passages. Pairwise cores were otherwise never eligible. |
 | `ext.ner` | `all` → `subset` | The spans of 1–3 of the types. Present types are preferred; 20% are drawn from all types, which can give an empty answer. Nested annotations (`allow_nested: true`) always qualify. Flat annotations qualify only if every left-out span is one word or a date (#136). Otherwise the left-out span could hide an entity inside it: "Praze" in "Univerzita Karlova v Praze" is not annotated, and a subset without organizations would miss it. In the prod-export-v4 runs this raises the eligible `all` records from 15,021 to about 33,500 of 38,351. |
 | `ext.ner` | `excluded` → `titles` (#136, `ext.ner.titles`) | Person names including the academic titles written directly before or after them (`prof. MUDr. … , CSc.`; a closed list, `czech_gen/titles.py`). The original record then states "bez titulů", so both requests appear on the same input with distinct targets. Not derived when the annotation already put a title into a person span. Functions and roles (`starosta`) stay outside: that would need a teacher. 995 of the 38,351 `all` records of the v4 runs qualify. |
+| `ext.ner` | `roles` → `names`, `no_parties` → `all_orgs` (#136, `ext.ner.scope_contrast`) | The contrasting request on the same text of a `ner_scope_teacher` record (docs/teacher_generation_ext.md): the person names without roles and titles (`roles: excluded`, `titles: excluded`), or every organization with the parties (`organizations: all`), from the annotation the record keeps in `target.components`. Only records with a role (or a title) or a party; the excluded / all clauses are stated only there (`_roled`, `_parties`). |
+| `ext.relations` | relation set → 1–2 types (#136) | The records of 1–2 of the 3 or more requested relation types: exact, because the teacher listed every relation of the larger set. A type with records is included in `present_share` (0.85) of the projections, so the narrower request mostly has an answer (the v4 records are 48% empty). The `relation_set` input keeps the definitions of the kept types. |
+| `ext.events` | fields → fewer fields (#136) | The same events with one of the configured `field_sets` that is a proper subset of the record's fields (always with `udalost`); skipped if two events become identical. `date_expressions` is dropped with `datum`. |
 
-A projected record gets the id `<record_id>~selected` / `~subset` (`~single`, `~pairwise`) and
+A projected record gets the id `<record_id>~selected` / `~subset` (`~single`, `~pairwise`, `~titles`, `~names`, `~all_orgs`, `~relations`, `~fields_subset`) and
 `generation.projection = {from, rule}`. Each projection applies to the configured `share` of the
 eligible records.
 
@@ -351,6 +354,17 @@ outside [0, 1], an unknown key, or caps that only an empty task meets are errors
 when every value present is capped and the caps sum to less than 1. The manifest's `balance`
 gives each value's count before and after and its share after, and every left-out record is
 counted under `not_exported` as `balance:<task>:<value>`.
+
+**Overlapping human targets** (#137, `target_overlap` in the export config,
+`czech_gen/target_spans.py`). The writing routes take verbatim passages of source documents, and
+routes or runs can pick the same passage (record ids do not show it, the source spans do). Of the
+records of these tasks whose targets overlap by more than `max_overlap` of the shorter span, the
+first by the `priority` list of tasks, then by a stable hash of the seed and record id, is kept;
+`max_per_document` caps the kept targets per document. The manifest's `target_overlap` gives each
+task's count before and after; left-out records are counted under `not_exported` as
+`target_overlap:<task>`. On `prod4-writing` plus the brief pilot and `rw.expand_notes` (61.6k
+records), `max_overlap: 0.5, max_per_document: 2` leaves out 7.2k `gen.text_from_brief` and 0.3k
+`gen.continue` records.
 
 **lexical_overlap re-check** (#136, always on, `export.overlap_gate`). Records stating
 `ret.query_generate` `lexical_overlap: avoid` are checked at export with the current gate
@@ -441,29 +455,41 @@ same export. `epoch_examples(..., structure=cfg["structure"])` gives the same pe
 | system message | none 0.75, generic 0.1, task 0.08, instruction 0.07 | generic: a fixed assistant description; task: names the catalogue task („Jsi asistent pro úlohu „Abstraktivní shrnutí“.“); instruction: the whole instruction is the system message and the user turn is only the input |
 | English instruction | 0.1 of the examples of the listed tasks and renderings | an English instruction over the unchanged Czech input and answer |
 | combined requests | 0.15 of the eligible same-text groups, at most 2000 per task pair | an extra example: two requests about one text, one answer with a heading per part |
-| follow-up turns | subset 0.15, correction 0.08, reformat 0.03 of the eligible records | an extra two-turn example |
+| follow-up turns | subset 0.15, correction 0.08, reformat 0.03, bullets 0.05, shorter 0.5 of the eligible records (`export_v5_example.yaml`) | an extra two-turn example |
 
 **Direction words.** An instruction that points forward („následující text“, „níže“,
 "following", "below"; prefixes match inflected forms) is never put after the input, one that
 points back („výše“, "above") never before it. Some catalogue seeds and generated cores have
 such words, which the plain `after` position of `layouts.yaml` (20%) still ignores.
 
-**English instructions.** `english.yaml` lists the tasks whose English rendering stays exact:
-`corr.diacritics_restore`, `corr.spelling_correct`, `corr.punctuation_restore` (corrected text,
-unchanged marker, edit list), `sum.abstractive`, `sum.title` and `hist.modernize` (plain and JSON
-text). Other renderings of these tasks, and all other tasks, keep the Czech instruction. Not
-included: label tasks and NER, whose label names and answer markers are Czech and would have to be
-quoted inside an English sentence, and translation, where the instruction language and the target
-language interact. The instruction is composed like the Czech one:
+**English instructions.** `english.yaml` (version 2) lists the 15 tasks whose English rendering
+stays exact: 486k of the 1.9M examples of the integrated re-export (the first six tasks: 199k, which gave 15,303 English examples at share 0.1):
+* corrected text, unchanged marker, edit list: `corr.diacritics_restore`, `corr.spelling_correct`,
+  `corr.punctuation_restore`, `corr.capitalization_restore`, `corr.grammar_correct`,
+  `corr.whitespace_hyphenation` (no unchanged marker);
+* plain and JSON text: `sum.abstractive`, `sum.title`, `hist.modernize`, `rw.paraphrase`,
+  `rw.simplify`, `rw.register_transfer`, `rw.shorten`;
+* text lists (bullets, numbered, comma-separated, JSON array): `sum.keywords_generate`,
+  `ret.query_generate`.
+
+Other renderings of these tasks, and all other tasks, keep the Czech instruction. Not included:
+label tasks and NER, whose label names and answer markers are Czech and would have to be quoted
+inside an English sentence; translation, where the instruction language and the target language
+interact; tasks with several inputs. Stated clauses with a parameter are filled like the Czech ones
+(`{max_words}`, `{n}`, the given expression `„{keep}“`; the number of queries in English words,
+"three queries"). The instruction is composed like the Czech one:
 * an English core from `tasks/presentation/pools_en/<task>.yaml`. These are made by the same pool
   pipeline (`configs/presentation/pools_en.yaml`, `language: en`): the English generation prompt,
   checks for English (no Czech letters or words) and English format wording, and a Gemma 4 31B
-  judge. Pool version 1: 190 training cores and 22 held out over 6 tasks, cost under $0.01;
+  judge. Pool version 2: 376 training cores and 44 held out over 15 tasks (version 1 had the first
+  six tasks; their requests and cores are unchanged), cost about $0.02 in all. `rw.shorten` (12
+  cores, only terse and user-request styles passed the judge) and the rewriting tasks (13-19) have
+  the smallest pools; `corr.capitalization_restore` and `rw.shorten` have no held-out core;
 * the English text of every stated clause, under the same conditions as `tasks.yaml` (tested);
 * the English format clause of the rendering. „BEZ ZMĚN“, „Žádné“ and „původní → opravené“ stay
   quoted literally, since they are the answer strings;
 * „Answer in Czech.“ (or a variant) for tasks whose answer is new text (summaries, titles,
-  modernization). The corrected texts are the input itself.
+  modernization, rewriting, keywords, queries). The corrected texts are the input itself.
 
 The input label is English (`Text`, `Passage`, `Input`) and the wrapper is the drawn one.
 `english: {cores: heldout}` uses only the held-out English cores, for evaluating instruction
@@ -510,9 +536,73 @@ derivative of the same canonical target, and the second answer is that derivativ
   checked in the first turn's displayed context. This is `gen.format_convert` applied to the
   first answer.
 
-Not implemented: „kratší“ through `rw.shorten`/`sum.abstractive`. It needs two summaries of one
-text with different lengths (or a shortening of the first answer), and no accepted run has such
-pairs; it would need a teacher trial. czech_train supervises only the last assistant turn.
+* `bullets`: a summary (`bullets_tasks`, default `sum.abstractive`) in the plain rendering, then „Napiš
+  to v bodech.“ The answer is the same sentences as a dash list, one sentence a line: an exact
+  restructuring of the first answer, made only when its sentence boundaries are unambiguous
+  (`czech_gen.det.commands.sentences`, 2-8 sentences).
+* `shorter`: a summary, then „Zkrať to na nejvýše 30 slov.“ (or „Kratší, prosím.“ without the
+  limit). The answer is the rw.shorten record whose input is that summary
+  (`configs/generation/followup_shorter.yaml`, sampler `followup_shorter`, teacher
+  `shorter_followup_teacher`, [teacher_generation_ext.md](teacher_generation_ext.md#shortening-rwshorten)),
+  in the first turn's rendering. A phrase without the limit is answered by the same text, since any
+  shorter faithful version answers „kratší“. The two records share the summarized passage as their
+  source, so they are in the same split unit. The rw.shorten record is also a single example of its
+  own (shortening a given text).
+
+czech_train supervises only the last assistant turn.
+
+**More combined examples (#138 wave 2).** On the records of the integrated re-export of v4
+(1.86M accepted), grouping single-text records by displayed text and source components gives
+48,616 eligible groups for the 16 tasks of the first list, so the 5,323 combined examples were
+limited by the share (0.15), not by the pairs. Other groupings add little: whitespace-normalized
+text adds no group for these tasks; the same main source span adds 4.5k groups, but their displayed
+texts differ (a transformed or truncated input), so a combined request would not be well defined.
+27,700 texts occur in several source components (duplicated passages), which the same-split rule
+correctly keeps apart. Derived records on the same passage are already in the groups (e.g.
+statements projected from claims). `export_v5_example.yaml` therefore adds 8 single-text tasks
+whose answers are well defined next to another request (`ret.query_generate`, `hist.modernize`,
+`ext.quotations`, `cls.genre_register`, `cls.sentiment_stance`, `cls.period_estimate`,
+`sum.structured`, `rw.speech_perspective`; corrections, `rw.selective_edit` and translation stay out:
+an extraction next to a correction is ambiguous about which text it refers to) and raises the share
+to 0.3. Simulated with the Structurer on those records: 5,193 combined examples with the first list
+(the reserved held-out pairs removed), 8,092 with the extended list at 0.15 and 16,170 at 0.3 (264
+task pairs). The bullets follow-up is eligible for 24,169 of 40,867 summaries (1,194 at 0.05).
+
+**Held-out structures (evaluation only).** `structure.yaml` `heldout` reserves structures that no
+training example shows: the position `split_reversed` (the clauses before the input, the core after
+it), two generic and two task-describing system messages (Czech and English), three task pairs that
+are never combined in training (`ext.keyphrases+sum.title`, `rw.paraphrase+rw.simplify`,
+`cls.topic+ext.ner`), two combined variants (announcement, answer clause and headings) and
+follow-up phrases for every kind, plus the held-out English cores. A structure config renders them
+with `heldout: [english, position, system, combined_pairs, combined_wording, followup]`; the export
+and `epoch_examples` refuse any of them, and a training config that draws a held-out position is
+refused too. Every such example records `meta.structure.heldout`.
+
+`scripts/make_structure_eval.py build` renders the validation-split records of a czech-train split
+(every source split unit in the validation files and none in train.jsonl, no source document in
+train.jsonl) in each held-out condition next to its control, the same records in the corresponding
+seen structure:
+
+| condition | control |
+|---|---|
+| `english_heldout` (held-out English cores) | `english_seen` (training English cores), itself controlled by `seen` (Czech, before, no system message) |
+| `position_heldout` (`split_reversed`) | `position_seen` (`split`) |
+| `system_heldout` | `system_seen` (training system messages) |
+| `combined_heldout_wording`, `combined_heldout_pairs` | `combined_seen` (the pairs are other records: compared unpaired) |
+| `followup_heldout` | `followup_seen` |
+
+It writes `structure_eval.jsonl` (`meta.structure_eval`: condition, control, held-out parts),
+`requests.jsonl` (the prompts without the answer, for `czech-infer run`) and `manifest.json`
+(counts, runs, split file hashes, commit), at most `--per-task` examples per condition and task.
+**How #60 uses it:** serve the student checkpoint (docs/training.md#evaluating-a-student), run
+`czech-infer run` on `requests.jsonl` and export the predictions, then
+`make_structure_eval.py score --out DIR PRED.jsonl` gives per condition the exact-match rate, the
+mean character similarity to the reference, for combined answers whether both headings came in
+order, and the paired difference to the control over the same records. A held-out condition far
+below its control means the student depends on the seen structure; the wording conditions
+(`english_heldout`, `combined_heldout_wording`, `followup_heldout`) separate wording from structure.
+The file can also be audited with `czech-train check-split train=... structure_eval=...`. Built for
+the integrated re-export: `$CZECH_CORPUS_DATA/generation/w2p138-structure-eval` (on sophie4).
 
 **Statistics.** Every example's `meta.structure` records the kind, position, system mode and
 variant, and the language (plus the English core, clause and answer-language variant). The manifest

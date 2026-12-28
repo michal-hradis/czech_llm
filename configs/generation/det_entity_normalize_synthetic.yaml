@@ -9,7 +9,9 @@ splits: [train]
 seed: 1415
 tasks:
   ext.entity_normalize:
-    n: 200
+    # provisional quota: synthetic people only (regular names of the declension table), a supplement
+    # to the real UD route, so smaller than it
+    n: 600
     route: synthetic
     sampler: synthetic_entity_mentions
     generator: synthetic_entity_normalize

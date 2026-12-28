@@ -1,0 +1,30 @@
+# seg.intruder difficulty hard (#136), route judge_checked (czech_gen/teacher_ext/intruder_check.py,
+# prompt intruder-check-1): the BM25-neighbour intruder of det/segmentation.py, kept only when the
+# local teacher identifies it blind and judges the marked intruder as not belonging. Its own run (a
+# run has one spec per task); easy intruders and passages without one stay in the deterministic
+# configs (prod3_topup_local.yaml). Teacher: Gemma 4 31B FP8 (local, every source class).
+#
+# Trial evidence (#136 PR; $CZECH_CORPUS_DATA/generation/w2s136-intruder-hard-check and
+# w2s136-intruder-checked-trial on sophie4): without the check 10 of 83 hard items were flagged and
+# 9 of those read as not identifiable; with it 95 of 120 kept (79 %), all records validate.
+name: prod5-intruder-hard
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1366
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  seg.intruder:
+    # provisional: 6,000 instances -> about 4,700 hard records, next to 26,500 easy ones in v4
+    n: 6000
+    route: judge_checked
+    sampler: intruder_items
+    generator: intruder_checked
+    max_per_component: 3
+    passages_per_document: 8
+    parameters: {difficulty: hard, may_be_none: false, unit: sentence}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}

@@ -6,6 +6,15 @@
 `--tokens` is the output of scripts/token_stats.py for the same export. `--previous` splits the
 examples into those already in an earlier export and new ones. `--dataset` (the source dataset with
 {split}.jsonl.gz) gives the size of the source documents in words.
+
+Copying (#137): **copied** is the share of response words that the prompt already contains: a
+response word counts as copied when it lies in a word 4-gram (lower-cased) that also occurs in the
+prompt (system, user and earlier turns); a response shorter than 4 words counts as copied when
+the prompt contains it as a word sequence (a label listed in the instruction). **new response
+tokens** applies a task's uncopied share to its response tokens (an estimate: words, not
+tokenizer tokens). A last table reports the writing routes with human targets together
+(`--writing-tasks`, default WRITING_TASKS): their examples, supervised response tokens and share
+of all response tokens. The 5-10 % of #137 is a provisional planning range, not a quota.
 """
 
 from __future__ import annotations
@@ -13,8 +22,48 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
+
+NGRAM = 4
+# the writing / continuation / brief routes with human-written targets (#137, #140, #141)
+WRITING_TASKS = ("gen.continue", "gen.text_from_brief", "gen.text_from_brief_teacher", "rw.expand_notes")
+_WORD = re.compile(r"\w+")
+
+
+def copied_words(prompt: str, response: str, n: int = NGRAM) -> tuple[int, int]:
+    """(copied, all) response words: a word is copied when it lies in a word n-gram that the
+    prompt has; a response of fewer than n words is copied when the prompt has it as a sequence."""
+    r = _WORD.findall(response.lower())
+    if not r:
+        return 0, 0
+    p = _WORD.findall(prompt.lower())
+    if len(r) < n:
+        k = len(r)
+        return (k if any(p[i:i + k] == r for i in range(len(p) - k + 1)) else 0), k
+    have = {tuple(p[i:i + n]) for i in range(len(p) - n + 1)}
+    hit = [False] * len(r)
+    for i in range(len(r) - n + 1):
+        if tuple(r[i:i + n]) in have:
+            hit[i:i + n] = [True] * n
+    return sum(hit), len(r)
+
+
+def copy_stats(export: Path) -> dict[str, list[int]]:
+    """{task: [copied response words, response words]} over the export (last assistant turn
+    against everything before it)."""
+    out: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    with open(export / "train.jsonl", encoding="utf-8") as f:
+        for line in f:
+            ex = json.loads(line)
+            msgs = ex["messages"]
+            last = max(i for i, m in enumerate(msgs) if m["role"] == "assistant")
+            c, n = copied_words("\n".join(m["content"] for m in msgs[:last]), msgs[last]["content"])
+            t = out[ex["meta"]["task_id"]]
+            t[0] += c
+            t[1] += n
+    return out
 
 
 def rows(export: Path):
@@ -30,7 +79,9 @@ def main() -> None:
     ap.add_argument("--dataset", type=Path, required=True)
     ap.add_argument("--previous", type=Path)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--writing-tasks", nargs="*", default=list(WRITING_TASKS))
     a = ap.parse_args()
+    copy = copy_stats(a.export)
     tokens = json.loads(a.tokens.read_text(encoding="utf-8"))["tasks"]
     old = {m["record_id"] for m in rows(a.previous)} if a.previous else set()
     n, new = Counter(), Counter()
@@ -54,28 +105,34 @@ def main() -> None:
     if used - size.keys():
         raise SystemExit(f"{len(used - size.keys())} source documents are not in the dataset's train split")
     total = sum(v["tokens"] for v in tokens.values())
+    total_resp = sum(v["response_tokens"] for v in tokens.values())
+
+    def copied(ts):
+        """Share of copied response words of the tasks, weighted by response tokens."""
+        r = sum(tokens[t]["response_tokens"] for t in ts)
+        return sum(tokens[t]["response_tokens"] * copy[t][0] / max(1, copy[t][1]) for t in ts) / max(1, r)
 
     def line(name, ts, bold=""):
         e, p, r = (sum(tokens[t][k] for t in ts) for k in ("examples", "prompt_tokens", "response_tokens"))
         ids = set().union(*(docs[t] for t in ts))
         return e, sum(new[t] for t in ts), len(ids), sum(size[i] for i in ids) / len(ids), p / e, r / e, (p + r) / total
 
-    out = ["| family | tasks | examples | new | source documents | avg document (words) | avg prompt | avg response | share of tokens |",
-           "|---|" + "---:|" * 8]
+    out = ["| family | tasks | examples | new | source documents | avg document (words) | avg prompt | avg response | copied "
+           "| share of tokens |", "|---|" + "---:|" * 9]
     fam = defaultdict(list)
     for t in sorted(n):
         fam[t.split(".")[0]].append(t)
     for f, ts in [*sorted(fam.items(), key=lambda x: -sum(n[t] for t in x[1])), ("**all**", list(n))]:
         e, w, d, z, p, r, s = line(f, ts)
-        out.append(f"| {f} | {len(ts)} | {e:,} | {w:,} | {d:,} | {z:,.0f} | {p:,.0f} | {r:,.0f} | {s:.1%} |")
+        out.append(f"| {f} | {len(ts)} | {e:,} | {w:,} | {d:,} | {z:,.0f} | {p:,.0f} | {r:,.0f} | {copied(ts):.0%} | {s:.1%} |")
     out += ["", "| task | examples | new | source documents | avg document (words) | instructions | most used | output formats | avg prompt "
-            "| avg response | p95 total | share of tokens |", "|---|" + "---:|" * 11]
+            "| avg response | copied | p95 total | share of tokens |", "|---|" + "---:|" * 12]
     for f in sorted(fam):
         for t in fam[f]:
             e, w, d, z, p, r, s = line(t, [t])
             top = cores[t].most_common(1)[0][1] / e
             out.append(f"| `{t}` | {e:,} | {w:,} | {d:,} | {z:,.0f} | {len(cores[t])} | {top:.0%} | {len(formats[t])} | {p:,.0f} "
-                       f"| {r:,.0f} | {tokens[t]['total_length']['p95']:,.0f} | {s:.2%} |")
+                       f"| {r:,.0f} | {copied([t]):.0%} | {tokens[t]['total_length']['p95']:,.0f} | {s:.2%} |")
     by_source = Counter(source.values())
     words = Counter()
     for i in used:
@@ -83,8 +140,31 @@ def main() -> None:
     out += ["", "| source | documents | words | avg document (words) |", "|---|---:|---:|---:|"]
     out += [f"| {k} | {c:,} | {words[k]:,} | {words[k] / c:,.0f} |" for k, c in by_source.most_common()]
     out.append(f"| **all** | {len(used):,} | {sum(words.values()):,} | {sum(words.values()) / len(used):,.0f} |")
+    out += response_table(tokens, copied, total_resp, total, a.writing_tasks)
     out += structure_table(a.export)
     a.out.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def response_table(tokens: dict, copied, total_resp: int, total: int, writing: list[str]) -> list[str]:
+    """Supervised response tokens: all, the uncopied estimate, and the writing routes with human
+    targets together (#137: 5-10 % of response tokens is a provisional planning range)."""
+    all_t = list(tokens)
+    new_all = sum(tokens[t]["response_tokens"] * (1 - copied([t])) for t in all_t)
+    out = ["", "| supervised response tokens | examples | response tokens | share of response tokens | share of all tokens "
+           "| copied | new response tokens |", "|---|" + "---:|" * 6]
+
+    def row(name, ts):
+        e = sum(tokens[t]["examples"] for t in ts)
+        r = sum(tokens[t]["response_tokens"] for t in ts)
+        nr = sum(tokens[t]["response_tokens"] * (1 - copied([t])) for t in ts)
+        return (f"| {name} | {e:,} | {r:,} | {r / max(1, total_resp):.1%} | {r / max(1, total):.1%} | "
+                f"{copied(ts):.0%} | {nr:,.0f} ({nr / max(1, new_all):.1%} of new) |")
+    present = [t for t in writing if t in tokens]
+    for t in present:
+        out.append(row(f"`{t}`", [t]))
+    out.append(row(f"**writing routes** ({len(present)} of {len(writing)} present)", present))
+    out.append(row("**all tasks**", all_t))
+    return out
 
 
 def structure_table(export: Path) -> list[str]:

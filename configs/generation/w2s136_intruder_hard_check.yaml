@@ -1,0 +1,26 @@
+# #136: independent check of seg.intruder difficulty hard on every source class (the earlier
+# identifiability trial used redistributable sources only). Deterministic sample; the judge is
+# the local teacher (scripts/intruder_judge.py), so restricted sources (semANT OCR, BUT-LCC) may
+# be shown to it. Outputs under $CZECH_CORPUS_DATA/generation/w2s136-*.
+#
+#   uv run czech-gen sample   --config configs/generation/w2s136_intruder_hard_check.yaml --out DIR
+#   uv run czech-gen generate --config ... --out DIR
+#   uv run python scripts/intruder_judge.py DIR --base-url http://127.0.0.1:8016/v1
+name: w2s136-intruder-hard-check
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 13633
+source_rules: [wikipedia_body]
+tasks:
+  seg.intruder:
+    n: 160
+    sampler: intruder_items
+    generator: inserted_item
+    max_per_component: 2
+    passages_per_document: 8
+    parameters:
+      difficulty: {choice: {hard: 3, easy: 1}}
+      may_be_none: false
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}

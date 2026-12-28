@@ -432,7 +432,29 @@ validate and present.
   the 44 items with their own passage, none in the 16 hard negatives. The highlight items come
   from the trial's queries, a mix of `avoid` and `allowed`.
 
-Cost of the trial: $0.06. The variants are not yet in a production config; suggested shares for
+**Audience clauses sum-3 (#136, wave 2).** The general and expert clauses were rewritten:
+
+* general: use everyday words, replace or explain technical terms and abbreviations, and leave
+  out specialist details;
+* expert: keep the terms, abbreviations and precise figures unexplained, and use the space for
+  specifics.
+
+Paired trial (`configs/generation/w2s136_audience_trial.yaml`, the same 60 encyclopedic,
+nonfiction, administrative and news passages summarized for each audience, local teacher,
+`scripts/audience_judge.py`). A blind local judge is shown the text and both summaries in random
+order:
+
+| clauses | judge picks the expert summary | words | 10+ letter words (general / expert) | explanatory markers (general / expert) |
+|---|---|---|---|---|
+| sum-2 | 48 of 58 (82.8%) | 65 / 70 | 9.7% / 10.1% | 0.17 / 0.26 |
+| sum-3 | 51 of 54 (94.4%) | 61 / 70 | 8.6% / 10.2% | 0.09 / 0.54 |
+
+On reading, the sum-3 expert summaries keep figures, abbreviations and institution names (SZÚ,
+"32 mutací na spike proteinu"); the general ones drop them. They are now distinguishable.
+Production config: `configs/generation/prod5_summary_audience.yaml` (children 3 : general 2 :
+expert 2, provisional n 6,000).
+
+Cost of the trial: $0.06. The variants other than audience are not yet in a production config; suggested shares for
 a next teacher run: `audience` children 0.15, general 0.1, the rest `none` (`expert` adds little);
 `lexical_overlap: avoid` 0.25 of the queries; `max_spans: one` 0.3 of the highlights.
 

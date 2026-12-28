@@ -30,6 +30,42 @@ cores:
   style: descriptive
   origin: catalogue
   heldout: true
+- id: seed3
+  text: V textu jsou chyby různého druhu. Oprav jen ty, o které tě žádám níže, a jinak text ponech přesně, jak je.
+  style: descriptive
+  origin: catalogue
+  heldout: false
+  when:
+    correct_only:
+    - typos
+    - orthography
+    - capitalization
+  states:
+  - correct_only
+- id: seed4
+  text: Oprav jen vybraný druh chyb.
+  style: terse
+  origin: catalogue
+  heldout: false
+  when:
+    correct_only:
+    - typos
+    - orthography
+    - capitalization
+  states:
+  - correct_only
+- id: seed5
+  text: Potřebuju v tomhle textu opravit jen jeden druh chyb, ostatní chci nechat být.
+  style: user_request
+  origin: catalogue
+  heldout: false
+  when:
+    correct_only:
+    - typos
+    - orthography
+    - capitalization
+  states:
+  - correct_only
 - id: g2a38eeb8
   text: Oprav v textu pravopisné chyby a překlepy. Zachovej původní stylistiku i slovosled.
   style: descriptive

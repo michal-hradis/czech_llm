@@ -42,6 +42,8 @@ Status: **prod** = in a production config of the first dataset ([production.md](
 | `eval.response_errors`, `eval.refine` (candidate student, exact) | `student_response` → `response_errors`, `refined_response` | deterministic (real student answers, errors against the one correct answer) | `eval_student.yaml` | smoke |
 | `eval.response_errors` (route `student_teacher`) | `student_response` → `student_assessment` | teacher (verdict, localized errors, feedback, minimal correction) | `eval_student_teacher.yaml` | smoke |
 | `eval.refine` (route `student_teacher`) | `refine_from_assessment` → `assessed_refinement` | projection of the assessment | `eval_student_teacher.yaml` | smoke |
+| `eval.claim_alignment` | `alignment_from_verbalized` → `alignment_verifier` | hybrid (construction from verbalized claims + blind teacher alignment) | `eval_claim_alignment.yaml` | production config `prod_claim_alignment.yaml` |
+| `eval.pairwise_compare` | `student_pair` → `pairwise_labels` | deterministic (real student answers; exact errors, requirement checks) | `eval_pairwise.yaml` | smoke (production needs candidates from a real student-train split) |
 
 Inputs and targets:
 
@@ -63,6 +65,8 @@ Inputs and targets:
 | `tr.error_detect` | source (teacher's en / de translation) and a Czech translation with 0–3 errors | text_edit: the original Czech passage |
 | `sem.paraphrase_identify` | text_a (a source span) and text_b | parafráze / není parafráze; the differing property as the reason |
 | `sem.assertion_status` | a passage (1–6 sentences) and 1–5 numbered statements | one of six statuses per statement |
+| `eval.claim_alignment` | reference claims A1.. and statements B1.. (sentences of one text) | per statement: výrok, vztah (shoda / částečná shoda / rozpor / navíc), odpovídá (claim ids); uncovered claims as chybí |
+| `eval.pairwise_compare` | request, responses A and B, criteria k1.. | per criterion: A, B (splněno / nesplněno), chyby_A, chyby_B (localized errors) |
 
 ## Flawed responses (`eval.response_errors`, `eval.refine`)
 
@@ -308,6 +312,31 @@ the sentence" by the teacher. So the teacher's errors are mostly real, but it mi
 errors: about a quarter of its "correct" verdicts are not, and these records teach accepting a
 flawed answer. Records: `$G/fb36-calibration`.
 
+### Teacher assessment with the local teacher and an independent check (2026-12-28)
+
+Run `$G/w2c36-teacher` (`eval_student_teacher.yaml`, now the local production teacher Gemma 4 31B
+IT FP8, prompt `student-assess-2`, the same fb36 candidates): 144 assessments, 134 accepted
+(10 rejected after 3 attempts: overlapping or non-verbatim quotes, a fix leaving a seam), 118
+eval.refine projections. Verdicts 16 correct (12 %), 112 flawed, 6 unusable: the FP8 teacher
+says "correct" about half as often as the hosted bf16 Gemma of the pilot (22 %).
+
+Independent check (`calibrate_assessment.py --shares correct=0.32,flawed=0.56,unusable=0.12`,
+Claude Haiku 5.5 with the teacher's prompt, $0.02, `$G/w2c36-calibration`): of 50 records 17
+judge answers failed the checks (verdict only kept), verdict agreement 0.60 (κ 0.18), correct vs
+not 0.73; on responses both call flawed the teacher's errors are 83 % matched (29 of 35), the
+judge reports more (recall 0.54) and types agree on only 31 % of matched errors. Teacher →
+judge: correct→correct 4, correct→flawed 12, flawed→flawed 25, flawed→correct 1,
+unusable→flawed 6. Reading the 12 "correct→flawed" cases: the judge is right in 2 (an obsolete
+spelling "spůsobem" left in a mild modernization; a summary that gives the lips the role of the
+teeth), 2 have no usable judge answer, and the other 8 are nitpicks or wrong (word order of a
+generated question, the choice of distractors, an abridged but faithful summary item). So about
+2–3 of the 16 "correct" verdicts are wrong, the same picture as the Sonnet calibration (4 of
+15). Haiku is too noisy (κ 0.18, a third of its answers unusable) to serve as the per-record
+second check of "correct" verdicts. **Decision:** the semantic route stays smoke-only; "correct"
+verdicts stay `uncertain` and are not projected to eval.refine. Releasing it needs a stronger
+second check for no-error verdicts, which belongs to the #142 judge comparison (this route's
+prompt `student-assess-2` should be in its inventory).
+
 ## Instruction compliance (`eval.instruction_compliance`)
 
 `compliance.py`, sharing the upstream sampler of `responses.py`. Requirements are the composed
@@ -481,6 +510,83 @@ of one paragraph with at least one cued statement (or, at `plain_share`, only as
 agreement, the target keeps a reason naming the cue (not presented yet, as above). Not generated: "názor" constructions, minimal pairs,
 teacher-written statements of multi-cue clauses, the UD-parse route.
 
+## Claim alignment (`eval.claim_alignment`)
+
+`alignment.py`, `eval_claim_alignment.yaml` (trial), `prod_claim_alignment.yaml` (production).
+Claims written differently are aligned with known relations: an accepted verbalization
+(gen.data_to_text, route claims, a record of `from_runs`) is a short text whose every sentence the
+teacher wrote from one known fact of a claim annotation of a real passage. The reference claims
+(A1, A2, ... in passage order) are the kept claims, the original of the edited claim and 0–3
+left-out claims; the statements (B1, B2, ... in text order) are the sentences.
+
+| Relation | Construction |
+|---|---|
+| shoda | a kept claim's sentence; two adjacent kept sentences joined into one statement (the same as both claims together: decomposition is not unique) |
+| částečná shoda | a kept and an unstated sentence joined (the statement says more); two kept claims joined into one reference statement while only the first one's sentence stays (the dropped sentence must be the text's last, so no later sentence refers to it) |
+| rozpor | the contradicting edit's sentence against its original claim |
+| navíc | an unstated claim's sentence (information no claim has; absence is not contradiction) |
+| chybí | a reference claim no statement states, fully or in part (left-out claims) |
+
+Target: one record per statement in order (`výrok`, `vztah`, `odpovídá`: claim ids), then one per
+uncovered claim (`chybí`, no ids); JSON only (the id lists do not fit the line rendering). Spec:
+`merges` (weights of 0–2 joins), `missing` (weights of 0–3 left-out claims shown). The relations
+are recomputed from the construction (sentence indices per statement, claim indices per
+reference statement, the facts of the sentences), and the shown texts must be the construction's.
+
+The construction is a sampling intention (the verbalization is checked for numbers only, claims of
+one passage overlap, a joined sentence may lean on a dropped one), so `alignment_verifier`
+(prompt `align-verify-1`) aligns the displayed lists blind (same / partial / conflict / new /
+unclear per statement, with claim ids); the record is kept only when every statement agrees.
+Disagreements and "unclear" are skipped, never retried. Silver; `generation.upstream` names the
+verbalization, `derived` the verbalization and the annotation.
+
+**Trial** (`$G/w2c36-align`, 300 instances from prod2-derived, local Gemma 4 31B FP8): 268 accepted
+(89 %), 32 skipped (mostly shoda vs částečná shoda, a few verbalized edits the verifier reads as
+the original claim, a left-out claim the verifier finds stated). Relations of the accepted:
+shoda 716 (93 of them with two claims), chybí 377, navíc 148, rozpor 130, částečná shoda 86; 0–2
+joins in 119 / 112 / 37 records; 2–8 statements. Teacher calls: 300 (+ retries), no cost.
+**Independent check** (`scripts/calibrate_alignment.py`, Claude Haiku 5.5 with the same blind
+prompt on all 177 accepted allowed-source records, $0.03, `$G/w2c36-align-judge`): 85 % of the
+statements (and uncovered claims) get the same relation and ids, 46 % of whole records; by target
+relation chybí 0.95, rozpor 0.94, navíc 0.94, shoda 0.81, částečná shoda 0.57. Most disagreements
+are shoda → částečná shoda (81): reading them, the judge marks a statement partial when it uses
+a pronoun or "zde" for the subject named in the claim, or a near-synonym; the construction is
+right in these. A few are real: a verbalization that turned "oxid měďný" into "oxid měďnatý"
+(the judge says conflict). So rozpor / navíc / chybí labels are reliable, and the shoda /
+částečná shoda boundary carries some silver noise.
+
+## Pairwise comparison under criteria (`eval.pairwise_compare`)
+
+`pairwise.py`, `eval_pairwise.yaml`. Two responses to the same presented request: answers of two
+different students (the candidate file of `student_candidates.py`), or a student answer and the
+correct answer (`with_correct`, default 0.15); A/B order random. The user names 1–4 criteria and
+only those are judged, for A and B separately, with the errors that break each:
+
+| Criterion | When | Errors |
+|---|---|---|
+| správnost | upstream task with one correct answer (`student.EXACT`, gold upstream) | every content error of the exact assessment |
+| úplnost | as above | chybějící údaj, neopravená chyba, chybná hodnota, chybný identifikátor |
+| přesnost | as above | nadbytečný údaj, nežádoucí změna, chybná hodnota, chybný identifikátor |
+| a requirement clause (format, empty answer, number of items, length, line breaks) | quoted verbatim from the request (`compliance.requirements`), the correct answer meets it | the format errors of the exact assessment, else a phrase ("2 věty", "2 položky místo 3") |
+
+Errors are written „úryvek“ → „oprava“, „úryvek“ navíc or chybí „text“. An equivalent rendering of
+the correct answer (key order, spacing, a set in another order) meets the content criteria (a
+differently worded valid answer); limits are met by shorter answers. Free-text upstream tasks get
+requirement criteria only. Spec: `prefer_different` (share of instances that take a pair whose
+results differ, default 0.7), `ties` (share of all-met pairs kept, default 0.3), `content`
+(weights of 0–2 content criteria), and the student_response keys. The generator recomputes the
+target: the recorded errors must undo each response to the correct answer (or the response is an
+equivalent rendering), requirement checks are re-run (the format check's stored result must agree
+with the format errors). In production the sampler and the generator refuse candidates without
+train-split and checkpoint provenance, so the route needs candidates generated from a real
+student-train split (#143 split manifest at export time).
+
+**Trial** (`$G/w2c36-pairwise2`, fb36 candidates of D, A, B): 515 records, all accepted; 45 upstream
+tasks, 368 with content criteria; outcomes a_better 143, b_better 133, tie_both_meet 131,
+tie_both_fail 107, mixed 1; criteria format 330 (both met in 292), správnost 150, úplnost 138,
+přesnost 125, length 16, empty 9, line breaks 2; 90 pairs with the correct answer. A first trial
+without `ties` gave 51 % all-met ties, almost all a format clause both students keep.
+
 ## Checks and presentation
 
 On top of the common record checks ([generation.md](generation.md#validation)):
@@ -513,7 +619,7 @@ The deterministic configs (`eval_responses*`, `eval_compliance*`) need only acce
 ([teacher_generation.md](teacher_generation.md#running)) before `generate` for the projections.
 `eval_claims_second_verifier.yaml` and `eval_claims_verbalized.yaml` read an earlier
 `eval_claims_teacher.yaml` run. Production: `prod_eval.yaml` runs after all other production runs.
-Tests: `tests/test_eval_{responses,compliance,claims,verbalized,injected,paraphrase,assertion,student}.py`.
+Tests: `tests/test_eval_{responses,compliance,claims,verbalized,injected,paraphrase,assertion,student,alignment,pairwise}.py`.
 `eval_student.yaml` needs the candidate file of `scripts/student_candidates.py`; `eval_student_teacher.yaml`
 follows the claims pattern (sample, teacher-run, sample again for the refine projections, generate).
 
@@ -527,8 +633,10 @@ follows the claims pattern (sample, teacher-run, sample again for the refine pro
   diacritics variant that is also acceptable still counts as an error); answers with
   many errors are dropped, so the hardest failures are under-represented. The teacher route is one
   teacher's silver judgement that misses subtle meaning errors (calibration above) and sees the
-  upstream answer, which may bias it towards that answer's content. Claim alignment and pairwise
-  comparison of candidates are not generated yet.
+  upstream answer, which may bias it towards that answer's content. Pairwise comparison judges
+  content only for exact tasks; free text is compared on mechanical requirements only.
+- **Claim alignment** uses the composition's own facts (rewordings of one claim, joins); no real
+  cross-document pairs, and ambiguous alignments are skipped rather than labelled uncertain.
 - **Conservative policy:** omissions in non-exhaustive annotations, plausible reorderings and
   semantic errors of silver tasks are not labelled; free text gets only changed-number content
   errors.

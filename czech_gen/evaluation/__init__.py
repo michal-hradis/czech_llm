@@ -23,15 +23,21 @@
 * student.py     real student responses (candidate: student) for eval.response_errors and
                  eval.refine: exact errors in code for tasks with one correct answer, a teacher
                  assessment (errors, feedback, minimal correction) for free-text tasks
+* alignment.py   eval.claim_alignment: claims vs differently worded statements of a verbalized
+                 claim subset (shoda, částečná shoda, rozpor, navíc, chybí), confirmed blind
+* pairwise.py    eval.pairwise_compare: two real student responses to one request compared under
+                 explicit criteria (content criteria from the exact assessment, requirement clauses)
 
 The shared perturbation primitives are in czech_gen/perturb.py. See docs/generation_evaluation.md.
 """
 
 from __future__ import annotations
 
-from . import assertion, claims, compliance, injected, paraphrase, responses, second, student, verbalized
+from . import (alignment, assertion, claims, compliance, injected, pairwise, paraphrase, responses, second, student,
+               verbalized)
 
-MODULES = (responses, claims, compliance, second, verbalized, injected, paraphrase, assertion, student)
+MODULES = (responses, claims, compliance, second, verbalized, injected, paraphrase, assertion, student, alignment,
+           pairwise)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

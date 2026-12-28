@@ -157,7 +157,9 @@ manifest. Until it accepts additional lists, apply this one in one of two ways:
 * with `exclusions_fixture.documents` (smoke runs);
 * by checking the run's records against the list (`czech-gen report` checks exclusions).
 
-Adding first-class support (`extra_exclusions:`) is left to the full benchmark.
+Adding first-class support (`extra_exclusions:`) is left to the full benchmark. (Done since:
+`benchmark/extra_exclusions.yaml` registers this manifest; the full-benchmark tooling is in
+[benchmark.md](benchmark.md).)
 
 ## 3. Teachers and runs
 
