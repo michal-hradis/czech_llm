@@ -28,6 +28,8 @@
 * lexical.py      lex.word_sense, lex.lexical_relations, lex.expression_explain on dataset sentences
                   with Czech Wiktionary candidates and definitions (trial routes), and
                   hist.archaism_explain for words attested in Wiktionary with archaic labels
+* ner_scope.py    ext.ner roles=included (persons with the role next to the name) and
+                  organizations=no_parties (organizations other than political parties) (#136)
 * select_extract.py comp.classify_then_extract (passages of a category, entities from ext.ner records),
                   comp.filter_sort_extract (ext.events records filtered by topic and year, sorted)
 
@@ -37,12 +39,12 @@ See docs/teacher_generation_ext.md for what each generator checks and its limits
 from __future__ import annotations
 
 from . import (agreement, agreement_transform, archaism, briefs, classify, entity_link, extract, generate, keywords, lexical,
-               mentions, notes, ocr, orthography, rename, rewrite, schema, select_extract, shorten, summaries, taxonomy,
+               mentions, ner_scope, notes, ocr, orthography, rename, rewrite, schema, select_extract, shorten, summaries, taxonomy,
                topics, translation)
 
 MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics, translation, agreement, generate,
            extract, mentions, schema, rename, rewrite, notes, archaism, select_extract, agreement_transform, taxonomy,
-           briefs, entity_link, lexical)
+           briefs, entity_link, lexical, ner_scope)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

@@ -192,6 +192,11 @@ class Presenter:
             v["_types"] = list(tgt.get("label_set") or [])
             v["_titled"] = "osoba" in v["_types"] and (v.get("titles") == "included" or
                                                        titled(rec["input"].get("text") or "", tgt["spans"]))
+            # roles / parties (#136, ner_scope_teacher records and their contrast projections): the
+            # excluded / all clauses are stated only where a role or a party is in the text
+            comp = tgt.get("components") or {}
+            v["_roled"] = v.get("roles") == "included" or bool(comp.get("roles"))
+            v["_parties"] = v.get("organizations") == "no_parties" or bool(comp.get("parties"))
         per = rec["parameters"].get("period")
         if per in ("contemporary", "historical"):
             v["_period"] = per
@@ -697,7 +702,7 @@ def spec_problems(cat: catmod.Catalogue | None = None, spec: Spec | None = None)
         for k in sorted(params - covered):
             errs.append(f"{tid}: parameter {k} is neither partition, stated, unstated nor supported")
         notes = {x["param"] for x in t.get("stated") or [] if x.get("note")}
-        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period", "_generator", "_types", "_titled"}):
+        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period", "_generator", "_types", "_titled", "_roled", "_parties"}):
             errs.append(f"{tid}: unknown parameter {k}")
         ttype = task["canonical_target"]["type"]
         rs = t.get("renderings") or {}

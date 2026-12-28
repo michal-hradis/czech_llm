@@ -16,6 +16,9 @@ teacher call (they are the same canonical target restricted to a subset):
     all_words -> selected   morph.lemmatize / morph.pos_tag: a few words of a fully annotated text
     all -> subset           ext.ner: the spans of some of the entity types
     excluded -> titles      ext.ner: person names with their academic titles (#136; ext.ner.titles)
+    roles -> names          ext.ner roles=included record: the same persons without roles and titles (#136;
+                            ext.ner.scope_contrast; the contrasting request on the same text)
+    no_parties -> all_orgs  ext.ner organizations=no_parties record: all organizations, parties included
     several -> single       ret.relevance_classify: the grade of one of the graded passages
     listwise -> pairwise    ret.rerank: two passages of different grades, in their order
 
@@ -64,7 +67,7 @@ from ..exclusions import extra_exclusion_problem
 from ..heldout import training_problem
 from ..store import read_records
 from ..teacher_tasks import DEICTIC, cut_ranking, rerank_problems, shared_terms, top_k_values
-from ..titles import titled, with_titles
+from ..titles import has_title, titled, with_titles
 from .compose import Presenter, example_sources, split_unit  # noqa: F401 (split_unit re-exported)
 from .structure import Structurer, count_keys
 
@@ -150,6 +153,32 @@ def project_titles(rec: dict) -> dict | None:
     return _mark(out, rec, "excluded->titles")
 
 
+def project_scope_contrast(rec: dict) -> dict | None:
+    """The contrasting request on the same text of an ext.ner record of the ner_scope_teacher
+    (#136), from the annotation it keeps in target.components: roles=included -> the person names
+    only (roles and titles excluded); organizations=no_parties -> every organization, the parties
+    included. None when the record has no contrast (no role or no party in the text) or a name
+    already contains a title."""
+    t, p = rec["target"], rec["parameters"]
+    comp = t.get("components") or {}
+    out = copy.deepcopy(rec)
+    if p.get("roles") == "included" and comp.get("names") is not None:
+        if not comp.get("roles") and not titled(rec["input"]["text"], comp["names"]):
+            return None
+        if any(has_title(n["text"]) for n in comp["names"]):
+            return None
+        out["parameters"].update(roles="excluded", titles="excluded")
+        out["target"]["spans"] = copy.deepcopy(comp["names"])
+        return _mark(out, rec, "roles->names")
+    if p.get("organizations") == "no_parties" and comp.get("all") is not None:
+        if not comp.get("parties"):
+            return None
+        out["parameters"]["organizations"] = "all"
+        out["target"]["spans"] = copy.deepcopy(comp["all"])
+        return _mark(out, rec, "no_parties->all_orgs")
+    return None
+
+
 def _keep_candidates(out: dict, keep: list[str]) -> None:
     """Only the kept candidates in the input and sources (the query context stays)."""
     out["input"]["candidates"] = {k: v for k, v in out["input"]["candidates"].items() if k in keep}
@@ -224,6 +253,11 @@ def projections(records: list[dict], cfg: dict, seed: int) -> list[dict]:
                     out.append(x)
             if stable_unit(seed, rec["record_id"], "titles") < (pc.get("ext.ner.titles") or {}).get("share", 0):
                 x = project_titles(rec)
+                if x:
+                    out.append(x)
+        elif t == "ext.ner" and (p.get("roles") == "included" or p.get("organizations") == "no_parties"):
+            if stable_unit(seed, rec["record_id"], "scope") < (pc.get("ext.ner.scope_contrast") or {}).get("share", 0):
+                x = project_scope_contrast(rec)
                 if x:
                     out.append(x)
         elif t == "ret.relevance_classify" and int(p.get("n_candidates", 0)) > 1:
