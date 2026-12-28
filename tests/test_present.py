@@ -905,7 +905,7 @@ def test_balance_caps_a_label_and_reports_it(records):
     kept, rep = exp.balance(recs, {"balance": {"cls.text_type": {"max_share": {"zpráva": 0.5}}}}, 0)
     n = Counter(exp.balance_key(r) for r in kept)
     assert n["názor"] == 20 and n["zpráva"] == 20
-    assert rep["cls.text_type"]["values"]["zpráva"] == {"before": 80, "after": 20}
+    assert rep["cls.text_type"]["values"]["zpráva"] == {"before": 80, "after": 20, "share": 0.5}
     assert rep["cls.text_type"]["total"] == {"before": 100, "after": 40}
     assert exp.balance(recs, {}, 0) == (recs, {})
     # keys: empty answers, a field of record rows, mixed labels
@@ -913,6 +913,61 @@ def test_balance_caps_a_label_and_reports_it(records):
     assert exp.balance_key({"target": {"spans": []}}) == "empty"
     assert exp.balance_key({"target": {"records": [{"rozhodnuti": "odpovědět"}]}}, "field:rozhodnuti") == "odpovědět"
     assert exp.balance_key({"target": {"labels": ["a", "b"]}}) == "mixed"
+
+
+def test_balance_simultaneous_and_infeasible_caps():
+    """#136 review: several caps of one task are applied with the total of the moment until
+    nothing changes, the result keeps every cap, and caps only an empty task meets are an error."""
+    def rec(i, label):
+        return {"record_id": f"cls.topic/{i:04d}", "task_id": "cls.topic", "target": {"labels": [label]}}
+    recs = [rec(i, "a") for i in range(60)] + [rec(100 + i, "b") for i in range(30)] + [rec(200 + i, "c") for i in range(10)]
+    cfg = {"balance": {"cls.topic": {"max_share": {"a": 0.4, "b": 0.4}}}}
+    kept, rep = exp.balance(recs, cfg, 0)
+    n = Counter(exp.balance_key(r) for r in kept)
+    assert n == {"a": 20, "b": 20, "c": 10}                          # the largest counts within both caps
+    assert rep["cls.topic"]["total"] == {"before": 100, "after": 50}
+    assert {k: v["after"] for k, v in rep["cls.topic"]["values"].items()} == dict(n)
+    # three caps whose order matters for a single pass with a stale total
+    assert exp.balance_counts({"a": 50, "b": 45, "c": 5}, {"b": 0.3, "a": 0.3, "c": 0.5}) == {"a": 3, "b": 3, "c": 5}
+    for n0, caps in [({"a": 9, "b": 7, "c": 3, "d": 1}, {"a": 0.25, "b": 0.25, "c": 0.25}),
+                     ({"x": 1000, "y": 1}, {"x": 0.999}), ({"x": 5, "y": 5}, {"x": 0.0})]:
+        keep = exp.balance_counts(n0, caps)
+        t = sum(keep.values())
+        assert all(keep[k] <= c * t + 1e-9 for k, c in caps.items() if k in keep), (n0, caps, keep)
+        assert all(keep[k] == n0[k] for k in n0 if k not in caps)
+    # every value capped, caps summing to less than 1: only an empty task would comply
+    with pytest.raises(ValueError, match="infeasible"):
+        exp.balance([r for r in recs if exp.balance_key(r) != "c"], cfg, 0)
+    with pytest.raises(ValueError, match="max_share"):
+        exp.balance(recs, {"balance": {"cls.topic": {"max_share": {"a": 1.5}}}}, 0)
+    with pytest.raises(ValueError, match="unknown key"):
+        exp.balance(recs, {"balance": {"cls.topic": {"key": "nonsense", "max_share": {"a": 0.5}}}}, 0)
+
+
+def test_overlap_gate_relabels_or_leaves_out_old_avoid_records():
+    """#136 review: ret.query_generate records stating lexical_overlap=avoid, accepted before the
+    gate, are checked at export: compliant ones stay, ones sharing a word with the passage become
+    lexical_overlap=allowed, ones pointing at the passage are left out."""
+    text = "Rudolf Welser zemřel roku 1873 v Praze. Jeho život byl spojen s armádou."
+
+    def rec(i, items, overlap="avoid"):
+        return {"record_id": f"ret.query_generate/{i}", "task_id": "ret.query_generate",
+                "parameters": {"n_queries": len(items), "style": "question", "lexical_overlap": overlap},
+                "input": {"text": text}, "target": {"items": items, "ordered": False}, "generation": {}}
+    ok = rec(1, ["V kterém roce skonal Welser?", "Kde Welser naposledy vydechl?"])
+    shared = rec(2, ["Kdy zemřela Welserova choť?", "Kde Welser naposledy vydechl?"])
+    deictic = rec(3, ["Kdy skonal tento šlechtic?", "Kde Welser naposledy vydechl?"])
+    allowed = rec(4, ["Kdy zemřel Rudolf Welser?"], "allowed")
+    assert exp.overlap_gate(ok) == (ok, None) and exp.overlap_gate(allowed) == (allowed, None)
+    new, why = exp.overlap_gate(shared)
+    assert why == "avoid->allowed" and new["parameters"]["lexical_overlap"] == "allowed"
+    assert new["generation"]["relabel"] == {"rule": "avoid->allowed", "shared": ["zemrela"]}
+    assert shared["parameters"]["lexical_overlap"] == "avoid"            # the stored record is not changed
+    assert exp.overlap_gate(deictic) == (None, "lexical_overlap_deictic")
+    ne, counts = Counter(), Counter()
+    out = exp.overlap_gated([ok, shared, deictic, allowed], ne, counts)
+    assert [r["record_id"] for r in out] == [ok["record_id"], shared["record_id"], allowed["record_id"]]
+    assert ne == {"lexical_overlap_deictic": 1} and counts == {"ret.query_generate:avoid->allowed": 1}
 
 
 def test_export_reports_variants_and_balance(tmp_path, records):

@@ -27,6 +27,12 @@ parameter value whose target follows exactly from the annotation (no added recor
     morph.pos_tag           tag_names upos_codes, include_punctuation (the same tokens, rendered so)
     ret.relevance_classify  label_set binary (only records without a "částečně relevantní" grade)
 
+Records stating ret.query_generate lexical_overlap=avoid are checked again with the current
+gate (`overlap_gate`, #136), whatever generator version made them: a record whose queries share a
+word with the passage is restated as lexical_overlap=allowed (its queries are valid there), one
+with a query that points at the passage ("tento předpis") is left out (not_exported
+lexical_overlap_deictic); counted in the manifest (`counts.relabel`).
+
 A balancing step (`balance`, #136) can then cap the share of a label (or of empty answers) per
 task; every record it leaves out is counted in the manifest (`balance`, `not_exported`).
 
@@ -56,7 +62,7 @@ from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 
 from ..heldout import training_problem
 from ..store import read_records
-from ..teacher_tasks import cut_ranking, rerank_problems, top_k_values
+from ..teacher_tasks import DEICTIC, cut_ranking, rerank_problems, shared_terms, top_k_values
 from ..titles import titled, with_titles
 from .compose import Presenter
 
@@ -331,6 +337,45 @@ def variants(records: list[dict], cfg: dict, seed: int, counts: Counter | None =
     return out
 
 
+# ----------------------------------------------------------------------------- lexical_overlap (#136)
+
+def overlap_gate(rec: dict) -> tuple[dict | None, str | None]:
+    """A ret.query_generate record stating lexical_overlap=avoid, checked again with the current
+    gate (czech_gen.teacher_tasks.shared_terms and DEICTIC; records of earlier generator versions
+    were accepted without it). Returns (record, None) when it complies or does not state avoid;
+    (the record restated as lexical_overlap=allowed, "avoid->allowed") when a query shares a word
+    with the passage, since every query is valid without the constraint; (None,
+    "lexical_overlap_deictic") when a query points at the passage instead of naming what it asks
+    about, which no variant of the task allows."""
+    if rec["task_id"] != "ret.query_generate" or rec["parameters"].get("lexical_overlap") != "avoid":
+        return rec, None
+    items = [q for q in (rec["target"] or {}).get("items") or [] if isinstance(q, str)]
+    if any(DEICTIC.search(q) for q in items):
+        return None, "lexical_overlap_deictic"
+    shared = sorted({t for q in items for t in shared_terms(q, rec["input"]["text"])})
+    if not shared:
+        return rec, None
+    out = copy.deepcopy(rec)
+    out["parameters"]["lexical_overlap"] = "allowed"
+    out["generation"] = dict(out["generation"], relabel={"rule": "avoid->allowed", "shared": shared})
+    return out, "avoid->allowed"
+
+
+def overlap_gated(records: list[dict], not_exported: Counter, counts: Counter) -> list[dict]:
+    """`overlap_gate` over the records: relabelled ones counted in `counts`, left-out ones in
+    `not_exported`."""
+    out = []
+    for rec in records:
+        new, why = overlap_gate(rec)
+        if new is None:
+            not_exported[why] += 1
+            continue
+        if why:
+            counts[f"{rec['task_id']}:{why}"] += 1
+        out.append(new)
+    return out
+
+
 # ----------------------------------------------------------------------------- balance (#136)
 
 def balance_key(rec: dict, key: str = "label") -> str:
@@ -367,15 +412,61 @@ def balance_key(rec: dict, key: str = "label") -> str:
     return vals.pop() if len(vals) == 1 else "mixed" if vals else "other"
 
 
+def balance_caps(bc: dict) -> dict[str, dict[str, float]]:
+    """The validated caps of a `balance` config: {task: {value: share}}, each share in [0, 1], the
+    key `label` or `field:NAME`. ValueError otherwise."""
+    out = {}
+    for t, c in bc.items():
+        key = c.get("key", "label")
+        if key != "label" and not (isinstance(key, str) and key.startswith("field:") and len(key) > 6):
+            raise ValueError(f"balance: {t}: unknown key {key!r}")
+        caps = {str(k): float(v) for k, v in (c.get("max_share") or {}).items()}
+        if not caps or any(not 0 <= v <= 1 for v in caps.values()):
+            raise ValueError(f"balance: {t}: max_share needs values with shares in [0, 1], got {c.get('max_share')!r}")
+        out[t] = caps
+    return out
+
+
+def balance_counts(n: dict[str, int], caps: dict[str, float]) -> dict[str, int]:
+    """The largest kept count per value with every capped value's share of the kept total at most
+    its cap (uncapped values are all kept). Leaving out records of one value raises the share of
+    every other one, so the caps are applied again, each with the total of the moment, until
+    nothing changes (counts only fall, so this ends, at the greatest such solution). ValueError
+    when only an empty task satisfies the caps (every value present is capped and the caps sum
+    to less than 1)."""
+    keep = dict(n)
+    changed = True
+    while changed:
+        changed = False
+        for k, cap in caps.items():
+            if k not in keep or cap >= 1:
+                continue
+            rest = sum(keep.values()) - keep[k]
+            most = int(cap * rest / (1 - cap) + 1e-9)          # the largest x with x <= cap * (rest + x)
+            if keep[k] > most:
+                keep[k] = most
+                changed = True
+    total = sum(keep.values())
+    if sum(n.values()) and not total:
+        raise ValueError(f"balance: the caps {caps} leave no record of {dict(n)} (infeasible)")
+    bad = [k for k, cap in caps.items() if k in keep and keep[k] > cap * total + 1e-9]
+    if bad:
+        raise AssertionError(f"balance: caps {caps} still exceeded for {bad}: {keep}")
+    return keep
+
+
 def balance(records: list[dict], cfg: dict, seed: int) -> tuple[list[dict], dict]:
     """Cap the share of a key per task (`balance`: {task: {key: label | field:NAME, max_share:
-    {value: share}}}). Of the records over a cap, a stable random subset is left out so that the
-    value's share of the task's records after balancing is at most the cap. Returns the kept
-    records and a report {task: {value: {before, after}}, "total": {before, after}} per task; the
-    caller counts the left-out records under not_exported (nothing is dropped silently)."""
+    {value: share}}}, several caps per task allowed; `balance_counts`). Of the records over a cap, a
+    stable random subset is left out so that each capped value's share of the task's records
+    after balancing is at most its cap; the result is checked. Returns the kept records and a
+    report {task: {key, caps, total: {before, after}, values: {value: {before, after, share}}}};
+    the caller counts the left-out records under not_exported (nothing is dropped silently).
+    ValueError for an invalid config or caps that only an empty task satisfies."""
     bc = cfg.get("balance") or {}
     if not bc:
         return records, {}
+    all_caps = balance_caps(bc)
     groups: dict[str, dict[str, list[dict]]] = {}
     for r in records:
         if r["task_id"] in bc:
@@ -383,27 +474,25 @@ def balance(records: list[dict], cfg: dict, seed: int) -> tuple[list[dict], dict
     drop: set[str] = set()
     report = {}
     for t, by in sorted(groups.items()):
-        caps = {str(k): float(v) for k, v in (bc[t].get("max_share") or {}).items()}
-        n = sum(len(v) for v in by.values())
-        keep_n = {k: len(v) for k, v in by.items()}
-        # iterate: dropping one value's records raises every other value's share
-        for _ in range(10):
-            total = sum(keep_n.values())
-            changed = False
-            for k, cap in caps.items():
-                if k in keep_n and keep_n[k] > cap * total + 1e-9:
-                    rest = total - keep_n[k]
-                    keep_n[k] = int(cap * rest / (1 - cap)) if cap < 1 else keep_n[k]
-                    changed = True
-            if not changed:
-                break
+        caps = all_caps[t]
+        try:
+            keep_n = balance_counts({k: len(v) for k, v in by.items()}, caps)
+        except ValueError as e:
+            raise ValueError(f"{t}: {e}") from None
         for k, rs in by.items():
             if keep_n[k] < len(rs):
                 rs = sorted(rs, key=lambda r: stable_unit(seed, r["record_id"], "balance"))
                 drop.update(r["record_id"] for r in rs[keep_n[k]:])
-        report[t] = {"key": bc[t].get("key", "label"), "total": {"before": n, "after": sum(keep_n.values())},
-                     "values": {k: {"before": len(by[k]), "after": keep_n[k]} for k in sorted(by)}}
-    return [r for r in records if r["record_id"] not in drop], report
+        total = sum(keep_n.values())
+        report[t] = {"key": bc[t].get("key", "label"), "caps": caps,
+                     "total": {"before": sum(len(v) for v in by.values()), "after": total},
+                     "values": {k: {"before": len(by[k]), "after": keep_n[k], "share": round(keep_n[k] / total, 4)}
+                                for k in sorted(by)}}
+    kept = [r for r in records if r["record_id"] not in drop]
+    for t, rep in report.items():          # the invariant on the records actually kept
+        n = Counter(balance_key(r, rep["key"]) for r in kept if r["task_id"] == t)
+        assert all(n[k] <= c * rep["total"]["after"] + 1e-9 for k, c in rep["caps"].items()), (t, n, rep["caps"])
+    return kept, report
 
 
 # ----------------------------------------------------------------------------- export
@@ -562,7 +651,8 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                        _dropped(cfg.get("drop_records")))
     counts: dict[str, Counter] = {k: Counter() for k in ("task", "rendering", "style", "core_origin", "scheme",
                                                           "wrapper", "skipped", "demonstration", "projection",
-                                                          "variant", "core")}
+                                                          "variant", "core", "relabel")}
+    records = overlap_gated(records, not_exported, counts["relabel"])
     records = variants(records, cfg, seed, counts["variant"])
     records = records + projections(records, cfg, seed)
     records, balanced = balance(records, cfg, seed)
@@ -590,6 +680,8 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                     counts["projection"][rec["task_id"]] += 1
                 if rec["generation"].get("variant"):
                     m["variant"] = rec["generation"]["variant"]
+                if rec["generation"].get("relabel"):
+                    m["relabel"] = rec["generation"]["relabel"]
                 line = json.dumps(ex, ensure_ascii=False, sort_keys=True) + "\n"
                 f.write(line)
                 h.update(line.encode())

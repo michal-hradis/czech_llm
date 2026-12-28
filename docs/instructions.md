@@ -332,9 +332,27 @@ core without a cutoff condition orders every passage. The ranking format clauses
 **Label balance** (#136, `balance` in the export config). Caps the share of a value per task,
 after variants and projections. The value is the record's single label (target labels, every
 item's label, or the enum values of every record row when they agree), `empty`, `mixed`, or a
-field of the record rows (`key: "field:rozhodnuti"`). A stable random subset of the over-cap
-records is left out. The manifest's `balance` gives each value's count before and after, and
-every left-out record is counted under `not_exported` as `balance:<task>:<value>`.
+field of the record rows (`key: "field:rozhodnuti"`). A task can have several caps. Leaving out
+records of one value raises the share of every other value, so `balance_counts` applies the caps
+again, each with the current total, until nothing changes. The result is the largest count per
+value that keeps every cap; uncapped values are kept whole. A stable random subset of the
+over-cap records is left out, and the export checks the caps on the records it keeps. A share
+outside [0, 1], an unknown key, or caps that only an empty task meets are errors. That happens
+when every value present is capped and the caps sum to less than 1. The manifest's `balance`
+gives each value's count before and after and its share after, and every left-out record is
+counted under `not_exported` as `balance:<task>:<value>`.
+
+**lexical_overlap re-check** (#136, always on, `export.overlap_gate`). Records stating
+`ret.query_generate` `lexical_overlap: avoid` are checked at export with the current gate
+(`shared_terms`, [teacher_generation.md](teacher_generation.md)), whatever generator version
+made them. Records accepted before the gate was enforced, or under an earlier version of it,
+can break the stated rule. If a query shares a word with the passage, the record is restated as
+`lexical_overlap: allowed`. Its queries are valid there, so this is a relabel (`counts.relabel`,
+`meta.relabel` with the shared words). If a query points at the passage instead („tento
+předpis“), no variant allows it, and the record is left out (`not_exported`
+`lexical_overlap_deictic`). The stored runs are not changed. None of the 29 prod-export-v4 runs
+has an `avoid` record (every record with the parameter states `allowed`), so the re-check changes nothing
+there. It matters for the #136 trial runs and the next teacher runs.
 
 `configs/presentation/export_v5_example.yaml` proposes values for the next export: the v4
 settings plus variants, caps, titles, and demonstrations on. A re-export of the 29 prod-export-v4
