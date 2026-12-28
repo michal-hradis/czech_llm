@@ -218,7 +218,7 @@ def job_state(gen: TeacherGenerator, inst: dict, ledger: Ledger, settings: dict,
     job = job_key(inst["instance_id"], gen, identity)
     cap = int(settings.get("budget_cap", DEFAULTS["budget_cap"]))
     configured = float(settings.get("retry_temperature", DEFAULTS["retry_temperature"]) or 0.0)
-    rt = ledger.retry_temperature(job, inst["task_id"], gen.name, configured)
+    rt = ledger.retry_temperature(job, inst["task_id"], gen.name, configured) if ledger is not None else configured
     max_attempts = int(settings.get("max_attempts", DEFAULTS["max_attempts"]))
     parts, total = {}, 0
     try:
