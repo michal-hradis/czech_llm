@@ -793,6 +793,7 @@ tasks:
       - {name: detail, values: [low, medium, high], default: medium, description: "low = topic, kind and purpose only; medium = the main points with a few facts; high = most facts a writer could not invent"}
       - {name: text_type, values: [news_article, encyclopedia_lead, encyclopedia_section, web_article, prose_work], default: news_article, description: "the kind of the human text (from its source)"}
       - {name: length, values: [short, medium, long], default: medium, description: "the human text's word count class: short <= 120, medium 121-250, long 251-450 words"}
+      - {name: grounding, values: [grounded, open], default: grounded, description: "from the text type: grounded = a factual text (news, encyclopedia, web) whose facts a writer cannot invent (the brief names them, more with more detail); open = a literary work (prose_work), a creative request whose details the writer invents"}
     canonical_target:
       type: text
       notes: >-
@@ -865,6 +866,7 @@ tasks:
       - {name: detail, values: [low, medium, high], default: medium, description: "how much of the text the brief gives; not stated (the input shows it)"}
       - {name: text_type, values: [news_article, encyclopedia_lead, encyclopedia_section, web_article, prose_work], default: news_article, description: "stated for key_points, outline and summary; the request of instruction and constraints names the kind of text itself"}
       - {name: length, values: [short, medium, long], default: medium, description: "always stated, computed from the target's word count: short <= 120, medium 121-250, long 251-450 words"}
+      - {name: grounding, values: [grounded, open], default: grounded, description: "the upstream brief's: grounded = a factual text, the brief names its main facts (low detail a minority); open = a creative request for a literary text; not stated (the input shows it)"}
     canonical_target:
       type: text
       notes: >-

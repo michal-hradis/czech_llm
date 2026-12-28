@@ -46,6 +46,7 @@ from ..sample import SpecError
 from ..schema import make_instance, source_ref
 from .common import DetSampler, clean_kind, main_text
 from .tool_annotation import data_path
+from ..target_spans import avoided, check_avoid_spec
 
 END_PUNCT = ".!?…"
 CLOSERS = "\"“”»)’'"
@@ -481,10 +482,12 @@ class BriefFromDocument(DetSampler):
     def check_spec(self, task, spec):
         super().check_spec(task, spec)
         check_quality_spec(task["id"], spec)
+        check_avoid_spec(task["id"], spec)
 
     def select(self, ctx, task, spec, doc):
         """(text_type, given, length class, brief fields, target span) of the document, or None:
-        the target is balanced and inside the quality band. Shared with the teacher-brief route
+        the target is balanced and inside the quality band, and does not overlap a target of the
+        spec's `avoid_targets` runs (czech_gen.target_spans). Shared with the teacher-brief route
         (czech_gen/teacher_ext/briefs.py)."""
         if doc["text_origin"] != "born_digital":
             return None
@@ -504,7 +507,8 @@ class BriefFromDocument(DetSampler):
         if made is None:
             return None
         target_span = made[4]
-        if not balanced(doc["text"][target_span[0]:target_span[1]]) or not quality_ok(spec, doc, [target_span], ctx):
+        if not balanced(doc["text"][target_span[0]:target_span[1]]) or avoided(spec, doc["id"], target_span) or \
+                not quality_ok(spec, doc, [target_span], ctx):
             return None
         return made
 

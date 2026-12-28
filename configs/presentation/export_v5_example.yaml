@@ -33,6 +33,13 @@ variants:                    # the record replaced by the same target under anot
   seg.reorder: {anchor_first: 0.2}
   morph.pos_tag: {upos_codes: 0.2, include_punctuation: 0.15, upos_codes+include_punctuation: 0.1}
   ret.relevance_classify: {binary: 0.25}                     # records without a "částečně relevantní" grade
+target_overlap:              # #137/#141 (czech_gen/target_spans.py): the writing routes take verbatim human passages;
+                             # of records whose targets overlap by more than half of the shorter span (the same
+                             # passage under another prompt, route or run) one is kept, by this priority (richer
+                             # prompts first), and at most 2 human targets per document; counted in the manifest
+  max_overlap: 0.5
+  max_per_document: 2
+  priority: [gen.text_from_brief_teacher, rw.expand_notes, gen.continue, gen.text_from_brief]
 balance:                     # caps on a label's share per task (after variants and projections); every record
                              # left out is counted in the manifest (balance, not_exported balance:TASK:VALUE)
   ret.relevance_classify: {max_share: {nerelevantní: 0.5}}  # records where every passage is irrelevant

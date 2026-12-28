@@ -2360,6 +2360,6 @@ tasks:
       - param: length
         when: {length: [long]}
         text: ["Rozsah: zhruba 250 až 450 slov.", "Text má mít přibližně 250–450 slov.", "Napiš delší text, asi 250 až 450 slov."]
-    unstated: {detail: the input shows it}
+    unstated: {detail: the input shows it, grounding: follows from the text type; the input shows it}
     input_placeholders: [brief]                       # instruction / constraints: the brief is the instruction
     input: [{field: points, kind: points}, {field: outline, kind: outline}, {field: summary, kind: abstract}]

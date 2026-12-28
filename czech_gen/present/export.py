@@ -33,6 +33,11 @@ word with the passage is restated as lexical_overlap=allowed (its queries are va
 with a query that points at the passage ("tento předpis") is left out (not_exported
 lexical_overlap_deictic); counted in the manifest (`counts.relabel`).
 
+Records of the writing routes whose human targets overlap (the same passage of a document under
+several prompts or runs) are deduplicated by `target_overlap` (#137, czech_gen.target_spans):
+one record per overlapping passage, at most `max_per_document` per document, the rest counted in
+the manifest (`target_overlap`, not_exported target_overlap:TASK).
+
 A balancing step (`balance`, #136) can then cap the share of a label (or of empty answers) per
 task; every record it leaves out is counted in the manifest (`balance`, `not_exported`).
 
@@ -63,6 +68,7 @@ from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 from ..exclusions import extra_exclusion_problem
 from ..heldout import training_problem
 from ..store import read_records
+from ..target_spans import dedupe
 from ..teacher_tasks import DEICTIC, cut_ranking, rerank_problems, shared_terms, top_k_values
 from ..titles import titled, with_titles
 from .compose import Presenter, example_sources, split_unit  # noqa: F401 (split_unit re-exported)
@@ -658,6 +664,9 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                                                           "wrapper", "skipped", "demonstration", "projection",
                                                           "variant", "core", "relabel")}
     records = overlap_gated(records, not_exported, counts["relabel"])
+    # overlapping human targets of the writing routes (#137, czech_gen.target_spans): one kept
+    records, target_overlap = dedupe(records, cfg["target_overlap"], seed, not_exported) \
+        if cfg.get("target_overlap") else (records, {})
     records = variants(records, cfg, seed, counts["variant"])
     records = records + projections(records, cfg, seed)
     records, balanced = balance(records, cfg, seed)
@@ -718,6 +727,7 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
         "projected_records": sum(1 for r in records if r["generation"].get("projection")), "sha256": h.hexdigest(), "config": cfg, "allow_smoke": allow_smoke,
         "not_exported": dict(sorted(not_exported.items())),
         "balance": balanced,
+        **({"target_overlap": target_overlap} if target_overlap else {}),
         "presentation_version": p.spec.version,
         "pools": {t: p.pool_version(t) for t in sorted({r["task_id"] for r in records})},
         "runs": [_run_info(d) for d in runs],

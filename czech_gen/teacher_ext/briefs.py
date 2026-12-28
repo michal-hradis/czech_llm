@@ -54,6 +54,7 @@ from ..interfaces import Reject, Sampler, TeacherGenerator
 from ..rag.common import FromRecord
 from ..sample import SpecError
 from ..schema import make_instance, source_ref
+from ..target_spans import avoided
 from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, fill
 from .common import foreign_letters
 from .generate import _stem_match, non_czech_letters
@@ -67,6 +68,13 @@ FIELD_OF_STYLE = {"instruction": "brief", "constraints": "brief", "key_points": 
 # styles a source can have: Wikisource works only as requests (their period language is described
 # in the brief); a list of points of a 19th-century story asks for content, not its style
 SOURCE_STYLES = {"wikisource": ("instruction", "constraints")}
+# grounded: a factual text (news, encyclopedia, web), whose facts a writer cannot invent; open: a
+# literary work, where an invented detail is part of the task (#141)
+OPEN_TEXT_TYPES = ("prose_work",)
+
+
+def grounding_of(text_type: str) -> str:
+    return "open" if text_type in OPEN_TEXT_TYPES else "grounded"
 
 # brief length in words (lo, hi) per style and detail
 BRIEF_WORDS = {
@@ -84,6 +92,7 @@ MAX_ITEM_WORDS = {"low": 10, "medium": 16, "high": 25}
 DETAIL_MIN_WORDS = {"high": 80}                           # text words a detail needs
 MAX_RATIO = {"low": 0.35, "medium": 0.45, "high": 0.55}   # brief words / text words
 MAX_C4 = 0.2                                              # shared content-word 4-grams / the brief's
+MAX_LOW_SHARE = 0.25                                      # the configured weight of detail low, at most
 NGRAM = 8                                                 # no shared word n-gram of this length
 
 META = re.compile(
@@ -154,10 +163,17 @@ class BriefSource(BriefFromDocument):
     version = "1"
     SUPPORTED = {"text_type": ("news_article", "encyclopedia_lead", "encyclopedia_section", "web_article",
                                "prose_work"),
-                 "length": tuple(LENGTH_CLASSES), "brief_style": STYLES, "detail": DETAILS}
+                 "length": tuple(LENGTH_CLASSES), "brief_style": STYLES, "detail": DETAILS,
+                 "grounding": ("grounded", "open")}
 
     def check_spec(self, task, spec):
         super().check_spec(task, spec)
+        if "grounding" in (spec.get("parameters") or {}):
+            raise SpecError(f"{task['id']}: grounding follows from the text type, it is not configured")
+        w = _choice_weights(spec, "detail", DETAILS)
+        if w.get("low", 0) > MAX_LOW_SHARE * sum(w.values()):
+            raise SpecError(f"{task['id']}: low detail weighs {w['low'] / sum(w.values()):.0%} of the details; grounded "
+                            f"low-detail briefs must stay a minority (at most {MAX_LOW_SHARE:.0%})")
         if "redistribution" in spec:
             raise SpecError(f"{task['id']}: redistribution is a run setting (czech_gen.policy), not a task one")
 
@@ -173,7 +189,8 @@ class BriefSource(BriefFromDocument):
         if got is None:
             return None
         cls, span = got
-        if not balanced(doc["text"][span[0]:span[1]]) or not quality_ok(spec, doc, [span], ctx):
+        if not balanced(doc["text"][span[0]:span[1]]) or avoided(spec, doc["id"], span) or \
+                not quality_ok(spec, doc, [span], ctx):
             return None
         return "prose_work", "title", cls, {"title": title}, span
 
@@ -183,7 +200,7 @@ class BriefSource(BriefFromDocument):
         if made is None:
             return None
         kind, _, cls, fields, span = made
-        params = self.params(ctx, task, spec, doc, text_type=kind, length=cls)
+        params = self.params(ctx, task, spec, doc, text_type=kind, length=cls, grounding=grounding_of(kind))
         if params is None:
             return None
         n = len(words(doc["text"][span[0]:span[1]]))
@@ -255,8 +272,19 @@ Rules:
   separately.
 - The brief must be clearly shorter than the text: {min_words} to {max_words} words in total. It is an
   assignment, not a rewrite.
-{style_rules}
+- Every point, part or statement of the brief must be something the text really contains: the
+  writer will be judged by whether the text fulfils the brief.
+{grounding_rule}{style_rules}
 JSON: {json}"""
+GROUNDED_EN = {
+    "low": "- This is a factual text. At this level of detail the brief names only the subject; do not add facts.\n",
+    "medium": "- This is a factual text: the writer cannot invent its facts. Name the main facts the text is built on "
+              "(who, what, where, when, key numbers), so that most of the text follows from the brief.\n",
+    "high": "- This is a factual text: the writer cannot invent its facts. Name nearly all specific facts of the text "
+            "(names, places, dates, numbers, key claims), so that the text adds only wording and connections.\n",
+}
+OPEN_EN = ("- This is a literary text: the brief asks for a piece of writing (its kind, subject, situation, mood "
+           "and form); the writer will invent the details.\n")
 ADDRESS_EN = (' Address the writer in the second person singular, and vary the request as different people '
               'would ("Napiš …", "Potřebuji …", "Připrav …", "Sepiš …", "Chtěl bych …").')
 STYLE_EN = {
@@ -277,7 +305,9 @@ STYLE_EN = {
                    "quotations, dates and numbers, original titles in brackets, whether it addresses the reader, "
                    "or something it avoids. Pick what distinguishes this text; do not use a fixed formula such "
                    "as \"bez seznamů a první osoby\" unless it really matters. Every requirement must hold for "
-                   "the text. At most {max_s} sentences.",
+                   "the text: ask for dialogue, quotations, the first person, addressing the reader, questions "
+                   "or numbers only if the text has them, and exclude one only if the text has none. At most "
+                   "{max_s} sentences.",
 }
 DETAIL_EN = {
     "low": "low: name only the topic, the kind of text and its purpose or reader; no specific facts beyond the "
@@ -388,6 +418,126 @@ def english_words(brief: str, text: str = "") -> list[str]:
     return found if len([w for w in found if w not in CZECH_ONLY_EN]) >= 2 else []
 
 
+# ----------------------------------------------------------------------------- fulfilment checks
+# Whether the human text fulfils the brief cannot be proved in code; these checks catch the cases
+# the trial found (#141): a point or outline item the text does not cover, an outline out of the
+# text's order, a constraint on form the text does not meet, and (for grounded briefs) a brief
+# that leaves most of the text's specific facts to the writer.
+
+# words of the brief that say what to write, not what about (not anchored in the text)
+FRAME_WORDS = {
+    "napiš", "napište", "sepiš", "vytvoř", "připrav", "zpracuj", "popiš", "popište", "potřebuji", "potřebuju",
+    "chtěl", "chtěla", "bych", "prosím", "článek", "článku", "text", "textu", "zprávu", "zpráva", "pojednání",
+    "heslo", "hesla", "oddíl", "oddílu", "úvod", "úvodní", "encyklopedie", "encyklopedického", "encyklopedické",
+    "encyklopedii", "čtenáře", "čtenáři", "čtenářům", "čtenářů", "webový", "webové", "stránky", "stránku",
+    "který", "která", "které", "kteří", "jejich", "jeho", "také", "který", "kterou", "kterým", "o", "pro",
+    "věcně", "věcný", "věcným", "srozumitelně", "stručně", "zajímavě", "poutavě", "tónem", "stylem", "styl",
+    "jazykem", "formou", "zmiň", "uveď", "vysvětli", "přibliž", "představ", "shrň", "tématu", "téma", "téme",
+    "informace", "informovat", "základní", "hlavní", "důležité", "souvislý", "souvisle", "odborný", "odborně",
+    "běžné", "běžným", "široké", "veřejnost", "veřejnosti", "nadpisů", "seznamů", "odrážek", "mělo", "měl",
+    "měla", "mají", "musí", "nebo", "však", "jako", "aby", "ať", "které", "zaměř", "zaměřit", "zejména",
+    "především", "přitom", "dále", "nakonec", "závěr", "závěru", "nejprve", "potom", "následně",
+}
+STEM = 5                                   # content words of 5+ letters compared by their first 5 letters
+MIN_SUPPORT = 1                            # anchored content words a point / outline item / summary sentence needs
+
+
+def _stems(s: str) -> list[str]:
+    return [w.lower()[:STEM] for w in words(s) if len(w) >= STEM and w.lower() not in FRAME_WORDS and not w.isdigit()]
+
+
+def unsupported_units(style: str, brief: str, text: str, context: str = "") -> list[str]:
+    """Points, outline items and summary sentences with content words none of which the text
+    (or its title / heading) has (by a 5-letter prefix) and no number of the text: a point the
+    text does not cover. Requests (instruction, constraints) are not checked: their words say
+    what kind of text to write."""
+    if style in ("instruction", "constraints"):
+        return []
+    have = set(_stems(text + " " + context))
+    nums = set(re.findall(r"\d+", text))
+    out = []
+    for u in _units(style, brief):
+        st = _stems(u)
+        if len(st) < 2:
+            continue
+        hits = sum(x in have for x in st) + sum(n in nums for n in re.findall(r"\d+", u))
+        if hits < MIN_SUPPORT:
+            out.append(u)
+    return out
+
+
+def order_inversions(style: str, brief: str, text: str) -> tuple[int, int]:
+    """(inverted pairs, compared pairs) of the items of a list brief by the position of their
+    first anchored content word in the text: an outline or key points in another order than the
+    text's. Items without an anchor are not compared."""
+    if style not in LIST_STYLES:
+        return 0, 0
+    tw = [w.lower()[:STEM] for w in words(text)]
+    first = {}
+    for i, w in enumerate(tw):
+        first.setdefault(w, i)
+    pos = []
+    for it in brief_items(style, brief):
+        ps = sorted(first[x] for x in _stems(it) if x in first)
+        if ps:
+            pos.append(ps[len(ps) // 2])            # the median anchor: one stray early word does not move the item
+    pairs = [(a, b) for i, a in enumerate(pos) for b in pos[i + 1:]]
+    return sum(a > b for a, b in pairs), len(pairs)
+
+
+def text_facts(text: str) -> list[str]:
+    """The specific facts of a text a writer could not invent, as checkable tokens: digit groups
+    and capitalised words that do not start a sentence (names), distinct."""
+    out = list(re.findall(r"\d+", text))
+    for a, b in units.sentence_spans(text):
+        for w in words(text[a:b])[1:]:
+            if len(w) >= 3 and w[:1].isupper() and not w.isdigit():
+                out.append(w)
+    return list(dict.fromkeys(out))
+
+
+def fact_coverage(brief: str, text: str) -> tuple[int, int]:
+    """(facts of the text the brief names, facts of the text): digit groups exactly, names by
+    stem (_stem_match). The rest are target-only facts: details the student must invent."""
+    facts = text_facts(text)
+    bw, bn = words(brief), set(re.findall(r"\d+", brief))
+    got = sum((f in bn) if f.isdigit() else (_stem_match(f, bw) or name_match(f, bw)) for f in facts)
+    return got, len(facts)
+
+
+# constraints on form a brief may claim, with what the text must then have (checked in code);
+# a claim negated by a preceding "bez", "žádn…", "nepoužívej", "vyhni se" requires its absence
+FORM_CLAIMS = {
+    "dialogue": (re.compile(r"\b(?:dialog\w*|přím\w+\s+ře(?:č|či)\w*|rozhovor\w*|replik\w*)", re.I),
+                 lambda t: len(re.findall(r"[„“”\"»«]", t)) >= 2 or re.search(r"(?m)^\s*[–—-]\s", t) is not None),
+    "quotation": (re.compile(r"\b(?:citac\w*|citát\w*|cituj\w*|výrok\w*)", re.I),
+                  lambda t: re.search(r"[„“”\"»«]", t) is not None),
+    "first_person": (re.compile(r"\b(?:v\s+)?první\w*\s+osob\w*|\bich-form\w*|\bvlastní\w*\s+(?:zkušenost|zážit)\w*", re.I),
+                     lambda t: re.search(r"\b(?:já|jsem|jsme|mě|mně|mi|můj|moje|mého|naš\w*|náš|nás|nám|my)\b", t,
+                                         re.I) is not None),
+    "address": (re.compile(r"\b(?:oslov\w*|obrac\w*\s+se)\s+(?:(?:přímo|na)\s+)*(?:čtenář\w*|zákazník\w*|návštěvník\w*)|"
+                           r"\b(?:tyk\w+|vyk\w+)\b|\bv\s+druhé\s+osobě", re.I),
+                lambda t: re.search(r"\b(?:vy|vás|vám|vámi|váš|vaš\w*|ty|tě|tebe|tobě|tvůj|tvoj\w*|tvé\w*)\b|"
+                                    r"\b\w{2,}(?:ejte|ujte|ěte|ete|íte)\b", t, re.I) is not None),
+    "questions": (re.compile(r"\b(?:řečnick\w*\s+)?otáz(?:ky|kami|ek|ku)\b", re.I), lambda t: "?" in t),
+    "numbers": (re.compile(r"\b(?:čísl\w*|číseln\w*|statistik\w*|letopočt\w*|konkrétní\w*\s+údaj\w*|přesn\w*\s+údaj\w*)", re.I),
+                lambda t: re.search(r"\d", t) is not None),
+}
+NEGATION = re.compile(r"\b(?:bez|žádn\w*|nepoužív\w*|vyhn\w*|vynech\w*|nevkládej\w*|neuváděj\w*|nepiš\w*)\b[^.;,]{0,40}$", re.I)
+
+
+def form_mismatches(brief: str, text: str) -> list[str]:
+    """Constraints on form the brief states that the text does not meet (FORM_CLAIMS)."""
+    out = []
+    for name, (pat, has) in FORM_CLAIMS.items():
+        for m in pat.finditer(brief):
+            negated = NEGATION.search(brief[max(0, m.start() - 60):m.start()]) is not None
+            if has(text) == negated:
+                out.append(f"{'no ' if negated else ''}{name} („{m.group(0)}“)")
+                break
+    return out
+
+
 def brief_problems(params: dict, brief: str, text: str, context: str = "") -> list[str]:
     """Every gate of a brief (see the module docstring); empty when it is accepted."""
     style, detail = params["brief_style"], params["detail"]
@@ -459,8 +609,8 @@ def brief_problems(params: dict, brief: str, text: str, context: str = "") -> li
 class BriefTeacher(TeacherGenerator):
     """The brief of a human text (gen.brief_for_text): see the module docstring."""
     name = "brief_teacher"
-    version = "3"
-    prompt_version = "brief-3"
+    version = "4"            # 4: grounded / open (prompt brief-4), fulfilment checks
+    prompt_version = "brief-4"
     max_output_tokens = 500
     SUPPORTED = {"brief_style": STYLES, "detail": DETAILS}
     checks = ("no shared word 8-gram with the text; at most 20 % of the brief's content-word 4-grams in the text",
@@ -478,7 +628,8 @@ class BriefTeacher(TeacherGenerator):
                    "wrong name with the same stem would pass too")
 
     def prompt_template(self):
-        return BRIEF_PROMPT + ADDRESS_EN + repr(STYLE_EN) + repr(DETAIL_EN) + repr(GENRE_EN) + repr(TEXT_TYPE_EN)
+        return BRIEF_PROMPT + ADDRESS_EN + repr(STYLE_EN) + repr(DETAIL_EN) + repr(GENRE_EN) + repr(TEXT_TYPE_EN) + \
+            repr(GROUNDED_EN) + OPEN_EN
 
     def request(self, inst):
         p, inp = inst["parameters"], inst["input"]
@@ -495,6 +646,7 @@ class BriefTeacher(TeacherGenerator):
         hi = max(lo, min(hi, int(MAX_RATIO[detail] * len(words(inp["text"])))))
         prompt = fill(BRIEF_PROMPT, kind=kind, text=inp["text"], style=f"{style}: {rule}", detail=DETAIL_EN[detail],
                       address=ADDRESS_EN if style in ("instruction", "constraints") else "",
+                      grounding_rule=OPEN_EN if grounding_of(tt) == "open" else GROUNDED_EN[detail],
                       style_rules="" if style not in LIST_STYLES else
                       "- Each item on its own, without numbering or bullets (they are added in code).\n",
                       json=LIST_JSON if style in LIST_STYLES else TEXT_JSON, min_words=lo, max_words=hi)
@@ -525,8 +677,13 @@ class BriefTeacher(TeacherGenerator):
         if problems:
             raise Reject("; ".join(problems))
         inp = inst["input"]
+        ctx_text = " ".join(inp.get(k, "") for k in ("title", "section"))
+        got, n_facts = fact_coverage(brief, inp["text"])
+        inv, pairs = order_inversions(style, brief, inp["text"])
         self.note(f"ratio {len(words(brief)) / max(1, len(words(inp['text']))):.2f}; "
-                  f"c4 {content4_share(brief, inp['text']):.2f}")
+                  f"c4 {content4_share(brief, inp['text']):.2f}; facts {got}/{n_facts}; order {inv}/{pairs}; "
+                  f"unsupported {len(unsupported_units(style, brief, inp['text'], ctx_text))}; "
+                  f"form {len(form_mismatches(brief, inp['text']))}")
         return target
 
     def validate(self, rec, target):
@@ -564,7 +721,7 @@ class BriefFromRecord(Sampler):
             return None
         doc = ctx.pool.get(src["doc_id"])
         up = rec["parameters"]
-        params = {k: up[k] for k in ("brief_style", "detail", "text_type", "length")}
+        params = {k: up[k] for k in ("brief_style", "detail", "text_type", "length", "grounding") if k in up}
         if length_class(len(words(rec["input"]["text"]))) != params["length"]:
             return None
         g = rec["generation"]
@@ -607,7 +764,8 @@ class BriefOriginal(FromRecord):
         n = len(words(target["text"]))
         if length_class(n) != rec["parameters"].get("length"):
             problems.append(f"{n} words is not length {rec['parameters'].get('length')}")
-        if any(rec["parameters"].get(k) != up["parameters"].get(k) for k in ("brief_style", "detail", "text_type")):
+        if any(rec["parameters"].get(k) != up["parameters"].get(k)
+               for k in ("brief_style", "detail", "text_type", "grounding")):
             problems.append("the parameters differ from the upstream record's")
         inp = up["input"]
         problems += [f"brief: {x}" for x in brief_problems(up["parameters"], up["target"]["text"], inp["text"],
