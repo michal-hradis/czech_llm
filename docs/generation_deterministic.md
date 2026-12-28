@@ -1088,14 +1088,79 @@ that the brief does not give, so the student also learns to supply plausible det
 limitations). Wikipedia and web text may be in the base model's pre-training data. Documents used by
 `prod-export-v4` for other tasks are not avoided.
 
+## Spoken transcriptions with ASR noise (#28)
+
+`corr.asr_cleanup` (`czech_gen/det/asr.py`, `configs/generation/det_asr.yaml`) corrupts a clean
+spoken transcription with a recorded plan, and the target is the transcription in the view the
+parameters ask for. `czech_gen.speech.asr_view_t` (transform `asr_view`) renders the input and every
+target from the same plan, so validation recomputes both.
+
+- **Sources.** The PDTSC dialogues of UD Czech-PDT (edited transcriptions; noncommercial, local
+  only), anchored token by token (`ud.anchored_sentences`, since their `# text` is detokenized), and
+  born-digital psp.cz stenographic records (1993-), one speech after its speaker line. iDNES comments
+  (genre spoken) are written text with their own typos and are not used. Spans with digits, quotes,
+  brackets, abbreviations or acronyms are skipped, so the targets write every number in words.
+- **Noise.** Real-word homophone confusions checked against MorfFlex: i/y after b f l m p s v z, mě/mně,
+  s/z (se/ze only where UD says ADP), the voicing of a single final consonant. The replacement must be a
+  standard MorfFlex form and not a spelling variant of the same form. Two forms of one lemma (byli/byly)
+  are confused only on a UD l-participle whose subject is expressed, never on psp.cz text. Cardinals
+  tři to devadesát in nominative or accusative form become digits. Hesitations (ehm, hm, eh, eee, em),
+  repetitions of the next one or two words and false starts ("zá zákon") go between two words that no
+  punctuation separates. Lexical fillers (no, jako) are not inserted: the transcriptions use them as
+  words, so removing them is not defined. The input is lower case without punctuation.
+- **Parameters.** `correct_words` (undo substitutions), `remove_disfluencies`, `restore_punctuation`
+  (otherwise the target stays lower case without punctuation). At least one is true. A kept false start
+  is written "zá-" in punctuated text. `unchanged_share` gives the clean transcription itself.
+  No unrecoverable cases are made.
+- Smoke run (v0.3, 160 records: 80 PDTSC, 80 psp.cz): all accepted. The plans held 106 recognition
+  confusions, 12 number substitutions, 91 hesitations, 80 repetitions and 20 false starts; 18 records were
+  the unchanged edge case.
+
+Limits: the noise is synthetic. Real recognizers also make non-homophone errors and split words
+differently. PDTSC is reconstructed (edited) speech, so its register is milder than raw speech.
+
+## Discourse, temporal and causal relations from explicit connectives (#28)
+
+PDiT's discourse annotation is not in the UD release, but UD Czech-PDT keeps every t-node's
+tectogrammatical functor in MISC (`Functor=...`, now `functor` on the tokens of `ud.read_conllu`).
+`czech_gen/det/discourse.py` (`configs/generation/det_discourse.yaml`, route
+`explicit_connective` of both tasks) uses a relation only when a connective from a fixed table and the
+manual functor agree. Examples: protože/jelikož + CAUS, pokud/jestliže/když/kdyby + COND,
+poté co / jakmile / než + TWHEN, zatímco + TWHEN (simultaneous) or CONTRD (contrast),
+ačkoli/přestože/i když + CNCS, takže / a + CSQ, neboť + REAS, ale/avšak/jenže + ADVS. "když" + TWHEN is
+not used, because the order is not fixed. The connective's clause must be a contiguous prefix or suffix
+of the sentence, separated by a comma. Between sentences PDT-C gives only an untyped PREC, so
+sentence-initial connectives come from the table alone: Proto, Přesto, Naopak, Například, Potom, Poté,
+Avšak, Jenže, Nicméně, and "totiž" in second position.
+
+- **seg.discourse_relation** (connective kept). The second segment relative to the first is labelled
+  příčina, důsledek, podmínka (either direction), časová následnost (only when the second segment is
+  the later event), kontrast (contrast and concession) or příklad. "bez vztahu" is two sentences of
+  different documents of the same treebank and genre. rozvedení and shrnutí are never produced.
+  Removed and implicit connectives are not generated: without the connective, the label is a reader's
+  inference, not the annotation.
+- **sem.temporal_causal.** The events are the two clauses as verbatim phrases, without the connective
+  or a correlative tak/proto, in a seeded A/B order. The text is the sentence, plus neighbouring
+  sentences up to length_words. "nelze určit" and "bez příčinné souvislosti" are not generated.
+- Smoke run (v0.3 train, 400 records per task, all accepted):
+  - seg.discourse_relation: kontrast 164, příčina 75, důsledek 61, podmínka 49, časová následnost 28,
+    bez vztahu 13, příklad 10.
+  - sem.temporal_causal: 374 causal/conditional, 26 temporal. Temporal connectives with agreeing
+    functors are rare; in a pilot of 14 temporal records, 7 mention the later event first.
+
+Limits: PDT-C is CC BY-NC-SA (records are noncommercial; never send them to a hosted model). Only
+the t-annotated PDT-C files carry functors: most PDTSC dialogues and newspaper text of the 1990s. The
+label set is always the full default set.
+
 ## Not generated here, and other limits
 
 Each of the following is a known gap. For each one, the sampler refuses a configuration it
 doesn't make, rather than mislabelling it.
 
 - **Catalogue tasks without a generator** (no config in `configs/generation/`): morph.inflect
-  needs MorfFlex and lex.derivation DeriNet;
-  corr.asr_cleanup needs spoken-style source text. Teacher-side tasks that use deterministic
+  needs MorfFlex and lex.derivation DeriNet. gen.definition_examples is deferred (see #28): Wiktionary
+  usage examples are attached to word senses (the lexical tasks of #34), not to the property
+  definitions the catalogue task asks for. Teacher-side tasks that use deterministic
   parts (cls.topic, tr.align, tr.error_detect, discourse labels) are in the teacher and
   evaluation docs.
 - **rw.anonymize:** only patterned identifiers are generated here. Persons, institutions and

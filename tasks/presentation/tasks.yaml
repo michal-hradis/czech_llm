@@ -492,7 +492,7 @@ tasks:
       - param: _direction
         note: what the directional labels mean
         text: ["„příčina“ znamená, že druhý úsek uvádí příčinu prvního, „důsledek“, že uvádí jeho důsledek, a „časová následnost“, že popisuje, co nastalo potom.",
-               "Hodnoť druhý úsek vzhledem k prvnímu: „příčina“ = druhý úsek vysvětluje, proč nastal první; „důsledek“ = druhý úsek z prvního vyplývá; „časová následnost“ = druhý úsek popisuje pozdější děj."]
+               "Druhý úsek se posuzuje vzhledem k prvnímu: „příčina“ = druhý úsek vysvětluje, proč nastal první; „důsledek“ = druhý úsek z prvního vyplývá; „časová následnost“ = druhý úsek popisuje pozdější děj."]
     unstated: {connective: the input shows it}
     supported: {connective: [kept], multi_label: [false]}
     renderings:
