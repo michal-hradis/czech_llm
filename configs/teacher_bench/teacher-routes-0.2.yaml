@@ -24,21 +24,21 @@ teachers:
   gemma-31b-fp8:  {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, base_url: "http://127.0.0.1:8016/v1",
                    concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/gemma-31b-fp8.json, role: production baseline}
   gemma-26b-a4b:  {endpoint: configs/teachers/gemma-4-26b-a4b.nothink.yaml, base_url: "http://127.0.0.1:8017/v1",
-                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/gemma-26b-a4b.json, role: smaller alternative, enabled: false}
+                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/gemma-26b-a4b.json, role: smaller alternative}
   qwen38-27b:     {endpoint: configs/teachers/qwen3.8-27b.nothink.yaml, base_url: "http://127.0.0.1:8018/v1",
-                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/qwen38-27b.json, role: alternative family, enabled: false}
+                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/qwen38-27b.json, role: alternative family}
   qwen4-35b-a3b:  {endpoint: configs/teachers/qwen4-35b-a3b.nothink.yaml, base_url: "http://127.0.0.1:8019/v1",
-                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/qwen4-35b-a3b.json, role: practical candidate (staged), enabled: false}
+                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/qwen4-35b-a3b.json, role: practical candidate (staged)}
   gpt-oss-120b:   {endpoint: configs/teachers/gpt-oss-120b.medium.yaml, base_url: "http://127.0.0.1:8020/v1",
-                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/gpt-oss-120b.json, role: larger local 1, enabled: false}
+                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/gpt-oss-120b.json, role: larger local 1}
   # larger local 2: Qwen3.5-122B-A10B FP8 (Apache 2.0), TP 2 on GPUs 1 and 7 after the other runs
   qwen35-122b:    {endpoint: configs/teachers/qwen3.5-122b-a10b-fp8.nothink.yaml, base_url: "http://127.0.0.1:8021/v1",
-                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/qwen35-122b.json, role: larger local 2, enabled: false}
+                   concurrency: 32, server: $CZECH_CORPUS_DATA/generation/tb142x-servers/qwen35-122b.json, role: larger local 2}
   # closed references, evaluation only (both strata since the 2026-12-28 policy)
   gpt-6-luna:     {endpoint: configs/teachers/gpt-6-luna.medium.yaml, evaluation_only: true, role: closed reference,
-                   enabled: false}
+                   }
   gemini-35-fl:   {endpoint: configs/teachers/gemini-3.5-flash-lite.medium.yaml, evaluation_only: true,
-                   role: closed reference, enabled: false}
+                   role: closed reference}
   # hosted counterpart of the baseline (pilot comparability, the hosted smoke path)
   gemma-31b-or:   {endpoint: configs/teachers/gemma-4-31b.openrouter.yaml, role: hosted baseline counterpart,
                    enabled: false}

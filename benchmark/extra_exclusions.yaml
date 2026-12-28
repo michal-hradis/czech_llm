@@ -4,3 +4,5 @@
 manifests:
   - path: benchmark/teacher-routes-0.1/exclusions.json   # #142 pilot, 406 cases
     sha256: f681d86bf40fb1e02befcda600c425aae1863c7a1fc3bfcd9ce45e2a824a03c1
+  - path: benchmark/teacher-routes-0.2/exclusions.json   # teacher-routes-0.2, 891 documents
+    sha256: 25a358c712c90589cdd044dab249de1ab51dbc7088ab400956480b7bf3b6a2c3
