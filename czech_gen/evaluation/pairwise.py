@@ -132,7 +132,8 @@ class StudentPairSampler(StudentResponseSampler):
     word limit counts the request and both responses, default 1200), with_correct (share of pairs
     whose B is the correct answer, default 0.15), prefer_different (share of instances that take a
     pair whose criteria results differ when the request has one, default 0.7), content (weights of
-    the number of content criteria for exact tasks, default {0: 1, 1: 3, 2: 2})."""
+    the number of content criteria for exact tasks, default {0: 1, 1: 3, 2: 2}), ties (the share of
+    pairs where both responses meet every criterion that is kept, default 0.3)."""
     name = "student_pair"
     version = VERSION
     salt = "pair"
@@ -267,6 +268,8 @@ class StudentPairSampler(StudentResponseSampler):
         if len(words(request)) + len(words(sa["text"])) + len(words(sb["text"])) > int(spec.get("max_words", 1200)):
             return None
         fa, fb = fails(sa), fails(sb)
+        if not fa and not fb and rng.random() >= float(spec.get("ties", 0.3)):
+            return None                      # both meet every criterion: kept only at a share (they teach little)
         params = ctx.parameters(task, spec, doc, source_task=rec["task_id"], n_criteria=len(crit_all),
                                 outcome=outcome(fa, fb))
         common, req_entry = self.request_entry(p, rec, c0["seed"], c0["epoch"])

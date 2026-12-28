@@ -306,8 +306,9 @@ class AlignmentVerifier(TeacherGenerator):
             raise Skip("the verifier finds a statement unclear")
         got = teacher_records(answer, len(inst["input"]["claims"]))
         if got != recs:
-            diff = [f"{w['výrok']}: {w['vztah']} {w['odpovídá']} vs {g['vztah']} {g['odpovídá']}"
-                    for w, g in zip(recs, got) if w != g] or ["the uncovered claims differ"]
+            want, have = ({r["výrok"]: (r["vztah"], r["odpovídá"]) for r in x} for x in (recs, got))
+            diff = [f"{k}: {want.get(k, '-')} vs {have.get(k, '-')}" for k in dict.fromkeys([*want, *have])
+                    if want.get(k) != have.get(k)]
             raise Skip("the blind alignment differs from the construction: " + "; ".join(diff[:3]))
         return {"fields": FIELDS, "records": recs, "as_list": True, "verifier": answer}
 
