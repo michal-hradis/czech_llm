@@ -28,8 +28,8 @@ teachers:
     concurrency: 32                 # the shared local teacher; raise for a dedicated campaign server
 teacher: {profile: gemma-31b-fp8, max_attempts: 3}
 tasks:
-  # 4k: about half of the 15.5k upstream relevance records have a question-word query with a
-  # broad / context variant, and the trial kept ~70 % after the agreement check; the general
+  # 4k: ~55 % of the 15.5k upstream relevance records are eligible (240 sampled, 194 passed over)
+  # and the trial kept 232 of 240 after the agreement check; the general
   # ret.relevance_classify has ~40k records, so criterion records stay a ~10 % slice
   ret.relevance_classify:
     n: 4000
@@ -48,8 +48,9 @@ tasks:
     generator: rank_from_grades
     criteria: user_defined
     parameters: {cutoff: {choice: {relevant_only: 3, none: 1}}}
-  # 3k: ~40 % of bundle queries have a word with Wiktionary synonyms; the old query-only route
-  # (dropped) had 5k planned; empty answers ~20 % (no useful synonym is a valid answer)
+  # 3k: ~60 % of bundle keyword queries have a noun / adjective with Wiktionary synonyms (180
+  # sampled, 119 passed over); trial 148 of 180 accepted, ~1.9 items, sampled precision ~85 %;
+  # the old query-only route (dropped) had 5k planned. #142 should judge a sample before export
   ret.query_expansion:
     n: 3000
     from_task: ret.query_generate

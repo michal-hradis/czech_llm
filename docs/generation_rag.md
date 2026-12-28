@@ -35,14 +35,14 @@ Production configs are described in [production.md](production.md) and, for `pro
 | `ret.search_request` (extended) | deterministic + teacher terms | `search_request_ext` (both); bundles from `search_bundle` | `rag_search_ext.yaml` | prod2 (`prod2_derived.yaml`) |
 | `ret.grounded_answer` | teacher | `grounded_from_bundle` → `grounded_answer_teacher` | `rag_evidence.yaml` | `prod_rag.yaml` |
 | `sem.multi_passage_qa` (`aggregation`) | teacher | `multi_passage_from_bundle` → `grounded_answer_teacher` | `rag_evidence.yaml` | `prod_rag.yaml` |
-| `ret.query_generate` (`multi_hop` pairs, intermediate) | teacher | `multi_hop_pair` → `multi_hop_teacher` | `rag_multihop.yaml` | no |
-| `sem.multi_passage_qa` (`bridge`, `comparison`, `temporal`) | teacher | `multi_hop_from_pair` → `grounded_answer_teacher` | `rag_multihop.yaml` | no |
-| `ret.evidence_sufficiency` (route `iterative`) | teacher | `iterative_from_pair` → `iterative_search_teacher` | `rag_iterative.yaml` | no |
+| `ret.query_generate` (`multi_hop` pairs, intermediate) | teacher | `multi_hop_pair` → `multi_hop_teacher` | `rag_multihop.yaml`, `rag_multihop_trial_local.yaml` | `prod5_multihop.yaml` |
+| `sem.multi_passage_qa` (`bridge`, `comparison`, `temporal`) | teacher | `multi_hop_from_pair` → `grounded_answer_teacher` | `rag_multihop.yaml`, `rag_multihop_trial_local.yaml` | `prod5_multihop.yaml` |
+| `ret.evidence_sufficiency` (route `iterative`) | teacher | `iterative_from_pair` → `iterative_search_teacher` | `rag_iterative.yaml`, `rag_multihop_trial_local.yaml` | no (premise) |
 | `ret.query_expansion` (`inflected_forms`, route `morfflex`) | tool | `expansion_inflect_ud` → `expansion_inflect_morfflex` | `rag_expansion_inflect.yaml` | `prod5_expansion_inflect.yaml` |
 | `ret.query_expansion` (`synonyms`, route `wiktionary`) | teacher over a lexicon | `expansion_wiktionary_from_bundle` → `expansion_wiktionary_teacher` | (`prod5_rag35.yaml` at `--n-scale`) | `prod5_rag35.yaml` |
 | `ret.relevance_classify` (`criteria: user_defined`) | teacher | `criterion_from_relevance` → `criterion_grades` | (`prod5_rag35.yaml` at `--n-scale`) | `prod5_rag35.yaml` |
 | `ret.rerank` (`criteria: user_defined`) | projection | `rerank_from_relevance` (spec `criteria`) → `rank_from_grades` | (`prod5_rag35.yaml` at `--n-scale`) | `prod5_rag35.yaml` |
-| `ret.evidence_select` | projection / teacher | `evidence_select_from_multihop` → `evidence_select_teacher` | `rag_evidence_select_trial_local.yaml` | see the decision below |
+| `ret.evidence_select` | projection / teacher | `evidence_select_from_multihop` → `evidence_select_teacher` | `rag_evidence_select_trial_local.yaml` | no (deferred) |
 | `ret.evidence_sufficiency` (projection) | projection | `sufficiency_from_grounded` (both) | `rag_evidence.yaml` | `prod_rag.yaml` |
 | `ret.evidence_sufficiency` (teacher) | teacher | `sufficiency_teacher_input` → `sufficiency_teacher` | `rag_sufficiency.yaml` | prod2 (`prod2_derived.yaml`) |
 | `comp.retrieve_summarize` | teacher | `retrieve_summarize_from_relevance` → `retrieve_summarize_teacher` | `rag_selection.yaml` | prod2 (`prod2_derived.yaml`) |
@@ -212,6 +212,16 @@ word. Nothing chosen is a valid answer, kept for `empty_keep_share`. The entries
 sources (`expansion@lexicon.<i>`), the student sees only the query. This replaces the corpus
 route's teacher-invented synonyms with resource candidates; historical vocabulary stays without a
 production route.
+
+Trials (`prod5_rag35.yaml` at `--n-scale 0.06` over `prod3-topup-rag`, local teacher): 180
+keyword queries, 148 accepted (31 empty answers not kept, 1 rejected), 1.9 synonyms per record.
+The first version offered verbs and adverbs of full questions ("mají" → vlastnit, "znovu" → zase)
+and general nouns (rok → kalendářní rok), and expanded heads of fixed terms (olympijské hry →
+soutěž, třída Halland → varianta): roughly three quarters of the items were usable. Version 3
+(nouns and adjectives, no general nouns, keyword queries, the fixed-term rule in the prompt, the
+word itself accepted for its number) reads at about 85 % usable items in a sample of 30 records
+(misses: paralelní → současný, původ → počátek, vůdce → šéf). Production config prepared
+(`prod5_rag35.yaml`, 3k); a judged #142 sample is advised before the export.
 
 Attestation proves a form occurs in the collection, not that it means the query term. In a
 comparison of 40 queries (`scripts/compare_expansion_teachers.py`), neither Gemma 4 31B nor
@@ -442,6 +452,28 @@ years not in the pair passages. Missing_pair: 9 of 12 answered null; the 3 answe
 the fact in a same-entity or BM25 distractor (or wrote "the state is not given"), and were skipped.
 These routes stay in smoke configs. Comparison questions are almost all "who is older".
 
+**Production decision (wave 2, local teacher).** Trial `rag_multihop_trial_local.yaml` (Gemma 4 31B
+FP8, 450 pairs, v0.3; Wikipedia pairs, distractors from Wikipedia, Wikisource and psp.cz): pairs
+340 accepted (bridge 135 of 153, comparison 96 of 153, temporal 109 of 144); complete instances
+accepted bridge 82 of 111, comparison 45 of 80, temporal 69 of 83, with the ablation dropping 9, 2
+and 2; missing_pair 49 of 57 answered null. Without one pair passage the teacher answered null in
+both ablations for 61 of 82 bridge and 68 of 69 temporal records. Inspected: bridge questions are
+real two-hop questions; the prompt change of `multi-hop-3` (prefer properties other than age,
+identify the bridge entity by a specific detail) cut "who is older" comparisons to 21 of 56, but
+let in category questions answered "Oba" ("Kdo pochází z Norska, Rosenborg BK, nebo Jon Fosse?",
+26 of 96 pairs), and 16 of 45 accepted comparisons had a non-null answer in both ablations.
+`multi_hop_teacher` v5 therefore requires a number on each side of a comparison. Re-trial of the
+production config (`prod5_multihop.yaml` at `--n-scale 0.04`, 360 pairs): comparison pairs 59 of
+113 accepted; complete instances bridge 58 of 76, comparison 22 of 33 (both ablations null in 18),
+temporal 51 of 58; missing_pair 29 of 33. **Bridge, comparison and temporal are production-ready**
+(`prod5_multihop.yaml`, ablation on). Residual: rare misspelled names in the question
+("Fügnerováy"), comparisons again mostly years (18 of 30).
+
+Iterative search stays smoke-only: in the same trial 177 of 200 were accepted, but the user's
+question alone ranks the missing passage in the BM25 top 10 for 68 of 81 found_first and all 47
+nothing instances, so the "first search did not find it" premise holds for only 13 of 81
+found_first steps. A premise gate would leave about 16 % of found_first; not done.
+
 ### Iterative search: `ret.evidence_sufficiency` route `iterative`
 
 From an accepted pair record: the question, `searches` (the queries already issued, a numbered
@@ -544,6 +576,14 @@ candidate. `plain_keep` keeps only a share of the records without a partially re
 `rerank_from_relevance` with `criteria: user_defined` in the spec projects the accepted criterion
 records into rankings (relevant first; mostly the relevant_only cutoff).
 
+Trial (`prod5_rag35.yaml` at `--n-scale 0.06`): 240 instances, 232 accepted (5 with no relevant
+candidate, 3 disagreeing with the general grades); 120 criterion rankings projected. Labels: 236
+relevantní, 788 nerelevantní; of 23 candidates graded částečně relevantní for the question, 20 are
+nerelevantní under the criterion. Nearly every record has exactly one relevant candidate (the
+question's own passage), so these records teach applying a stated criterion over a broad
+request, not label diversity. A first version let in requests with unresolved references ("Jaký
+je vztah této rostliny k hmyzu?"); `criterion_from_relevance` v2 skips demonstratives.
+
 Not generated: content-type criteria ("only passages that give a date") and free aspects that are
 not a bundle question ("legal rather than economic aspects"); they would need their own
 criterion annotation.
@@ -575,6 +615,15 @@ distractors were shown.
   passage and agree with the pair answer (`multihop.agreement`); `without_other` (without the
   other pair passage) must not agree. Then i and the added passage are zastupitelná, the other
   pair passage nezbytná. Otherwise skipped.
+
+Trial (`rag_evidence_select_trial_local.yaml`, from the multi-hop trial, `redundant_share` 0.7):
+100 instances sampled from 245 complete records (145 without a usable repeated fact); 76
+complementary accepted, redundant 5 accepted of 24. Of the 5, two added passages only mention the
+entity and the value together (a road "over the Hron" near Banská Bystrica, not "the town lies on
+the Hron"). The production re-trial gave 4 of 16 redundant accepted. **Deferred**: the repeated-fact
+construction is too rare and partly co-occurrence, and complementary-only instances do not teach
+the contrast. The code, catalogue entry and trial config stay for a later source of repeated
+facts (e.g. #14 cross-document consolidation).
 
 Conflicting evidence (rozporná) is not generated: no reliable source of real conflicts, and
 synthetic ones are not added.
