@@ -34,8 +34,12 @@ spans like any dataset document. The split of a document follows a hash of its t
 ~10 %, validation ~5 %, train the rest), so the test lemmas are never read by generation (the
 pool reads train only) and stay available for evaluation.
 
-Licence: CC BY-SA 4.0 (texts); generated targets do not inherit it (project decision), the
-records name the dump and its sha256 (`lexres.provenance("wiktionary")`).
+Licence: CC BY-SA 4.0 (texts; `LICENSE`, on every document with `redistribution: allowed`, so
+the texts may go to a hosted teacher); generated targets do not inherit it (project decision).
+Provenance: every document names the resource, the dump version, URL and sha256 (`resource`),
+the page URL and the `text_sha1` of its text; the pool refuses a document whose split, component
+or licence is not what `document()` makes of its title (`check_document`), and records the
+licences with the resource (`SourcePool.provenance()`).
 """
 
 from __future__ import annotations
@@ -48,6 +52,8 @@ import pickle
 import re
 from functools import lru_cache
 from pathlib import Path
+
+from czech_bench.text import strip_diacritics
 
 from . import lexres
 
@@ -84,6 +90,33 @@ _FORM_DEF = re.compile(r"\b(?:nominativ|genitiv|dativ|akuzativ|vokativ|lokál|in
                        r"příčestí|přechodník|infinitiv|imperativ|osob[aye]|čísl[oa]|tvar|způsob[ua]?|čas[ua]?|"
                        r"stupeň|rod[ua]?)\b.*\b(?:podstatného jména|přídavného jména|adjektiva|substantiva|slovesa|"
                        r"zájmena|číslovky|příslovce|verba)\b", re.I)
+
+
+# function words left out of the content stems of a definition or gloss
+STOP = set("a i o u v ve k ke s se si z ze na do od po za pro při nad pod před mezi bez je jsou být byl "
+           "nebo či ani že aby když jako jak co kdo který která které to ten ta tento tato něco někdo "
+           "něčeho někoho něčím někým něčemu někomu něm něj svůj své svou jeho její jejich".split())
+_STEM_WORD = re.compile(r"[^\W\d_]+")
+
+
+def stems(text: str) -> set[str]:
+    """Content-word stems: the first 4 letters of words of 3+ letters, without diacritics, lower
+    case, stop words removed."""
+    out = set()
+    for w in _STEM_WORD.findall(text.lower()):
+        if len(w) < 3 or w in STOP:
+            continue
+        out.add(strip_diacritics(w)[:4])
+    return out
+
+
+def gloss_overlap(a: str, b: str) -> float:
+    """Content stems two definitions share, as a share of the smaller stem set (1.0 when one
+    definition's content words are all in the other; 0.0 when either has none)."""
+    sa, sb = stems(a), stems(b)
+    if not sa or not sb:
+        return 0.0
+    return len(sa & sb) / min(len(sa), len(sb))
 
 
 def is_form_definition(text: str) -> bool:
@@ -482,6 +515,20 @@ def definition_text(sense: dict) -> str:
     return f"({lab}) {sense['definition']}" if lab else sense["definition"]
 
 
+# the licence of the texts (definitions, examples): CC BY-SA allows redistribution, hence also
+# sending them to a hosted teacher (`redistribution: allowed`, the field the hosted-inference
+# filters read); verbatim reuse needs attribution and share-alike
+LICENSE = {"id": "CC BY-SA 4.0", "name": "CC BY-SA 4.0", "redistribution": "allowed",
+           "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+           "notes": "Wikislovník (cs.wiktionary.org) contributors, pages-articles dump; texts dual-licensed "
+                    "GFDL; attribution and share-alike apply to verbatim text"}
+
+
+def page_url(title: str) -> str:
+    from urllib.parse import quote
+    return "https://cs.wiktionary.org/wiki/" + quote(title.replace(" ", "_"))
+
+
 def doc_id(entry: dict) -> str:
     b = f"/{entry['block']}" if entry["block"] else ""
     return f"wiktionary:{entry['title']}#{entry['pos']}{b}"
@@ -522,9 +569,28 @@ def document(entry: dict, sha: str | None = None) -> dict | None:
     return {"id": doc_id(entry), "text": text, "source": SOURCE, "component": f"wiktionary:{entry['title']}",
             "split": split_of(entry["title"]), "period": "2010+", "genre": "reference",
             "text_origin": "born_digital", "title": entry["title"],
-            "license": {"name": "CC BY-SA 4.0", "redistribution": "allowed"},
-            "resource": {"name": "wiktionary", "sha256": sha}, "text_sha1": text_sha1(text),
-            "wiktionary": meta}
+            "url": page_url(entry["title"]), "license": dict(LICENSE),
+            "resource": {"name": "wiktionary", "sha256": sha, "version": lexres.RESOURCES["wiktionary"]["version"],
+                         "url": lexres.RESOURCES["wiktionary"]["url"]},
+            "text_sha1": text_sha1(text), "wiktionary": meta}
+
+
+def check_document(doc: dict) -> str | None:
+    """A resource document is what document() makes of its title: the component and split
+    follow the title (a held-out title group cannot be relabelled), the licence is the dump's."""
+    title = (doc.get("wiktionary") or {}).get("title")
+    if not title or doc.get("title") != title:
+        return "no Wiktionary title"
+    if doc.get("source") != SOURCE:
+        return f"source {doc.get('source')!r} is not {SOURCE!r}"
+    if doc.get("component") != f"wiktionary:{title}":
+        return f"component {doc.get('component')!r} is not the title group wiktionary:{title}"
+    if doc.get("split") != split_of(title):
+        return f"split {doc.get('split')!r} is not the title's split {split_of(title)!r}"
+    lic = doc.get("license") or {}
+    if lic.get("id") != LICENSE["id"] or lic.get("redistribution") != LICENSE["redistribution"]:
+        return f"licence {lic!r} is not the dump's ({LICENSE['id']}, {LICENSE['redistribution']})"
+    return None
 
 
 def documents(es: list[dict] | None = None, sha: str | None = None) -> list[dict]:
