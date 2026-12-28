@@ -43,11 +43,11 @@ teachers:
                    enabled: false}
 
 judges:
-  # Haiku judges every open case; Sonnet a stable 15 % subset (agreement with the stronger judge, within
+  # Haiku judges every open case; Sonnet a stable 30 % subset (agreement with the stronger judge, within
   # the #33 budget); local_only cases go to the strongest local model, whose own candidate is reported
   # separately (self-preference), calibrated against Haiku on the open cases it also judges
   primary: {endpoint: configs/teachers/judge_haiku.yaml, cases: open}             # independent family (#6)
-  second:  {endpoint: configs/teachers/judge_sonnet.yaml, fraction: 0.15}         # agreement subset
+  second:  {endpoint: configs/teachers/judge_sonnet.yaml, fraction: 0.3}          # agreement subset
   local:   {endpoint: configs/teachers/qwen3.5-122b-a10b-fp8.nothink.yaml, cases: local_only,
             note: "a candidate itself: its own answers are flagged in the report; calibrated on open cases"}
 
