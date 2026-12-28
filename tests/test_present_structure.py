@@ -363,3 +363,175 @@ def test_plain_presenter_never_puts_a_forward_pointing_instruction_after_the_inp
             elif fwd.search(first):
                 seen += 1
     assert seen
+
+
+# ----------------------------------------------------------------------------- #138 wave 2
+
+def test_english_stated_placeholders_are_filled(presenter, records):
+    """rw.shorten states its limit, sum.keywords_generate its count, ret.query_generate the
+    number of queries in English words."""
+    st = Structurer(presenter, {"english": {"share": 1.0}}, 0)
+    found = Counter()
+    for r in records:
+        if r["task_id"] not in ("rw.shorten", "sum.keywords_generate", "ret.query_generate"):
+            continue
+        for e in range(4):
+            ex = st.example(r, e)
+            if ex is None or ex["meta"]["structure"]["language"] != "en":
+                continue
+            prompt = ex["messages"][0]["content"]
+            assert "{" not in prompt.replace(r["input"]["text"], "").replace('{"text"', "")
+            p = r["parameters"]
+            if r["task_id"] == "rw.shorten":
+                assert str(p["max_words"]) in prompt
+            elif r["task_id"] == "sum.keywords_generate":
+                assert str(p["n"]) in prompt
+            else:
+                from czech_gen.present.structure import EN_NUMBERS
+                assert EN_NUMBERS[p["n_queries"]] in prompt
+            found[r["task_id"]] += 1
+    assert len(found) == 3
+
+
+def summary_record(records):
+    return next(r for r in records if r["task_id"] == "sum.abstractive" and r["target"]["text"].count(". ") >= 1)
+
+
+def test_followup_bullets_are_the_same_sentences(presenter, records):
+    rec = summary_record(records)
+    st = Structurer(presenter, {"followup": {"bullets": 1.0}}, 0)
+    ex = next(x for e in range(12) if (x := st._bullets(rec, e)) is not None)
+    assert roles(ex) == ["user", "assistant", "user", "assistant"]
+    first, last = ex["messages"][1]["content"], ex["messages"][3]["content"]
+    lines = last.split("\n")
+    assert len(lines) >= 2 and all(x.startswith("- ") for x in lines)
+    assert " ".join(x[2:] for x in lines) == " ".join(first.split())
+    assert ex["meta"]["structure"]["followup"] == "bullets"
+    assert any(Structurer(presenter, {"followup": {"bullets": 1.0}}, 0).extra([rec], e) for e in range(12))
+
+
+def shorter_child(rec, text, max_words=30):
+    child = copy.deepcopy(rec)
+    child.update(task_id="rw.shorten", record_id=rec["record_id"] + "-shorter",
+                 parameters={"max_words": max_words, "keep": ["main_message"], "no_new_information": True},
+                 input={"text": rec["target"]["text"]}, target={"text": text},
+                 derived=[{"field": "text", "kind": "generated", "record_id": rec["record_id"], "from": ["text@context"]}])
+    child["sources"] = [{**s, "role": "context", "field": "text@context"} for s in rec["sources"]]
+    child["generation"] = {**rec["generation"], "generator": "shorter_followup_teacher"}
+    return child
+
+
+def test_followup_shorter_answers_with_the_shortened_summary(presenter, records):
+    rec = summary_record(records)
+    short = " ".join(rec["target"]["text"].split()[:20]).rstrip(",") + "."
+    child = shorter_child(rec, short)
+    assert Structurer.shorter_children([rec, child]) == {rec["record_id"]: child}
+    st = Structurer(presenter, {"followup": {"shorter": 1.0}}, 0)
+    exs = [x for e in range(8) for x in st.extra([rec, child], e)]
+    assert exs
+    for ex in exs:
+        assert ex["meta"]["structure"]["followup"] == "shorter"
+        assert " ".join(ex["messages"][1]["content"].split()) == " ".join(rec["target"]["text"].split()) or \
+            ex["meta"]["structure"]["answers"][0]["rendering"] == "json_wrapper"
+        assert short in ex["messages"][3]["content"]
+        phrase = ex["messages"][2]["content"]
+        assert "30" in phrase or "{" not in phrase
+        assert {s["doc_id"] for s in ex["meta"]["sources"]} == {s["doc_id"] for s in rec["sources"]}
+
+
+def test_heldout_structure_parts_are_evaluation_only(tmp_path, presenter, records):
+    """#138 wave 2: held-out positions, system messages, combined pairs and wording, follow-up
+    wording: never in training (the export and epoch_examples refuse them), and a training
+    config may not draw a held-out position."""
+    with pytest.raises(ValueError, match="held-out positions"):
+        Structurer(presenter, {"position": {"split_reversed": 1.0}}, 0)
+    with pytest.raises(ValueError, match="unknown parts"):
+        Structurer(presenter, {"heldout": ["everything"]}, 0)
+    for part in ("system", "followup", "combined_pairs"):
+        cfg = {**exp.load_config(), "structure": {**FULL, "heldout": [part]}}
+        with pytest.raises(ValueError, match="never in a training export"):
+            exp.export([FIX], tmp_path / part, config=cfg)
+        with pytest.raises(ValueError, match="evaluation only"):
+            list(exp.epoch_examples(presenter, records[:3], structure=cfg["structure"]))
+
+
+def test_heldout_wording_and_positions(presenter, records):
+    held = Structurer(presenter, {"position": {"split_reversed": 1.0}, "system": {"generic": 0.5, "task": 0.5},
+                                  "heldout": ["position", "system"]}, 0)
+    train = Structurer(presenter, {"system": {"generic": 0.5, "task": 0.5}}, 0)
+    spec = held.spec
+    train_sys = set(spec["system"]["generic"]) | {t.split("{")[0] for t in spec["system"]["task"]}
+    rev = 0
+    for r in records:
+        ex = held.example(r, 0)
+        if ex is None or ex["meta"].get("demonstration"):
+            continue
+        s = ex["meta"]["structure"]
+        assert s["heldout"] == ["position", "system"]
+        sysmsg = ex["messages"][0]["content"]
+        assert ex["messages"][0]["role"] == "system" and not any(sysmsg.startswith(t) for t in train_sys if t)
+        if s["position"] == "split_reversed":
+            rev += 1
+            user = ex["messages"][1]["content"]
+            assert ex["meta"]["core"]["id"] and user.rstrip().endswith(user.rsplit("\n\n", 1)[-1])
+        tr = train.example(r, 0)
+        assert tr is None or "heldout" not in tr["meta"]["structure"]
+    assert rev >= 20
+
+
+def test_heldout_pairs_only_in_the_evaluation_of_held_out_combinations(presenter, records, cat):
+    st = Structurer(presenter, {"combined": {"share": 1.0, "tasks": ["ext.ner", "cls.topic", "sum.abstractive"]}}, 0)
+    assert ("cls.topic", "ext.ner") in st.heldout_pairs
+    a, b = same_text_pair(records, "ext.ner", "cls.topic")
+    assert st.combined([a, b], 0) == []                       # reserved: never in training
+    held = Structurer(presenter, {"combined": {"share": 1.0, "tasks": ["ext.ner", "cls.topic"]},
+                                  "heldout": ["combined_pairs", "combined_wording"]}, 0)
+    exs = [x for e in range(6) for x in held.combined([a, b], e)]
+    assert exs and all(sorted(p["task_id"] for p in x["meta"]["structure"]["parts"]) == ["cls.topic", "ext.ner"]
+                       for x in exs)
+    heads = {v["heading"].format(n=1) for v in held.spec["heldout"]["combined"]["variants"]}
+    assert all(x["messages"][1]["content"].split("\n", 1)[0] in heads for x in exs)
+    c, d = same_text_pair(records, "ext.ner", "sum.abstractive")
+    assert held.combined([c, d], 0) == []                     # an unreserved pair is not a held-out pair
+
+
+def test_structure_eval_script_on_the_fixture(tmp_path, records):
+    """scripts/make_structure_eval.py: validation-split records only, every condition next to
+    its control, requests without the answer; score pairs conditions with their controls."""
+    import importlib.util
+    import subprocess
+    import sys
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "records.jsonl").write_text((FIX / "records.jsonl").read_text(encoding="utf-8"), encoding="utf-8")
+    cfg = {**exp.load_config("configs/presentation/export_v5_example.yaml")}
+    for k in ("drop_records", "balance"):
+        cfg.pop(k, None)
+    exp.export([run], tmp_path / "exp", cfg, allow_smoke=True)
+    subprocess.run([sys.executable, "-m", "czech_train.cli", "split", str(tmp_path / "exp" / "train.jsonl"),
+                    "--out", str(tmp_path / "split"), "--fraction", "0.3", "--seed", "0"], check=True,
+                   capture_output=True)
+    spec = importlib.util.spec_from_file_location("mse", Path(__file__).parents[1] / "scripts" / "make_structure_eval.py")
+    mse = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mse)
+    out = tmp_path / "eval"
+    mse.main(["build", "--runs", str(run), "--split", str(tmp_path / "split"), "--allow-smoke", "--out", str(out)])
+    man = json.loads((out / "manifest.json").read_text())
+    rows = [json.loads(x) for x in (out / "structure_eval.jsonl").read_text().splitlines()]
+    reqs = [json.loads(x) for x in (out / "requests.jsonl").read_text().splitlines()]
+    assert len(rows) == len(reqs) == man["examples"] > 0
+    split = mse.read_split(tmp_path / "split")
+    for r in rows:
+        assert not any(s["doc_id"] in split["train_docs"] for s in r["meta"]["sources"])
+    conds = Counter(r["meta"]["structure_eval"]["condition"] for r in rows)
+    for c in ("seen", "english_heldout", "position_heldout", "system_heldout"):
+        assert conds[c] > 0, conds
+    assert all(q["messages"][-1]["role"] != "assistant" for q in reqs)
+    # perfect predictions: every condition scores 1, every delta 0
+    pred = tmp_path / "pred.jsonl"
+    with open(pred, "w", encoding="utf-8") as f:
+        for r, q in zip(rows, reqs):
+            f.write(json.dumps({"id": q["id"], "output": r["messages"][-1]["content"]}, ensure_ascii=False) + "\n")
+    res = mse.score(type("A", (), {"out": str(out), "predictions": str(pred)})())
+    assert all(v["exact"] == 1.0 for v in res.values())
+    assert res["position_heldout"]["paired_n"] > 0 and res["position_heldout"]["delta_exact"] == 0
