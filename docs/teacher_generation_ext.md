@@ -429,6 +429,54 @@ smoke-config settings.
   no event twice; ordered by citation; only requested fields kept.
 - **Not generated:** several documents (`n_documents` 2–3); relative dates are null.
 
+### NER scope variants (`ext.ner` `roles`, `organizations`; #136)
+
+`ner_scope.py` (`prod5_ner_scope.yaml`, trials `w2s136_ner_scope_trial.yaml`). Two requests for the
+same kind of passage whose answers the plain NER annotation cannot give:
+
+- **`roles: included`** (label_set `osoba`, `titles: included`): a person span also covers the
+  function, office, occupation or rank written directly next to the name, before it ("náměstek
+  hejtmana František Talíř") or as an apposition behind a comma or dash ("Jan Novák, ředitel
+  školy"), with the academic titles next to the name.
+- **`organizations: no_parties`** (label_set `organizace`): the organizations without political
+  parties and movements (abbreviations, historical and foreign parties included).
+- **Teacher (`ner-scope-1`):** one call lists the mentions of the one type, as numbered sentences
+  with the ner_teacher's occurrence rules, each with its role phrase and side, or party
+  `yes` / `no` / `organ`. Offsets are computed in code.
+- **Gates, roles:** the role stands verbatim directly before the name (only spaces and titles
+  between) or after it behind a comma or dash. It has at most 10 words, no sentence end and a
+  lower-case word (or a capitalized role noun starting the sentence: "Starosta Jan Novák").
+  It contains no courtesy word, saint's epithet or relation word (pan, p., sv., kolega,
+  předchůdce) and covers no other person. Extended spans do not overlap.
+- **Gates, parties:** a mention with the word "strana" or a known party abbreviation labelled `no`
+  is rejected (lexicon cross-check). A party organ or club ("poslanecký klub ODS", "ÚV KSČ") skips
+  the instance, because whether it counts as a party is not defined by the request.
+- **Sampling (`ner_scope_passage`):** in `hint_share` (0.95) of the documents the passage is taken
+  around a hint: a role noun before a capitalized word, or a party name or abbreviation.
+  `scopes` (`{no_parties: 1.0, roles: 0.2}`) is the probability that a hinted document is used for
+  that scope, in order: party hints are rare and role hints common. An answer without any role (or
+  party) equals the plain NER answer; it is kept in `plain_keep` (0.3) of the documents.
+- **Contrast:** the record keeps the name-only spans (roles) or all organization spans and the party
+  spans (`target.components`, not rendered). The export projects the opposite request on the same
+  text from them (`ext.ner.scope_contrast`; docs/instructions.md).
+- **Trials (local teacher, $0):**
+
+  | trial | sampled | accepted | skipped | rejected | with a role / party |
+  |---|---|---|---|---|---|
+  | 1 (seed 13631, no `plain_keep`, scope drawn per document) | 150 | 144 | 3 | 3 | roles 47 of 94; parties 5 of 50 |
+  | 2 (seed 13632, `plain_keep` 0.3) | 150 | 99 | 48 | 3 | roles 70 of 89; parties 6 of 10 |
+  | 3 (seed 13635, rare party hints first) | 80 | 43 | 37 | 0 | roles 12 of 16; parties 18 of 27 |
+
+  Reading the trial-2 roles: about 95% of the 110 role phrases are right. The errors were
+  "kolega" (three times), "předchůdce", an evaluative "slavný" kept in the phrase and one OCR
+  garbage word. Relation words are now gated. The party judgements of trial 3 were all right
+  on reading, including historical parties ("Německý svaz zemědělců", "národně socialistické
+  strany") and foreign ones (PSOE, RN). One named party in a skipped passage was missed (recall
+  of mentions is not checked).
+- **Limitations:** a role written apart from the name (a predicate, "byl francouzský lékař", or
+  another sentence) is not attached, by definition. Whether a borderline phrase is a role
+  ("prorokem", "piráta" for a party member) is the teacher's judgement.
+
 ### Coreference (`ext.coreference`, silver)
 
 - **Sampling:** a 2–3-word capitalized name referred to ≥ `min_mentions` (3) times by capitalized

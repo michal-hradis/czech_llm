@@ -1378,6 +1378,30 @@ and psp.cz only, `$G/i136-intruder-smoke`): 240 sampled from 830 tried documents
 numbered sentences and asked which one was inserted. It found 99 of 100 easy intruders (99%)
 and 131 of 140 hard ones (93.6%). So the hard items are harder, and about 6% of them may be
 unidentifiable. These are coherent sentences from a biography of a similar person, for example.
-Production runs on restricted sources cannot use the hosted model for this check. A local
-teacher check of hard items (the catalogue's judge filter) is still to be added.
+Production runs on restricted sources cannot use the hosted model for this check.
+
+**Local-teacher check (#136).** A second sample on every source class
+(`configs/generation/w2s136_intruder_hard_check.yaml`, 83 hard and 77 easy items,
+`$G/w2s136-intruder-hard-check` on sophie4) was judged by the local teacher with
+`scripts/intruder_judge.py`. The script asks two independent questions: blind identification
+(the number of the inserted sentence, or 0), and whether the marked intruder could belong to the
+passage.
+
+* Hard items: 95.2% identified and 10 "belongs: yes", so 10 of 83 (12%) were flagged.
+* Easy items: 96.1% identified and 4 of 77 flagged.
+* My own reading of the flagged hard items: 9 of 10 were indeed not identifiable without
+  outside knowledge. They are a sentence about the same subject from another article: another
+  operation of the same war, the stem of another sedge, another section of the same street,
+  another Venus cult. The tenth was a judge false alarm: a new encyclopedia headword is clearly
+  foreign.
+* Of 10 unflagged hard items read, all were identifiable. So the judge agrees with the reading
+  on 19 of 20, and the unfiltered hard data would carry about 10% unanswerable items.
+
+Hard intruders are therefore produced only through the teacher-checked route
+`judge_checked` (`czech_gen/teacher_ext/intruder_check.py`, `configs/generation/prod5_intruder_hard.yaml`).
+It keeps an item only when the teacher identifies the intruder blind **and** answers "no" to
+"belongs". Disagreement skips the item; the label is never changed. Trial
+(`w2s136_intruder_checked_trial.yaml`): 95 of 120 kept (79%), all valid. The 25 skipped are 11
+misidentified (5 of them "cannot tell") and 14 judged as belonging ("yes" or "unsure"). The check biases the data towards
+intruders a capable reader resolves, which is the catalogue's intent.
 

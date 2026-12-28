@@ -29,6 +29,9 @@ projections:                 # exact projections of existing annotations (added 
                                                              # as the contrasting request (names only / all organizations)
   ret.relevance_classify: {share: 0.25}
   ret.rerank: {share: 0.25}
+  ext.relations: {share: 0.3, max_types: 2, present_share: 0.85}   # #136: only 1-2 of the requested relation types
+  ext.events: {share: 0.2, field_sets: ["udalost datum", "udalost misto", "udalost ucastnici citace", "udalost datum citace"]}
+                                                             # #136: the same events with fewer requested fields
 variants:                    # the record replaced by the same target under another stated parameter (#136);
                              # the rules of a task are exclusive, the shares are of all the task's records
   ret.rerank: {relevant_only: 0.15, top_k: 0.15}            # listwise rankings with a grade boundary
