@@ -191,8 +191,39 @@ builds a new cache and is not compatible with resuming older runs.
 change; #24). It is trained as the end token alone. The statistics count such examples per split
 and task (`empty_targets`).
 
+**Plain text (language-model replay, #137).** A line with `text` instead of `messages` is plain
+text: no chat template, and the loss covers every token of the text and the end token after it. The
+text follows a document separator as in pretraining (the tokenizer's BOS if it has one, otherwise the
+end token, i.e. `<|endoftext|>` for Qwen), which is the one-token prompt and is not a target. Such a
+line still needs `meta.task_id` (`lm.text`) and `meta.sources`, so the split treats it like any other
+example. A line with both `text` and `messages`, or neither, stops the build. `scripts/lm_replay.py`
+writes such a file from clean prose of the dataset's train split (benchmark exclusions, the
+prod4-writing quality band, documents with a writing-task target skipped); its docstring has the
+selection rules, and a manifest next to the output records counts and words per source. Why: after
+v4 training every student predicts held-out Czech worse as plain text than its base model (#168,
+`scripts/text_perplexity.py`), whose raw set is also the before/after check for a replay mix.
+
+**File weights.** A `data.train` entry may be `{path: ..., weight: w}`. The file's training examples
+are used w times per epoch: the whole part of w for every example, plus one more for a seeded share
+equal to the fraction (`weight: 0.5` keeps about half, counted as `weight_subsample` among the
+dropped examples). A repeated example is stored once in the cache and indexed several times;
+validation examples drawn from the file (`val_fraction`) are not weighted. With every weight 1 the
+cache key is the same as for plain paths, so existing caches and runs are unaffected.
+
+```yaml
+data:
+  train:
+    - ${CZECH_CORPUS_DATA}/training/splits/v5-s0/train.jsonl
+    - {path: "${CZECH_CORPUS_DATA}/training/replay/lm-replay-v0.3.jsonl", weight: 1}
+  validation: [...]
+```
+
+Size the replay file (`--words`) for the share of supervised tokens you want; the cache statistics
+report `response_tokens` per task, `lm.text` included.
+
 **Dropped examples** (counted in the cache statistics):
-* no assistant target, or one whose content is missing or not a string (`invalid_target`);
+* no assistant target, or one whose content is missing or not a string (`invalid_target`); a
+  plain-text line whose text is empty or not a string (`invalid_text`);
 * a template that does not render as prompt + response;
 * no end token;
 * a text containing a control token such as `<|im_end|>` or the EOS string

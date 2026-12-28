@@ -47,6 +47,9 @@ DEFAULTS: dict = {
     "data": {
         # Export files (#24, `czech-gen export`): chat `messages`, the last one the assistant target.
         # Several files are concatenated (e.g. one rendering per epoch, `epoch` = 0..E-1).
+        # A row with `text` instead of `messages` is plain text (#137 replay: no chat template, loss on
+        # every token). An entry may be {path, weight}: weight 2 trains each example twice per epoch,
+        # 0.5 a seeded half of them (validation examples drawn from it are not weighted).
         "train": [],
         # Explicit validation exports; if empty, `val_fraction` of the source documents of `train`
         # are held out (all examples touching a held-out document go to validation).
@@ -196,6 +199,7 @@ def validate(cfg: dict) -> None:
             cfg["data"][key] = [cfg["data"][key]]
     if not cfg["data"]["train"]:
         raise ValueError("config needs at least one `data.train` export")
+    train_files(cfg["data"]["train"])      # entries: a path or {path, weight}
     if not 0 <= float(cfg["data"]["val_fraction"]) < 1:
         raise ValueError("data.val_fraction must be in [0, 1)")
     reserved = RESERVED_TRAINING_KEYS & set(cfg["training"])
@@ -208,6 +212,27 @@ def validate(cfg: dict) -> None:
     if hub:
         raise ValueError(f"training.{hub}: checkpoints and models are never uploaded; push_to_hub is "
                          "forced off")
+
+
+def train_files(items) -> list[tuple[str, float]]:
+    """``data.train`` as (path, weight): an entry is a path (weight 1) or ``{path, weight}``.
+
+    A weight repeats the file's training examples: 2 trains each twice per epoch, 0.5 keeps a seeded
+    half of them (see ``multiplicity``). Validation examples drawn from the file (``val_fraction``)
+    are not weighted."""
+    out = []
+    for item in items:
+        if isinstance(item, dict):
+            extra = set(item) - {"path", "weight"}
+            if extra or "path" not in item:
+                raise ValueError(f"data.train entry {item}: needs `path`, may have `weight`, nothing else")
+            w = item.get("weight", 1.0)
+            if isinstance(w, bool) or not isinstance(w, (int, float)) or not w > 0:
+                raise ValueError(f"data.train entry {item}: weight must be a positive number")
+            out.append((str(item["path"]), float(w)))
+        else:
+            out.append((str(item), 1.0))
+    return out
 
 
 def config_hash(cfg: dict) -> str:
