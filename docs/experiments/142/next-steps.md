@@ -70,6 +70,10 @@ its temporal part, prod5_expansion_inflect, prod5_spelling_scope.
 No ready route reads records of an excluded one. `hist.modernize` has `n: 0` in its production
 config: nothing is generated, and the route definition the benchmark resolves stays in place.
 
+One condition: `seg.split` in prod5_det28 waits for the paragraph filter of #171, because in about 45 %
+of the existing paragraph records a target is very short or does not end like a sentence (often a
+heading or a list line).
+
 **Multi-hop.** The 0.20 is the yield of the intermediate question, judged alone: Gemma misspells names
 and sometimes pairs unrelated subjects. The chain then answers each question again and keeps it only
 if the answers agree. Of 56 final records of the trial (`w2r35-prod5-multihop-trial`) read, most were
