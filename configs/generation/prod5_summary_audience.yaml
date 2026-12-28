@@ -1,0 +1,33 @@
+# sum.abstractive with a stated audience (#136; prompt sum-3, SummaryTeacher version 5): the v4 data
+# has only audience none (40,867 records). Its own run, so that the audience share is explicit.
+# Teacher: Gemma 4 31B FP8 (local, every source class).
+#
+# Trial evidence (#136 PR; $CZECH_CORPUS_DATA/generation/w2s136-audience-* on sophie4, paired runs
+# of the same 60 passages): a blind local judge picks the expert summary of a general / expert pair
+# in 51 of 54 pairs with sum-3 (48 of 58 with the earlier sum-2 clauses); children summaries have
+# half the sentence length (i136-teacher-trial2).
+name: prod5-summary-audience
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1367
+source_rules: [wikipedia_body]
+continues: [prod-teacher]          # passages summarized there are not used again
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  sum.abstractive:
+    # provisional: 6,000 (about 13 % of all sum.abstractive records): children 2,600, general and
+    # expert 1,700 each; expert / general mostly on encyclopedic, nonfiction, administrative and news text
+    n: 6000
+    sampler: generic_text
+    generator: summary
+    max_per_component: 2
+    length_words: [120, 500]
+    passages_per_document: 1
+    parameters:
+      length: {choice: {2-3_sentences: 1, max_50_words: 1, max_100_words: 1}}
+      audience: {choice: {children: 3, general: 2, expert: 2}}
+    mixture: {by: text_origin, weights: {born_digital: 3, transcription: 2, ocr: 1}}
