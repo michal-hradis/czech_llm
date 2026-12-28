@@ -7838,15 +7838,16 @@ Given a task request and a response to it, list the errors of the response - eac
 | | |
 |---|---|
 | Priority / feasibility | P1 / high |
-| Inputs | `request`: the complete task prompt: instruction and input, as presented to a student model; `response`: a response to the request, correct or with 1-3 errors |
+| Inputs | `request`: the complete task prompt: instruction and input, as presented to a student model; `response`: a response to the request: the correct answer with 0-3 controlled errors, or a real student model's response (candidate student) |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. Requests and correct answers are #24 presentations of accepted canonical records of earlier runs (deterministic #22 and teacher #23 records); the sources are those of the upstream record, so the exclusions apply unchanged. Flawed responses are controlled perturbations of the canonical target re-rendered in the same format, or format errors of the rendered answer. |
-| Canonical target | `records` – Fields: typ (chybějící údaj \| nadbytečný údaj \| chybná hodnota \| chybné pořadí \| chybný identifikátor \| chybný formát \| neopravená chyba \| nežádoucí změna), uryvek (verbatim, span of the response, widened to its JSON object or line when the text alone is not unique; null when a whole item is missing), spravne (what the correct answer has there; null when the text should be removed). Records in response order, missing content last. A correct response has no records. |
+| Canonical target | `records` – Fields: typ (chybějící údaj \| nadbytečný údaj \| chybná hodnota \| chybné pořadí \| chybný identifikátor \| chybný formát \| neopravená chyba \| nežádoucí změna), uryvek (verbatim, span of the response, widened to its JSON object or line when the text alone is not unique; null when a whole item is missing), spravne (what the correct answer has there; null when the text should be removed). Records in response order, missing content last. A correct response has no records. With error_scheme semantic the typ enum is nepodložené tvrzení \| rozpor se zdrojem \| chybějící údaj \| posun významu \| mimo zadání \| nadbytečný údaj \| chybný formát \| jazyková chyba, and spravne is the fix of the quoted passage (for chybějící údaj the missing text); the target also keeps the teacher's assessment (verdict, feedback per error, corrected response), which eval.refine projects. |
 | Representations | **json** (default), lines, markdown_table |
-| Generation | **deterministic** – The upstream record is presented (#24); perturbations chosen on its canonical target (by canonical ids, span offsets or token indices) are re-rendered in the same rendering, format errors are applied to the rendered answer. The difference between the correct and the flawed answer, split by perturbation, gives the error records; an instance whose errors touch or cannot be told apart is not used. |
-| Evaluation | reference – errors are known by construction; a teacher-derived upstream answer makes the record silver |
+| Generation | **deterministic** – The upstream record is presented (#24); perturbations chosen on its canonical target (by canonical ids, span offsets or token indices) are re-rendered in the same rendering, format errors are applied to the rendered answer. The difference between the correct and the flawed answer, split by perturbation, gives the error records; an instance whose errors touch or cannot be told apart is not used. Student responses (candidate student, exact assessment): the upstream task has one correct answer (gold synthetic or treebank target); the hunks between the student's real answer and the correct answer are the errors, typed in code and localized the same way. |
+| Route `student_teacher` | **teacher** – Real student responses to free-text upstream tasks (summaries, rewrites, grounded answers, titles, questions), error_scheme semantic, #36. One teacher call sees the request, the response and the upstream answer as a non-binding reference and returns a verdict (correct / flawed / unusable), the errors (type, verbatim quote, fix, a Czech feedback sentence) and the minimally corrected response. Only sources whose redistribution is allowed are sent to a hosted teacher. Silver. |
+| Evaluation | reference – errors are known by construction (perturbations) or derived from the one correct answer (exact student route); a teacher-derived upstream answer makes the record silver; the student_teacher route is one teacher's judgement |
 | Benchmark candidate | no |
 
-**Parameters:** `n_errors` (0-3) – number of errors made in the response (0 = correct response); not stated in the instruction; `source_task` (task id of the upstream record) – metadata: the task of the request
+**Parameters:** `n_errors` (0-6) – number of errors in the response (0 = correct response); not stated in the instruction. Perturbations make 0-3; for student responses it is the number found (exact: at most max_errors; semantic: not set, the teacher's count); `source_task` (task id of the upstream record) – metadata: the task of the request; `candidate` (perturbation, student) – metadata: where the response comes from: a controlled perturbation of the correct answer, or a real response of a student model (czech_gen/evaluation/student.py); `error_scheme` (exact, semantic) – the error types: exact (differences from the one correct answer) or semantic (content errors of a free-text response judged against the request and its texts: nepodložené tvrzení, rozpor se zdrojem, chybějící údaj, posun významu, mimo zadání, nadbytečný údaj, chybný formát, jazyková chyba)
 
 **Validation:** target – undoing the recorded errors gives the correct answer; uryvek is a span of its error region of the response; the number of errors is n_errors; typ from the enum. Format – schema valid; verbatim fields are substrings of the response. Metric – error detection precision/recall per type (matched by uryvek overlap and typ); binary accuracy correct vs. flawed.
 
@@ -7889,7 +7890,7 @@ Output:
 Žádné
 ```
 
-**Limitations:** Perturbations are simpler and more regular than natural model errors; responses of real models judged by a teacher are the planned complement. Errors are only those of the canonical answer's format and content: other valid answers (paraphrased summaries, other tie orders) are never shown as responses, so the task does not teach accepting them. A teacher-derived correct answer can itself be wrong.
+**Limitations:** Perturbations are simpler and more regular than natural model errors; real student responses (candidate student) complement them. In the exact route errors are differences from the one canonical answer, so it is used only for tasks without valid alternatives; valid alternative answers appear only in the student_teacher route, where the labels are one teacher's. A teacher-derived correct answer can itself be wrong.
 
 Related: `eval.refine`, `sum.faithfulness_check`, `tr.error_detect`
 
@@ -7900,15 +7901,16 @@ Given a task request, a response and optionally feedback naming its errors, retu
 | | |
 |---|---|
 | Priority / feasibility | P1 / high |
-| Inputs | `request`: the complete task prompt: instruction and input; `response`: a response, correct or with 1-3 errors; `feedback`: optional: the errors of the response, one per line (feedback=given) |
+| Inputs | `request`: the complete task prompt: instruction and input; `response`: a response, correct or with errors: a controlled perturbation (0-3) or a real student model's response (candidate student); `feedback`: optional: the errors of the response, one per line (feedback=given) |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. As eval.response_errors; the feedback is written from the known error records. |
 | Canonical target | `text` – The correct answer in the response's output format (the upstream record's rendering). |
 | Representations | **plain** (default) |
-| Generation | **deterministic** – The correct answer of the presented upstream record (see eval.response_errors); the feedback lists the recorded errors in fixed Czech templates. |
+| Generation | **deterministic** – The correct answer of the presented upstream record (see eval.response_errors); the feedback lists the recorded errors in fixed Czech templates. Student responses of the exact assessment are corrected to the correct answer the same way. |
+| Route `student_teacher` | **teacher** – A projection of an accepted eval.response_errors assessment of the student_teacher route (#36): a flawed response is corrected by exactly the assessment's fixes, a correct one is returned unchanged (feedback none), an unusable one (no local fix) gets the canonical upstream answer. With feedback given, the feedback is the teacher's sentences, one per error. Silver. |
 | Evaluation | reference – the correct answer is known; silver when the upstream record is a teacher record |
 | Benchmark candidate | no |
 
-**Parameters:** `n_errors` (0-3) – number of errors in the response; not stated; `feedback` (given, none) – whether the errors are listed in the input; with none the model finds them itself (a correct response is returned unchanged); `source_task` (task id of the upstream record) – metadata: the task of the request
+**Parameters:** `n_errors` (0-6) – number of errors in the response; not stated (perturbations make 0-3); `feedback` (given, none) – whether the errors are listed in the input; with none the model finds them itself (a correct response is returned unchanged); `source_task` (task id of the upstream record) – metadata: the task of the request; `candidate` (perturbation, student) – metadata: a controlled perturbation of the correct answer, or a real response of a student model; `error_scheme` (exact, semantic) – metadata: how the errors were found: exact differences from the one correct answer, or a teacher's semantic assessment (student_teacher route)
 
 **Validation:** target – undoing the recorded errors of the response gives the target; a response without errors is returned unchanged. Format – non-empty. Metric – exact match after format normalization; error-fix rate; rate of changes to correct parts.
 
@@ -7937,7 +7939,7 @@ Output:
 B, C, A
 ```
 
-**Limitations:** Only errors made by the perturbations are corrected; the target is the canonical answer, so a response that is correct in another valid way never occurs as input.
+**Limitations:** In the perturbation and exact student routes the target is the canonical answer, so a response that is correct in another valid way never occurs as input; only the student_teacher route keeps valid alternatives (one teacher's judgement).
 
 Related: `eval.response_errors`
 
