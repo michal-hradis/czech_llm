@@ -32,7 +32,8 @@ tasks:
         including hard cases such as "r. 1852", "12. března", "prof.") and edited text split with
         the sentence_splitter, kept only where splitter and UDPipe agree. Paragraph boundaries:
         documents with the paragraphs flag (Wikipedia, Wikisource, psp.cz); the original
-        blank-line breaks are the target. Sample passages rich in abbreviations and ordinal
+        blank-line breaks are the target; headings, list items and table rows are not
+        paragraphs and do not occur in the targets (#171). Sample passages rich in abbreviations and ordinal
         numbers (historical administrative text, psp.cz) at least 30 % of the time. Clauses (#28):
         one UD sentence of two or more contiguous clauses (main and subordinate clauses from the
         manual dependencies, the morph.syntax_constituents rules), cut where each clause begins.
@@ -98,6 +99,72 @@ tasks:
       also end a sentence ("… ř. z.") follow the UD convention (one period, sentence ends there).
     related: [corr.punctuation_restore, seg.topic_segment, seg.structure_restore]
 
+  - id: seg.chunk_boundaries
+    name: Hranice úseků v číslovaném textu
+    purpose: Given a text as numbered sentences, printed lines or paragraphs, name only the units where a new paragraph or a new topical section begins, optionally for chunks of a requested size. For chunking texts for retrieval, classification and other processing without copying them.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: items, description: "the text as numbered units in document order (sentences, printed lines or whole paragraphs), 60-1500 words; headings and paragraph breaks are removed"}
+    sources:
+      resources: [dataset_contemporary, dataset_historical, wikipedia_markup, sentence_splitter]
+      select: {text_origin: [born_digital, transcription, ocr_corrected]}
+      unit: multi_paragraph
+      length_words: [60, 1500]
+      notes: >-
+        The breaks are those of the source (#171, czech_gen/det/chunks.py). Paragraphs: consecutive
+        prose paragraphs of Wikipedia, web and news texts and Wikisource. Sections: consecutive
+        sections of Wikipedia articles (headings recognized by a heuristic) and Wikisource pages
+        (wikitext headings), with the headings removed. No documents are joined artificially. OCR
+        texts have no reliable breaks and are not used; unit=line imitates a printed column.
+    parameters:
+      - {name: level, values: [paragraph, section], default: section, description: "what begins at a boundary: a paragraph, or a section on another topic"}
+      - {name: unit, values: [sentence, line, paragraph], default: sentence, description: "what is numbered; paragraph only for level=section"}
+      - {name: chunk_words, values: [free, "100", "200", "300", "500"], default: free, description: "free = every break; a number = the subset of the breaks whose chunks are closest to that many words"}
+    canonical_target:
+      type: item_selection
+      notes: "selected = ids of the units that begin a chunk, without the first unit, in document order; [] when the text is one chunk."
+    representations:
+      default: ids
+      supported: [ids, json_ids]
+    generation:
+      method: deterministic
+      description: The source's breaks over the units of the window. For a chunk size, the breaks with the least sum of squared differences between the chunk lengths and the size (on a tie the fewest chunks).
+      resources: [sentence_splitter]
+    validation:
+      evaluation: {approach: [reference]}
+      target: [every chunk start follows a line break of the source, no break of the source is missing when no size is asked for]
+      format: [ids_from_candidates]
+      metric: [boundary F1 exact and with a one-sentence tolerance, WindowDiff / Pk, false-alarm rate on texts without a break]
+    edge_cases:
+      description: "A text that is one paragraph or one section: empty selection, output Žádný / []."
+      share: 0.08
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Text je rozdělený na očíslované části. Urči, u kterých začíná nové téma.", style: descriptive}
+      - {text: "Najdi hranice odstavců.", style: terse}
+      - {text: "Potřebuju text nasekat na tematicky ucelené kusy pro vyhledávání. Ve kterých místech ho mám rozdělit?", style: user_request}
+      - {text: "Text přišel o členění na odstavce. Zjisti, kde jednotlivé odstavce začínají.", style: descriptive}
+      - {text: "Urči místa, kde text přechází k jinému tématu.", style: terse}
+      - {text: "Rozčleň text na oddíly podle toho, o čem pojednávají, a uveď, kde každý další oddíl začíná.", style: explicit_output}
+      - {text: "Potřebuju v tomhle textu obnovit odstavce, poraď mi, kde mají začínat.", style: user_request}
+      - {text: "Rozčleň text na odstavce a uveď, kde každý další začíná.", style: explicit_output}
+    examples:
+      - input:
+          items: {"1": "Obec Lhota leží v údolí potoka Bělé, dvě hodiny cesty od Chrudimě.", "2": "Čítá 64 čísel a 412 obyvatelů.", "3": "Škola byla v obci zřízena roku 1787.", "4": "Nejprve se vyučovalo v chalupě, teprve roku 1846 byla vystavěna nová budova."}
+        parameters: {level: section, unit: sentence, chunk_words: free}
+        target: {selected: ["3"]}
+        representation: ids
+        output: "3"
+      - input:
+          items: {"1": "Rozhledna stojí na vrcholu od roku 1935.", "2": "Je vysoká 22 metrů a za dobré viditelnosti je z ní vidět až na Sněžku."}
+        parameters: {level: paragraph, unit: sentence, chunk_words: free}
+        target: {selected: []}
+        representation: ids
+        output: "Žádný"
+    limitations: Paragraph breaks are partly the author's choice and a source's sections are one valid division among several, so scoring needs a tolerance. The breaks of historical texts come only from Wikisource; OCR texts are not covered.
+    related: [seg.topic_segment, seg.split, seg.article_split]
+
   - id: seg.topic_segment
     name: Tematické členění textu s nadpisy
     purpose: Divide a text into topically coherent sections without changing its wording and optionally give each section a short heading (issue example "Rozděl text na tematicky souvislé úseky a pro každý vytvoř krátký nadpis. Zachovej přesné znění původních úseků.").
@@ -120,10 +187,10 @@ tasks:
         passages of different documents of the same genre and period concatenated (boundaries
         known), used for at most 25 % of the task and never in the benchmark. Historical
         benchmark items come from Wikisource / semANT-transcribed texts of 1800-1944.
-        Implemented (#34, czech_gen/det/sections.py): Wikisource pages whose wikitext marks the
-        headings (#28 line map); Wikipedia headings are unmarked plain lines in dataset v0.2, so
-        Wikipedia documents feed only the synthetic multi-document variant (titles none or
-        generated), whose share the run's source mixture sets.
+        Implemented (#34, #171, czech_gen/det/sections.py): Wikisource pages whose wikitext marks
+        the headings (#28 line map) and Wikipedia articles, whose headings are unmarked plain
+        lines recognized by a heuristic (short capitalised lines directly before prose). The
+        synthetic variant (titles none or generated) has the spec's synthetic_share.
     parameters:
       - {name: titles, values: [none, generated, original], default: generated, description: "original = the removed source headings are the reference titles (not available for the synthetic multi-document variant); generated = any short fitting heading"}
       - {name: n_segments, values: [given, free], default: free, description: "given = the instruction states the number of sections"}

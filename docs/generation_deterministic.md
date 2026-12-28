@@ -52,11 +52,12 @@ and article-split routes (`prod2_local*.yaml`, `prod2_teacher.yaml`;
 | `corr.ocr_flag` | `ocr_passages` → `ocr_reference` | The same target as `corr.ocr_correct`, rendered as flagged spans. | granularity word |
 | `ext.temporal_expressions` | `temporal_passages` → `temporal_spans` | The same construction with dates (full, month, year), relative day and year words, times, durations, periods and weekly repetition, plus numeric distractors. Spans of the requested types with `attrs.hodnota`; relative words resolved against `reference_date`, else null. | types (drawn: all five, datum, or 2–3 of them); resolve_relative; 8 % empty |
 | `seg.reorder` | `reorder_units` → `document_order_v2` | n consecutive units, shown in an order that is not the identity and keeps at most half of the items in place. The target is the document order. | unit sentence / paragraph / line (OCR lines); id_style; anchor_first |
-| `seg.split` | `split_units` → `gold_segments` | Segments joined into one line. **sentence:** UD gold sentences only, and only where every segment has at least 3 words and final punctuation. **paragraph:** the source's paragraph breaks. **clause** (#28): 2+ contiguous UD clauses of one sentence (`syntax.clauses`), the gaps between them only spaces, commas, semicolons or dashes, no quotation, colon or abbreviation; each segment runs to the next clause start. **input_layout ocr_lines:** the joined text laid out as an unhyphenated column of 30–60 characters (transform `column`); segments are checked against the input with whitespace collapsed. | unit sentence / paragraph / clause; input_layout single_line / ocr_lines (not with clause); a share of single sentences with an inner period |
+| `seg.split` | `split_units` → `gold_segments` | Segments joined into one line. **sentence:** UD gold sentences only, and only where every segment has at least 3 words and final punctuation. **paragraph:** the source's paragraph breaks. **clause** (#28): 2+ contiguous UD clauses of one sentence (`syntax.clauses`), the gaps between them only spaces, commas, semicolons or dashes, no quotation, colon or abbreviation; each segment runs to the next clause start. **input_layout ocr_lines:** the joined text laid out as an unhyphenated column of 30–60 characters (transform `column`); segments are checked against the input with whitespace collapsed. | unit sentence / paragraph / clause; input_layout single_line / ocr_lines (not with clause); a share of single sentences with an inner period. Paragraph segments are prose only, with a share of single paragraphs (#171) |
+| `seg.chunk_boundaries` | `chunk_units` → `chunk_starts` | 60–1,500 words as numbered units; the target is the numbers where a new paragraph or section begins, without the first unit. See [Text chunking](#text-chunking-171). | level section / paragraph; unit sentence / line / paragraph; chunk_words free / 100 / 200 / 300 / 500; a share without a break |
 | `seg.intruder` | `intruder_items` → `inserted_item` | 3–9 sentences of one paragraph, with one sentence inserted at a non-initial position. The inserted sentence comes from another document of the same split, period, genre and text origin, in another component. **unit paragraph** (#28): 3–6 paragraphs of 12–150 words, the intruder a paragraph of another document chosen the same way (easy only). | unit sentence / paragraph; difficulty easy, or hard (#136, see below); may_be_none with a share without an intruder |
 | `seg.insertion_point` | `insertion_gaps` → `removed_gap` | One sentence is removed, preferably one anchored by a connective or demonstrative. The remaining sentences are shown with the markers [1]…[n+1]. **unit paragraph** (#28): a middle paragraph of 3–5 removed, markers between paragraphs. | unit sentence / paragraph; may_be_none: a unit of another document, empty target |
 | `seg.unit_align` | `align_versions` → `aligned_units` | Version 1: 3–8 sentences of one paragraph (ids 1, 2, …). Version 2 (ids A, B, …): the same text as source spans, resegmented (sentences merged 2:1 or split after a comma, semicolon, colon or dash 1:2) or laid out as lines of 35–70 characters (n:m), with OCR noise or stripped diacritics as a recorded transform of every unit, one or two units moved, 0–2 units left out and 0–2 sentences (lines) of another document added. Units correspond when their spans overlap (see [Unit alignment and continuation](#unit-alignment-and-continuation-28)). With `unit` paragraph (#14) version 1 is 3–5 paragraphs, merged or split at sentence ends, or cut into page-like chunks of 40–90 words. Run config `configs/generation/det_align.yaml`. | segmentation same / resegmented / lines; noise none / ocr / diacritics; reordered; allow_unaligned; unit sentence / paragraph; no plain copy |
-| `seg.topic_segment` | `topic_sections` → `topic_segments` | **Wikisource:** 1–6 consecutive sections of a page whose wikitext marks the headings, with the headings removed; wrapped prose paragraphs collapsed to one line each, paragraph breaks kept (one a line) or removed. Only topical headings are used (not "I.", "Článek 3", "Obsah", "Poznámky"; a leading "II. " or "§ 4 " is dropped). **Synthetic:** a sampled Wikipedia document and 1–3 others of the same period, genre and text origin give 1–3 whole paragraphs each, joined; the document changes are the breaks. See [Document segmentation](#document-segmentation-34). Teacher titles: `topic_titles_teacher` ([teacher_generation_ext.md](teacher_generation_ext.md)). | titles none / original (Wikisource only); n_segments free / given (n_sections stated); paragraph_breaks; 7 % one section |
+| `seg.topic_segment` | `topic_sections` → `topic_segments` | **Wikisource:** 1–6 consecutive sections of a page whose wikitext marks the headings, with the headings removed; wrapped prose paragraphs collapsed to one line each, paragraph breaks kept (one a line) or removed. Only topical headings are used (not "I.", "Článek 3", "Obsah", "Poznámky"; a leading "II. " or "§ 4 " is dropped). **Synthetic:** a sampled Wikipedia document and 1–3 others of the same period, genre and text origin give 1–3 whole paragraphs each, joined; the document changes are the breaks. See [Document segmentation](#document-segmentation-34). Teacher titles: `topic_titles_teacher` ([teacher_generation_ext.md](teacher_generation_ext.md)). | titles none / original (not for synthetic); n_segments free / given (n_sections stated); paragraph_breaks; 7 % one section |
 | `seg.section_type` | `typed_blocks` → `markup_block_types` | 3–12 consecutive blocks of a Wikisource page with marked headings or list items; the type of each from the markup (nadpis, položka seznamu shown with its "•" or number, hlavní text). The label set adds 1–3 distractor types that never occur in a transcription (popisek, inzerát, …) and ends with `jiné`; a present type left out (`omit_share` 0.2) makes its blocks `jiné`. | label_set_kind default_pool_subset / user_defined (other wordings with definitions); 8 % blocks of one type |
 | `seg.article_split` | `page_fragments` → `page_articles` | A synthetic page: OCR line runs of 2–6 semANT periodical documents (different components, same period, genre and text origin) joined in reading order. The first may start and the last may end inside a sentence; the others start and end at sentence ends; runs with a blank line, a separator, a headline-like or list-like line inside are refused; some items end with " —". The fragments are the segments. | page_kind synthetic; titles none; 8 % one fragment |
 | `seg.continuation_select` | `continuation_candidates` → `original_continuation` | 2–5 sentences of a paragraph as the context; the next 1–2 sentences are the original continuation among 2–5 candidates of as many sentences and 0.6–1.6 times its length, from other documents of the same kind and/or other places of the same document (not adjacent). The target is the candidate whose span starts right after the context. With `unit` paragraph (#14) the context is 1–2 paragraphs and the candidates whole paragraphs; `similar_documents` draws BM25-ranked hard distractors. | distractors other_documents / same_document / mixed / similar_documents; unit sentences / paragraph; may_be_none with a share (none_share 0.15) without the continuation |
@@ -611,10 +612,10 @@ runs the titles teacher).
 
 - **Where the boundaries come from.** seg.topic_segment and seg.section_type use the Wikisource
   line map of #28 (`structure.structure_index`): lines matched to the headings and list items of
-  the page's wikitext, ambiguous matches unreliable. Wikipedia headings are unmarked plain lines
-  in dataset v0.2, so they are not gold (#28); Wikipedia documents feed only the synthetic
-  multi-document variant of seg.topic_segment, which the catalogue caps at 25 % (the run's
-  source mixture sets the share; `titles=original` is refused there). seg.article_split uses
+  the page's wikitext, ambiguous matches unreliable. Wikipedia headings are unmarked plain lines;
+  seg.topic_segment recognizes them by a heuristic (#171, below). Its synthetic multi-document
+  variant is capped at 25 % by the catalogue (`synthetic_share`, default 1 as in the configs
+  before #171; `titles=original` is refused there). seg.article_split uses
   synthetic pages only: semANT documents in v0.2 are about 1600-word line excerpts without
   article grouping, so a real page's article boundaries are unknown.
 - **What is checked.** The segments reproduce the input exactly (whitespace between segments
@@ -629,6 +630,29 @@ runs the titles teacher).
   inside one excerpt is possible and not labelled. No teacher labels for seg.section_type
   (introductions, conclusions, captions on real pages) and no real pages for
   seg.article_split.
+
+## Text chunking (#171)
+
+`czech_gen/det/chunks.py`; `configs/generation/chunks_smoke.yaml`, `prod5_chunks.yaml`.
+
+- **Task.** `seg.chunk_boundaries` numbers the sentences, printed lines or paragraphs of a text and
+  asks only for the numbers where a new chunk begins. The model does not copy the text, so long
+  inputs are cheap and the wording cannot change.
+- **Boundaries.** Level *paragraph*: consecutive prose paragraphs of Wikipedia, BUT-LCC and
+  Wikisource. Level *section*: consecutive sections of Wikipedia articles and Wikisource pages, with
+  the headings removed. Documents are never joined. Asking for both levels means two requests.
+- **Wikipedia headings** have no markup. One or two short capitalised lines without final
+  punctuation, after prose and directly before prose, are a heading. A section with any other
+  non-prose line (list, table, formula) is not used, nor are "Literatura", "Reference" and the like.
+- **Chunk size.** With `chunk_words`, the target is the subset of the real breaks whose chunk lengths
+  have the least squared difference from the size. The text must have at least 1.5 times that many
+  words.
+- **Paragraph filter.** `seg.split` with unit paragraph uses the same prose test. Before it, about
+  45 % of the paragraph records had a target that was very short or did not end like a sentence.
+  `scripts/paragraph_drop_list.py` lists the older records that fail it, for `drop_records` of an export.
+- **Limits.** Historical breaks come only from Wikisource, mostly paragraphs: few of its pages have
+  usable sections. OCR pages have no reliable breaks. Dialogue in fiction gives a paragraph per
+  utterance. A source's division is one of several valid ones, so scoring needs a tolerance.
 
 ## Exact lexical search and delimited spans (#28)
 

@@ -317,6 +317,15 @@ seeds:
     0: {states: [label_set]}
   seg.reorder:
     0: {when: {unit: [sentence]}}
+  seg.chunk_boundaries:
+    0: {when: {level: [section]}}
+    1: {when: {level: [paragraph]}}
+    2: {when: {level: [section]}}
+    3: {when: {level: [paragraph]}}
+    4: {when: {level: [section]}}
+    5: {when: {level: [section]}}
+    6: {when: {level: [paragraph]}}
+    7: {when: {level: [paragraph]}}
   seg.topic_segment:
     0: {when: {titles: [generated, original]}}
     1: {when: {titles: [none]}}
