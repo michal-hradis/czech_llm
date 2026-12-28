@@ -185,7 +185,24 @@ tasks:
   corr.spelling_correct:
     empty: true
     partition: {}
-    stated: []
+    core_defaults: {correct_only: [all]}    # #136: the cores asking to correct everything serve correct_only all only
+    stated:
+      # correct_only (#136): only one kind of error is corrected, the others stay
+      - param: correct_only
+        when: {correct_only: [orthography]}
+        text: ["Oprav jen pravopisné chyby (i/y, mě/mně, s-/z-, ú/ů, bě/bje apod.); překlepy a chyby ve velkých písmenech ponech, jak jsou.",
+               "Zajímají mě pouze chyby v pravopisu, jako i/y nebo mě/mně. Překlepy ani velká a malá písmena neopravuj.",
+               "Uprav jen chyby proti pravopisným pravidlům (vyjmenovaná slova, mě/mně, předpony s-/z-, ú/ů); vše ostatní, i překlepy, nech beze změny."]
+      - param: correct_only
+        when: {correct_only: [typos]}
+        text: ["Oprav jen překlepy (přehozená, chybějící nebo navíc napsaná písmena); pravopisné chyby jako i/y a chyby ve velkých písmenech ponech.",
+               "Zajímají mě pouze překlepy z psaní na klávesnici. Pravopis (i/y, mě/mně) ani velká písmena neopravuj.",
+               "Uprav jen slova zkomolená překlepem; ostatní chyby nech, jak jsou."]
+      - param: correct_only
+        when: {correct_only: [capitalization]}
+        text: ["Oprav jen chyby ve velkých a malých písmenech; ostatní chyby (překlepy, i/y apod.) ponech, jak jsou.",
+               "Zajímají mě pouze velká a malá písmena. Překlepy ani jiné pravopisné chyby neopravuj.",
+               "Uprav jen psaní velkých a malých písmen, nic jiného neměň, ani když je to chybně."]
     unstated: {error_types: the kinds of errors injected; the instruction asks to correct every error, n_errors: the input shows it}
     renderings:
       exclude: {flagged_spans: the cores ask to correct; flagging without correcting is corr.ocr_flag}

@@ -1227,13 +1227,13 @@ Correct misspellings and typos in contemporary Czech (i/y, s/z prefixes, mě/mn�
 | Priority / feasibility | P1 / high |
 | Inputs | `text`: contemporary passage |
 | Sources | resources: `dataset_contemporary`, `akces_gec`, `align_tool`; select: period: 1990-2009, 2010+; text_origin: born_digital, transcription; unit: passage; length: 5–200 words. Synthetic: clean edited text (Wikipedia, news) corrupted with a rule-based model of typical Czech spelling errors (i/y after obojetné souhlásky, vyjmenovaná slova, mě/mně, s-/z-, bje/bě, ú/ů, capitalization, keyboard typos, doubled/missing letters). Real: the spelling subset of AKCES-GEC/GECCC edits. Discussion texts (BUT-LCC idnes_comments) are good real inputs but need a teacher target. |
-| Canonical target | `text_edit` – Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography. |
+| Canonical target | `text_edit` – Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography. With correct_only, the target text keeps the errors of the other kinds and the edits are those of the requested kind. |
 | Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans, inline_edit_markup |
 | Generation | **deterministic** – Corrupt clean text with typed error rules; the target is the clean text and the edits are the inverse of the corruption. AKCES-GEC edits of spelling type are used as is. |
 | Evaluation | reference |
 | Benchmark candidate | yes (contemporary) |
 
-**Parameters:** `error_types` (typos, orthography, capitalization, all); `n_errors` (0-8)
+**Parameters:** `error_types` (typos, orthography, capitalization, all); `n_errors` (0-8) – the errors in the input (all kinds); `correct_only` (all, typos, orthography, capitalization) – #136 scope variant: only the errors of this kind are corrected, the others stay as they are (error_types all; the input has at least one error of another kind; possibly none of the requested kind = unchanged). Stated in the instruction
 
 **Validation:** target – corrupted words are not valid alternative forms (check against morfflex; e.g. "byli"/"bily" both exist -> only if context disambiguates). Format – representation checks. Metric – word-level precision/recall of corrections; ERRANT-style F0.5.
 
@@ -1244,6 +1244,9 @@ Correct misspellings and typos in contemporary Czech (i/y, s/z prefixes, mě/mn�
 - „Oprav pravopisné chyby a překlepy. Nic jiného neměň.“ *(terse)*
 - „Zkontroluj pravopis následujícího textu. Opravuj jen pravopis a překlepy, ne styl ani slovosled. Pokud je text v pořádku, napiš BEZ ZMĚN.“ *(explicit_output)*
 - „Projdi text a oprav v něm překlepy a pravopisné chyby, aniž bys měnil cokoli dalšího.“ *(descriptive, held out)*
+- „V textu jsou chyby různého druhu. Oprav jen ty, o které tě žádám níže, a jinak text ponech přesně, jak je.“ *(descriptive)*
+- „Oprav jen vybraný druh chyb.“ *(terse)*
+- „Potřebuju v tomhle textu opravit jen jeden druh chyb, ostatní chci nechat být.“ *(user_request)*
 
 **Example 1** (representation `edit_list`; error_types: all; n_errors: 2):
 

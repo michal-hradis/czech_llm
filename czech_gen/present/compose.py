@@ -492,6 +492,11 @@ class Presenter:
         fills = values or {}
         required = tspec.get("core_placeholders") or []
         defaults = tspec.get("core_defaults") or {}
+        if defaults:
+            # a record made before a core_defaults parameter existed has its catalogue default (#136)
+            cat_defaults = {p["name"]: p["default"] for p in self.cat.task(rec["task_id"]).get("parameters") or []
+                            if "default" in p}
+            vals = {**{k: cat_defaults[k] for k in defaults if k not in vals and k in cat_defaults}, **vals}
         out = []
         for c in self.cores(rec["task_id"]):
             if not matches(c.get("when"), vals):
