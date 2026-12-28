@@ -1,0 +1,57 @@
+# Production linked-pair routes of #35 (czech_gen/rag/multihop.py, complementary.py), decided on
+# the wave-2 local trial (rag_multihop_trial_local.yaml, 450 pairs; docs/generation_rag.md):
+#   pairs (intermediate ret.query_generate, multi_hop_teacher v5 / multi-hop-3) ->
+#   sem.multi_passage_qa bridge / comparison / temporal (grounded_answer_teacher v3 / grounded-1,
+#     strict agreement with the pair answer, single-passage ablation on, 20 % missing_pair) ->
+#   ret.evidence_select (evidence_select_teacher v1 / grounded-1: nezbytná / zastupitelná /
+#     nepodstatná, a repeated fact from another document verified by two grounded answers).
+# Iterative search (ret.evidence_sufficiency route iterative) is not here: its premise ("the first
+# search did not find it") was false for 84 % of found_first and all nothing steps in the trial.
+# Teacher: Gemma 4 31B IT FP8 (local; any source class may be loaded, the pairs are Wikipedia).
+#
+#   scripts/gen_chain.sh configs/generation/prod5_multihop.yaml $CZECH_CORPUS_DATA/generation/prod5-multihop "" 4
+name: prod5-multihop
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 3508
+source_rules: [wikipedia_body]
+pool: {sources: [wikipedia, wikisource, psp]}
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 32                 # the shared local teacher; raise for a dedicated campaign server
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  # 9k pairs: ~75 % accepted in the trial (comparison lower with the numeric gate)
+  ret.query_generate:
+    n: 9000
+    sampler: multi_hop_pair
+    generator: multi_hop_teacher
+    select: {source: [wikipedia]}
+    length_words: [40, 300]
+    pair_words: [40, 120]
+    reasonings: {bridge: 5, comparison: 2, temporal: 3}
+    parameters: {n_queries: 1, style: question, query_intent: multi_hop}
+  # 5k: ~75 % of instances accepted in the trial; next to 4-6k aggregation records of prod_rag /
+  # prod3-topup-rag, so linked reasoning becomes about half of sem.multi_passage_qa
+  sem.multi_passage_qa:
+    n: 5000
+    from_task: ret.query_generate
+    sampler: multi_hop_from_pair
+    generator: grounded_answer_teacher
+    parameters: {n_passages: {choice: {3: 1, 4: 2, 5: 1}}, reasoning: {choice: {bridge: 2, comparison: 1, temporal: 2}}}
+    insufficient_share: 0.2
+    select: {source: [wikipedia, wikisource, psp]}
+    length_words: [40, 150]
+    retrieval_docs: 8000
+  # 2k: a new task; the redundant construction depends on finding a repeated fact elsewhere
+  ret.evidence_select:
+    n: 2000
+    from_task: sem.multi_passage_qa
+    sampler: evidence_select_from_multihop
+    generator: evidence_select_teacher
+    redundant_share: 0.6
+    pair_words: [30, 120]
+    select: {source: [wikipedia]}
