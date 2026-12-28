@@ -31,7 +31,7 @@ from __future__ import annotations
 import re
 
 from czech_bench.silver import BM25, terms
-from czech_bench.text import split_sentences, words
+from czech_bench.text import WORD_RE, split_sentences, strip_diacritics, words
 from czech_corpus.utils import guess_language
 
 from . import units
@@ -112,7 +112,7 @@ def _paragraphs(text: str) -> list[str]:
 
 
 def _sentences(text: str) -> int:
-    return len(split_sentences(text))
+    return units.count_sentences(text)
 
 
 # ============================================================================ ext.ner
@@ -191,7 +191,7 @@ class NerPassage(GenericSampler):
 
 class NerTeacher(TeacherGenerator):
     name = "ner_teacher"
-    version = "3"
+    version = "4"           # 4: anchoring through OCR line-break hyphens, glued tokens, per-entity numbers (#66)
     prompt_version = "ner-2"
     max_output_tokens = 2000
     SUPPORTED = {"label_set": ("all", "subset"), "allow_nested": (False, True), "dedup": ("types", "occurrences")}
@@ -266,7 +266,7 @@ class NerTeacher(TeacherGenerator):
 # ============================================================================ sum.abstractive
 
 LENGTH_EN = {"one_sentence": "in exactly one sentence", "2-3_sentences": "in two or three sentences",
-             "max_50_words": "in at most 50 words", "max_100_words": "in at most 100 words",
+             "max_50_words": "in at most 50 words (aim for about 45 words, so that it stays within the limit)", "max_100_words": "in at most 100 words",
              "max_200_words": "in at most 200 words"}
 AUDIENCE_EN = {"none": "", "general": "Write for a general adult reader.",
                "expert": "Write for an expert reader; keep the technical terms.",
@@ -292,8 +292,8 @@ TEXT:
 
 class SummaryTeacher(TeacherGenerator):
     name = "summary"
-    version = "3"
-    prompt_version = "sum-1"
+    version = "4"
+    prompt_version = "sum-2"        # 2: max_50_words aims at about 45 words (#66)
     max_output_tokens = 600
     SUPPORTED = {"language_of_summary": ("cs",)}
     REQUIRED_PARAMS = ("length",)
@@ -483,8 +483,10 @@ STYLE_Q = {"keywords": "keyword queries as typed into a search box (a name, a ti
            "mixed": "a mix of keyword queries and natural questions"}
 OVERLAP_Q = {"allowed": "Write the queries as real users would: they may use words, names, exact titles or "
                         "phrases of the passage, and may be short or long.",
-             "avoid": "Use your own words: no content word of the passage may appear in a query (names of "
-                      "persons and places excepted); describe the information instead."}
+             "avoid": "Use your own words: no content word of the passage may appear in a query, not even in "
+                      "another form or as the beginning of a longer word (proper names and numbers "
+                      "excepted); use synonyms and describe the information instead. This is checked "
+                      "automatically, and queries that break it are discarded."}
 QUERY_PROMPT = """The Czech passage below comes from a collection of Czech documents (contemporary,
 historical or OCR-scanned, so OCR errors are possible). Write {n} different realistic search queries in
 Czech that a user of a search engine or digital library might type, for which this passage is a
@@ -493,12 +495,19 @@ relevant result: it contains the answer or the requested information.
 Requirements:
 - Style: {style}.
 - Specific: each asks for a particular fact or piece of information, not just the general topic,
-  and makes sense without seeing the passage (name the person, place or event).
-- Answerable from the passage alone; do not rely on outside knowledge.
+  and makes sense on its own, without seeing the passage (name the person, place or event): a
+  user could search for exactly this.
+- Answerable from the passage alone; do not rely on outside knowledge. Keep the facts and
+  relations of the passage exactly: do not reverse who did what to whom, and do not change names,
+  dates or numbers.
 - {overlap}
 - The queries ask for different information.
 - For each query quote the evidence from the passage exactly: one or more verbatim passages (a
-  sentence or a part of one) that contain the answer.{style_field}
+  sentence or a part of one) that contain the answer, copied character for character. If the
+  answer is spread over several sentences, give one quote per sentence. The evidence is text of
+  the passage, never the query or an answer in your own words. Example: for a passage with "Stavbu
+  vedl Petr Parléř.", the query "kdo vedl stavbu Karlova mostu" has the evidence ["Stavbu vedl
+  Petr Parléř."].{style_field}
 
 PASSAGE:
 <<<
@@ -508,16 +517,115 @@ PASSAGE:
 JSON: {"queries": [{"query": "...", "evidence": ["..."]{style_json}}]}"""
 
 
+AVOID_EXTRA = 3          # lexical_overlap=avoid: queries asked beyond n_queries, the first compliant n are kept
+
+
+# a query that points at the passage ("tento předpis", "v textu") instead of naming what it asks about:
+# the usual way out of lexical_overlap=avoid, and not a query that makes sense without the passage
+DEICTIC = re.compile(r"\b(?:tent[oa]|tat[oa]|toto|tyto|tito|těchto|tohoto|této|tomto|touto|tímto|těmito|těmto|"
+                     r"text[ua]?|textem|článk[uy]|úryvk[uy]|pasáž[ie]?)\b", re.I)
+
+
+# Czech inflectional endings (case- and diacritics-folded), longest first: what `stem` strips so that
+# "hrob"/"hrobem", "zemřel"/"zemřela" or "pohřeb"/"pohřbem" (not: vowel alternation) compare equal
+_ENDINGS = sorted(set("""a e i o u y ou em am ach ami ich imi ym ymi eho emu ove ovi ova ovo ovy ech um
+                  ata aty at ete eti ety ence enci ama ami ujes uje ujeme ujete uji ovat oval ovala ovali
+                  ovalo ovaly al ala ali alo aly il ila ili ilo ily el ela eli elo ely it et ime ite ame ate
+                  eji aji ni nim nich""".split()), key=len, reverse=True)
+_OPENERS = " \t\r\"'„“”‚‘’»«([{*•–—-"
+
+
+# function words beyond czech_bench.silver's stop list (folded): interrogatives, pronouns and
+# auxiliaries that every query uses and that the instruction ("no word of the passage") does not mean
+_ADJ = ("y", "a", "e", "eho", "emu", "em", "ym", "ou", "ych", "ymi", "i")
+_FUNCTION = ({s + e for s in ("jak", "kter", "nekter", "kazd", "zadn", "jin", "tak", "cel", "vsechn") for e in _ADJ}
+             | set("""kolik kolika kolikrat proc kdyz jeste take velmi pouze jiz uz nim nimi nich nemu jim jimi jej
+                   jeji jemu sve svuj sveho svych svym svou sva svymi svemu byt bude budou byly mit ma maji mel
+                   mela meli melo mely muze mohou mohl mohla lze jsou neni nebo ani tedy kdo kde kdy cim cem
+                   koho komu nej nejen""".split()))
+
+
+def _fold(w: str) -> str:
+    return strip_diacritics(w.casefold())
+
+
+def _stem(f: str) -> str:
+    """A folded word without its inflectional ending (at least 3 letters stay)."""
+    for e in _ENDINGS:
+        if f.endswith(e) and len(f) - len(e) >= 3:
+            return f[:-len(e)]
+    return f
+
+
+def _stems(f: str) -> set[str]:
+    """The stem of a folded word and its forms under the two common Czech alternations: a movable
+    e before the last consonant (obec/obci, pohřeb/pohřbu) and ů/o in the last syllable (dům/domu)."""
+    st = _stem(f)
+    out = {st}
+    if len(st) >= 4 and st[-2] == "e" and st[-1] not in "aeiouy":
+        out.add(st[:-2] + st[-1])
+    if len(st) >= 3 and st[-2] == "u" and st[-1] not in "aeiouy":
+        out.add(st[:-2] + "o" + st[-1])
+    return out
+
+
+def _related(a: str, b: str) -> bool:
+    """Two folded content words are one word for lexical_overlap=avoid: a shared stem (`_stems`), the
+    same first six letters (the index term, czech_bench.silver.terms), or a stem of five or more
+    letters that begins the other word (a derivation or a compound starting with it: "železnic" in
+    "železničář")."""
+    sa, sb = _stems(a), _stems(b)
+    return (bool(sa & sb) or a[:6] == b[:6]
+            or any(len(x) >= 5 and b.startswith(x) for x in sa) or any(len(x) >= 5 and a.startswith(x) for x in sb))
+
+
+def _names(s: str) -> set[str]:
+    """Words capitalized inside a sentence of s (not first in a sentence, a line or the text),
+    casefolded: names; a capital at the start of a sentence says nothing."""
+    out = set()
+    for m in WORD_RE.finditer(s):
+        w = m.group()
+        if not w[:1].isupper():
+            continue
+        prev = s[:m.start()].rstrip(_OPENERS)
+        if prev and prev[-1] not in ".!?:;…\n" and "\n" not in s[len(prev):m.start()]:
+            out.add(w.casefold())
+    return out
+
+
+def shared_terms(query: str, text: str) -> list[str]:
+    """The query's content words (folded) that are a word of the passage in the sense of
+    lexical_overlap=avoid (`_related`: same stem after an inflectional ending, same first six
+    letters, or a stem of five or more letters starting the other word), leaving out numbers, short
+    and function words (czech_bench.silver.terms) and names: words capitalized inside a sentence of
+    the passage or of the query and never written in lower case in the passage. A capital at the
+    start of a sentence is not a name. Not caught: other alternations and suppletion (zemřel /
+    zemřít), compounds whose passage word is not their first part, names written only at the start
+    of sentences and of the query (a false positive)."""
+    lower = {w.casefold() for w in words(text) if w[:1].islower()}
+    exempt_text, exempt_query = _names(text) - lower, _names(query) - lower
+
+    def content(s, exempt):
+        return {_fold(w) for w in words(s)
+                if w.casefold() not in exempt and not any(c.isdigit() for c in w) and terms(w)
+                and _fold(w) not in _FUNCTION}
+    passage = content(text, exempt_text)
+    return sorted(q for q in content(query, exempt_text | exempt_query) if any(_related(q, t) for t in passage))
+
+
 class QueryTeacher(TeacherGenerator):
     name = "query_teacher"
-    version = "4"
-    prompt_version = "query-3"
+    version = "7"            # 6: shared_terms by stem, names only inside a sentence (#136 review); 7: + #66 prompt
+    prompt_version = "query-6"      # #66 query-4 (exact evidence example, facts and relations kept, standalone) + #136 query-5
     max_output_tokens = 800
     SUPPORTED = {"query_intent": ("factual",)}   # document-free intents: topic_bundle (rag/topics.py)
     checks = ("exactly n_queries non-empty, distinct queries",
               "each query has one or more evidence quotes, each found verbatim in the passage",
-              "style=mixed: the teacher's style (keywords / question) of each query, kept in the target")
-    diagnostics = ("lexical_overlap=avoid: content words shared with the passage (a note, not a gate)",)
+              "style=mixed: the teacher's style (keywords / question) of each query, kept in the target",
+              "lexical_overlap=avoid: n_queries + 3 asked; the first n_queries sharing no content word with "
+              "the passage (shared_terms: same stem after an inflectional ending, movable e or ů/o; same "
+              "first six letters; a stem of 5+ letters starting the other word; names inside a sentence and "
+              "numbers excepted) nor point at it ('tento předpis', 'v textu') are kept, fewer is a reject")
     limitations = ("style, specificity and answerability are the teacher's; assessed on the pilot sample (#8)",
                    "no retriever check that the passage ranks in the top 10 of its split",
                    "relevance_grades grades the passage again for the query it is used with")
@@ -528,7 +636,7 @@ class QueryTeacher(TeacherGenerator):
     def request(self, inst):
         p = inst["parameters"]
         mixed = p.get("style", "mixed") == "mixed"
-        prompt = fill(QUERY_PROMPT, n=p.get("n_queries", 3), style=STYLE_Q[p.get("style", "mixed")],
+        prompt = fill(QUERY_PROMPT, n=self.n_asked(p), style=STYLE_Q[p.get("style", "mixed")],
                       overlap=OVERLAP_Q[p.get("lexical_overlap", "allowed")], text=inst["input"]["text"],
                       style_field='\n- For each query say whether it is a keyword query ("keywords") or a question '
                                   '("question").' if mixed else "",
@@ -536,6 +644,27 @@ class QueryTeacher(TeacherGenerator):
         return {"messages": [{"role": "system", "content": SYSTEM_JSON}, {"role": "user", "content": prompt}],
                 "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
                 "temperature": self.temperature}
+
+    @staticmethod
+    def n_asked(p: dict) -> int:
+        return int(p.get("n_queries", 3)) + (AVOID_EXTRA if p.get("lexical_overlap", "allowed") == "avoid" else 0)
+
+    @staticmethod
+    def selected(inst: dict, qs: list[dict]) -> list[dict]:
+        """The teacher's queries that make the target: for lexical_overlap=avoid the first
+        n_queries that share no index term with the passage and do not point at it (#136: enforced,
+        not a note; fewer is a reject), otherwise all of them."""
+        p, text = inst["parameters"], inst["input"]["text"]
+        if p.get("lexical_overlap", "allowed") != "avoid":
+            return qs
+        n = int(p.get("n_queries", 3))
+        ok = [q for q in qs if isinstance(q.get("query"), str) and q["query"].strip()
+              and not shared_terms(q["query"], text) and not DEICTIC.search(q["query"])]
+        if len(ok) < n:
+            shared = sorted({t for q in qs if isinstance(q.get("query"), str) for t in shared_terms(q["query"], text)})
+            raise Reject(f"{len(ok)} of {len(qs)} queries avoid the passage's words and name what they ask "
+                         f"about, {n} required (shared: {', '.join(shared[:8])})")
+        return ok[:n]
 
     def parse(self, inst, output):
         d, notes = parse_json(output)
@@ -547,12 +676,12 @@ class QueryTeacher(TeacherGenerator):
         p, text = inst["parameters"], inst["input"]["text"]
         n = int(p.get("n_queries", 3))
         problems = []
-        if len(qs) != n:
+        if p.get("lexical_overlap", "allowed") == "avoid":
+            qs = self.selected(inst, qs)
+        elif len(qs) != n:
             problems.append(f"{len(qs)} queries given, exactly {n} required")
         items, styles = [], []
         mixed = p.get("style", "mixed") == "mixed"
-        names = {w.casefold() for w in words(text) if w[:1].isupper()}
-        src_terms = set(terms(" ".join(w for w in words(text) if w.casefold() not in names)))
         for q in qs:
             query, ev = q.get("query"), q.get("evidence", q.get("answer_sentence"))
             if not isinstance(query, str) or not query.strip():
@@ -564,10 +693,6 @@ class QueryTeacher(TeacherGenerator):
                 problems.append(f"{query!r} needs one or more evidence quotes")
             elif not all(find(text, e.strip().strip('„“"')) for e in ev):
                 problems.append(f"an evidence quote of {query!r} is not quoted exactly from the passage")
-            if p.get("lexical_overlap", "allowed") == "avoid":
-                shared = sorted(set(terms(" ".join(w for w in words(query) if w.casefold() not in names))) & src_terms)
-                if shared:
-                    self.note(f"diagnostic: lexical_overlap=avoid query shares {', '.join(shared[:5])}")
             if mixed:
                 if q.get("style") not in ("keywords", "question"):
                     problems.append(f'{query!r} needs "style": "keywords" or "question"')
@@ -777,11 +902,35 @@ class RelevanceGrades(TeacherGenerator):
 GRADE_OF = {"relevantní": 2, "částečně relevantní": 1, "nerelevantní": 0}
 
 
+def top_k_values(grades: dict) -> list[int]:
+    """The k of a top_k cutoff that are well defined by the grades (#136): the number of candidates
+    graded at least 2 or at least 1, when it is neither 0 nor all of them. The k-th and the
+    (k+1)-th candidate then differ in grade, so the returned set does not depend on how ties are
+    broken."""
+    n = len(grades)
+    return sorted({k for k in (sum(1 for g in grades.values() if g >= t) for t in (2, 1)) if 0 < k < n})
+
+
+def cut_ranking(ranked: list, grades: dict, cutoff: str, k: int | None = None) -> list:
+    """The ranked ids a cutoff keeps (#136): relevant_only = the candidates graded at least 1
+    (possibly none); top_k = the first k (k from top_k_values, so the set is unambiguous)."""
+    if cutoff == "relevant_only":
+        return [c for c in ranked if grades[c] >= 1]
+    if cutoff == "top_k":
+        if k not in top_k_values(grades):
+            raise ValueError(f"top_k: k={k} does not fall on a grade boundary")
+        return list(ranked[:k])
+    return list(ranked)
+
+
 class RerankFromRelevance(Sampler):
     """ret.rerank instances with the same query and candidates as an accepted graded
-    ret.relevance_classify record (the target is a projection of its grades, no teacher call)."""
+    ret.relevance_classify record (the target is a projection of its grades, no teacher call).
+    A configured cutoff (relevant_only, top_k) applies to listwise items; top_k draws k among
+    the grade boundaries of the graded record (top_k_values) and falls back to no cutoff when
+    there is none (all candidates of one grade)."""
     name = "rerank_from_relevance"
-    version = "1"
+    version = "2"
 
     def make_derived(self, ctx, task, spec, rec, stratum):
         if rec["parameters"].get("label_set") == "binary" or rec["parameters"].get("criteria", "none") != "none":
@@ -793,7 +942,16 @@ class RerankFromRelevance(Sampler):
         mode = "pairwise" if n == 2 else "listwise"
         if not (_allowed(spec, task, "mode", mode) and _allowed(spec, task, "n_candidates", n, explicit=True)):
             return None                           # the record cannot give the configured mode / size
-        params = ctx.parameters(task, spec, doc, mode=mode, n_candidates=n, cutoff="none")
+        params = ctx.parameters(task, spec, doc, mode=mode, n_candidates=n)
+        params.setdefault("cutoff", "none")
+        if mode == "pairwise":
+            params["cutoff"] = "none"
+        if params["cutoff"] == "top_k":
+            ks = top_k_values({c: GRADE_OF[v[0]] for c, v in rec["target"]["per_item"].items()})
+            if ks:
+                params["k"] = ctx.rng(task["id"], "k", rec["record_id"]).choice(ks)
+            else:
+                params["cutoff"] = "none"
         return make_instance(task_id=task["id"], parameters=params, input=rec["input"], sources=rec["sources"],
                              sampler=self.info(), seed=ctx.seed, derived=rec["derived"],
                              strata={**stratum, "from_record": rec["record_id"]})
@@ -801,11 +959,12 @@ class RerankFromRelevance(Sampler):
 
 class RankFromGrades(LocalGenerator):
     """ranked = candidates by grade (2, 1, 0); within a grade in presentation order, which is
-    arbitrary: ties are equally valid orders (the grades are part of the target)."""
+    arbitrary: ties are equally valid orders (the grades are part of the target). With a cutoff,
+    only the candidates it keeps (cut_ranking): relevant_only those graded at least 1, top_k
+    the first k (`cutoff` in the target is k)."""
     name = "rank_from_grades"
-    version = "1"
+    version = "2"
     method = "deterministic"
-    SUPPORTED = {"cutoff": ("none",)}
 
     def generation_for(self, inst):
         """The projection names the graded record and the teacher that graded it."""
@@ -825,13 +984,36 @@ class RankFromGrades(LocalGenerator):
         grades = {cid: GRADE_OF[up["target"]["per_item"][cid][0]] for cid in inst["input"]["candidates"]}
         order = list(inst["input"]["candidates"])
         ranked = sorted(order, key=lambda c: (-grades[c], order.index(c)))
-        return {"ranked": ranked, "grades": grades, "cutoff": None}
+        p = inst["parameters"]
+        try:
+            ranked = cut_ranking(ranked, grades, p.get("cutoff", "none"), p.get("k"))
+        except ValueError as e:
+            raise Reject(str(e)) from None
+        return {"ranked": ranked, "grades": grades, "cutoff": p.get("k") if p.get("cutoff") == "top_k" else None}
 
     def validate(self, rec, target):
-        g = target["grades"]
-        ok = sorted(target["ranked"]) == sorted(rec["input"]["candidates"]) and \
-            all(g[a] >= g[b] for a, b in zip(target["ranked"], target["ranked"][1:]))
-        return [] if ok else ["ranking inconsistent with the grades"]
+        return rerank_problems(rec, target)
+
+
+def rerank_problems(rec: dict, target: dict) -> list[str]:
+    """A ranking consistent with its grades and the record's cutoff (generation and export
+    variants, #136)."""
+    g, ranked, p = target["grades"], target["ranked"], rec["parameters"]
+    cutoff = p.get("cutoff", "none")
+    full = sorted(rec["input"]["candidates"], key=lambda c: -g[c])
+    probs = []
+    if len(set(ranked)) != len(ranked) or not set(ranked) <= set(rec["input"]["candidates"]):
+        probs.append("ranked ids are not distinct candidates")
+    if not all(g[a] >= g[b] for a, b in zip(ranked, ranked[1:])):
+        probs.append("ranking inconsistent with the grades")
+    if cutoff == "none" and sorted(ranked) != sorted(full):
+        probs.append("not every candidate is ranked")
+    if cutoff == "relevant_only" and sorted(ranked) != sorted(c for c in full if g[c] >= 1):
+        probs.append("relevant_only: not exactly the candidates graded at least 1")
+    if cutoff == "top_k" and (p.get("k") not in top_k_values(g) or len(ranked) != p.get("k")
+                              or target.get("cutoff") != p.get("k") or sorted(ranked) != sorted(full[:p["k"]])):
+        probs.append("top_k: k is not a grade boundary, or the ranked ids are not the k best")
+    return probs
 
 
 # ============================================================================ ret.relevant_span_highlight

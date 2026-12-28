@@ -1,0 +1,25 @@
+# seg.intruder difficulty hard (#136) on dataset v0.3: a smoke batch of hard intruders (BM25
+# neighbour of the same source, identifiability checks of czech_gen.det.segmentation) next to easy
+# ones, from redistributable sources only (so that the identifiability trial may show them to the
+# hosted Gemma teacher; docs/generation_deterministic.md).
+#
+#   uv run czech-gen sample   --config configs/generation/det_intruder_hard_smoke.yaml --out DIR
+#   uv run czech-gen generate --config ... --out DIR
+#   uv run czech-gen validate --config ... --out DIR
+name: det-intruder-hard-smoke
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 136
+tasks:
+  seg.intruder:
+    n: 240
+    sampler: intruder_items
+    generator: inserted_item
+    max_per_component: 2
+    select: {source: [wikipedia, wikisource, psp]}
+    parameters:
+      difficulty: {choice: {hard: 3, easy: 1}}
+      may_be_none: false
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}

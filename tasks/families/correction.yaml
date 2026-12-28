@@ -869,29 +869,37 @@ tasks:
 
   - id: corr.asr_cleanup
     name: Úprava přepisu mluvené řeči
-    purpose: Correct a noisy ASR transcript and, when requested, remove disfluencies (hesitations, repetitions, false starts) while keeping the wording.
+    purpose: Correct a noisy ASR transcript (recognition errors, digits, missing punctuation and capitals) and, when requested, remove disfluencies (hesitations, repetitions, false starts) while keeping the speaker's wording and register.
     priority: 3
     feasibility: medium
     inputs:
-      - {name: text, description: transcript of speech, lowercased without punctuation or with ASR errors}
+      - {name: text, description: transcript of speech, lowercased without punctuation, with recognition errors and disfluencies}
     sources:
-      resources: [dataset_contemporary, ud_czech, teacher_llm]
-      select: {genre: [spoken]}
+      resources: [dataset_contemporary, ud_czech, morfflex, teacher_llm]
+      select: {genre: [spoken, administrative], source: [ud, psp], text_origin: [transcription, born_digital]}
       unit: passage
       length_words: [20, 300]
-      notes: PDTSC (UD PDT spoken part) and psp.cz stenographic records give clean spoken-style text; ASR noise is simulated by phonetically motivated substitutions (ě/je, i/y, assimilation), lowercasing, punctuation removal and inserted hesitations ("ehm", "no", "jako", repetitions).
+      notes: >-
+        Clean spoken transcriptions: the PDTSC dialogues of UD Czech-PDT (edited transcriptions
+        with UD annotation) and born-digital psp.cz stenographic records (one speech, without
+        the speaker line). ASR noise is a recorded plan: real-word homophone confusions checked
+        against MorfFlex (i/y after b f l m p s v z, mě/mně, s/z, final voicing), number words
+        in digits, inserted hesitations, repetitions and false starts, lower case without
+        punctuation. Written discussions (iDNES comments) are not clean references and are not used.
     parameters:
       - {name: remove_disfluencies, values: [true, false], default: false, description: must be explicitly requested}
-      - {name: restore_punctuation, values: [true, false], default: true}
+      - {name: restore_punctuation, values: [true, false], default: true, description: "false = the output stays lower case without punctuation"}
+      - {name: correct_words, values: [true, false], default: true, description: "false = recognized words are kept as they are (only punctuation, case or disfluencies change)"}
     canonical_target:
       type: text_edit
+      notes: At least one of the three operations is requested. The target is the original transcription in the requested view; nothing else changes (colloquial forms stay).
     representations:
       default: corrected_text
       supported: [corrected_text, edit_list]
     generation:
       method: deterministic
-      description: Corrupt clean spoken-style text; the clean text is the target (with injected disfluencies removed only when remove_disfluencies=true).
-      resources: [align_tool]
+      description: Corrupt clean spoken-style text with a recorded noise plan; the target is the clean text with exactly the requested corrections undone (czech_gen/det/asr.py).
+      resources: [align_tool, morfflex]
     validation:
       evaluation: {approach: [reference]}
       target: [corruption inverse is exact]
@@ -902,15 +910,26 @@ tasks:
       share: 0.08
     benchmark: {initial: false}
     instructions:
-      - {text: "Oprav chyby automatického přepisu řeči a doplň interpunkci. Výplňková slova a opakování ponech.", style: descriptive}
-      - {text: "Uprav přepis: odstraň zaváhání, opakování a výplňková slova, ale formulace řečníka jinak neměň.", style: descriptive}
+      - {text: "Oprav chyby automatického přepisu řeči a doplň interpunkci. Zaváhání a opakování ponech.", style: descriptive}
+      - {text: "Uprav přepis: odstraň zaváhání (ehm, hm), opakovaná slova a nedokončené začátky slov, ale formulace řečníka jinak neměň.", style: descriptive}
+      - {text: "Toto je automatický přepis řeči. Oprav špatně rozpoznaná slova a čísla zapiš slovy. Interpunkci ani velká písmena nedoplňuj.", style: explicit_output}
+      - {text: "Uprav automatický přepis mluvené řeči.", style: terse}
     examples:
       - input: {text: "no takže ehm já bych chtěl jako říct že ten ten zákon je je špatně napsanej"}
-        parameters: {remove_disfluencies: true, restore_punctuation: true}
-        target: {text: "Já bych chtěl říct, že ten zákon je špatně napsanej.", edits: null}
+        parameters: {remove_disfluencies: true, restore_punctuation: true, correct_words: true}
+        target: {text: "No takže já bych chtěl jako říct, že ten zákon je špatně napsanej.", edits: null}
         representation: corrected_text
-        output: "Já bych chtěl říct, že ten zákon je špatně napsanej."
-    limitations: Colloquial forms ("napsanej") are not errors and are kept; standardizing them is rw.register_transfer.
+        output: "No takže já bych chtěl jako říct, že ten zákon je špatně napsanej."
+      - input: {text: "na schůzi přišlo 5 poslanců a všichni ehm bili spokojeni"}
+        parameters: {remove_disfluencies: false, restore_punctuation: true, correct_words: true}
+        target: {text: "Na schůzi přišlo pět poslanců a všichni ehm byli spokojeni.", edits: null}
+        representation: corrected_text
+        output: "Na schůzi přišlo pět poslanců a všichni ehm byli spokojeni."
+    limitations: >-
+      Colloquial forms ("napsanej") are not errors and are kept; standardizing them is
+      rw.register_transfer. Lexical fillers (no, jako, prostě) are words of the transcription and
+      are never removed. The noise is synthetic: real recognizers also make non-homophone errors
+      and segment words differently. PDTSC is CC BY-NC-SA (noncommercial, local use only).
     related: [corr.punctuation_restore, rw.register_transfer]
 
   - id: hist.orthography_normalize
@@ -1052,7 +1071,9 @@ tasks:
         context; glosses checked against Wiktionary senses where present. Implemented (#34),
         without Wiktionary and judge: find_and_explain by the teacher (expressions anchored
         verbatim by code, glosses at most 12 words; czech_gen/teacher_ext/archaism.py).
-        given_expressions is not generated yet.
+        given_expressions (smoke, #34): words of entries whose Wiktionary senses are all archaic,
+        the teacher picks the archaic sense and glosses it, the gloss grounded in that definition
+        (czech_gen/teacher_ext/lexical.py).
       resources: [wiktionary_cs, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver, judge], notes: "expression recall against silver list automatic; glosses by judge"}
@@ -1069,6 +1090,7 @@ tasks:
       - {text: "Vypiš z textu zastaralá slova a slovní spojení a ke každému uveď jeho význam v dnešní češtině.", style: descriptive}
       - {text: "Co v této větě znamená výraz „{expressions}“?", style: user_request}
       - {text: "Najdi v úryvku výrazy, kterým by dnešní čtenář nemusel rozumět, a stručně je vysvětli.", style: descriptive, heldout: true}
+      - {text: "Vysvětli, co v tomto dobovém textu znamenají uvedená zastaralá slova.", style: descriptive}
     examples:
       - input: {text: "Dal sobě zhotoviti nový kabát u krejčího a zaplatil zaň dva zlaté rýnské.", expressions: null}
         parameters: {mode: find_and_explain, max_items: 3}

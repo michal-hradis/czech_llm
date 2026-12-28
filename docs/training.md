@@ -151,6 +151,15 @@ The prompt is tokenised on its own and the response as its continuation, so the 
 matches the served prompt token for token. For Qwen3 with `{enable_thinking: false}`, the prompt
 ends with an empty `<think>\n\n</think>\n\n` block and the response is `content<|endoftext|>`.
 
+**System messages and multi-turn examples** (#138, [instructions.md](instructions.md#prompt-structure-138)).
+A system message and the earlier user and assistant turns of a follow-up example are all prompt:
+only the last assistant turn is supervised, as in a single-turn example. Checked with the real
+Qwen3 (0.6B-Base) and Qwen3.5 templates and with `chatml.jinja`: the system message is rendered
+first, an earlier assistant turn is rendered without a `<think>` block (as the template renders
+conversation history at inference) and the last answer gets the empty think block of the
+generation prompt. A combined-request example whose parts (`meta.structure.parts`) include a
+held-out composition is refused like the composition itself.
+
 **Loss and end token.** The loss covers the response tokens only, the end token included. Every
 answer ends with the model's own EOS (`data.end_token: eos`: `<|endoftext|>` for Qwen3, `</s>` for
 EuroLLM), not with the template's `<|im_end|>`: a base model already uses its EOS to end a text,
@@ -171,15 +180,41 @@ and task (`empty_targets`).
 * longer than `max_length`;
 * split conflicts (`split_straddle`, `validation_overlap`; below).
 
-**Validation split.** The two splits never share a source key: `meta.sources[].component` (the
-export's connected document components), failing that the document id, the record id or a hash of
-the messages.
-* *From `data.train`:* each source key goes to validation with probability `val_fraction` (seeded
-  hash). An example goes to validation if all its keys are held out, to training if none is, and is
-  dropped if it has keys in both (`split_straddle`; 419 of the 95,368 pilot examples, mostly
+**Validation split.** The two splits never share a source document. The split key of a source is
+`meta.sources[].unit` when the export gives it, otherwise its `component` (the dataset's connected
+document component) without a `base:` prefix, failing that the document id; an example without
+sources is keyed by its record id or a hash of the messages. Keys are joined into **split units**
+when some document occurs under both: an export can mix dataset versions, and v0.3 names a
+component carried over from v0.2 `base:<component>` and may join several v0.2 components into one
+(#135: the per-key rule put 799 of the 1,526 validation documents of `prod-export-v4` into
+training as well).
+* *From `data.train`:* a unit goes to validation when any of its keys falls into `val_fraction`
+  (seeded hash of the key), so every key the earlier per-key rule held out is still held out. An
+  example goes to validation if all its units are held out, to training if none is, and is dropped
+  if it has units on both sides (`split_straddle`; 419 of the 95,368 pilot examples, mostly
   multi-document ones).
-* *Separate files:* `data.validation` exports are used whole; training examples sharing any source
-  key with them are dropped (`validation_overlap`).
+* *Separate files:* `data.validation` exports are used whole; training examples sharing a unit
+  with them are dropped (`validation_overlap`).
+
+For a fixed split across runs, write the files once and train with `data.validation`:
+
+```bash
+czech-train split $D/generation/prod-export-v5/train.jsonl --out $D/training/splits/v5-s0 \
+    --fraction 0.01 --seed 0 --fixed-validation $D/training/splits/prod-export-v4-s0/validation.jsonl
+czech-train check-split train=.../train.jsonl validation=.../validation.jsonl validation_new=.../validation_new.jsonl
+```
+
+`split` copies the established validation file(s) byte for byte into `validation.jsonl` (so
+validation loss stays comparable between runs even when a new export renders, replaces or drops
+those records) and holds out every split unit of every source of those examples, whether or not the
+new export still contains them; it refuses a fixed validation example without `meta.sources`. New
+renderings of the fixed records are dropped (`fixed_rerendered`), the other examples of held-out units
+go to `validation_new.jsonl`, and `split.json` records counts (including fixed records missing from the
+export and duplicate ids), hashes and the audit. Both split paths (`split` and the trainer's
+`data.validation` / `val_fraction`) refuse a held-out composition, also as a part of a combined
+request. `check-split` (also run by `split`, which fails on a leak) needs a file named `train` and
+counts documents, components, keys and units that it shares with each other file; all must be zero. The export writes `unit` per source
+(`czech_gen.present.export.split_unit`).
 
 The cache build records the distinct source keys of each split and their intersection
 (`stats.json` → `sources`, also in `run.json`) and refuses to continue if it is not empty. The

@@ -1,0 +1,42 @@
+# Teacher-written briefs for human texts (#141), production, dataset v0.3: gen.brief_for_text (the
+# teacher writes a brief for a human text) -> gen.text_from_brief_teacher (the brief as the input,
+# the human text verbatim as the target). Not run yet: a local teacher (Gemma 4 31B FP8 on vLLM) is
+# required because BUT-LCC news and web are restricted and must not go to a hosted model; the
+# records with restricted targets stay in internal storage. Thresholds from the 200-record trial
+# (configs/generation/teacher_briefs.yaml, docs/teacher_generation_ext.md). About 23k accepted
+# records are expected (95-98 % acceptance in the trial); keep the brief-conditioned routes around
+# 5 % of the supervised response tokens (#137, #33). Texts are not deduplicated against prod4-writing
+# (gen.text_from_brief): a text may be the target of both a thin and a teacher brief.
+#
+#   uv run czech-gen sample      --config configs/generation/prod4_briefs.yaml --out $G/prod4-briefs
+#   uv run czech-gen teacher-run --config configs/generation/prod4_briefs.yaml --out $G/prod4-briefs
+#   uv run czech-gen sample      --config configs/generation/prod4_briefs.yaml --out $G/prod4-briefs
+#   uv run czech-gen generate    --config configs/generation/prod4_briefs.yaml --out $G/prod4-briefs
+#   uv run czech-gen validate    --config configs/generation/prod4_briefs.yaml --out $G/prod4-briefs
+name: prod4-briefs
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1412
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, base_url: "http://127.0.0.1:8017/v1", concurrency: 256}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  gen.brief_for_text:
+    n: 24000
+    sampler: brief_source
+    generator: brief_teacher
+    length_words: [40, 450]
+    max_per_component: 2
+    quality: {file: resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz, quantiles: [0.10, 0.98]}
+    parameters:
+      brief_style: {choice: {key_points: 1, instruction: 1, outline: 1, summary: 1, constraints: 1}}
+      detail: {choice: {low: 1, medium: 2, high: 2}}
+    mixture: {by: source, weights: {wikipedia: 3, butlcc: 3, wikisource: 1}}
+  gen.text_from_brief_teacher:
+    n: 24000
+    from_task: gen.brief_for_text
+    sampler: brief_from_record
+    generator: brief_original

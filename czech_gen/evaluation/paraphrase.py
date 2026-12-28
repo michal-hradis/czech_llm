@@ -51,7 +51,7 @@ from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, fill
 from .claims import _annotation, _generated
 from .injected import WORD, _plain, apply, modality_edits, negation_edits, number_edits, overlap
 
-VERSION = "2"
+VERSION = "3"           # 3: changed years stay possible years (#66)
 YES, NO = "parafráze", "není parafráze"
 LABEL_SET = [YES, NO]
 ROUTES = {"rewrite": "rw.paraphrase", "claims": "ext.atomic_claims"}

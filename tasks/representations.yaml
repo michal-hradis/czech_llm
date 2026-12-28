@@ -571,6 +571,6 @@ example_target_shorthand:
   item_selection: "{selected: [id], position?: int}"
   segmentation: "{segments: [verbatim segment text], titles?: [str], labels?: [str]}"
   records: "{fields: {name: {type, verbatim?, enum?, label?}}, records: [{name: value}], as_list?: bool}   # label = column heading in tables; as_list: a list even with one record (no json_object)"
-  grounded_answer: "{answerable: bool, answer: str|null, answer_is_span: bool, evidence: [{text: str, source_id?: str}]}"
+  grounded_answer: "{answerable: bool, answer: str|null, answer_is_span: bool, evidence: [{text: str, source_id?: str}], answer_source?: {source_id, start, end}}   # answer_source: the exact source span of an answer found in a quote (also across an OCR line break, where answer is the one-line reading)"
   alignment: "{pairs: [[left_id|null, right_id|null]]}"
   verdict: "{verdict: str, label_set: [str], evidence: [{text: str, source_id?: str, occurrence?: int}]}"

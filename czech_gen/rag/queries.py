@@ -60,12 +60,19 @@ relevant result: it contains the answer or the requested information.
 Requirements for the queries:
 - Style: {style}.
 - Specific: each asks for a particular fact or piece of information, not just the general topic,
-  and makes sense without seeing the passage (name the person, place or event).
-- Answerable from the passage alone; do not rely on outside knowledge.
+  and makes sense on its own, without seeing the passage (name the person, place or event): a
+  user could search for exactly this.
+- Answerable from the passage alone; do not rely on outside knowledge. Keep the facts and
+  relations of the passage exactly: do not reverse who did what to whom, and do not change names,
+  dates or numbers.
 - {overlap}
 - The queries ask for different information.
 - For each query quote the evidence from the passage exactly: one or more verbatim passages (a
-  sentence or a part of one) that contain the answer.{style_field}
+  sentence or a part of one) that contain the answer, copied character for character. If the
+  answer is spread over several sentences, give one quote per sentence. The evidence is text of
+  the passage, never the query or an answer in your own words. Example: for a passage with "Stavbu
+  vedl Petr Parléř.", the query "kdo vedl stavbu Karlova mostu" has the evidence ["Stavbu vedl
+  Petr Parléř."].{style_field}
 
 Then write, for each query, the same information need in other forms. Unless said otherwise, a
 form keeps exactly the information need of the query: the same persons, places, dates, numbers
@@ -117,8 +124,8 @@ class QueryBundleTeacher(QueryTeacher):
     fails its format check is left out of the bundle (a note), and the projections that need it
     skip that query. No variant problem rejects the bundle or asks for a retry."""
     name = "query_bundle"
-    version = "4"
-    prompt_version = "bundle-3"
+    version = "7"                    # 5: lexical_overlap=avoid enforced (QueryTeacher.selected, #136); 6: its gate by stem
+    prompt_version = "bundle-6"     # 6: #66 (exact evidence example, facts and relations kept, standalone) + #136 (bundle-5)
     max_output_tokens = 2600
     checks = QueryTeacher.checks + (
         "a variant is kept only if it is a non-empty single line; context/followup and "
@@ -146,7 +153,7 @@ class QueryBundleTeacher(QueryTeacher):
         p = inst["parameters"]
         n = int(p.get("n_queries", 3))
         mixed = p.get("style", "mixed") == "mixed"
-        prompt = fill(BUNDLE_PROMPT, n=n, style=STYLE_Q[p.get("style", "mixed")],
+        prompt = fill(BUNDLE_PROMPT, n=self.n_asked(p), style=STYLE_Q[p.get("style", "mixed")],
                       overlap=OVERLAP_Q[p.get("lexical_overlap", "allowed")], text=inst["input"]["text"],
                       style_field='\n- For each query say whether it is a keyword query ("keywords") or a question '
                                   '("question").' if mixed else "",
@@ -161,10 +168,12 @@ class QueryBundleTeacher(QueryTeacher):
         target = super().parse(inst, output)
         d, _ = parse_json(output)
         items = target["items"]
-        qs = [q for q in d["queries"] if isinstance(q.get("query"), str) and q["query"].strip()]
+        qs = self.selected(inst, [q for q in d["queries"] if isinstance(q.get("query"), str) and q["query"].strip()])
         variants = [self.query_variants(query, q) for query, q in zip(items, qs)]
         combined = None
-        if len(items) > 1:
+        if len(items) > 1 and inst["parameters"].get("lexical_overlap", "allowed") == "avoid":
+            self.note("diagnostic: combined left out: lexical_overlap=avoid asks more queries than it keeps")
+        elif len(items) > 1:
             try:
                 combined = one_line(d.get("combined"), "combined")
                 if combined.casefold() in {q.casefold() for q in items}:

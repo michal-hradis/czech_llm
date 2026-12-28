@@ -47,13 +47,13 @@ and article-split routes (`prod2_local*.yaml`, `prod2_teacher.yaml`;
 | `corr.numeric_normalize` | `numeric_normalize_passages` → `numeric_normalize` | A clean prose passage with no number, date or time word gets 1–5 template sentences carrying full dates, counts, money amounts or measures of known value (see [Dates, times and numbers](#dates-times-and-numbers-28)). The target rewrites the requested types in the target form; an edit covers the number only (`pět` → `5`, `dvanáctého` → `12.`) or the whole date (→ ISO), with the value in `attrs`. Run config `configs/generation/det_numeric.yaml`. | target_form iso_date (dates) / digits (any) / words (numbers, currency, units); 8 % unchanged |
 | `ext.metadata` | `metadata_start` → `catalogue_metadata` | The first 20–300 words of a Wikisource or semANT document text and one record of the catalogue values visible in it: nazev, autor, vydavatel (the source's exact form), misto (the catalogue's nominative, written in the text) and datum (the catalogue year). Only located values are requested (`fields`, at least two, one of them a title, author or publisher), so no field is null. Run config `configs/generation/det_metadata.yaml` (#34). | fields (subset of nazev, autor, vydavatel, datum, misto); noise transcription / ocr (from the document) |
 | `gen.record_operations` | `record_operations` → `record_operations` (route `catalogue_metadata`) | 4–10 catalogue records of one source (the records of `gen.format_convert`) and a Czech command derived in code from a JSON plan: filter (an exact text value, a present or missing value, a number or sitting date less than / greater than / in a closed range; records without the value never match), sort (numbers and dates only, ties in input order, missing values last), project, project + deduplicate (first occurrence kept), count per value (groups in first-occurrence order, missing values as one group), join of two tables A and B by the unique title or designation (left or inner, A's order), and the combinations filter + sort, filter + sort + project and filter + count; #75 adds membership, substring / whole-word and AND / OR / AND NOT / NOT filters, two-field groups, min / max per group and keyed deduplication (first or last). **Route `synthetic_records`** (`record_operations_synthetic`, `czech_gen/det/record_synth.py`): 5–16 synthetic library holdings (and reader ratings) drawn in code with missing values, exact duplicates and repeated keys, for every operation including exact deduplication, two-key sorting, sums and joins on non-unique or two-field keys. `result` = empty asks for a filter nothing satisfies. Text fields are never sorted (Czech collation is not stated). Run configs `configs/generation/det_record_ops.yaml` (#28) and `det_record_ops_synthetic.yaml` (#75). | operation; from_format bullets / markdown_table / json / key_value_lines (join: markdown_table / json); to_format markdown_table / json; result nonempty / empty |
-| `corr.punctuation_restore` | `punctuation_strip` → `restore_punctuation` | Punctuation of the scope is removed (and the text lower-cased) from Wikipedia, written UD or BUT-LCC news text. The target is the original. | scope commas_only / all_punctuation / punctuation_and_case; a share unchanged |
-| `corr.ocr_correct` | `ocr_passages` → `ocr_reference` | **synthetic:** a clean historical transcription with OCR noise (the benchmark's confusion model) at the requested level. **aligned_real:** a real OCR passage, with its manual transcription as a `reference` source (see below). The original OCR lines are kept. | noise_level clean / light / medium / heavy; input_kind synthetic / aligned_real; spec `synthetic_from: transcription` also uses clean Wikisource transcriptions of 1945–1989 (default: historical clean text only) |
+| `corr.punctuation_restore` | `punctuation_strip` → `restore_punctuation` | Punctuation of the scope is removed (and the text lower-cased) from Wikipedia, written UD or BUT-LCC news text. The target is the original, with runs of spaces collapsed as in the input (#66). A passage whose removal would glue or split words ("O(n)" -> "On") is not used. | scope commas_only / all_punctuation / punctuation_and_case; a share unchanged |
+| `corr.ocr_correct` | `ocr_passages` → `ocr_reference` | **synthetic:** a clean historical transcription with OCR noise (the benchmark's confusion model) at the requested level. **aligned_real:** a real OCR passage, with its manual transcription as a `reference` source (see below). The original OCR lines are kept. Where word-level edits cannot restore the target exactly (a line break moved between unchanged words), the edits come from the character alignment (`common.restore_edits`, #66). | noise_level clean / light / medium / heavy; input_kind synthetic / aligned_real; spec `synthetic_from: transcription` also uses clean Wikisource transcriptions of 1945–1989 (default: historical clean text only) |
 | `corr.ocr_flag` | `ocr_passages` → `ocr_reference` | The same target as `corr.ocr_correct`, rendered as flagged spans. | granularity word |
 | `ext.temporal_expressions` | `temporal_passages` → `temporal_spans` | The same construction with dates (full, month, year), relative day and year words, times, durations, periods and weekly repetition, plus numeric distractors. Spans of the requested types with `attrs.hodnota`; relative words resolved against `reference_date`, else null. | types (drawn: all five, datum, or 2–3 of them); resolve_relative; 8 % empty |
 | `seg.reorder` | `reorder_units` → `document_order_v2` | n consecutive units, shown in an order that is not the identity and keeps at most half of the items in place. The target is the document order. | unit sentence / paragraph / line (OCR lines); id_style; anchor_first |
 | `seg.split` | `split_units` → `gold_segments` | Segments joined into one line. **sentence:** UD gold sentences only, and only where every segment has at least 3 words and final punctuation. **paragraph:** the source's paragraph breaks. | unit sentence / paragraph; a share of single sentences with an inner period |
-| `seg.intruder` | `intruder_items` → `inserted_item` | 3–9 sentences of one paragraph, with one sentence inserted at a non-initial position. The inserted sentence comes from another document of the same split, period, genre and text origin, in another component. | difficulty easy; may_be_none with a share without an intruder |
+| `seg.intruder` | `intruder_items` → `inserted_item` | 3–9 sentences of one paragraph, with one sentence inserted at a non-initial position. The inserted sentence comes from another document of the same split, period, genre and text origin, in another component. | difficulty easy, or hard (#136, see below); may_be_none with a share without an intruder |
 | `seg.insertion_point` | `insertion_gaps` → `removed_gap` | One sentence is removed, preferably one anchored by a connective or demonstrative. The remaining sentences are shown with the markers [1]…[n+1]. | may_be_none: a sentence of another document, empty target |
 | `seg.unit_align` | `align_versions` → `aligned_units` | Version 1: 3–8 sentences of one paragraph (ids 1, 2, …). Version 2 (ids A, B, …): the same text as source spans, resegmented (sentences merged 2:1 or split after a comma, semicolon, colon or dash 1:2) or laid out as lines of 35–70 characters (n:m), with OCR noise or stripped diacritics as a recorded transform of every unit, one or two units moved, 0–2 units left out and 0–2 sentences (lines) of another document added. Units correspond when their spans overlap (see [Unit alignment and continuation](#unit-alignment-and-continuation-28)). With `unit` paragraph (#14) version 1 is 3–5 paragraphs, merged or split at sentence ends, or cut into page-like chunks of 40–90 words. Run config `configs/generation/det_align.yaml`. | segmentation same / resegmented / lines; noise none / ocr / diacritics; reordered; allow_unaligned; unit sentence / paragraph; no plain copy |
 | `seg.topic_segment` | `topic_sections` → `topic_segments` | **Wikisource:** 1–6 consecutive sections of a page whose wikitext marks the headings, with the headings removed; wrapped prose paragraphs collapsed to one line each, paragraph breaks kept (one a line) or removed. Only topical headings are used (not "I.", "Článek 3", "Obsah", "Poznámky"; a leading "II. " or "§ 4 " is dropped). **Synthetic:** a sampled Wikipedia document and 1–3 others of the same period, genre and text origin give 1–3 whole paragraphs each, joined; the document changes are the breaks. See [Document segmentation](#document-segmentation-34). Teacher titles: `topic_titles_teacher` ([teacher_generation_ext.md](teacher_generation_ext.md)). | titles none / original (Wikisource only); n_segments free / given (n_sections stated); paragraph_breaks; 7 % one section |
@@ -77,7 +77,7 @@ and article-split routes (`prod2_local*.yaml`, `prod2_teacher.yaml`;
 | `morph.agreement_transform` (route `ud_gold`) | `agreement_ud_passages` → `agreement_rules` | 1–5 UD sentences narrated in the first person singular; the narrator's gendered words (l-participles, past být, predicative adjectives and passive participles) get the other gender. Every new form must be attested ≥ 2 times in the UD treebanks with ≥ 95 % of its lemma+features (otherwise the passage goes to the teacher route). See [Agreement transforms](#agreement-transforms-28).<br>**Unchanged:** 7 % (fem->masc of an already masculine passage, or the reverse). **Config:** `configs/generation/det_agreement_ud.yaml`. | category gender; direction masc->fem / fem->masc |
 | `gen.minimal_pairs` (route `ud_gold`) | `minimal_pair_passages` → `minimal_pair_rules` | 1–3 UD sentences of one paragraph changed in one property by rule (see [Minimal pairs](#minimal-pairs-28)): negation of the predicate of one-clause sentences (form attested in the UD treebanks), an explicit new date / year or every year shifted, a number in digits replaced within its agreement class or ×10. The target is {puvodni, zmenena} per sentence with the property; every changed sentence is re-analysed with UDPipe.<br>**Empty:** 10 % of date and quantity instances have no sentence with the property (`[]`). **Config:** `configs/generation/det_minimal_pairs.yaml`. | property negation / date / quantity; n_sentences 1–3 |
 | `morph.inflect` (route `morfflex`) | `inflect_ud_phrases` → `inflect_morfflex` | A phrase of a UD Czech sentence (a noun with 0–2 agreeing adjectives, a proper name, an adjective, a verb), every form generated by MorfFlex CZ 2.0 (see [Lexical resources](#lexical-resources-inflection-and-derivation-127)): a requested form, a paradigm ({pad, cislo, tvar} or {osoba, cislo, tvar}) or the original form in the sentence with a gap. Variants by MorfFlex's variant mark.<br>**Empty:** the singular of a plurale tantum (`empty_share`). **Config:** `configs/generation/det_inflect.yaml`. | mode single_form / paradigm / in_context; pos noun_phrase / proper_name / adjective / verb; paradigm_scope singular / plural / both / present / imperative; variants |
-| `lex.derivation` (route `derinet`) | `derivation_ud_words` → `derivation_derinet` | A noun, adjective or verb lemma of a UD Czech sentence and its base word or derivatives of a DeriNet-labelled type from DeriNet 2.3 (DeriNet as the authority, see [Lexical resources](#lexical-resources-inflection-and-derivation-127)), items frequent (DeriNet corpus count ≥ `min_count`), MorfFlex lemmas, by frequency, cut to max_items.<br>**Empty:** diminutives of abstract and action nouns only (`empty_share`). **Config:** `configs/generation/det_derivation.yaml`. | relation (base_word, diminutive, female, possessive, aspect_counterpart, all_derivatives; root, adjective, abstract_noun, agent_noun disabled); depth direct / all (diminutive, all_derivatives); max_items 1–6 |
+| `lex.derivation` (route `derinet`) | `derivation_ud_words` → `derivation_derinet` | A noun, adjective or verb lemma of a UD Czech sentence and its base word or derivatives of a DeriNet-labelled type from DeriNet 2.3 (DeriNet as the authority, see [Lexical resources](#lexical-resources-inflection-and-derivation-127)), items frequent (DeriNet corpus count ≥ `min_count`), MorfFlex lemmas, by frequency, cut to max_items. DeriNet links include etymological ones (neděle ← dělat); no synchronic filter is reliable, so the base_word and all_derivatives instructions say that etymological derivation counts (#66).<br>**Empty:** diminutives of abstract and action nouns only (`empty_share`). **Config:** `configs/generation/det_derivation.yaml`. | relation (base_word, diminutive, female, possessive, aspect_counterpart, all_derivatives; root, adjective, abstract_noun, agent_noun disabled); depth direct / all (diminutive, all_derivatives); max_items 1–6 |
 | `rw.anonymize` | `identifier_insertion` → `anonymize_target` | Two routes (spec `synthetic_share`, 0.35 by default). **Synthetic:** a short notice, letter or minutes assembled from a fixed pool of neutral sentences (no digit, identifier or identifier cue), so the annotation is complete by construction; it includes empty records (nothing requested, or no identifier at all); the sampled document is only the sampling unit (a context source), none of its text is used. **Insertion:** a clean contemporary passage with no identifier-like string of its own (digit groups, e-mails, birth or address cues) — a heuristic screen, see the limitations. Either gets 1–4 carrier sentences or contact blocks with synthetic identifiers at recorded positions: phone numbers, e-mails (reserved example domains, RFC 2606/6761), birth dates, rodná čísla (agreeing with the person's birth date but deliberately failing the mod-11 check) and ID card numbers, bank accounts (deliberately failing mod-11) and postal addresses. Besides the n_targets mentions of the 1–3 requested types, identifiers of other types and never-requested distractors (other dates, case reference numbers) are inserted and must stay; a value may be mentioned twice. Fictitious person names are context only. The target replaces exactly the requested identifiers. Run config `configs/generation/det_anonymize.yaml` (#28). | types (subset of phone_numbers, emails, birth_dates, id_numbers, bank_accounts, addresses); mode placeholder ([TELEFON 1], numbered per type in order of first mention, the same value the same number) / marker ([ANONYMIZOVÁNO]) / mask (letters and digits → X); n_targets 0–6 |
 | `rw.entity_replace` | `person_mentions` → `rename_target` | The instruction names one person (first name and surname) and a new name of the same gender. Template sentences (all seven cases, prepositions, agreeing verbs, titles, addresses) mention the person n_mentions times and 0–3 distractor people: another person, the same first name, a family member of the other gender (Nováková next to Novák), a similar surname (Nováček), the same surname with another first name. Names come from an explicit declension table (12 + 12 first names, 22 surname families; see [Renaming a person](#renaming-a-person-58)). **Synthetic:** the sentences with 0–3 neutral fillers form the passage (the sampled document is only the sampling unit). **Insertion:** the sentences go, in order, after sentence ends of a clean contemporary passage that holds no surname form of the table. The target replaces each mention of the person by the new name in the same case and form. Run config `configs/generation/det_entity_rename.yaml` (#58). | gender male / female; mention_style full_name / full_and_surname; n_mentions 0–6 |
 | `rw.register_transfer` (route `colloquial_injection`, target_register `standard_from_colloquial`) | `colloquial_forms` → `standard_original` | 1–4 standard sentences of the UD Czech treebanks get common colloquial forms (obecná čeština) in a seeded 50–90 % of the words a rule applies to, chosen by the manual UPOS, lemma and features: adjective endings -ej / -ýho / -ýmu / -ým / -ejch / -ejm / -ejma / -ý for -é, instrumental plural -ama / -ema, sem / sme / ste, the protetic v- (von, vokno, vobchod), bejt, mlíko, polívka. The original span is the target; only the injected forms differ (keep_vocabulary true). A share (`unchanged_share`) is already standard and stays unchanged. Run config `configs/generation/det_colloquial.yaml` (#34). | sentences 1–4; unchanged_share |
@@ -96,13 +96,14 @@ Samplers derive from `DetSampler` (`czech_gen/det/common.py`), which follows the
 - **Unsupported values are refused up front.** Each sampler declares which values it can
   generate (`SUPPORTED`). A spec that asks for another value stops the run when it is set up
   (`check_spec`, a `SpecError`). Examples:
-  - seg.intruder difficulty `hard` or unit `paragraph`;
+  - seg.intruder unit `paragraph`;
   - corr.ocr_correct `keep_line_breaks: false`;
   - gen.infill gap_unit `paragraph` with only `n_gaps: 3`;
   - feature_identify `n_words: 2`.
 - **Unconfigured defaults.** An unconfigured parameter takes its catalogue default. If the
-  sampler cannot generate that default (seg.intruder defaults to `hard`), it takes the first
-  supported value, and the record says so (`easy`).
+  sampler cannot generate that default, it takes the first supported value, and the record says
+  so. One exception: seg.intruder defaults to `hard` in the catalogue, but an unconfigured
+  difficulty stays `easy` (the configs written before #136 meant easy); hard must be configured.
 - **Values that follow from the document** are the period, the OCR input kind and the measured
   OCR noise level. When the spec configures such a parameter, a document whose value is not
   among the configured ones gives no instance.
@@ -940,7 +941,7 @@ TSV's sha256 and is rebuilt when it is from another file or corrupt.
 |---|---|---|---|---|
 | morfflex | MorfFlex CZ 2.0 in the MorphoDiTa Czech models 220710 (hdl 11234/1-4794) | 99 MB zip, 3.7 MB dictionary | CC BY-NC-SA 4.0 | `lexres.MorfFlex`: lemma + tag pattern → forms, form → (lemma, tag), via ufal.morphodita (extra `morph`), no guesser |
 | derinet | DeriNet 2.3, 2025-01-29 (hdl 11234/1-5846) | 439 MB TSV | CC BY-NC-SA | `lexres.derinet_index()`: lemma → nodes, parent, children, relation type, semantic label, corpus count; built once (~30 s, 1.3 GB peak) and cached as a 13 MB pickle in `generation/cache/` (verify and load: ~3.5 s) |
-| wiktionary | cswiktionary pages-articles dump 20261201 (pinned) | 49 MB bz2 | CC BY-SA 4.0 | downloaded only; no loader yet |
+| wiktionary | cswiktionary pages-articles dump 20261201 (pinned) | 49 MB bz2 | CC BY-SA 4.0 | `czech_gen/wiktionary.py`: Czech sections → entries (senses with labels, definitions, usage examples and the headword located in them, synonyms/antonyms per sense, phrases, inflection-table forms); index cached as a pickle; entries as pool resource documents ([below](#wiktionary-gold-lexical-tasks-34)) |
 
 No resource needed an interactive licence acceptance. Generated targets do not inherit the
 licence of a lexicon (project decision); every record names the resource, version and checksum in
@@ -1035,6 +1036,59 @@ with titles (morph.inflect); the UDPipe re-analysis and the Wiktionary cross-che
 catalogue; benchmark lemma disjointness. DeriNet's tree directions are kept (all_derivatives of
 nabízet includes nabídnout).
 
+## Wiktionary gold lexical tasks (#34)
+
+`configs/generation/det_wiktionary_lex.yaml`, `czech_gen/det/wiktionary_lex.py`, route
+`wiktionary`. No teacher: the target is what Wiktionary states about one of its own usage examples.
+
+**Resource documents.** `resource_documents: [wiktionary]` adds the Czech Wiktionary entries to
+the pool as documents (`wiktionary:<title>#<pos>[/n]`, source `wiktionary`, CC BY-SA, `allowed`):
+text "title (pos)", numbered definitions with their examples, spans of every definition, example
+and headword occurrence in `meta`. They are split by a hash of the title (test ~10 %, validation
+~5 %, train the rest), so a lemma's entries stay on one side; test entries are never loaded,
+validation ones only when the run selects that split. They are eligible only where `select.source`
+names `wiktionary` (the `wiktionary` routes), never in `docs()`, so no other task samples them;
+`in pool` and `pool.get()` see them (a record quoting one validates). The exclusions apply to
+them like to dataset documents: listing `wiktionary:<title>` as a component drops every block of
+that title (the title group). Each document carries its provenance: licence (`id`, `url`,
+`redistribution: allowed`, so the texts may go to a hosted teacher), the page URL, the resource
+name, dump version, URL and sha256, and the `text_sha1`; the pool refuses (raises) a document
+without them, or one whose split, component or licence differs from what `wiktionary.document()`
+makes of its title, so a held-out title cannot be added relabelled. The run's provenance lists
+the licences of the added documents; the fingerprint records the dump's sha256. Dump 20261201: 71,534 entries, 59,335 train after the
+split; ~40.9k examples with the headword located (bold, else the single occurrence of the title
+or a table form); senses of form pages ("genitiv množného čísla …") and senses with unrendered
+templates are never shown.
+
+| Task | Sampler → generator | Input → target | Parameters |
+|---|---|---|---|
+| `lex.word_sense` | `wiktionary_sense_example` → `wiktionary_sense_label` | An example sentence, the headword occurrence, 2–5 distinct senses of the same title (all its parts of speech: other senses and homonyms are the hard distractors) → the id of the sense the example belongs to. No two candidates are near-duplicates (one definition contains the other, or they share two or more content stems and half of the shorter's). `none_share` (0.1) asks for "none of them", made only conservatively: the candidates are then senses of *other homonym blocks* that share no content stem with any sense of the example's entry (the entry's own other senses never: that Wiktionary attached the example to one sense does not show that no other sense fits); without two such senses the example keeps its sense. | n_senses, include_correct |
+| `lex.lexical_relations` | `wiktionary_relation_example` → `wiktionary_relation_items` | An example of a sense that has synonyms (or antonyms) in Wiktionary's per-sense lists; the word of a polysemous entry; titles in capitals (given names) excluded → the lemmas of that sense, cut to `n_items`. DeriNet derivations are not used as synonyms. | relation synonym / antonym, n_items, form lemma |
+| `lex.expression_explain` | `wiktionary_phrase_example` → `wiktionary_phrase_gloss` | An example of a phrase entry (or of the Slovní spojení / Frazeologismy of an entry) in which the phrase's words are located → the phrase's definition (≤ 12 words, labels removed) as the gloss. Names (capitalized titles) excluded. | mode explain, given |
+
+**Capacity and smoke** (v0.3 train, bench-0.2 exclusions): a full sample reaches 3,787 word_sense,
+1,706 relations and 315 expression instances (one instance per entry and task); the config asks
+3,700 / 1,600 / 300. `--n-scale 0.1`: 740 records, all accepted, 0 validation problems
+(2.5 min). Manual check of the earlier 3 × 200 fixture trial and of the smoke: word_sense
+targets right; some senses near-duplicates (Wiktionary's granularity, e.g. prudina);
+relations lemma-level and sense-correct (primát → prvenství, nadřazenost); expressions mostly
+idioms (v cuku letu → velmi rychle, ihned), a few compositional "slovní spojení" (na 99 procent).
+
+**"None" negatives (review of #153).** The first version dropped the correct sense and kept the
+entry's other senses, which does not prove that none fits. With the homonym-only rule the whole
+train universe gives 49 "none" instances out of 3,612 word_sense instances (`none_share: 1.0`),
+so at `none_share: 0.1` about 0.1–0.2 % of the records are "none": the route is in practice a
+with-sense task. Inspected 30 of them: 28 valid (pan Orel → not a Russian city or a sports
+club; to byla klika → not a handle or a crank; Papež Lev → not the constellation or the zodiac
+sign), 1 borderline (Rudého oblaka, part of a name, against two cloud senses), 1 ambiguous (a
+sentence using both senses of protestovat). A larger "none" share would need another source of
+clear negatives (e.g. senses of unrelated words), not other senses of the same entry.
+
+**Limits.** Examples are short constructed sentences (median ~8 words), unlike corpus text; the
+teacher routes ([teacher_generation_ext.md](teacher_generation_ext.md#lexical-tasks-34)) cover
+corpus contexts. Synonym lists are lemma-level, so the target words do not take the example's
+form (`form: lemma` only). Vulgar or expressive idioms are kept as Wiktionary lists them.
+
 ## Open-ended writing (#137)
 
 Every other task maps an input to an output derived from it, and a student trained on them copies or
@@ -1087,6 +1141,165 @@ Limits: the targets are one good answer among many, and `gen.text_from_brief` ta
 that the brief does not give, so the student also learns to supply plausible details (see the catalogue
 limitations). Wikipedia and web text may be in the base model's pre-training data. Documents used by
 `prod-export-v4` for other tasks are not avoided.
+Teacher-written, specific briefs for the same texts (the human text still the target) are
+`gen.text_from_brief_teacher` (#141, [teacher_generation_ext.md](teacher_generation_ext.md)).
+
+## Spoken transcriptions with ASR noise (#28)
+
+`corr.asr_cleanup` (`czech_gen/det/asr.py`, `configs/generation/det_asr.yaml`) corrupts a clean
+spoken transcription with a recorded plan, and the target is the transcription in the view the
+parameters ask for. `czech_gen.speech.asr_view_t` (transform `asr_view`) renders the input and every
+target from the same plan, so validation recomputes both.
+
+- **Sources.** The PDTSC dialogues of UD Czech-PDT (edited transcriptions; noncommercial, local
+  only), anchored token by token (`ud.anchored_sentences`, since their `# text` is detokenized), and
+  born-digital psp.cz stenographic records (1993-), one speech after its speaker line. iDNES comments
+  (genre spoken) are written text with their own typos and are not used. Spans with digits, quotes,
+  brackets, abbreviations or acronyms are skipped, so the targets write every number in words.
+- **Noise.** Real-word homophone confusions checked against MorfFlex: i/y after b f l m p s v z, mě/mně,
+  s/z (se/ze only where UD says ADP), the voicing of a single final consonant. The replacement must be a
+  standard MorfFlex form and not a spelling variant of the same form. Two forms of one lemma (byli/byly)
+  are confused only on a UD l-participle whose subject is expressed, never on psp.cz text. Cardinals
+  tři to devadesát in nominative or accusative form become digits. Hesitations (ehm, hm, eh, eee, em),
+  repetitions of the next one or two words and false starts ("zá zákon") go between two words that no
+  punctuation separates. Lexical fillers (no, jako) are not inserted: the transcriptions use them as
+  words, so removing them is not defined. The input is lower case without punctuation.
+- **Parameters.** `correct_words` (undo substitutions), `remove_disfluencies`, `restore_punctuation`
+  (otherwise the target stays lower case without punctuation). At least one is true. A kept false start
+  is written "zá-" in punctuated text. `unchanged_share` gives the clean transcription itself.
+  No unrecoverable cases are made.
+- Smoke run (v0.3, 160 records: 80 PDTSC, 80 psp.cz): all accepted. The plans held 106 recognition
+  confusions, 12 number substitutions, 91 hesitations, 80 repetitions and 20 false starts; 18 records were
+  the unchanged edge case.
+
+Limits: the noise is synthetic. Real recognizers also make non-homophone errors and split words
+differently. PDTSC is reconstructed (edited) speech, so its register is milder than raw speech.
+
+## Discourse, temporal and causal relations from explicit connectives (#28)
+
+PDiT's discourse annotation is not in the UD release, but UD Czech-PDT keeps every t-node's
+tectogrammatical functor in MISC (`Functor=...`, now `functor` on the tokens of `ud.read_conllu`).
+`czech_gen/det/discourse.py` (`configs/generation/det_discourse.yaml`, route
+`explicit_connective` of both tasks) uses a relation only when a connective from a fixed table and the
+manual functor agree. Examples: protože/jelikož + CAUS, pokud/jestliže/když/kdyby + COND,
+poté co / jakmile / než + TWHEN, zatímco + TWHEN (simultaneous) or CONTRD (contrast),
+ačkoli/přestože/i když + CNCS, takže / a + CSQ, neboť + REAS, ale/avšak/jenže + ADVS. "když" + TWHEN is
+not used, because the order is not fixed. The connective's clause must be a contiguous prefix or suffix
+of the sentence, separated by a comma. Between sentences PDT-C gives only an untyped PREC, so
+sentence-initial connectives come from the table alone: Proto, Přesto, Naopak, Například, Potom, Poté,
+Avšak, Jenže, Nicméně, and "totiž" in second position.
+
+- **seg.discourse_relation** (connective kept). The second segment relative to the first is labelled
+  příčina, důsledek, podmínka (either direction), časová následnost (only when the second segment is
+  the later event), kontrast (contrast and concession) or příklad. "bez vztahu" is two sentences of
+  different documents of the same treebank and genre. rozvedení and shrnutí are never produced.
+  Removed and implicit connectives are not generated: without the connective, the label is a reader's
+  inference, not the annotation.
+- **sem.temporal_causal.** The events are the two clauses as verbatim phrases, without the connective
+  or a correlative tak/proto, in a seeded A/B order. The text is the sentence, plus neighbouring
+  sentences up to length_words. "nelze určit" and "bez příčinné souvislosti" are not generated.
+- Smoke run (v0.3 train, 400 records per task, all accepted):
+  - seg.discourse_relation: kontrast 164, příčina 75, důsledek 61, podmínka 49, časová následnost 28,
+    bez vztahu 13, příklad 10.
+  - sem.temporal_causal: 374 causal/conditional, 26 temporal. Temporal connectives with agreeing
+    functors are rare; in a pilot of 14 temporal records, 7 mention the later event first.
+
+Limits: PDT-C is CC BY-NC-SA (records are noncommercial; never send them to a hosted model). Only
+the t-annotated PDT-C files carry functors: most PDTSC dialogues and newspaper text of the 1990s. The
+label set is always the full default set.
+
+## Entities: normalization, linking and consolidation (#14)
+
+Three tasks of #14 section 1, all with checkable targets. Run configs:
+`configs/generation/det_entities.yaml` (the three default routes),
+`det_entity_normalize_synthetic.yaml` (synthetic normalization) and `entity_link_checked.yaml`
+(the teacher check of the linking route).
+
+**`ext.entity_normalize`** (`czech_gen/det/entity_normalize.py`). The answer gives each mention
+as written (verbatim, value-span anchored) and its normalized form, the name in the nominative.
+The normalized form is not an identity: two people called Jan Novák share it.
+
+* Route default (`ud_entity_mentions` → `ud_entity_normalize`, annotation). Real UD passages.
+  A mention is a maximal run of UD `NameType` tokens. Its type is osoba when the run has only
+  Giv/Sur values and proper nouns, místo when it has only Geo values. A run of adjectives only
+  (Millova, Masarykova) is a possessive, not a mention. Runs with Oth, Pro, Com or mixed values
+  have unknown type.
+* How the normalized form is chosen:
+  1. a nominative mention is its own normalized form;
+  2. otherwise, the nominative attested in the pool's UD documents for a run with the same
+     lemmas, parts of speech, gender and number, when exactly one spelling is attested (an
+     all-capitals variant is ignored);
+  3. otherwise, for a person, each token's attested nominative.
+  The attestation is a `reference` source of the record, and validation re-reads it. Lemmas are
+  never joined: that would give "Karlův Vary" or "Novák" for Nováková.
+* Mentions that are left out:
+  * runs that continue a longer name (Ústí | nad Labem; Jan | z Rožmberka);
+  * plural person mentions;
+  * mentions without a single attested nominative.
+  An all_mentions passage needs every requested mention resolved and no name of unknown type.
+  Organizations are not generated, because their NameType annotation is incomplete.
+* Modes: all_mentions lists every distinct mention of `entity_type` all / person / place. When
+  there is none, the answer is `[]`, and the passage then has names of another type (spec
+  `no_match_share`). given_mention quotes one mention; spec `nominative_share` controls how
+  often that mention is already nominative.
+* Route `synthetic` (`synthetic_entity_mentions` → `synthetic_entity_normalize`). The
+  case-diverse rename.py templates about people of its declension table, with neutral fillers.
+  A full-name mention normalizes to the full name and a surname mention to the surname.
+
+**`ext.entity_link`** (`czech_gen/det/entity_link.py`, `teacher_ext/entity_link.py`). A mention
+in a passage and 2–6 candidate records (opaque ids). The answer is the matching id, or none.
+
+* Candidates are the first sentences of pool Wikipedia articles. They share a title apart from
+  the qualifier (same_title, places and buildings only, by the first sentence), or they are
+  people (life dates in the first sentence) who share a surname (same_surname).
+* The passage is a later paragraph of one candidate's article that mentions its own subject:
+  * a person's surname stem, optionally with the given name. The occurrence is skipped when a
+    different capitalized word precedes it, when it is followed by "&" or another capitalized
+    word, or when it comes after firm, street or prize words;
+  * or the exact title of a place, not at a sentence start.
+* Gold is the article identity. With match=none the article is removed from the candidates, and
+  people may be added for small groups.
+* The default route does not check that the context supports the choice. The `teacher_checked`
+  route asks the teacher the same question without the gold. A malformed answer is retried.
+  Any answer other than the gold (a different id, "none" for a present match, "unclear") skips
+  the item and never relabels it.
+
+**`sem.consolidate`** (`czech_gen/det/consolidate.py`). A bundle of 2–5 sources with fixed ids,
+drawn in code: key-value records and/or template passages about a person or an association,
+optionally plus one source about a similar entity (same surname, a relative, another
+association of the same kind). The facts are:
+
+* duplicated in other wording (12. března 1874 / 12. 3. 1874 / ISO; v Plzni / Plzeň);
+* spread over sources (each field in 1–3 sources, 0–2 fields in none);
+* in conflict on 0–2 single-valued fields only (birth date and place, death date, founding
+  year). Occupation, residence, chairman, membership and activity can legitimately change over
+  time.
+
+The target has one record per field: údaj, hodnota (ISO dates, nominatives, digits), zdroje
+and stav (shoda / jeden zdroj / rozpor / neuvedeno). A conflict gives one record per value with
+its sources, and no value is picked. Distractor sources are never cited. The answer is `[]`
+when no source is about the entity. Validation re-renders every source from the recipe's facts
+and recomputes the target.
+
+**Trial on v0.3 train (bench-0.2 exclusions).**
+
+| Task | Route | Accepted | Rejected | Skipped | Mix |
+|---|---|---|---|---|---|
+| `ext.entity_normalize` | default | 300 | 0 | 0 | 164 all_mentions (21 with an empty answer), 136 given_mention. 285 of the main sources are noncommercial PDT-C/FicTree, 15 allowed. Of the 422 mention records, 204 are inflected and 218 nominative. |
+| `ext.entity_normalize` | synthetic | 200 | 0 | 0 | 130 all_mentions, 70 given_mention |
+| `ext.entity_link` | gold | 300 | 0 | 0 | present 244, none 56; same_surname 244, same_title 56 |
+| `ext.entity_link` | teacher_checked (Gemma 4 31B, OpenRouter) | 293 | 0 | 18 | The 18 skipped are 12 "none", 5 another id and 1 "unclear". Cost about $0.06. |
+| `sem.consolidate` | synthetic | 300 | 0 | 0 | 150 person, 150 association; 171 with conflicts, 187 with a distractor |
+
+The pool's Wikipedia groups are small: 27k documents gave 311 linking instances, which is close
+to everything available. Linking therefore needs more candidate sources before it can scale.
+
+**Not done yet.**
+* Aliases, historical spellings and alternative place names: there is no verified
+  correspondence list.
+* Ambiguous linking contexts: there is no checkable gold.
+* Teacher consolidation of real retrieved documents (#35).
+* Linking candidates other than Wikipedia first sentences.
 
 ## Not generated here, and other limits
 
@@ -1094,8 +1307,9 @@ Each of the following is a known gap. For each one, the sampler refuses a config
 doesn't make, rather than mislabelling it.
 
 - **Catalogue tasks without a generator** (no config in `configs/generation/`): morph.inflect
-  needs MorfFlex and lex.derivation DeriNet;
-  corr.asr_cleanup needs spoken-style source text. Teacher-side tasks that use deterministic
+  needs MorfFlex and lex.derivation DeriNet. gen.definition_examples is deferred (see #28): Wiktionary
+  usage examples are attached to word senses (the lexical tasks of #34), not to the property
+  definitions the catalogue task asks for. Teacher-side tasks that use deterministic
   parts (cls.topic, tr.align, tr.error_detect, discourse labels) are in the teacher and
   evaluation docs.
 - **rw.anonymize:** only patterned identifiers are generated here. Persons, institutions and
@@ -1116,7 +1330,6 @@ doesn't make, rather than mislabelling it.
     running text is not implemented;
   - whitespace_hyphenation operations dehyphenate and join_lines;
   - seg.split unit clause and input_layout ocr_lines;
-  - seg.intruder difficulty hard (it needs a retriever);
   - gen.infill gap_unit phrase and continuation;
   - feature_identify on the UD route asks only for features the word carries (no "neurčuje se"
     answers; those come from the teacher route);
@@ -1139,3 +1352,32 @@ doesn't make, rather than mislabelling it.
     accident.
   - No judge filter is applied here; the scoring metrics (Kendall tau, within-one-gap) tolerate
     this ambiguity.
+
+## Hard intruders (`seg.intruder`, #136)
+
+`difficulty: hard` takes the inserted sentence from a topically similar document instead of a
+random one (`similar_sentence` in `czech_gen/det/segmentation.py`):
+
+* **Candidates.** Sentences of up to 3,000 documents of the same period, genre, text origin and
+  source (another Wikipedia article, another psp.cz session, another Wikisource text), from
+  another split component. They are indexed by BM25 over 4-character stems of the benchmark's
+  index terms, built once per pool and key.
+* **Retrieval.** The host passage is the query. Of the first 40 hits that pass the checks, a
+  seeded one of the best five is inserted.
+* **Identifiability checks** (`intruder_problems`, rechecked by the `inserted_item` validator).
+  The intruder is rejected if it:
+  * repeats four consecutive words of the host;
+  * is a near-copy of a host sentence (character-trigram Jaccard ≥ 0.5);
+  * shares fewer than two content stems with the host (then it is not hard);
+  * shares more of the host's stems than the host sentences do on average (it would fit in better
+    than a typical host sentence).
+
+Smoke run (`configs/generation/det_intruder_hard_smoke.yaml`, v0.3 train, Wikipedia, Wikisource
+and psp.cz only, `$G/i136-intruder-smoke`): 240 sampled from 830 tried documents, all accepted
+(140 hard, 100 easy). Identifiability trial: Gemma 4 31B (OpenRouter, $0.01) was shown the
+numbered sentences and asked which one was inserted. It found 99 of 100 easy intruders (99%)
+and 131 of 140 hard ones (93.6%). So the hard items are harder, and about 6% of them may be
+unidentifiable. These are coherent sentences from a biography of a similar person, for example.
+Production runs on restricted sources cannot use the hosted model for this check. A local
+teacher check of hard items (the catalogue's judge filter) is still to be added.
+

@@ -1,0 +1,6 @@
+# Extra benchmark exclusions (#142), always applied on top of a run's main manifest and by every
+# export (czech_gen.exclusions.load_extra): documents and split components of later benchmark case
+# sets. Register a new manifest with its sha256; never edit a registered one (a new version instead).
+manifests:
+  - path: benchmark/teacher-routes-0.1/exclusions.json   # #142 pilot, 406 cases
+    sha256: f681d86bf40fb1e02befcda600c425aae1863c7a1fc3bfcd9ce45e2a824a03c1

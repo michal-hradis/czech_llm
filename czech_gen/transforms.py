@@ -36,6 +36,9 @@ the input is reproducible from the source span. Randomized transforms take their
                      (inline tags, quotation marks of a marked part)
 * prefix             {prefix}: the text with a prefix (a list bullet or item number shown with an
                      item, #34)
+* asr_view           {subs, inserts, words, disfluencies, punctuation, recipe}: a view of a spoken
+                     transcription with recorded ASR-like substitutions and disfluencies
+                     (czech_gen.speech, corr.asr_cleanup, #28)
 """
 
 from __future__ import annotations
@@ -47,6 +50,7 @@ from czech_bench import corrupt
 from czech_bench.text import mask_years, strip_diacritics
 
 from .layout import flatten_structure_t, line_defects_t, ocr_variant, page_furniture_t, text_version_t
+from .speech import asr_view_t
 
 _WORD = re.compile(r"\w+")
 
@@ -189,6 +193,7 @@ def wrap_spans_t(text: str, spans: list) -> str:
 TRANSFORMS["wrap_spans"] = wrap_spans_t
 TRANSFORMS["join_spans"] = join_spans_t
 TRANSFORMS["prefix"] = prefix_t
+TRANSFORMS["asr_view"] = asr_view_t
 
 
 def apply(name: str, text: str, params: dict | None = None) -> str:

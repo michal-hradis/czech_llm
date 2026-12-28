@@ -1,0 +1,42 @@
+# Teacher-written briefs for human texts (#141): gen.brief_for_text (the teacher writes the brief)
+# -> gen.text_from_brief_teacher (the brief as the input, the human text verbatim as the target).
+# Trial on dataset v0.3 with Gemma 4 31B IT through OpenRouter, thinking off. Only sources whose
+# redistribution is allowed go to the hosted teacher (Wikipedia, Wikisource): `select` and
+# `redistribution` both enforce it. BUT-LCC news and web are supported by the sampler but need a
+# local teacher (configs/generation/prod4_briefs.yaml).
+#
+#   export OPENROUTER_API_KEY=...
+#   uv run czech-gen sample      --config configs/generation/teacher_briefs.yaml --out $G/briefs-141-trial
+#   uv run czech-gen teacher-run --config configs/generation/teacher_briefs.yaml --out $G/briefs-141-trial
+#   uv run czech-gen sample      --config configs/generation/teacher_briefs.yaml --out $G/briefs-141-trial
+#   uv run czech-gen generate    --config configs/generation/teacher_briefs.yaml --out $G/briefs-141-trial
+name: teacher-briefs
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1411
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-31b, max_attempts: 3}
+redistribution: [allowed]      # hosted teacher: czech_gen.policy
+tasks:
+  gen.brief_for_text:
+    n: 200
+    sampler: brief_source
+    generator: brief_teacher
+    length_words: [40, 450]
+    select: {source: [wikipedia, wikisource]}
+    quality: {file: resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz, quantiles: [0.10, 0.98]}
+    parameters:
+      brief_style: {choice: {key_points: 1, instruction: 1, outline: 1, summary: 1, constraints: 1}}
+      detail: {choice: {low: 1, medium: 2, high: 2}}
+    mixture: {by: source, weights: {wikipedia: 4, wikisource: 1}}
+  gen.text_from_brief_teacher:
+    n: 200
+    from_task: gen.brief_for_text
+    sampler: brief_from_record
+    generator: brief_original

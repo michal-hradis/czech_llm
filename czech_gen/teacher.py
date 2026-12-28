@@ -21,7 +21,17 @@ it stopped.
 * `ok`: the answer parses (`parse_part`), and for a one-part job it also passes `combine`, the
   common record validation and the generator's checks;
 * `rejected`: malformed or demonstrably wrong; the retry repeats the request with the previous
-  answer and the list of problems (`feedback`);
+  answer and the list of problems (`feedback`). At temperature 0 a teacher often repeated the
+  rejected answer byte for byte (pilot finding 6, #66), so a retry after a rejection is also
+  sampled: temperature `retry_temperature` (default 0.5; at least the request's own) and seed
+  = the attempt number. The first attempt is unchanged. Both are part of the retry request (and
+  its hash), entered with the attempt in the ledger and listed in the record's
+  `generation.retry_sampling`. Set `retry_temperature: 0` to retry greedily as before. The
+  setting is pinned by the ledger, so a resumed run never changes its retries silently: every
+  attempt records the `retry_temperature` it was issued under, a job keeps the value of its
+  first attempt (an outstanding attempt is rebuilt byte for byte), and a run whose attempts
+  predate the setting keeps retrying as it did (greedily, or with the temperature its retries
+  were sampled at); a configured value that differs from the pinned one is reported on stderr;
 * `truncated`: the output limit was hit; the retry doubles the output budget (at most
   `budget_cap` times the base budget);
 * `failed` / `no_answer`: a transport failure after the runner's own retries, or an answer with
@@ -71,7 +81,7 @@ def malformed(e: Exception) -> str:
     return f"malformed answer ({type(e).__name__}: {e})"[:300]
 
 
-DEFAULTS = {"max_attempts": 3, "budget_cap": 4}
+DEFAULTS = {"max_attempts": 3, "budget_cap": 4, "retry_temperature": 0.5}
 RUNNER_FIELDS = ("model", "provider", "config_fingerprint", "settings", "response_model", "upstream_provider")
 TERMINAL = ("ok", "exhausted", "skip")
 
@@ -112,6 +122,8 @@ class Ledger:
         self.attempts: dict[tuple[str, str], list[dict]] = {}    # (job, part) -> attempts by number
         self.by_request: dict[tuple[str, str], dict] = {}         # (job, request id) -> attempt
         self.jobs: set[str] = set()
+        self.job_rt: dict[str, float] = {}                         # job -> retry_temperature it was issued under
+        self.legacy_rt: dict[tuple[str, str], float] = {}         # (task, generator) -> rt of attempts before #66
         _repair(self.path)
         for ev in _read(self.path):
             self._index(ev)
@@ -122,6 +134,14 @@ class Ledger:
             self.attempts.setdefault((ev["job"], ev["part"]), []).append(a)
             self.by_request[(ev["job"], ev["request_id"])] = a
             self.jobs.add(ev["job"])
+            if "retry_temperature" in ev:
+                self.job_rt.setdefault(ev["job"], float(ev["retry_temperature"] or 0.0))
+            else:                                   # issued before the setting existed (#66)
+                rt = float((ev.get("sampling") or {}).get("temperature") or 0.0)
+                key = (ev.get("task_id"), ev.get("generator"))
+                self.legacy_rt[key] = max(self.legacy_rt.get(key, 0.0), rt)
+                if ev.get("sampling") or ev["job"] not in self.job_rt:
+                    self.job_rt[ev["job"]] = max(self.job_rt.get(ev["job"], 0.0), rt)
         elif ev["type"] == "result":
             a = self.by_request.get((ev.get("job"), ev["request_id"]))
             if a is not None and a["request_sha256"] == ev["request_sha256"]:
@@ -145,6 +165,13 @@ class Ledger:
     def has_job(self, job: str) -> bool:
         return job in self.jobs
 
+    def retry_temperature(self, job: str, task_id: str, generator: str, configured: float) -> float:
+        """The retry temperature of a job: the one its attempts were issued under; for a new job
+        of a run whose attempts predate the setting, the one those used; else `configured`."""
+        if job in self.job_rt:
+            return self.job_rt[job]
+        return self.legacy_rt.get((task_id, generator), configured)
+
 
 # ----------------------------------------------------------------------------- attempts
 
@@ -157,11 +184,11 @@ def base_requests(gen: TeacherGenerator, inst: dict) -> dict[str, dict]:
     return out
 
 
-def build_attempt(base: dict, history: list[dict], cap: int) -> dict:
+def build_attempt(base: dict, history: list[dict], cap: int, retry_temperature: float = 0.0) -> dict:
     """The request of the attempt after `history` (earlier attempts with their results)."""
     if not history:
         return copy.deepcopy(base)
-    prev = build_attempt(base, history[:-1], cap)
+    prev = build_attempt(base, history[:-1], cap, retry_temperature)
     res = history[-1]["result"]
     out = res["outcome"]
     if out == "truncated":
@@ -176,6 +203,9 @@ def build_attempt(base: dict, history: list[dict], cap: int) -> dict:
             req.pop("max_output_tokens")
         req["messages"] = base["messages"] + [{"role": "assistant", "content": res["output"]},
                                               {"role": "user", "content": res["feedback"]}]
+        if retry_temperature and retry_temperature > 0:
+            req["temperature"] = max(float(base.get("temperature") or 0.0), float(retry_temperature))
+            req["seed"] = len(history) + 1               # the attempt number: every retry samples anew
         return req
     return prev                                     # failed / no_answer: resend
 
@@ -187,12 +217,14 @@ def job_state(gen: TeacherGenerator, inst: dict, ledger: Ledger, settings: dict,
     attempts of the current base requests."""
     job = job_key(inst["instance_id"], gen, identity)
     cap = int(settings.get("budget_cap", DEFAULTS["budget_cap"]))
+    configured = float(settings.get("retry_temperature", DEFAULTS["retry_temperature"]) or 0.0)
+    rt = ledger.retry_temperature(job, inst["task_id"], gen.name, configured) if ledger is not None else configured
     max_attempts = int(settings.get("max_attempts", DEFAULTS["max_attempts"]))
     parts, total = {}, 0
     try:
         bases = base_requests(gen, inst)
     except Skip as e:                               # not applicable: no request is sent
-        return {"job": job, "parts": {}, "attempts": 0, "skip": str(e)}
+        return {"job": job, "parts": {}, "attempts": 0, "skip": str(e), "retry_temperature": rt}
     for part, base in bases.items():
         base_sha = request_sha256(base)
         every = ledger.of(job, part)
@@ -201,22 +233,26 @@ def job_state(gen: TeacherGenerator, inst: dict, ledger: Ledger, settings: dict,
         nxt = (every[-1]["attempt"] + 1) if every else 1
         st = {"base_sha256": base_sha, "attempts": cur}
         if not cur:
-            st.update(state="new", attempt=nxt, request=build_attempt(base, [], cap), reason="new")
+            st.update(state="new", attempt=nxt, request=build_attempt(base, [], cap, rt), reason="new")
         elif cur[-1]["result"] is None:
             last = cur[-1]
-            st.update(state="outstanding", attempt=last["attempt"], request=build_attempt(base, cur[:-1], cap),
+            st.update(state="outstanding", attempt=last["attempt"], request=build_attempt(base, cur[:-1], cap, rt),
                       reason=last["reason"])
         else:
             res = cur[-1]["result"]
             if res["outcome"] in ("ok", "skip"):
                 st.update(state=res["outcome"], result=res)
             elif len(cur) < max_attempts:
-                st.update(state="retry", attempt=nxt, request=build_attempt(base, cur, cap),
+                st.update(state="retry", attempt=nxt, request=build_attempt(base, cur, cap, rt),
                           reason=f"retry:{res['outcome']}")
             else:
                 st.update(state="exhausted", result=res)
+        req = st.get("request")
+        if req is not None and (req.get("temperature"), req.get("seed")) != (base.get("temperature"), base.get("seed")):
+            st["sampling"] = {"temperature": req.get("temperature"), "seed": req.get("seed")}
         parts[part] = st
-    return {"job": job, "parts": parts, "attempts": total}
+    return {"job": job, "parts": parts, "attempts": total, "retry_temperature": rt,
+            "retry_temperature_configured": configured}
 
 
 def _terminal(state: dict) -> bool:
@@ -308,6 +344,11 @@ class TeacherJobs:
              "usage": {k: round(v, 6) for k, v in usage.items()} or None}
         if list(shas) != ["main"]:
             g["requests"] = shas
+        sampled = [{"part": p, "attempt": a["attempt"], "temperature": a["sampling"]["temperature"],
+                    "seed": a["sampling"]["seed"]}
+                   for p, s in state["parts"].items() for a in s["attempts"] if a.get("sampling")]
+        if sampled:
+            g["retry_sampling"] = sampled
         if notes:
             g["notes"] = notes
         return g
@@ -368,11 +409,13 @@ class TeacherJobs:
     def issue(self, store: RunStore, ledger: Ledger, insts: list[dict], batch: str) -> list[dict]:
         """The requests to send now: new parts, retries and outstanding attempts (re-sent with the
         same id and content). New attempts are entered in the ledger."""
-        out = []
+        out, pinned = [], Counter()
         for inst in insts:
             state = self.state(inst, ledger)
             if self.finished(store, ledger, inst, state):
                 continue
+            if state.get("retry_temperature_configured", state["retry_temperature"]) != state["retry_temperature"]:
+                pinned[state["retry_temperature"]] += 1
             if _terminal(state):                        # e.g. a session stopped before writing it
                 self.finalize(store, ledger, inst, state)
                 continue
@@ -390,8 +433,13 @@ class TeacherJobs:
                                        base_sha256=p["base_sha256"], reason=p["reason"], batch=batch,
                                        profile=self.settings.get("profile"),
                                        teacher=self.identity and teacher_of(self.identity),
-                                       max_output_tokens=req.get("max_output_tokens"))
+                                       max_output_tokens=req.get("max_output_tokens"),
+                                       retry_temperature=state["retry_temperature"],
+                                       **({"sampling": p["sampling"]} if p.get("sampling") else {}))
                 out.append(req)
+        for rt, n in sorted(pinned.items()):
+            print(f"{self.gen.name}: {n} open job(s) keep retry_temperature {rt} from the ledger "
+                  f"(configured: {self.settings.get('retry_temperature')})", file=sys.stderr)
         return out
 
     # -------------------------------------------------------------- collect
@@ -491,7 +539,7 @@ def resolve_settings(cfg: dict, task_id: str, spec: dict) -> dict:
     out = dict(DEFAULTS)
     for layer in (cfg.get("teacher"), (cfg.get("families") or {}).get(family), spec.get("teacher")):
         out.update(as_map(layer))
-    allowed = {"profile", "max_attempts", "budget_cap", "max_output_tokens"}
+    allowed = {"profile", "max_attempts", "budget_cap", "max_output_tokens", "retry_temperature"}
     bad = set(out) - allowed
     if bad:
         raise ValueError(f"{task_id}: unknown teacher settings {sorted(bad)}")

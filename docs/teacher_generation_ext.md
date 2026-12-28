@@ -27,7 +27,12 @@ out of production on purpose. All configs are in `configs/generation/`.
 | `corr.ocr_correct` (route `teacher`) | `real_ocr_passage` → `ocr_teacher_conservative` (`ocr_teacher` for analysis) | text_edit of a real OCR passage | `teacher_ext_rewrite.yaml` | opt-in |
 | `corr.ocr_flag` (route `teacher`) | `real_ocr_passage` → `ocr_teacher_conservative` | the same edits as flagged spans | `teacher_ext_rewrite.yaml` | opt-in |
 | `hist.orthography_normalize` | `orthography_passage` → `orthography_teacher_conservative` or `orthography_teacher` | text_edit of spelling changes | `teacher_ext_rewrite.yaml` | dropped after the 1 % check |
+| `hist.orthography_normalize` (strict, #34) | `orthography_passage` → `orthography_teacher_strict` | text_edit, edits only by a whitelist of spelling rules | `teacher_lexical.yaml` (smoke) | deferred: not in any production config (trial: almost only unchanged passages) |
 | `hist.archaism_explain` (`find_and_explain`) | `generic_text` → `archaism_teacher` | records (vyraz, vyznam) | `teacher_ext_history.yaml` | opt-in |
+| `hist.archaism_explain` (`given_expressions`, #34) | `archaism_candidates` → `archaism_gloss_teacher` | records (vyraz, vyznam), glosses grounded in Wiktionary's archaic senses | `teacher_lexical.yaml` | smoke |
+| `lex.word_sense` (route `teacher`, #34) | `corpus_sense_context` → `sense_teacher` | item_selection: the Wiktionary sense, two agreeing runs | `teacher_lexical.yaml` | smoke |
+| `lex.lexical_relations` (route `teacher`, #34) | `corpus_relation_context` → `relation_fit_teacher` | Wiktionary synonyms that fit the context, two runs intersected | `teacher_lexical.yaml` | smoke |
+| `lex.expression_explain` (route `teacher`, #34) | `corpus_phrase_context` → `phrase_explain_teacher` | records (vyraz, vyznam), gloss grounded in the phrase's definition | `teacher_lexical.yaml` | smoke |
 | `rw.shorten` | `shorten_passage` → `shorten_teacher` | text within `max_words` | `teacher_ext_rewrite.yaml` | prod |
 | `rw.paraphrase` | `rewrite_passage` → `paraphrase_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
 | `rw.simplify` | `rewrite_passage` → `simplify_teacher` | text | `teacher_ext_rewriting.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
@@ -54,6 +59,8 @@ out of production on purpose. All configs are in `configs/generation/`.
 | `ext.schema_records` | `schema_passage` → `schema_teacher` | records following a schema | `teacher_ext_schema.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `gen.data_to_text` (catalogue records) | `data_record` → `data_to_text_teacher` | text | `teacher_ext_generate.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `gen.question_for_answer` | `answer_passage` → `question_teacher` | record {otazka, odpoved, distraktory} | `teacher_ext_generate.yaml` | prod2 (`prod2_teacher.yaml`) |
+| `gen.brief_for_text` (#141, intermediate, not presented) | `brief_source` → `brief_teacher` | a brief of a human text | `teacher_briefs.yaml` (trial), `prod4_briefs.yaml` | smoke; production config ready (local teacher) |
+| `gen.text_from_brief_teacher` (`from_task: gen.brief_for_text`) | `brief_from_record` → `brief_original` | the human text verbatim (no call) | `teacher_briefs.yaml`, `prod4_briefs.yaml` | smoke |
 | `seg.topic_segment` (titles=generated) | `topic_sections` → `topic_titles_teacher` | segmentation with headings | `teacher_ext_segments.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `tr.translate` (pivot input) | `sentence_lines` → `translate` (#23) | text, one sentence a line | `teacher_ext_translation.yaml` | prod2 (`prod2_teacher.yaml`) |
 | `tr.constrained_translate` (cs → en / de) | `constrained_passage` → `constrained_translate_teacher` | text | `teacher_ext_translation.yaml` | prod2 (`prod2_teacher.yaml`, `prod2_teacher_c.yaml`) |
@@ -127,6 +134,21 @@ wrong edits, 17/31 accepted; [production.md](production.md)).
   rejects the record (answers stay in the ledger). Some excluded edits may be valid spellings.
 - **Diagnostics:** old spellings left in a `bratrsky` target (w, final -au, consonant + j, ss).
 
+**Strict variant (#34, `orthography_teacher_strict`, opt-in).** Only `allowed` sources are sent.
+Every changed word must be explained, by character-level alignment, by a whitelist of the
+orthography's rules (`STRICT_RULES`: bratrský w→v, g→j, j→í, au→ou, ss/ſ→š/s, cž→č, rž→ř,
+ie→í, vowel + y → vowel + j, = → -; 19th century ſ→s, th→t, ph→f, intervocalic s→z; ú/ó→ů
+inside a word); any other change, and old spellings left in a bratrský target, are fed back and
+rejected after 3 attempts. **Trial** (`teacher_lexical.yaml`, 40 Wikisource passages, pre-1800 to
+1850–1899): 31 accepted, 9 rejected — and 30 of the 31 accepted passages needed no change
+(Wikisource transcriptions are modernized; real bratrský text is in ~10–20 train documents). The
+rejections are partly right (ssoužení → sounce, ſenž → jenž) and partly rules missing from the
+whitelist (žádosť → žádost, oučel → účel, předkuv → předkův, Whltava → Vltava). The route gives
+no-change controls, not normalization targets. **Deferred:** the route is in no production
+config (only the smoke config `teacher_lexical.yaml`) and stays out until suitable old-spelling
+text is found: real targets need old-spelling text that may be sent (or a local teacher for
+semANT) and a longer whitelist.
+
 ### Archaisms (`hist.archaism_explain`)
 
 **Opt-in only:** Gemma 4 31B invented or misexplained some glosses. The config keeps
@@ -138,8 +160,54 @@ wrong edits, 17/31 accepted; [production.md](production.md)).
 - **Gates:** at most `max_items`; each expression verbatim at word boundaries, ≤ 5 words, distinct,
   non-overlapping; glosses 1–12 words, not the expression itself. An empty list is the "Žádné"
   case. Records in text order, spans stored.
-- **Not generated:** `given_expressions` (would need the task derived from itself; a run has one
-  spec per task); Wiktionary candidates, period-frequency contrast, judge.
+- **Not generated:** period-frequency contrast, judge.
+
+**`given_expressions` from Wiktionary (#34, smoke).** `archaism_candidates` takes a historical
+passage of an `allowed` source (20–150 words) and up to `max_items` words that are forms of
+Wiktionary entries whose senses are all labelled archaic (zast., arch., dř., stč., zastar.;
+dialect senses aside); a form shared with a non-archaic entry, form-description senses
+("třetí osoba … slovesa brát"), names and words under 3 letters are excluded; very frequent forms
+are thinned (`FREQUENT`: jest kept with p 0.08, neb, sou 0.3). The entries are reference sources.
+`archaism_gloss_teacher` gets the archaic definitions of each word, picks the sense and glosses it
+in contemporary Czech. **Gates:** ≤ 12 words, not repeating the expression (as words), not a
+grammatical description (genitiv, plurál, tvar …), at least one word shared with the chosen
+definition, at most half of the content words new; sense null → skipped. **Trials:** first run 50
+→ 42 accepted, but "jest" in two thirds of them; with the thinning (seed 3436) 50 → 38 accepted,
+7 skipped, 5 rejected; 37 distinct words (juž → již, berně → daň, sirek → zápalka, purkmistrem →
+nejvyšší představitel obce, neteří → dcera sestry nebo bratra). Of the 38, 4 were form
+descriptions (béře, béřeme, spat, polednách; now excluded) and ~3 doubtful (fysiky is a spelling,
+not an archaism; odpočine, sklán). Kept to smoke until a larger checked sample.
+
+## Lexical tasks (#34)
+
+`teacher_lexical.yaml` (smoke), `czech_gen/teacher_ext/lexical.py`. The corpus routes complement
+the Wiktionary gold routes ([generation_deterministic.md](generation_deterministic.md#wiktionary-gold-lexical-tasks-34)):
+the teacher only chooses among, or checks, what Wiktionary states; it never invents senses or
+synonyms. Only `allowed` sources are sampled and sent (`check_allowed` skips anything else); the
+matching Wiktionary entries are reference sources of the instance.
+
+- **`lex.word_sense`** (`corpus_sense_context` → `sense_teacher`): a corpus sentence with a form
+  of a polysemous Wiktionary lemma (unambiguous form → lemma); candidates are its usable senses
+  (2–5). Two runs with different prompts; accepted when they agree; both "none" → skipped;
+  disagreement or "unclear" → rejected.
+- **`lex.lexical_relations`** (`corpus_relation_context` → `relation_fit_teacher`): the synonyms of
+  all senses of the lemma are candidates; two runs choose those that fit the context; the target
+  is their intersection; empty → skipped. DeriNet derivations are never synonyms.
+- **`lex.expression_explain`** (`corpus_phrase_context` → `phrase_explain_teacher`): a corpus
+  occurrence of a Wiktionary phrase (stem pattern over its words); the teacher says whether it is
+  used in the defined sense (literal or unclear → skipped) and paraphrases the definition for the
+  context. Gates as for archaism glosses (≤ 12 words, shared word with the definition, ≤ 50 % new
+  content words).
+
+**Smoke** (v0.3 train; Wikipedia, Wikisource, psp; Gemma 4 31B, 381 calls with the orthography
+and archaism trials, **$0.022**): word_sense 60 → 43 accepted, 8 skipped, 9 rejected
+(disagreement); relations 40 → 29 accepted, 11 skipped; expressions 60 → 49 accepted, 11 skipped.
+Inspected 15 / 14 / 18: word_sense right in 14 (ekonomické účinnosti → "související s
+ekonomičností", debatable); relations right (operace → zákrok; nedostatek → chudoba, nouze, bída;
+"Diagnóza vražda", a title, → zavraždění); expressions mostly right (stůj co stůj → za všech
+podmínek, hrobové ticho), 1 wrong sense (záhadnými nápisy glossed as the puzzle) and 2 glosses
+tied to the context rather than the definition (a sice, na rozdíl od). Kept to smoke: the gold
+routes are the production candidates.
 
 ## Rewriting
 
@@ -424,6 +492,74 @@ The claims route of this task is in [generation_evaluation.md](generation_evalua
   multiple choice: `n_distractors` distinct same-kind distractors absent from the passage.
 - **Not generated:** judge round-trip QA, NameTag/UDPipe answer spans.
 
+### Teacher briefs for human texts (`gen.brief_for_text` → `gen.text_from_brief_teacher`, #141)
+
+`briefs.py`. `gen.text_from_brief` (#140) takes its briefs from the document (headline, entry title,
+section heading). Here the teacher reads a human text and writes the brief it could have been
+commissioned with; the target stays the human text, verbatim. Two stages, like `rw.expand_notes`:
+the teacher records (`gen.brief_for_text`) are intermediate annotations (not presented), and
+`gen.text_from_brief_teacher` takes their brief as the input and the text as the target, with no
+further call.
+
+- **Why a new task id, not `brief: teacher` on gen.text_from_brief:** the inputs differ (a brief,
+  a list of points, an outline or a summary instead of title / section / perex), the partition is
+  the brief style instead of the text type, the method is hybrid (teacher brief) instead of
+  deterministic, and the cores of gen.text_from_brief all need `{title}`. A parameter would
+  partition every core twice and mix two validation regimes under one id.
+- **Relation to `rw.expand_notes`:** that task is the grounded one (atomic claims of one paragraph,
+  the text adds nothing); here the target is a whole human text that may add facts (by design at
+  low detail). `key_points` at high detail is the nearest variant. Both catalogue entries say so.
+- **Texts:** `BriefFromDocument.select` of gen.text_from_brief (Wikipedia leads and sections, BUT-LCC
+  news and web, the quality band) plus `prose_work`: the first run of prose paragraphs (each ≥ 10
+  words, mean ≥ 20, so verse drops out) of a pre-1945 Wikisource fiction / nonfiction work, only with
+  the instruction and constraints styles. `redistribution: [allowed]` in the spec keeps restricted
+  documents (BUT-LCC) from a hosted teacher; the trial config also selects Wikipedia and Wikisource.
+- **Parameters:** `brief_style` key_points / instruction / outline / summary / constraints; `detail`
+  low / medium / high (a text under 80 words never gets high: redrawn among the configured details);
+  `text_type`; `length` from the text's word count.
+- **Teacher prompt:** the kind of text and its title / heading, the style and detail, an explicit
+  word range for the brief (per style and detail, capped at 35 / 45 / 55 % of the text), no reference
+  to the text or a source, no copied phrases, only facts the text supports, no length requirement;
+  constraints must name form features specific to the text.
+- **Gates:** no word 8-gram shared with the text, at most 20 % of the brief's content-word 4-grams;
+  every digit group of the brief in the text, every capitalised non-initial word in the text, title
+  or heading by stem (`gen.data_to_text`'s rule, short names may change the last letter; initials
+  and "19. století" of prose works are not checked); word range, item counts (key_points 3–4 / 3–6 /
+  5–8, outline 2–5 / 2–7 / 3–8, item length 10 / 16 / 25 words) and sentence counts (summary 1 / 1–2
+  / 2–3); requests for instruction and constraints, statements for summaries and items (no
+  imperative, no topic label such as "Popis …"); meta references, length requirements, markup;
+  Czech alphabet and script, English function words not in the text.
+- **Presentation:** instruction / constraints: the brief is the instruction (`{brief}`, optionally
+  "Zadání:" or a short frame); key_points and outline as list input fields, summary as a labelled
+  input (Souhrn / Shrnutí obsahu / Abstrakt); the text type is stated for these three; the length
+  clause always comes from the target.
+
+**Trial** (`teacher_briefs.yaml`, v0.3 train, 160 Wikipedia + 40 Wikisource texts, Gemma 4 31B via
+OpenRouter; four tuning rounds of 200 before the final one, $0.20 in all with the judge): final
+round 196/200 accepted (156 at the first attempt, 35 after one retry, 5 after two). First-attempt
+gate hits: summary written as a request 15, ungrounded name or number 12 (mostly abbreviations the
+text does not use, such as USA, SSSR, CHKO), item counts 8, word range 4, too long for the text 3.
+Final rejections: too long for the text 2, ungrounded 1, copied 4-grams 1. Every style/detail cell
+≥ 91 %. Thresholds changed during the trial: the ratio cap was the main reject (high detail on
+40–70-word texts restated the text) until the prompt stated the word range and high detail
+needed ≥ 80 words; "originální název" and "územní rozsah" were false meta / length hits; English
+titles of the text ("Black and Blue") were false English hits; outline numbering counted as numbers.
+
+**Does the human text fulfil the brief?** A Gemma judge on all 196 accepted pairs (diagnostic, same
+model family, so lenient): fulfils yes / partly / no = 48 / 4 / 0 at high detail, 93 / 3 / 0 at
+medium, 44 / 3 / 1 at low; no contradiction found. The judged share of the text's facts not
+inferable from the brief has a median of 60 % at high, 80 % at medium and 100 % at low detail. Read
+samples agree: high-detail briefs are fulfilled almost by construction (they are written from the
+text) but leave connective detail open; low-detail briefs name topic, kind and reader, so the
+target is free writing with many facts the brief does not give (the hallucination risk the issue
+names). The "partly" cases are mostly constraints that claim a form the text does not fully have
+(an "encyclopedic style" for a chatty Wikipedia section, "angry tone" for a pleading one, original
+titles "for every example") and outline / key points promising an explanation the text only
+announces. Encyclopedia sections are the weakest group (72/80 yes): the human sections are uneven.
+Instructions repeat openings ("Napiš úvod do encyklopedického hesla …" in a third of the requests;
+the prompt now asks for varied phrasings). BUT-LCC news and web were sampled locally (26 instances,
+nothing sent) but have no teacher trial.
+
 ## Section headings (`seg.topic_segment`, titles=generated)
 
 `topics.py`. The sections are fixed by `det.sections` (removed Wikisource headings or a synthetic
@@ -466,7 +602,11 @@ documents use their manual annotation; other contemporary passages (BUT-LCC web 
 Wikisource fiction and nonfiction transcriptions of 1990+) the stored UDPipe annotation (#52).
 The smoke config samples by genre with news down-weighted (news subjects are mostly named
 persons, excluded for number). Gender passages that the deterministic route can rewrite
-are left to it. The prompt names the direction (and for number the subject noun), lists the
+are left to it. Gender on UDPipe-annotated documents needs spec `silver_gender: true` (#66): in
+prod-export-v4 about 1 in 25–33 accepted gender records changed a word that does not refer to
+the narrator (a coordinated or subjectless third-person predicate the parse attached to the
+narrator chain, which the re-parse check cannot catch because the chain itself is wrong); all
+inspected cases were on UDPipe-annotated documents. The prompt names the direction (and for number the subject noun), lists the
 chain words as a hint and asks for only the rewritten text. Unchanged instances (7 %, the
 direction asks for the value the text already has) need no request.
 

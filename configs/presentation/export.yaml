@@ -20,3 +20,20 @@ projections:                 # exact projections of existing annotations (no tea
   ext.ner: {share: 0.5, max_types: 3}            # all -> subset of the entity types
   ret.relevance_classify: {share: 0.25}          # several passages -> one passage and its grade (#65)
   ret.rerank: {share: 0.25}                      # listwise -> two passages of different grades (#65)
+structure:                   # prompt-structure variants (#138, czech_gen/present/structure.py; wording in
+                             # tasks/presentation/structure.yaml and english.yaml). Without this key every example is
+                             # one user turn, instruction position by layouts.yaml.
+  position: {before: 0.6, after: 0.25, split: 0.15}               # split: core before the input, clauses after it
+  system: {none: 0.75, generic: 0.1, task: 0.08, instruction: 0.07}  # instruction: the instruction is the system message
+  english: {share: 0.1}      # English instruction, Czech answer: share of the examples of the english.yaml tasks/renderings
+  combined:                  # two requests about one text (an extra example; both records stay single examples too):
+    share: 0.15              #   share of the eligible same-text, same-source groups
+    max_per_pair: 2000       #   at most this many per task pair (extraction pairs dominate the same-text groups)
+    tasks: [ext.ner, ext.events, ext.atomic_claims, ext.statements, ext.relations, ext.schema_records, ext.custom_entities,
+            ext.keyphrases, cls.topic, sum.abstractive, sum.title, sum.keywords_generate, rw.paraphrase, rw.simplify,
+            rw.shorten, rw.register_transfer]
+  followup:                  # an extra two-turn example: share of the eligible records (ext.ner subset/correction:
+    subset: 0.15             #   all-type records with nested annotation; reformat: records of reformat_types)
+    correction: 0.08
+    reformat: 0.03
+    reformat_types: [text_list, spans, records, labels]

@@ -15,8 +15,26 @@ teacher call (they are the same canonical target restricted to a subset):
 
     all_words -> selected   morph.lemmatize / morph.pos_tag: a few words of a fully annotated text
     all -> subset           ext.ner: the spans of some of the entity types
+    excluded -> titles      ext.ner: person names with their academic titles (#136; ext.ner.titles)
     several -> single       ret.relevance_classify: the grade of one of the graded passages
     listwise -> pairwise    ret.rerank: two passages of different grades, in their order
+
+Variants (#136) replace a configured share of records by the same record with another stated
+parameter value whose target follows exactly from the annotation (no added records):
+
+    ret.rerank              cutoff relevant_only (the candidates graded >= 1) or top_k (k at a grade boundary)
+    seg.reorder             anchor_first (the instruction names the first item; the order is unchanged)
+    morph.pos_tag           tag_names upos_codes, include_punctuation (the same tokens, rendered so)
+    ret.relevance_classify  label_set binary (only records without a "částečně relevantní" grade)
+
+Records stating ret.query_generate lexical_overlap=avoid are checked again with the current
+gate (`overlap_gate`, #136), whatever generator version made them: a record whose queries share a
+word with the passage is restated as lexical_overlap=allowed (its queries are valid there), one
+with a query that points at the passage ("tento předpis") is left out (not_exported
+lexical_overlap_deictic); counted in the manifest (`counts.relabel`).
+
+A balancing step (`balance`, #136) can then cap the share of a label (or of empty answers) per
+task; every record it leaves out is counted in the manifest (`balance`, `not_exported`).
 
 Only production records are exported by default: provenance mode production, the configured
 dataset version and the definitive benchmark exclusions (`require` in the config); smoke and
@@ -42,9 +60,13 @@ import yaml
 
 from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 
+from ..exclusions import extra_exclusion_problem
 from ..heldout import training_problem
 from ..store import read_records
-from .compose import Presenter
+from ..teacher_tasks import DEICTIC, cut_ranking, rerank_problems, shared_terms, top_k_values
+from ..titles import titled, with_titles
+from .compose import Presenter, example_sources, split_unit  # noqa: F401 (split_unit re-exported)
+from .structure import Structurer, count_keys
 
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "presentation" / "export.yaml"
 
@@ -84,11 +106,12 @@ def project_subset(rec: dict, rng: random.Random, max_types: int = 3) -> dict | 
     """An ext.ner record with label_set=all restricted to a subset of the entity types: present
     types are preferred, an absent one is sometimes included (an empty answer for it).
 
-    Exact only for annotations with nested entities (allow_nested=true): without them, an
-    entity inside a wider one of another type ("Praze" in "Univerzita Karlova v Praze") is not
-    annotated, and a subset without the wider type would miss it. None otherwise."""
-    if not rec["target"].get("allow_nested"):
-        return None
+    Exact for annotations with nested entities (allow_nested=true). Without them, an entity
+    inside a wider one of another type ("Praze" in "Univerzita Karlova v Praze") is not
+    annotated, and a subset without the wider type would miss it; such a record is projected
+    only when every left-out span is atomic (#136): one word or a date, which cannot contain
+    another entity. None otherwise."""
+    nested = bool(rec["target"].get("allow_nested"))
     labels = list(rec["target"].get("label_set") or [])
     present = [x for x in labels if any(s["label"] == x for s in rec["target"]["spans"])]
     if len(labels) < 2:
@@ -96,6 +119,9 @@ def project_subset(rec: dict, rng: random.Random, max_types: int = 3) -> dict | 
     k = rng.randint(1, min(max_types, len(labels) - 1))
     pool = present if present and rng.random() < 0.8 else labels
     chosen = set(rng.sample(pool, min(k, len(pool))))
+    if not nested and any(len(sp["text"].split()) > 1 and sp["label"] != "datum"
+                          for sp in rec["target"]["spans"] if sp["label"] not in chosen):
+        return None
     subset = [x for x in labels if x in chosen]
     out = copy.deepcopy(rec)
     out["parameters"]["label_set"] = "subset"
@@ -104,6 +130,24 @@ def project_subset(rec: dict, rng: random.Random, max_types: int = 3) -> dict | 
     out["target"]["spans"] = [s for s in rec["target"]["spans"] if s["label"] in chosen]
     out["derived"] = list(out.get("derived") or []) + [{"field": "label_set", "kind": "given", "rule": "projection"}]
     return _mark(out, rec, "all->subset")
+
+
+def project_titles(rec: dict) -> dict | None:
+    """An ext.ner record whose text has a person with an academic title, restated with
+    titles: included: the person spans extended over the titles next to them (czech_gen.titles,
+    a closed list of academic titles; #136). None without such a person, or when a person span
+    already contains a title (the annotation then did not keep titles outside)."""
+    t = rec["target"]
+    if rec["parameters"].get("titles", "excluded") != "excluded" or "osoba" not in (t.get("label_set") or []) \
+            or not titled(rec["input"]["text"], t["spans"]):
+        return None
+    spans = with_titles(rec["input"]["text"], t["spans"])
+    if spans is None:
+        return None
+    out = copy.deepcopy(rec)
+    out["parameters"]["titles"] = "included"
+    out["target"]["spans"] = spans
+    return _mark(out, rec, "excluded->titles")
 
 
 def _keep_candidates(out: dict, keep: list[str]) -> None:
@@ -178,6 +222,10 @@ def projections(records: list[dict], cfg: dict, seed: int) -> list[dict]:
                 x = project_subset(rec, rng, c.get("max_types", 3))
                 if x:
                     out.append(x)
+            if stable_unit(seed, rec["record_id"], "titles") < (pc.get("ext.ner.titles") or {}).get("share", 0):
+                x = project_titles(rec)
+                if x:
+                    out.append(x)
         elif t == "ret.relevance_classify" and int(p.get("n_candidates", 0)) > 1:
             if u < (pc.get(t) or {}).get("share", 0):
                 x = project_single(rec, rng)
@@ -189,6 +237,264 @@ def projections(records: list[dict], cfg: dict, seed: int) -> list[dict]:
                 if x:
                     out.append(x)
     return out
+
+
+# ----------------------------------------------------------------------------- variants (#136)
+
+def variant_cutoff(rec: dict, cutoff: str, rng: random.Random) -> dict | None:
+    """A complete listwise ret.rerank ranking (cutoff none) restated with a cutoff: relevant_only
+    keeps the candidates graded at least 1 (possibly none), top_k the first k for a k at a grade
+    boundary (None when all candidates share one grade)."""
+    t, p = rec["target"], rec["parameters"]
+    if p.get("mode") != "listwise" or p.get("cutoff", "none") != "none" or not t.get("grades"):
+        return None
+    out = copy.deepcopy(rec)
+    out["parameters"]["cutoff"] = cutoff
+    if cutoff == "top_k":
+        ks = top_k_values(t["grades"])
+        if not ks:
+            return None
+        out["parameters"]["k"] = rng.choice(ks)
+    out["target"]["ranked"] = cut_ranking(t["ranked"], t["grades"], cutoff, out["parameters"].get("k"))
+    out["target"]["cutoff"] = out["parameters"].get("k")
+    return out if not rerank_problems(out, out["target"]) else None
+
+
+def variant_anchor_first(rec: dict) -> dict | None:
+    """seg.reorder with the first item named in the instruction (the target is unchanged)."""
+    if rec["parameters"].get("anchor_first") is not False:
+        return None
+    out = copy.deepcopy(rec)
+    out["parameters"]["anchor_first"] = True
+    return out
+
+
+def variant_pos(rec: dict, rule: str) -> dict | None:
+    """morph.pos_tag with UD codes (upos_codes) and/or punctuation (include_punctuation, whole
+    texts only): the same tokens, rendered by the stated parameters."""
+    p = rec["parameters"]
+    out = copy.deepcopy(rec)
+    for r in rule.split("+"):
+        if r == "upos_codes" and p.get("tag_names") == "czech":
+            out["parameters"]["tag_names"] = "upos_codes"
+        elif r == "include_punctuation" and p.get("include_punctuation") is False and p.get("mode") == "all_words" \
+                and any(t.get("upos") == "PUNCT" for t in rec["target"]["tokens"]):
+            out["parameters"]["include_punctuation"] = True
+        else:
+            return None
+    return out
+
+
+def variant_binary(rec: dict) -> dict | None:
+    """ret.relevance_classify on the binary scale, only for graded records without a "částečně
+    relevantní" grade: relevantní and nerelevantní keep their meaning on the binary scale."""
+    per = rec["target"].get("per_item") or {}
+    if rec["parameters"].get("label_set") != "graded" or not per or \
+            any(v != ["relevantní"] and v != ["nerelevantní"] for v in per.values()):
+        return None
+    out = copy.deepcopy(rec)
+    out["parameters"]["label_set"] = "binary"
+    out["target"]["label_set"] = ["relevantní", "nerelevantní"]
+    return out
+
+
+VARIANTS = {
+    "ret.rerank": {"relevant_only": lambda r, rng: variant_cutoff(r, "relevant_only", rng),
+                   "top_k": lambda r, rng: variant_cutoff(r, "top_k", rng)},
+    "seg.reorder": {"anchor_first": lambda r, rng: variant_anchor_first(r)},
+    "morph.pos_tag": {k: (lambda r, rng, _k=k: variant_pos(r, _k))
+                      for k in ("upos_codes", "include_punctuation", "upos_codes+include_punctuation")},
+    "ret.relevance_classify": {"binary": lambda r, rng: variant_binary(r)},
+}
+
+
+def variants(records: list[dict], cfg: dict, seed: int, counts: Counter | None = None) -> list[dict]:
+    """The records with the configured share replaced by a variant (`variants`: {task: {rule:
+    share}}; the rules of a task are exclusive, drawn with one number per record). A record for
+    which the drawn rule does not apply stays as it is."""
+    vc = cfg.get("variants") or {}
+    for t, rules in vc.items():
+        for r in rules:
+            if r not in VARIANTS.get(t, {}):
+                raise ValueError(f"variants: unknown rule {t}:{r}")
+    out = []
+    for rec in records:
+        rules = vc.get(rec["task_id"])
+        new = None
+        if rules:
+            u = stable_unit(seed, rec["record_id"], "variant")
+            acc = 0.0
+            for rule, share in rules.items():
+                acc += float(share)
+                if u < acc:
+                    rng = random.Random(stable_hash(seed, rec["record_id"], "variant", rule))
+                    new = VARIANTS[rec["task_id"]][rule](rec, rng)
+                    if new is not None:
+                        new["record_id"] = f"{rec['record_id']}~{rule}"
+                        new["generation"] = dict(new["generation"], variant={"from": rec["record_id"], "rule": rule})
+                        if counts is not None:
+                            counts[f"{rec['task_id']}:{rule}"] += 1
+                    break
+        out.append(new or rec)
+    return out
+
+
+# ----------------------------------------------------------------------------- lexical_overlap (#136)
+
+def overlap_gate(rec: dict) -> tuple[dict | None, str | None]:
+    """A ret.query_generate record stating lexical_overlap=avoid, checked again with the current
+    gate (czech_gen.teacher_tasks.shared_terms and DEICTIC; records of earlier generator versions
+    were accepted without it). Returns (record, None) when it complies or does not state avoid;
+    (the record restated as lexical_overlap=allowed, "avoid->allowed") when a query shares a word
+    with the passage, since every query is valid without the constraint; (None,
+    "lexical_overlap_deictic") when a query points at the passage instead of naming what it asks
+    about, which no variant of the task allows."""
+    if rec["task_id"] != "ret.query_generate" or rec["parameters"].get("lexical_overlap") != "avoid":
+        return rec, None
+    items = [q for q in (rec["target"] or {}).get("items") or [] if isinstance(q, str)]
+    if any(DEICTIC.search(q) for q in items):
+        return None, "lexical_overlap_deictic"
+    shared = sorted({t for q in items for t in shared_terms(q, rec["input"]["text"])})
+    if not shared:
+        return rec, None
+    out = copy.deepcopy(rec)
+    out["parameters"]["lexical_overlap"] = "allowed"
+    out["generation"] = dict(out["generation"], relabel={"rule": "avoid->allowed", "shared": shared})
+    return out, "avoid->allowed"
+
+
+def overlap_gated(records: list[dict], not_exported: Counter, counts: Counter) -> list[dict]:
+    """`overlap_gate` over the records: relabelled ones counted in `counts`, left-out ones in
+    `not_exported`."""
+    out = []
+    for rec in records:
+        new, why = overlap_gate(rec)
+        if new is None:
+            not_exported[why] += 1
+            continue
+        if why:
+            counts[f"{rec['task_id']}:{why}"] += 1
+        out.append(new)
+    return out
+
+
+# ----------------------------------------------------------------------------- balance (#136)
+
+def balance_key(rec: dict, key: str = "label") -> str:
+    """What a balancing cap counts for a record:
+
+    label        "empty" for an empty target (no spans, records, labels or selected items), else
+                 the one label of the record (the labels of a single-label target, of every
+                 item, or the enum values of every record row when they agree), else "mixed"
+    field:NAME   the value of field NAME of the record rows when they agree ("empty" without
+                 rows, "mixed" otherwise)"""
+    t = rec.get("target") or {}
+    if key.startswith("field:"):
+        rows = t.get("records") or []
+        vals = {str(r.get(key[6:])) for r in rows}
+        return "empty" if not rows else vals.pop() if len(vals) == 1 else "mixed"
+    for k in ("spans", "records", "selected"):
+        if k in t and isinstance(t[k], list):
+            if not t[k]:
+                return "empty"
+            if k == "records":
+                enums = [f for f, d in (t.get("fields") or {}).items() if isinstance(d, dict) and d.get("enum")]
+                vals = {str(r.get(f)) for r in t[k] for f in enums}
+                return vals.pop() if len(vals) == 1 else "mixed"
+            return "mixed"
+    labels = []
+    if isinstance(t.get("labels"), list):
+        labels += t["labels"]
+    if isinstance(t.get("per_item"), dict):
+        for v in t["per_item"].values():
+            labels += v if isinstance(v, list) else [v]
+    if isinstance(t.get("labels"), list) and not labels:
+        return "empty"
+    vals = set(map(str, labels))
+    return vals.pop() if len(vals) == 1 else "mixed" if vals else "other"
+
+
+def balance_caps(bc: dict) -> dict[str, dict[str, float]]:
+    """The validated caps of a `balance` config: {task: {value: share}}, each share in [0, 1], the
+    key `label` or `field:NAME`. ValueError otherwise."""
+    out = {}
+    for t, c in bc.items():
+        key = c.get("key", "label")
+        if key != "label" and not (isinstance(key, str) and key.startswith("field:") and len(key) > 6):
+            raise ValueError(f"balance: {t}: unknown key {key!r}")
+        caps = {str(k): float(v) for k, v in (c.get("max_share") or {}).items()}
+        if not caps or any(not 0 <= v <= 1 for v in caps.values()):
+            raise ValueError(f"balance: {t}: max_share needs values with shares in [0, 1], got {c.get('max_share')!r}")
+        out[t] = caps
+    return out
+
+
+def balance_counts(n: dict[str, int], caps: dict[str, float]) -> dict[str, int]:
+    """The largest kept count per value with every capped value's share of the kept total at most
+    its cap (uncapped values are all kept). Leaving out records of one value raises the share of
+    every other one, so the caps are applied again, each with the total of the moment, until
+    nothing changes (counts only fall, so this ends, at the greatest such solution). ValueError
+    when only an empty task satisfies the caps (every value present is capped and the caps sum
+    to less than 1)."""
+    keep = dict(n)
+    changed = True
+    while changed:
+        changed = False
+        for k, cap in caps.items():
+            if k not in keep or cap >= 1:
+                continue
+            rest = sum(keep.values()) - keep[k]
+            most = int(cap * rest / (1 - cap) + 1e-9)          # the largest x with x <= cap * (rest + x)
+            if keep[k] > most:
+                keep[k] = most
+                changed = True
+    total = sum(keep.values())
+    if sum(n.values()) and not total:
+        raise ValueError(f"balance: the caps {caps} leave no record of {dict(n)} (infeasible)")
+    bad = [k for k, cap in caps.items() if k in keep and keep[k] > cap * total + 1e-9]
+    if bad:
+        raise AssertionError(f"balance: caps {caps} still exceeded for {bad}: {keep}")
+    return keep
+
+
+def balance(records: list[dict], cfg: dict, seed: int) -> tuple[list[dict], dict]:
+    """Cap the share of a key per task (`balance`: {task: {key: label | field:NAME, max_share:
+    {value: share}}}, several caps per task allowed; `balance_counts`). Of the records over a cap, a
+    stable random subset is left out so that each capped value's share of the task's records
+    after balancing is at most its cap; the result is checked. Returns the kept records and a
+    report {task: {key, caps, total: {before, after}, values: {value: {before, after, share}}}};
+    the caller counts the left-out records under not_exported (nothing is dropped silently).
+    ValueError for an invalid config or caps that only an empty task satisfies."""
+    bc = cfg.get("balance") or {}
+    if not bc:
+        return records, {}
+    all_caps = balance_caps(bc)
+    groups: dict[str, dict[str, list[dict]]] = {}
+    for r in records:
+        if r["task_id"] in bc:
+            groups.setdefault(r["task_id"], {}).setdefault(balance_key(r, bc[r["task_id"]].get("key", "label")), []).append(r)
+    drop: set[str] = set()
+    report = {}
+    for t, by in sorted(groups.items()):
+        caps = all_caps[t]
+        try:
+            keep_n = balance_counts({k: len(v) for k, v in by.items()}, caps)
+        except ValueError as e:
+            raise ValueError(f"{t}: {e}") from None
+        for k, rs in by.items():
+            if keep_n[k] < len(rs):
+                rs = sorted(rs, key=lambda r: stable_unit(seed, r["record_id"], "balance"))
+                drop.update(r["record_id"] for r in rs[keep_n[k]:])
+        total = sum(keep_n.values())
+        report[t] = {"key": bc[t].get("key", "label"), "caps": caps,
+                     "total": {"before": sum(len(v) for v in by.values()), "after": total},
+                     "values": {k: {"before": len(by[k]), "after": keep_n[k], "share": round(keep_n[k] / total, 4)}
+                                for k in sorted(by)}}
+    kept = [r for r in records if r["record_id"] not in drop]
+    for t, rep in report.items():          # the invariant on the records actually kept
+        n = Counter(balance_key(r, rep["key"]) for r in kept if r["task_id"] == t)
+        assert all(n[k] <= c * rep["total"]["after"] + 1e-9 for k, c in rep["caps"].items()), (t, n, rep["caps"])
+    return kept, report
 
 
 # ----------------------------------------------------------------------------- export
@@ -296,8 +602,8 @@ def accepted(runs: list[str | Path], require: dict | None = None, rejected: Coun
             if r["validation"]["status"] != "accepted" or r.get("target") is None:
                 continue
             # held-out compositions and held-out evaluation runs: never, whatever `require` is
-            why = (training_problem(r) or provenance_problem(r, require) or content_problem(r, exclude)
-                   or (drop or {}).get(rid))
+            why = (training_problem(r) or provenance_problem(r, require) or extra_exclusion_problem(r)
+                   or content_problem(r, exclude) or (drop or {}).get(rid))
             if why:
                 if rejected is not None:
                     rejected[why] += 1
@@ -325,14 +631,17 @@ def _dropped(path: str | None) -> dict[str, str]:
 
 
 def epoch_examples(presenter: Presenter, records: list[dict], *, epoch: int = 0, seed: int = 0,
-                   demos: list[dict] | None = None):
-    """The rendering API for training: one example per record and epoch (None skipped)."""
+                   demos: list[dict] | None = None, structure: dict | None = None):
+    """The rendering API for training: one example per record and epoch (None skipped). With
+    `structure` (the export config's), the prompt-structure variants and extra examples (#138)."""
+    records = [r for r in records if not training_problem(r)]   # held-out: never a training example
+    st = Structurer(presenter, structure, seed) if structure else None
     for rec in records:
-        if training_problem(rec):          # held-out: never a training example (czech_gen.heldout)
-            continue
-        ex = presenter.example(rec, seed=seed, epoch=epoch, demos=demos)
+        ex = st.example(rec, epoch, demos) if st else presenter.example(rec, seed=seed, epoch=epoch, demos=demos)
         if ex is not None:
             yield ex
+    if st:
+        yield from st.extra(records, epoch)
 
 
 def export(runs: list[str | Path], out: Path, config: dict | None = None, presenter: Presenter | None = None,
@@ -345,27 +654,52 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
     not_exported: Counter = Counter()
     records = accepted(runs, None if allow_smoke else cfg["require"], not_exported, cfg.get("exclude"),
                        _dropped(cfg.get("drop_records")))
+    counts: dict[str, Counter] = {k: Counter() for k in ("task", "rendering", "style", "core_origin", "scheme",
+                                                          "wrapper", "skipped", "demonstration", "projection",
+                                                          "variant", "core", "relabel")}
+    records = overlap_gated(records, not_exported, counts["relabel"])
+    records = variants(records, cfg, seed, counts["variant"])
     records = records + projections(records, cfg, seed)
+    records, balanced = balance(records, cfg, seed)
+    for t, rep in balanced.items():
+        for k, v in rep["values"].items():
+            if v["after"] < v["before"]:
+                not_exported[f"balance:{t}:{k}"] += v["before"] - v["after"]
     records.sort(key=lambda r: r["record_id"])
     demos = records if cfg.get("demonstrations", False) else None
+    # prompt-structure variants (#138, structure.py): without `structure` every example is one user turn
+    st = Structurer(p, cfg["structure"], seed) if cfg.get("structure") else None
+    if st and st.english_heldout and not allow_smoke:
+        raise ValueError("structure.english.cores: heldout renders the held-out English instruction cores, "
+                         "which evaluate instruction generalization: never in a training export")
     out.mkdir(parents=True, exist_ok=True)
-    counts: dict[str, Counter] = {k: Counter() for k in ("task", "rendering", "style", "core_origin", "scheme",
-                                                          "wrapper", "skipped", "demonstration", "projection")}
+    if st:
+        counts["structure"] = Counter()
     h = hashlib.sha256()
     n = 0
     with open(out / "train.jsonl", "w", encoding="utf-8") as f:
         for epoch in range(int(cfg.get("presentations", 1))):
-            for rec in records:
-                ex = p.example(rec, seed=seed, epoch=epoch, demos=demos)
-                if ex is None:
-                    counts["skipped"][rec["task_id"]] += 1
-                    continue
-                m = ex["meta"]
-                m["sources"] = [{k: s.get(k) for k in ("doc_id", "component", "redistribution")} for s in rec["sources"]]
-                m["label_quality"] = rec["generation"].get("label_quality")
-                if rec["generation"].get("projection"):
-                    m["projection"] = rec["generation"]["projection"]
-                    counts["projection"][rec["task_id"]] += 1
+            for rec in records + (st.extra(records, epoch) if st else []):
+                if "messages" in rec:          # a combined or multi-turn example (structure.extra), meta complete
+                    ex, m = rec, rec["meta"]
+                    rec = {"task_id": m["task_id"]}
+                else:
+                    ex = st.example(rec, epoch, demos) if st else p.example(rec, seed=seed, epoch=epoch, demos=demos)
+                    if ex is None:
+                        counts["skipped"][rec["task_id"]] += 1
+                        continue
+                    m = ex["meta"]
+                    m["sources"] = example_sources(rec, m)
+                    if rec["generation"].get("variant"):
+                        m["variant"] = rec["generation"]["variant"]
+                    if rec["generation"].get("relabel"):
+                        m["relabel"] = rec["generation"]["relabel"]
+                    m["label_quality"] = rec["generation"].get("label_quality")
+                    if rec["generation"].get("projection"):
+                        m["projection"] = rec["generation"]["projection"]
+                        counts["projection"][rec["task_id"]] += 1
+                if st:
+                    counts["structure"].update(count_keys(m))
                 line = json.dumps(ex, ensure_ascii=False, sort_keys=True) + "\n"
                 f.write(line)
                 h.update(line.encode())
@@ -376,12 +710,14 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
                 counts["core_origin"][m["core"]["origin"]] += 1
                 counts["scheme"][(m.get("ids") or {}).get("scheme", "none")] += 1
                 counts["wrapper"][m["layout"]["wrapper"]] += 1
+                counts["core"][f"{rec['task_id']}:{m['core']['id']}"] += 1
                 if m.get("demonstration"):
                     counts["demonstration"][rec["task_id"]] += 1
     manifest = {
         "examples": n, "records": len(records),
         "projected_records": sum(1 for r in records if r["generation"].get("projection")), "sha256": h.hexdigest(), "config": cfg, "allow_smoke": allow_smoke,
         "not_exported": dict(sorted(not_exported.items())),
+        "balance": balanced,
         "presentation_version": p.spec.version,
         "pools": {t: p.pool_version(t) for t in sorted({r["task_id"] for r in records})},
         "runs": [_run_info(d) for d in runs],

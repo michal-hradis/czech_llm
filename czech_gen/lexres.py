@@ -11,8 +11,8 @@ writes `resources/<name>/manifest.json` (url, handle, version, licence, file nam
 * **derinet**: DeriNet 2.3, one TSV line per lemma (parent, relation type, semantic label, corpus
   count). `derinet_index()` reads it once and caches a compact index (lemma -> nodes, nodes ->
   parent and children) as a pickle under `generation/cache/`.
-* **wiktionary**: the cswiktionary pages-articles dump of 2026-12-01, pinned (no loader yet: it is
-  fetched for the lexical tasks of #127 that need definitions, senses and relations).
+* **wiktionary**: the cswiktionary pages-articles dump of 2026-12-01, pinned; parsed by
+  `czech_gen/wiktionary.py` (senses, examples, relations, phrases; #34).
 
 **Integrity.** `fetch` writes a manifest only on the first install of a resource; afterwards it
 checks the files against the manifest and fails on any difference (never rebaselining silently);

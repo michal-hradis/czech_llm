@@ -1,0 +1,61 @@
+# Example export for the next training export (#136, #138, docs/instructions.md): export_prod3.yaml
+# plus the variants that need no teacher, label-balancing caps, demonstrations and the prompt
+# structure variants of #138. prod-export-v4 stays
+# as it was (export_prod3.yaml); this config is for a new export of the same (and later) runs.
+#   czech-gen export --config configs/presentation/export_v5_example.yaml --runs DIR ... --out D
+# The effect on the prod-export-v4 runs is measured in docs/instructions.md ("Variants and label
+# balance").
+seed: 0
+presentations: 1
+require:
+  dataset_version: [v0.2, v0.3]
+  benchmark_version: bench-0.2
+drop_records: $CZECH_CORPUS_DATA/generation/prod3-logs/drop_records.json      # {record id: reason}
+exclude:
+- contradicted_facts
+- stale_highlight_instruction
+- conflicting_sufficiency
+demonstrations: true         # a worked example in 10% of the eligible examples (variation.yaml with_demonstration);
+                             # never for input-specific instructions; only from other source components
+presenter:
+  default_share: 0.4
+projections:                 # exact projections of existing annotations (added records)
+  morph.lemmatize: {share: 0.5, max_words: 3}
+  morph.pos_tag: {share: 0.5}
+  ext.ner: {share: 0.5, max_types: 3}                       # #136: also flat annotations when the left-out spans are atomic
+  ext.ner.titles: {share: 1.0}                               # #136: names with academic titles, next to the original
+                                                             # (which then states "bez titulů"): same input, distinct targets
+  ret.relevance_classify: {share: 0.25}
+  ret.rerank: {share: 0.25}
+variants:                    # the record replaced by the same target under another stated parameter (#136);
+                             # the rules of a task are exclusive, the shares are of all the task's records
+  ret.rerank: {relevant_only: 0.15, top_k: 0.15}            # listwise rankings with a grade boundary
+  seg.reorder: {anchor_first: 0.2}
+  morph.pos_tag: {upos_codes: 0.2, include_punctuation: 0.15, upos_codes+include_punctuation: 0.1}
+  ret.relevance_classify: {binary: 0.25}                     # records without a "částečně relevantní" grade
+balance:                     # caps on a label's share per task (after variants and projections); every record
+                             # left out is counted in the manifest (balance, not_exported balance:TASK:VALUE)
+  ret.relevance_classify: {max_share: {nerelevantní: 0.5}}  # records where every passage is irrelevant
+  ret.evidence_sufficiency: {key: "field:rozhodnuti", max_share: {odpovědět: 0.6}}
+  cls.topic: {max_share: {jiné: 0.25}}
+  cls.custom_categories: {max_share: {jiné: 0.25}}
+  cls.text_type: {max_share: {zpráva: 0.4}}
+  sem.assertion_status: {max_share: {text to tvrdí: 0.5}}
+  ext.relations: {max_share: {empty: 0.25}}
+structure:                   # prompt-structure variants (#138, czech_gen/present/structure.py; wording in
+                             # tasks/presentation/structure.yaml and english.yaml). Without this key every example is
+                             # one user turn, instruction position by layouts.yaml.
+  position: {before: 0.6, after: 0.25, split: 0.15}               # split: core before the input, clauses after it
+  system: {none: 0.75, generic: 0.1, task: 0.08, instruction: 0.07}  # instruction: the instruction is the system message
+  english: {share: 0.1}      # English instruction, Czech answer: share of the examples of the english.yaml tasks/renderings
+  combined:                  # two requests about one text (an extra example; both records stay single examples too):
+    share: 0.15              #   share of the eligible same-text, same-source groups
+    max_per_pair: 2000       #   at most this many per task pair (extraction pairs dominate the same-text groups)
+    tasks: [ext.ner, ext.events, ext.atomic_claims, ext.statements, ext.relations, ext.schema_records, ext.custom_entities,
+            ext.keyphrases, cls.topic, sum.abstractive, sum.title, sum.keywords_generate, rw.paraphrase, rw.simplify,
+            rw.shorten, rw.register_transfer]
+  followup:                  # an extra two-turn example: share of the eligible records (ext.ner subset/correction:
+    subset: 0.15             #   all-type records with nested annotation; reformat: records of reformat_types)
+    correction: 0.08
+    reformat: 0.03
+    reformat_types: [text_list, spans, records, labels]

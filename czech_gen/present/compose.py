@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import random
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
@@ -31,12 +32,14 @@ from czech_tasks.checks import ANNOTATED_SOURCE_TASKS, check_output
 from czech_tasks.render import NotDetermined, _field_name, _json_key, render
 
 from ..heldout import training_problem
+from ..titles import titled
 from .ids import IdView, remap_target
 from .register import match, register
 
 PRESENTATION_DIR = REPO_ROOT / "tasks" / "presentation"
 ITEM_KINDS = ("items", "candidates", "requirements", "passages", "options", "version_a", "version_b", "claims",
-              "sentences", "source_sentences", "translated_sentences", "texts", "documents", "statements")
+              "sentences", "source_sentences", "translated_sentences", "texts", "documents", "statements",
+              "entity_records", "sources", "senses")
 LANG_TO = {"cs": "do češtiny", "en": "do angličtiny", "de": "do němčiny", "sk": "do slovenštiny", "pl": "do polštiny"}
 LANG_NAME = {"cs": "čeština", "en": "angličtina", "de": "němčina", "sk": "slovenština", "pl": "polština"}
 LANG_FROM = {"cs": "z češtiny", "en": "z angličtiny", "de": "z němčiny", "sk": "ze slovenštiny", "pl": "z polštiny"}
@@ -52,10 +55,20 @@ UNIT = {"sentence": ("věta", "větu"), "paragraph": ("odstavec", "odstavec"), "
 
 
 # raised when the composition code changes what an example says for the same specification (2:
-# one form of address per instruction, #65); part of the presentation version
-COMPOSITION_REVISION = 2
+# one form of address per instruction, #65; 3: an instruction pointing forward ("následující text")
+# is never put after the input, one pointing back ("výše") never before it, #138 review); part of
+# the presentation version
+COMPOSITION_REVISION = 3
 # fill values that are instruction wording written here (second person): they follow the register
 CLAUSE_FILLS = ("label_clause", "line_template")
+
+
+def top_k_phrase(k: int) -> str:
+    """"nejrelevantnější pasáž", "tři nejrelevantnější pasáže", "pět nejrelevantnějších pasáží"."""
+    if k == 1:
+        return "jedinou nejrelevantnější pasáž"
+    word = NUMERALS.get(k, str(k))
+    return f"{word} nejrelevantnější pasáže" if 2 <= k <= 4 else f"{word} nejrelevantnějších pasáží"
 
 
 def query_phrase(n: int) -> str:
@@ -172,6 +185,13 @@ class Presenter:
             v["_selected"] = len(sel)
         if isinstance(v.get("n_gaps"), int):
             v["_gaps"] = "one" if v["n_gaps"] == 1 else "several"
+        tgt = rec.get("target") or {}
+        if rec["task_id"] == "ext.ner" and isinstance(tgt.get("spans"), list):
+            # the requested types, and whether a person in the text has an academic title (#136:
+            # the titles clause is stated only where it decides the answer)
+            v["_types"] = list(tgt.get("label_set") or [])
+            v["_titled"] = "osoba" in v["_types"] and (v.get("titles") == "included" or
+                                                       titled(rec["input"].get("text") or "", tgt["spans"]))
         per = rec["parameters"].get("period")
         if per in ("contemporary", "historical"):
             v["_period"] = per
@@ -211,6 +231,18 @@ class Presenter:
                 continue
             out.append(r)
         return out
+
+    def format_spec(self, rec: dict, rendering: str) -> dict:
+        """The format clauses of a rendering for the record: formats.yaml `variants` replace the
+        clauses (and empty clauses) when their condition matches (#136: a ranking with a cutoff
+        does not list every passage)."""
+        ttype = self.cat.task(rec["task_id"])["canonical_target"]["type"]
+        fmt = self.spec.formats[f"{ttype}.{rendering}"]
+        vals = self.values(rec)
+        for v in fmt.get("variants") or []:
+            if matches(v.get("when"), vals):
+                return {**fmt, **{k: v[k] for k in ("clauses", "empty", "optional") if k in v}}
+        return fmt
 
     def render_options(self, rec: dict, rendering: str) -> dict:
         task = self.cat.task(rec["task_id"])
@@ -358,6 +390,8 @@ class Presenter:
             f["first_id"] = shown["target"]["order"][0]
         if p.get("unit") in UNIT:
             f["unit_name"], f["unit_acc"] = UNIT[p["unit"]]
+        if p.get("cutoff") == "top_k" and isinstance(p.get("k"), int):
+            f["top_k_phrase"] = top_k_phrase(p["k"])
         opts = self.render_options(rec, rendering)
         view = shown["view"]
         fixed = (shown["input"].get(shown["items_field"]) if view is None and shown["items_field"] else None)
@@ -394,6 +428,8 @@ class Presenter:
         for k in self._tspec(rec).get("input_placeholders") or []:      # given texts named in cores
             if isinstance(inp.get(k), str):
                 f[k] = inp[k]
+            elif isinstance(inp.get(k), list) and len(inp[k]) == 1 and isinstance(inp[k][0], str):
+                f[k] = inp[k][0]                # one given expression names itself; several only as a field
         for k in self._tspec(rec).get("param_placeholders") or []:      # scalar parameters named in cores
             if k in p:
                 f[k] = p[k]
@@ -450,9 +486,13 @@ class Presenter:
         vals = self.values(rec)
         fills = values or {}
         required = tspec.get("core_placeholders") or []
+        defaults = tspec.get("core_defaults") or {}
         out = []
         for c in self.cores(rec["task_id"]):
             if not matches(c.get("when"), vals):
+                continue
+            # a core without a condition on a core_defaults parameter presupposes its default value
+            if any(k not in (c.get("when") or {}) and not matches({k: d}, vals) for k, d in defaults.items()):
                 continue
             if c.get("renderings") and rendering not in c["renderings"]:
                 continue
@@ -507,7 +547,7 @@ class Presenter:
             used.append(st["text"][k])
             if txt:
                 parts.append(txt)
-        fmt = self.spec.formats[f"{ttype}.{rendering}"]
+        fmt = self.format_spec(rec, rendering)
         own = core.get("format") == "own"
         k = int(u("format") * len(fmt["clauses"]))
         clause = "" if own else fmt["clauses"][k]
@@ -526,6 +566,11 @@ class Presenter:
             parts.append(match(fmt["empty"][empty_k], reg["register"]))
         instruction = " ".join(p.strip() for p in parts if p and p.strip())
         block, labels = self._input_block(rec, shown, layout)
+        fwd, back = direction_res()
+        if layout["position"] == "after" and fwd.search(instruction):
+            layout = {**layout, "position": "before"}          # "následující text" points at what follows
+        elif layout["position"] == "before" and back.search(instruction) and not fwd.search(instruction):
+            layout = {**layout, "position": "after"}           # "výše uvedený text" points back
         if not block.strip():          # every input is in the instruction (a word, a phrase)
             content = instruction
         elif layout["position"] == "after":
@@ -542,6 +587,10 @@ class Presenter:
                          "shown": shown["view"].to_shown} if shown["view"] else None)}
         return {"messages": [{"role": "user", "content": content}, {"role": "assistant", "content": output}],
                 "meta": meta, "_shown": shown, "_instruction": instruction,
+                # the parts the prompt-structure variants (#138, structure.py) rearrange: the core
+                # (the short task), the rest (stated, format and empty-answer clauses) and the input
+                "_task": parts[0].strip(), "_constraints": " ".join(p.strip() for p in parts[1:] if p and p.strip()),
+                "_block": block, "_format_clause": clause_txt,
                 "_input_dependent": any("{" + x + "}" in t for t in used + [clause]
                                         for x in INPUT_DEPENDENT | set(self._tspec(rec).get("input_placeholders") or []))}
 
@@ -561,6 +610,8 @@ class Presenter:
                 sep = "\n\n" if any("\n" in v for v in value.values()) or rec["parameters"].get("unit") == "paragraph" \
                     else "\n"
                 text = sep.join(tmpl.format(id=k, text=v) for k, v in value.items())
+            elif isinstance(value, list):              # a list of given strings (expressions), one a line
+                text = "\n".join(str(v) for v in value)
             else:
                 text = value
             blocks.append(self._wrap(text, label, lab["tag"], layout["wrapper"], len(self._tspec(rec)["input"]) > 1))
@@ -622,6 +673,7 @@ class Presenter:
             ex["messages"][0]["content"] = (f"{ex['_instruction']}\n\nPříklad:\n{block}\nOdpověď:\n{out}\n\n"
                                             f"Úloha:\n{mine_block}")
             ex["meta"]["demonstration"] = d["record_id"]
+            ex["meta"]["demonstration_sources"] = source_meta(d["sources"], "demonstration")
             ex["meta"]["layout"]["position"] = "before"
             return
 
@@ -641,11 +693,11 @@ def spec_problems(cat: catmod.Catalogue | None = None, spec: Spec | None = None)
         params = {p["name"] for p in task["parameters"]}
         inputs = {i["name"] for i in task.get("inputs") or []}
         covered = set(t.get("partition") or {}) | {x["param"] for x in t.get("stated") or []} | \
-            set(t.get("unstated") or {}) | set(t.get("supported") or {})
+            set(t.get("unstated") or {}) | set(t.get("supported") or {}) | set(t.get("core_defaults") or {})
         for k in sorted(params - covered):
             errs.append(f"{tid}: parameter {k} is neither partition, stated, unstated nor supported")
         notes = {x["param"] for x in t.get("stated") or [] if x.get("note")}
-        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period", "_generator"}):
+        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period", "_generator", "_types", "_titled"}):
             errs.append(f"{tid}: unknown parameter {k}")
         ttype = task["canonical_target"]["type"]
         rs = t.get("renderings") or {}
@@ -661,6 +713,41 @@ def spec_problems(cat: catmod.Catalogue | None = None, spec: Spec | None = None)
             if not 0 <= int(k) < n:
                 errs.append(f"seeds.yaml {tid}: no seed {k}")
     return errs
+
+
+@lru_cache(maxsize=1)
+def direction_res() -> tuple:
+    """Forward / backward pointing words (structure.yaml direction_words) as regular expressions."""
+    from .structure import STRUCTURE_FILE, _yaml, direction_re
+    words = _yaml(STRUCTURE_FILE)["direction_words"]
+    return direction_re(words["forward"]), direction_re(words["backward"])
+
+
+def split_unit(source: dict) -> str | None:
+    """The source's split key, comparable across dataset versions: its component without the
+    ``base:`` prefix that a later version gives a component carried over from its base version
+    (#135). The trainer also joins keys that share a document (czech_train.data.Units)."""
+    k = source.get("component") or source.get("doc_id")
+    return k.removeprefix("base:") if k else None
+
+
+def source_meta(sources: list[dict], role: str | None = None) -> list[dict]:
+    """Export provenance of record sources: document, component, redistribution and split unit,
+    plus the role when the source is not the example's own input (e.g. ``demonstration``). Every
+    text a prompt shows must be listed, so the split and its audit see it (#135)."""
+    out = []
+    for s in sources:
+        m = {**{k: s.get(k) for k in ("doc_id", "component", "redistribution")}, "unit": split_unit(s)}
+        if role:
+            m["role"] = role
+        out.append(m)
+    return out
+
+
+def example_sources(rec: dict, meta: dict) -> list[dict]:
+    """All sources of a presented example: the record's own and those of its demonstration
+    (moved out of ``meta["demonstration_sources"]``)."""
+    return source_meta(rec["sources"]) + meta.pop("demonstration_sources", [])
 
 
 def strip_private(ex: dict) -> dict:

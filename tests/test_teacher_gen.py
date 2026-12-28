@@ -213,6 +213,42 @@ def test_valid_rejected_retry_and_exhausted(pool, tmp_path):
                 r["validation"]["status"] == "rejected"
 
 
+@pytest.mark.parametrize("retry_temperature", [None, 0])
+def test_retry_after_rejection_is_sampled_and_recorded(pool, tmp_path, retry_temperature):
+    """#66: at temperature 0 a retry repeated the rejected answer byte for byte; a retry after a
+    rejection samples (retry_temperature, seed = attempt), the first attempt is unchanged, and the
+    sampling is in the ledger and the record. retry_temperature: 0 keeps greedy retries."""
+    over = {} if retry_temperature is None else {"teacher": {"profile": "mock", "max_attempts": 3,
+                                                             "retry_temperature": retry_temperature}}
+    run = Run(config({"ext.ner": dict(NER["ext.ner"], n=1)}, **over), pool, CAT)
+    out = tmp_path / "run"
+
+    def respond(req, attempt):
+        if attempt < 3:
+            return json.dumps({"entities": [{"text": "Josefa Nováka", "typ": "osoba", "sentence": 1}]})
+        return ner_answer(_text_of(req))
+    mock = Mock(respond)
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        rec = next(iter(st.records().values()))
+    first, second, third = sorted(mock.calls, key=lambda c: c["id"])
+    assert rec["validation"]["status"] == "accepted" and rec["generation"]["attempts"] == 3
+    assert "seed" not in first and first["temperature"] == 0.0
+    ledger = [json.loads(x) for x in (out / "teacher" / "ledger.jsonl").read_text().splitlines()]
+    attempts = [e for e in ledger if e["type"] == "attempt"]
+    if retry_temperature == 0:
+        assert all("seed" not in c and c["temperature"] == 0.0 for c in (second, third))
+        assert "retry_sampling" not in rec["generation"] and not any("sampling" in e for e in attempts)
+        return
+    assert (second["temperature"], second["seed"]) == (0.5, 2) and (third["temperature"], third["seed"]) == (0.5, 3)
+    assert "not found verbatim" in second["messages"][-1]["content"]          # the reason is still stated
+    assert [e.get("sampling") for e in attempts] == [None, {"temperature": 0.5, "seed": 2},
+                                                     {"temperature": 0.5, "seed": 3}]
+    assert rec["generation"]["retry_sampling"] == [{"part": "main", "attempt": 2, "temperature": 0.5, "seed": 2},
+                                                   {"part": "main", "attempt": 3, "temperature": 0.5, "seed": 3}]
+
+
 def test_truncated_failed_stale_and_resume(pool, tmp_path):
     run = Run(config(NER), pool, CAT)
     out = tmp_path / "run"
@@ -268,7 +304,6 @@ def test_unhonoured_parameters_are_refused(pool):
         ("hist.modernize", {"generator": "modernize", "parameters": {"preserve": "quotations"}}),
         ("ret.relevant_span_highlight", {"generator": "highlight_teacher", "parameters": {"granularity": "clause"}}),
         ("ret.relevance_classify", {"generator": "relevance_grades", "parameters": {"criteria": "user_defined"}}),
-        ("ret.rerank", {"generator": "rank_from_grades", "parameters": {"cutoff": "top_k"}}),
         ("ext.ner", {"generator": "ner_teacher", "parameters": {"label_set": "subset"}}),   # needs ner_passage
     ]
     for tid, spec in refused:
@@ -485,6 +520,36 @@ def test_retrieval_chain_derived_instances_and_projection(pool, tmp_path):
     assert rr["generation"]["upstream"]["config_fingerprint"] == MOCK_FP
 
 
+def test_rerank_with_a_cutoff(pool, tmp_path):
+    """#136: a configured cutoff of the rerank projection (listwise only): relevant_only keeps the
+    candidates graded >= 1, top_k the k best with k at a grade boundary (else no cutoff)."""
+    from czech_gen.teacher_tasks import rerank_problems, top_k_values
+    tasks = {**RET, "ret.rerank": {**RET["ret.rerank"],
+                                   "parameters": {"cutoff": {"choice": {"relevant_only": 1, "top_k": 1}}}}}
+    tasks.pop("ret.relevant_span_highlight")
+    run = Run(config(tasks), pool, CAT)
+    out = tmp_path / "run"
+    mock = Mock(RetrievalTeacher())
+    with run.open(out, "s") as st:
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        run.sample(st)
+        run.teacher_run(st, out / "teacher", send=mock)
+        run.sample(st)
+        run.generate(st)
+        recs = [r for r in st.records().values() if r["task_id"] == "ret.rerank"]
+    assert recs and {r["validation"]["status"] for r in recs} == {"accepted"}
+    for r in recs:
+        p, t = r["parameters"], r["target"]
+        assert rerank_problems(r, t) == []
+        if p["cutoff"] == "relevant_only":
+            assert t["ranked"] == [c for c in t["ranked"] if t["grades"][c] >= 1]
+        elif p["cutoff"] == "top_k":
+            assert p["k"] in top_k_values(t["grades"]) and len(t["ranked"]) == p["k"] == t["cutoff"]
+        else:                                     # top_k without a grade boundary
+            assert not top_k_values(t["grades"]) and len(t["ranked"]) == len(r["input"]["candidates"])
+
+
 def test_positive_graded_irrelevant_is_the_teachers_call(pool, tmp_path):
     """A positive by construction is a sampling device, not proof: the teacher's grade stands,
     with a diagnostic note."""
@@ -650,6 +715,58 @@ def test_loose_anchoring_over_ocr_line_breaks():
     assert find(src, "pearem v Praze") and not find(src, "Kosicke")
     spans = anchor_mentions(src, [("Shakespearem", "osoba")])
     assert spans[0]["text"] == "Shakes-\npearem"
+
+
+def test_shared_normalization_is_reversible_and_not_fuzzy():
+    """#66: one normalization for every verbatim anchor, with an offset map to the exact source."""
+    from czech_gen.anchor import find, normalize, source_span
+    src = "kupec p. Pach=\nner, z Wlassj⸗\nmi a Frýdek-\n  Místek, po\u00advodňo-\nvých  vod"
+    norm, idx = normalize(src)
+    assert norm == "kupec p. Pachner, z Wlassjmi a FrýdekMístek, povodňových vod"
+    a = norm.index("Pachner")
+    assert src[slice(*source_span(idx, a, a + 7))] == "Pach=\nner"
+    assert "z Wlassj-mi a Frýdek-Místek" in normalize(src, "hyphen")[0]
+    for m, want in (("Pachner", "Pach=\nner"), ("Pach=ner", "Pach=\nner"), ("Wlassjmi", "Wlassj⸗\nmi"),
+                    ("Frýdek-Místek", "Frýdek-\n  Místek"), ("povodňových vod", "po\u00advodňo-\nvých  vod")):
+        assert [src[x:y] for x, y in find(src, m)] == [want], m
+    for wrong in ("Pachnér", "pachner", "Frýdek Místek", "Wlassjm", "povodnovych"):
+        assert find(src, wrong) == [], wrong
+    assert find("a - b", "a b") == [] and find("ab-\ncd", "ab cd") == []   # no hyphen without a line break
+
+
+def test_glued_ocr_tokens_only_as_a_last_resort():
+    from czech_gen.anchor import find
+    src = "o lasagníchThe Graham Norton Show\nHezky. Praha :Návrat,c2007 vyd.; reklamy31.7.2011 - konec"
+    for m in ("The Graham Norton Show", "2007", "31.7.2011"):
+        (a, b), = find(src, m)
+        assert src[a:b] == m
+    assert find(src, "lasag") == [] and find(src, "Grah") == []   # inside a word: never a boundary
+    assert find("Nováková a Novák", "Novák") == [(11, 16)]   # an exact match at word boundaries wins
+
+
+def test_ner_occurrences_counted_per_entity_resolve_only_when_unambiguous():
+    src = "Sídlo je v Praze 10, ne v Praze. Rusko a Rusko. Do Ruska jel. Rusko se bránilo."
+    sents = units.sentence_spans(src)
+    # per entity: "Praze" occurrence 1 means the standalone one (the first is inside "Praze 10")
+    sp = anchor_located(src, sents, [{"text": "Praze 10", "label": "místo", "sentence": 0},
+                                     {"text": "Praze", "label": "místo", "sentence": 0, "occurrence": 1}])
+    assert [(s["start"], s["text"]) for s in sp] == [(11, "Praze 10"), (src.rindex("Praze."), "Praze")]
+    sp = anchor_located(src, sents, [{"text": "Praze 10", "label": "místo", "sentence": 0},
+                                     {"text": "Praze", "label": "místo", "sentence": 0}])
+    assert [s["text"] for s in sp] == ["Praze 10", "Praze"]
+    with pytest.raises(Reject, match="ambiguous"):      # with nesting both readings are possible
+        anchor_located(src, sents, [{"text": "Praze 10", "label": "místo", "sentence": 0},
+                                    {"text": "Praze", "label": "místo", "sentence": 0}], allow_nested=True)
+    # numbered over the whole text: the 3rd "Rusko" is the one in sentence 4
+    sp = anchor_located(src, sents, [{"text": "Rusko", "label": "místo", "sentence": 3, "occurrence": 3}])
+    assert [s["start"] for s in sp] == [src.rindex("Rusko")]
+    # the only occurrence in its sentence, listed once: the number does not matter
+    one = "Byl v Rusku. Pak zase v Rusku."
+    sp = anchor_located(one, units.sentence_spans(one), [{"text": "Rusku", "label": "místo", "sentence": 1,
+                                                           "occurrence": 2}])
+    assert [s["start"] for s in sp] == [one.rindex("Rusku")]
+    with pytest.raises(Reject, match="no occurrence 3"):  # two in the sentence, 3rd globally elsewhere
+        anchor_located(src, sents, [{"text": "Rusko", "label": "místo", "sentence": 1, "occurrence": 3}])
 
 
 def test_span_across_a_line_break_is_kept_in_other_renderings(pool, tmp_path):
@@ -850,3 +967,219 @@ def test_record_and_ledger_lookups_scale(tmp_path, monkeypatch):
     st.close()
     assert len(reqs) == n and stats["accepted"] == n and progress == {"accepted": n}
     assert elapsed < 120, elapsed
+
+
+def test_summary_and_query_prompt_clarifications():
+    """#66: max_50_words aims at about 45 words, still validated at 50 (no minimum); the query
+    prompts show a concise exact evidence quote and ask for kept facts and standalone queries."""
+    from czech_gen.rag.queries import QueryBundleTeacher
+    from czech_gen.schema import make_instance
+    from czech_gen.teacher_tasks import QueryTeacher, SummaryTeacher
+
+    def inst(task, **params):
+        return make_instance(task_id=task, parameters=params, input={"text": "Stavbu vedl Petr Parléř."},
+                             sources=[], sampler={"name": "t", "version": "1"}, seed=0)
+    gen = SummaryTeacher()
+    p50 = gen.request(inst("sum.abstractive", length="max_50_words"))["messages"][1]["content"]
+    p100 = gen.request(inst("sum.abstractive", length="max_100_words"))["messages"][1]["content"]
+    assert "in at most 50 words (aim for about 45 words" in p50 and "in at most 100 words.\n" in p100
+    rec = inst("sum.abstractive", length="max_50_words")
+    assert gen.validate(rec, {"text": " ".join(["slovo"] * 49) + "."}) == []
+    assert gen.validate(rec, {"text": "Krátké shrnutí."}) == []
+    assert "51 words" in gen.validate(rec, {"text": " ".join(["slovo"] * 51) + "."})[0]
+    for g in (QueryTeacher(), QueryBundleTeacher(None)):
+        c = g.request(inst("ret.query_generate", n_queries=2, style="mixed"))["messages"][1]["content"]
+        assert '"kdo vedl stavbu Karlova mostu" has the evidence ["Stavbu vedl' in c
+        assert "never the query" in c and "do not reverse who did what to whom" in c
+
+
+def test_gate_sentence_counter_ignores_dates_roman_numerals_and_name_abbreviations():
+    """#66: false splits that rejected one-sentence summaries ("3. 9. 2011", "Karel IV.",
+    "Fr. Mikurda"); real sentence ends still count."""
+    from czech_gen.teacher_tasks import SummaryTeacher
+    for text, n in (("TJ Sokol uspořádal 3. 9. 2011 Loučení s prázdninami a výlet.", 1),
+                    ("Karel IV. Lucemburský založil univerzitu.", 1),
+                    ("Zpívali Fr. Mikurda a Jos. Krkoška z Kyjova.", 1),
+                    ("Smlouva z 12. 3. 1991 platí. Další den odešli.", 2),
+                    ("Přišlo jich 10. Další den odešli.", 2),
+                    ("Narodil se roku 1890. Zemřel v Praze.", 2)):
+        assert units.count_sentences(text) == n, text
+    gen = SummaryTeacher()
+    rec = {"parameters": {"length": "one_sentence"}, "input": {"text": "x"}}
+    assert gen.validate(rec, {"text": "TJ Sokol uspořádal 3. 9. 2011 Loučení s prázdninami."}) == []
+
+
+def test_per_entity_occurrences_use_the_selected_longer_occurrence():
+    """Review of #150: the occurrences of a longer mention that cover a shorter one are those the
+    teacher selected, not every match of the longer string; ambiguous readings are a Reject."""
+    def loc(src, ms, nested=False):
+        return [(s["start"], s["text"]) for s in
+                anchor_located(src, [(0, len(src))], [dict(m, label="místo", sentence=0) for m in ms],
+                               allow_nested=nested)]
+    src = "Praha 10 a Praha 10 a Praha"
+    p1, p2, p3 = (m.start() for m in re.finditer("Praha", src))
+    # the longer string repeats; only its 2nd occurrence is listed. "Praha" 1 is either the first
+    # (per string, outside the listed one) or the last (skipping every "Praha 10"): ambiguous
+    with pytest.raises(Reject, match="ambiguous"):
+        loc(src, [{"text": "Praha 10", "occurrence": 2}, {"text": "Praha", "occurrence": 1}])
+    with pytest.raises(Reject, match="ambiguous"):
+        loc(src, [{"text": "Praha 10", "occurrence": 1}, {"text": "Praha", "occurrence": 2}])
+    # "Praha" 2 per string lies inside the selected "Praha 10": per entity it is the last one
+    assert loc(src, [{"text": "Praha 10", "occurrence": 2}, {"text": "Praha", "occurrence": 2}]) == \
+        [(p2, "Praha 10"), (p3, "Praha")]
+    # both "Praha 10" listed: the standalone "Praha" is the only reading, numbered or not
+    both = [{"text": "Praha 10", "occurrence": 1}, {"text": "Praha 10", "occurrence": 2}]
+    for extra in ({"text": "Praha"}, {"text": "Praha", "occurrence": 1}, {"text": "Praha", "occurrence": 3}):
+        assert loc(src, both + [extra]) == [(p1, "Praha 10"), (p2, "Praha 10"), (p3, "Praha")], extra
+    # a per-string pick outside every longer occurrence stays as it is
+    assert loc("Praha a Praha 10 a Praha 10", [{"text": "Praha 10", "occurrence": 1},
+                                               {"text": "Praha", "occurrence": 1}]) == [(0, "Praha"), (8, "Praha 10")]
+    # nested: counted per entity at each level, outside the selected longer mentions
+    nest = "Městská část Praha 10 a Praha 10 a Praha"
+    sp = loc(nest, [{"text": "Městská část Praha 10"}, {"text": "Praha 10", "occurrence": 1},
+                    {"text": "Praha", "occurrence": 1}])
+    assert sp == [(0, "Městská část Praha 10"), (nest.index("a Praha 10") + 2, "Praha 10"), (nest.rindex("Praha"), "Praha")]
+    # overlapping (crossing) mentions are still a Reject
+    with pytest.raises(Reject, match="overlap"):
+        loc("Nové Město nad Metují", [{"text": "Nové Město"}, {"text": "Město nad Metují"}])
+    # OCR normalization: the longer mention spans a line-break hyphen
+    ocr = "Frýdek-\nMístek a Frýdek-\nMístek a Frýdek"
+    f = [m.start() for m in re.finditer("Frýdek", ocr)]
+    with pytest.raises(Reject, match="ambiguous"):
+        loc(ocr, [{"text": "Frýdek-Místek", "occurrence": 2}, {"text": "Frýdek", "occurrence": 1}])
+    assert loc(ocr, [{"text": "Frýdek-Místek", "occurrence": 1}, {"text": "Frýdek-Místek", "occurrence": 2},
+                     {"text": "Frýdek", "occurrence": 1}]) == \
+        [(f[0], "Frýdek-\nMístek"), (f[1], "Frýdek-\nMístek"), (f[2], "Frýdek")]
+
+
+@pytest.mark.parametrize("bad", [True, False, 0, -1, "2", 1.0, [1]])
+def test_malformed_occurrence_numbers_are_rejected(bad):
+    """Review of #150: an occurrence that is not a positive int is a Reject, also for a string
+    that occurs once (no singleton fallback for malformed numbers)."""
+    src = "Byl v Rusku. Pak zase v Rusku."
+    with pytest.raises(Reject, match="positive integer"):
+        anchor_located(src, units.sentence_spans(src),
+                       [{"text": "Rusku", "label": "místo", "sentence": 1, "occurrence": bad}])
+
+
+def test_singleton_fallback_only_for_document_level_numbers():
+    src = "Byl v Rusku. Pak zase v Rusku."
+    sents = units.sentence_spans(src)
+    ok = anchor_located(src, sents, [{"text": "Rusku", "label": "místo", "sentence": 1, "occurrence": 2}])
+    assert [s["start"] for s in ok] == [src.rindex("Rusku")]
+    ok = anchor_located(src, sents, [{"text": "Rusku", "label": "místo", "sentence": 0, "occurrence": 2}])
+    assert [s["start"] for s in ok] == [src.index("Rusku")]           # per entity, plausible: listed once
+    for j in (3, 99):                                                 # beyond the string's count in the text
+        with pytest.raises(Reject, match=f"no occurrence {j}"):
+            anchor_located(src, sents, [{"text": "Rusku", "label": "místo", "sentence": 1, "occurrence": j}])
+
+
+def _requests(run, st, out):
+    f = run.teacher_requests(st, out / "req")["ext.ner"]
+    return [json.loads(x) for x in Path(f["file"]).read_text().splitlines()] if f.get("file") else []
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_resume_keeps_the_retry_sampling_a_run_was_issued_with(pool, tmp_path, capsys, legacy):
+    """Review of #150: a run whose retries were issued greedily (before retry_temperature
+    existed, or with it set to 0) resumes unchanged under the new default: the outstanding retry
+    is rebuilt byte for byte and later retries stay greedy; the pinned value is reported."""
+    out = tmp_path / "run"
+    wrong = json.dumps({"entities": [{"text": "Josefa Nováka", "typ": "osoba", "sentence": 1}]})
+    reject = Mock(lambda r, a: wrong)
+    greedy = config({"ext.ner": dict(NER["ext.ner"], n=1)},
+                    teacher={"profile": "mock", "max_attempts": 4, "retry_temperature": 0})
+    run1 = Run(greedy, pool, CAT)
+    with run1.open(out, "s1") as st:
+        run1.sample(st)
+        first = _requests(run1, st, out)
+        run1.teacher_collect(st, reject("mock", first))
+        second = _requests(run1, st, out)                 # attempt 2 issued, never answered
+    assert [r["id"].rsplit("~", 1)[-1] for r in second] == ["a2"] and "seed" not in second[0]
+    led = out / "teacher" / "ledger.jsonl"
+    if legacy:                                            # as written by the code before #66
+        evs = [json.loads(x) for x in led.read_text().splitlines()]
+        assert all(e.get("retry_temperature") == 0 for e in evs if e["type"] == "attempt")
+        led.write_text("".join(json.dumps({k: v for k, v in e.items() if k != "retry_temperature"},
+                                          ensure_ascii=False) + "\n" for e in evs))
+    run2 = Run(config({"ext.ner": dict(NER["ext.ner"], n=1)}, teacher={"profile": "mock", "max_attempts": 4}),
+               pool, CAT)                                 # the default retry_temperature 0.5
+    with run2.open(out, "s2") as st:
+        again = _requests(run2, st, out)
+        assert again == second                            # the in-flight request is unchanged
+        assert "keep retry_temperature 0.0" in capsys.readouterr().err
+        run2.teacher_collect(st, reject("mock", again))
+        third = _requests(run2, st, out)
+        assert [r["id"].rsplit("~", 1)[-1] for r in third] == ["a3"]
+        assert "seed" not in third[0] and third[0]["temperature"] == 0.0          # still greedy
+        run2.teacher_collect(st, Mock(lambda r, a: ner_answer(_text_of(r)))("mock", third))
+        rec = next(iter(st.records().values()))
+    assert rec["validation"]["status"] == "accepted" and "retry_sampling" not in rec["generation"]
+
+
+def test_in_flight_sampled_retries_keep_their_temperature(pool, tmp_path):
+    """A job issued with retry_temperature 0.5 keeps it when the configuration changes to 0;
+    the temperature and seed are part of the request (and its hash)."""
+    out = tmp_path / "run"
+    wrong = json.dumps({"entities": [{"text": "Josefa Nováka", "typ": "osoba", "sentence": 1}]})
+    run1 = Run(config({"ext.ner": dict(NER["ext.ner"], n=1)}, teacher={"profile": "mock", "max_attempts": 4}),
+               pool, CAT)
+    with run1.open(out, "s1") as st:
+        run1.sample(st)
+        run1.teacher_collect(st, Mock(lambda r, a: wrong)("mock", _requests(run1, st, out)))
+        second = _requests(run1, st, out)
+    assert (second[0]["temperature"], second[0]["seed"]) == (0.5, 2)
+    assert request_sha256(second[0]) != request_sha256(dict(second[0], temperature=0.0, seed=None))
+    run2 = Run(config({"ext.ner": dict(NER["ext.ner"], n=1)},
+                      teacher={"profile": "mock", "max_attempts": 4, "retry_temperature": 0}), pool, CAT)
+    with run2.open(out, "s2") as st:
+        assert _requests(run2, st, out) == second
+        run2.teacher_collect(st, Mock(lambda r, a: wrong)("mock", second))
+        third = _requests(run2, st, out)
+        assert (third[0]["temperature"], third[0]["seed"]) == (0.5, 3)
+
+
+def test_query_lexical_overlap_avoid_is_enforced():
+    """#136: lexical_overlap=avoid asks n_queries + 3 and keeps the first n that share no index
+    term with the passage (names and numbers excepted) and do not point at it."""
+    from czech_gen.teacher_tasks import AVOID_EXTRA, QueryTeacher, shared_terms
+    text = "Rudolf Welser zemřel roku 1873 v Praze. Jeho život byl spojen s armádou a s vojenskou službou."
+    assert shared_terms("Kdy zemřel Rudolf Welser?", text) == ["zemrel"]
+    assert shared_terms("V jakém roce 1873 skonal Welser?", text) == []          # names and numbers excepted
+    # #136 review: a capital at the start of a sentence is not a name; inflection and the movable e
+    t2 = ("Pohřeb se konal v obci. Zemřel v nemocnici. Spravedlnost Tvá jest věčná, a spravedlnost trvá. "
+          "Hrob stojí u Hradce. Železnice vede kolem domu.")
+    assert shared_terms("Kdy zemřel?", t2) == ["zemrel"]                       # "Zemřel" only starts a sentence
+    assert shared_terms("pohřbu v obci", t2) == ["obci", "pohrbu"]             # pohřeb/pohřbu (movable e)
+    assert shared_terms("hrobem", t2) == ["hrobem"] and shared_terms("domy", t2) == ["domy"]
+    assert shared_terms("železničář", t2) == ["zeleznicar"]                    # a longer word starting with it
+    assert shared_terms("spravedlnost", t2) == ["spravedlnost"]                # also written in lower case
+    assert shared_terms("Kdo žije v Hradci?", t2) == []                         # a name inside a sentence
+    assert shared_terms("Jaký je nejbližší hřbitov?", "Jaký byl? Byl to den.") == []   # function words
+    g = QueryTeacher.__new__(QueryTeacher)
+    g.note = lambda *a: None
+    inst = {"parameters": {"n_queries": 2, "style": "question", "lexical_overlap": "avoid"},
+            "input": {"text": text}}
+    assert "Write 5 different" in g.request(inst)["messages"][1]["content"] and AVOID_EXTRA == 3
+    ev = ["Rudolf Welser zemřel roku 1873 v Praze."]
+    qs = [{"query": "Kdy zemřel Rudolf Welser?", "evidence": ev},            # shares "zemřel"
+          {"query": "Kdy skonal tento šlechtic?", "evidence": ev},           # points at the passage
+          {"query": "V kterém roce skonal Welser?", "evidence": ev},
+          {"query": "Ve kterém městě Welser skonal?", "evidence": ev},
+          {"query": "Kde Welser naposledy vydechl?", "evidence": ev}]
+    out = g.parse(inst, json.dumps({"queries": qs}))
+    assert out["items"] == ["V kterém roce skonal Welser?", "Ve kterém městě Welser skonal?"]
+    with pytest.raises(Reject, match="1 of 3 queries avoid"):
+        g.parse(inst, json.dumps({"queries": qs[:3]}))
+    allowed = {**inst, "parameters": {**inst["parameters"], "lexical_overlap": "allowed"}}
+    assert "Write 2 different" in g.request(allowed)["messages"][1]["content"]
+    assert g.parse(allowed, json.dumps({"queries": qs[:2]}))["items"] == [q["query"] for q in qs[:2]]
+    # the bundle route (production ret.query_generate) keeps the same queries, with their own evidence
+    from czech_gen.rag.queries import QueryBundleTeacher
+    b = QueryBundleTeacher.__new__(QueryBundleTeacher)
+    b.note = lambda *a: None
+    qs[3] = {**qs[3], "evidence": ["Jeho život byl spojen s armádou"]}
+    out = b.parse(inst, json.dumps({"queries": qs, "combined": "x"}))
+    assert out["items"] == ["V kterém roce skonal Welser?", "Ve kterém městě Welser skonal?"]
+    assert out["evidence"][1] == [[text.index("Jeho"), text.index("Jeho") + len("Jeho život byl spojen s armádou")]]
+    assert out["combined"] is None

@@ -1,0 +1,34 @@
+# ext.entity_link, route teacher_checked (#14 B): the gold identity of the Wikipedia route
+# (czech_gen/det/entity_link.py), kept only when the teacher, answering without the gold, picks
+# the same candidate (or "none" for match=none). Wikipedia only (licence: redistribution
+# allowed), so a hosted teacher may see the inputs. A smoke run: Gemma 4 31B IT (Apache 2.0)
+# through OpenRouter, thinking off; production uses the #8 teacher on the same instances.
+#
+#   key="$(cat ~/.config/czech_llm/openrouter.key)"
+#   uv run czech-gen sample --config configs/generation/entity_link_checked.yaml --out DIR
+#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run --config configs/generation/entity_link_checked.yaml --out DIR
+#   uv run czech-gen validate --config configs/generation/entity_link_checked.yaml --out DIR
+name: entity-link-checked
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1414
+source_rules: [wikipedia_body]
+
+teachers:
+  gemma-or:
+    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
+    concurrency: 16
+teacher: {profile: gemma-or, max_attempts: 2}
+
+tasks:
+  ext.entity_link:
+    n: 400
+    route: teacher_checked
+    sampler: wiki_mention_candidates
+    generator: entity_link_checked
+    select: {source: [wikipedia]}
+    length_words: [15, 200]
+    max_candidates: 5
+    none_share: 0.2

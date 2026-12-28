@@ -4,27 +4,27 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**127 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**132 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
 | [morphology](#morphology) | 12 | 5 | 4 |
 | [correction](#correction) | 18 | 8 | 9 |
-| [extraction](#extraction) | 15 | 6 | 5 |
+| [extraction](#extraction) | 17 | 6 | 5 |
 | [retrieval](#retrieval) | 14 | 6 | 5 |
-| [semantics](#semantics) | 8 | 3 | 3 |
+| [semantics](#semantics) | 9 | 3 | 3 |
 | [discourse](#discourse) | 12 | 5 | 3 |
 | [rewriting](#rewriting) | 10 | 2 | 1 |
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 7 | 3 | 2 |
 | [translation](#translation) | 5 | 1 | 1 |
-| [generation](#generation) | 9 | 2 | 0 |
+| [generation](#generation) | 11 | 3 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 5 | 4 | 0 |
 
-Generation method: annotation 7, deterministic 32, hybrid 72, teacher 15, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 42, reference+judge 12, reference+silver 8, silver 40, silver+judge 9.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 13, `text` 23, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 9, deterministic 33, hybrid 73, teacher 16, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 45, reference+judge 13, reference+silver 9, reference+silver+judge 2, silver 39, silver+judge 8.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 7, `labels` 18, `ordering` 1, `ranking` 1, `records` 24, `segmentation` 3, `spans` 13, `text` 25, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -35,7 +35,7 @@ Candidates for a representative teacher-selection benchmark; #4 selects among th
 | `morph.lemmatize` | contemporary, historical | `token_annotation` | lemmatized_text |
 | `morph.inflect` | contemporary | `records` | lines |
 | `morph.agreement_transform` | contemporary | `text` | plain |
-| `lex.word_sense` | contemporary | `labels` | label_only |
+| `lex.word_sense` | contemporary | `item_selection` | ids |
 | `corr.ocr_correct` | ocr, historical, applications | `text_edit` | corrected_text |
 | `corr.spelling_correct` | contemporary | `text_edit` | corrected_text |
 | `corr.diacritics_restore` | contemporary, historical | `text_edit` | corrected_text |
@@ -101,7 +101,7 @@ A teacher is used only where the task needs contextual rewriting or a gloss (agr
 | [`morph.syntax_constituents`](#morphsyntax_constituents--určení-větných-členů-a-vět) | Určení větných členů a vět | 2 | `spans` | annotation |  |
 | [`lex.lexical_relations`](#lexlexical_relations--synonyma-antonyma-nadřazená-a-příbuzná-slova) | Synonyma, antonyma, nadřazená a příbuzná slova | 2 | `text_list` | hybrid |  |
 | [`lex.derivation`](#lexderivation--slovotvorba-a-odvozená-slova) | Slovotvorba a odvozená slova | 2 | `text_list` | annotation |  |
-| [`lex.word_sense`](#lexword_sense--význam-slova-v-kontextu) | Význam slova v kontextu | 1 | `labels` | hybrid | ✓ |
+| [`lex.word_sense`](#lexword_sense--význam-slova-v-kontextu) | Význam slova v kontextu | 1 | `item_selection` | hybrid | ✓ |
 | [`lex.expression_explain`](#lexexpression_explain--vysvětlení-nebo-nahrazení-idiomu-či-odborného-výrazu) | Vysvětlení nebo nahrazení idiomu či odborného výrazu | 2 | `records` | hybrid |  |
 
 ### `morph.lemmatize` – Lematizace
@@ -672,7 +672,9 @@ Give synonyms, antonyms, hypernyms, hyponyms or related words for a word used in
 | Canonical target | `text_list` – Items ordered by judged fit (best first). For context_form the items are generated from lemmas with the word's tag via MorfFlex. |
 | Representations | **comma_separated** (default), bullets, numbered, json_array |
 | Generation | **hybrid** – Candidates from Wiktionary (synonyma, antonyma, hyperonyma, hyponyma sections) and Czech WordNet for the lemma; a teacher filters them for the sense used in the sentence and may add at most two candidates of its own, which must exist in MorfFlex; context forms by MorfFlex inflection. A judge checks substitutability in the sentence. |
-| Evaluation | silver, judge – recall against filtered resource lists; precision by judge |
+| Route `wiktionary` | **annotation** – Czech Wiktionary usage examples (czech_gen.det.wiktionary_lex): the context is a usage example of one sense of a noun, adjective, verb or adverb whose title has at least two clean senses (polysemous_only, default), the word its bold headword; the items are the synonyms or antonyms Wiktionary lists for that sense (its numbered relation lines aligned with the senses), in Wiktionary's order, without the word itself and without labelled items (hovor., zast., expr. ...: register or meaning shifts), cut to n_items. Lemmas only (context_form is not generated). Hypernyms, hyponyms and related words are not generated (Wiktionary has almost no such sections). Derivational relatives (DeriNet) are never used as synonyms. No empty answers: a missing list is not evidence that no synonym or antonym exists. |
+| Route `teacher` | **teacher** – Trial: a sentence of an allowed dataset document (czech_gen.teacher_ext.lexical) with a word that is a form of exactly one Wiktionary title and part of speech with at least two senses, and the unlabelled Wiktionary synonyms (or antonyms) of all its senses as candidates. Two teacher requests (candidate orders and wordings differ) select the candidates that fit the word's meaning in this sentence; the items are the candidates both select, in Wiktionary order. An empty intersection skips the record. The teacher adds no items of its own. |
+| Evaluation | reference, silver, judge – wiktionary route: the resource's list for the sense; otherwise recall against filtered resource lists, precision by judge |
 | Benchmark candidate | no |
 
 **Parameters:** `relation` (synonym, antonym, hypernym, hyponym, related); `n_items` (1-5); `form` (lemma, context_form) – context_form = each item inflected to fit the slot of the word in the sentence (substitutable)
@@ -686,6 +688,9 @@ Give synonyms, antonyms, hypernyms, hyponyms or related words for a word used in
 - „Uveď tři synonyma slova „{word}“ v tomto významu.“ *(terse)*
 - „Najdi slovo opačného významu k vyznačenému slovu tak, jak je použito ve větě. Pokud takové slovo neexistuje, napiš „Žádné“.“ *(explicit_output)*
 - „Čím bych ve větě mohl nahradit slovo „{word}“, aby se smysl nezměnil? Navrhni pár možností ve správném tvaru.“ *(user_request)*
+- „Uveď slova, kterými lze v tomto textu nahradit slovo „{word}“, aniž by se změnil smysl.“ *(descriptive)*
+- „Jaká slova mají opačný význam než „{word}“ v tomto textu?“ *(user_request)*
+- „Najdi ke slovu z textu slova v požadovaném významovém vztahu, a to v tom významu, který slovo v textu má.“ *(terse)*
 
 **Example 1** (representation `comma_separated`; relation: synonym; n_items: 3; form: context_form):
 
@@ -821,86 +826,87 @@ Determine the contextual meaning of a polysemous word or homonym by choosing amo
 | | |
 |---|---|
 | Priority / feasibility | P1 / medium |
-| Inputs | `text`: context: 1-3 sentences; `word`: target word or expression (verbatim); `senses`: numbered candidate senses (from Wiktionary), or candidate interpretations |
-| Sources | resources: `wiktionary_cs`, `dataset_contemporary`, `dataset_historical`, `udpipe`, `teacher_llm`, `judge_llm`; select: period: 1945-1989, 1990-2009, 2010+; unit: sentence; length: 5–60 words. Two sources of items: (a) Wiktionary usage examples, which are attached to a specific sense (gold label, the example is the context); (b) dataset sentences containing a polysemous lemma (UDPipe lemma), labelled by the teacher and a judge independently. Senses are shown in random order and renumbered; for each item 2-5 senses, sometimes without the correct one (expected answer: none). Hard cases: homonyms with the same POS (kolej, zámek, koruna, oko, list), figurative uses. |
-| Canonical target | `labels` – The label is the number of the sense as shown in the input (after shuffling); explanation (teacher) only when explain=true. |
-| Representations | **label_only** (default), label_with_reason, json |
-| Generation | **hybrid** – Wiktionary example sentences give gold labels directly. Dataset sentences are labelled by the teacher; kept only when an independent judge call agrees. Explanations are teacher-written and judged. |
-| Evaluation | silver |
-| Benchmark candidate | yes (contemporary) – Benchmark items only from Wiktionary-labelled examples and manually checked dataset sentences of the test split. |
+| Inputs | `text`: context: 1-3 sentences; `word`: target word or expression (verbatim); `senses`: 2-5 candidate senses with ids (Wiktionary definitions of the word's title and part of speech, homonyms included), in random order |
+| Sources | resources: `wiktionary_cs`, `dataset_contemporary`, `dataset_historical`, `udpipe`, `teacher_llm`, `judge_llm`; select: period: 1945-1989, 1990-2009, 2010+; unit: sentence; length: 3–60 words. Two sources of items: (a) Wiktionary usage examples, which are attached to a specific sense (gold label, the example is the context); (b) dataset sentences containing a polysemous lemma, labelled by the teacher (two agreeing runs). Senses are shown in random order with display ids; for each item 2-5 senses, sometimes without the correct one (expected answer: none). Hard cases: homonyms with the same POS (kolej, zámek, koruna, oko, list), figurative uses. |
+| Canonical target | `item_selection` – selected = [id of the sense used in the context] or [] when none of the candidates fits. An explanation (explain=true) is not generated. |
+| Representations | **ids** (default), json_ids, quoted_items |
+| Generation | **hybrid** – Wiktionary example sentences give gold labels directly. Dataset sentences are labelled by the teacher; kept only when two teacher runs with different sense orders agree. |
+| Route `wiktionary` | **annotation** – Czech Wiktionary usage examples (czech_gen.det.wiktionary_lex; Wiktionary entries are resource documents of the pool, run config resource_documents: [wiktionary], their split by a hash of the title, test ~10 % never read). The context is a usage example of one sense of a noun, adjective, verb or adverb entry with at least two clean, distinct senses (homonym blocks of the same title and part of speech pooled); the word is the example's bold headword (one distinct string; without bold, the one occurrence of the title or a form of its inflection table); the candidates are other definitions of the same title and part of speech (the hardest distractors are the other senses of the same word) plus the example's own sense, or without it in none_share of the instances (default 0.1, answer none). An example attached to two senses of the entry is not used. Definitions are Wiktionary's text with its labels written out in parentheses. |
+| Route `teacher` | **teacher** – A sentence of an allowed dataset document (Wikipedia, Wikisource, psp.cz, UD with redistribution allowed; czech_gen.teacher_ext.lexical) with a word that is a form (title or inflection-table form) of exactly one Wiktionary title and part of speech among the content-word entries, with 2-5 clean distinct senses (all shown, in random order). Two teacher requests with the senses in two orders and two wordings must give the same sense, or both "none"; "unclear" or a disagreement rejects the record. Trial only. |
+| Evaluation | reference, silver |
+| Benchmark candidate | yes (contemporary) – Benchmark items only from Wiktionary-labelled examples of test-split entries and manually checked dataset sentences of the test split. |
 
 **Parameters:** `n_senses` (2-5); `include_correct` (True, False) – false = none of the senses fits (answer 'žádný'); `explain` (True, False) – one-sentence justification (only when requested)
 
-**Validation:** target – teacher and judge agree (dataset items); the sentence is not the Wiktionary example of another sense; explanation consistent with the label. Format – label from label_set; explanation one sentence. Metric – accuracy; accuracy on items without the correct sense.
+**Validation:** target – wiktionary route the label of the usage example; teacher route two agreeing teacher runs; the sentence is not the Wiktionary example of another sense. Format – ids_from_candidates; at most one id. Metric – accuracy; accuracy on items without the correct sense.
 
 **Empty / no-change cases:** None of the listed senses fits the context - "žádný". (share 0.1)
 
 **Instruction seeds:**
 
-- „V jakém významu je ve větě použito slovo „{word}“? Odpověz číslem významu.“ *(terse)*
+- „V jakém významu je ve větě použito slovo „{word}“? Odpověz identifikátorem významu.“ *(terse)*
 - „Vyber z nabídnutých významů ten, ve kterém je slovo použito v tomto kontextu. Pokud žádný neodpovídá, odpověz „žádný“.“ *(descriptive)*
 - „Ve větě je slovo „{word}“ dvojznačné. Který z uvedených výkladů odpovídá kontextu? Napiš číslo výkladu a na další řádek jednou větou proč.“ *(explicit_output, held out)*
 
-**Example 1** (representation `label_only`; n_senses: 3; include_correct: True; explain: False):
+**Example 1** (representation `ids`; n_senses: 3; include_correct: True; explain: False):
 
 ```text
 {
  "text": "Po zkouškovém období se studenti vrátili na kolej až v září.",
  "word": "kolej",
- "senses": [
-  "1: železniční trať",
-  "2: vysokoškolská ubytovna",
-  "3: vyjetá rýha na cestě"
- ]
+ "senses": {
+  "A": "železniční trať",
+  "B": "vysokoškolská ubytovna",
+  "C": "vyjetá rýha na cestě"
+ }
 }
 ```
 
 Output:
 
 ```text
-2
+B
 ```
 
-**Example 2** (representation `label_with_reason`; n_senses: 2; include_correct: True; explain: True):
+**Example 2** (representation `json_ids`; n_senses: 2; include_correct: True; explain: False):
 
 ```text
 {
  "text": "Zámek na dveřích sklepa byl úplně rezavý.",
  "word": "Zámek",
- "senses": [
-  "1: panské sídlo, budova",
-  "2: zařízení k uzavírání dveří"
- ]
+ "senses": {
+  "1": "panské sídlo, budova",
+  "2": "zařízení k uzavírání dveří"
+ }
 }
 ```
 
 Output:
 
 ```text
-2
-Rezavý zámek na dveřích sklepa je uzavírací mechanismus, nikoli budova.
+["2"]
 ```
 
-**Example 3** (representation `label_only`; n_senses: 2; include_correct: False; explain: False):
+**Example 3** (representation `ids`; n_senses: 2; include_correct: False; explain: False):
 
 ```text
 {
  "text": "Koruna stromu se rozkládala nad celou zahradou.",
  "word": "Koruna",
- "senses": [
-  "1: měnová jednotka",
-  "2: ozdoba hlavy panovníka"
- ]
+ "senses": {
+  "A": "měnová jednotka",
+  "B": "ozdoba hlavy panovníka"
+ }
 }
 ```
 
 Output:
 
 ```text
-žádný
+Žádný
 ```
 
-**Limitations:** There is no Czech sense-annotated corpus in resources.yaml; dataset items rely on teacher-judge agreement. Wiktionary sense granularity is uneven. Free-text explanation of a meaning without candidate senses belongs to lex.expression_explain.
+**Limitations:** There is no Czech sense-annotated corpus in resources.yaml; the gold items are Wiktionary usage examples (uneven sense granularity, some overlapping definitions, literary quotations of any period), dataset items rely on the agreement of two teacher runs. The explanation (explain=true) is not generated. Free-text explanation of a meaning without candidate senses belongs to lex.expression_explain.
 
 Related: `lex.expression_explain`, `lex.lexical_relations`, `sem.assertion_status`
 
@@ -916,7 +922,9 @@ Explain an idiom, fixed expression or unfamiliar/technical term in context, or g
 | Canonical target | `records` – Fields: vyraz (verbatim span of the input), vyznam (gloss or replacement). One record per expression in order of occurrence. |
 | Representations | **lines** (default), json, markdown_table |
 | Generation | **hybrid** – Expression spans from Wiktionary matching (idioms) or term lists (terms); the teacher writes the gloss/replacement in context; the Wiktionary definition is given to the teacher and the judge as a reference. In replace mode the replacement is checked by substituting it into the sentence and re-parsing. |
-| Evaluation | silver, judge – expression recall automatic; glosses by judge |
+| Route `wiktionary` | **annotation** – Czech Wiktionary usage examples of phrase entries (idiom, fráze, rčení, přísloví, úsloví, pořekadlo: expression_type idiom; slovní spojení: any; czech_gen.det.wiktionary_lex): the context is a usage example, the given expression its bold span (all words of the phrase, possibly inflected), the gloss the sense's definition as Wiktionary gives it (labels removed; 1-12 words, else not used). Mode explain with the expression given; no literal uses. |
+| Route `teacher` | **teacher** – Trial: a sentence of an allowed dataset document (czech_gen.teacher_ext.lexical) that contains a Wiktionary phrase entry (two or more words; words of five or more letters matched by their stem, so inflected forms match, shorter words exactly; contiguous, in order). The teacher gets the sentence, the expression and the Wiktionary definitions, says whether the expression is used in its idiomatic sense here (literal or unclear uses are skipped) and writes a short explanation in context that stays within the definition. Gates: 1-12 words, not the expression itself, at least one content-word stem of the definition, at most half of the explanation's content-word stems new (in neither the definition, the sentence nor the expression); retried with feedback. |
+| Evaluation | reference, silver, judge – wiktionary route: the resource's definition; otherwise expression recall automatic, glosses by judge |
 | Benchmark candidate | no |
 
 **Parameters:** `mode` (explain, replace) – replace = vyznam is a substitute inflected to fit the sentence; `expression_type` (idiom, term, any); `given` (True, False) – whether the expressions are listed in the input
@@ -930,6 +938,7 @@ Explain an idiom, fixed expression or unfamiliar/technical term in context, or g
 - „Vysvětli, co ve větě znamená výraz „{expressions}“.“ *(terse)*
 - „Najdi v textu ustálená slovní spojení a ke každému napiš jeho význam. Odpověz řádky ve tvaru „výraz: význam“.“ *(explicit_output)*
 - „Nahraď odborné výrazy v textu běžnými slovy. Ke každému výrazu uveď náhradu ve tvaru, který se do věty hodí.“ *(descriptive)*
+- „Vysvětli, co v textu znamenají uvedené výrazy.“ *(descriptive)*
 
 **Example 1** (representation `lines`; mode: explain; expression_type: idiom; given: True):
 
@@ -1729,20 +1738,20 @@ Related: `corr.abbreviation_expand`, `ext.temporal_expressions`
 
 ### `corr.asr_cleanup` – Úprava přepisu mluvené řeči
 
-Correct a noisy ASR transcript and, when requested, remove disfluencies (hesitations, repetitions, false starts) while keeping the wording.
+Correct a noisy ASR transcript (recognition errors, digits, missing punctuation and capitals) and, when requested, remove disfluencies (hesitations, repetitions, false starts) while keeping the speaker's wording and register.
 
 | | |
 |---|---|
 | Priority / feasibility | P3 / medium |
 | Inputs | `text`: transcript of speech |
-| Sources | resources: `dataset_contemporary`, `ud_czech`, `teacher_llm`; select: genre: spoken; unit: passage; length: 20–300 words. PDTSC (UD PDT spoken part) and psp.cz stenographic records give clean spoken-style text; ASR noise is simulated by phonetically motivated substitutions (ě/je, i/y, assimilation), lowercasing, punctuation removal and inserted hesitations ("ehm", "no", "jako", repetitions). |
-| Canonical target | `text_edit` |
+| Sources | resources: `dataset_contemporary`, `ud_czech`, `morfflex`, `teacher_llm`; select: genre: spoken, administrative; source: ud, psp; text_origin: transcription, born_digital; unit: passage; length: 20–300 words. Clean spoken transcriptions: the PDTSC dialogues of UD Czech-PDT (edited transcriptions with UD annotation) and born-digital psp.cz stenographic records (one speech, without the speaker line). ASR noise is a recorded plan: real-word homophone confusions checked against MorfFlex (i/y after b f l m p s v z, mě/mně, s/z, final voicing), number words in digits, inserted hesitations, repetitions and false starts, lower case without punctuation. Written discussions (iDNES comments) are not clean references and are not used. |
+| Canonical target | `text_edit` – At least one of the three operations is requested. The target is the original transcription in the requested view; nothing else changes (colloquial forms stay). |
 | Representations | **corrected_text** (default), edit_list |
-| Generation | **deterministic** – Corrupt clean spoken-style text; the clean text is the target (with injected disfluencies removed only when remove_disfluencies=true). |
+| Generation | **deterministic** – Corrupt clean spoken-style text with a recorded noise plan; the target is the clean text with exactly the requested corrections undone (czech_gen/det/asr.py). |
 | Evaluation | reference |
 | Benchmark candidate | no |
 
-**Parameters:** `remove_disfluencies` (True, False) – must be explicitly requested; `restore_punctuation` (True, False)
+**Parameters:** `remove_disfluencies` (True, False) – must be explicitly requested; `restore_punctuation` (True, False) – false = the output stays lower case without punctuation; `correct_words` (True, False) – false = recognized words are kept as they are (only punctuation, case or disfluencies change)
 
 **Validation:** target – corruption inverse is exact. Format – content words of the output match the target. Metric – WER against target; disfluency removal recall.
 
@@ -1750,10 +1759,12 @@ Correct a noisy ASR transcript and, when requested, remove disfluencies (hesitat
 
 **Instruction seeds:**
 
-- „Oprav chyby automatického přepisu řeči a doplň interpunkci. Výplňková slova a opakování ponech.“ *(descriptive)*
-- „Uprav přepis: odstraň zaváhání, opakování a výplňková slova, ale formulace řečníka jinak neměň.“ *(descriptive)*
+- „Oprav chyby automatického přepisu řeči a doplň interpunkci. Zaváhání a opakování ponech.“ *(descriptive)*
+- „Uprav přepis: odstraň zaváhání (ehm, hm), opakovaná slova a nedokončené začátky slov, ale formulace řečníka jinak neměň.“ *(descriptive)*
+- „Toto je automatický přepis řeči. Oprav špatně rozpoznaná slova a čísla zapiš slovy. Interpunkci ani velká písmena nedoplňuj.“ *(explicit_output)*
+- „Uprav automatický přepis mluvené řeči.“ *(terse)*
 
-**Example 1** (representation `corrected_text`; remove_disfluencies: True; restore_punctuation: True):
+**Example 1** (representation `corrected_text`; remove_disfluencies: True; restore_punctuation: True; correct_words: True):
 
 ```text
 no takže ehm já bych chtěl jako říct že ten ten zákon je je špatně napsanej
@@ -1762,10 +1773,22 @@ no takže ehm já bych chtěl jako říct že ten ten zákon je je špatně naps
 Output:
 
 ```text
-Já bych chtěl říct, že ten zákon je špatně napsanej.
+No takže já bych chtěl jako říct, že ten zákon je špatně napsanej.
 ```
 
-**Limitations:** Colloquial forms ("napsanej") are not errors and are kept; standardizing them is rw.register_transfer.
+**Example 2** (representation `corrected_text`; remove_disfluencies: False; restore_punctuation: True; correct_words: True):
+
+```text
+na schůzi přišlo 5 poslanců a všichni ehm bili spokojeni
+```
+
+Output:
+
+```text
+Na schůzi přišlo pět poslanců a všichni ehm byli spokojeni.
+```
+
+**Limitations:** Colloquial forms ("napsanej") are not errors and are kept; standardizing them is rw.register_transfer. Lexical fillers (no, jako, prostě) are words of the transcription and are never removed. The noise is synthetic: real recognizers also make non-homophone errors and segment words differently. PDTSC is CC BY-NC-SA (noncommercial, local use only).
 
 Related: `corr.punctuation_restore`, `rw.register_transfer`
 
@@ -1868,7 +1891,7 @@ Identify archaic words/expressions in a historical passage and explain their mea
 | Sources | resources: `dataset_historical`, `wiktionary_cs`, `teacher_llm`; select: period: pre1800, 1800-1849, 1850-1899, 1900-1944; unit: passage; length: 20–200 words |
 | Canonical target | `records` – Fields: vyraz (verbatim span), vyznam (short contemporary gloss); vyraz is span-anchored. |
 | Representations | **lines** (default), json, markdown_table |
-| Generation | **hybrid** – Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present. Implemented (#34), without Wiktionary and judge: find_and_explain by the teacher (expressions anchored verbatim by code, glosses at most 12 words; czech_gen/teacher_ext/archaism.py). given_expressions is not generated yet. |
+| Generation | **hybrid** – Candidates from Wiktionary words marked zastaralé/archaické and from a period-frequency contrast (frequent in pre-1900 dataset text, rare in 2010+); teacher writes glosses in context; glosses checked against Wiktionary senses where present. Implemented (#34), without Wiktionary and judge: find_and_explain by the teacher (expressions anchored verbatim by code, glosses at most 12 words; czech_gen/teacher_ext/archaism.py). given_expressions (smoke, #34): words of entries whose Wiktionary senses are all archaic, the teacher picks the archaic sense and glosses it, the gloss grounded in that definition (czech_gen/teacher_ext/lexical.py). |
 | Evaluation | silver, judge – expression recall against silver list automatic; glosses by judge |
 | Benchmark candidate | yes (historical) |
 
@@ -1883,6 +1906,7 @@ Identify archaic words/expressions in a historical passage and explain their mea
 - „Vypiš z textu zastaralá slova a slovní spojení a ke každému uveď jeho význam v dnešní češtině.“ *(descriptive)*
 - „Co v této větě znamená výraz „{expressions}“?“ *(user_request)*
 - „Najdi v úryvku výrazy, kterým by dnešní čtenář nemusel rozumět, a stručně je vysvětli.“ *(descriptive, held out)*
+- „Vysvětli, co v tomto dobovém textu znamenají uvedená zastaralá slova.“ *(descriptive)*
 
 **Example 1** (representation `lines`; mode: find_and_explain; max_items: 3):
 
@@ -1936,6 +1960,8 @@ Extracting information that is present in the source, in the source's exact word
 | [`ext.relations`](#extrelations--extrakce-vztahů-a-atributů-entit) | Extrakce vztahů a atributů entit | 2 | `records` | hybrid |  |
 | [`ext.events`](#extevents--extrakce-událostí) | Extrakce událostí | 1 | `records` | teacher | ✓ |
 | [`ext.coreference`](#extcoreference--zmínky-o-entitě-a-koreference) | Zmínky o entitě a koreference | 2 | `spans` | hybrid |  |
+| [`ext.entity_normalize`](#extentity_normalize--normalizace-pojmenovaných-entit-na-základní-tvar) | Normalizace pojmenovaných entit na základní tvar | 2 | `records` | annotation |  |
+| [`ext.entity_link`](#extentity_link--propojení-zmínky-s-entitou-výběr-ze-záznamů) | Propojení zmínky s entitou (výběr ze záznamů) | 2 | `item_selection` | annotation |  |
 | [`ext.metadata`](#extmetadata--extrakce-metadat-dokumentu) | Extrakce metadat dokumentu | 1 | `records` | hybrid | ✓ |
 | [`ext.statements`](#extstatements--extrakce-tvrzení-faktů-názorů-a-argumentů) | Extrakce tvrzení, faktů, názorů a argumentů | 2 | `spans` | teacher |  |
 | [`ext.atomic_claims`](#extatomic_claims--rozklad-textu-na-jednoduchá-tvrzení) | Rozklad textu na jednoduchá tvrzení | 1 | `records` | teacher |  |
@@ -1962,7 +1988,7 @@ Find named entities (persons, places, organizations, events, dates, works, produ
 | Evaluation | reference, silver – gold CNEC/PDT-C for contemporary, manually checked silver for historical/OCR |
 | Benchmark candidate | yes (contemporary, historical, ocr, applications) – Benchmark uses gold CNEC/PDT-C sentences for contemporary and manually checked silver annotation for historical and OCR passages from the test split. |
 
-**Parameters:** `label_set` (all, subset) – subset = 1-3 types named in the instruction, the rest are not extracted; `allow_nested` (False, True) – true: e.g. both 'Univerzita Karlova v Praze' (organizace) and 'Praze' (místo); `dedup` (types, occurrences) – list repeated strings once (span_list) or every occurrence (offset/inline renderings)
+**Parameters:** `label_set` (all, subset) – subset = 1-3 types named in the instruction, the rest are not extracted; `allow_nested` (False, True) – true: e.g. both 'Univerzita Karlova v Praze' (organizace) and 'Praze' (místo); `dedup` (types, occurrences) – list repeated strings once (span_list) or every occurrence (offset/inline renderings); `titles` (excluded, included) – included = a person span also covers the academic titles written directly before or after the name (prof. MUDr. ..., ..., CSc.; a closed list, czech_gen/titles.py); functions and roles (starosta) stay outside. Stated only when a person in the text has a title
 
 **Validation:** target – every span is a substring of the source at its offsets; no leading/trailing whitespace or punctuation; labels in label_set; no crossing spans; NameTag agreement (span F1) >= 0.6 on silver items, else judge review; judge spot-check of recall on 5 % of silver items. Format – representation checks (lines are substrings; tags strip to the source; JSON parses). Metric – span-level exact-match precision/recall/F1 per type; partial-match F1 (overlap); type accuracy on matched spans.
 
@@ -2223,6 +2249,119 @@ Output:
 **Limitations:** PDT-C is CC BY-NC-SA (licence status verify). Czech pro-drop means many references have no surface span; recall metrics count only surface mentions. Possessive pronouns ("Jeho") are mentions; reflexives ("svých") are excluded by convention because they are bound syntactically, which is stated in the teacher prompt and the judge rubric.
 
 Related: `ext.ner`, `rw.anonymize`, `seg.discourse_relation`
+
+### `ext.entity_normalize` – Normalizace pojmenovaných entit na základní tvar
+
+Give named-entity mentions of a passage (people and places) as written (verbatim, with offsets) together with their normalized base form (the name in the nominative), for every mention of the requested types or for one quoted mention (#14). The normalized name keeps the referent's name as it is; it is not an identity (two people named Jan Novák share it), which is ext.entity_link.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: passage of 1-12 sentences (10-250 words); `mention`: mode given_mention: the mention to normalize, verbatim from the passage (part of the instruction) |
+| Sources | resources: `ud_czech`, `dataset_contemporary`; select: requires: ud_annotation; unit: passage; length: 10–250 words. Route ud_gold: consecutive sentences of one UD Czech document; mentions and their types come from the UD NameType annotation, normalized forms from nominatives attested for the same name in the pool's UD documents. Route synthetic: template sentences about people of the explicit declension table of rw.entity_replace (czech_gen/det/rename.py). |
+| Canonical target | `records` – Fields text (the mention exactly as written, value_span-anchored; a repeated mention is listed once, at its first occurrence), normalizovano (the name in the nominative of the mention's number: Karlových Varech -> Karlovy Vary, Jany Novákové -> Jana Nováková, pana Nováka -> Novák; a mention already in the nominative is its own normalized form) and typ (osoba, místo). Only what is written is normalized: a surname alone stays a surname, titles and functions are outside the mention. The list is empty when the passage has no mention of the requested types. |
+| Representations | **json** (default), json_object, markdown_table, lines |
+| Generation | **annotation** – Mentions are maximal runs of UD NameType tokens (PROPN and adjectival name parts) of one passage; osoba = only Giv/Sur values, místo = only Geo. The normalized form is the mention itself when it is nominative, else the single nominative spelling attested for a run with the same lemmas, parts of speech, gender and number in the pool's UD documents, else (people) the concatenation of each token's single attested nominative. Lemma concatenation is never used (Karlův Vary, Novák for Nováková). Runs that continue a longer name (Ústí nad Labem), plural person mentions and mentions without a single attested nominative are left out; all_mentions passages need every requested mention resolved and no name of unknown type (czech_gen/det/entity_normalize.py). |
+| Route `synthetic` | **deterministic** – Template sentences (all seven cases, titles, addresses) about a person and 0-3 distractor people of the explicit declension table (rename.py), with neutral filler sentences; the normalized form is the table's nominative of the same form (full name or surname). The sampled document is only the sampling unit. |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `mode` (all_mentions, given_mention) – all_mentions = every distinct mention of the requested types, in order of first occurrence; given_mention = only the quoted mention; `entity_type` (all, person, place) – the requested types: all = people and places; organizations are not generated (their UD annotation is incomplete); `n_mentions` (0-8) – records in the target (0: no mention of the requested type, names of another type only)
+
+**Validation:** target – mentions re-derived from the UD annotation; every attested nominative re-read from its reference document; all_mentions lists every distinct requested mention; mention texts equal the source at their value spans. Format – schema valid; verbatim fields in source. Metric – record-level exact match on (text; normalizovano; typ); normalization accuracy on matched mentions; over-normalization rate on nominative mentions.
+
+**Empty / no-change cases:** No mention of the requested type while names of another type occur: []. A mention already in the nominative: normalizovano equals text. (share 0.1)
+
+**Instruction seeds:**
+
+- „Vypiš z textu jména osob a míst. U každého uveď tvar, v jakém se v textu vyskytuje, a jeho základní tvar (1. pád).“ *(explicit_output)*
+- „Převeď jména z textu do základního tvaru (1. pád) a ke každému připiš, jak je napsané v textu.“ *(terse)*
+- „Potřebuju seznam jmen z tohoto textu: jak jsou napsaná v textu a jak zní v prvním pádě.“ *(user_request)*
+- „Jaký je základní tvar jména „{mention}“ z následujícího textu?“ *(terse)*
+- „Převeď jméno „{mention}“, které se vyskytuje v textu, do 1. pádu. Jméno neměň, pouze ho uveď v základním tvaru.“ *(descriptive)*
+
+**Example 1** (representation `json`; mode: all_mentions; entity_type: all; n_mentions: 3):
+
+```text
+Lázeňská sezona v Karlových Varech začala koncertem, na kterém vystoupila Jana Nováková z Plzně.
+```
+
+Output:
+
+```text
+[{"text": "Karlových Varech", "normalizovano": "Karlovy Vary", "typ": "místo"}, {"text": "Jana Nováková", "normalizovano": "Jana Nováková", "typ": "osoba"}, {"text": "Plzně", "normalizovano": "Plzeň", "typ": "místo"}]
+```
+
+**Example 2** (representation `json_object`; mode: given_mention; entity_type: person; n_mentions: 1):
+
+```text
+{
+ "text": "Starosta poděkoval Petru Svobodovi za odvedenou práci.",
+ "mention": "Petru Svobodovi"
+}
+```
+
+Output:
+
+```text
+{"text": "Petru Svobodovi", "normalizovano": "Petr Svoboda", "typ": "osoba"}
+```
+
+**Limitations:** Coverage follows the UD NameType annotation (PDT-C, CAC, FicTree, PUD; PDT-C and FicTree are CC BY-NC-SA, tracked per record): organizations and names written with common nouns (Národní divadlo, Česká republika) are not mentions here, and passages with names of unknown type are not used for all_mentions. Normalized forms need an attested nominative in the pool, so rare inflected names are skipped rather than guessed; an attested spelling can still be a different person's or place's name with the same lemmas (the form is the same). Aliases, historical spellings and alternative place names (Holomouc / Olomouc) are not generated yet: no verified correspondence list is available. The synthetic route covers only the regular names of the declension table.
+
+Related: `ext.ner`, `ext.entity_link`, `morph.lemmatize`, `rw.entity_replace`, `comp.ocr_extract_normalize`
+
+### `ext.entity_link` – Propojení zmínky s entitou (výběr ze záznamů)
+
+Given a mention in context and a few candidate identity records (an identifier and a short description of each), select the record the mention refers to, or say that none of them fits (#14). Candidates share the name or surname, so the context has to decide; a matching name alone is not an identity.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / medium |
+| Inputs | `text`: passage of 15-200 words containing the mention; `mention`: the mention, verbatim from the passage (part of the instruction); `candidates`: 2-6 candidate records: an identifier and the first sentence of the entity's encyclopedia entry |
+| Sources | resources: `dataset_contemporary`; select: source: wikipedia; genre: encyclopedic; unit: multi_document; length: 15–200 words. Wikipedia articles of the pool: people sharing a surname (detected from the title and the life dates of the first sentence) and articles sharing a title apart from the parenthesized qualifier (Jiří Burian (politik ODS) / (hudebník), churches of one dedication in different places). The passage is a later paragraph of one article that mentions its own subject; the candidates are the first sentences of the articles of the group (and other people for no-match items). |
+| Canonical target | `item_selection` – selected = [the id of the candidate record of the article the passage comes from], or [] when it is not among the candidates. Candidate ids are opaque and their order is drawn per record. |
+| Representations | **ids** (default), json_ids |
+| Generation | **annotation** – Gold identity from the article structure: the passage is a later paragraph (never the first one, never overlapping the candidate sentence) of the article whose subject the mention names (a person: a form of the surname, optionally with the given name; other articles: the exact title without the qualifier, not at a sentence start), so the mention refers to that article's subject. Distinct articles are distinct entities. Whether the passage contains enough evidence to choose is not checked by this route (czech_gen/det/entity_link.py). |
+| Route `teacher_checked` | **teacher** – The same instances and gold answer; a teacher answers the linking question without the gold, and only records where it picks the gold candidate (or, for match=none, says that none fits) are kept, so the context is shown to be sufficient for a capable reader. The answer is never the teacher's choice alone: a disagreement skips the item instead of changing the label. |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `match` (present, none) – none = the article the mention refers to is not among the candidates (the other candidates share the name or surname): the answer is no candidate; `group` (same_surname, same_title) – how the candidates were chosen: people with the same surname, or articles with the same title apart from the qualifier; `n_candidates` (2-6)
+
+**Validation:** target – the selected id is the candidate whose source is the passage's article; empty for match=none; the passage does not overlap the candidate sentences. Format – ids from the candidates. Metric – accuracy; accuracy on match=none items; accuracy per group.
+
+**Empty / no-change cases:** The entity is not among the candidates although others share its name: Žádný / []. (share 0.2)
+
+**Instruction seeds:**
+
+- „Ke které z uvedených osob nebo entit se vztahuje zmínka „{mention}“ v textu? Pokud k žádné, odpověz, že žádná neodpovídá.“ *(descriptive)*
+- „Urči, který záznam odpovídá zmínce „{mention}“ v textu.“ *(terse)*
+- „V textu se píše o „{mention}“. Kterého z kandidátů se to týká? Rozhoduj podle souvislostí v textu, ne jen podle shody jména.“ *(explicit_output)*
+- „Mám v textu zmínku „{mention}“ a několik záznamů ze seznamu. Který z nich to je? Když žádný nesedí, napiš to.“ *(user_request)*
+
+**Example 1** (representation `json_ids`; match: present; group: same_title; n_candidates: 2):
+
+```text
+{
+ "text": "Po maturitě studoval Mráček hru na housle na pražské konzervatoři a později působil jako koncertní mistr orchestru.",
+ "mention": "Mráček",
+ "candidates": {
+  "k1a2b3c": "Jan Mráček (1878–1949) byl český houslista a hudební pedagog.",
+  "k4d5e6f": "Jan Mráček (* 1950) je český rytec a grafik."
+ }
+}
+```
+
+Output:
+
+```text
+["k1a2b3c"]
+```
+
+**Limitations:** Only Wikipedia articles of the pool (28k), so candidate groups are small (about 170 surname groups and 290 title groups) and dominated by people, churches and places; descriptions are first sentences, not structured records with aliases. The gold route does not check that the passage contains enough evidence (the teacher_checked route does, which biases items towards easier contexts). Genuinely ambiguous contexts are not labelled (no checkable gold); a later paragraph can occasionally mention a relative with the same surname, which the mention rule and the teacher check reduce but do not exclude.
+
+Related: `ext.entity_normalize`, `ext.coreference`, `ret.relevance_classify`, `sem.consolidate`
 
 ### `ext.metadata` – Extrakce metadat dokumentu
 
@@ -2872,7 +3011,7 @@ Compare two passages (pairwise) or order a candidate list (listwise) by relevanc
 | Evaluation | silver |
 | Benchmark candidate | yes (applications, contemporary, historical) |
 
-**Parameters:** `mode` (pairwise, listwise); `n_candidates` (2-10); `cutoff` (none, relevant_only, top_k) – relevant_only = return only candidates with grade >= 1 (may be empty); top_k = return k ids
+**Parameters:** `mode` (pairwise, listwise); `n_candidates` (2-10); `cutoff` (none, relevant_only, top_k) – relevant_only = return only candidates with grade >= 1 (may be empty); top_k = return k ids; `k` (1-9) – the number of ids returned with cutoff=top_k; only grade boundaries (the k-th and the (k+1)-th candidate differ in grade), so the set does not depend on tie-breaking
 
 **Validation:** target – ranking consistent with grades; pairwise teacher preferences order-consistent; relevant position balanced. Format – ids from candidates; no duplicates; all ids present unless a cutoff is requested. Metric – nDCG@k; MRR; pairwise accuracy; exact match of the relevant set when cutoff=relevant_only.
 
@@ -3018,7 +3157,8 @@ Expand a query term with synonyms, alternative expressions, inflected forms, rel
 | Sources | resources: `morfflex`, `wiktionary_cs`, `czech_wordnet`, `derinet`, `dataset_historical`, `teacher_llm`, `judge_llm`; unit: query. Terms are sampled from queries of ret.query_generate and from frequent content words of the dataset. Historical vocabulary is mined by a period-frequency contrast: contemporary words whose historical equivalents occur in pre-1945 documents in the same contexts (e.g. kino ~ biograf); candidates are confirmed by a teacher and kept only if they occur in the historical part of the dataset. |
 | Canonical target | `text_list` – inflected_forms: all distinct forms of the lemma from MorfFlex (excluding the query form unless asked), in paradigm order; deterministic. Other types: teacher list filtered by resources (Wiktionary/WordNet synonyms, attested historical forms); items unordered. |
 | Representations | **bullets** (default), comma_separated, json_array, numbered |
-| Generation | **hybrid** – Deterministic for inflected forms (MorfFlex paradigm); resource lookup plus teacher completion for synonyms, related entities and historical vocabulary, each item validated by a judge for the requested relation. Implemented routes (#35): expansion_teacher, a teacher list for the keyword form of bundle queries (bad expressions left out, count checked); expansion_corpus_teacher, expressions copied from the bundle's own passage and BM25 pool passages retrieved for the query across period groups, kept only if attested exactly (case, punctuation and word boundaries; only whitespace and OCR line-break hyphenation may differ; the passages are reference sources, the student input is the query); answers emptied by the checks are skipped and explicit empty answers kept for a small share. inflected_forms needs MorfFlex and is not generated yet. |
+| Generation | **hybrid** – Deterministic for inflected forms (MorfFlex paradigm); resource lookup plus teacher completion for synonyms, related entities and historical vocabulary, each item validated by a judge for the requested relation. Implemented routes (#35): expansion_teacher, a teacher list for the keyword form of bundle queries (bad expressions left out, count checked); expansion_corpus_teacher, expressions copied from the bundle's own passage and BM25 pool passages retrieved for the query across period groups, kept only if attested exactly (case, punctuation and word boundaries; only whitespace and OCR line-break hyphenation may differ; the passages are reference sources, the student input is the query); answers emptied by the checks are skipped and explicit empty answers kept for a small share. inflected_forms: route morfflex (deterministic). |
+| Route `morfflex` | **tool** – expansion_type inflected_forms (czech_gen/rag/expansion.py): the query is a noun phrase of a UD treebank sentence (a common noun with 0-2 agreeing adjectives, or a place or person name; MorfFlex lemmas as in morph.inflect's morfflex route) in its base form; the target is every other standard form MorfFlex CZ 2.0 generates for it (marks "-" and "1": a search matches standard variants too, so the genitive "zákonu" is included), cases 1-7 without the vocative, singular then plural (names: singular only), in paradigm order, each once. A cell without a basic form, homonymous lemmas that disagree or more than four combinations drop the phrase; phrases with more forms than max_items are not sampled. |
 | Evaluation | silver, judge |
 | Benchmark candidate | no |
 
@@ -3035,6 +3175,7 @@ Expand a query term with synonyms, alternative expressions, inflected forms, rel
 - „Rozšiř dotaz o synonyma a příbuzné výrazy. Uveď nejvýše {max_items} položek.“ *(explicit_output)*
 - „Doplň k dotazu související osoby, místa, instituce nebo pojmy, které by se v hledaných dokumentech mohly objevit.“ *(descriptive)*
 - „Jakými jinými slovy se dá hledat totéž? Napiš synonyma k dotazu.“ *(user_request)*
+- „Vypiš ostatní tvary výrazu z dotazu (pády jednotného i množného čísla), aby vyhledávání našlo i texty, kde je ohnutý.“ *(explicit_output)*
 
 **Example 1** (representation `bullets`; expansion_type: historical_vocabulary; max_items: 5):
 
@@ -3336,11 +3477,12 @@ Decide the next step of a search assistant from a user's question and the passag
 | | |
 |---|---|
 | Priority / feasibility | P2 / medium |
-| Inputs | `query`: the user's question; `context`: optional: the user's earlier message the query continues (a conversation); `passages`: 1-5 labelled passages retrieved for it (possibly OCR) |
+| Inputs | `query`: the user's question; `context`: optional: the user's earlier message the query continues (a conversation); `searches`: optional: the search queries already issued for this request, in order (iterative search); the passages are everything they returned; `passages`: 1-5 labelled passages retrieved for it (possibly OCR) |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`, `teacher_llm`, `retriever`; unit: query. Projections of ret.grounded_answer records (query bundle questions with their own passage and BM25 negatives, or negatives only): answer when the teacher answered from the passages, search more when it did not. Ask-the-user cases come from a teacher route that decides from the shown query (the question, its underspecified form, a follow-up with the earlier message, or a multi-passage combined question that may be answered only in part) and passages. |
 | Canonical target | `records` – One record {rozhodnuti, dotaz, otazka}: rozhodnuti is odpovědět, hledat dál or doptat se; dotaz is the follow-up search query (hledat dál only, else null); otazka is the question to the user (doptat se only, else null). The answer itself is not part of the target (ret.grounded_answer gives it). |
 | Representations | **json_object** (default) |
 | Generation | **hybrid** – Implemented route (#35, sufficiency_from_grounded): odpovědět / hledat dál follow the grounded-answer teacher's answer or null on the same question and passages; the follow-up query of hledat dál is the question's own content words. No new teacher call. Teacher route (#35, sufficiency_teacher_input + sufficiency_teacher): the grounded record's passages with its question, the bundle's underspecified form, or the bundle's follow-up with the earlier message as a conversation (the follow-up query must be standalone); also sem.multi_passage_qa records with their combined question, which the passages may answer only in part (a follow-up query aimed at the missing part). The teacher decides among the three actions from the shown input (silver), with a follow-up query or a concrete clarifying question; no label from the construction. |
+| Route `iterative` | **teacher** – Iterative search (#35, iterative_from_pair + iterative_search_teacher): the question of an accepted multi-hop pair record (sem.multi_passage_qa bridge / comparison / temporal), the queries already issued (searches) and everything they returned. Steps: found_first (the question found passage 1 and BM25 negatives: bridge - the next query must name the bridge entity that passage 1 revealed; comparison / temporal - the passage of one entity found, the next query must name the other); nothing (only negatives: a reformulated query); found_both (a second query by the entity's name found the other passage: the answer). The teacher decides from the shown input; a decision other than the step's policy, a follow-up query repeating an issued one or (found_first) not naming the entity is skipped, never retried towards the expected query. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
@@ -3394,7 +3536,7 @@ Generate realistic search queries that the given passage answers, including para
 | Evaluation | judge – plus automatic retrieval success and lexical overlap |
 | Benchmark candidate | yes (applications) |
 
-**Parameters:** `n_queries` (1-5); `style` (keywords, question, mixed); `lexical_overlap` (allowed, avoid) – avoid = no content lemma of the passage (names excepted unless stated) may be used; `query_intent` (factual, discovery, known_document, mixed) – absent = factual (the passage answers the query). discovery, known_document and mixed are document-free needs of the route document_free; such records are intermediate annotations (not presented as ret.query_generate)
+**Parameters:** `n_queries` (1-5); `style` (keywords, question, mixed); `lexical_overlap` (allowed, avoid) – avoid = no content lemma of the passage (names excepted unless stated) may be used; `query_intent` (factual, discovery, known_document, mixed, multi_hop) – absent = factual (the passage answers the query). discovery, known_document and mixed are document-free needs of the route document_free; multi_hop is a question needing the text and a linked reference passage (sem.multi_passage_qa bridge / comparison / temporal pairs, czech_gen/rag/multihop.py); such records are intermediate annotations (not presented as ret.query_generate)
 
 **Validation:** target – requested query count; non-empty, distinct queries; requested style and lexical overlap variant in the prompt; semantic quality assessed on a pilot sample. Format – representation checks; count == n_queries. Metric – judge answerability and naturalness; retrieval success rate of the generated queries; lexical overlap rate.
 
@@ -3719,6 +3861,7 @@ Judging meaning relations between texts and within a text: equivalence, entailme
 | [`sem.claim_verify`](#semclaim_verify--ověření-tvrzení-podle-dodaných-textů) | Ověření tvrzení podle dodaných textů | 1 | `verdict` | hybrid | ✓ |
 | [`sem.version_diff`](#semversion_diff--věcné-rozdíly-mezi-verzemi-textu) | Věcné rozdíly mezi verzemi textu | 1 | `records` | hybrid | ✓ |
 | [`sem.shared_unique`](#semshared_unique--společné-odlišné-a-chybějící-informace) | Společné, odlišné a chybějící informace | 2 | `text_list` | hybrid |  |
+| [`sem.consolidate`](#semconsolidate--sloučení-informací-o-entitě-z-více-zdrojů) | Sloučení informací o entitě z více zdrojů | 2 | `records` | deterministic |  |
 | [`sem.temporal_causal`](#semtemporal_causal--časové-a-příčinné-vztahy-mezi-událostmi) | Časové a příčinné vztahy mezi událostmi | 2 | `labels` | hybrid |  |
 | [`sem.assertion_status`](#semassertion_status--status-výpovědi-fakt-popření-možnost-podmínka-názor-citace) | Status výpovědi (fakt, popření, možnost, podmínka, názor, citace) | 2 | `labels` | hybrid |  |
 | [`sem.multi_passage_qa`](#semmulti_passage_qa--otázky-vyžadující-více-vět-nebo-pasáží) | Otázky vyžadující více vět nebo pasáží | 2 | `grounded_answer` | hybrid |  |
@@ -4051,6 +4194,59 @@ Output:
 
 Related: `sem.version_diff`, `sum.focused`, `sem.multi_passage_qa`
 
+### `sem.consolidate` – Sloučení informací o entitě z více zdrojů
+
+Merge what several sources (records or short passages) say about one named entity into one record per field, with the ids of the sources behind each value, keeping duplicates in other wording together, complementary fields from different sources, conflicting values side by side with their sources (no winner is chosen), fields no source gives as missing, and ignoring sources about a similar but different entity (#14).
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `entity`: the entity's name in the nominative (part of the instruction); `fields`: the fields to fill, comma-separated (part of the instruction); `sources`: 2-5 sources with fixed ids (Z1.., A.., 1..): key-value records and/or passages of 1-6 sentences |
+| Sources | resources: `dataset_contemporary`; select: source: wikipedia; unit: multi_document; length: 15–300 words. Route synthetic: the bundle is drawn in code from explicit tables (the rename.py name table, towns with their locatives, occupations, invented associations); the sampled document is only the sampling unit (none of its text is used). Real retrieved documents with teacher-assisted consolidation are a later route. |
+| Canonical target | `records` – One record per field of the schema, in schema order: údaj (the field name), hodnota (the normalized value: dates as YYYY-MM-DD, places, names and occupations in the nominative, numbers in digits; null when no source gives it), zdroje (the ids of every source about the entity that gives this value, in input order) and stav: shoda (two or more sources agree, also when worded differently), jeden zdroj, rozpor (sources disagree: one record per value with its own sources, in order of first appearance; no value is preferred) or neuvedeno (hodnota null, zdroje empty). Sources about another entity are never cited. [] when no source is about the entity. |
+| Representations | **json** (default), markdown_table, lines |
+| Generation | **deterministic** – Facts of the target entity are drawn in code and distributed over 2-4 sources (each field to 1-3 sources, 0-2 fields to none), 0-2 fields get a different value (a nearby date or number, another town) in part of their sources, and 0-1 source describes a similar entity with its own values. Records show dates in digits or ISO and values in the nominative; passages use template sentences that inflect names and towns and write dates in words. The target is computed from the facts (czech_gen/det/consolidate.py). |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `entity_kind` (person, association) – person: datum narození, místo narození, povolání, bydliště, datum úmrtí; association: rok založení, sídlo, předseda, počet členů, činnost; `source_format` (records, passages, mixed); `entity_present` (True, False) – false: every source is about another entity with a similar name; the answer is []; `n_sources` (1-5); `conflicts` (0-2) – fields on which the sources disagree; `distractor` (True, False) – a source about a similar but different entity (the same surname, a relative, another association of the same kind)
+
+**Validation:** target – sources re-rendered from the recorded facts; target recomputed from the facts; cited ids exist and are not distractor sources; null exactly for neuvedeno. Format – JSON parse; schema valid. Metric – record-level exact match; value accuracy per field; source-attribution F1; conflict recall (both values reported); false-merge rate of distractor sources.
+
+**Empty / no-change cases:** A field no source gives: hodnota null, stav neuvedeno. Conflicting values: both reported with their sources. No source about the entity: []. (share 0.1)
+
+**Instruction seeds:**
+
+- „Sluč informace o entitě „{entity}“ z uvedených zdrojů. Pro každý z údajů {fields} uveď hodnotu, identifikátory zdrojů, které ji uvádějí, a stav (shoda, jeden zdroj, rozpor, neuvedeno). Když se zdroje rozcházejí, uveď každou hodnotu zvlášť se svými zdroji a nevybírej mezi nimi. Zdroje o jiných osobách nebo spolcích nepoužívej. Data piš ve tvaru RRRR-MM-DD, jména a místa v 1. pádě.“ *(explicit_output)*
+- „Dej dohromady, co zdroje říkají o „{entity}“ (údaje: {fields}). U každé hodnoty uveď, ze kterých zdrojů pochází; rozpory nech viditelné a chybějící údaje označ jako neuvedeno.“ *(descriptive)*
+- „Mám několik záznamů a textů a potřebuju z nich jeden souhrnný záznam o „{entity}“ – {fields}. Ke každé hodnotě připiš zdroje a stav (shoda / jeden zdroj / rozpor / neuvedeno). Pozor, některé zdroje můžou být o někom jiném. Data jako RRRR-MM-DD, jména a místa v 1. pádě.“ *(user_request)*
+- „Konsolidace údajů ({fields}) o „{entity}“ ze zdrojů: hodnota, zdroje, stav (shoda, jeden zdroj, rozpor, neuvedeno); data RRRR-MM-DD, jména a místa v 1. pádě.“ *(terse)*
+
+**Example 1** (representation `json`; entity_kind: person; source_format: mixed; entity_present: True; n_sources: 4; conflicts: 1; distractor: True):
+
+```text
+{
+ "entity": "Jan Novák",
+ "fields": "datum narození, místo narození, povolání, bydliště, datum úmrtí",
+ "sources": {
+  "Z1": "jméno: Jan Novák\ndatum narození: 12. 3. 1874\npovolání: učitel",
+  "Z2": "Jan Novák se narodil 12. března 1874 v Kolíně. Novák žil v Táboře.",
+  "Z3": "Petr Novák se narodil 3. května 1880 v Písku.",
+  "Z4": "jméno: Jan Novák\nmísto narození: Plzeň"
+ }
+}
+```
+
+Output:
+
+```text
+[{"údaj": "datum narození", "hodnota": "1874-03-12", "zdroje": ["Z1", "Z2"], "stav": "shoda"}, {"údaj": "místo narození", "hodnota": "Kolín", "zdroje": ["Z2"], "stav": "rozpor"}, {"údaj": "místo narození", "hodnota": "Plzeň", "zdroje": ["Z4"], "stav": "rozpor"}, {"údaj": "povolání", "hodnota": "učitel", "zdroje": ["Z1"], "stav": "jeden zdroj"}, {"údaj": "bydliště", "hodnota": "Tábor", "zdroje": ["Z2"], "stav": "jeden zdroj"}, {"údaj": "datum úmrtí", "hodnota": null, "zdroje": [], "stav": "neuvedeno"}]
+```
+
+**Limitations:** Synthetic bundles only: the wording comes from a few templates per field, the entities from small tables, and identity is signalled by the name (a distractor always has a different name; same-name records of different entities are not generated because the bundle could not decide them). Differently worded paraphrases beyond date formats and inflection, partial overlaps of free-text values and real cross-document evidence need the teacher route over retrieved documents (#35), which is not implemented yet.
+
+Related: `sem.shared_unique`, `gen.record_operations`, `ext.schema_records`, `ext.entity_link`, `sem.multi_passage_qa`
+
 ### `sem.temporal_causal` – Časové a příčinné vztahy mezi událostmi
 
 Determine the temporal order of two events mentioned in a text, or their causal/conditional relation, independently of the order in which the text mentions them.
@@ -4063,6 +4259,7 @@ Determine the temporal order of two events mentioned in a text, or their causal/
 | Canonical target | `labels` – causal_conditional uses label_set ["A je příčinou B", "B je příčinou A", "A je podmínkou B", "B je podmínkou A", "bez příčinné souvislosti"], set in the example target. |
 | Representations | **label_only** (default), json, label_with_reason |
 | Generation | **hybrid** – Labels from PDiT annotation and explicit dates/connectives (deterministic mapping); teacher labels for implicit relations, kept only with judge agreement. |
+| Route `explicit_connective` | **annotation** – Two clauses of one PDT-C sentence joined by an explicit connective from a fixed table (protože, pokud, když, kdyby, poté co, než, jakmile, zatímco, takže, neboť) whose tectogrammatical functor in UD Czech-PDT agrees (CAUS, COND, TWHEN, CSQ, REAS); the events are the two clauses as verbatim phrases (without the connective), in a seeded A/B order (czech_gen/det/discourse.py). "nelze určit" and "bez příčinné souvislosti" are not produced. PDT-C is noncommercial. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
@@ -4192,7 +4389,7 @@ Answer questions whose answer requires combining information from two or more se
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `retriever`, `wikipedia_markup`, `teacher_llm`, `judge_llm`; select: genre: encyclopedic, news, periodical, nonfiction; unit: multi_document; length: 40–400 words. Bridge pairs: passage 1 mentions an entity that passage 2 describes (Wikipedia links within the same split, or retriever results sharing a named entity). Comparison pairs: two passages with the same attribute (date, number) of two entities. One or two retriever distractors are added. Unanswerable items remove one of the needed passages but keep a distractor about the same entity. |
 | Canonical target | `grounded_answer` – Evidence contains one span per needed passage (with source_id); answer is a span when possible, otherwise a short phrase (comparison results, counts). |
 | Representations | **answer_only** (default), json, answer_with_quote, evidence_only |
-| Generation | **hybrid** – Teacher writes the question from the two linked passages and states the answer and evidence; validated by a judge that answers (1) with all passages - must match - and (2) with each single needed passage - must fail; questions answerable from one passage are dropped. Implemented route (#35, multi_passage_from_bundle + grounded_answer_teacher): aggregation only - a query bundle's combined question, its passage cut at sentence boundaries into one part per query's evidence, plus BM25 negatives; one part removed in 20 % (its exact evidence in no other passage). Answerability is the teacher's judgment from the presented passages (silver); construction mismatches and uncited parts are diagnostics. No judge yet. |
+| Generation | **hybrid** – Teacher writes the question from the two linked passages and states the answer and evidence; validated by a judge that answers (1) with all passages - must match - and (2) with each single needed passage - must fail; questions answerable from one passage are dropped. Implemented route (#35, multi_passage_from_bundle + grounded_answer_teacher): aggregation only - a query bundle's combined question, its passage cut at sentence boundaries into one part per query's evidence, plus BM25 negatives; one part removed in 20 % (its exact evidence in no other passage). Answerability is the teacher's judgment from the presented passages (silver); construction mismatches and uncited parts are diagnostics. Bridge, comparison and temporal routes (#35, multi_hop_pair + multi_hop_teacher, then multi_hop_from_pair + grounded_answer_teacher): linked Wikipedia passage pairs (a title mention and the linked article's lead; two BM25-similar leads), a teacher question with an exact quote from each passage and lexical checks that one passage does not suffice (the bridge entity unnamed, the answer absent from passage 1; both entities named; year arithmetic); an independent grounded answer over the pair plus BM25 and same-entity distractors must agree (else skipped); in 20 % one pair passage is removed and the answer must be null. Conflicting evidence is not generated. |
 | Evaluation | silver |
 | Benchmark candidate | no |
 
@@ -4766,6 +4963,7 @@ Identify the discourse relation between two adjacent segments (contrast, cause/e
 | Canonical target | `labels` – The default label set; examples may rename or subset it (always with bez vztahu or jiné). acceptable alternatives are stored per item (labels.alternatives) for ambiguous pairs. |
 | Representations | **label_only** (default), label_list, json, label_with_reason |
 | Generation | **hybrid** – Annotation (PDiT) and deterministic connective-based labels where available; teacher for the rest, checked by the judge. Ambiguous pairs get a set of acceptable labels instead of a single one. |
+| Route `explicit_connective` | **annotation** – connective kept. A PDT-C sentence cut at the comma before or after a clause whose explicit connective (fixed table) agrees with its tectogrammatical functor (protože + CAUS, pokud/když + COND, poté co / než + TWHEN, ačkoli + CNCS, zatímco + CONTRD, takže + CSQ, neboť + REAS, ale + ADVS), or two adjacent sentences of a paragraph whose second one starts with an unambiguous connective (Proto, Přesto, Naopak, Například, Potom, Avšak, ...; "totiž" second). bez vztahu: sentences of two documents of the same treebank and genre. rozvedení and shrnutí are not produced; removed and implicit connectives are not generated (czech_gen/det/discourse.py). PDT-C is noncommercial. |
 | Evaluation | reference, silver – PDiT gold where available |
 | Benchmark candidate | no |
 
@@ -5269,9 +5467,9 @@ Output:
 V Hradci Králové byla 3. září 1925 otevřena nová měšťanská škola. Má 12 tříd, které navštěvuje 480 žáků, a jejím ředitelem je Josef Kalous.
 ```
 
-**Limitations:** Connectives inevitably add relations (causality, sequence) not in the notes; the judge rejects only relations that change facts. Distinct from gen.data_to_text, which starts from structured records rather than free notes.
+**Limitations:** Connectives inevitably add relations (causality, sequence) not in the notes; the judge rejects only relations that change facts. Distinct from gen.data_to_text, which starts from structured records rather than free notes. Distinct from gen.text_from_brief_teacher (key points or an outline from a teacher brief, a whole human text as the target that may add facts): this task is the grounded one, the text adds nothing to the notes.
 
-Related: `gen.data_to_text`, `seg.reorder`, `rw.shorten`
+Related: `gen.data_to_text`, `gen.text_from_brief_teacher`, `seg.reorder`, `rw.shorten`
 
 ### `rw.simplify` – Zjednodušení textu pro čtenáře
 
@@ -6938,6 +7136,8 @@ Generation that is tightly constrained by the input: filling gaps in real text, 
 | [`gen.record_operations`](#genrecord_operations--operace-se-záznamy-výběr-řazení-seskupení-spojení) | Operace se záznamy (výběr, řazení, seskupení, spojení) | 2 | `records` | deterministic |  |
 | [`gen.continue`](#gencontinue--pokračování-textu) | Pokračování textu | 1 | `text` | deterministic |  |
 | [`gen.text_from_brief`](#gentext_from_brief--text-podle-zadání-titulek-heslo-oddíl) | Text podle zadání (titulek, heslo, oddíl) | 1 | `text` | deterministic |  |
+| [`gen.brief_for_text`](#genbrief_for_text--zadání-k-hotovému-textu) | Zadání k hotovému textu | 2 | `text` | teacher |  |
+| [`gen.text_from_brief_teacher`](#gentext_from_brief_teacher--text-podle-podrobného-zadání-body-osnova-souhrn-požadavky) | Text podle podrobného zadání (body, osnova, souhrn, požadavky) | 1 | `text` | hybrid |  |
 
 ### `gen.infill` – Doplnění vynechaného textu
 
@@ -7512,7 +7712,108 @@ Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářů
 
 **Limitations:** The target contains facts that the brief does not give (names, numbers, dates); the model learns genre, structure and fluency from them, but also to supply plausible details. Use it together with the grounded tasks (rw.expand_notes, gen.data_to_text) and measure invented facts on the fluency prompts. Wikipedia text may be in the base model's pre-training data.
 
-Related: `gen.continue`, `rw.expand_notes`, `gen.data_to_text`, `sum.title`
+Related: `gen.continue`, `gen.text_from_brief_teacher`, `rw.expand_notes`, `gen.data_to_text`, `sum.title`
+
+### `gen.brief_for_text` – Zadání k hotovému textu
+
+Write the brief (assignment) a finished human text could have been commissioned with - a list of points, a request, an outline, a summary to expand, or a request with requirements on form - at a given level of detail, without copying or referring to the text. The upstream annotation of gen.text_from_brief_teacher.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / medium |
+| Inputs | `text`: the human text (40-450 words of whole prose paragraphs); `title`: optional context: the headline, entry title, page title or work title; `section`: optional context: the heading of an encyclopedia section |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`; select: text_origin: born_digital, transcription; genre: news, encyclopedic, web, fiction, nonfiction; unit: document_excerpt; length: 40–450 words. The document selection and target spans of gen.text_from_brief (Wikipedia leads and sections, BUT-LCC news and web pages, the corpus quality band) and, for the instruction and constraints styles, the opening prose paragraphs of pre-1945 Wikisource works (stories, essays, letters, speeches; verse is excluded by paragraph length). A hosted teacher gets only sources whose redistribution is allowed (the run's redistribution list); BUT-LCC texts need a local teacher. |
+| Canonical target | `text` – The brief in Czech: a paragraph for instruction, constraints and summary; "- " lines for key_points; numbered "1. " lines for outline. It states no length (the student instruction's length clause is computed from the human text). |
+| Representations | **plain** (default) |
+| Generation | **teacher** – The teacher reads the text and writes the brief in the requested style and detail (czech_gen/teacher_ext/briefs.py, brief_teacher). Checks in code: no word 8-gram shared with the text and at most 20 % of the brief's content-word 4-grams; every number and capitalised name of the brief in the text, title or heading (by stem); length per style and detail (words, items, sentences) and well below the text's; no reference to the text or a source, no length requirement; requests for instruction and constraints, statements for summary and points; Czech script, no English. |
+| Evaluation | silver, judge – a judge on a sample: does the text fulfil the brief, and how much of the text is not inferable from it |
+| Benchmark candidate | no |
+
+**Parameters:** `brief_style` (key_points, instruction, outline, summary, constraints) – key_points = 3-8 points the text covers; instruction = a 1-4 sentence request (kind of text, topic, reader or purpose); outline = a plan, one item per part; summary = a 1-3 sentence abstract to expand; constraints = a request plus requirements on form the text meets (audience, tone, register, addressing the reader, things avoided); `detail` (low, medium, high) – low = topic, kind and purpose only; medium = the main points with a few facts; high = most facts a writer could not invent; `text_type` (news_article, encyclopedia_lead, encyclopedia_section, web_article, prose_work) – the kind of the human text (from its source); `length` (short, medium, long) – the human text's word count class: short <= 120, medium 121-250, long 251-450 words
+
+**Validation:** target – not copied from the text (word 8-grams; content-word 4-grams); names and numbers grounded in the text; length of the style and detail; no meta reference; no length requirement. Format – non-empty Czech text; list styles as list lines. Metric – judge (the text fulfils the brief; facts of the text not in the brief); copy rate; acceptance by gate.
+
+**Empty / no-change cases:** A low-detail brief leaves most facts of the text to the writer; this is intended for free writing, but such briefs are a minority. (share 0.0)
+
+**Instruction seeds:**
+
+- „Napiš zadání, podle kterého by mohl vzniknout tento text. Na text samotný se neodkazuj.“ *(descriptive)*
+- „Jaké zadání by mohl dostat autor tohoto textu?“ *(user_request)*
+- „Sepiš body, které musí text obsahovat, aby odpovídal tomuto textu. Nekopíruj jeho formulace.“ *(explicit_output)*
+
+**Example 1** (representation `plain`; brief_style: instruction; detail: medium; text_type: news_article; length: short):
+
+```text
+{
+ "text": "Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářům. Oprava stála čtyři miliony korun a knihovna nově nabízí dětský koutek i bezbariérový vstup.",
+ "title": "V Lhotě otevřeli zrekonstruovanou knihovnu"
+}
+```
+
+Output:
+
+```text
+Napiš do místních novin krátkou zprávu o znovuotevření knihovny v Lhotě po rekonstrukci; zmiň, co oprava přinesla.
+```
+
+**Limitations:** Whether the text actually fulfils the brief is not checked in code: grounding and copy checks keep the brief anchored in the text and not copied from it, but a point the text does not cover, or a requirement on form it does not meet, passes. The records are intermediate annotations and are not presented as a student task (instruction back-translation could be presented later).
+
+Related: `gen.text_from_brief_teacher`, `gen.text_from_brief`, `sum.abstractive`, `sum.title`
+
+### `gen.text_from_brief_teacher` – Text podle podrobného zadání (body, osnova, souhrn, požadavky)
+
+Write a whole text from a specific brief - a list of points, a request naming the topic, reader and purpose, an outline, a summary to expand, or a request with requirements on audience, tone and form - in the requested genre and length; the answer is a real human text.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / medium |
+| Inputs | `brief`: instruction / constraints: the request itself (shown as the instruction); `points`: key_points: the points the text must cover, one per line; `outline`: outline: the plan of the text, numbered lines; `summary`: summary: an abstract of 1-3 sentences to expand |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`; select: text_origin: born_digital, transcription; genre: news, encyclopedic, web, fiction, nonfiction; unit: document_excerpt; length: 40–450 words. Derived from accepted gen.brief_for_text records (from_task): the teacher's brief is the input, the human text it was written for is the target. The same texts as gen.text_from_brief (Wikipedia, BUT-LCC news and web) plus pre-1945 Wikisource prose for the instruction and constraints styles. length_words is the target's length. |
+| Canonical target | `text` – The human text, verbatim, in whole paragraphs (paragraph breaks kept). One good answer among many; at low detail it contains facts the brief does not give. |
+| Representations | **plain** (default) |
+| Generation | **hybrid** – Reverse construction: a teacher writes the brief for a human text (gen.brief_for_text, czech_gen/teacher_ext/briefs.py), the text is the target (brief_from_record -> brief_original, no further teacher call). The teacher writes only the prompt, so the targets keep human fluency and style. The length clause comes from the target's word count, not from the teacher. |
+| Evaluation | reference, judge – the human text is a reference only; a judge rates fulfilment of the brief, genre, fluency and length, and facts not in the brief (detail low) |
+| Benchmark candidate | no |
+
+**Parameters:** `brief_style` (key_points, instruction, outline, summary, constraints); `detail` (low, medium, high) – how much of the text the brief gives; not stated (the input shows it); `text_type` (news_article, encyclopedia_lead, encyclopedia_section, web_article, prose_work) – stated for key_points, outline and summary; the request of instruction and constraints names the kind of text itself; `length` (short, medium, long) – always stated, computed from the target's word count: short <= 120, medium 121-250, long 251-450 words
+
+**Validation:** target – the target is the upstream text verbatim (its source span); the input is the upstream brief; the brief passes the brief gates; the length class matches the target's word count. Format – non-empty plain text. Metric – judge (fulfils the brief; genre and register; fluency; length; invented detail beyond the brief); perplexity of the reference.
+
+**Empty / no-change cases:** At low detail the brief names only the topic and purpose; the target then contains many facts the brief does not give (free writing), kept to a minority share. (share 0.2)
+
+**Instruction seeds:**
+
+- „{brief}“ *(user_request)*
+- „Zadání: {brief}“ *(terse)*
+- „Napiš text podle tohoto zadání: {brief}“ *(descriptive)*
+- „{brief} Odpověz jen samotným textem, bez nadpisu a komentáře.“ *(explicit_output)*
+- „Napiš text, který pokryje následující body. Body neopakuj jako seznam, piš souvislý text.“ *(descriptive)*
+- „Rozepiš tyto body do souvislého textu.“ *(terse)*
+- „Potřebuji text, ve kterém bude všechno z tohoto seznamu. Napíšeš mi ho?“ *(user_request)*
+- „Napiš text podle této osnovy. Drž se pořadí jejích bodů, nadpisy do textu nepiš.“ *(descriptive)*
+- „Podle osnovy napiš souvislý text.“ *(terse)*
+- „Rozveď tento souhrn do celého textu.“ *(terse)*
+- „Z následujícího shrnutí napiš plný text, který ho rozvede. Shrnutí neopakuj doslova.“ *(descriptive)*
+- „Mám jen krátký souhrn. Můžeš z něj napsat celý text?“ *(user_request)*
+- „Mám tyhle body a potřebuju z nich udělat pořádný text. Pomůžeš?“ *(user_request, held out)*
+
+**Example 1** (representation `plain`; brief_style: key_points; detail: high; text_type: news_article; length: short):
+
+```text
+{
+ "points": "- znovuotevření obecní knihovny v Lhotě\n- roční rekonstrukce a její cena\n- dětský koutek a bezbariérový vstup"
+}
+```
+
+Output:
+
+```text
+Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářům. Oprava stála čtyři miliony korun a knihovna nově nabízí dětský koutek i bezbariérový vstup.
+```
+
+**Limitations:** Whether the human text fulfils the brief is only as good as the teacher's brief: the code checks grounding and copying, not coverage, so a point the text does not develop or a form requirement it does not meet can remain. At low detail the target contains facts that the brief does not give, so the student also learns to supply plausible details; keep low detail a minority and measure invented facts. Compared with rw.expand_notes (grounded: the notes are atomic claims of one paragraph and the text adds nothing), this task is open writing from a brief: the canonical grounded route stays rw.expand_notes; key_points at high detail is the nearest variant here, but its target may add facts. Wikipedia text may be in the base model's pre-training data. Wikisource targets keep their period language, which the constraints brief names.
+
+Related: `gen.text_from_brief`, `gen.brief_for_text`, `rw.expand_notes`, `gen.data_to_text`, `gen.continue`
 
 ## composite
 
@@ -7838,15 +8139,16 @@ Given a task request and a response to it, list the errors of the response - eac
 | | |
 |---|---|
 | Priority / feasibility | P1 / high |
-| Inputs | `request`: the complete task prompt: instruction and input, as presented to a student model; `response`: a response to the request, correct or with 1-3 errors |
+| Inputs | `request`: the complete task prompt: instruction and input, as presented to a student model; `response`: a response to the request: the correct answer with 0-3 controlled errors, or a real student model's response (candidate student) |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. Requests and correct answers are #24 presentations of accepted canonical records of earlier runs (deterministic #22 and teacher #23 records); the sources are those of the upstream record, so the exclusions apply unchanged. Flawed responses are controlled perturbations of the canonical target re-rendered in the same format, or format errors of the rendered answer. |
-| Canonical target | `records` – Fields: typ (chybějící údaj \| nadbytečný údaj \| chybná hodnota \| chybné pořadí \| chybný identifikátor \| chybný formát \| neopravená chyba \| nežádoucí změna), uryvek (verbatim, span of the response, widened to its JSON object or line when the text alone is not unique; null when a whole item is missing), spravne (what the correct answer has there; null when the text should be removed). Records in response order, missing content last. A correct response has no records. |
+| Canonical target | `records` – Fields: typ (chybějící údaj \| nadbytečný údaj \| chybná hodnota \| chybné pořadí \| chybný identifikátor \| chybný formát \| neopravená chyba \| nežádoucí změna), uryvek (verbatim, span of the response, widened to its JSON object or line when the text alone is not unique; null when a whole item is missing), spravne (what the correct answer has there; null when the text should be removed). Records in response order, missing content last. A correct response has no records. With error_scheme semantic the typ enum is nepodložené tvrzení \| rozpor se zdrojem \| chybějící údaj \| posun významu \| mimo zadání \| nadbytečný údaj \| chybný formát \| jazyková chyba, and spravne is the fix of the quoted passage (for chybějící údaj the missing text); the target also keeps the teacher's assessment (verdict, feedback per error, corrected response), which eval.refine projects. |
 | Representations | **json** (default), lines, markdown_table |
-| Generation | **deterministic** – The upstream record is presented (#24); perturbations chosen on its canonical target (by canonical ids, span offsets or token indices) are re-rendered in the same rendering, format errors are applied to the rendered answer. The difference between the correct and the flawed answer, split by perturbation, gives the error records; an instance whose errors touch or cannot be told apart is not used. |
-| Evaluation | reference – errors are known by construction; a teacher-derived upstream answer makes the record silver |
+| Generation | **deterministic** – The upstream record is presented (#24); perturbations chosen on its canonical target (by canonical ids, span offsets or token indices) are re-rendered in the same rendering, format errors are applied to the rendered answer. The difference between the correct and the flawed answer, split by perturbation, gives the error records; an instance whose errors touch or cannot be told apart is not used. Student responses (candidate student, exact assessment): the upstream task has one correct answer (gold synthetic or treebank target); the hunks between the student's real answer and the correct answer are the errors, typed in code and localized the same way. |
+| Route `student_teacher` | **teacher** – Real student responses to free-text upstream tasks (summaries, rewrites, grounded answers, titles, questions), error_scheme semantic, #36. One teacher call sees the request, the response and the upstream answer as a non-binding reference and returns a verdict (correct / flawed / unusable), the errors (type, verbatim quote, fix, a Czech feedback sentence) and the minimally corrected response. Only sources whose redistribution is allowed are sent to a hosted teacher. Silver. |
+| Evaluation | reference – errors are known by construction (perturbations) or derived from the one correct answer (exact student route); a teacher-derived upstream answer makes the record silver; the student_teacher route is one teacher's judgement |
 | Benchmark candidate | no |
 
-**Parameters:** `n_errors` (0-3) – number of errors made in the response (0 = correct response); not stated in the instruction; `source_task` (task id of the upstream record) – metadata: the task of the request
+**Parameters:** `n_errors` (0-6) – number of errors in the response (0 = correct response); not stated in the instruction. Perturbations make 0-3; for student responses it is the number found (exact: at most max_errors; semantic: not set, the teacher's count); `source_task` (task id of the upstream record) – metadata: the task of the request; `candidate` (perturbation, student) – metadata: where the response comes from: a controlled perturbation of the correct answer, or a real response of a student model (czech_gen/evaluation/student.py); `error_scheme` (exact, semantic) – the error types: exact (differences from the one correct answer) or semantic (content errors of a free-text response judged against the request and its texts: nepodložené tvrzení, rozpor se zdrojem, chybějící údaj, posun významu, mimo zadání, nadbytečný údaj, chybný formát, jazyková chyba)
 
 **Validation:** target – undoing the recorded errors gives the correct answer; uryvek is a span of its error region of the response; the number of errors is n_errors; typ from the enum. Format – schema valid; verbatim fields are substrings of the response. Metric – error detection precision/recall per type (matched by uryvek overlap and typ); binary accuracy correct vs. flawed.
 
@@ -7889,7 +8191,7 @@ Output:
 Žádné
 ```
 
-**Limitations:** Perturbations are simpler and more regular than natural model errors; responses of real models judged by a teacher are the planned complement. Errors are only those of the canonical answer's format and content: other valid answers (paraphrased summaries, other tie orders) are never shown as responses, so the task does not teach accepting them. A teacher-derived correct answer can itself be wrong.
+**Limitations:** Perturbations are simpler and more regular than natural model errors; real student responses (candidate student) complement them. In the exact route errors are differences from the one canonical answer, so it is used only for tasks without valid alternatives; valid alternative answers appear only in the student_teacher route, where the labels are one teacher's. A teacher-derived correct answer can itself be wrong.
 
 Related: `eval.refine`, `sum.faithfulness_check`, `tr.error_detect`
 
@@ -7900,15 +8202,16 @@ Given a task request, a response and optionally feedback naming its errors, retu
 | | |
 |---|---|
 | Priority / feasibility | P1 / high |
-| Inputs | `request`: the complete task prompt: instruction and input; `response`: a response, correct or with 1-3 errors; `feedback`: optional: the errors of the response, one per line (feedback=given) |
+| Inputs | `request`: the complete task prompt: instruction and input; `response`: a response, correct or with errors: a controlled perturbation (0-3) or a real student model's response (candidate student); `feedback`: optional: the errors of the response, one per line (feedback=given) |
 | Sources | resources: `dataset_contemporary`, `dataset_historical`, `dataset_ocr`; unit: passage; length: 5–1000 words. As eval.response_errors; the feedback is written from the known error records. |
 | Canonical target | `text` – The correct answer in the response's output format (the upstream record's rendering). |
 | Representations | **plain** (default) |
-| Generation | **deterministic** – The correct answer of the presented upstream record (see eval.response_errors); the feedback lists the recorded errors in fixed Czech templates. |
+| Generation | **deterministic** – The correct answer of the presented upstream record (see eval.response_errors); the feedback lists the recorded errors in fixed Czech templates. Student responses of the exact assessment are corrected to the correct answer the same way. |
+| Route `student_teacher` | **teacher** – A projection of an accepted eval.response_errors assessment of the student_teacher route (#36): a flawed response is corrected by exactly the assessment's fixes, a correct one is returned unchanged (feedback none), an unusable one (no local fix) gets the canonical upstream answer. With feedback given, the feedback is the teacher's sentences, one per error. Silver. |
 | Evaluation | reference – the correct answer is known; silver when the upstream record is a teacher record |
 | Benchmark candidate | no |
 
-**Parameters:** `n_errors` (0-3) – number of errors in the response; not stated; `feedback` (given, none) – whether the errors are listed in the input; with none the model finds them itself (a correct response is returned unchanged); `source_task` (task id of the upstream record) – metadata: the task of the request
+**Parameters:** `n_errors` (0-6) – number of errors in the response; not stated (perturbations make 0-3); `feedback` (given, none) – whether the errors are listed in the input; with none the model finds them itself (a correct response is returned unchanged); `source_task` (task id of the upstream record) – metadata: the task of the request; `candidate` (perturbation, student) – metadata: a controlled perturbation of the correct answer, or a real response of a student model; `error_scheme` (exact, semantic) – metadata: how the errors were found: exact differences from the one correct answer, or a teacher's semantic assessment (student_teacher route)
 
 **Validation:** target – undoing the recorded errors of the response gives the target; a response without errors is returned unchanged. Format – non-empty. Metric – exact match after format normalization; error-fix rate; rate of changes to correct parts.
 
@@ -7937,7 +8240,7 @@ Output:
 B, C, A
 ```
 
-**Limitations:** Only errors made by the perturbations are corrected; the target is the canonical answer, so a response that is correct in another valid way never occurs as input.
+**Limitations:** In the perturbation and exact student routes the target is the canonical answer, so a response that is correct in another valid way never occurs as input; only the student_teacher route keeps valid alternatives (one teacher's judgement).
 
 Related: `eval.response_errors`
 

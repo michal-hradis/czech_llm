@@ -32,6 +32,7 @@ labels:
   hypothesis: {labels: [Hypotéza, Tvrzení, Věta ke kontrole], tag: hypoteza}
   requirements: {labels: [Požadavky, Požadavky zadání, Body ke kontrole], tag: pozadavky}
   history: {labels: [Předchozí konverzace, Kontext rozhovoru, Předchozí zpráva uživatele], tag: kontext}
+  search_history: {labels: [Dosavadní vyhledávací dotazy, Již provedená vyhledávání, Předchozí dotazy do vyhledávače], tag: hledani}
   schema: {labels: [Schéma vyhledávání, Popis vyhledávacího rozhraní, Rozhraní vyhledávače], tag: schema}
   passages: {labels: [Pasáže, Nalezené pasáže, Výsledky vyhledávání, Zdroje], tag: pasaze}
   options: {labels: [Možná pokračování, Možnosti, Varianty pokračování], tag: moznosti}
@@ -52,8 +53,19 @@ labels:
   translation: {labels: [Překlad, Překlad ke kontrole, Český překlad], tag: preklad}
   notes: {labels: [Poznámky, Body, Podklady], tag: poznamky}
   lead: {labels: [Perex, Perex článku, Úvodní odstavec], tag: perex}
+  points: {labels: [Body, Hlavní body, Co má text obsahovat], tag: body}
+  outline: {labels: [Osnova, Plán textu, Struktura textu], tag: osnova}
+  abstract: {labels: [Souhrn, Shrnutí obsahu, Abstrakt], tag: souhrn}
   texts: {labels: [Pasáže, Texty, Úryvky], tag: pasaze}
   documents: {labels: [Dokumenty, Zápisy, Texty], tag: dokumenty}
+  segment_a: {labels: [První úsek, Úsek 1, 1. úsek], tag: usek1}
+  segment_b: {labels: [Druhý úsek, Úsek 2, 2. úsek], tag: usek2}
+  event_a: {labels: [Událost A, Děj A, A], tag: udalost_a}
+  event_b: {labels: [Událost B, Děj B, B], tag: udalost_b}
+  entity_records: {labels: [Kandidáti, Záznamy, Možné entity], tag: kandidati}
+  sources: {labels: [Zdroje, Podklady, Záznamy a texty], tag: zdroje}
+  senses: {labels: [Významy, Možné významy, Nabízené významy], tag: vyznamy}
+  expressions: {labels: [Výrazy, Výrazy k vysvětlení, Hledané výrazy], tag: vyrazy}
 
 # displayed identifiers of items and candidates: the scheme is drawn per example, the canonical
 # ids of the record never change (czech_gen/present/ids.py)

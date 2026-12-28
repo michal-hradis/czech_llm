@@ -82,6 +82,27 @@ wording, format or id scheme never calls the teacher again.
     Code anchors exactly the listed occurrences: "Četl jsem knihu Růže. Růže ve váze zvadla."
     labels only the first "Růže". A repeated string without an index, where the teacher lists
     fewer entries than occurrences, is ambiguous and rejected (retried with that feedback).
+    Occurrence numbers counted per entity are accepted only where that reading is unambiguous
+    (#66): without nesting, occurrences inside the occurrences selected for another listed
+    (longer) mention are not counted ("Praze 10 … Praze": "Praze", occurrence 1, is the
+    standalone one). When the longer string repeats and only some of its occurrences are listed,
+    and counting per string, skipping the selected longer occurrences and skipping all of them
+    give different answers, the mention is rejected as ambiguous. A number beyond the sentence's
+    occurrences is read over the whole text when that occurrence lies in the sentence; the only
+    occurrence of a string listed once in its sentence is taken when its number is within the
+    string's occurrences in the whole text. An occurrence that is not a positive integer (a
+    bool, 0, a negative number, a string or a float) is rejected.
+  * Verbatim anchoring (NER mentions, query evidence quotes, grounded-answer quotes and answers,
+    and every other `anchor.find` user) goes exact match first, then through one shared
+    reversible normalization (`anchor.normalize`, an offset map back to the exact source span):
+    whitespace runs as one space, line-break hyphens between letters (`-`, `=`, `⸗`, `¬`, soft
+    hyphen, Unicode hyphens) joined, written as `-` or kept, soft hyphens dropped; then also at a
+    glued OCR token boundary ("lasagníchThe", "c2007"). Letters must match exactly: no case
+    folding, no diacritics, no fuzzy matching; callers keep their handling of several matches.
+  * `ret.grounded_answer` / `sem.multi_passage_qa`: an answer that occurs in a quote only across
+    a line break or line-break hyphen is stored as the teacher's one-line reading
+    (`answer_is_span: false`), with `answer_source` {source_id, start, end} pointing at the exact
+    passage span; an exact answer keeps `answer_is_span: true` (and `answer_source`).
   * Sentences are shown as `[1]`, `[2]`, … and mapped back to sentence spans (`IdMap`).
   * Candidates are graded one request at a time, keyed by their canonical id.
   * Morphology: the tokens are computed by code and shown numbered; the teacher answers per
@@ -129,7 +150,7 @@ not-applicable answers are valid where the task allows them.
 | `summary` | non-empty, one paragraph without label, list, Markdown or comment; the requested sentence count or word limit | language id; digit groups added or missing; not shorter than the source |
 | `modernize` | non-empty text, kept as given (an unchanged text is valid) | language id; digit groups; word ratio outside 0.7–1.4; paragraph count; unchanged |
 | `translate` | only cs → X; non-empty text, kept as given; with `preserve: structure`, the same paragraphs and line breaks (asked for in the prompt only then) | language id (not for Polish); digit groups; character ratio outside 0.5–2.0 |
-| `query_teacher` | exactly `n_queries` non-empty, distinct queries; each with one or more evidence quotes found verbatim in the passage; for `style: mixed`, the teacher's style of each query (kept in the target as `styles`) | `lexical_overlap: avoid`: content words shared with the passage |
+| `query_teacher` | exactly `n_queries` non-empty, distinct queries; each with one or more evidence quotes found verbatim in the passage; for `style: mixed`, the teacher's style of each query (kept in the target as `styles`); for `lexical_overlap: avoid` (#136), `n_queries` + 3 are asked and the first `n_queries` are kept that share no content word with the passage (`shared_terms`: the same stem after an inflectional ending, a movable e or ů/o; the same first six letters; or a stem of five or more letters that begins the other word. Numbers, function words and names are excepted; a name is a word capitalized inside a sentence of the passage or the query and never written in lower case in the passage, so a capital at the start of a sentence does not exempt a word) and do not point at it (`tento předpis`, `v textu`); fewer is a reject. The production bundle route (`query_bundle`, [generation_rag.md](generation_rag.md)) selects the same way and then leaves out `combined` | – |
 | `relevance_grades` | one request per candidate, so no candidate can be skipped; labels from the parameter's label set | the query's own passage graded other than relevantní |
 | `highlight_teacher` | known sentence numbers, no repeats; at most one for `max_spans: one`; an empty list is valid | – |
 | `rank_from_grades` | ranking sorted by grade (2, 1, 0) and consistent with the grades; the order within a grade is arbitrary, and the grades are part of the target | – |
@@ -163,7 +184,7 @@ usage). The state of every job is a fold over the ledger, so every step can be r
 | outcome | what happens next (at most `max_attempts` per part, default 3) |
 |---|---|
 | `ok` | the part is done; a one-part job has also passed its target checks |
-| `rejected` | the request is repeated with the previous answer and the list of problems as a follow-up message |
+| `rejected` | the request is repeated with the previous answer and the list of problems as a follow-up message, sampled at `retry_temperature` (default 0.5, at least the request's own) with seed = the attempt number; the first attempt is unchanged (#66) |
 | `truncated` | the output budget is doubled, up to `budget_cap` (default 4) times the base budget |
 | `failed`, `no_answer` | the request is resent unchanged |
 | `skip` | the instance is not applicable (the generator raises Skip when building the request); no request is sent |
@@ -194,6 +215,17 @@ usage). The state of every job is a fold over the ledger, so every step can be r
   issue, collect and progress are linear in the number of jobs (a test runs 20,000 jobs in a few
   seconds). Ledger and record lines of one step are synced once at its end (`RunStore.bulk`); a
   crash loses at most the unsynced tail, which the next session re-issues.
+* **Retry sampling (#66).** At temperature 0 a teacher often repeated a rejected answer byte for
+  byte. The retry's temperature and seed are part of its request (and hash), entered with the
+  attempt in the ledger (`sampling`) and listed in the record's `generation.retry_sampling`.
+  `retry_temperature: 0` retries greedily as before. The value is pinned by the ledger, so a
+  resumed run never changes its retries silently: every attempt records the `retry_temperature`
+  it was issued under and a job keeps the value of its first attempt (an outstanding retry is
+  rebuilt byte for byte); a run whose attempts predate the setting keeps retrying as it did
+  (greedily, or at the temperature its retries were sampled with), also for its new jobs. A
+  configured value that differs from the pinned one is reported on stderr. In the
+  #66 smoke (Gemma 4 31B via OpenRouter) 6 of 11 retries still repeated the rejected answer
+  (13 of 20 with greedy retries): the feedback, not the sampling, does most of the work.
 * **Raising `max_attempts`.** A later run with a higher `max_attempts` resumes the rejected jobs;
   their new record replaces the old one (`attempt` counted up).
 * **Resuming.** A stopped session leaves outstanding attempts. The next session sends them again
@@ -374,6 +406,35 @@ applicable representation, and a second `teacher-run` sent nothing. Its remainin
 show typical failure modes: NER mentions with altered spelling, a summary over the sentence
 limit, a query whose evidence was never quoted exactly. Results of the current adapters at scale
 are in [pilot.md](pilot.md) and [production.md](production.md).
+
+## Teacher variants of #136
+
+A small trial of the three variants that production configs never asked for
+(`configs/generation/teacher_variants_trial.yaml`, Gemma 4 31B through OpenRouter, so only
+Wikipedia, Wikisource and psp.cz passages of dataset v0.3; `$CZECH_CORPUS_DATA/generation/i136-teacher-trial2`).
+The instructions already state each variant (`tasks/presentation/tasks.yaml`); all 270 records
+validate and present.
+
+* **`sum.abstractive` `audience`.** 88 of 90 accepted (2 over the sentence limit). Summaries for
+  `children` have shorter sentences (10.4 words on average, against 19.0 for `general` and 20.2
+  for `expert`) and half as many long words (4.2% of words have 10 or more letters, against 9%).
+  `expert` and `general` are hardly distinguishable by these measures or by reading: the
+  teacher keeps the terms in both. Audience fit is not checked by code.
+* **`ret.query_generate` `lexical_overlap: avoid`.** Before #136 the rule was only noted. In the
+  first trial run (the old adapter) 34.5% of `avoid` queries shared no index term with the
+  passage, and 12% of records had no shared term in any query (`allowed`: 5% and 0%). The
+  adapter now enforces it (the table above): 68 of 77 `avoid` instances were accepted (88%). On
+  the stored answers, the additional filter for queries that point at the passage (9% of the
+  `avoid` queries did, e.g. "Kdy začne platit tento předpis?") leaves 62 of 77 (81%) before
+  any further retry. The kept queries are sometimes vaguer than `allowed` ones; whether they
+  still pick out their passage is not checked (no retriever check, as for all queries).
+* **`ret.relevant_span_highlight` `max_spans: one`.** 60 of 60 accepted: one sentence in each of
+  the 44 items with their own passage, none in the 16 hard negatives. The highlight items come
+  from the trial's queries, a mix of `avoid` and `allowed`.
+
+Cost of the trial: $0.06. The variants are not yet in a production config; suggested shares for
+a next teacher run: `audience` children 0.15, general 0.1, the rest `none` (`expert` adds little);
+`lexical_overlap: avoid` 0.25 of the queries; `max_spans: one` 0.3 of the highlights.
 
 ## Limitations
 

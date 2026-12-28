@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 from czech_bench.cases import _shuffle_ids
+from czech_bench.silver import BM25, terms
 from czech_bench.text import letter_ratio, looks_clean, words
 
 from .. import units
@@ -19,7 +20,7 @@ from ..interfaces import LocalGenerator, Reject
 from ..schema import item_id, make_instance, source_ref
 from ..transforms import apply as apply_transform
 from . import ud
-from .common import DetSampler, clean_kind, words_ok
+from .common import DetSampler, clean_kind, configured_values, words_ok
 
 TEXT_ORIGINS_WITH_SENTENCES = ("born_digital", "transcription", "ocr_corrected")
 _LIST_ITEM = re.compile(r"^\s*([-•*–]|\d+[.)]|[a-z][.)])\s")
@@ -266,21 +267,124 @@ def distractor_sentence(ctx, task, doc, item_words, purpose: str):
     return None
 
 
+# hard intruders (#136): a sentence of a topically similar document of the same source
+SIMILAR_DOCS = 3000             # documents per (period, genre, text origin, source) indexed for hard intruders
+SIMILAR_TOP = 40                # BM25 hits examined per host passage
+MIN_SHARED_TERMS = 2            # content terms the intruder shares with the host (it is on the topic)
+MAX_TRIGRAM_JACCARD = 0.5       # ... but it is not a near-copy of a host sentence
+
+
+def _similar_index(pool, key: tuple, ctx, task) -> tuple[list, BM25 | None]:
+    """Sentences (good items, capitalized) of up to SIMILAR_DOCS documents of one (period, genre,
+    text origin, source), in a seeded document order, and their BM25 index; built once per pool
+    and key."""
+    cache = pool.__dict__.setdefault("_similar_index", {})
+    if key not in cache:
+        docs = [d for d in _distractor_index(pool).get(key[:3], []) if d.get("source") == key[3]]
+        docs = sorted(docs, key=lambda d: ctx.u(task["id"], "similar", d["id"]))[:SIMILAR_DOCS]
+        sents = []
+        for d in docs:
+            for a, b in units.sentence_spans(d["text"]):
+                t = d["text"][a:b]
+                if _good_item(t, *IntruderItems.ITEM_WORDS) and t[:1].isupper():
+                    sents.append((d, (a, b)))
+        cache[key] = (sents, BM25([_stem_list(d["text"][a:b]) for d, (a, b) in sents]) if sents else None)
+    return cache[key]
+
+
+def _trigrams(t: str) -> set[str]:
+    t = re.sub(r"\s+", " ", t.casefold())
+    return {t[i:i + 3] for i in range(max(1, len(t) - 2))}
+
+
+def _word_ngrams(t: str, n: int = 4) -> set[tuple]:
+    w = [x.casefold() for x in words(t)]
+    return {tuple(w[i:i + n]) for i in range(len(w) - n + 1)}
+
+
+def _stem_list(t: str) -> list[str]:
+    """Content-word stems for topical similarity: the BM25 index terms of the benchmark cut to
+    four characters (škola, školy, škole -> skol)."""
+    return [x[:4] for x in terms(t)]
+
+
+def _stems(t: str) -> set[str]:
+    return set(_stem_list(t))
+
+
+def intruder_problems(host: list[str], intruder: str) -> list[str]:
+    """Why a hard intruder may not be identifiable (#136), from the texts alone: it repeats a fact
+    of the host verbatim (a shared run of four words), it is a near-copy of a host sentence
+    (character-trigram Jaccard >= MAX_TRIGRAM_JACCARD), it is off the topic (fewer than
+    MIN_SHARED_TERMS content terms shared with the host, so not hard), or it shares more of the
+    host's terms than the host sentences share on average with the rest of the host (it would fit
+    in better than a typical host sentence)."""
+    probs = []
+    hn = set().union(*(_word_ngrams(h) for h in host))
+    if _word_ngrams(intruder) & hn:
+        probs.append("repeats four words of the host")
+    tg = _trigrams(intruder)
+    if any(len(tg & _trigrams(h)) / max(1, len(tg | _trigrams(h))) >= MAX_TRIGRAM_JACCARD for h in host):
+        probs.append("a near-copy of a host sentence")
+    ht = [_stems(h) for h in host]
+    allt = set().union(*ht)
+    mine = _stems(intruder)
+    if len(mine & allt) < MIN_SHARED_TERMS:
+        probs.append("off the topic")
+
+    def overlap(ts: set, rest: set) -> float:
+        return len(ts & rest) / max(1, len(ts))
+    cohesion = [overlap(t, set().union(*(ht[:i] + ht[i + 1:]))) for i, t in enumerate(ht)]
+    if host and overlap(mine, allt) > sum(cohesion) / len(cohesion):
+        probs.append("fits the host's vocabulary better than its own sentences")
+    return probs
+
+
+def similar_sentence(ctx, task, doc, host: list[str], purpose: str):
+    """A hard intruder: a sentence of another document of the same split, period, genre, text
+    origin and source (another split component), retrieved by BM25 with the host passage as the
+    query, that passes intruder_problems. Of the passing hits a seeded one of the best five. None
+    when no hit passes."""
+    key = (doc.get("period"), doc.get("genre"), doc["text_origin"], doc.get("source"))
+    sents, index = _similar_index(ctx.pool, key, ctx, task)
+    if index is None:
+        return None
+    hits = index.top(_stem_list(" ".join(host)), SIMILAR_TOP,
+                     allowed=lambda i: sents[i][0]["component"] != doc["component"])
+    ok = []
+    for i in hits:
+        d, (a, b) = sents[i]
+        if not intruder_problems(host, d["text"][a:b]):
+            ok.append(sents[i])
+        if len(ok) == 5:
+            break
+    if not ok:
+        return None
+    return ok[ctx.rng(task["id"], purpose, doc["id"]).randrange(len(ok))]
+
+
 # ----------------------------------------------------------------------------- intruder
 
 class IntruderItems(DetSampler):
-    """seg.intruder, unit sentence, difficulty easy: 3-9 consecutive sentences of one paragraph
-    in document order, with one sentence of another document (distractor_sentence) inserted at
-    a non-initial position; with may_be_none, a share (spec none_share, default 0.15) has none."""
+    """seg.intruder, unit sentence: 3-9 consecutive sentences of one paragraph in document order,
+    with one sentence of another document inserted at a non-initial position; with may_be_none,
+    a share (spec none_share, default 0.15) has none. difficulty easy: a random sentence of a
+    document of the same period, genre and text origin (distractor_sentence); hard (#136): a
+    sentence of a topically similar document of the same source as well (similar_sentence, BM25
+    neighbours that pass the identifiability checks of intruder_problems). The catalogue default
+    is hard, but an unconfigured difficulty stays easy: hard must be configured (the configs
+    written before #136 meant easy)."""
     name = "intruder_items"
-    version = "1"
+    version = "2"
     ITEM_WORDS = (4, 40)
-    SUPPORTED = {"unit": ("sentence",), "difficulty": ("easy",)}
+    SUPPORTED = {"unit": ("sentence",), "difficulty": ("easy", "hard")}
 
     def make(self, ctx, task, spec, doc, stratum):
         if doc["text_origin"] not in TEXT_ORIGINS_WITH_SENTENCES:
             return None
         params = self.params(ctx, task, spec, doc)
+        if configured_values(spec, "difficulty") is None:
+            params["difficulty"] = "easy"      # hard must be asked for (configs before #136 meant easy)
         rng = ctx.rng(task["id"], "n", doc["id"])
         n = rng.randint(*spec.get("n_items", [3, 9]))
         spans = _pick(sentence_runs(doc["text"], n, self.ITEM_WORDS), ctx.u(task["id"], "pos", doc["id"]))
@@ -294,7 +398,10 @@ class IntruderItems(DetSampler):
             if not words_ok([joined], spec):
                 return None
             return _items_instance(ctx, task, doc, stratum, spans, list(range(n)), params, self)
-        x = distractor_sentence(ctx, task, doc, self.ITEM_WORDS, "intruder")
+        if params.get("difficulty") == "hard":
+            x = similar_sentence(ctx, task, doc, [doc["text"][a:b] for a, b in spans], "intruder")
+        else:
+            x = distractor_sentence(ctx, task, doc, self.ITEM_WORDS, "intruder")
         if x is None or not words_ok([joined, x[0]["text"][x[1][0]:x[1][1]]], spec):
             return None
         pos = rng.randint(1, n)                        # never first
@@ -302,9 +409,10 @@ class IntruderItems(DetSampler):
 
 
 class InsertedItem(LocalGenerator):
-    """The id of the item that comes from another document, or none."""
+    """The id of the item that comes from another document, or none. A hard intruder must pass
+    intruder_problems against the other items (#136)."""
     name = "inserted_item"
-    version = "1"
+    version = "2"
     method = "deterministic"
 
     def target(self, instance):
@@ -319,6 +427,10 @@ class InsertedItem(LocalGenerator):
             p.append("the intruder is the first item")
         if not target["selected"] and not rec["parameters"].get("may_be_none"):
             p.append("no intruder although may_be_none is false")
+        if target["selected"] and rec["parameters"].get("difficulty") == "hard":
+            items = rec["input"]["items"]
+            x = target["selected"][0]
+            p += [f"hard intruder: {q}" for q in intruder_problems([v for k, v in items.items() if k != x], items[x])]
         return p
 
 

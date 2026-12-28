@@ -18,10 +18,16 @@
 * schema.py       ext.schema_records (records following a schema given in the input)
 * rewrite.py      rw.paraphrase, rw.simplify, rw.register_transfer (teacher registers), rw.speech_perspective
 * notes.py        rw.expand_notes from the atomic claims of a passage (the passage is the target)
+* briefs.py       gen.brief_for_text (a teacher brief of a human text) -> gen.text_from_brief_teacher (the
+                  brief as the input, the human text verbatim as the target; #141)
 * archaism.py     hist.archaism_explain (find and explain; given expressions as a projection)
 * agreement_transform.py morph.agreement_transform (gender, number, tense rewrites checked by
                   re-parsing with UDPipe)
 * taxonomy.py     cls.taxonomy_generate (categories named and assigned for a collection of passages)
+* entity_link.py  ext.entity_link, route teacher_checked (gold identity kept when the teacher agrees)
+* lexical.py      lex.word_sense, lex.lexical_relations, lex.expression_explain on dataset sentences
+                  with Czech Wiktionary candidates and definitions (trial routes), and
+                  hist.archaism_explain for words attested in Wiktionary with archaic labels
 * select_extract.py comp.classify_then_extract (passages of a category, entities from ext.ner records),
                   comp.filter_sort_extract (ext.events records filtered by topic and year, sorted)
 
@@ -30,11 +36,13 @@ See docs/teacher_generation_ext.md for what each generator checks and its limits
 
 from __future__ import annotations
 
-from . import (agreement, agreement_transform, archaism, classify, extract, generate, keywords, mentions, notes, ocr, orthography,
-               rename, rewrite, schema, select_extract, shorten, summaries, taxonomy, topics, translation)
+from . import (agreement, agreement_transform, archaism, briefs, classify, entity_link, extract, generate, keywords, lexical,
+               mentions, notes, ocr, orthography, rename, rewrite, schema, select_extract, shorten, summaries, taxonomy,
+               topics, translation)
 
 MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics, translation, agreement, generate,
-           extract, mentions, schema, rename, rewrite, notes, archaism, select_extract, agreement_transform, taxonomy)
+           extract, mentions, schema, rename, rewrite, notes, archaism, select_extract, agreement_transform, taxonomy,
+           briefs, entity_link, lexical)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

@@ -39,6 +39,7 @@ from .pool import SourcePool, matches
 from .sample import SampleCtx, quotas, resolve_spec, sample_task, stratum_of
 from .schema import SCHEMA_VERSION, make_record, primary_source, sha16
 from .store import RunStore, StoreError, read_instances, read_records
+from .policy import check_hosted
 from .teacher import Ledger, TeacherJobs, load_profile, resolve_settings, run_requests, teacher_identity
 from .validate import check_instance, check_record
 
@@ -66,6 +67,20 @@ def scale_n(cfg: dict, factor: float) -> dict:
     return {**cfg, "tasks": tasks}
 
 
+def pool_filter(cfg: dict) -> dict:
+    """The optional `pool` section of a run config: load only documents of the listed `sources`
+    (a smaller pool in memory). Part of the run fingerprint. Licence classes are the run-level
+    `redistribution` (czech_gen.policy), not a pool setting."""
+    p = cfg.get("pool") or {}
+    if "redistribution" in p:
+        raise ValueError("pool.redistribution: redistribution is a run setting (czech_gen.policy): "
+                         "redistribution: [allowed] at the top level")
+    unknown = set(p) - {"sources"}
+    if unknown:
+        raise ValueError(f"pool: unknown keys {sorted(unknown)} (known: sources)")
+    return {"sources": list(p["sources"])} if p.get("sources") else {}
+
+
 MODES = ("production", "smoke")
 
 
@@ -85,10 +100,10 @@ def load_exclusions(cfg: dict) -> Exclusions:
         if mode != "smoke":
             raise ExclusionError("exclusions_fixture is only allowed with mode: smoke")
         fx = cfg["exclusions_fixture"]
-        return Exclusions.fixture(cfg["dataset_version"], **fx)
+        return Exclusions.fixture(cfg["dataset_version"], **fx).with_extra()
     if not cfg.get("exclusions"):
         raise ExclusionError("no exclusion manifest configured (exclusions: benchmark/<version>/exclusions.json)")
-    return Exclusions.load(cfg["exclusions"])
+    return Exclusions.load(cfg["exclusions"]).with_extra()     # + registered extra benchmarks (#142)
 
 
 
@@ -99,6 +114,16 @@ def from_tasks(spec: dict) -> list[str]:
     if up is None:
         return []
     return [up] if isinstance(up, str) else list(up)
+
+def _wiktionary_documents():
+    from . import wiktionary
+    idx = wiktionary.index()
+    return wiktionary.documents(idx["entries"], idx["source_sha256"]), idx["source_sha256"]
+
+
+# run config `resource_documents`: name -> () -> (documents, sha256 of the resource file)
+RESOURCE_DOCUMENTS = {"wiktionary": _wiktionary_documents}
+
 
 class Run:
     def __init__(self, cfg: dict, pool: SourcePool, cat: catmod.Catalogue | None = None, samplers=None,
@@ -113,6 +138,17 @@ class Run:
             if getattr(pool, "source_rules", None):
                 raise ValueError(f"the pool already applies source rules {pool.source_rules}")
             self.source_rule_stats = pool.apply_source_rules(self.source_rules)
+        for name in cfg.get("resource_documents") or []:     # lexical-resource documents (pool.py)
+            if name not in pool.resources:
+                if name not in RESOURCE_DOCUMENTS:
+                    raise ValueError(f"unknown resource_documents {name!r} (known: {sorted(RESOURCE_DOCUMENTS)})")
+                docs, sha = RESOURCE_DOCUMENTS[name]()
+                pool.add_resource_documents(docs, name, sha)
+        self.redistribution = list(cfg.get("redistribution") or [])
+        if self.redistribution and getattr(pool, "redistribution", None) != self.redistribution:
+            if getattr(pool, "redistribution", None):
+                raise ValueError(f"the pool already keeps only redistribution {pool.redistribution}")
+            self.redistribution_removed = pool.restrict_redistribution(self.redistribution)
         self.cat = cat or catmod.load()
         self.purpose = heldout.check_run(cfg, self.cat, pool.splits)   # held-out compositions: evaluation only
         self.seed = int(cfg.get("seed", 0))
@@ -154,6 +190,9 @@ class Run:
                     if prof:
                         self.teacher_identity[tid] = teacher_identity(cfg, prof)
                 self.generators[tid] = gen
+        # text of restricted documents never goes to a hosted model (czech_gen.policy)
+        profiles = {i["profile"]: load_profile(cfg, i["profile"]) for i in self.teacher_identity.values()}
+        check_hosted(self.redistribution, profiles)
 
     @classmethod
     def from_config(cls, path: str | Path, dataset_dir: Path | None = None, n_scale: float | None = None) -> "Run":
@@ -162,7 +201,8 @@ class Run:
             cfg = scale_n(cfg, n_scale)
         excl = load_exclusions(cfg)
         pool = SourcePool.from_dataset(cfg["dataset_version"], excl, cfg.get("splits", ["train"]),
-                                       dataset_dir=dataset_dir)
+                                       dataset_dir=dataset_dir, **pool_filter(cfg),
+                                       redistribution=cfg.get("redistribution"))   # also filtered while loading
         return cls(cfg, pool)
 
     # ------------------------------------------------------------------ fingerprint, provenance
@@ -184,6 +224,10 @@ class Run:
             **({"continues": list(self.cfg["continues"])} if self.cfg.get("continues") else {}),
             **({"upstream_runs": list(self.cfg["upstream_runs"])} if self.cfg.get("upstream_runs") else {}),
             **({"source_rules": self.source_rules} if self.source_rules else {}),
+            **({"redistribution": self.redistribution} if self.redistribution else {}),
+            **({"resource_documents": {k: v["sha256"] for k, v in sorted(self.pool.resources.items())}}
+               if getattr(self.pool, "resources", None) else {}),
+            **({"pool": pool_filter(self.cfg)} if pool_filter(self.cfg) else {}),
             **({"purpose": self.purpose} if self.purpose != "training" else {}),
         }
 
@@ -227,7 +271,9 @@ class Run:
             for d in dirs:
                 up_root = self._run_root(root, d, "upstream_runs")
                 theirs = json.loads((up_root / "run.json").read_text(encoding="utf-8"))["fingerprint_parts"]
-                for k in ("dataset_version", "dataset_build_sha256", "exclusions_sha256", "mode", "splits"):
+                # redistribution too: an upstream record may not bring a removed document into the run
+                for k in ("dataset_version", "dataset_build_sha256", "exclusions_sha256", "mode", "splits",
+                          "redistribution"):
                     if theirs.get(k) != mine.get(k):
                         raise StoreError(f"upstream_runs: {up_root} has another {k} ({theirs.get(k)!r}, "
                                          f"this run {mine.get(k)!r})")

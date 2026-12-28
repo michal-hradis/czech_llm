@@ -215,19 +215,33 @@ def changed_word_ratio(src: str, target: str) -> float:
     return sum(len(e["original"].split()) for e in edits) / n
 
 
+def restore_edits(src: str, tgt: str) -> list[dict]:
+    """Edits that turn src into tgt exactly: the word-level alignment, or, when it cannot express
+    the difference (whitespace or a line break moved between unchanged words, which word-level
+    edits drop), the character alignment widened to tokens (`char_edits`). #66: the pilot's
+    rejected deterministic records ("applying the edits to the input does not give the target")."""
+    edits = corrupt.word_edits(src, tgt)
+    try:
+        if apply_edits(src, edits) == tgt:
+            return edits
+    except ValueError:
+        pass
+    return char_edits(src, tgt)
+
+
 class RestoreOriginal(LocalGenerator):
     """text_edit target of a corruption task: the target text is the original source span, the
-    edits are the word-level alignment of the (corrupted) input to it."""
+    edits are the word-level alignment of the (corrupted) input to it (`restore_edits`: the
+    character alignment where word-level edits cannot restore the target exactly)."""
     name = "restore_original"
-    version = "1"
+    version = "2"           # 2: restore_edits (#66)
     method = "deterministic"
     tools = {"align": ALIGN_TOOL}
 
     def target(self, instance):
         original = main_text(self.pool, instance)
         inp = instance["input"]["text"]
-        edits = corrupt.word_edits(inp, original)
-        return {"text": original, "edits": edits}
+        return {"text": original, "edits": restore_edits(inp, original)}
 
     def validate(self, rec, target):
         return check_text_edit(rec["input"]["text"], target)

@@ -1,0 +1,76 @@
+# English instruction cores for Czech input (#138): the same pool pipeline as pools.yaml, with
+# language: en. The cores go to tasks/presentation/pools_en/ and are composed with the English
+# clauses of tasks/presentation/english.yaml (czech_gen/present/structure.py); the answer stays Czech.
+#
+#   OPENROUTER_API_KEY=... uv run czech-gen pools generate --config configs/presentation/pools_en.yaml --out DIR
+#   OPENROUTER_API_KEY=... uv run czech-gen pools judge    --config configs/presentation/pools_en.yaml --out DIR
+#   uv run czech-gen pools build --config configs/presentation/pools_en.yaml --out DIR
+#
+# Only tasks whose English rendering stays exact: a plain text answer or a corrected text, stated
+# parameters with a fixed English wording (english.yaml), no label names or markers to translate.
+# The generator and the judge are Gemma 4 31B (Apache 2.0): only the task briefs are sent, no source text.
+version: 1
+language: en
+pools_dir: pools_en
+seed: 0
+generator: configs/teachers/gemma-4-31b.openrouter.yaml
+judge: configs/teachers/gemma-4-31b.openrouter.yaml
+per_request: 12
+judge_batch: 30
+oversample: 2.0
+heldout_share: 0.1
+targets: {1: 24, 2: 16, 3: 12}   # a small share of examples (structure.english.share), so fewer cores than the Czech pools
+styles:
+  terse: {share: 0.25, brief: "terse: one short imperative sentence, the bare task"}
+  descriptive: {share: 0.3, brief: "descriptive: one to three sentences that explain the task, its purpose or what to pay attention to"}
+  explicit_output: {share: 0.25, brief: "precise: a controlled, unambiguous instruction stating exactly what to do and what must stay unchanged (but still no output format)"}
+  user_request: {share: 0.2, brief: "user request: how a real user would ask a chatbot, informal, may mention their situation or use a question"}
+checks:
+  min_words: 3
+  max_words: 60
+  near_duplicate: 0.7
+  heldout_similarity: 0.55
+  forbidden:                     # output-format and answer wording (case-sensitive when capitalised)
+    - JSON
+    - " format"                  # (not "information")
+    - bullet
+    - table
+    - list
+    - "<"
+    - "["
+    - "nothing else"
+    - "no comment"
+    - "without comment"
+    - "in czech"                 # the answer-language sentence is composed separately (english.yaml)
+    - "in english"
+    - "czech language"
+    - "reply with"
+    - "respond with"
+    - "output"
+
+tasks:
+  corr.diacritics_restore:
+    brief: "Restore the missing Czech diacritics (háčky and čárky) in a Czech text written without them; change nothing else. Do not use the Czech words themselves; say 'diacritics' or 'accents'."
+  corr.spelling_correct:
+    brief: "Correct the spelling mistakes and typos in a Czech text; change nothing else (no style or word order changes)."
+  corr.punctuation_restore:
+    brief: "Restore the missing punctuation in a Czech text."
+    cells:
+      scope:
+        commas_only: "only commas are missing; restore only commas"
+        all_punctuation: "all punctuation (commas, full stops, question marks, ...) is missing; restore it"
+        punctuation_and_case: "punctuation and capital letters at sentence starts are missing; restore both"
+  sum.abstractive:
+    brief: "Summarize a Czech text, using only information from the text."
+    fixed: [the length of the summary, its audience, the language of the summary]
+  sum.title:
+    revision: 2                  # r1 told the generator "at most about twelve words": cores fixed a length and a "catchy" tone
+    brief: "Write a title or a short annotation for a Czech text. Do not state a length, a word count or a tone (catchy, formal, ...)."
+    cells:
+      kind:
+        title: "a short title (headline) for the text"
+        annotation: "a short annotation describing the text, one or two sentences, as in a library catalogue"
+    fixed: [the style (newspaper or scholarly), the language]
+  hist.modernize:
+    brief: "Rewrite an older Czech text (19th / early 20th century) in contemporary Czech, keeping its meaning. Saying 'modern Czech' or 'contemporary Czech' is required here (it is the task, not the answer language)."
+    fixed: [how deep the modernization is, what must be preserved]

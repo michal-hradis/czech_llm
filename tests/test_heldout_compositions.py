@@ -159,7 +159,7 @@ def test_heldout_records_never_reach_training(val_pool, tmp_path):
     rows.write_text(json.dumps({"messages": [{"role": "user", "content": "x"}, {"role": "assistant", "content": "y"}],
                                 "meta": {"task_id": "comp.translate_extracted"}}) + "\n")
     with pytest.raises(ValueError, match="held-out composition"):
-        list(_read_rows([rows], 0, 0.0, 0))
+        list(_read_rows([rows]))
 
 
 # ----------------------------------------------------------------------------- comp.translate_extracted

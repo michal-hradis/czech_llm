@@ -68,6 +68,12 @@ def test_answer_candidates():
     got = [(k, t[a:b]) for k, a, b in answer_candidates(t)]
     assert got == [("date", "1. září 1908"), ("number", "12 000 korun"), ("name", "Josef Kraus"), ("name", "Kolína")]
     assert answer_candidates("Navrhl to Národního výboru a Vám.") == []          # adjectives, pronouns
+    # #66: a number of a name is not a count ("Praha 10", "Apollo 11"); a count after a sentence-initial word is
+    assert [k for k, _, _ in answer_candidates("Úřad v Praze 10 bylo nutné opravit.")] == ["name"]
+    assert [k for k, _, _ in answer_candidates("Mise Apollo 11 přistála na Měsíci.")] == ["name"]
+    assert [(k, a) for k, a, _ in answer_candidates("Celkem 25 lidí odešlo.")] == [("number", 7)]
+    assert [k for k, _, _ in answer_candidates("Byl tam. Celkem 25 lidí odešlo.")] == ["number"]
+    assert [k for k, _, _ in answer_candidates("Přišlo tam 25 lidí.")] == ["number"]
 
 
 def write_text(req, attempt):

@@ -39,6 +39,9 @@
 #   param_placeholders  scalar parameters whose value fills a {placeholder} of cores and stated clauses
 #   input_placeholders  given input texts (not shown as input fields) that fill a {placeholder}
 #   fixed_ids   identifiers are part of the input text (insertion markers): no display scheme
+#   core_defaults  {param: [values]}: a core without a condition on param presupposes these values
+#               (other values need cores of their own: `extra_cells`, generated cells of the pool)
+#   extra_cells [{param: value}]: pool cells beyond the partition combinations (core_defaults values)
 #   empty       true, or a condition: the answer may be empty / unchanged, so the format's
 #               `empty` clause (what to answer then) is added
 
@@ -120,6 +123,37 @@ tasks:
     empty: true
     partition: {scope: [commas_only, all_punctuation, punctuation_and_case]}
     stated: []
+    input: [{field: text, kind: text}]
+
+  corr.asr_cleanup:
+    empty: true
+    partition: {}
+    stated:
+      - param: correct_words
+        when: {correct_words: [true]}
+        text: ["Oprav špatně rozpoznaná slova a čísla zapiš slovy.", "Chybně rozpoznaná slova oprav, čísla piš slovy.", "Oprav slova, která přepis zachytil chybně, a číslice přepiš na slova."]
+      - param: correct_words
+        when: {correct_words: [false]}
+        text: ["Slova ponech tak, jak je přepis rozpoznal, i když jsou chybná.", "Rozpoznaná slova neopravuj, i kdyby byla chybná.", "Na samotných slovech nic neměň."]
+      - param: restore_punctuation
+        when: {restore_punctuation: [true]}
+        text: ["Doplň interpunkci a velká písmena.", "Doplň čárky, tečky a další interpunkci i velká písmena.", "Doplň interpunkci a velká písmena na začátku vět a u jmen."]
+      - param: restore_punctuation
+        when: {restore_punctuation: [false]}
+        text: ["Interpunkci ani velká písmena nedoplňuj, piš jen malými písmeny.", "Text nech bez interpunkce a malými písmeny."]
+      - param: remove_disfluencies
+        when: {remove_disfluencies: [true]}
+        text: ["Odstraň zaváhání (ehm, hm), opakovaná slova a nedokončené začátky slov.", "Vypusť zaváhání, zopakovaná slova a useknuté začátky slov."]
+      - param: remove_disfluencies
+        when: {remove_disfluencies: [false]}
+        text: ["Zaváhání, opakování i nedokončené začátky slov ponech.", "Zaváhání a opakovaná slova nevypouštěj."]
+      - param: _fragment
+        when: {remove_disfluencies: [false], restore_punctuation: [true]}
+        note: how a kept false start is written in punctuated text
+        text: ["Nedokončený začátek slova zakonči spojovníkem (např. „zá-“).", "Useknutý začátek slova označ spojovníkem, např. „po-“."]
+      - param: _keep
+        note: the speaker's wording, fillers and colloquial forms stay
+        text: ["Jinak formulace řečníka neměň, ani hovorové tvary a slova jako „no“ nebo „jako“.", "Hovorové tvary a slova řečníka ponech."]
     input: [{field: text, kind: text}]
 
   corr.grammar_correct:
@@ -453,6 +487,21 @@ tasks:
     input: [{field: text, kind: text}]
 
   # ------------------------------------------------------------------ segmentation
+  seg.discourse_relation:
+    partition: {}
+    stated:
+      - param: label_set
+        text: ["Vyber jednu z možností: {label_set}.", "Možnosti: {label_set}.", "Odpověz jedním z označení: {label_set}."]
+      - param: _direction
+        note: what the directional labels mean
+        text: ["„příčina“ znamená, že druhý úsek uvádí příčinu prvního, „důsledek“, že uvádí jeho důsledek, a „časová následnost“, že popisuje, co nastalo potom.",
+               "Druhý úsek se posuzuje vzhledem k prvnímu: „příčina“ = druhý úsek vysvětluje, proč nastal první; „důsledek“ = druhý úsek z prvního vyplývá; „časová následnost“ = druhý úsek popisuje pozdější děj."]
+    unstated: {connective: the input shows it}
+    supported: {connective: [kept], multi_label: [false]}
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason, label_list: one label per pair (multi_label false)}
+    input: [{field: segment_a, kind: segment_a}, {field: segment_b, kind: segment_b}]
+
   seg.reorder:
     partition: {unit: [sentence, line, paragraph]}
     stated:
@@ -659,8 +708,61 @@ tasks:
       - param: lemma
         note: items in their base form, only words in actual use
         text: ["Slova uveď v základním tvaru.", "Každé slovo napiš v základním tvaru."]
+      - param: derivation_scope
+        note: >-
+          #66: DeriNet's links include historical (etymological) derivations (neděle <- dělat); the
+          task follows DeriNet, so the instruction says so (no synchronic filter is reliable)
+        when: {relation: [base_word, all_derivatives]}
+        text: ["Počítá se i odvození zřejmé jen z původu slova (etymologicky).", "Patří sem i slovotvorné vztahy, které jsou patrné jen z historie slova (etymologicky)."]
     unstated: {}
     input: []
+
+  lex.word_sense:
+    # answers without a fitting sense (none_share) can occur for any record: the clause is drawn
+    # for every record and does not give the answer away
+    empty: true
+    partition: {}
+    input_placeholders: [word]
+    stated:
+      - param: word
+        text: ["Posuzované slovo: „{word}“.", "Jde o slovo „{word}“ v uvedeném textu.", "Urči význam slova „{word}“ v textu."]
+    unstated: {n_senses: the input shows it, include_correct: the empty-answer clause is drawn for every record}
+    supported: {explain: [false]}
+    input: [{field: text, kind: text}, {field: senses, kind: senses}]
+    shuffle: true
+
+  lex.lexical_relations:
+    partition: {}
+    input_placeholders: [word]
+    param_placeholders: [n_items]
+    stated:
+      - param: relation
+        when: {relation: [synonym]}
+        text: ["Uveď synonyma slova „{word}“ ve významu, který má v textu.", "Napiš slova stejného významu, jaký má v textu slovo „{word}“."]
+      - param: relation
+        when: {relation: [antonym]}
+        text: ["Uveď antonyma slova „{word}“ ve významu, který má v textu.", "Napiš slova opačného významu k významu, jaký má v textu slovo „{word}“."]
+      - param: n_items
+        text: ["Uveď nejvýše {n_items}.", "Nanejvýš {n_items}."]
+      - param: form
+        note: lemmas only (context_form is not generated)
+        text: ["Slova uveď v základním tvaru.", "Každé slovo napiš v základním tvaru."]
+    unstated: {}
+    supported: {relation: [synonym, antonym], form: [lemma]}
+    input: [{field: text, kind: text}]
+
+  lex.expression_explain:
+    partition: {}
+    input_placeholders: [expressions]
+    stated:
+      - param: _fields
+        note: the fields of a record are part of the output specification
+        text:
+          - "Ke každému výrazu uveď jako „vyznam“ jeho stručný význam v tomto textu (nejvýše 12 slov) a výraz opiš přesně, jak je v textu."
+          - "U každého výrazu napiš krátké vysvětlení jeho významu v textu; výraz ponech v podobě z textu."
+    unstated: {expression_type: the input shows it}
+    supported: {mode: [explain], given: [true]}
+    input: [{field: text, kind: text}, {field: expressions, kind: expressions}]
 
   ext.text_diff:
     empty: true
@@ -798,6 +900,16 @@ tasks:
       - param: allow_nested
         when: {allow_nested: [false]}
         text: ["U vnořených entit uveď jen tu nejširší.", ""]
+      # titles (#136): stated where a person in the text has an academic title (_titled)
+      - param: titles
+        when: {titles: [included], _titled: [true]}
+        text: ["Jména osob uváděj i s akademickými tituly, které u nich v textu stojí (např. Ing., prof., Ph.D.).",
+               "U osob vypiš jméno včetně titulů před ním i za ním (Mgr., doc., CSc. apod.), jak jsou v textu.",
+               "Osoby uveď celé i s tituly, pokud je u jména mají."]
+      - param: titles
+        when: {titles: [excluded], _titled: [true]}
+        text: ["Jména osob uváděj bez akademických titulů.", "Tituly jako Ing., prof. nebo Ph.D. ke jménům nepřidávej.",
+               "U osob uveď jen jméno, bez titulů."]
     unstated: {dedup: a property of the renderings (span_list lists a string once)}
     input: [{field: text, kind: text}]
 
@@ -883,6 +995,42 @@ tasks:
     unstated: {n_edits: "the text shows the tags; there may be none"}
     input: [{field: text, kind: text}]
 
+  ext.entity_normalize:
+    empty: {mode: [all_mentions]}
+    partition: {mode: [all_mentions, given_mention]}
+    stated:
+      - param: entity_type
+        when: {mode: [all_mentions], entity_type: [all]}
+        text: ["Jde o jména osob i míst.", "Uveď osoby i místa."]
+      - param: entity_type
+        when: {mode: [all_mentions], entity_type: [person]}
+        text: ["Vypiš pouze jména osob, místa vynech.", "Zajímají mě jen osoby."]
+      - param: entity_type
+        when: {mode: [all_mentions], entity_type: [place]}
+        text: ["Vypiš pouze názvy míst, osoby vynech.", "Zajímají mě jen místa."]
+    unstated: {n_mentions: the input shows it}
+    input_placeholders: [mention]
+    input: [{field: text, kind: text}]
+
+  ext.entity_link:
+    empty: true
+    partition: {}
+    stated: []
+    unstated: {match: the answer, group: provenance of the candidates, n_candidates: the input shows it}
+    input_placeholders: [mention]
+    input: [{field: text, kind: text}, {field: candidates, kind: entity_records}]
+    shuffle: true
+
+  sem.consolidate:
+    empty: true
+    partition: {}
+    stated: []
+    unstated: {entity_kind: the input shows it, source_format: the input shows it, entity_present: the answer,
+               n_sources: the input shows it, conflicts: the answer, distractor: the answer}
+    input_placeholders: [entity, fields]
+    input: [{field: sources, kind: sources}]
+    fixed_ids: true
+
   rw.entity_replace:
     empty: true
     partition: {}
@@ -965,8 +1113,9 @@ tasks:
     input: [{field: text, kind: text}]
 
   hist.archaism_explain:
-    empty: true
+    empty: {mode: [find_and_explain]}         # given expressions are always explained
     partition: {}
+    input_placeholders: [expressions]
     stated:
       - param: _fields
         note: the fields of a record are part of the output specification
@@ -974,11 +1123,12 @@ tasks:
           - "Ke každému výrazu uveď jako „vyznam“ jeho stručný význam v dnešní češtině (nejvýše 12 slov) a výraz opiš přesně, jak je v textu."
           - "U každého výrazu napiš krátké vysvětlení v současné češtině; výraz ponech v podobě z textu."
       - param: max_items
+        when: {mode: [find_and_explain]}
         text: ["Uveď nejvýše {max_items} výrazů.", "Vyber nanejvýš {max_items} nejdůležitější."]
-    unstated: {}
-    supported: {mode: [find_and_explain]}
+    unstated: {max_items: "given_expressions: the input lists the expressions"}
+    supported: {mode: [find_and_explain, given_expressions]}
     param_placeholders: [max_items]
-    input: [{field: text, kind: text}]
+    input: [{field: text, kind: text}, {field: expressions, kind: expressions}]
 
   hist.modernize:
     partition: {}
@@ -1476,11 +1626,13 @@ tasks:
 
   ret.query_expansion:
     empty: true
-    partition: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed]}
+    partition: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed, inflected_forms]}
     stated:
       - param: max_items
+        when: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed]}
         text: ["Uveď nejvýše {max_items} výrazů.", "Napiš maximálně {max_items} položek.", "Stačí nejvýš {max_items} výrazů."]
-    supported: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed]}
+    unstated: {max_items: "inflected_forms lists every form (max_items only bounds sampling)"}
+    supported: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed, inflected_forms]}
     input: [{field: query, kind: query}]
 
   ret.query_decompose:
@@ -1551,7 +1703,7 @@ tasks:
     partition: {}
     stated: []
     unstated: {n_passages: the input shows it}
-    supported: {reasoning: [aggregation]}     # bridge / comparison / temporal questions are not generated
+    supported: {reasoning: [aggregation, bridge, comparison, temporal]}
     input: [{field: question, kind: query}, {field: passages, kind: passages}]
     empty: true
 
@@ -1567,7 +1719,8 @@ tasks:
     partition: {}
     stated: []
     unstated: {n_passages: the input shows it}
-    input: [{field: context, kind: history}, {field: query, kind: query}, {field: passages, kind: passages}]
+    input: [{field: context, kind: history}, {field: query, kind: query}, {field: searches, kind: search_history},
+            {field: passages, kind: passages}]
 
   ret.search_request:
     partition: {}
@@ -1610,9 +1763,17 @@ tasks:
 
   ret.rerank:
     partition: {mode: [pairwise, listwise]}
-    stated: []
+    # a core without a cutoff condition orders every passage (cutoff none); the cells of the
+    # listwise cutoffs have their own cores (#136: relevant_only = only passages graded >= 1,
+    # possibly none; top_k = the k best, k stated)
+    core_defaults: {cutoff: [none]}
+    extra_cells: [{mode: listwise, cutoff: relevant_only}, {mode: listwise, cutoff: top_k}]
+    empty: {cutoff: [relevant_only]}
+    stated:
+      - param: k
+        when: {cutoff: [top_k]}
+        text: ["Uveď jen {top_k_phrase}.", "Vyber {top_k_phrase}, ostatní vynech.", "Zajímá mě jen {top_k_phrase}."]
     unstated: {n_candidates: the input shows it}
-    supported: {cutoff: [none]}               # relevant_only / top_k would have to be stated
     input: [{field: query, kind: query}, {field: candidates, kind: candidates}]
     shuffle: true
     renderings:
@@ -1896,6 +2057,19 @@ tasks:
     renderings:
       exclude: {label_with_reason: no format clauses for a reason yet (the target keeps the explanation)}
 
+  sem.temporal_causal:
+    partition: {relation_type: [temporal, causal_conditional]}
+    stated:
+      - param: _labels
+        note: the label set of the relation type is part of the output specification
+        text: ["Odpověz jednou z možností: {label_set}.", "Možnosti: {label_set}.", "Vyber jedno z označení: {label_set}."]
+      - param: _events
+        note: the events are the given phrases of the text
+        text: ["Událost A a událost B jsou uvedené úryvky textu.", "A a B označují děje popsané uvedenými úryvky."]
+    renderings:
+      exclude: {label_with_reason: the canonical target has no reason}
+    input: [{field: text, kind: text}, {field: event_a, kind: event_a}, {field: event_b, kind: event_b}]
+
   sem.assertion_status:
     partition: {}
     stated:
@@ -1918,11 +2092,18 @@ tasks:
     partition: {}
     stated:
       - param: _error_types
-        note: the error types and fields are part of the output specification
+        note: the error types and fields are part of the output specification (exact scheme)
+        when: {_generator: [response_errors]}
         text:
           - "Typy chyb: chybějící údaj, nadbytečný údaj, chybná hodnota, chybné pořadí, chybný identifikátor, chybný formát, neopravená chyba, nežádoucí změna. Jako „uryvek“ uveď chybné místo odpovědi doslova, jako „spravne“ to, co tam má být."
           - "Každou chybu zařaď jako chybějící údaj, nadbytečný údaj, chybná hodnota, chybné pořadí, chybný identifikátor, chybný formát, neopravená chyba nebo nežádoucí změna; „uryvek“ je přesné znění chybného místa v odpovědi a „spravne“ jeho správné znění."
-    unstated: {n_errors: the number of errors is what the model finds, source_task: metadata}
+      - param: _error_types
+        note: the semantic error types of the student_teacher route (#36) and the fields
+        when: {_generator: [student_assessment]}
+        text:
+          - "Typy chyb: nepodložené tvrzení, rozpor se zdrojem, chybějící údaj, posun významu, mimo zadání, nadbytečný údaj, chybný formát, jazyková chyba. Jako „uryvek“ uveď chybné místo odpovědi doslova, jako „spravne“ jeho opravené znění (u chybějícího údaje to, co chybí). Jiné správné řešení, než by zvolil autor zadání, není chyba."
+          - "Posuzuj obsah vzhledem k zadání a jeho textům. Každou chybu zařaď jako nepodložené tvrzení, rozpor se zdrojem, chybějící údaj, posun významu, mimo zadání, nadbytečný údaj, chybný formát nebo jazyková chyba; „uryvek“ je přesné znění chybného místa v odpovědi a „spravne“ jeho oprava."
+    unstated: {n_errors: the number of errors is what the model finds, source_task: metadata, candidate: metadata, error_scheme: stated by the error-type clause (_error_types per generator)}
     fill: {json_keys: '"typ", "uryvek" a "spravne"', columns: "typ, uryvek, spravne",
            line_template: "„typ: …; uryvek: …; spravne: …“ (údaj bez hodnoty vynech)"}
     input: [{field: request, kind: request}, {field: response, kind: response}]
@@ -1981,7 +2162,7 @@ tasks:
       - param: feedback
         when: {feedback: [given]}
         text: ["Řiď se připomínkami.", "Připomínky uvádějí, co je v odpovědi špatně.", ""]
-    unstated: {n_errors: the number of errors is what the model finds, source_task: metadata}
+    unstated: {n_errors: the number of errors is what the model finds, source_task: metadata, candidate: metadata, error_scheme: metadata}
     input: [{field: request, kind: request}, {field: response, kind: response}, {field: feedback, kind: feedback}]
 
   eval.claim_coverage:
@@ -2149,3 +2330,36 @@ tasks:
     input_placeholders: [title, section]
     core_placeholders: [title]
     input: [{field: lead, kind: lead}]                # title and section are in the instruction
+
+  # teacher-written briefs, human text as the target (#141); gen.brief_for_text (the upstream
+  # annotation) is not presented
+  gen.text_from_brief_teacher:
+    partition: {brief_style: [key_points, instruction, outline, summary, constraints]}
+    stated:
+      - param: text_type
+        when: {brief_style: [key_points, outline, summary], text_type: [news_article]}
+        text: ["Má to být novinový článek.", "Žánr: zpravodajský článek.", "Piš jako novinovou zprávu."]
+      - param: text_type
+        when: {brief_style: [key_points, outline, summary], text_type: [encyclopedia_lead]}
+        text: ["Má to být úvod encyklopedického hesla.", "Piš jako úvodní část hesla v encyklopedii.", "Žánr: úvod encyklopedického hesla."]
+      - param: text_type
+        when: {brief_style: [key_points, outline, summary], text_type: [encyclopedia_section]}
+        text: ["Má to být jeden oddíl encyklopedického hesla.", "Piš jako oddíl hesla v encyklopedii.", "Žánr: oddíl encyklopedického hesla."]
+      - param: text_type
+        when: {brief_style: [key_points, outline, summary], text_type: [web_article]}
+        text: ["Má to být článek na web.", "Piš jako text na webové stránky.", "Žánr: webový článek."]
+      - param: text_type
+        when: {brief_style: [key_points, outline, summary], text_type: [prose_work]}
+        text: ["Má to být prozaický text ve starším jazyce.", "Piš jako starší prózu."]
+      - param: length
+        when: {length: [short]}
+        text: ["Rozsah: nejvýše 120 slov.", "Stačí krátký text do 120 slov.", "Text má mít nejvýše asi 120 slov."]
+      - param: length
+        when: {length: [medium]}
+        text: ["Rozsah: zhruba 120 až 250 slov.", "Text má mít přibližně 120–250 slov.", "Napiš text o délce asi 120 až 250 slov."]
+      - param: length
+        when: {length: [long]}
+        text: ["Rozsah: zhruba 250 až 450 slov.", "Text má mít přibližně 250–450 slov.", "Napiš delší text, asi 250 až 450 slov."]
+    unstated: {detail: the input shows it}
+    input_placeholders: [brief]                       # instruction / constraints: the brief is the instruction
+    input: [{field: points, kind: points}, {field: outline, kind: outline}, {field: summary, kind: abstract}]

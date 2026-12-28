@@ -31,6 +31,10 @@ seeds:
     3: {when: {return: [clean_text]}}
     4: {when: {return: [clean_text], artifact_types: [running_head, page_number]}}
     5: {when: {return: [removed_lines]}}
+  corr.asr_cleanup:
+    0: {when: {correct_words: [true], restore_punctuation: [true], remove_disfluencies: [false]}, states: [correct_words, restore_punctuation, remove_disfluencies]}
+    1: {when: {remove_disfluencies: [true], correct_words: [false]}, states: [remove_disfluencies, correct_words]}
+    2: {when: {correct_words: [true], restore_punctuation: [false]}, states: [correct_words, restore_punctuation]}
   corr.capitalization_restore:
     1: {renderings: [unchanged_marker], format: own}
     3: {when: {corruption: [lowercase]}}
@@ -170,7 +174,22 @@ seeds:
     3: {when: {relation: [all_derivatives]}, states: [word, relation]}
     4: {states: [word]}
   hist.archaism_explain:
+    0: {when: {mode: [find_and_explain]}}
     1: {when: {mode: [given_expressions]}}
+    3: {when: {mode: [given_expressions]}}
+  lex.word_sense:
+    0: {states: [word], renderings: [ids]}
+  lex.lexical_relations:
+    0: {exclude: "asks for exactly three synonyms; Wiktionary may list fewer"}
+    1: {exclude: "refers to a marked word; the input does not mark it"}
+    2: {exclude: "asks for forms that fit the sentence; only lemmas are generated"}
+    3: {when: {relation: [synonym]}, states: [relation]}
+    4: {when: {relation: [antonym]}, states: [relation]}
+  lex.expression_explain:
+    0: {when: {mode: [explain], given: [true]}}
+    1: {when: {given: [false]}}
+    2: {when: {mode: [replace]}}
+    3: {when: {mode: [explain], given: [true]}}
   rw.paraphrase:
     2: {when: {preserve: {contains: terms}}}
   rw.simplify:
@@ -211,10 +230,11 @@ seeds:
     3: {when: {mode: [need_facets]}}
   ret.query_expansion:
     0: {when: {expansion_type: [historical_vocabulary]}}
-    1: {exclude: "inflected_forms (not generated); names the query in the instruction"}
+    1: {exclude: "names the query in the instruction (the input holds it); inflected_forms uses seed 5"}
     2: {when: {expansion_type: [synonyms, mixed]}, states: [max_items]}
     3: {when: {expansion_type: [related_entities]}}
     4: {when: {expansion_type: [synonyms]}}
+    5: {when: {expansion_type: [inflected_forms]}}
   ret.query_rewrite:
     0: {when: {goal: [retrieval_keywords, clarity]}}
     1: {when: {goal: [spelling]}}
@@ -232,10 +252,13 @@ seeds:
   ret.rerank:
     0: {when: {mode: [listwise]}, renderings: [id_list]}
     1: {when: {mode: [pairwise]}}
-    2: {exclude: "cutoff=relevant_only is not generated"}
+    2: {when: {mode: [listwise], cutoff: [relevant_only]}, renderings: [id_list], format: own}
   ret.relevant_span_highlight:
     0: {when: {max_spans: [one]}, states: [max_spans], renderings: [span_list], format: own}
     1: {when: {max_spans: [all], granularity: [sentence]}, states: [granularity], renderings: [span_list]}
+  sem.temporal_causal:
+    0: {when: {relation_type: [temporal]}, states: [_labels], renderings: [label_only], format: own}
+    1: {when: {relation_type: [causal_conditional]}}
   seg.insertion_point:
     0: {when: {unit: [sentence]}, renderings: [ids], format: own}
     1: {when: {unit: [sentence]}}
@@ -287,6 +310,8 @@ seeds:
     2: {when: {segmentation: [resegmented, lines]}}
   seg.intruder:
     0: {when: {unit: [sentence], may_be_none: [true]}, states: [may_be_none], renderings: [ids], format: own}
+  seg.discourse_relation:
+    0: {states: [label_set]}
   seg.reorder:
     0: {when: {unit: [sentence]}}
   seg.topic_segment:
@@ -332,7 +357,7 @@ seeds:
   tr.align:
     0: {renderings: [pair_lines], format: own, states: [allow_unaligned]}
   eval.response_errors:
-    3: {states: [_error_types]}
+    3: {when: {_generator: [response_errors]}, states: [_error_types]}
   eval.refine:
     2: {when: {feedback: [given]}, states: [feedback]}
   ext.coreference:
@@ -411,3 +436,23 @@ seeds:
     11: {when: {text_type: [web_article]}}
     12: {when: {text_type: [web_article]}}
     13: {when: {text_type: [web_article, news_article], given: [title]}}
+  gen.text_from_brief_teacher:
+    0: {when: {brief_style: [instruction, constraints]}}
+    1: {when: {brief_style: [instruction, constraints]}}
+    2: {when: {brief_style: [instruction, constraints]}}
+    3: {when: {brief_style: [instruction, constraints]}, renderings: [plain], format: own}
+    4: {when: {brief_style: [key_points]}}
+    5: {when: {brief_style: [key_points]}}
+    6: {when: {brief_style: [key_points]}}
+    7: {when: {brief_style: [outline]}}
+    8: {when: {brief_style: [outline]}}
+    9: {when: {brief_style: [summary]}}
+    10: {when: {brief_style: [summary]}}
+    11: {when: {brief_style: [summary]}}
+    12: {when: {brief_style: [key_points]}}
+  ext.entity_normalize:
+    0: {when: {mode: [all_mentions], entity_type: [all]}, states: [entity_type]}
+    1: {when: {mode: [all_mentions]}}
+    2: {when: {mode: [all_mentions]}}
+    3: {when: {mode: [given_mention]}}
+    4: {when: {mode: [given_mention]}}
