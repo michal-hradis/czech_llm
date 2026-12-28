@@ -1,0 +1,148 @@
+{
+ "benchmark_version": "teacher-routes-0.1",
+ "issue": 142,
+ "dataset_version": "v0.3",
+ "dataset_build_sha256": "2e623d33d9902e5207865324b8805173bf441f1e2a103e4b6d2b8c46aa6dff85",
+ "exclusions_sha256": "8894d99e4427d10d05e621c8b0ac15a228857e38dc6e42e287ac399d52db3129",
+ "splits": [
+  "validation"
+ ],
+ "redistribution": [
+  "allowed"
+ ],
+ "configs": {
+  "tb142-routes": {
+   "path": "configs/generation/tb142_routes.yaml",
+   "sha256": "32f9591a027153cb76f55055895c93fea861c7c0234b9e482e32aaf4d86f14d8"
+  },
+  "tb142-routes-derived": {
+   "path": "configs/generation/tb142_routes_derived.yaml",
+   "sha256": "4d12eff2c4abb974c60cae3123733658b994cdddd677f08c4d3029723b82e0cc"
+  }
+ },
+ "generators": [
+  {
+   "generator": "claims_teacher",
+   "version": "3",
+   "prompt_version": "claims-2",
+   "prompt_template_sha256": "4e28e0db329a663c0bc8b2a83966b4c93eb8365e2337e5a8825bcceb1cf6cc2d",
+   "max_output_tokens": 3000
+  },
+  {
+   "generator": "events_teacher",
+   "version": "2",
+   "prompt_version": "events-1",
+   "prompt_template_sha256": "c9e9b310c29eb8967d2a56d55500f19be2c75e207dc28f68823057150a03ca1a",
+   "max_output_tokens": 2000
+  },
+  {
+   "generator": "grounded_answer_teacher",
+   "version": "2",
+   "prompt_version": "grounded-1",
+   "prompt_template_sha256": "5db4a06e6a4144372f0eceb9bb76a55020fc58883239a736ca345642a0c975c2",
+   "max_output_tokens": 700
+  },
+  {
+   "generator": "modernize",
+   "version": "4",
+   "prompt_version": "mod-2",
+   "prompt_template_sha256": "0fb6ef9aa20c31bf9f5bd95983fdf0bdb1d3d3a229ba5fd96e03b85f423785a7",
+   "max_output_tokens": 600
+  },
+  {
+   "generator": "ner_teacher",
+   "version": "3",
+   "prompt_version": "ner-2",
+   "prompt_template_sha256": "dccde23dd7a1eb3bb7f57ea494a763bb3e151ee9fd87491ce9d70b9fb052d541",
+   "max_output_tokens": 2000
+  },
+  {
+   "generator": "paraphrase_teacher",
+   "version": "1",
+   "prompt_version": "paraphrase-1",
+   "prompt_template_sha256": "cd78920968f4fd60d186a7034f7e9ad5dc54ea3cb3f60fa0438d529fb6abf3c6",
+   "max_output_tokens": 700
+  },
+  {
+   "generator": "query_bundle",
+   "version": "4",
+   "prompt_version": "bundle-3",
+   "prompt_template_sha256": "16ddb0613c47d24f12b27711c12d85dc1977a80ee206de6b0f720d1a4d9e6069",
+   "max_output_tokens": 2600
+  },
+  {
+   "generator": "question_teacher",
+   "version": "2",
+   "prompt_version": "qfa-2",
+   "prompt_template_sha256": "0e65aca774784749eaf1159679b46bc97906b0829371558f6dcc42b366ae2cdf",
+   "max_output_tokens": 300
+  },
+  {
+   "generator": "relations_teacher",
+   "version": "2",
+   "prompt_version": "relations-2",
+   "prompt_template_sha256": "340df24004932c68acfac97eb931f264af66e891f5847d64f8f42d47cb3a68f6",
+   "max_output_tokens": 1200
+  },
+  {
+   "generator": "relevance_grades",
+   "version": "2",
+   "prompt_version": "grade-1",
+   "prompt_template_sha256": "ffb9836dd416baa2f70eff3bd7576643a180f1d62e603b96c20a4a621e3bfd8a",
+   "max_output_tokens": 200
+  },
+  {
+   "generator": "simplify_teacher",
+   "version": "1",
+   "prompt_version": "simplify-1",
+   "prompt_template_sha256": "817e8784f0ea90c39a89e9be9d87e526638c934dde6a542e4d6a55865ca6da92",
+   "max_output_tokens": 900
+  },
+  {
+   "generator": "summary",
+   "version": "3",
+   "prompt_version": "sum-1",
+   "prompt_template_sha256": "d8ddc3738e59703ac76d67290fcd54f305c0988bbc1e710ee74071f0414ae1e1",
+   "max_output_tokens": 600
+  },
+  {
+   "generator": "topic_teacher",
+   "version": "2",
+   "prompt_version": "topic-1",
+   "prompt_template_sha256": "2e719dc8b0d171ff3f35b6e75cc78f2390620158d59101462f534b1950edafde",
+   "max_output_tokens": 200
+  },
+  {
+   "generator": "translate",
+   "version": "4",
+   "prompt_version": "tr-2",
+   "prompt_template_sha256": "a592a5227fe8d73059d2b0d9cd61094e7bf4256b492565509900fa55e86bd877",
+   "max_output_tokens": 600
+  }
+ ],
+ "counts": {
+  "cases": 406,
+  "documents": 370,
+  "components": 306,
+  "per_task": {
+   "cls.topic": 30,
+   "ext.atomic_claims": 30,
+   "ext.events": 30,
+   "ext.ner": 31,
+   "ext.relations": 30,
+   "gen.question_for_answer": 30,
+   "hist.modernize": 30,
+   "ret.grounded_answer": 23,
+   "ret.query_generate": 29,
+   "ret.relevance_classify": 23,
+   "rw.paraphrase": 30,
+   "rw.simplify": 30,
+   "sum.abstractive": 30,
+   "tr.translate": 30
+  }
+ },
+ "files": {
+  "cases.jsonl": "91c0168d2c6270e24544e81acc30e4c173417236d76d1a47626ea5e7d7e44dbe",
+  "exclusions.json": "f681d86bf40fb1e02befcda600c425aae1863c7a1fc3bfcd9ce45e2a824a03c1"
+ }
+}

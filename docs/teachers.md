@@ -14,6 +14,9 @@ Claude Haiku 5.5) were run the same way as reference points.
   `czech-bench teacher-report` from the 22 configurations below. Do not edit it by hand: its hash
   is recorded in [`benchmark/bench-0.2/teacher_selection.json`](../benchmark/bench-0.2/teacher_selection.json),
   the committed, text-free record of the runs.
+* **Production prompts (#142):** a pilot on 14 production teacher routes, with hosted Gemma 31B /
+  26B-A4B / Qwen3.8-27B and a judge, is in [experiments/142/report.md](experiments/142/report.md).
+  The 31B stays the shared teacher; 26B-A4B is worse on 5 routes.
 * **Current use:** the production data generation uses the FP8 build of Gemma 4 31B without
   thinking ([FP8 weights](#fp8-weights), [production.md](production.md)).
 

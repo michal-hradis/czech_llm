@@ -317,6 +317,10 @@ tasks:
   `upstream_runs` it may be the task itself (reversed translations, `prod3_reverse.yaml`).
   The upstream runs are part of the fingerprint. `validate` resolves derived records against
   them too.
+* **Redistribution.** `redistribution: [allowed]` (top level) keeps only documents whose
+  `license.redistribution` is listed, for every role (main, candidate, context), e.g. for a run that
+  sends its inputs to a hosted model (#142). It is part of the fingerprint, and `upstream_runs` must
+  have the same setting.
 * **Source rules.** `source_rules: [wikipedia_body]` cuts Wikipedia appendix sections (Odkazy,
   Reference, ...) from the pool's documents; offsets and text hashes stay those of the full text.
 * **Batches.** `sample --n-scale f` samples `ceil(f · n)` of every task into the same run; a later

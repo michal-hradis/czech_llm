@@ -113,6 +113,11 @@ class Run:
             if getattr(pool, "source_rules", None):
                 raise ValueError(f"the pool already applies source rules {pool.source_rules}")
             self.source_rule_stats = pool.apply_source_rules(self.source_rules)
+        self.redistribution = list(cfg.get("redistribution") or [])
+        if self.redistribution and getattr(pool, "redistribution", None) != self.redistribution:
+            if getattr(pool, "redistribution", None):
+                raise ValueError(f"the pool already keeps only redistribution {pool.redistribution}")
+            self.redistribution_removed = pool.restrict_redistribution(self.redistribution)
         self.cat = cat or catmod.load()
         self.purpose = heldout.check_run(cfg, self.cat, pool.splits)   # held-out compositions: evaluation only
         self.seed = int(cfg.get("seed", 0))
@@ -184,6 +189,7 @@ class Run:
             **({"continues": list(self.cfg["continues"])} if self.cfg.get("continues") else {}),
             **({"upstream_runs": list(self.cfg["upstream_runs"])} if self.cfg.get("upstream_runs") else {}),
             **({"source_rules": self.source_rules} if self.source_rules else {}),
+            **({"redistribution": self.redistribution} if self.redistribution else {}),
             **({"purpose": self.purpose} if self.purpose != "training" else {}),
         }
 
@@ -227,7 +233,9 @@ class Run:
             for d in dirs:
                 up_root = self._run_root(root, d, "upstream_runs")
                 theirs = json.loads((up_root / "run.json").read_text(encoding="utf-8"))["fingerprint_parts"]
-                for k in ("dataset_version", "dataset_build_sha256", "exclusions_sha256", "mode", "splits"):
+                # redistribution too: an upstream record may not bring a removed document into the run
+                for k in ("dataset_version", "dataset_build_sha256", "exclusions_sha256", "mode", "splits",
+                          "redistribution"):
                     if theirs.get(k) != mine.get(k):
                         raise StoreError(f"upstream_runs: {up_root} has another {k} ({theirs.get(k)!r}, "
                                          f"this run {mine.get(k)!r})")
