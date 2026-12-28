@@ -1,0 +1,38 @@
+# sem.consolidate, route retrieved (#14 C): consolidating real passages of different documents
+# about one person (czech_gen/teacher_ext/consolidate.py): the lead of a person article of the
+# pool, windows of 1-3 other Wikipedia articles naming the person, and in part of the bundles the
+# lead of another person with the same surname. Teacher: the local production teacher (Gemma 4
+# 31B IT FP8, thinking off); prompt consolidate-retrieved-1. Wikipedia only (redistribution
+# allowed). The synthetic route stays in det_entities.yaml (it covers conflicts systematically).
+#
+#   uv run czech-gen sample      --config configs/generation/consolidate_retrieved.yaml --out DIR
+#   uv run czech-gen teacher-run --config configs/generation/consolidate_retrieved.yaml --out DIR
+#   uv run czech-gen validate    --config configs/generation/consolidate_retrieved.yaml --out DIR
+name: consolidate-retrieved
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1415
+source_rules: [wikipedia_body]
+
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 32
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+
+tasks:
+  sem.consolidate:
+    # provisional quota: about every eligible person of the v0.3 train pool (a person article with
+    # a window of another article that has a field cue; one bundle per person, never repeated)
+    n: 800
+    route: retrieved
+    sampler: wiki_entity_bundle
+    generator: consolidate_teacher
+    select: {source: [wikipedia]}
+    length_words: [40, 400]
+    lead_words: [15, 90]
+    window_words: [20, 100]
+    mention_sources: [wikipedia]
+    distractor_share: 0.4
