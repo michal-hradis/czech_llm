@@ -7,7 +7,8 @@ split), a listed document, or any document of a listed split component.
 Extra benchmark exclusions (#142): `benchmark/extra_exclusions.yaml` registers further manifests
 (documents and split components of later benchmarks, e.g. teacher-routes-0.1) with their sha256.
 They are always applied, on top of the main manifest: by every run (`with_extra`, checked in
-`reason`) and by every export (`extra_exclusion_problem`, any source of a record, by document id
+`reason`; an evaluation run of a registered benchmark itself, `evaluates_benchmarks`, is exempt
+from that benchmark's own manifest only) and by every export (`extra_exclusion_problem`, any source of a record, by document id
 or split unit, across dataset versions). A registered manifest that is missing or changed fails
 closed.
 
@@ -184,12 +185,15 @@ class Exclusions:
             return "extra_benchmark"
         return None
 
-    def with_extra(self, registry: str | Path | None = None) -> "Exclusions":
+    def with_extra(self, registry: str | Path | None = None, exempt: tuple[str, ...] = ()) -> "Exclusions":
         """These exclusions plus every registered extra manifest (all dataset versions: document
-        ids are stable, components are compared as split units)."""
-        ex = load_extra(str(registry or EXTRA_REGISTRY))
+        ids are stable, components are compared as split units). `exempt`: benchmark versions
+        whose own documents an evaluation run of that benchmark reads (run config
+        `evaluates_benchmarks`, only with purpose heldout_evaluation; run.load_exclusions)."""
+        ex = load_extra(str(registry or EXTRA_REGISTRY), tuple(sorted(exempt)))
         return replace(self, extra_documents=ex["documents"], extra_components=ex["components"],
-                       extra={**self.extra, "extra_manifests": ex["manifests"]})
+                       extra={**self.extra, "extra_manifests": ex["manifests"],
+                              **({"exempt_benchmarks": sorted(exempt)} if exempt else {})})
 
     def summary(self) -> dict:
         return {"origin": self.origin, "sha256": self.sha256, "fixture": self.fixture_only,
@@ -204,11 +208,12 @@ def _unit(component: str | None) -> str | None:
     return component.removeprefix("base:") if component else None
 
 
-@lru_cache(maxsize=4)
-def load_extra(registry: str) -> dict:
+@lru_cache(maxsize=8)
+def load_extra(registry: str, exempt: tuple[str, ...] = ()) -> dict:
     """The registered extra exclusion manifests: {documents, components (split units), manifests:
     [{path, sha256, benchmark_version, documents, components}]}. A registered manifest that is
-    missing or whose sha256 differs is an error (fail closed)."""
+    missing or whose sha256 differs is an error (fail closed). Manifests of the `exempt`
+    benchmark versions are checked like the others but not applied (listed with exempt: true)."""
     import yaml
 
     reg = Path(registry)
@@ -226,6 +231,10 @@ def load_extra(registry: str) -> dict:
         d, c = set(data.get("documents") or []), {_unit(x) for x in data.get("components") or []}
         if not d and not c:
             raise ExclusionError(f"{path}: no documents or components")
+        if data.get("benchmark_version") in exempt:
+            info.append({"path": e["path"], "sha256": sha, "benchmark_version": data.get("benchmark_version"),
+                         "documents": len(d), "components": len(c), "exempt": True})
+            continue
         docs |= d
         comps |= c
         info.append({"path": e["path"], "sha256": sha, "benchmark_version": data.get("benchmark_version"),
