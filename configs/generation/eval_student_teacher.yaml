@@ -3,7 +3,8 @@
 # are those of eval_student.yaml (scripts/student_candidates.py); here only free-text upstream tasks
 # (summaries, rewrites, grounded answers, titles, questions; student.py SEMANTIC) whose sources may
 # be sent to a hosted model (redistribution allowed; the sampler refuses any other record). Teacher:
-# Gemma 4 31B IT through OpenRouter. Smoke.
+# Gemma 4 31B IT through OpenRouter. Smoke only: the generator refuses production records until the
+# assessment is calibrated, and "correct" verdicts (uncertain) are not projected to eval.refine.
 #
 #   G=$CZECH_CORPUS_DATA/generation
 #   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_student_teacher.yaml --out $G/fb36-teacher

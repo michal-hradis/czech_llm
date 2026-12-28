@@ -44,7 +44,9 @@ Two assessments (`assess` in the spec):
 
 Silver: exact records inherit the upstream record's correctness (gold upstream tasks only);
 semantic records are one teacher's judgement (calibrated on a sample against a stronger judge,
-docs/generation_evaluation.md).
+docs/generation_evaluation.md). The semantic route is smoke-only until calibrated (its generator
+refuses production records), and a teacher's "correct" verdict, which nothing independent checks,
+is marked uncertain and is not projected to eval.refine unless asked for.
 """
 
 from __future__ import annotations
@@ -62,6 +64,7 @@ from czech_corpus.utils import stable_hash
 from .. import perturb
 from ..answers import parse_json
 from ..det.common import rechecked
+from ..heldout import training_problem
 from ..interfaces import LocalGenerator, Reject, Skip, TeacherGenerator
 from ..schema import make_instance
 from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, fill
@@ -74,9 +77,11 @@ MISSING, EXTRA, VALUE, ORDER, IDENT, FORMAT, UNFIXED, CHANGED = perturb.ERROR_TY
 # upstream tasks with one correct answer (gold synthetic or treebank targets): the student's
 # differences from it are errors. "edit": correction tasks (typed against the input in the
 # corrected-text rendering). Not here: tasks whose answer has valid alternatives (seg.reorder:
-# two orders may read well; corr.grammar_correct: another word may be fixed; gen.infill,
-# gen.minimal_pairs, ret.query_rewrite / query_decompose: free text), rule-based extraction that
-# may be incomplete (ext.temporal_expressions, rw.anonymize).
+# two orders may read well; corr.grammar_correct: another word may be fixed; morph.agreement_transform:
+# another word order or form keeps the meaning, assessed semantically; ext.text_diff: a change may be
+# divided into hunks in more than one way; gen.infill, gen.minimal_pairs, ret.query_rewrite /
+# query_decompose: free text), rule-based extraction that may be incomplete
+# (ext.temporal_expressions, rw.anonymize).
 EDIT, GENERIC = "edit", "generic"
 EXACT: dict[str, str] = {
     **{t: EDIT for t in ("corr.diacritics_restore", "corr.punctuation_restore", "corr.spelling_correct",
@@ -84,16 +89,27 @@ EXACT: dict[str, str] = {
                          "corr.abbreviation_expand", "corr.numeric_normalize", "corr.duplicate_remove",
                          "corr.artifact_cleanup", "corr.ocr_consolidate")},
     **{t: GENERIC for t in ("corr.ocr_flag", "corr.ocr_select", "cls.period_estimate", "ext.lexical_match",
-                            "ext.text_diff", "ext.metadata", "gen.format_convert", "gen.record_operations",
+                            "ext.metadata", "gen.format_convert", "gen.record_operations",
                             "rw.apply_inline_edits", "rw.entity_replace", "seg.intruder", "seg.insertion_point",
                             "seg.continuation_select", "seg.discontinuity", "seg.split", "seg.unit_align",
                             "seg.structure_restore", "seg.section_type", "morph.syntax_constituents",
-                            "morph.agreement_transform", "ret.evidence_sufficiency")},
+                            "ret.evidence_sufficiency")},
 }
+# correction tasks whose input may hold real errors the gold keeps (an original typo, an archaic or
+# inconsistent spelling, an OCR slip outside the injected ones, a comma the original lacks): a
+# student's change of text the gold keeps may be a valid alternative correction, so such a candidate
+# is not used, and the task is assessed only in the corrected-text rendering, where such a change can
+# be told from an error
+FREE_EDIT = {"corr.spelling_correct", "corr.ocr_correct", "corr.punctuation_restore", "corr.artifact_cleanup"}
+# answers that are sets: the order of the selected items (or aligned pairs) carries no meaning
+UNORDERED_TYPES = {"item_selection"}
+UNORDERED_TASKS = {"seg.unit_align"}
+# tasks whose answer is the whitespace itself: no whitespace normalisation
+WHITESPACE_TASKS = {"corr.whitespace_hyphenation", "seg.split", "seg.structure_restore"}
 # free-text upstream tasks assessed by a teacher
 SEMANTIC = ("sum.abstractive", "sum.structured", "sum.title", "rw.simplify", "rw.shorten", "rw.paraphrase",
             "rw.register_transfer", "hist.modernize", "ret.grounded_answer", "sem.multi_passage_qa",
-            "gen.question_for_answer")
+            "gen.question_for_answer", "morph.agreement_transform")
 EDIT_RENDERINGS = {"corrected_text"}
 ID_RE = re.compile(r"^\[?[A-Za-z]?\d{0,3}[A-Za-z]?\]?$")
 JSON_PUNCT = set('[]{}",: \n\t')
@@ -139,8 +155,22 @@ def candidate_index(paths: list[str]) -> dict[str, list[dict]]:
 
 def student_info(c: dict) -> dict:
     return {"candidate_id": c["candidate_id"], "model": c["model"], "model_path": c["model_path"],
-            "decoding": c["decoding"], "chat_template": c.get("chat_template"),
-            "finish_reason": c["finish_reason"], "new_tokens": c["new_tokens"]}
+            "checkpoint": c.get("checkpoint"), "decoding": c["decoding"], "chat_template": c.get("chat_template"),
+            "finish_reason": c["finish_reason"], "new_tokens": c["new_tokens"],
+            "train_split": c.get("train_split")}
+
+
+def candidate_problem(c: dict, mode: str | None) -> str | None:
+    """Why a candidate may not be used: in production, a candidate without the provenance that
+    ties it to the student-train partition (train_split, scripts/student_candidates.py
+    --train-split) and to one checkpoint (checkpoint fingerprint) and decoding."""
+    if mode != "production":
+        return None
+    if not (c.get("train_split") or {}).get("train", {}).get("sha256"):
+        return "no train-split provenance"
+    if not c.get("checkpoint") or not (c.get("decoding") or {}).get("mode"):
+        return "no checkpoint or decoding provenance"
+    return None
 
 
 # ----------------------------------------------------------------------------- exact errors
@@ -260,17 +290,117 @@ def _unit_records(correct: str, student: str, hs: list[tuple], typs: list[str]) 
     return out
 
 
+_SPACE_RE = re.compile(r"[ \t\u00a0\u202f]+")
+TABLE_RULE_RE = re.compile(r"^\|?[\s:|-]+\|?$")
+
+
+def _ws(text: str, strict: bool) -> str:
+    """Text with insignificant whitespace normalised: runs of spaces (also no-break) as one
+    space, no spaces around line breaks; line breaks kept. `strict`: only the ends stripped."""
+    if strict:
+        return text.strip()
+    return "\n".join(_SPACE_RE.sub(" ", line).strip() for line in text.strip().split("\n"))
+
+
+def _json(text: str):
+    t = text.strip()
+    if t[:1] not in ("[", "{"):
+        return None
+    try:
+        return json.loads(t)
+    except json.JSONDecodeError:
+        return None
+
+
+def _canon_json(v, unordered: bool):
+    """A JSON value with object key order ignored and, when `unordered`, the order of the
+    top-level list (a selection, aligned pairs) ignored."""
+    if isinstance(v, dict):
+        return ("obj", tuple(sorted((k, _canon_json(x, False)) for k, x in v.items())))
+    if isinstance(v, list):
+        items = [_canon_json(x, False) for x in v]
+        return ("set", tuple(sorted(items, key=repr))) if unordered else ("list", tuple(items))
+    return v
+
+
+def _items(text: str, rendering: str) -> list[str] | None:
+    """The items of an unordered selection in a text rendering (ids, pair lines), or None."""
+    if rendering in ("ids", "id_sequence"):
+        return re.findall(r"[^\s,;]+", text)
+    if rendering in ("pair_lines", "quoted_items"):
+        return [_ws(x, False) for x in text.strip().split("\n") if x.strip()]
+    return None
+
+
+def canonical(text: str, *, rendering: str, unordered: bool, strict_ws: bool):
+    """The meaning of an answer for comparison: parsed JSON (key order ignored; a set when the
+    answer is unordered), table cells, the items of an unordered selection, or the text with
+    insignificant whitespace normalised."""
+    v = _json(text)
+    if v is not None:
+        return ("json", _canon_json(v, unordered))
+    if rendering == "markdown_table":
+        rows = [tuple(c.strip() for c in line.strip().strip("|").split("|")) for line in text.strip().split("\n")
+                if line.strip() and not TABLE_RULE_RE.match(line.strip())]
+        return ("table", tuple(rows))
+    if unordered and (items := _items(text, rendering)) is not None:
+        return ("items", tuple(sorted(items)))
+    return ("text", _ws(text, strict_ws))
+
+
+def _same_order(a: list, b: list) -> bool:
+    """The items a and b share are in the same relative order in both."""
+    sa, sb = set(map(repr, a)), set(map(repr, b))
+    return [repr(x) for x in a if repr(x) in sb] == [repr(x) for x in b if repr(x) in sa]
+
+
+def order_consistent(correct: str, student: str, *, rendering: str, unordered: bool) -> bool:
+    """Whether a token diff of the two answers shows only differences of meaning: object keys
+    both have are in the same order (recursively), and the items of an unordered selection both
+    have are in the same order. Otherwise a valid reordering would show as errors."""
+    c, s = _json(correct), _json(student)
+    if c is not None and s is not None:
+        def ok(x, y, top):
+            if isinstance(x, dict) and isinstance(y, dict):
+                return _same_order(list(x), list(y)) and all(ok(x[k], y[k], False) for k in x if k in y)
+            if isinstance(x, list) and isinstance(y, list):
+                if top and unordered:
+                    return _same_order([_canon_json(v, False) for v in x], [_canon_json(v, False) for v in y])
+                return all(ok(v, w, False) for v, w in zip(x, y))
+            return True
+        return ok(c, s, True)
+    if unordered:
+        ci, si = _items(correct, rendering), _items(student, rendering)
+        if ci is not None and si is not None:
+            return _same_order(ci, si)
+    return True
+
+
 def student_errors(correct: str, student: str, *, kind: str, rendering: str, ttype: str, source: str | None,
-                   bare: bool, max_errors: int) -> tuple[list[dict] | None, str]:
+                   bare: bool, max_errors: int, task_id: str | None = None) -> tuple[list[dict] | None, str]:
     """(error records of the student's answer against the correct answer, reason). None with
-    the reason when the answer cannot be assessed exactly (too many errors, errors that touch or
-    quote more than MAX_QUOTE_WORDS words, commentary the request allows)."""
+    the reason when the answer cannot be assessed exactly: an equivalent rendering of the correct
+    answer (parsed JSON with another key order or layout, the same selection in another order,
+    other whitespace: not an error, but not the canonical text either), a valid reordering mixed
+    with real differences, a change a free correction task may make (FREE_EDIT), too many errors,
+    errors that touch or quote more than MAX_QUOTE_WORDS words, commentary the request allows.
+    The differences are found on the raw text only after these checks, so every error is a
+    difference of meaning."""
     if student == correct:
         return [], "correct"
     if not student.strip():
         return None, "empty response"
+    unordered = ttype in UNORDERED_TYPES or task_id in UNORDERED_TASKS
+    opts = {"rendering": rendering, "unordered": unordered}
+    if canonical(correct, strict_ws=task_id in WHITESPACE_TASKS, **opts) == \
+            canonical(student, strict_ws=task_id in WHITESPACE_TASKS, **opts):
+        return None, "an equivalent rendering of the correct answer"
+    if not order_consistent(correct, student, **opts):
+        return None, "a valid reordering mixed with other differences"
     json_like = correct.lstrip()[:1] in "[{"
     edit = kind == EDIT and rendering in EDIT_RENDERINGS and source is not None
+    if task_id in FREE_EDIT and not edit:
+        return None, "a free correction task outside the corrected-text rendering"
     src_hunks = _source_hunks(correct, source) if edit else []
     mode = "word" if edit else compare_units(correct, rendering, ttype)
     # hunks separated by little in the response are one error: a space (corrections: two words
@@ -291,6 +421,8 @@ def student_errors(correct: str, student: str, *, kind: str, rendering: str, tty
                 typs.append(FORMAT)
             elif edit:
                 typs.append(_edit_typ(correct, student, h, src_hunks, source))
+                if typs[-1] == CHANGED and task_id in FREE_EDIT:
+                    return None, "a change the correct answer does not make (possibly a valid alternative correction)"
             else:
                 typs.append(_generic_typ(correct, student, h, json_like and mode == "word", ttype))
         try:
@@ -338,7 +470,9 @@ class StudentResponseSampler(UpstreamSampler):
         if spec.get("assess") not in ("exact", "semantic"):
             raise SpecError(f"{task['id']}: sampler {self.name} needs assess: exact | semantic")
 
-    def _eligible(self, spec, c, rec) -> bool:
+    def _eligible(self, spec, c, rec, mode=None) -> bool:
+        if training_problem(rec) or candidate_problem(c, mode):
+            return False
         if spec.get("models") and c["model"] not in spec["models"]:
             return False
         if spec.get("decoding") and c["decoding"]["mode"] != spec["decoding"]:
@@ -365,7 +499,7 @@ class StudentResponseSampler(UpstreamSampler):
                                  ttype=p.cat.task(rec["task_id"])["canonical_target"]["type"],
                                  source=ex["_shown"]["input"].get("text"),
                                  bare=perturb.bare_clause(format_clause(p, ex)),
-                                 max_errors=int(spec.get("max_errors", 5)))
+                                 max_errors=int(spec.get("max_errors", 5)), task_id=rec["task_id"])
         return None if errs is None else (ex, errs)
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -373,9 +507,10 @@ class StudentResponseSampler(UpstreamSampler):
         cands = candidate_index(list(spec["candidates"])).get(doc["id"])
         if not cands:
             return None
+        mode = getattr(ctx, "mode", None)
         recs = {r["record_id"]: r for r in upstream_index(spec["from_runs"], spec.get("from_tasks"), p,
-                                                          getattr(ctx, "mode", None)).get(doc["id"], [])}
-        cands = [c for c in cands if c["record_id"] in recs and self._eligible(spec, c, recs[c["record_id"]])]
+                                                          mode).get(doc["id"], [])}
+        cands = [c for c in cands if c["record_id"] in recs and self._eligible(spec, c, recs[c["record_id"]], mode)]
         if not cands:
             return None
         rng = ctx.rng(task["id"], self.salt, doc["id"])
@@ -582,7 +717,9 @@ class StudentAssessment(TeacherGenerator):
               "the corrected response is built from the quote -> fix replacements; an omission's insertion "
               "comes from the teacher's corrected text, which may differ from them only by insertions")
     limitations = ("one teacher's judgement (silver), calibrated on a sample against a stronger judge",
-                   "the reference answer is shown and may bias the teacher towards its content")
+                   "the reference answer is shown and may bias the teacher towards its content",
+                   "a 'correct' (no error) verdict has no independent check: it is marked uncertain, not projected "
+                   "to eval.refine by default, and the route is refused in production until calibrated")
 
     def generation(self):
         return {**super().generation(), "label_quality": "silver"}
@@ -605,15 +742,19 @@ class StudentAssessment(TeacherGenerator):
         return a
 
     def combine(self, inst, values):
-        a = values["main"]
+        a = {**values["main"], "uncertain": values["main"]["verdict"] == "correct"}
         return {"fields": SEMANTIC_FIELDS, "records": records_of(a), "assessment": a}
 
     def validate(self, rec, target):
         p = []
         a = target.get("assessment") or {}
         resp = rec["input"]["response"]
+        if (rec.get("provenance") or {}).get("mode") == "production":
+            p.append("the semantic student assessment is smoke-only until it is calibrated (#36)")
         if a.get("verdict") not in VERDICTS:
             p.append("no verdict")
+        if a.get("uncertain") is not (a.get("verdict") == "correct"):
+            p.append("a teacher's 'correct' verdict must be marked uncertain")
         if target.get("records") != records_of(a):
             p.append("the records are not the assessment's errors")
         for e in a.get("errors") or []:
@@ -629,7 +770,9 @@ class StudentAssessment(TeacherGenerator):
 class RefineFromAssessment(UpstreamSampler):
     """eval.refine (route student_teacher) from an accepted assessment of the same run
     (from_task eval.response_errors): the request, the student's response and, with feedback
-    given, the teacher's feedback sentences."""
+    given, the teacher's feedback sentences. An uncertain assessment (a teacher's 'correct'
+    verdict, which no exact check confirms) is not projected (its target would keep a response
+    that may be flawed) unless the spec says include_uncertain: true."""
     name = "refine_from_assessment"
     version = VERSION
 
@@ -641,6 +784,8 @@ class RefineFromAssessment(UpstreamSampler):
     def make_derived(self, ctx, task, spec, rec, stratum):
         a = (rec.get("target") or {}).get("assessment")
         if a is None or rec["parameters"].get("candidate") != "student":
+            return None
+        if a.get("uncertain", a.get("verdict") == "correct") and not spec.get("include_uncertain"):
             return None
         prim = next(s for s in rec["sources"] if s["role"] in ("main", "context"))
         params = ctx.parameters(task, spec, ctx.pool.get(prim["doc_id"]),

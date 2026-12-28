@@ -144,15 +144,29 @@ what small student models actually answer, so the evaluation and correction data
 realistic errors, correct answers worded by a student and valid alternatives.
 
 **Candidates.** `student_candidates.py prompts` takes accepted records of training runs on the
-train split (never held-out compositions, `comp.ocr_extract_normalize`, `comp.translate_extracted`
-or benchmark items), a stratified sample per task, and presents each exactly as `responses.py`
-does (a localizable rendering; seed and epoch recorded). `student_candidates.py generate` (the
+train split, a stratified sample per task, and presents each exactly as `responses.py` does (a
+localizable rendering; seed and epoch recorded). Only records of the actual student-train
+partition are used: `--train-split` (required) names the split directory of `czech-train split`
+(#135: `split.json`, `train.jsonl`, `validation.jsonl`, `validation_new.jsonl`) or its
+`train.jsonl`. Every source of a record (main, context and auxiliary inputs) and of a
+demonstration of its presented example must have its split key (component without the `base:`
+prefix, as `czech_train.data.unit_key`) among the sources of `train.jsonl`, and neither its key nor
+its document may occur in a validation file; a `split.json` with an unclean audit is refused.
+Held-out compositions and held-out evaluation runs are refused through the shared guard
+(`czech_gen.heldout.training_problem`); benchmark documents are excluded by the upstream runs'
+`exclusions`. Each prompt row records the split files read and their sha256 (`train_split`).
+`student_candidates.py generate` (the
 vLLM environment) lets every student answer every request with its training chat template
 (`apply_chat_template(..., enable_thinking=False)`, then tokenized without special tokens, as in
 `scripts/fluency_eval.py`). A candidate row keeps the request, the correct answer, the rendering,
-the presentation seed/epoch and version, the model and its path, the decoding settings, the output,
-the finish reason and the token counts. The `student_response` sampler re-presents the upstream
-record and refuses a candidate whose request, correct answer or rendering no longer match. The
+the presentation seed/epoch and version, the train-split provenance, the model, its path and a
+checkpoint fingerprint (config, tokenizer config, weight file names, sizes and first/last MiB), the
+decoding settings, the chat template, the output, the finish reason and the token counts. A cached
+row is reused only when its checkpoint, decoding settings, chat template, request and train split
+match the current run; any mismatch stops `generate` (write to a new directory). The
+`student_response` sampler re-presents the upstream record and refuses a candidate whose request,
+correct answer or rendering no longer match, a record the held-out guard refuses, and in production
+mode a candidate without train-split and checkpoint/decoding provenance. The
 response's `derived` entry is `generator: student`, `method: student_model`, with the student
 information and the upstream record. Parameters `candidate: student` and `error_scheme` (exact |
 semantic) mark these records (catalogue defaults: perturbation, exact). Spec keys: `from_runs`,
@@ -163,8 +177,21 @@ document's candidates has some).
 **Exact assessment** (`assess: exact`, error_scheme exact). Only upstream tasks with one correct
 answer and a gold target (`EXACT`: synthetic corrections, selections, segmentation, UD-derived
 morphology and syntax, metadata, format conversion, record operations; not seg.reorder,
-corr.grammar_correct, gen.infill, query rewriting or rule-based extraction that may be
-incomplete). The student's answer is compared with the correct one by units: words for running
+corr.grammar_correct, morph.agreement_transform (assessed semantically), ext.text_diff (a change can
+be divided into hunks in more than one way), gen.infill, query rewriting or rule-based extraction
+that may be incomplete). Before any diff the answers are compared by meaning (`canonical`): parsed
+JSON with key order and layout ignored, markdown table cells, an unordered selection (item_selection,
+seg.unit_align pairs) as a set, text with runs of spaces (also no-break) and spaces at line ends
+normalised (not for corr.whitespace_hyphenation, seg.split, seg.structure_restore, where whitespace
+is the answer). An equivalent rendering is not an error, but not the canonical text either, so the
+candidate is not used; nor is one where object keys or selected items both answers share are in
+another order and other differences exist (a token diff would report the valid reordering as
+errors). Free correction tasks (`FREE_EDIT`: corr.spelling_correct, corr.ocr_correct,
+corr.punctuation_restore, corr.artifact_cleanup), whose input may hold real errors the gold keeps,
+are assessed only in the corrected-text rendering, and a candidate that changes text the gold keeps
+from the input (a possibly valid alternative correction) is not used. On the third-campaign
+candidates this removes 50 corrected-text answers (31 of corr.punctuation_restore) and the
+other renderings of these tasks. The student's answer is compared with the correct one by units: words for running
 text, single labels, identifiers and one JSON object; lines for other multi-line answers and
 labels; objects for JSON arrays of objects. Each differing region is one error (regions separated
 only by a space, or within a line by up to three non-word characters, are merged, so "1900–1944"
@@ -203,10 +230,14 @@ from the quote → fix replacements; an omission's insertion is taken from the t
 text, which may differ from the replacements only by insertions; the result may not contain a
 new repeated word, space before punctuation or conjunction before punctuation (a fix that does not
 fit its quote). The target is the records (`typ`, `uryvek`, `spravne`) plus the `assessment`.
+The route is smoke-only until calibrated: the generator refuses production records. A "correct"
+(no error) verdict has no independent check (no exact answer exists for these tasks), so the
+assessment marks it `uncertain: true`; there is no second judge per record.
 
 **Refinement projection** (`eval.refine`, route `student_teacher`, `from_task:
 eval.response_errors`): the corrected response (flawed), the response itself (correct; feedback
-none only), or the canonical upstream answer (unusable: no local fix exists). With feedback given,
+none only; only with `include_uncertain: true`, since the verdict is uncertain), or the canonical
+upstream answer (unusable: no local fix exists). With feedback given,
 the feedback is the teacher's sentences, one per error. Silver, `n_errors` = the teacher's count.
 
 **Presentation.** The error-type clause of eval.response_errors is chosen per generator
@@ -492,7 +523,8 @@ follows the claims pattern (sample, teacher-run, sample again for the refine pro
   its perturbations appear, so another valid answer is never shown. Real student responses
   (`candidate: student`) complement them; only their teacher route shows valid alternatives.
 - **Student route:** the exact assessment is only as good as the "one correct answer" assumption
-  (a punctuation or segmentation variant that is also acceptable counts as an error); answers with
+  (equivalent renderings, reorderings and free corrections are skipped, but a segmentation or
+  diacritics variant that is also acceptable still counts as an error); answers with
   many errors are dropped, so the hardest failures are under-represented. The teacher route is one
   teacher's silver judgement that misses subtle meaning errors (calibration above) and sees the
   upstream answer, which may bias it towards that answer's content. Claim alignment and pairwise
