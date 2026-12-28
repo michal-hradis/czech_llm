@@ -411,3 +411,9 @@ seeds:
     11: {when: {text_type: [web_article]}}
     12: {when: {text_type: [web_article]}}
     13: {when: {text_type: [web_article, news_article], given: [title]}}
+  ext.entity_normalize:
+    0: {when: {mode: [all_mentions], entity_type: [all]}, states: [entity_type]}
+    1: {when: {mode: [all_mentions]}}
+    2: {when: {mode: [all_mentions]}}
+    3: {when: {mode: [given_mention]}}
+    4: {when: {mode: [given_mention]}}

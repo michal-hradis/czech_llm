@@ -54,6 +54,8 @@ labels:
   lead: {labels: [Perex, Perex článku, Úvodní odstavec], tag: perex}
   texts: {labels: [Pasáže, Texty, Úryvky], tag: pasaze}
   documents: {labels: [Dokumenty, Zápisy, Texty], tag: dokumenty}
+  entity_records: {labels: [Kandidáti, Záznamy, Možné entity], tag: kandidati}
+  sources: {labels: [Zdroje, Podklady, Záznamy a texty], tag: zdroje}
 
 # displayed identifiers of items and candidates: the scheme is drawn per example, the canonical
 # ids of the record never change (czech_gen/present/ids.py)

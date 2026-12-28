@@ -1,0 +1,17 @@
+# ext.entity_normalize, route synthetic (#14): template sentences about people of the explicit
+# declension table (rename.py) with neutral fillers; the normalized form is the table nominative.
+#   uv run --extra dev czech-gen sample/generate/validate --config configs/generation/det_entity_normalize_synthetic.yaml --out $G/det-14-entnorm-syn
+name: det-14-entnorm-syn
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1415
+tasks:
+  ext.entity_normalize:
+    n: 200
+    route: synthetic
+    sampler: synthetic_entity_mentions
+    generator: synthetic_entity_normalize
+    length_words: [10, 250]
+    given_share: 0.35

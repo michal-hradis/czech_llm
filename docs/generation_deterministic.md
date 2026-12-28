@@ -1088,6 +1088,99 @@ that the brief does not give, so the student also learns to supply plausible det
 limitations). Wikipedia and web text may be in the base model's pre-training data. Documents used by
 `prod-export-v4` for other tasks are not avoided.
 
+## Entities: normalization, linking and consolidation (#14)
+
+Three tasks of #14 section 1, all with checkable targets. Run configs:
+`configs/generation/det_entities.yaml` (the three default routes),
+`det_entity_normalize_synthetic.yaml` (synthetic normalization) and `entity_link_checked.yaml`
+(the teacher check of the linking route).
+
+**`ext.entity_normalize`** (`czech_gen/det/entity_normalize.py`). The answer gives each mention
+as written (verbatim, value-span anchored) and its normalized form, the name in the nominative.
+The normalized form is not an identity: two people called Jan Novák share it.
+
+* Route default (`ud_entity_mentions` → `ud_entity_normalize`, annotation). Real UD passages.
+  A mention is a maximal run of UD `NameType` tokens. Its type is osoba when the run has only
+  Giv/Sur values and proper nouns, místo when it has only Geo values. A run of adjectives only
+  (Millova, Masarykova) is a possessive, not a mention. Runs with Oth, Pro, Com or mixed values
+  have unknown type.
+* How the normalized form is chosen:
+  1. a nominative mention is its own normalized form;
+  2. otherwise, the nominative attested in the pool's UD documents for a run with the same
+     lemmas, parts of speech, gender and number, when exactly one spelling is attested (an
+     all-capitals variant is ignored);
+  3. otherwise, for a person, each token's attested nominative.
+  The attestation is a `reference` source of the record, and validation re-reads it. Lemmas are
+  never joined: that would give "Karlův Vary" or "Novák" for Nováková.
+* Mentions that are left out:
+  * runs that continue a longer name (Ústí | nad Labem; Jan | z Rožmberka);
+  * plural person mentions;
+  * mentions without a single attested nominative.
+  An all_mentions passage needs every requested mention resolved and no name of unknown type.
+  Organizations are not generated, because their NameType annotation is incomplete.
+* Modes: all_mentions lists every distinct mention of `entity_type` all / person / place. When
+  there is none, the answer is `[]`, and the passage then has names of another type (spec
+  `no_match_share`). given_mention quotes one mention; spec `nominative_share` controls how
+  often that mention is already nominative.
+* Route `synthetic` (`synthetic_entity_mentions` → `synthetic_entity_normalize`). The
+  case-diverse rename.py templates about people of its declension table, with neutral fillers.
+  A full-name mention normalizes to the full name and a surname mention to the surname.
+
+**`ext.entity_link`** (`czech_gen/det/entity_link.py`, `teacher_ext/entity_link.py`). A mention
+in a passage and 2–6 candidate records (opaque ids). The answer is the matching id, or none.
+
+* Candidates are the first sentences of pool Wikipedia articles. They share a title apart from
+  the qualifier (same_title, places and buildings only, by the first sentence), or they are
+  people (life dates in the first sentence) who share a surname (same_surname).
+* The passage is a later paragraph of one candidate's article that mentions its own subject:
+  * a person's surname stem, optionally with the given name. The occurrence is skipped when a
+    different capitalized word precedes it, when it is followed by "&" or another capitalized
+    word, or when it comes after firm, street or prize words;
+  * or the exact title of a place, not at a sentence start.
+* Gold is the article identity. With match=none the article is removed from the candidates, and
+  people may be added for small groups.
+* The default route does not check that the context supports the choice. The `teacher_checked`
+  route asks the teacher the same question without the gold. A malformed answer is retried.
+  Any answer other than the gold (a different id, "none" for a present match, "unclear") skips
+  the item and never relabels it.
+
+**`sem.consolidate`** (`czech_gen/det/consolidate.py`). A bundle of 2–5 sources with fixed ids,
+drawn in code: key-value records and/or template passages about a person or an association,
+optionally plus one source about a similar entity (same surname, a relative, another
+association of the same kind). The facts are:
+
+* duplicated in other wording (12. března 1874 / 12. 3. 1874 / ISO; v Plzni / Plzeň);
+* spread over sources (each field in 1–3 sources, 0–2 fields in none);
+* in conflict on 0–2 single-valued fields only (birth date and place, death date, founding
+  year). Occupation, residence, chairman, membership and activity can legitimately change over
+  time.
+
+The target has one record per field: údaj, hodnota (ISO dates, nominatives, digits), zdroje
+and stav (shoda / jeden zdroj / rozpor / neuvedeno). A conflict gives one record per value with
+its sources, and no value is picked. Distractor sources are never cited. The answer is `[]`
+when no source is about the entity. Validation re-renders every source from the recipe's facts
+and recomputes the target.
+
+**Trial on v0.3 train (bench-0.2 exclusions).**
+
+| Task | Route | Accepted | Rejected | Skipped | Mix |
+|---|---|---|---|---|---|
+| `ext.entity_normalize` | default | 300 | 0 | 0 | 164 all_mentions (35 with an empty answer), 136 given_mention. 285 of the main sources are noncommercial PDT-C/FicTree, 15 allowed. Of the 422 mention records, 204 are inflected and 218 nominative. |
+| `ext.entity_normalize` | synthetic | 200 | 0 | 0 | 130 all_mentions, 70 given_mention |
+| `ext.entity_link` | gold | 300 | 0 | 0 | present 244, none 56; same_surname 244, same_title 56 |
+| `ext.entity_link` | teacher_checked (Gemma 4 31B, OpenRouter) | 293 | 0 | 18 | The 18 skipped are 12 "none", 5 another id and 1 "unclear". Cost about $0.06. |
+| `sem.consolidate` | synthetic | 300 | 0 | 0 | 147 person, 153 association; 173 with conflicts, 187 with a distractor |
+
+The pool's Wikipedia groups are small: 27k documents gave 311 linking instances, which is close
+to everything available. Linking therefore needs more candidate sources before it can scale.
+
+**Not done yet.**
+* Aliases, historical spellings and alternative place names: there is no verified
+  correspondence list.
+* Ambiguous linking contexts: there is no checkable gold.
+* Teacher consolidation of real retrieved documents (#35).
+* Linking candidates other than Wikipedia first sentences.
+
 ## Not generated here, and other limits
 
 Each of the following is a known gap. For each one, the sampler refuses a configuration it

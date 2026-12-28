@@ -883,6 +883,42 @@ tasks:
     unstated: {n_edits: "the text shows the tags; there may be none"}
     input: [{field: text, kind: text}]
 
+  ext.entity_normalize:
+    empty: {mode: [all_mentions]}
+    partition: {mode: [all_mentions, given_mention]}
+    stated:
+      - param: entity_type
+        when: {mode: [all_mentions], entity_type: [all]}
+        text: ["Jde o jména osob i míst.", "Uveď osoby i místa."]
+      - param: entity_type
+        when: {mode: [all_mentions], entity_type: [person]}
+        text: ["Vypiš pouze jména osob, místa vynech.", "Zajímají mě jen osoby."]
+      - param: entity_type
+        when: {mode: [all_mentions], entity_type: [place]}
+        text: ["Vypiš pouze názvy míst, osoby vynech.", "Zajímají mě jen místa."]
+    unstated: {n_mentions: the input shows it}
+    input_placeholders: [mention]
+    input: [{field: text, kind: text}]
+
+  ext.entity_link:
+    empty: true
+    partition: {}
+    stated: []
+    unstated: {match: the answer, group: provenance of the candidates, n_candidates: the input shows it}
+    input_placeholders: [mention]
+    input: [{field: text, kind: text}, {field: candidates, kind: entity_records}]
+    shuffle: true
+
+  sem.consolidate:
+    empty: true
+    partition: {}
+    stated: []
+    unstated: {entity_kind: the input shows it, source_format: the input shows it, entity_present: the answer,
+               n_sources: the input shows it, conflicts: the answer, distractor: the answer}
+    input_placeholders: [entity, fields]
+    input: [{field: sources, kind: sources}]
+    fixed_ids: true
+
   rw.entity_replace:
     empty: true
     partition: {}

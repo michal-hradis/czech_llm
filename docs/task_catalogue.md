@@ -4,15 +4,15 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**127 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**130 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
 | [morphology](#morphology) | 12 | 5 | 4 |
 | [correction](#correction) | 18 | 8 | 9 |
-| [extraction](#extraction) | 15 | 6 | 5 |
+| [extraction](#extraction) | 17 | 6 | 5 |
 | [retrieval](#retrieval) | 14 | 6 | 5 |
-| [semantics](#semantics) | 8 | 3 | 3 |
+| [semantics](#semantics) | 9 | 3 | 3 |
 | [discourse](#discourse) | 12 | 5 | 3 |
 | [rewriting](#rewriting) | 10 | 2 | 1 |
 | [summarization](#summarization) | 7 | 4 | 3 |
@@ -22,9 +22,9 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 5 | 4 | 0 |
 
-Generation method: annotation 7, deterministic 32, hybrid 72, teacher 15, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 42, reference+judge 12, reference+silver 8, silver 40, silver+judge 9.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 5, `labels` 19, `ordering` 1, `ranking` 1, `records` 22, `segmentation` 3, `spans` 13, `text` 23, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 9, deterministic 33, hybrid 72, teacher 15, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 45, reference+judge 12, reference+silver 8, silver 40, silver+judge 9.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 6, `labels` 19, `ordering` 1, `ranking` 1, `records` 24, `segmentation` 3, `spans` 13, `text` 23, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -1936,6 +1936,8 @@ Extracting information that is present in the source, in the source's exact word
 | [`ext.relations`](#extrelations--extrakce-vztahů-a-atributů-entit) | Extrakce vztahů a atributů entit | 2 | `records` | hybrid |  |
 | [`ext.events`](#extevents--extrakce-událostí) | Extrakce událostí | 1 | `records` | teacher | ✓ |
 | [`ext.coreference`](#extcoreference--zmínky-o-entitě-a-koreference) | Zmínky o entitě a koreference | 2 | `spans` | hybrid |  |
+| [`ext.entity_normalize`](#extentity_normalize--normalizace-pojmenovaných-entit-na-základní-tvar) | Normalizace pojmenovaných entit na základní tvar | 2 | `records` | annotation |  |
+| [`ext.entity_link`](#extentity_link--propojení-zmínky-s-entitou-výběr-ze-záznamů) | Propojení zmínky s entitou (výběr ze záznamů) | 2 | `item_selection` | annotation |  |
 | [`ext.metadata`](#extmetadata--extrakce-metadat-dokumentu) | Extrakce metadat dokumentu | 1 | `records` | hybrid | ✓ |
 | [`ext.statements`](#extstatements--extrakce-tvrzení-faktů-názorů-a-argumentů) | Extrakce tvrzení, faktů, názorů a argumentů | 2 | `spans` | teacher |  |
 | [`ext.atomic_claims`](#extatomic_claims--rozklad-textu-na-jednoduchá-tvrzení) | Rozklad textu na jednoduchá tvrzení | 1 | `records` | teacher |  |
@@ -2223,6 +2225,119 @@ Output:
 **Limitations:** PDT-C is CC BY-NC-SA (licence status verify). Czech pro-drop means many references have no surface span; recall metrics count only surface mentions. Possessive pronouns ("Jeho") are mentions; reflexives ("svých") are excluded by convention because they are bound syntactically, which is stated in the teacher prompt and the judge rubric.
 
 Related: `ext.ner`, `rw.anonymize`, `seg.discourse_relation`
+
+### `ext.entity_normalize` – Normalizace pojmenovaných entit na základní tvar
+
+Give named-entity mentions of a passage (people and places) as written (verbatim, with offsets) together with their normalized base form (the name in the nominative), for every mention of the requested types or for one quoted mention (#14). The normalized name keeps the referent's name as it is; it is not an identity (two people named Jan Novák share it), which is ext.entity_link.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `text`: passage of 1-12 sentences (10-250 words); `mention`: mode given_mention: the mention to normalize, verbatim from the passage (part of the instruction) |
+| Sources | resources: `ud_czech`, `dataset_contemporary`; select: requires: ud_annotation; unit: passage; length: 10–250 words. Route ud_gold: consecutive sentences of one UD Czech document; mentions and their types come from the UD NameType annotation, normalized forms from nominatives attested for the same name in the pool's UD documents. Route synthetic: template sentences about people of the explicit declension table of rw.entity_replace (czech_gen/det/rename.py). |
+| Canonical target | `records` – Fields text (the mention exactly as written, value_span-anchored; a repeated mention is listed once, at its first occurrence), normalizovano (the name in the nominative of the mention's number: Karlových Varech -> Karlovy Vary, Jany Novákové -> Jana Nováková, pana Nováka -> Novák; a mention already in the nominative is its own normalized form) and typ (osoba, místo). Only what is written is normalized: a surname alone stays a surname, titles and functions are outside the mention. The list is empty when the passage has no mention of the requested types. |
+| Representations | **json** (default), json_object, markdown_table, lines |
+| Generation | **annotation** – Mentions are maximal runs of UD NameType tokens (PROPN and adjectival name parts) of one passage; osoba = only Giv/Sur values, místo = only Geo. The normalized form is the mention itself when it is nominative, else the single nominative spelling attested for a run with the same lemmas, parts of speech, gender and number in the pool's UD documents, else (people) the concatenation of each token's single attested nominative. Lemma concatenation is never used (Karlův Vary, Novák for Nováková). Runs that continue a longer name (Ústí nad Labem), plural person mentions and mentions without a single attested nominative are left out; all_mentions passages need every requested mention resolved and no name of unknown type (czech_gen/det/entity_normalize.py). |
+| Route `synthetic` | **deterministic** – Template sentences (all seven cases, titles, addresses) about a person and 0-3 distractor people of the explicit declension table (rename.py), with neutral filler sentences; the normalized form is the table's nominative of the same form (full name or surname). The sampled document is only the sampling unit. |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `mode` (all_mentions, given_mention) – all_mentions = every distinct mention of the requested types, in order of first occurrence; given_mention = only the quoted mention; `entity_type` (all, person, place) – the requested types: all = people and places; organizations are not generated (their UD annotation is incomplete); `n_mentions` (0-8) – records in the target (0: no mention of the requested type, names of another type only)
+
+**Validation:** target – mentions re-derived from the UD annotation; every attested nominative re-read from its reference document; all_mentions lists every distinct requested mention; mention texts equal the source at their value spans. Format – schema valid; verbatim fields in source. Metric – record-level exact match on (text; normalizovano; typ); normalization accuracy on matched mentions; over-normalization rate on nominative mentions.
+
+**Empty / no-change cases:** No mention of the requested type while names of another type occur: []. A mention already in the nominative: normalizovano equals text. (share 0.1)
+
+**Instruction seeds:**
+
+- „Vypiš z textu jména osob a míst. U každého uveď tvar, v jakém se v textu vyskytuje, a jeho základní tvar (1. pád).“ *(explicit_output)*
+- „Převeď jména z textu do základního tvaru (1. pád) a ke každému připiš, jak je napsané v textu.“ *(terse)*
+- „Potřebuju seznam jmen z tohoto textu: jak jsou napsaná v textu a jak zní v prvním pádě.“ *(user_request)*
+- „Jaký je základní tvar jména „{mention}“ z následujícího textu?“ *(terse)*
+- „Převeď jméno „{mention}“, které se vyskytuje v textu, do 1. pádu. Jméno neměň, pouze ho uveď v základním tvaru.“ *(descriptive)*
+
+**Example 1** (representation `json`; mode: all_mentions; entity_type: all; n_mentions: 3):
+
+```text
+Lázeňská sezona v Karlových Varech začala koncertem, na kterém vystoupila Jana Nováková z Plzně.
+```
+
+Output:
+
+```text
+[{"text": "Karlových Varech", "normalizovano": "Karlovy Vary", "typ": "místo"}, {"text": "Jana Nováková", "normalizovano": "Jana Nováková", "typ": "osoba"}, {"text": "Plzně", "normalizovano": "Plzeň", "typ": "místo"}]
+```
+
+**Example 2** (representation `json_object`; mode: given_mention; entity_type: person; n_mentions: 1):
+
+```text
+{
+ "text": "Starosta poděkoval Petru Svobodovi za odvedenou práci.",
+ "mention": "Petru Svobodovi"
+}
+```
+
+Output:
+
+```text
+{"text": "Petru Svobodovi", "normalizovano": "Petr Svoboda", "typ": "osoba"}
+```
+
+**Limitations:** Coverage follows the UD NameType annotation (PDT-C, CAC, FicTree, PUD; PDT-C and FicTree are CC BY-NC-SA, tracked per record): organizations and names written with common nouns (Národní divadlo, Česká republika) are not mentions here, and passages with names of unknown type are not used for all_mentions. Normalized forms need an attested nominative in the pool, so rare inflected names are skipped rather than guessed; an attested spelling can still be a different person's or place's name with the same lemmas (the form is the same). Aliases, historical spellings and alternative place names (Holomouc / Olomouc) are not generated yet: no verified correspondence list is available. The synthetic route covers only the regular names of the declension table.
+
+Related: `ext.ner`, `ext.entity_link`, `morph.lemmatize`, `rw.entity_replace`, `comp.ocr_extract_normalize`
+
+### `ext.entity_link` – Propojení zmínky s entitou (výběr ze záznamů)
+
+Given a mention in context and a few candidate identity records (an identifier and a short description of each), select the record the mention refers to, or say that none of them fits (#14). Candidates share the name or surname, so the context has to decide; a matching name alone is not an identity.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / medium |
+| Inputs | `text`: passage of 15-200 words containing the mention; `mention`: the mention, verbatim from the passage (part of the instruction); `candidates`: 2-6 candidate records: an identifier and the first sentence of the entity's encyclopedia entry |
+| Sources | resources: `dataset_contemporary`; select: source: wikipedia; genre: encyclopedic; unit: multi_document; length: 15–200 words. Wikipedia articles of the pool: people sharing a surname (detected from the title and the life dates of the first sentence) and articles sharing a title apart from the parenthesized qualifier (Jiří Burian (politik ODS) / (hudebník), churches of one dedication in different places). The passage is a later paragraph of one article that mentions its own subject; the candidates are the first sentences of the articles of the group (and other people for no-match items). |
+| Canonical target | `item_selection` – selected = [the id of the candidate record of the article the passage comes from], or [] when it is not among the candidates. Candidate ids are opaque and their order is drawn per record. |
+| Representations | **ids** (default), json_ids |
+| Generation | **annotation** – Gold identity from the article structure: the passage is a later paragraph (never the first one, never overlapping the candidate sentence) of the article whose subject the mention names (a person: a form of the surname, optionally with the given name; other articles: the exact title without the qualifier, not at a sentence start), so the mention refers to that article's subject. Distinct articles are distinct entities. Whether the passage contains enough evidence to choose is not checked by this route (czech_gen/det/entity_link.py). |
+| Route `teacher_checked` | **teacher** – The same instances and gold answer; a teacher answers the linking question without the gold, and only records where it picks the gold candidate (or, for match=none, says that none fits) are kept, so the context is shown to be sufficient for a capable reader. The answer is never the teacher's choice alone: a disagreement skips the item instead of changing the label. |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `match` (present, none) – none = the article the mention refers to is not among the candidates (the other candidates share the name or surname): the answer is no candidate; `group` (same_surname, same_title) – how the candidates were chosen: people with the same surname, or articles with the same title apart from the qualifier; `n_candidates` (2-6)
+
+**Validation:** target – the selected id is the candidate whose source is the passage's article; empty for match=none; the passage does not overlap the candidate sentences. Format – ids from the candidates. Metric – accuracy; accuracy on match=none items; accuracy per group.
+
+**Empty / no-change cases:** The entity is not among the candidates although others share its name: Žádný / []. (share 0.2)
+
+**Instruction seeds:**
+
+- „Ke které z uvedených osob nebo entit se vztahuje zmínka „{mention}“ v textu? Pokud k žádné, odpověz, že žádná neodpovídá.“ *(descriptive)*
+- „Urči, který záznam odpovídá zmínce „{mention}“ v textu.“ *(terse)*
+- „V textu se píše o „{mention}“. Kterého z kandidátů se to týká? Rozhoduj podle souvislostí v textu, ne jen podle shody jména.“ *(explicit_output)*
+- „Mám v textu zmínku „{mention}“ a několik záznamů ze seznamu. Který z nich to je? Když žádný nesedí, napiš to.“ *(user_request)*
+
+**Example 1** (representation `json_ids`; match: present; group: same_title; n_candidates: 2):
+
+```text
+{
+ "text": "Po maturitě studoval Mráček hru na housle na pražské konzervatoři a později působil jako koncertní mistr orchestru.",
+ "mention": "Mráček",
+ "candidates": {
+  "k1a2b3c": "Jan Mráček (1878–1949) byl český houslista a hudební pedagog.",
+  "k4d5e6f": "Jan Mráček (* 1950) je český rytec a grafik."
+ }
+}
+```
+
+Output:
+
+```text
+["k1a2b3c"]
+```
+
+**Limitations:** Only Wikipedia articles of the pool (28k), so candidate groups are small (about 170 surname groups and 290 title groups) and dominated by people, churches and places; descriptions are first sentences, not structured records with aliases. The gold route does not check that the passage contains enough evidence (the teacher_checked route does, which biases items towards easier contexts). Genuinely ambiguous contexts are not labelled (no checkable gold); a later paragraph can occasionally mention a relative with the same surname, which the mention rule and the teacher check reduce but do not exclude.
+
+Related: `ext.entity_normalize`, `ext.coreference`, `ret.relevance_classify`, `sem.consolidate`
 
 ### `ext.metadata` – Extrakce metadat dokumentu
 
@@ -3719,6 +3834,7 @@ Judging meaning relations between texts and within a text: equivalence, entailme
 | [`sem.claim_verify`](#semclaim_verify--ověření-tvrzení-podle-dodaných-textů) | Ověření tvrzení podle dodaných textů | 1 | `verdict` | hybrid | ✓ |
 | [`sem.version_diff`](#semversion_diff--věcné-rozdíly-mezi-verzemi-textu) | Věcné rozdíly mezi verzemi textu | 1 | `records` | hybrid | ✓ |
 | [`sem.shared_unique`](#semshared_unique--společné-odlišné-a-chybějící-informace) | Společné, odlišné a chybějící informace | 2 | `text_list` | hybrid |  |
+| [`sem.consolidate`](#semconsolidate--sloučení-informací-o-entitě-z-více-zdrojů) | Sloučení informací o entitě z více zdrojů | 2 | `records` | deterministic |  |
 | [`sem.temporal_causal`](#semtemporal_causal--časové-a-příčinné-vztahy-mezi-událostmi) | Časové a příčinné vztahy mezi událostmi | 2 | `labels` | hybrid |  |
 | [`sem.assertion_status`](#semassertion_status--status-výpovědi-fakt-popření-možnost-podmínka-názor-citace) | Status výpovědi (fakt, popření, možnost, podmínka, názor, citace) | 2 | `labels` | hybrid |  |
 | [`sem.multi_passage_qa`](#semmulti_passage_qa--otázky-vyžadující-více-vět-nebo-pasáží) | Otázky vyžadující více vět nebo pasáží | 2 | `grounded_answer` | hybrid |  |
@@ -4050,6 +4166,59 @@ Output:
 **Limitations:** Fact granularity is not unique; evaluation matches facts with a judge rather than exactly.
 
 Related: `sem.version_diff`, `sum.focused`, `sem.multi_passage_qa`
+
+### `sem.consolidate` – Sloučení informací o entitě z více zdrojů
+
+Merge what several sources (records or short passages) say about one named entity into one record per field, with the ids of the sources behind each value, keeping duplicates in other wording together, complementary fields from different sources, conflicting values side by side with their sources (no winner is chosen), fields no source gives as missing, and ignoring sources about a similar but different entity (#14).
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / high |
+| Inputs | `entity`: the entity's name in the nominative (part of the instruction); `fields`: the fields to fill, comma-separated (part of the instruction); `sources`: 2-5 sources with fixed ids (Z1.., A.., 1..): key-value records and/or passages of 1-6 sentences |
+| Sources | resources: `dataset_contemporary`; select: source: wikipedia; unit: multi_document; length: 15–300 words. Route synthetic: the bundle is drawn in code from explicit tables (the rename.py name table, towns with their locatives, occupations, invented associations); the sampled document is only the sampling unit (none of its text is used). Real retrieved documents with teacher-assisted consolidation are a later route. |
+| Canonical target | `records` – One record per field of the schema, in schema order: údaj (the field name), hodnota (the normalized value: dates as YYYY-MM-DD, places, names and occupations in the nominative, numbers in digits; null when no source gives it), zdroje (the ids of every source about the entity that gives this value, in input order) and stav: shoda (two or more sources agree, also when worded differently), jeden zdroj, rozpor (sources disagree: one record per value with its own sources, in order of first appearance; no value is preferred) or neuvedeno (hodnota null, zdroje empty). Sources about another entity are never cited. [] when no source is about the entity. |
+| Representations | **json** (default), markdown_table, lines |
+| Generation | **deterministic** – Facts of the target entity are drawn in code and distributed over 2-4 sources (each field to 1-3 sources, 0-2 fields to none), 0-2 fields get a different value (a nearby date or number, another town) in part of their sources, and 0-1 source describes a similar entity with its own values. Records show dates in digits or ISO and values in the nominative; passages use template sentences that inflect names and towns and write dates in words. The target is computed from the facts (czech_gen/det/consolidate.py). |
+| Evaluation | reference |
+| Benchmark candidate | no |
+
+**Parameters:** `entity_kind` (person, association) – person: datum narození, místo narození, povolání, bydliště, datum úmrtí; association: rok založení, sídlo, předseda, počet členů, činnost; `source_format` (records, passages, mixed); `entity_present` (True, False) – false: every source is about another entity with a similar name; the answer is []; `n_sources` (1-5); `conflicts` (0-2) – fields on which the sources disagree; `distractor` (True, False) – a source about a similar but different entity (the same surname, a relative, another association of the same kind)
+
+**Validation:** target – sources re-rendered from the recorded facts; target recomputed from the facts; cited ids exist and are not distractor sources; null exactly for neuvedeno. Format – JSON parse; schema valid. Metric – record-level exact match; value accuracy per field; source-attribution F1; conflict recall (both values reported); false-merge rate of distractor sources.
+
+**Empty / no-change cases:** A field no source gives: hodnota null, stav neuvedeno. Conflicting values: both reported with their sources. No source about the entity: []. (share 0.1)
+
+**Instruction seeds:**
+
+- „Sluč informace o entitě „{entity}“ z uvedených zdrojů. Pro každý z údajů {fields} uveď hodnotu, identifikátory zdrojů, které ji uvádějí, a stav (shoda, jeden zdroj, rozpor, neuvedeno). Když se zdroje rozcházejí, uveď každou hodnotu zvlášť se svými zdroji a nevybírej mezi nimi. Zdroje o jiných osobách nebo spolcích nepoužívej. Data piš ve tvaru RRRR-MM-DD, jména a místa v 1. pádě.“ *(explicit_output)*
+- „Dej dohromady, co zdroje říkají o „{entity}“ (údaje: {fields}). U každé hodnoty uveď, ze kterých zdrojů pochází; rozpory nech viditelné a chybějící údaje označ jako neuvedeno.“ *(descriptive)*
+- „Mám několik záznamů a textů a potřebuju z nich jeden souhrnný záznam o „{entity}“ – {fields}. Ke každé hodnotě připiš zdroje a stav (shoda / jeden zdroj / rozpor / neuvedeno). Pozor, některé zdroje můžou být o někom jiném. Data jako RRRR-MM-DD, jména a místa v 1. pádě.“ *(user_request)*
+- „Konsolidace údajů ({fields}) o „{entity}“ ze zdrojů: hodnota, zdroje, stav (shoda, jeden zdroj, rozpor, neuvedeno); data RRRR-MM-DD, jména a místa v 1. pádě.“ *(terse)*
+
+**Example 1** (representation `json`; entity_kind: person; source_format: mixed; entity_present: True; n_sources: 4; conflicts: 1; distractor: True):
+
+```text
+{
+ "entity": "Jan Novák",
+ "fields": "datum narození, místo narození, povolání, bydliště, datum úmrtí",
+ "sources": {
+  "Z1": "jméno: Jan Novák\ndatum narození: 12. 3. 1874\npovolání: učitel",
+  "Z2": "Jan Novák se narodil 12. března 1874 v Kolíně. Novák žil v Táboře.",
+  "Z3": "Petr Novák se narodil 3. května 1880 v Písku.",
+  "Z4": "jméno: Jan Novák\nbydliště: Plzeň"
+ }
+}
+```
+
+Output:
+
+```text
+[{"údaj": "datum narození", "hodnota": "1874-03-12", "zdroje": ["Z1", "Z2"], "stav": "shoda"}, {"údaj": "místo narození", "hodnota": "Kolín", "zdroje": ["Z2"], "stav": "jeden zdroj"}, {"údaj": "povolání", "hodnota": "učitel", "zdroje": ["Z1"], "stav": "jeden zdroj"}, {"údaj": "bydliště", "hodnota": "Tábor", "zdroje": ["Z2"], "stav": "rozpor"}, {"údaj": "bydliště", "hodnota": "Plzeň", "zdroje": ["Z4"], "stav": "rozpor"}, {"údaj": "datum úmrtí", "hodnota": null, "zdroje": [], "stav": "neuvedeno"}]
+```
+
+**Limitations:** Synthetic bundles only: the wording comes from a few templates per field, the entities from small tables, and identity is signalled by the name (a distractor always has a different name; same-name records of different entities are not generated because the bundle could not decide them). Differently worded paraphrases beyond date formats and inflection, partial overlaps of free-text values and real cross-document evidence need the teacher route over retrieved documents (#35), which is not implemented yet.
+
+Related: `sem.shared_unique`, `gen.record_operations`, `ext.schema_records`, `ext.entity_link`, `sem.multi_passage_qa`
 
 ### `sem.temporal_causal` – Časové a příčinné vztahy mezi událostmi
 
