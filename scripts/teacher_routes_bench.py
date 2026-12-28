@@ -2373,13 +2373,14 @@ if __name__ == "__main__":
     p.add_argument("--out", required=True)
     p.add_argument("--endpoint", required=True, help="the judge's endpoint config (decides hosted vs local)")
     p.add_argument("--base-url")
-    p.add_argument("--show", choices=["canonical", "raw", "first"], default="canonical")
+    p.add_argument("--show", choices=["canonical", "raw", "first"], default="raw",
+                   help="raw (default): the final accepted answer, in the format the instructions ask for")
     p.add_argument("--access", choices=["open", "local_only", "all"], default="all")
     p.add_argument("--fraction", type=float, default=1.0, help="stable subset of the cases (second judge)")
     p.add_argument("--teachers", nargs="*")
     p.add_argument("--tasks", nargs="*")
     p.add_argument("--seed", type=int, default=142)
-    p.add_argument("--max-output-tokens", type=int, default=4000)
+    p.add_argument("--max-output-tokens", type=int, default=12000)   # 4000 truncated ~5 % of 8-candidate judgements
     p.set_defaults(fn=cmd_judge2_requests)
     p = sub.add_parser("gold-morph", help="morphology routes against UD gold")
     p.add_argument("--plan", required=True)

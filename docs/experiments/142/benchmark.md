@@ -172,11 +172,20 @@ are a lower bound, and the server record says `shared: true`.
   * missing runs.
 * **`judge2-requests`:** one request per case, with the baseline's exact attempt-1 instructions
   and all teachers' candidates, blind and shuffled per case.
-  * `--show canonical` (default) shows the **accepted canonical target rendered in the task's
-    requested representation** (`render_target`, the representation named per candidate). This is
-    the content that becomes training data, not raw text the parser dropped. If no rendering can
-    show the target, the canonical JSON without offsets is shown.
-  * `--show raw` shows the final accepted answer.
+  * `--show raw` (default) shows the final accepted answer, in the format the instructions
+    asked for.
+  * `--show canonical` shows the **accepted canonical target rendered in the task's requested
+    representation** (`render_target`, the representation named per candidate): the content that
+    becomes training data. If no rendering can show the target, the canonical JSON without offsets
+    is shown. **Do not use it for teacher selection.** The judge compares a candidate with the
+    teacher's instructions, and the student representations differ from the teacher format: item
+    ids instead of numbers (`seg.intruder`, `lex.word_sense`), Czech labels where the instructions
+    ask for English enums (`sem.nli`), one dimension of eight (`ret.query_classify`), bullets without
+    the requested support quotes (`sum.focused`), no `duvod` field (`ret.evidence_sufficiency`), no
+    sentence numbers (`ext.custom_entities`, `ext.coreference`). In the 0.2 run the judge rejected
+    correct answers for their format: such routes scored 0–0.2 for every teacher, and agreement with
+    the second judge was Pearson 0.52 instead of 0.75 with raw answers (results-0.2.md). Rendering is
+    tested mechanically (`tests/test_render.py`), not by the judge.
   * `--show first` shows the first answer: the first-attempt diagnostic. Only candidates that were
     not accepted at attempt 1 are judged again; for the others the first answer equals the final
     one, so its judgement is reused.
@@ -310,25 +319,22 @@ for t in gemma-26b-a4b qwen38-27b qwen4-35b-a3b gpt-oss-120b gpt-6-luna gemini-3
        --manifest benchmark/teacher-routes-0.2/cases.jsonl --plan $C/plan.json; done; done
 $B check --plan $C/plan.json --root $G --strict
 
-# 4. evaluation
+# 4. evaluation (hosted judges get every case under the policy of #166; no local judge)
 $B evaluate2 --plan $C/plan.json --root $G --out $E/mechanical.json
-$B judge2-requests --plan $C/plan.json --root $G --out $E/primary.jsonl --endpoint configs/teachers/judge_sonnet.yaml
-$B judge2-requests --plan $C/plan.json --root $G --out $E/local.jsonl --access local_only \
-   --endpoint configs/teachers/gpt-oss-120b.medium.yaml --base-url http://127.0.0.1:8020/v1
-$B judge2-requests --plan $C/plan.json --root $G --out $E/second.jsonl --fraction 0.2 \
-   --endpoint configs/inference/openrouter_primary.yaml
-$B judge2-requests --plan $C/plan.json --root $G --out $E/first.jsonl --show first --access open \
+$B judge2-requests --plan $C/plan.json --root $G --out $E/primary.jsonl --endpoint configs/teachers/judge_haiku.yaml
+$B judge2-requests --plan $C/plan.json --root $G --out $E/second.jsonl --fraction 0.3 \
    --endpoint configs/teachers/judge_sonnet.yaml
-$B judge-run --requests $E/primary.jsonl --config configs/teachers/judge_sonnet.yaml --out $E/judge-primary
-$B judge-run --requests $E/local.jsonl --config configs/teachers/gpt-oss-120b.medium.yaml --out $E/judge-local
-$B judge-run --requests $E/second.jsonl --config configs/inference/openrouter_primary.yaml --out $E/judge-second
-$B judge-run --requests $E/first.jsonl --config configs/teachers/judge_sonnet.yaml --out $E/judge-first
+$B judge2-requests --plan $C/plan.json --root $G --out $E/first.jsonl --show first \
+   --endpoint configs/teachers/judge_haiku.yaml
+$B judge-run --requests $E/primary.jsonl --config configs/teachers/judge_haiku.yaml --out $E/judge-primary
+$B judge-run --requests $E/second.jsonl --config configs/teachers/judge_sonnet.yaml --out $E/judge-second
+$B judge-run --requests $E/first.jsonl --config configs/teachers/judge_haiku.yaml --out $E/judge-first
 $B gold-morph --plan $C/plan.json --root $G --out $E/gold_morph.json
-for t in gemma-31b-fp8 qwen38-27b; do      # local teachers (gold-translate refuses hosted endpoints)
+for t in <every local teacher>; do      # local teachers (gold-translate refuses hosted endpoints)
   $B gold-translate --cases $CZECH_CORPUS_DATA/benchmark/bench-0.2/cases.jsonl.gz \
      --endpoint configs/teachers/<endpoint of $t>.yaml --base-url <its URL> --out $E/gold-translate.$t; done
 $B report2 --plan $C/plan.json --mechanical $E/mechanical.json \
-   --judge $E/judge-primary:$E/primary.key.json $E/judge-local:$E/local.key.json \
+   --judge $E/judge-primary:$E/primary.key.json \
    --first $E/judge-first:$E/first.key.json --second $E/judge-second:$E/second.key.json \
    --gold $E/gold_morph.json $E/gold-translate.*/scores.json --out docs/experiments/142/results-0.2.md
 ```
