@@ -542,6 +542,10 @@ class Presenter:
                          "shown": shown["view"].to_shown} if shown["view"] else None)}
         return {"messages": [{"role": "user", "content": content}, {"role": "assistant", "content": output}],
                 "meta": meta, "_shown": shown, "_instruction": instruction,
+                # the parts the prompt-structure variants (#138, structure.py) rearrange: the core
+                # (the short task), the rest (stated, format and empty-answer clauses) and the input
+                "_task": parts[0].strip(), "_constraints": " ".join(p.strip() for p in parts[1:] if p and p.strip()),
+                "_block": block, "_format_clause": clause_txt,
                 "_input_dependent": any("{" + x + "}" in t for t in used + [clause]
                                         for x in INPUT_DEPENDENT | set(self._tspec(rec).get("input_placeholders") or []))}
 
@@ -622,6 +626,7 @@ class Presenter:
             ex["messages"][0]["content"] = (f"{ex['_instruction']}\n\nPříklad:\n{block}\nOdpověď:\n{out}\n\n"
                                             f"Úloha:\n{mine_block}")
             ex["meta"]["demonstration"] = d["record_id"]
+            ex["meta"]["demonstration_sources"] = source_meta(d["sources"], "demonstration")
             ex["meta"]["layout"]["position"] = "before"
             return
 
@@ -661,6 +666,33 @@ def spec_problems(cat: catmod.Catalogue | None = None, spec: Spec | None = None)
             if not 0 <= int(k) < n:
                 errs.append(f"seeds.yaml {tid}: no seed {k}")
     return errs
+
+
+def split_unit(source: dict) -> str | None:
+    """The source's split key, comparable across dataset versions: its component without the
+    ``base:`` prefix that a later version gives a component carried over from its base version
+    (#135). The trainer also joins keys that share a document (czech_train.data.Units)."""
+    k = source.get("component") or source.get("doc_id")
+    return k.removeprefix("base:") if k else None
+
+
+def source_meta(sources: list[dict], role: str | None = None) -> list[dict]:
+    """Export provenance of record sources: document, component, redistribution and split unit,
+    plus the role when the source is not the example's own input (e.g. ``demonstration``). Every
+    text a prompt shows must be listed, so the split and its audit see it (#135)."""
+    out = []
+    for s in sources:
+        m = {**{k: s.get(k) for k in ("doc_id", "component", "redistribution")}, "unit": split_unit(s)}
+        if role:
+            m["role"] = role
+        out.append(m)
+    return out
+
+
+def example_sources(rec: dict, meta: dict) -> list[dict]:
+    """All sources of a presented example: the record's own and those of its demonstration
+    (moved out of ``meta["demonstration_sources"]``)."""
+    return source_meta(rec["sources"]) + meta.pop("demonstration_sources", [])
 
 
 def strip_private(ex: dict) -> dict:

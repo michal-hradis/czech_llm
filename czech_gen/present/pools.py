@@ -49,6 +49,26 @@ FORMS = [                      # grammatical variety asked for, one per request 
     "Include some instructions in the infinitive or nominal style ('Úkol: ...', 'Doplnit ...').",
     "Vary the verbs and the order of the sentence parts; avoid starting several instructions with the same word.",
 ]
+FORMS_EN = [                   # the same for English pools (#138)
+    "Mix plain imperatives ('Correct ...') with polite requests ('Please ...', 'Could you ...').",
+    "Include some instructions that start with a short description of the input before the request.",
+    "Include some instructions phrased as questions or as wishes ('I need ...', 'Can you ...').",
+    "Include some instructions in a nominal or heading style ('Task: ...').",
+    "Vary the verbs and the order of the sentence parts; avoid starting several instructions with the same word.",
+]
+CZECH_WORD = re.compile(r"\b(textu|prosím|oprav|napiš|vypiš|shrň|který|která|jsou|nebo|také)\b", re.I)
+
+
+def language(cfg: dict) -> str:
+    """The language of a pool configuration's cores: cs (default) or en (#138: English
+    instructions over Czech input, tasks/presentation/pools_en/)."""
+    return cfg.get("language", "cs")
+
+
+def pool_seeds(cfg: dict, cat, spec, task_id: str) -> list[dict]:
+    """The catalogue seeds a pool starts from: the Czech seeds for a Czech pool, none for an
+    English one (the catalogue's seeds are Czech)."""
+    return seed_cores(cat, spec, task_id) if language(cfg) == "cs" else []
 
 
 # ----------------------------------------------------------------------------- configuration
@@ -105,9 +125,16 @@ def generation_prompt(cfg: dict, task_id: str, cell: dict, style: str, n: int, e
     st = spec.tasks[task_id]
     fixed = list(tcfg.get("fixed") or [])
     ph = tcfg.get("placeholders") or []
+    en = language(cfg) == "en"
     lines = [
         "You write Czech instructions for training a Czech language model. Each instruction asks the model to do "
         "one task with an input that is shown separately (before or after the instruction).",
+        "",
+        f"Task: {tcfg['brief']}",
+    ] if not en else [
+        "You write English instructions for training a language model that works with Czech texts. Each "
+        "instruction asks the model to do one task with a Czech input that is shown separately (before or after "
+        "the instruction); the model's answer is Czech text.",
         "",
         f"Task: {tcfg['brief']}",
     ]
@@ -118,6 +145,7 @@ def generation_prompt(cfg: dict, task_id: str, cell: dict, style: str, n: int, e
         "",
         "Other sentences are appended to each instruction automatically: one that specifies the exact output "
         "format (and what to answer when there is nothing to find)"
+        + (", one that states the language of the answer" if en else "")
         + (f", and sentences that state {', '.join(fixed)}" if fixed else "") + ". So the instructions must NOT:",
         "- say anything about the output format, layout, markup or what to answer when nothing is found;",
     ]
@@ -134,7 +162,8 @@ def generation_prompt(cfg: dict, task_id: str, cell: dict, style: str, n: int, e
         lines.append("No placeholders or braces.")
     lines += [
         "",
-        f"Write {n} different instructions in natural, correct, contemporary Czech. Style: {cfg['styles'][style]['brief']}.",
+        f"Write {n} different instructions in natural, correct, contemporary {'English' if en else 'Czech'}. "
+        f"Style: {cfg['styles'][style]['brief']}.",
         f"{form} Make them differ in wording and sentence structure, not just in synonyms; each must be "
         "a complete, self-contained instruction.",
     ]
@@ -169,7 +198,8 @@ def generation_requests(cfg: dict, cat=None, tasks: list[str] | None = None) -> 
             continue
         st = spec.tasks[task_id]
         cs = cells(st)
-        seeds = [c for c in seed_cores(cat, spec, task_id) if not c.get("heldout")]
+        seeds = [c for c in pool_seeds(cfg, cat, spec, task_id) if not c.get("heldout")]
+        forms = FORMS_EN if language(cfg) == "en" else FORMS
         for cell in cs:
             ex = _seed_examples(cfg, task_id, seeds, cell)
             for style in cfg["styles"]:
@@ -177,7 +207,7 @@ def generation_requests(cfg: dict, cat=None, tasks: list[str] | None = None) -> 
                 k = 0
                 while need > 0:
                     n = min(cfg["per_request"], need)
-                    form = FORMS[(stable_hash(task_id, cell_key(cell), style) + k) % len(FORMS)]
+                    form = forms[(stable_hash(task_id, cell_key(cell), style) + k) % len(forms)]
                     rid = f"gen|{task_id}|{cell_key(cell)}|{style}|{_rev(cfg, task_id)}{k}"
                     reqs.append({"id": rid, "messages": [{"role": "user", "content": generation_prompt(
                                      cfg, task_id, cell, style, n, ex, form, spec)}],
@@ -190,7 +220,7 @@ def generation_requests(cfg: dict, cat=None, tasks: list[str] | None = None) -> 
         for j in range(extra):
             cell, style = slots[stable_hash(cfg["seed"], task_id, "extra", j) % len(slots)]
             ex = _seed_examples(cfg, task_id, seeds, cell)
-            form = FORMS[(stable_hash(task_id, "extra", j)) % len(FORMS)]
+            form = forms[(stable_hash(task_id, "extra", j)) % len(forms)]
             rid = f"gen|{task_id}|{cell_key(cell)}|{style}|{_rev(cfg, task_id)}x{j}"
             reqs.append({"id": rid, "messages": [{"role": "user", "content": generation_prompt(
                              cfg, task_id, cell, style, cfg["per_request"], ex, form, spec)}],
@@ -232,7 +262,12 @@ def cheap_problems(cfg: dict, task_id: str, text: str) -> list[str]:
         out.append("format_wording")
     if re.search(r"\d", PLACEHOLDER.sub("", text)):
         out.append("digits")
-    if ENGLISH.search(PLACEHOLDER.sub("", text)) or (words >= 6 and not (set(low) & CZECH_LETTERS)):
+    bare = PLACEHOLDER.sub("", text)
+    if language(cfg) == "en":
+        if set(low) & CZECH_LETTERS or CZECH_WORD.search(bare) or (words >= 4 and not ENGLISH.search(bare)
+                                                                   and not re.search(r"\b(a|an|all|any|it|to|this|in|is|here|for|me|my)\b", low)):
+            out.append("not_english")
+    elif ENGLISH.search(bare) or (words >= 6 and not (set(low) & CZECH_LETTERS)):
         out.append("not_czech")
     if not re.search(r"[.?!]$", text.strip()):
         out.append("unterminated")
@@ -258,7 +293,7 @@ def candidates(cfg: dict, generated: dict[str, dict], cat=None) -> tuple[list[di
     by_task: dict[str, list[tuple[str, set]]] = defaultdict(list)
     heldout: dict[str, list[set]] = defaultdict(list)
     for task_id in cfg["tasks"]:
-        for s in seed_cores(cat, spec, task_id):
+        for s in pool_seeds(cfg, cat, spec, task_id):
             (heldout[task_id] if s.get("heldout") else by_task[task_id]).append(trigrams(s["text"]))
         for i, s in enumerate(cat.task(task_id)["instructions"]):
             if s.get("heldout"):
@@ -297,7 +332,7 @@ def _request_order(rid: str):
 
 JUDGE_CODES = {
     "meaning": "does not ask for exactly this task and variant (asks for something else, more, or less)",
-    "unnatural": "not natural, grammatical contemporary Czech (or a calque, odd register, typo)",
+    "unnatural": "not natural, grammatical contemporary {language} (or a calque, odd register, typo)",
     "hint": "contains an example, a concrete word or name, or a hint about the answer",
     "format": "specifies the output format, markup, layout or what to answer when nothing is found",
     "fixed": "states or presupposes a choice that a separate sentence states per input (listed below)",
@@ -308,10 +343,12 @@ JUDGE_CODES = {
 def judge_prompt(cfg: dict, task_id: str, cell_desc: str, batch: list[dict]) -> str:
     tcfg = cfg["tasks"][task_id]
     fixed = ", ".join(tcfg.get("fixed") or []) or "nothing"
+    lang = "English" if language(cfg) == "en" else "Czech"
     lines = [
-        "You check Czech task instructions written for training a language model. Each instruction is the task "
-        "part only: after it, separate sentences state the output format and per-input choices, and the input is "
-        "shown separately.",
+        f"You check {lang} task instructions written for training a language model. Each instruction is the task "
+        "part only: after it, separate sentences state the output format and per-input choices"
+        + (" and the language of the answer" if lang == "English" else "") + ", and the input is "
+        "shown separately" + (" (a Czech text)" if lang == "English" else "") + ".",
         "",
         f"Task: {tcfg['brief']}",
     ]
@@ -322,7 +359,7 @@ def judge_prompt(cfg: dict, task_id: str, cell_desc: str, batch: list[dict]) -> 
         "",
         "Reject an instruction if any of these problems applies (use the codes):",
     ]
-    lines += [f"- {k}: {v}" for k, v in JUDGE_CODES.items()]
+    lines += [f"- {k}: {v.format(language=lang)}" for k, v in JUDGE_CODES.items()]
     if tcfg.get("placeholders"):
         lines.append(f"Placeholders {', '.join('{' + p + '}' for p in tcfg['placeholders'])} are filled in later "
                      "(e.g. {to_lang} = 'do angličtiny'); judge the sentence with a typical value.")
@@ -330,7 +367,7 @@ def judge_prompt(cfg: dict, task_id: str, cell_desc: str, batch: list[dict]) -> 
     lines += [f"{c['id']}: {c['text']}" for c in batch]
     lines += ["", 'Answer with a JSON object {"verdicts": [{"id": "...", "ok": true|false, "problems": ["code", ...]}]} '
               "with one verdict per instruction, in the same order, and nothing else. Be strict: accept only "
-              "instructions a careful Czech editor would accept for exactly this task."]
+              f"instructions a careful {lang} editor would accept for exactly this task."]
     return "\n".join(lines)
 
 
@@ -387,7 +424,7 @@ def build(cfg: dict, cands: list[dict], judged: dict[str, dict], stats: Counter,
     for task_id in sorted(cfg["tasks"]):
         st = spec.tasks[task_id]
         cs = cells(st)
-        seeds = seed_cores(cat, spec, task_id)
+        seeds = pool_seeds(cfg, cat, spec, task_id)
         mine = [c for c in cands if c["task_id"] == task_id]
         judge_rej = Counter()
         cores = []
@@ -411,7 +448,7 @@ def build(cfg: dict, cands: list[dict], judged: dict[str, dict], stats: Counter,
                 core["when"] = cell_when(cell)
             core["heldout"] = stable_unit(cfg["seed"], c["id"], "heldout") < cfg["heldout_share"]
             cores.append(core)
-        pool = {"task_id": task_id, "version": cfg["version"],
+        pool = {"task_id": task_id, "version": cfg["version"], **({"language": "en"} if language(cfg) == "en" else {}),
                 "generator": identity.get("generator"), "judge": identity.get("judge"),
                 "cells": [cell_key(x) for x in cs], "cores": seeds + cores}
         with open(out_dir / f"{task_id}.yaml", "w", encoding="utf-8") as f:
@@ -536,5 +573,5 @@ def stage_build(cfg: dict, out: Path, pools_dir: Path | None = None) -> dict:
     for k in ("generator", "judge"):
         ep = _endpoint(cfg[k])
         ident[k] = {"model": ep.model, "config": cfg[k], "config_fingerprint": ep.fingerprint()}
-    rep = build(cfg, cands, v, stats, ident, pools_dir or PRESENTATION_DIR / "pools")
+    rep = build(cfg, cands, v, stats, ident, pools_dir or PRESENTATION_DIR / cfg.get("pools_dir", "pools"))
     return {t: r["training_cores"] for t, r in rep["tasks"].items()}

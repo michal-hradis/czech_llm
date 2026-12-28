@@ -186,6 +186,28 @@ def test_encode_errors():
         D.encode([{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}], tok, {}, end)
 
 
+def test_system_message_and_multi_turn_supervise_only_the_last_answer(tmp_path):
+    """#138 prompt structures: a system message and earlier turns are prompt; only the last
+    assistant turn is a target, and the prompt is the one the served model gets."""
+    tok = make_tokenizer()
+    end = D.detect_end_token(tok, {})
+    msgs = [{"role": "system", "content": "Jsi asistent."}, {"role": "user", "content": "Přepiš text."},
+            {"role": "assistant", "content": "Ahoj světe."}, {"role": "user", "content": "Kratší?"},
+            {"role": "assistant", "content": "Ahoj."}]
+    ids, plen = D.encode(msgs, tok, {}, end)
+    served = tok.apply_chat_template(msgs[:-1], tokenize=False, add_generation_prompt=True)
+    assert ids[:plen] == tok(served, add_special_tokens=False)["input_ids"]
+    assert served.startswith("<|im_start|>system\nJsi asistent.") and "Ahoj světe." in served
+    assert tok.decode(ids[plen:]) == "Ahoj.<|im_end|>"
+    assert D.labels_for(ids, plen)[:plen] == [D.IGNORE] * plen
+    # a combined request whose part is a held-out composition is refused like the task itself
+    bad = row("a", "b", "doc:0")
+    bad["meta"]["structure"] = {"kind": "combined", "parts": [{"task_id": "ext.ner"}, {"task_id": "comp.translate_extracted"}]}
+    (tmp_path / "bad.jsonl").write_text(json.dumps(bad) + "\n")
+    with pytest.raises(ValueError, match="held-out composition"):
+        list(D._read_rows([tmp_path / "bad.jsonl"], None, 0.0, 0))
+
+
 def test_empty_answer_is_trained_as_end_token_only(tmp_path, tiny_model):
     tok = make_tokenizer()
     end = D.detect_end_token(tok, {})

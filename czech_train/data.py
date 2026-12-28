@@ -1,6 +1,8 @@
 """Dataset adapter: training exports (#24) -> tokenised examples with response-only labels.
 
-An example is the export's ``messages``; the last message is the assistant target. It is encoded the
+An example is the export's ``messages``; the last message is the assistant target. Earlier messages
+(a system message, earlier user and assistant turns of a multi-turn example, #138) are all prompt:
+only the last assistant turn is supervised. It is encoded the
 way inference sees it: the prompt is the chat template applied to the earlier messages with the
 generation prompt (``add_generation_prompt=True``), the response is what the template appends for the
 assistant message, cut at its end token and closed with the end-of-response token (the model's EOS). The prompt is tokenised
