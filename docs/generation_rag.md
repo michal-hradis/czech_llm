@@ -199,6 +199,20 @@ word itself ("hudeb", "hlasovati"), synonyms drift ("obcí" for vesnice, "mozkov
 half of the inspected items would help a search. The route stays out of production; the
 deterministic inflected_forms route is the usable part of ret.query_expansion.
 
+Synonyms from a lexicon (route `wiktionary`, `expansion_wiktionary_from_bundle` +
+`expansion_wiktionary_teacher` v1, prompt `expansion-wiktionary-1`): the lower-case words (3+
+letters) of a bundle query or its keyword form whose MorfFlex analysis gives one lemma of one
+part of speech (noun, adjective, verb, adverb) with a train-split Czech Wiktionary entry of that
+part of speech listing plain synonyms for a usable sense (labelled items such as "hovor." are
+not offered; at most 3 words and 6 senses per word). The teacher sees only the query and, per
+word, the senses with their synonyms; it names the sense the word has in the query, or null,
+and chooses the synonyms that keep the query's meaning. Rejected (retried): a word not answered
+once, an invalid sense, a synonym not listed for the chosen sense. Left out: forms of a query
+word. Nothing chosen is a valid answer, kept for `empty_keep_share`. The entries are reference
+sources (`expansion@lexicon.<i>`), the student sees only the query. This replaces the corpus
+route's teacher-invented synonyms with resource candidates; historical vocabulary stays without a
+production route.
+
 Attestation proves a form occurs in the collection, not that it means the query term. In a
 comparison of 40 queries (`scripts/compare_expansion_teachers.py`), neither Gemma 4 31B nor
 Qwen3.5-397B-A17B was reliable for query-only historical vocabulary.
@@ -509,6 +523,31 @@ evidence_only and json, with empty forms („V textu není uvedeno.“, „Žád
   (leakage); a stored selection that does not match the grades.
 - `show_selection` is always false; the empty answer is a stated clause in every instruction.
 
+### `ret.relevance_classify` with `criteria: user_defined` and `ret.rerank` by the criterion (`criteria.py`)
+
+Shares the annotations of an accepted general graded relevance record (production: the records of
+`prod3-topup-rag`, read through `upstream_runs`). The student's query is the broad request of the
+same bundle question (`broad` variant, weight 3, or the `context` turn, weight 1: "Jaká byla role
+Jiřího Strejce při překladu Bible kralické?"); the criterion is the question's own need, turned
+into a relative clause by rule ("které uvádějí, kdy se Jiří Strejc stal členem týmu
+překladatelů"; only questions with a leading question word, a preposition and a question word,
+or a frequent yes/no verb, which gets "zda"). The candidates are the general record's. The
+presentation states the criterion in a clause ("Za relevantní považuj jen pasáže, …";
+`input_placeholders: [criteria]`), on the binary scale.
+
+`criterion_grades` (v1, prompt `criterion-grade-1`) grades each candidate again against the broad
+request and the criterion. The question's general grades are a second annotation of the same
+need: relevantní there must be relevantní here, nerelevantní must stay nerelevantní (částečně
+relevantní may go either way); a disagreement is a skip, as is a record with no relevant
+candidate. `plain_keep` keeps only a share of the records without a partially relevant candidate
+(those show the difference between the broad request and the criterion best).
+`rerank_from_relevance` with `criteria: user_defined` in the spec projects the accepted criterion
+records into rankings (relevant first; mostly the relevant_only cutoff).
+
+Not generated: content-type criteria ("only passages that give a date") and free aspects that are
+not a bundle question ("legal rather than economic aspects"); they would need their own
+criterion annotation.
+
 ### `ret.crosslingual_relevance` (route `translated_query`)
 
 The catalogue's default route uses WMT documents, which are benchmark-only. Here the query is a
@@ -516,6 +555,29 @@ bundle's English variant; candidates are the bundle passage and BM25 negatives f
 question. `crosslingual_grades` grades every candidate against the Czech question, so labels never
 depend on the translation; an own passage graded below relevantní is a note. Only
 `query_language: en` (others refused). BM25 negatives are easy (smoke: all graded nerelevantní).
+
+### `ret.evidence_select` (`complementary.py`)
+
+The role of every passage for a question and its stated answer: `nezbytná` (the only passage
+with a fact the answer needs), `zastupitelná` (a needed fact that another passage gives too) or
+`nepodstatná`. Built from accepted complete linked-pair records of `sem.multi_passage_qa`, whose
+support is verified: the single-passage ablation failed without either pair passage while the
+distractors were shown.
+
+- **Complementary** instances (no added passage): no request; the pair passages are nezbytná, the
+  distractors nepodstatná.
+- **Redundant** instances (`redundant_share`): a sentence window (`pair_words`) of another pool
+  document that names the entity of pair passage i (the bridge entity for passage 2, or the
+  compared entity) and contains the fact's key values (the numbers of passage i's evidence
+  quotes; for a bridge answer without numbers its capitalized words). The pool is scanned once for
+  the head words of all pair entities. `evidence_select_teacher` (v1, the grounded prompt
+  `grounded-1`) sends two requests: `swap` (without pair passage i) must answer, cite the added
+  passage and agree with the pair answer (`multihop.agreement`); `without_other` (without the
+  other pair passage) must not agree. Then i and the added passage are zastupitelná, the other
+  pair passage nezbytná. Otherwise skipped.
+
+Conflicting evidence (rozporná) is not generated: no reliable source of real conflicts, and
+synthetic ones are not added.
 
 ## Query-focused output over a passage (`focused.py`)
 
