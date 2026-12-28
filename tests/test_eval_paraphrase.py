@@ -115,7 +115,7 @@ def test_pairs_chain(pool, tmp_path):  # noqa: F811
         assert r["generation"]["upstream"]["record_id"] == r["strata"]["from_record"]
         assert r["generation"]["label_quality"] == "silver" and r["generation"]["model"]
         assert t["verifier"]["verdict"] == ("equivalent" if t["labels"] == ["parafráze"] else "non_equivalent")
-        ex = p.example(r, seed=0, epoch=0)
+        ex = p.example(r, seed=0, epoch=0, rendering="label_only")    # other renderings since the #136 pool
         assert ex is not None
         assert ex["messages"][-1]["content"].split("\n")[0] in ("parafráze", "není parafráze"), ex["messages"][-1]
 
