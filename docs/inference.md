@@ -89,8 +89,10 @@ uv run czech-bench report $R/results.json $CZECH_CORPUS_DATA/runs/other/results.
   budget changes the fingerprint, so such a rerun goes into a new directory.
 * **Annotation requests** (silver references) and **generation requests** are plain request
   files. They need no benchmark code.
-* **Hosted services.** Only send texts that may be sent to them. Restricted sources (semANT after
-  1900) and sources of unknown licence (WMT) are listed in [sources.md](sources.md).
+* **Hosted services.** Since 2026-12-28 every source class may be sent to hosted models (project
+  owner's decision; `czech_gen/policy.py`): sending a text for processing is not redistribution.
+  The licence classes of the sources (semANT after 1900 restricted, WMT unknown, ...) are listed in
+  [sources.md](sources.md); they still decide the licence of exported training data.
 
 ### Smoke tests (2026-12-21)
 

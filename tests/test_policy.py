@@ -1,5 +1,6 @@
-"""Source policy for hosted inference (czech_gen.policy): restricted text never reaches a hosted
-model; a run with a hosted teacher profile must keep only `allowed` documents."""
+"""Source policy for hosted inference (czech_gen.policy). Since 2026-12-28 every redistribution
+class may go to hosted models; the mechanism (a narrower HOSTED_CLASSES refuses hosted runs and
+records outside it) is tested with the former `allowed`-only policy."""
 
 from __future__ import annotations
 
@@ -13,12 +14,27 @@ HOSTED = {"provider": "openrouter", "base_url": "https://openrouter.ai/api/v1"}
 VLLM_ELSEWHERE = {"provider": "vllm", "base_url": "https://api.example.com/v1"}
 
 
+@pytest.fixture
+def narrow(monkeypatch):
+    import czech_gen.policy
+    monkeypatch.setattr(czech_gen.policy, "HOSTED_CLASSES", ("allowed",))
+
+
+def test_current_policy_sends_every_class():
+    from czech_gen.pool import REDISTRIBUTION
+    for red in (None, [], ["restricted"], list(REDISTRIBUTION)):
+        check_hosted(red, {"h": HOSTED})
+    rec = {"sources": [{"doc_id": c, "redistribution": c} for c in REDISTRIBUTION] + [{"doc_id": "x"}]}
+    assert hosted_problem(rec) is None
+    assert hosted_problem({"sources": []}) == "no sources"     # provenance is still required
+
+
 def test_hosted_endpoints():
     assert not is_hosted(LOCAL) and not is_hosted(INTERNAL)
     assert is_hosted(HOSTED) and is_hosted(VLLM_ELSEWHERE)
 
 
-def test_hosted_profile_needs_allowed_only():
+def test_hosted_profile_needs_allowed_only(narrow):
     check_hosted(None, {"local": LOCAL})
     check_hosted(["allowed"], {"h": HOSTED})
     for red in (None, [], ["allowed", "restricted"], ["noncommercial"]):
@@ -26,7 +42,7 @@ def test_hosted_profile_needs_allowed_only():
             check_hosted(red, {"local": LOCAL, "h": HOSTED})
 
 
-def test_hosted_problem_checks_every_source():
+def test_hosted_problem_checks_every_source(narrow):
     ok = {"sources": [{"doc_id": "a", "redistribution": "allowed"}, {"doc_id": "b", "redistribution": "allowed"}]}
     assert hosted_problem(ok) is None
     bad = {"sources": [*ok["sources"], {"doc_id": "c", "role": "candidate", "redistribution": "restricted"}]}
@@ -35,7 +51,7 @@ def test_hosted_problem_checks_every_source():
     assert hosted_problem({"sources": []}) == "no sources"
 
 
-def test_run_with_hosted_teacher_is_refused_without_restriction(tmp_path):
+def test_run_with_hosted_teacher_is_refused_without_restriction(tmp_path, narrow):
     import yaml
     from test_teacher_gen import CAT, NER, config, pool as _pool  # noqa: F401
     import gen_corpus

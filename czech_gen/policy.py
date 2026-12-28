@@ -1,15 +1,23 @@
 """Source policy for hosted inference (#33, #142): which documents may leave our servers.
 
 A document's `license.redistribution` class (pool.REDISTRIBUTION) says whether its text may be sent
-to an external (hosted) model: only `allowed` (Wikipedia, Wikisource, psp.cz, UD CAC/CLTT/PUD,
-Wiktionary). This is the one place that decides it; every route that sends text to a teacher, a
-judge or a reference model applies it:
+to an external (hosted) model. `HOSTED_CLASSES` lists the classes that may; this is the one place
+that decides it, and every route that sends text to a teacher, a judge or a reference model applies it.
+
+**Decision (2026-12-28, project owner):** every class may be sent to hosted models (teachers,
+judges, closed references): sending a text for processing is not redistribution. Before that only
+`allowed` (Wikipedia, Wikisource, psp.cz, UD CAC/CLTT/PUD, Wiktionary) could. Outputs of hosted
+models are still not training data (docs/teachers.md), and the exported records keep each source's
+class, so the licence of the *training data* is unchanged.
+
+The mechanism stays so that a narrower policy is one line:
 
 * **Runs.** The run config's `redistribution: [classes]` keeps only those documents in the pool
   (`SourcePool.restrict_redistribution`): main inputs, candidates, distractors, context and lexical
   resource documents all come from the pool. Upstream runs must have the same restriction
-  (`Run.upstream_records`). A run whose teacher profile is hosted (`is_hosted`) must state a
-  restriction within `HOSTED_CLASSES`, or it is refused before any request (`check_hosted`).
+  (`Run.upstream_records`). If `HOSTED_CLASSES` does not cover every class, a run whose teacher
+  profile is hosted (`is_hosted`) must state a restriction within it, or it is refused before any
+  request (`check_hosted`).
 * **Scripts** that build requests outside a run (benchmarks, judging) check every source of every
   record they send with `hosted_problem`.
 
@@ -20,7 +28,9 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
-HOSTED_CLASSES = ("allowed",)
+from .pool import REDISTRIBUTION
+
+HOSTED_CLASSES: tuple[str, ...] = tuple(REDISTRIBUTION)   # every class (decision above); narrower: ("allowed",)
 LOCAL_PROVIDERS = ("vllm", "local", "stub")
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1", "0.0.0.0")
 
@@ -43,7 +53,7 @@ def is_hosted(endpoint) -> bool:
 def check_hosted(redistribution: list[str] | None, profiles: dict[str, object]) -> None:
     """Refuse hosted teacher profiles unless the run keeps only HOSTED_CLASSES documents."""
     hosted = sorted(name for name, ep in profiles.items() if is_hosted(ep))
-    if not hosted:
+    if not hosted or set(REDISTRIBUTION) <= set(HOSTED_CLASSES):
         return
     classes = list(redistribution or [])
     if not classes or set(classes) - set(HOSTED_CLASSES):

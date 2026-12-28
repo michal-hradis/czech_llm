@@ -890,6 +890,9 @@ def latest_ids(m: dict) -> list[str]:
 # refuse its records), so no candidate, reference or judge output can become training data.
 
 SELECTION_DEFAULT = "configs/teacher_bench/teacher-routes-0.2.yaml"
+# licence strata, reported separately. `local_only` (restricted, noncommercial, unknown) was local
+# teachers and judges only until 2026-12-28; czech_gen.policy.HOSTED_CLASSES now admits every class,
+# so hosted teachers and judges get both strata (the name stays: it is part of the unit names)
 STRATA = {"open": ["allowed"], "local_only": ["restricted", "noncommercial", "unknown"]}
 
 # route (generator) -> the #33 workstream issue that introduced or reworked it
@@ -1336,7 +1339,9 @@ def cmd_plan(a, dataset_dir: Path | None = None) -> dict:
         name = unit_name(sel, stratum, depth, group)
         upstream = [f"{unit_name(sel, stratum, d, 'a')}.{baseline}" for d in range(depth)
                     if (stratum, d, "a") in units] if depth else []
-        allowed = {t: e for t, e in teachers.items() if e["enabled"] and (stratum == "open" or not e["hosted"])}
+        from czech_gen.policy import HOSTED_CLASSES
+        hosted_ok = set(STRATA[stratum]) <= set(HOSTED_CLASSES)   # policy: which classes may go to hosted models
+        allowed = {t: e for t, e in teachers.items() if e["enabled"] and (hosted_ok or not e["hosted"])}
         mine = [by_task_route[(t, group)] for t in tasks]
         u_rules = [x for x in rules if any(x in r["source_rules"] for r in mine)]
         u_res = [x for x in resources if any(x in r["resource_documents"] for r in mine)]
