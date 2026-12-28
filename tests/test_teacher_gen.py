@@ -978,3 +978,68 @@ def test_gate_sentence_counter_ignores_dates_roman_numerals_and_name_abbreviatio
     gen = SummaryTeacher()
     rec = {"parameters": {"length": "one_sentence"}, "input": {"text": "x"}}
     assert gen.validate(rec, {"text": "TJ Sokol uspořádal 3. 9. 2011 Loučení s prázdninami."}) == []
+
+
+def test_per_entity_occurrences_use_the_selected_longer_occurrence():
+    """Review of #150: the occurrences of a longer mention that cover a shorter one are those the
+    teacher selected, not every match of the longer string; ambiguous readings are a Reject."""
+    def loc(src, ms, nested=False):
+        return [(s["start"], s["text"]) for s in
+                anchor_located(src, [(0, len(src))], [dict(m, label="místo", sentence=0) for m in ms],
+                               allow_nested=nested)]
+    src = "Praha 10 a Praha 10 a Praha"
+    p1, p2, p3 = (m.start() for m in re.finditer("Praha", src))
+    # the longer string repeats; only its 2nd occurrence is listed. "Praha" 1 is either the first
+    # (per string, outside the listed one) or the last (skipping every "Praha 10"): ambiguous
+    with pytest.raises(Reject, match="ambiguous"):
+        loc(src, [{"text": "Praha 10", "occurrence": 2}, {"text": "Praha", "occurrence": 1}])
+    with pytest.raises(Reject, match="ambiguous"):
+        loc(src, [{"text": "Praha 10", "occurrence": 1}, {"text": "Praha", "occurrence": 2}])
+    # "Praha" 2 per string lies inside the selected "Praha 10": per entity it is the last one
+    assert loc(src, [{"text": "Praha 10", "occurrence": 2}, {"text": "Praha", "occurrence": 2}]) == \
+        [(p2, "Praha 10"), (p3, "Praha")]
+    # both "Praha 10" listed: the standalone "Praha" is the only reading, numbered or not
+    both = [{"text": "Praha 10", "occurrence": 1}, {"text": "Praha 10", "occurrence": 2}]
+    for extra in ({"text": "Praha"}, {"text": "Praha", "occurrence": 1}, {"text": "Praha", "occurrence": 3}):
+        assert loc(src, both + [extra]) == [(p1, "Praha 10"), (p2, "Praha 10"), (p3, "Praha")], extra
+    # a per-string pick outside every longer occurrence stays as it is
+    assert loc("Praha a Praha 10 a Praha 10", [{"text": "Praha 10", "occurrence": 1},
+                                               {"text": "Praha", "occurrence": 1}]) == [(0, "Praha"), (8, "Praha 10")]
+    # nested: counted per entity at each level, outside the selected longer mentions
+    nest = "Městská část Praha 10 a Praha 10 a Praha"
+    sp = loc(nest, [{"text": "Městská část Praha 10"}, {"text": "Praha 10", "occurrence": 1},
+                    {"text": "Praha", "occurrence": 1}])
+    assert sp == [(0, "Městská část Praha 10"), (nest.index("a Praha 10") + 2, "Praha 10"), (nest.rindex("Praha"), "Praha")]
+    # overlapping (crossing) mentions are still a Reject
+    with pytest.raises(Reject, match="overlap"):
+        loc("Nové Město nad Metují", [{"text": "Nové Město"}, {"text": "Město nad Metují"}])
+    # OCR normalization: the longer mention spans a line-break hyphen
+    ocr = "Frýdek-\nMístek a Frýdek-\nMístek a Frýdek"
+    f = [m.start() for m in re.finditer("Frýdek", ocr)]
+    with pytest.raises(Reject, match="ambiguous"):
+        loc(ocr, [{"text": "Frýdek-Místek", "occurrence": 2}, {"text": "Frýdek", "occurrence": 1}])
+    assert loc(ocr, [{"text": "Frýdek-Místek", "occurrence": 1}, {"text": "Frýdek-Místek", "occurrence": 2},
+                     {"text": "Frýdek", "occurrence": 1}]) == \
+        [(f[0], "Frýdek-\nMístek"), (f[1], "Frýdek-\nMístek"), (f[2], "Frýdek")]
+
+
+@pytest.mark.parametrize("bad", [True, False, 0, -1, "2", 1.0, [1]])
+def test_malformed_occurrence_numbers_are_rejected(bad):
+    """Review of #150: an occurrence that is not a positive int is a Reject, also for a string
+    that occurs once (no singleton fallback for malformed numbers)."""
+    src = "Byl v Rusku. Pak zase v Rusku."
+    with pytest.raises(Reject, match="positive integer"):
+        anchor_located(src, units.sentence_spans(src),
+                       [{"text": "Rusku", "label": "místo", "sentence": 1, "occurrence": bad}])
+
+
+def test_singleton_fallback_only_for_document_level_numbers():
+    src = "Byl v Rusku. Pak zase v Rusku."
+    sents = units.sentence_spans(src)
+    ok = anchor_located(src, sents, [{"text": "Rusku", "label": "místo", "sentence": 1, "occurrence": 2}])
+    assert [s["start"] for s in ok] == [src.rindex("Rusku")]
+    ok = anchor_located(src, sents, [{"text": "Rusku", "label": "místo", "sentence": 0, "occurrence": 2}])
+    assert [s["start"] for s in ok] == [src.index("Rusku")]           # per entity, plausible: listed once
+    for j in (3, 99):                                                 # beyond the string's count in the text
+        with pytest.raises(Reject, match=f"no occurrence {j}"):
+            anchor_located(src, sents, [{"text": "Rusku", "label": "místo", "sentence": 1, "occurrence": j}])

@@ -145,15 +145,20 @@ def anchor_mentions(source: str, mentions: list[tuple[str, str | None]], allow_n
     return _resolve(source, by_span, allow_nested)
 
 
+def _valid_occurrence(j) -> bool:
+    """A teacher's occurrence number: a positive int (not a bool, float or string)."""
+    return type(j) is int and j >= 1
+
+
 def _assign(occs: list[tuple[int, int]], entries: list[dict]) -> tuple[list[tuple[tuple[int, int], object]], str]:
     """(span, label) pairs of one string's entries in one sentence over its occurrences `occs`,
-    and "" or the reason it is ambiguous ("bad:<j>" for an occurrence number out of range)."""
+    and "" or the reason it is ambiguous ("bad:<j>" for an occurrence number beyond `occs`)."""
     fixed = [e for e in entries if e.get("occurrence") is not None]
     free = [e for e in entries if e.get("occurrence") is None]
     out = []
     for e in fixed:
         j = e["occurrence"]
-        if not isinstance(j, int) or not 1 <= j <= len(occs):
+        if j > len(occs):
             return [], f"bad:{j!r}"
         out.append((occs[j - 1], e["label"]))
     if free:
@@ -167,6 +172,10 @@ def _assign(occs: list[tuple[int, int]], entries: list[dict]) -> tuple[list[tupl
     return out, ""
 
 
+def _inside(o: tuple[int, int], covers) -> bool:
+    return any(c[0] <= o[0] and o[1] <= c[1] and c != o for c in covers)
+
+
 def anchor_located(source: str, sentences: list[tuple[int, int]], mentions: list[dict],
                    allow_nested: bool = False) -> list[dict]:
     """Spans for mentions located by the teacher: {text, label, sentence (index into
@@ -175,15 +184,24 @@ def anchor_located(source: str, sentences: list[tuple[int, int]], mentions: list
     Within a sentence, entries without `occurrence` take the string's occurrences in order when
     there are as many entries as occurrences, or the only occurrence; otherwise the match is
     ambiguous and rejected. A mention may run past its sentence end (a splitter error), but it
-    must start inside it.
+    must start inside it. An occurrence that is not a positive int (a bool, 0, -1, "2", 1.0) is
+    a Reject.
 
     Occurrence numbers counted per entity rather than per string (#66) are resolved only where
-    that reading is unambiguous: without nesting, occurrences inside another listed (longer)
-    mention of the sentence are not counted when the per-string reading would pick one of them
-    ("Praha 10 a Praha": "Praha", occurrence 1, is the second one); a number beyond the
-    sentence's occurrences is read as counted over the whole text when that occurrence lies in
-    the sentence, and is ignored when the string occurs once in the sentence and is listed once
-    there. Everything else stays a Reject."""
+    that reading is unambiguous: without nesting, occurrences inside the longer mentions the
+    teacher listed (the occurrences actually selected for them) are not counted when the
+    per-string reading would pick one of them or is ambiguous ("Praha 10 a Praha": "Praha",
+    occurrence 1, is the second one). Where readings that skip the selected longer occurrences,
+    skip every occurrence of the longer strings, or count per string give different valid
+    answers (the longer string repeats and only some of its occurrences are listed), the match
+    is a Reject. A number beyond the sentence's occurrences is read as counted over the whole
+    text when that occurrence lies in the sentence, and is ignored when the string occurs once
+    in the sentence, is listed once there and the number is within the string's occurrences in
+    the whole text. Everything else stays a Reject."""
+    malformed = [m for m in mentions if m.get("occurrence") is not None and not _valid_occurrence(m["occurrence"])]
+    if malformed:
+        raise Reject("\"occurrence\" must be a positive integer (1 = first in the sentence): "
+                     + "; ".join(f"{m['text']!r}: {m['occurrence']!r}" for m in malformed[:5]))
     groups: dict[tuple[str, int], list[dict]] = {}
     for m in mentions:
         groups.setdefault((m["text"], m["sentence"]), []).append(m)
@@ -194,32 +212,52 @@ def anchor_located(source: str, sentences: list[tuple[int, int]], mentions: list
         return [(a + x, a + y) for x, y in find(source[a:b2], text) if a + x < b]
 
     found = {key: occs_in(*key) for key in groups}
+    # longer mentions first, so that a shorter one sees the occurrences selected for them
+    order = sorted(groups, key=lambda key: -max((b - a for a, b in found[key]), default=0))
     missing, ambiguous, by_span = [], [], {}
-    for (text, k), entries in groups.items():
-        occs = found[(text, k)]
+    selected: dict[tuple[str, int], list[tuple[int, int]]] = {}
+    for key in order:
+        (text, k), entries = key, groups[key]
+        occs = found[key]
         if not occs:
             missing.append(f"{text!r} (sentence {k + 1})")
             continue
         pairs, why = _assign(occs, entries)
         if not allow_nested:                     # per entity: skip occurrences inside a listed longer mention
-            covers = [o for (t2, k2), os2 in found.items() if k2 == k and t2 != text and text in t2 for o in os2]
-            inner = [o for o in occs if any(c[0] <= o[0] and o[1] <= c[1] and c != o for c in covers)]
-            if inner and (why or any(sp in inner for sp, _ in pairs)):
-                alt, why2 = _assign([o for o in occs if o not in inner], entries)
-                if not why2:
-                    pairs, why = alt, ""
-        if why.startswith("bad:") and len(entries) == 1 and len(occs) == 1:
-            pairs, why = [(occs[0], entries[0]["label"])], ""     # the only occurrence, listed once
-        elif why.startswith("bad:"):             # numbered over the whole text
+            others = [k2 for k2 in found if k2 != key and k2[1] == k]
+            potential = [o for k2 in others for o in found[k2]]
+            chosen = [o for k2 in others for o in selected.get(k2, [])]
+            inner_all = [o for o in occs if _inside(o, potential)]
+            inner_sel = [o for o in occs if _inside(o, chosen)]
+            if inner_all and (why or any(sp in inner_all for sp, _ in pairs)):
+                readings = []
+                if not why and not any(sp in inner_sel for sp, _ in pairs):
+                    readings.append(pairs)
+                for skip in (inner_sel, inner_all):
+                    alt, why2 = _assign([o for o in occs if o not in skip], entries)
+                    if not why2:
+                        readings.append(alt)
+                distinct = {tuple(sorted(r)) for r in readings}
+                if len(distinct) == 1:
+                    pairs, why = readings[0], ""
+                elif len(distinct) > 1:
+                    ambiguous.append(f"{text!r} in sentence {k + 1}: it is unclear which occurrence is meant, "
+                                     "since a longer listed mention repeats; give \"occurrence\" counted over "
+                                     "every occurrence of the string in the sentence")
+                    continue
+        if why.startswith("bad:"):
             every = find(source, text)
             a, b = sentences[k]
-            alt = []
-            for e in entries:
-                j = e.get("occurrence")
-                if isinstance(j, int) and 1 <= j <= len(every) and a <= every[j - 1][0] < b:
-                    alt.append((every[j - 1], e["label"]))
-            if len(alt) == len(entries):
-                pairs, why = alt, ""
+            if len(entries) == 1 and len(occs) == 1 and entries[0]["occurrence"] <= len(every):
+                pairs, why = [(occs[0], entries[0]["label"])], ""     # the only occurrence, listed once
+            else:                                # numbered over the whole text
+                alt = []
+                for e in entries:
+                    j = e.get("occurrence")
+                    if j is not None and j <= len(every) and a <= every[j - 1][0] < b:
+                        alt.append((every[j - 1], e["label"]))
+                if len(alt) == len(entries):
+                    pairs, why = alt, ""
         if why.startswith("bad:"):
             ambiguous.append(f"{text!r} has no occurrence {why[4:]} in sentence {k + 1} ({len(occs)} found)")
             continue
@@ -227,6 +265,7 @@ def anchor_located(source: str, sentences: list[tuple[int, int]], mentions: list
             ambiguous.append(f"{text!r} occurs {len(occs)} times in sentence {k + 1}; give \"occurrence\" "
                              "(1 = first in the sentence) for each listed one")
             continue
+        selected[key] = [sp for sp, _ in pairs]
         for sp, lab in pairs:
             by_span.setdefault(sp, set()).add(lab)
     if missing:
