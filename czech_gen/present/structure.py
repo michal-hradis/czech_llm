@@ -131,8 +131,10 @@ class Structurer:
         self.combined_share = float(comb.get("share", 0.0))
         self.combined_tasks = set(comb.get("tasks") or [])
         self.max_per_pair = comb.get("max_per_pair")        # combined examples per task pair (None: no cap)
-        self.followup = {k: float(v) for k, v in (c.get("followup") or {}).items() if k != "reformat_types"}
-        self.reformat_types = set((c.get("followup") or {}).get("reformat_types") or [])
+        fu = c.get("followup") or {}
+        self.followup = {k: float(v) for k, v in fu.items() if k not in ("reformat_types", "bullets_tasks")}
+        self.reformat_types = set(fu.get("reformat_types") or [])
+        self.bullets_tasks = set(fu.get("bullets_tasks") or ["sum.abstractive"])
         words = self.spec["direction_words"]
         self.forward, self.backward = (direction_re(words[k]) for k in ("forward", "backward"))
 
@@ -391,8 +393,23 @@ class Structurer:
         return (rec["task_id"] == "ext.ner" and rec["parameters"].get("label_set") == "all" and t.get("allow_nested")
                 and len(t.get("label_set") or []) >= 2 and all(x in self.spec["ner_plural"] for x in t["label_set"]))
 
+    @staticmethod
+    def shorter_children(records: list[dict]) -> dict[str, dict]:
+        """record id -> an accepted rw.shorten record whose input is that record's answer
+        (FollowupShorter, czech_gen/teacher_ext/shorten.py: `derived` names the record)."""
+        out = {}
+        for r in records:
+            if r["task_id"] != "rw.shorten" or r.get("target") is None:
+                continue
+            for d in r.get("derived") or []:
+                if d.get("field") == "text" and d.get("kind") == "generated" and d.get("record_id"):
+                    if d["record_id"] not in out or r["record_id"] < out[d["record_id"]]["record_id"]:
+                        out[d["record_id"]] = r
+        return out
+
     def followups(self, records: list[dict], epoch: int) -> list[dict]:
         out = []
+        children = self.shorter_children(records) if self.followup.get("shorter") else {}
         for rec in records:
             if rec.get("target") is None or rec["generation"].get("projection") or not self.p.supported(rec):
                 continue
@@ -402,11 +419,16 @@ class Structurer:
             ttype = self.p.cat.task(rec["task_id"])["canonical_target"]["type"]
             if ttype in self.reformat_types:
                 kinds["reformat"] = self.followup.get("reformat", 0.0)
+            if rec["task_id"] in self.bullets_tasks and ttype == "text":
+                kinds["bullets"] = self.followup.get("bullets", 0.0)
+            if rec["record_id"] in children:
+                kinds["shorter"] = self.followup.get("shorter", 0.0)
             x = self._u(rec["record_id"], epoch, "followup")
             acc = 0.0
             for kind, share in kinds.items():
                 if acc <= x < acc + share:
-                    ex = getattr(self, f"_{kind}")(rec, epoch)
+                    ex = (self._shorter(rec, epoch, children[rec["record_id"]]) if kind == "shorter"
+                          else getattr(self, f"_{kind}")(rec, epoch))
                     if ex is not None:
                         out.append(ex)
                     break
@@ -475,6 +497,58 @@ class Structurer:
             "system": "none", "language": "cs", "turns": 2,
             "answers": [{"record_id": first["record_id"], "rendering": r, "label_set": first["target"]["label_set"]},
                         {"record_id": proj["record_id"], "rendering": r, "label_set": proj["target"]["label_set"]}]}, epoch)
+
+    def _first_text(self, rec: dict, epoch: int, renderings: tuple) -> dict | None:
+        """A presentation of a text record in one of `renderings` (the first answer of a follow-up)."""
+        for k in range(6):
+            ex1 = self._alt(rec, epoch, k)
+            if ex1 is not None and ex1["meta"]["rendering"] in renderings:
+                return ex1
+        return None
+
+    def _reg(self, ex1: dict) -> str:
+        return ex1["meta"]["register"] if ex1["meta"]["register"] != "neutral" else "informal"
+
+    def _bullets(self, rec: dict, epoch: int) -> dict | None:
+        """A summary, then „v bodech“: the same sentences as a dash list, one sentence a line (an
+        exact restructuring; only answers whose sentence boundaries are unambiguous)."""
+        from ..det.commands import sentences
+        ex1 = self._first_text(rec, epoch, ("plain",))
+        if ex1 is None:
+            return None
+        text = ex1["messages"][-1]["content"].strip()
+        spans = sentences(text) if text == (rec["target"].get("text") or "").strip() else None
+        if not spans or not 2 <= len(spans) <= 8:
+            return None
+        answer = "\n".join("- " + text[a:b].strip() for a, b in spans)
+        k, phrase = self._pick(self.spec["followup"]["bullets"], rec["record_id"], epoch, "phrase")
+        ex = {"messages": self._second_turn(ex1, match(phrase, self._reg(ex1)), answer), "meta": ex1["meta"]}
+        return self._finish(ex, [rec], f"{rec['record_id']}~followup-bullets", {
+            "kind": "followup", "followup": "bullets", "phrase": k, "position": ex1["meta"]["layout"]["position"],
+            "system": "none", "language": "cs", "turns": 2,
+            "answers": [{"record_id": rec["record_id"], "rendering": "plain"},
+                        {"record_id": rec["record_id"], "rendering": "bullets", "sentences": len(spans)}]}, epoch)
+
+    def _shorter(self, rec: dict, epoch: int, child: dict) -> dict | None:
+        """A summary, then „kratší“ (with or without the word limit): the answer is the rw.shorten
+        record whose input is this summary (FollowupShorter), in the first turn's rendering."""
+        ex1 = self._first_text(rec, epoch, ("plain", "json_wrapper"))
+        if ex1 is None or " ".join((rec["target"].get("text") or "").split()) != " ".join(child["input"]["text"].split()):
+            return None
+        r = ex1["meta"]["rendering"]
+        shown = {"input": child["input"], "target": child["target"], "view": None, "items_field": None}
+        out2 = self.p._output(child, r, shown)
+        if out2 is None or out2 == ex1["messages"][-1]["content"]:
+            return None
+        k, phrase = self._pick(self.spec["followup"]["shorter"], rec["record_id"], epoch, "phrase")
+        text = match(phrase, self._reg(ex1)).format(max_words=child["parameters"]["max_words"])
+        ex = {"messages": self._second_turn(ex1, text, out2), "meta": ex1["meta"]}
+        return self._finish(ex, [rec, child], f"{rec['record_id']}~followup-shorter", {
+            "kind": "followup", "followup": "shorter", "phrase": k, "position": ex1["meta"]["layout"]["position"],
+            "system": "none", "language": "cs", "turns": 2,
+            "answers": [{"record_id": rec["record_id"], "rendering": r},
+                        {"record_id": child["record_id"], "rendering": r,
+                         "max_words": child["parameters"]["max_words"]}]}, epoch)
 
     def _reformat(self, rec: dict, epoch: int) -> dict | None:
         ex1 = self._alt(rec, epoch)

@@ -65,6 +65,21 @@ followup:
     - "Totéž prosím jinak."
     - "Můžeš to přepsat do jiné podoby?"
     - "Stejný obsah, ale jinak zapsaný."
+  # #138 wave 2. bullets: the first answer (a summary) as a dash list, one sentence a line (an exact
+  # restructuring of the same sentences). shorter: the rw.shorten record of the first answer
+  # (czech_gen/teacher_ext/shorten.py FollowupShorter); {max_words} is its word limit, and a phrase
+  # without it is answered by the same shorter text (any shorter faithful version answers „kratší“).
+  bullets:
+    - "Napiš to v bodech."
+    - "Můžeš to dát do odrážek? Každou větu zvlášť."
+    - "Přepiš to jako seznam s pomlčkami, jedna věta na řádek."
+    - "Dej to prosím do bodů."
+  shorter:
+    - "Kratší, prosím."
+    - "To je moc dlouhé. Zkrať to."
+    - "Zkrať to na nejvýše {max_words} slov."
+    - "Můžeš to zkrátit? Maximálně {max_words} slov."
+    - "Ještě kratší verzi, nejvýš {max_words} slov."
 
 ner_plural: {osoba: osoby, místo: místa, organizace: organizace, událost: události, datum: data, dílo: díla, produkt: produkty}
 

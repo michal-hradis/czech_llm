@@ -59,3 +59,5 @@ structure:                   # prompt-structure variants (#138, czech_gen/presen
     correction: 0.08
     reformat: 0.03
     reformat_types: [text_list, spans, records, labels]
+    bullets: 0.05            #   sum.abstractive (bullets_tasks): the summary, then „v bodech“ (one sentence a line)
+    shorter: 0.5             #   summaries with an rw.shorten record of their text (configs/generation/followup_shorter.yaml)

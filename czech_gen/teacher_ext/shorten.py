@@ -23,8 +23,8 @@ import re
 
 
 from ..answers import plain_text
-from ..interfaces import GenericSampler, TeacherGenerator
-from ..schema import make_instance
+from ..interfaces import GenericSampler, Sampler, TeacherGenerator
+from ..schema import make_instance, source_ref
 from ..teacher_tasks import SYSTEM, _missing_numbers, _numbers, fill
 from .common import foreign_letters
 
@@ -210,5 +210,79 @@ class ShortenTeacher(TeacherGenerator):
         return problems
 
 
-SAMPLERS = [ShortenPassage()]
-GENERATORS = [ShortenTeacher]
+# ----------------------------------------------------------------------------- shorter follow-up (#138)
+
+FOLLOWUP_FROM = ("sum.abstractive",)
+
+
+def _stems(text: str) -> set[str]:
+    """Content-word stems: 5-letter prefixes of words of 4+ letters (lowercased)."""
+    return {w.lower()[:5] for w in re.findall(r"\w+", text) if len(w) >= 4 and not w.isdigit()}
+
+
+class FollowupShorter(Sampler):
+    """rw.shorten of a teacher's earlier answer (#138 follow-up turns): the input is the target of
+    an accepted sum.abstractive record (`from_task`), so that the export can build the dialogue
+    "summary -> 'kratší' -> shorter summary" (czech_gen/present/structure.py, followup `shorter`).
+    `max_words` is a catalogue limit between 30 % and 70 % of the summary's length (so the
+    follow-up asks for a real shortening); `keep` is only the main message, which a follow-up
+    "kratší" implies. The source is the summarized passage as the generation context (role
+    context), so the record is in the summary's split unit; derived names the summary's record."""
+    name = "followup_shorter"
+    version = "1"
+
+    def make_derived(self, ctx, task, spec, rec, stratum):
+        if rec["task_id"] not in FOLLOWUP_FROM or rec["validation"]["status"] != "accepted":
+            return None
+        text = ((rec.get("target") or {}).get("text") or "").strip()
+        src = next((s for s in rec["sources"] if s["role"] == "main"), None)
+        if not text or src is None or "\n" in text:
+            return None
+        n = len(text.split())
+        lo, hi = spec.get("ratio", (0.3, 0.7))
+        fits = [x for x in LIMITS if lo * n <= x <= hi * n and x < n]
+        if not fits:
+            return None
+        doc = ctx.pool.get(src["doc_id"])
+        max_words = ctx.rng(task["id"], "followup", rec["record_id"]).choice(fits)
+        params = ctx.parameters(task, spec, doc, max_words=max_words, keep=["main_message"], no_new_information=True)
+        params.pop("incompatible", None)
+        g = rec["generation"]
+        derived = [{"field": "text", "kind": "generated", "generator": g["generator"],
+                    "generator_version": g["generator_version"], "method": g["method"], "model": g.get("model"),
+                    "prompt_sha256": g.get("prompt_sha256"), "request_sha256": g.get("request_sha256"),
+                    "record_id": rec["record_id"], "task_id": rec["task_id"], "from": ["text@context"]}]
+        return make_instance(task_id=task["id"], parameters=params, input={"text": text},
+                             sources=[source_ref(doc, (src["start"], src["end"]), "context", "text@context")],
+                             sampler=self.info(), seed=ctx.seed, derived=derived,
+                             strata={**stratum, "from_record": rec["record_id"], "followup": "shorter"})
+
+
+class ShorterFollowupTeacher(ShortenTeacher):
+    """ShortenTeacher on an earlier answer (FollowupShorter), plus containment: the shorter text
+    may only say what the first answer says. Its content-word stems are (nearly) all in the first
+    answer, and it has no capitalized word (a name) whose stem the first answer lacks."""
+    name = "shorter_followup_teacher"
+    version = "1"
+    checks = ShortenTeacher.checks + (
+        "containment: at most max(1, 10 %) of the output's content-word stems (5-letter prefixes) are not in the "
+        "first answer, and no capitalized word whose stem the first answer lacks",)
+
+    def requests(self, inst):
+        return {"main": self.request(inst)}        # the sampler only takes answers longer than the limit
+
+    def validate(self, rec, target):
+        problems = super().validate(rec, target)
+        src, text = rec["input"]["text"], target["text"]
+        have = _stems(src)
+        new = sorted(_stems(text) - have)
+        if len(new) > max(1, int(0.1 * len(_stems(text)))):
+            problems.append(f"words that are not in the text: {', '.join(new[:8])} (only shorten, say nothing new)")
+        names = [w for w in _caps(text) if w.lower()[:5] not in have and w.lower()[:4] not in src.lower()]
+        if names:
+            problems.append(f"names that are not in the text: {', '.join(names[:8])}")
+        return problems
+
+
+SAMPLERS = [ShortenPassage(), FollowupShorter()]
+GENERATORS = [ShortenTeacher, ShorterFollowupTeacher]
