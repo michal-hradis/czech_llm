@@ -97,6 +97,47 @@ one, so it teaches the student to miss entities.
 * The ids are in `$CZECH_CORPUS_DATA/generation/w2q66-anchor-recheck2.json` on sophie4. The frozen
   exports (prod-export-v4, bench-0.2) stay unchanged; the fix goes into the next export.
 
+## Data locations (sophie4)
+
+Phase 4 runs on sophie4 (`ssh -4 sophie4`; GPUs 1 and 7). Everything it needs is there, under
+`$CZECH_CORPUS_DATA` = `/homes/ihradis/llm/czech_llm_data`. On 2026-12-28, everything that existed
+only on pchradis2 (`/mnt/maia/czech_llm_data`) was copied to the same relative paths: 2,413 files,
+2.18 GB. The copy used `rsync --ignore-existing`, so nothing on sophie4 was overwritten. Checksums
+of `prod4-writing`, `sources/v0.3` and `rag-35-multihop-v2` are identical on both machines.
+
+| what | path under `$CZECH_CORPUS_DATA` on sophie4 |
+|---|---|
+| dataset v0.3 (identical on both machines: same `build.json`, `stats.json`) | `dataset/v0.3` |
+| prepared v0.3 sources (needed only to rebuild the dataset) | `sources/v0.3` (copied) |
+| corpus quality scores of the briefs and writing routes | `resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz` |
+| prod4-writing (section 2; `avoid_targets` of the briefs) | `generation/prod4-writing` (copied) |
+| ids of the 378 records with missing entities (section 3) | `generation/w2q66-anchor-recheck2.json` |
+| earlier production runs (teacher, local, RAG) and prod-export-v4 | `generation/prod-*`, `prod2-*`, `prod3-*`, `generation/prod-export-v4` |
+| the #33 work runs made on pchradis2: deterministic (`det-*`), evaluation (`eval-36-*`), feedback (`fb36-*`), briefs trials (`briefs-141-*`), RAG (`rag-35-*`), prompt-structure exports (`s138-*`), the prod4-writing export | `generation/…` (copied; 219 directories) |
+| teacher-routes-0.2: plan and per-unit configs | `generation/tb142x-configs` |
+| teacher-routes-0.2: the 112 teacher runs | `generation/tb142x-{open,localonly}-d*.<teacher>` |
+| teacher-routes-0.2: judge requests and results, mechanical results, gold-morph, gold-translate, the weak-route CSV | `generation/tb142x-eval` |
+| teacher-routes-0.2: logs | `generation/tb142x-logs` |
+| bench-0.2 judge validation (made on pchradis2) | `benchmark/bench-0.2/judge-validation` (copied) |
+| export presentation pools | `presentation/pools-1`, `pools-2` (copied) |
+| #137 training subsets and fluency evaluation | `training/splits/w137-mix`, `training/eval/fluency-0.1` (copied) |
+
+Scripts that are not in the repository, in `/homes/ihradis/llm`:
+* `serve_candidate.sh <teacher>`: starts the vLLM server of a teacher.
+  * `MAX_SEQS=256` for the Qwen hybrids.
+  * gpt-oss needs the CUDA 13 paths of the venv.
+  * Qwen3.5-122B runs with TP 2 on GPUs 1 and 7.
+* `tb142x_*.sh`: the benchmark's build, teacher and judge lanes.
+* `tb142x-tools/`: the ranking, recommendation and CSV scripts of this document.
+
+Code: the worktree `/homes/ihradis/llm/czech_llm-int` (on `main`). Environments:
+* `/homes/ihradis/llm/vllm-venv`: vLLM 0.35;
+* `/homes/ihradis/llm/vllm-nightly-venv`: Qwen4;
+* the worktree's `uv` environment, with the `morph` extra.
+
+Left on pchradis2 only, not needed for phase 4: `training/runs` (32 GB of checkpoints: the #137 A/B
+models, `qwen3-0.6b-prod-v3-…`, `r4090-e2e`) and caches.
+
 ## Phase 4 plan (when you give the go-ahead)
 
 1. Settle the weak routes (section 1) and the hosted-filter question.
