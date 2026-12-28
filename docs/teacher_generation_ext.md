@@ -466,7 +466,11 @@ documents use their manual annotation; other contemporary passages (BUT-LCC web 
 Wikisource fiction and nonfiction transcriptions of 1990+) the stored UDPipe annotation (#52).
 The smoke config samples by genre with news down-weighted (news subjects are mostly named
 persons, excluded for number). Gender passages that the deterministic route can rewrite
-are left to it. The prompt names the direction (and for number the subject noun), lists the
+are left to it. Gender on UDPipe-annotated documents needs spec `silver_gender: true` (#66): in
+prod-export-v4 about 1 in 25–33 accepted gender records changed a word that does not refer to
+the narrator (a coordinated or subjectless third-person predicate the parse attached to the
+narrator chain, which the re-parse check cannot catch because the chain itself is wrong); all
+inspected cases were on UDPipe-annotated documents. The prompt names the direction (and for number the subject noun), lists the
 chain words as a hint and asks for only the rewritten text. Unchanged instances (7 %, the
 direction asks for the value the text already has) need no request.
 
