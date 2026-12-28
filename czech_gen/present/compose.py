@@ -31,6 +31,7 @@ from czech_tasks.checks import ANNOTATED_SOURCE_TASKS, check_output
 from czech_tasks.render import NotDetermined, _field_name, _json_key, render
 
 from ..heldout import training_problem
+from ..titles import titled
 from .ids import IdView, remap_target
 from .register import match, register
 
@@ -180,6 +181,13 @@ class Presenter:
             v["_selected"] = len(sel)
         if isinstance(v.get("n_gaps"), int):
             v["_gaps"] = "one" if v["n_gaps"] == 1 else "several"
+        tgt = rec.get("target") or {}
+        if rec["task_id"] == "ext.ner" and isinstance(tgt.get("spans"), list):
+            # the requested types, and whether a person in the text has an academic title (#136:
+            # the titles clause is stated only where it decides the answer)
+            v["_types"] = list(tgt.get("label_set") or [])
+            v["_titled"] = "osoba" in v["_types"] and (v.get("titles") == "included" or
+                                                       titled(rec["input"].get("text") or "", tgt["spans"]))
         per = rec["parameters"].get("period")
         if per in ("contemporary", "historical"):
             v["_period"] = per
@@ -671,7 +679,7 @@ def spec_problems(cat: catmod.Catalogue | None = None, spec: Spec | None = None)
         for k in sorted(params - covered):
             errs.append(f"{tid}: parameter {k} is neither partition, stated, unstated nor supported")
         notes = {x["param"] for x in t.get("stated") or [] if x.get("note")}
-        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period", "_generator"}):
+        for k in sorted(covered - params - inputs - notes - {"_single", "_items", "_selected", "_gaps", "_period", "_generator", "_types", "_titled"}):
             errs.append(f"{tid}: unknown parameter {k}")
         ttype = task["canonical_target"]["type"]
         rs = t.get("renderings") or {}

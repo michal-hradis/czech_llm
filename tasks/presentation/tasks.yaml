@@ -801,6 +801,16 @@ tasks:
       - param: allow_nested
         when: {allow_nested: [false]}
         text: ["U vnořených entit uveď jen tu nejširší.", ""]
+      # titles (#136): stated where a person in the text has an academic title (_titled)
+      - param: titles
+        when: {titles: [included], _titled: [true]}
+        text: ["Jména osob uváděj i s akademickými tituly, které u nich v textu stojí (např. Ing., prof., Ph.D.).",
+               "U osob vypiš jméno včetně titulů před ním i za ním (Mgr., doc., CSc. apod.), jak jsou v textu.",
+               "Osoby uveď celé i s tituly, pokud je u jména mají."]
+      - param: titles
+        when: {titles: [excluded], _titled: [true]}
+        text: ["Jména osob uváděj bez akademických titulů.", "Tituly jako Ing., prof. nebo Ph.D. ke jménům nepřidávej.",
+               "U osob uveď jen jméno, bez titulů."]
     unstated: {dedup: a property of the renderings (span_list lists a string once)}
     input: [{field: text, kind: text}]
 

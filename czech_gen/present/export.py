@@ -15,6 +15,7 @@ teacher call (they are the same canonical target restricted to a subset):
 
     all_words -> selected   morph.lemmatize / morph.pos_tag: a few words of a fully annotated text
     all -> subset           ext.ner: the spans of some of the entity types
+    excluded -> titles      ext.ner: person names with their academic titles (#136; ext.ner.titles)
     several -> single       ret.relevance_classify: the grade of one of the graded passages
     listwise -> pairwise    ret.rerank: two passages of different grades, in their order
 
@@ -56,6 +57,7 @@ from czech_corpus.utils import REPO_ROOT, stable_hash, stable_unit
 from ..heldout import training_problem
 from ..store import read_records
 from ..teacher_tasks import cut_ranking, rerank_problems, top_k_values
+from ..titles import titled, with_titles
 from .compose import Presenter
 
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "presentation" / "export.yaml"
@@ -96,11 +98,12 @@ def project_subset(rec: dict, rng: random.Random, max_types: int = 3) -> dict | 
     """An ext.ner record with label_set=all restricted to a subset of the entity types: present
     types are preferred, an absent one is sometimes included (an empty answer for it).
 
-    Exact only for annotations with nested entities (allow_nested=true): without them, an
-    entity inside a wider one of another type ("Praze" in "Univerzita Karlova v Praze") is not
-    annotated, and a subset without the wider type would miss it. None otherwise."""
-    if not rec["target"].get("allow_nested"):
-        return None
+    Exact for annotations with nested entities (allow_nested=true). Without them, an entity
+    inside a wider one of another type ("Praze" in "Univerzita Karlova v Praze") is not
+    annotated, and a subset without the wider type would miss it; such a record is projected
+    only when every left-out span is atomic (#136): one word or a date, which cannot contain
+    another entity. None otherwise."""
+    nested = bool(rec["target"].get("allow_nested"))
     labels = list(rec["target"].get("label_set") or [])
     present = [x for x in labels if any(s["label"] == x for s in rec["target"]["spans"])]
     if len(labels) < 2:
@@ -108,6 +111,9 @@ def project_subset(rec: dict, rng: random.Random, max_types: int = 3) -> dict | 
     k = rng.randint(1, min(max_types, len(labels) - 1))
     pool = present if present and rng.random() < 0.8 else labels
     chosen = set(rng.sample(pool, min(k, len(pool))))
+    if not nested and any(len(sp["text"].split()) > 1 and sp["label"] != "datum"
+                          for sp in rec["target"]["spans"] if sp["label"] not in chosen):
+        return None
     subset = [x for x in labels if x in chosen]
     out = copy.deepcopy(rec)
     out["parameters"]["label_set"] = "subset"
@@ -116,6 +122,24 @@ def project_subset(rec: dict, rng: random.Random, max_types: int = 3) -> dict | 
     out["target"]["spans"] = [s for s in rec["target"]["spans"] if s["label"] in chosen]
     out["derived"] = list(out.get("derived") or []) + [{"field": "label_set", "kind": "given", "rule": "projection"}]
     return _mark(out, rec, "all->subset")
+
+
+def project_titles(rec: dict) -> dict | None:
+    """An ext.ner record whose text has a person with an academic title, restated with
+    titles: included: the person spans extended over the titles next to them (czech_gen.titles,
+    a closed list of academic titles; #136). None without such a person, or when a person span
+    already contains a title (the annotation then did not keep titles outside)."""
+    t = rec["target"]
+    if rec["parameters"].get("titles", "excluded") != "excluded" or "osoba" not in (t.get("label_set") or []) \
+            or not titled(rec["input"]["text"], t["spans"]):
+        return None
+    spans = with_titles(rec["input"]["text"], t["spans"])
+    if spans is None:
+        return None
+    out = copy.deepcopy(rec)
+    out["parameters"]["titles"] = "included"
+    out["target"]["spans"] = spans
+    return _mark(out, rec, "excluded->titles")
 
 
 def _keep_candidates(out: dict, keep: list[str]) -> None:
@@ -188,6 +212,10 @@ def projections(records: list[dict], cfg: dict, seed: int) -> list[dict]:
             c = pc.get(t) or {}
             if u < c.get("share", 0):
                 x = project_subset(rec, rng, c.get("max_types", 3))
+                if x:
+                    out.append(x)
+            if stable_unit(seed, rec["record_id"], "titles") < (pc.get("ext.ner.titles") or {}).get("share", 0):
+                x = project_titles(rec)
                 if x:
                     out.append(x)
         elif t == "ret.relevance_classify" and int(p.get("n_candidates", 0)) > 1:

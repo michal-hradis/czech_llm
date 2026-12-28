@@ -612,11 +612,41 @@ def test_export_takes_production_records_only_by_default(tmp_path, records):
     assert not exp.load_config()["demonstrations"]
 
 
-def test_ner_subsets_are_projected_only_from_nested_annotations(records):
+def test_ner_subsets_of_flat_annotations_leave_out_only_atomic_spans(records):
+    """Without nested annotation a left-out wider span could hide an entity (#136: only one-word
+    spans and dates may be left out)."""
     rec = copy.deepcopy([r for r in by_task(records, "ext.ner", label_set="all") if r["target"]["spans"]][0])
     rec["target"].pop("allow_nested", None)
     rec["parameters"]["allow_nested"] = False
-    assert exp.project_subset(rec, random.Random(0)) is None
+    rec["target"]["spans"] = [{"start": 0, "end": 3, "text": "Ala", "label": "osoba"},
+                              {"start": 4, "end": 20, "text": "Univerzita Karlova", "label": "organizace"}]
+    got = [exp.project_subset(rec, random.Random(k)) for k in range(30)]
+    assert all(p is None or "organizace" in p["target"]["label_set"] for p in got)
+    assert any(p is not None for p in got)
+
+
+def test_ner_titles_contrast(cat, presenter, records):
+    """#136: names with vs without academic titles on the same input, distinct targets, each
+    instruction stating its choice."""
+    text = "Přednášel prof. MUDr. Jan Novák, CSc. z Brna a po něm Ing. Petr Malý."
+    def sp(t, label):
+        i = text.index(t)
+        return {"start": i, "end": i + len(t), "text": t, "label": label}
+    rec = copy.deepcopy([r for r in by_task(records, "ext.ner", label_set="all") if r["target"]["spans"]][0])
+    rec["input"]["text"] = text
+    rec["target"]["spans"] = [sp("Jan Novák", "osoba"), sp("Brna", "místo"), sp("Petr Malý", "osoba")]
+    rec["parameters"]["titles"] = "excluded"
+    t = exp.project_titles(rec)
+    assert [s["text"] for s in t["target"]["spans"]] == ["prof. MUDr. Jan Novák, CSc.", "Brna", "Ing. Petr Malý"]
+    assert all(text[s["start"]:s["end"]] == s["text"] for s in t["target"]["spans"])
+    assert presenter.values(rec)["_titled"] and presenter.values(t)["_titled"]
+    a, b = presenter.example(rec, epoch=1), presenter.example(t, epoch=1)
+    assert a["messages"][1]["content"] != b["messages"][1]["content"]
+    assert "bez" in a["messages"][0]["content"] and "titul" in b["messages"][0]["content"]
+    # an annotation that already put a title into a person span gives no variant
+    bad = copy.deepcopy(rec)
+    bad["target"]["spans"][0] = sp("MUDr. Jan Novák", "osoba")
+    assert exp.project_titles(bad) is None
 
 
 def test_input_specific_instructions_get_no_demonstration(presenter, records):
