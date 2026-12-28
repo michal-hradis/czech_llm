@@ -80,3 +80,26 @@ def test_registered_extra_exclusions_apply_to_runs_and_exports(tmp_path):
     r.write_text(f"manifests:\n  - path: {m}\n    sha256: {hashlib.sha256(b'other').hexdigest()}\n")
     with pytest.raises(ExclusionError, match="changed"):
         load_extra(str(r))
+
+
+def test_case_set_runs_read_only_their_own_registered_case_set():
+    """#66 wave 2: an evaluation run with `case_set` (a registered extra manifest) re-uses those
+    cases; every other exclusion still applies, and only purpose heldout_evaluation may do so."""
+    from czech_gen.exclusions import REPO_ROOT, ExclusionError, Exclusions, load_extra
+    from czech_gen.run import load_exclusions
+
+    path = "benchmark/teacher-routes-0.1/exclusions.json"
+    reg = str(REPO_ROOT / "benchmark/extra_exclusions.yaml")
+    doc = sorted(load_extra(reg)["documents"])[0]
+    assert Exclusions.fixture("vtest").with_extra(case_set=path).reason({"id": doc, "split": "validation",
+                                                                         "component": "z"}) is None
+    assert load_extra(reg, skip=(path,))["manifests"][0]["case_set"] is True
+    with pytest.raises(ExclusionError, match="not a registered"):
+        load_extra(reg, skip=("benchmark/other/exclusions.json",))
+    cfg = {"mode": "smoke", "dataset_version": "vtest", "exclusions_fixture": {}, "case_set": path}
+    with pytest.raises(ExclusionError, match="heldout_evaluation"):
+        load_exclusions(cfg)
+    ex = load_exclusions({**cfg, "purpose": "heldout_evaluation"})
+    assert ex.reason({"id": doc, "split": "validation", "component": "z"}) is None
+    with pytest.raises(ExclusionError, match="heldout_evaluation"):
+        load_exclusions({**cfg, "purpose": "heldout_evaluation", "mode": "production"})

@@ -184,10 +184,12 @@ class Exclusions:
             return "extra_benchmark"
         return None
 
-    def with_extra(self, registry: str | Path | None = None) -> "Exclusions":
+    def with_extra(self, registry: str | Path | None = None, case_set: str | None = None) -> "Exclusions":
         """These exclusions plus every registered extra manifest (all dataset versions: document
-        ids are stable, components are compared as split units)."""
-        ex = load_extra(str(registry or EXTRA_REGISTRY))
+        ids are stable, components are compared as split units). `case_set`: the path of one
+        registered manifest that is not applied, for an evaluation run over that case set
+        (run.py allows it only with purpose heldout_evaluation)."""
+        ex = load_extra(str(registry or EXTRA_REGISTRY), skip=(case_set,) if case_set else ())
         return replace(self, extra_documents=ex["documents"], extra_components=ex["components"],
                        extra={**self.extra, "extra_manifests": ex["manifests"]})
 
@@ -204,18 +206,24 @@ def _unit(component: str | None) -> str | None:
     return component.removeprefix("base:") if component else None
 
 
-@lru_cache(maxsize=4)
-def load_extra(registry: str) -> dict:
+@lru_cache(maxsize=8)
+def load_extra(registry: str, skip: tuple = ()) -> dict:
     """The registered extra exclusion manifests: {documents, components (split units), manifests:
     [{path, sha256, benchmark_version, documents, components}]}. A registered manifest that is
-    missing or whose sha256 differs is an error (fail closed)."""
+    missing or whose sha256 differs is an error (fail closed). `skip`: registered paths that are
+    verified but not applied (an evaluation run over that case set); an unregistered path in skip
+    is an error."""
     import yaml
 
     reg = Path(registry)
     if not reg.exists():
         return {"documents": frozenset(), "components": frozenset(), "manifests": []}
     docs, comps, info = set(), set(), []
-    for e in (yaml.safe_load(reg.read_text(encoding="utf-8")) or {}).get("manifests") or []:
+    entries = (yaml.safe_load(reg.read_text(encoding="utf-8")) or {}).get("manifests") or []
+    unknown = set(skip) - {e["path"] for e in entries}
+    if unknown:
+        raise ExclusionError(f"case set {sorted(unknown)} is not a registered extra exclusion manifest ({reg})")
+    for e in entries:
         path = REPO_ROOT / e["path"]
         if not path.exists():
             raise ExclusionError(f"{reg}: registered exclusions {path} are missing")
@@ -226,6 +234,9 @@ def load_extra(registry: str) -> dict:
         d, c = set(data.get("documents") or []), {_unit(x) for x in data.get("components") or []}
         if not d and not c:
             raise ExclusionError(f"{path}: no documents or components")
+        if e["path"] in skip:
+            info.append({"path": e["path"], "sha256": sha, "case_set": True})
+            continue
         docs |= d
         comps |= c
         info.append({"path": e["path"], "sha256": sha, "benchmark_version": data.get("benchmark_version"),

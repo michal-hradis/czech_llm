@@ -787,15 +787,19 @@ def cmd_report(a) -> None:
 def cmd_seed_cases(a) -> None:
     """Copy the case-set instances of the tasks of a new run into its (empty) instances.jsonl, so
     that a later prompt or teacher re-trial answers exactly the same cases (#66 wave 2). Every run
-    now excludes the registered case sets (benchmark/extra_exclusions.yaml), so sampling them again
-    is impossible by design; the copied instances keep their ids and inputs, checked against the
-    case manifest (input sha256). The new run must be evaluation-only and must exist (run.json, made
-    by `czech-gen generate --config ... --out ...`) and have no instances yet."""
+    excludes the registered case sets (benchmark/extra_exclusions.yaml); the run config's
+    `case_set` lifts this one for the evaluation run, and copying (rather than sampling) keeps the
+    cases when a sampler version changed. The copied instances keep their ids and inputs, checked
+    against the case manifest (input sha256). The new run must be evaluation-only and must exist
+    (run.json, made by `czech-gen generate --config ... --out ...`) and have no instances yet."""
     run, src = Path(a.run), Path(a.source)
     meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
     parts = meta["fingerprint_parts"]
     if parts.get("purpose") != "heldout_evaluation" or parts.get("splits") != ["validation"]:
         raise SystemExit(f"{run}: only an evaluation run (purpose heldout_evaluation, validation split) may take cases")
+    if Path(parts.get("case_set") or "").parent != Path(a.cases).relative_to(REPO):
+        raise SystemExit(f"{run}: the run config needs case_set: {Path(a.cases).relative_to(REPO)}/exclusions.json "
+                         "(else every case is excluded from its pool)")
     inst_path = run / "instances.jsonl"
     if inst_path.exists() and inst_path.stat().st_size:
         raise SystemExit(f"{inst_path}: not empty")
@@ -875,7 +879,7 @@ if __name__ == "__main__":
     p = sub.add_parser("seed-cases", help="copy case-set instances into a new evaluation run (prompt re-trials)")
     p.add_argument("--run", required=True, help="the new run directory (run.json present, no instances)")
     p.add_argument("--source", required=True, help="a run directory holding the case instances (tb142-routes.*)")
-    p.add_argument("--cases", default=str(REPO / "benchmark" / "teacher-routes-0.1"))
+    p.add_argument("--cases", default=str(REPO / "benchmark" / "teacher-routes-0.1"), type=lambda x: str(Path(x).resolve()))
     p.add_argument("--hosted", action="store_true", help="the new run uses a hosted teacher: check the source policy")
     p.set_defaults(fn=cmd_seed_cases)
     args = ap.parse_args()

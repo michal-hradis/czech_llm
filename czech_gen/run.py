@@ -94,16 +94,30 @@ def run_mode(cfg: dict) -> str:
     return mode
 
 
+def case_set(cfg: dict) -> str | None:
+    """`case_set: benchmark/<case set>/exclusions.json`: an evaluation run over a registered extra
+    benchmark case set (a prompt or teacher re-trial on the same cases, #66/#142). That manifest
+    is not applied to the pool (its documents are the cases); every other exclusion is. Only with
+    purpose heldout_evaluation and mode smoke: the records can never become training data."""
+    cs = cfg.get("case_set")
+    if cs is None:
+        return None
+    if cfg.get("purpose") != "heldout_evaluation" or cfg.get("mode") != "smoke":
+        raise ExclusionError("case_set is only allowed with purpose: heldout_evaluation and mode: smoke")
+    return str(cs)
+
+
 def load_exclusions(cfg: dict) -> Exclusions:
     mode = run_mode(cfg)
+    cs = case_set(cfg)
     if "exclusions_fixture" in cfg:
         if mode != "smoke":
             raise ExclusionError("exclusions_fixture is only allowed with mode: smoke")
         fx = cfg["exclusions_fixture"]
-        return Exclusions.fixture(cfg["dataset_version"], **fx).with_extra()
+        return Exclusions.fixture(cfg["dataset_version"], **fx).with_extra(case_set=cs)
     if not cfg.get("exclusions"):
         raise ExclusionError("no exclusion manifest configured (exclusions: benchmark/<version>/exclusions.json)")
-    return Exclusions.load(cfg["exclusions"]).with_extra()     # + registered extra benchmarks (#142)
+    return Exclusions.load(cfg["exclusions"]).with_extra(case_set=cs)     # + registered extra benchmarks (#142)
 
 
 
@@ -229,6 +243,7 @@ class Run:
                if getattr(self.pool, "resources", None) else {}),
             **({"pool": pool_filter(self.cfg)} if pool_filter(self.cfg) else {}),
             **({"purpose": self.purpose} if self.purpose != "training" else {}),
+            **({"case_set": case_set(self.cfg)} if case_set(self.cfg) else {}),
         }
 
     def provenance(self, store: RunStore) -> dict:
