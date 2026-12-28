@@ -1183,3 +1183,19 @@ def test_query_lexical_overlap_avoid_is_enforced():
     assert out["items"] == ["V kterém roce skonal Welser?", "Ve kterém městě Welser skonal?"]
     assert out["evidence"][1] == [[text.index("Jeho"), text.index("Jeho") + len("Jeho život byl spojen s armádou")]]
     assert out["combined"] is None
+
+
+def test_summary_and_modernize_gates_after_the_pilot():
+    """#66 wave 2 (#142 pilot): a summary commenting on the text, letters of another script and
+    letter-case glitches are rejected; so are the latter two in a modernization."""
+    from czech_gen.teacher_tasks import ModernizeTeacher, SummaryTeacher
+    s = SummaryTeacher(None)
+    src = "Obec Lhota postavila v roce 1900 školu. Škola měla dvě třídy."
+    rec = {"input": {"text": src}, "parameters": {"length": "one_sentence"}}
+    assert s.validate(rec, {"text": "Obec Lhota postavila v roce 1900 dvoutřídní školu."}) == []
+    assert any("comments on the text" in p for p in s.validate(rec, {"text": "Text popisuje stavbu školy v Lhotě."}))
+    assert any("not Czech" in p for p in s.validate(rec, {"text": "Obec Lhota postavila školu кръžem."}))
+    assert any("letter-case" in p for p in s.validate(rec, {"text": "Obec LhotaH postavila školu."}))
+    m = ModernizeTeacher(None)
+    assert m.validate({"input": {"text": "Obec jest malá."}, "parameters": {}}, {"text": "Obec je malá."}) == []
+    assert m.validate({"input": {"text": "Obec jest malá."}, "parameters": {}}, {"text": "Obec je мала."})

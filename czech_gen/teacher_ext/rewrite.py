@@ -34,7 +34,7 @@ from ..units import count_sentences, gate_sentences
 from ..interfaces import GenericSampler, Reject, TeacherGenerator
 from ..schema import make_instance
 from ..teacher_tasks import SYSTEM, _missing_numbers, _numbers, diagnose, fill
-from .common import foreign_letters
+from .common import foreign_letters, garbled_tokens
 
 QUOTE_CHARS = "„“”\"«»"
 QUOTED = re.compile(r"[„\"«]([^„“”\"«»\n]{1,200})[“”\"»]")
@@ -126,6 +126,11 @@ def common_problems(src: str, text: str, keep_numbers: bool = True) -> list[str]
     if alien:
         problems.append(f"letters that are not Czech: {''.join(alien[:10])} (write in Czech)")
     return problems
+
+
+def case_problems(src: str, text: str) -> list[str]:
+    bad = garbled_tokens(text, src)
+    return [f"words with a letter-case error: {', '.join(bad[:5])} (write them correctly)"] if bad else []
 
 
 CZECH_LETTERS = set("abcdefghijklmnopqrstuvwxyzáčďéěíňóřšťúůýž")
@@ -256,6 +261,10 @@ Requirements:
   relations between them. Add nothing, leave nothing out, do not summarize or explain.
 - Keep {preserve}.{keep}
 {sentences}- Natural, correct contemporary Czech in the same register as the text; about the same length.
+- Use only common, existing Czech words in correct forms, and check the agreement of every changed
+  word. If you are not sure about a word, a form or a synonym's exact meaning, keep the original
+  wording of that part: a correct partial paraphrase is better than a wrong word. No words of
+  another language. Names of institutions, titles and quotations stay as they are (only inflected).
 - Answer with the paraphrase only: no title, label, note or comment.
 
 TEXT:
@@ -266,11 +275,12 @@ TEXT:
 
 class ParaphraseTeacher(TeacherGenerator):
     name = "paraphrase_teacher"
-    version = "2"           # 2: sentence counts by units.gate_sentences (#66)
-    prompt_version = "paraphrase-1"
+    version = "3"           # 2: sentence counts by units.gate_sentences (#66); 3: letter-case glitches rejected
+    prompt_version = "paraphrase-2"     # 2: #142 pilot: existing words only, keep the original when unsure
     max_output_tokens = 700
     COPY_MAX = {"strong": 0.75, "light": 0.9}
     checks = ("non-empty text; digit groups of the input kept and none added; no letters of another script or outside the Czech alphabet (unless in the input)",
+              "no word with a letter-case glitch the input does not have ('TřebízskéhoH', 'COURTy')",
               "length ratio 0.75-1.35 (words)",
               "the keep expression and quotations (preserve=quotations) occur verbatim",
               "keep_sentence_count: the same number of sentences",
@@ -308,7 +318,7 @@ class ParaphraseTeacher(TeacherGenerator):
     def validate(self, rec, target):
         p = rec["parameters"]
         src, text = rec["input"]["text"], target["text"]
-        problems = common_problems(src, text) + ratio_problem(src, text, 0.75, 1.35)
+        problems = common_problems(src, text) + case_problems(src, text) + ratio_problem(src, text, 0.75, 1.35)
         keep = rec["input"].get("keep")
         if keep and keep not in text:
             problems.append(f"the expression „{keep}“ must occur exactly as written")
@@ -348,9 +358,13 @@ SIMPLIFY_PROMPT = """Rewrite the Czech text below so that it is easy to understa
 Requirements:
 - Keep every fact: nothing lost, distorted or added (no new facts, examples or evaluations).
   Keep all names, numbers and dates with the same values; write numbers as the text writes them.
-- {terms}
+- {terms} An explanation must be general knowledge that is certainly correct and
+  must add no fact about the subject of the text; if you are not sure, use a simpler word with the
+  same meaning or keep the term rather than explain it inaccurately.
 - {split}
-- Correct contemporary Czech; one or more paragraphs of running text, no list or headings.
+- Correct contemporary Czech with common, existing words in correct forms; keep names exactly
+  (only inflected); no words of another language. One or more paragraphs of running text, no list
+  or headings.
 - Answer with the simplified text only: no title, label, note or comment.
 
 TEXT:
@@ -361,10 +375,11 @@ TEXT:
 
 class SimplifyTeacher(TeacherGenerator):
     name = "simplify_teacher"
-    version = "2"           # 2: sentence counts by units.gate_sentences (#66)
-    prompt_version = "simplify-1"
+    version = "3"           # 2: sentence counts by units.gate_sentences (#66); 3: letter-case glitches rejected
+    prompt_version = "simplify-2"       # 2: #142 pilot: only certain explanations, existing words, names kept
     max_output_tokens = 900
     checks = ("non-empty text; digit groups of the input kept and none added; no letters of another script or outside the Czech alphabet (unless in the input)",
+              "no word with a letter-case glitch the input does not have ('TřebízskéhoH', 'COURTy')",
               "length ratio 0.6-1.8 (words)",
               "may_split_sentences: mean sentence length not above the input's; when false, the sentence count "
               "may differ by at most 1 (or under 20 %), a clearer change is rejected")
@@ -399,7 +414,7 @@ class SimplifyTeacher(TeacherGenerator):
     def validate(self, rec, target):
         p = rec["parameters"]
         src, text = rec["input"]["text"], target["text"]
-        problems = common_problems(src, text) + ratio_problem(src, text, 0.6, 1.8)
+        problems = common_problems(src, text) + case_problems(src, text) + ratio_problem(src, text, 0.6, 1.8)
         if p.get("may_split_sentences", True):
             a, b = mean_sentence_length(src), mean_sentence_length(text)
             if b > a * 1.05 and b > 12:

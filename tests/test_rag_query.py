@@ -299,3 +299,28 @@ def test_one_annotation_projects_to_every_dimension_and_taxonomy():
             assert got and set(got) <= set(TAXONOMIES[dim][tax])
     # an explicit date is a time restriction, not necessarily the past (a query about 2030)
     assert project_labels("temporal_scope", 0, ["konkrétní datum nebo rozmezí"]) == ["vymezené období"]
+
+
+def test_bundle_forms_that_point_at_the_passage_or_lose_the_subject():
+    """#66 wave 2 (#142 pilot): a query pointing at the passage is a reject; a form doing so, a
+    follow-up that names the context's subject again, a context without the query's names and an
+    underspecified form equal to the follow-up are left out."""
+    text = "Karlův most postavil Petr Parléř."
+    inst = {"parameters": {"n_queries": 1, "style": "question"}, "input": {"text": text}}
+    gen = QueryBundleTeacher(None)
+    base = json.loads(bundle_answer(text, 1))
+    q = base["queries"][0]
+    q.update(query="Kdo postavil Karlův most?", context="Zajímám se o Karlův most v Praze.",
+             followup="Kdo ho postavil?", underspecified="Kdo postavil ten most?")
+    t = gen.parse(inst, json.dumps(base, ensure_ascii=False))
+    assert {"context", "followup", "underspecified", "clarification"} <= set(t["variants"][0])
+    with pytest.raises(Reject, match="refer to the text"):
+        gen.parse(inst, json.dumps({"queries": [{**q, "query": "Kdo je v textu stavitelem mostu?"}]},
+                                   ensure_ascii=False))
+    for change, gone in (({"broad": "Mosty v tomto článku"}, {"broad"}),
+                         ({"english": "Who built the bridge in the text?"}, {"english"}),
+                         ({"followup": "Kdo postavil Karlův most?"}, {"context", "followup"}),
+                         ({"context": "Zajímám se o mosty."}, {"context", "followup"}),
+                         ({"underspecified": "Kdo ho postavil?"}, {"underspecified", "clarification"})):
+        v = gen.parse(inst, json.dumps({"queries": [{**q, **change}]}, ensure_ascii=False))["variants"][0]
+        assert gone.isdisjoint(v) and "keywords" in v, change

@@ -47,7 +47,7 @@ from ..answers import parse_json
 from ..interfaces import Reject, TeacherGenerator
 from ..sample import SpecError
 from ..anchor import find
-from ..teacher_tasks import JSON_FORMAT, OVERLAP_Q, STYLE_Q, SYSTEM_JSON, QueryTeacher, fill
+from ..teacher_tasks import JSON_FORMAT, OVERLAP_Q, STYLE_Q, SYSTEM_JSON, QueryTeacher, _fold, _names, fill
 from .common import FromRecord, FromRecordSampler, generated_input, given_input, n_words, one_line, unknown_words
 
 # ============================================================================ the query bundle
@@ -84,23 +84,26 @@ and conditions, nothing added and nothing left out.
   add any detail, example, name, place or constraint that is not in the query.
 - "english": the query in English, as an English-speaking user would type it.
 - "context" and "followup": one sentence a user said earlier in the conversation about their
-  interest that names the main subject of the query (it must not ask for the information of the
-  query), and a follow-up
+  interest that names the main subject of the query by its name, exactly the person, place, work
+  or event the query asks about (it must not ask for the information of the query and must not
+  contain its answer), and a follow-up
   query that refers to that subject only by a pronoun, "tam", "tehdy" or by leaving it out, so it
   can be understood only together with the context. The follow-up together with the context
-  means exactly the query.
+  means exactly the query; the follow-up does not repeat the subject's name.
 - "underspecified": the query rewritten so that it cannot be answered or searched usefully
   without asking the user: its subject is an unresolved reference or ambiguous ("Kdy se narodil?",
   "Kdy byla postavena ta katedrála?"), or a constraint the answer depends on is missing ("Jak
   dopadly volby?" without saying which). Being short or general is not enough: it must leave
   open what exactly the user means. It differs from the follow-up (it has no preceding context).
-  And "clarification": one short Czech question to the user that asks for the missing detail.
+  And "clarification": one short, grammatically correct Czech question to the user that asks for
+  the missing detail.
 - "broad": a broader, exploratory version of the query on the same subject (the general topic,
   an overview), which is still a clear search request that makes sense without asking the user
   anything.{combined}
 
 The user has not seen the passage: no query or form may refer to "the text", "the article", "the
-passage" or "the document" the information comes from.
+passage" or "the document" the information comes from ("v textu", "v tomto článku", "in the text").
+A query that does so is rejected; a form that does so is discarded.
 
 PASSAGE:
 <<<
@@ -124,20 +127,27 @@ class QueryBundleTeacher(QueryTeacher):
     fails its format check is left out of the bundle (a note), and the projections that need it
     skip that query. No variant problem rejects the bundle or asks for a retry."""
     name = "query_bundle"
-    version = "7"                    # 5: lexical_overlap=avoid enforced (QueryTeacher.selected, #136); 6: its gate by stem
-    prompt_version = "bundle-6"     # 6: #66 (exact evidence example, facts and relations kept, standalone) + #136 (bundle-5)
+    version = "8"                    # 5: lexical_overlap=avoid enforced (QueryTeacher.selected, #136); 6: its gate by stem
+    #                                  8: #142 pilot: a query pointing at the passage rejected; such forms, a follow-up
+    #                                  naming the subject again, a context without the query's names and an
+    #                                  underspecified form equal to the follow-up left out
+    prompt_version = "bundle-7"     # 6: #66 (exact evidence example, facts and relations kept, standalone) + #136 (bundle-5)
+    #                                 7: context names the subject, follow-up does not; grammatical clarification
     max_output_tokens = 2600
     checks = QueryTeacher.checks + (
-        "a variant is kept only if it is a non-empty single line; context/followup and "
-        "underspecified/clarification only as pairs",
+        "no query points at the passage ('v textu', 'tento článek', 'in the text'; PASSAGE_REF_STRICT)",
+        "a variant is kept only if it is a non-empty single line and does not point at the passage; "
+        "context/followup and underspecified/clarification only as pairs",
+        "context/followup: the context names a name of the query (when the query has one) and the follow-up "
+        "repeats no name of the context; underspecified differs from the follow-up",
         "keywords: at most 8 words, not a question; followup, underspecified, broad and combined differ "
         "from the query",
         "clarification is a question (ends with '?')")
     diagnostics = QueryTeacher.diagnostics + (
         "english not identified as English; verbose not longer than the query; underspecified not shorter than "
         "the query or equal to the follow-up",
-        "a query or variant that looks like it refers to the passage (\"v textu\", \"tento článek\", ...): a "
-        "lexical cue, which can be a meaningful standalone request (\"Text státní hymny\")",
+        "a query or variant that starts with \"Text\" / \"Článek\" ... (a cue, which can be a meaningful standalone "
+        "request: \"Text státní hymny\")",
         "a variant left out of the bundle, with the reason")
     limitations = QueryTeacher.limitations + (
         "the variants keep the information need of the query by instruction only (no judge); the reverse "
@@ -168,6 +178,9 @@ class QueryBundleTeacher(QueryTeacher):
         target = super().parse(inst, output)
         d, _ = parse_json(output)
         items = target["items"]
+        pointing = [q for q in items if points_at_passage(q)] if self.name in STRICT_FORMS else []
+        if pointing:
+            raise Reject(f"queries refer to the text the user has not seen: {pointing[:2]!r}; name what they ask about")
         qs = self.selected(inst, [q for q in d["queries"] if isinstance(q.get("query"), str) and q["query"].strip()])
         variants = [self.query_variants(query, q) for query, q in zip(items, qs)]
         combined = None
@@ -207,6 +220,18 @@ class QueryBundleTeacher(QueryTeacher):
         for name in ("followup", "underspecified", "broad"):
             if name in v and v[name].casefold() == query.casefold():
                 drop.add((name, "equal to the query"))
+        for name in VARIANTS if self.name in STRICT_FORMS else ():
+            if name in v and name != "clarification" and points_at_passage(v[name]):
+                drop.add((name, "refers to the passage"))
+        if "context" in v and "followup" in v and self.name in STRICT_FORMS:
+            qn, cn, fn = (_name_keys(query), _name_keys(v["context"]), _name_keys(v["followup"]))
+            if qn and not qn & cn:
+                drop.add(("context", "names none of the query's names"))
+            if cn & fn:
+                drop.add(("followup", "repeats a name of the context"))
+        if "underspecified" in v and "followup" in v and self.name in STRICT_FORMS and \
+                v["underspecified"].casefold() == v["followup"].casefold():
+            drop.add(("underspecified", "equal to the follow-up"))
         if "clarification" in v and not v["clarification"].rstrip().endswith("?"):
             drop.add(("clarification", "not a question"))
         for name, why in sorted(drop):
@@ -237,6 +262,27 @@ PASSAGE_REF = re.compile(
     r"\b(?:tomto|tom|daném|uvedeném|tohoto|toho|této|tento|tato|tuto)\s+(?:textu?|úryvku?|článku|článek|"
     r"dokumentu|pasáži|pasáže|pasáž)\b|\b(?:v|ve|z|ze|podle)\s+(?:textu|úryvku|pasáži|pasáže)\b|"
     r"^(?:text|úryvek|pasáž|článek)\s", re.I)
+
+
+# generators with the bundle-8 form gates (#66 wave 2); topic_bundle and search_bundle inherit
+# query_variants and keep their earlier behaviour until their own version bump
+STRICT_FORMS = ("query_bundle",)
+
+# the unambiguous part of PASSAGE_REF (#142 pilot: "Kdo je v textu novinářem?"): a gate for the
+# queries and variants of query_bundle; a text starting with "Text" stays a diagnostic
+PASSAGE_REF_STRICT = re.compile(
+    r"\b(?:tomto|tom|daném|uvedeném|tohoto|této|tento|tato|tuto)\s+(?:textu?|úryvku?|článku|článek|"
+    r"dokumentu|pasáži|pasáže|pasáž|popisu|příběhu)\b|\b(?:v|ve|z|ze|podle)\s+(?:textu|úryvku|pasáži|pasáže)\b|"
+    r"\b(?:in|from)\s+the\s+(?:text|passage|article|document)\b", re.I)
+
+
+def points_at_passage(s: str) -> bool:
+    return bool(PASSAGE_REF_STRICT.search(s or ""))
+
+
+def _name_keys(s: str) -> set[str]:
+    """Names (capitalized inside a sentence) of s by their first four folded letters."""
+    return {_fold(w)[:4] for w in _names(s) if len(w) >= 3}
 
 
 def refers_to_passage(s: str) -> bool:

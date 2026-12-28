@@ -111,6 +111,11 @@ def test_paraphrase_checks():
     assert any("sentences" in p for p in probs)
     keep = {"input": {"text": src, "keep": "Starosta Novák"}, "parameters": {"degree": "light"}}
     assert any("Starosta Novák" in p for p in g.validate(keep, {"text": good}))
+    # a letter-case glitch the source does not have (#142 pilot: "TřebízskéhoH", "COURTy")
+    probs = g.validate(_rec(src, degree="strong"), {"text": good.replace("Představený", "PředstavenýH")})
+    assert any("letter-case" in p for p in probs)
+    assert not any("letter-case" in p for p in g.validate(_rec(src + " Vyhrála ODS.", degree="strong"),
+                                                          {"text": good + " Vyhrálo ODSko."}))
     assert any("not Czech" in p for p in g.validate(_rec(src, degree="strong"), {"text": good + " yarışit"}))
 
 

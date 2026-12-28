@@ -189,6 +189,27 @@ def test_number_question_may_use_inflected_kolik():
 
 
 
+def test_question_words_and_answer_candidates_after_the_pilot():
+    """#66 wave 2 (#142 pilot): "Kterého dne", "Ve kterém roce", "Jaký počet" are question words of
+    their kinds; a number before an adjective/adverb or a year inside a name is no answer; the prompt
+    asks for a question word in the answer's case."""
+    from czech_gen.teacher_ext.generate import asks_kind
+    assert asks_kind("Kterého dne byla otevřena škola?", "date") and asks_kind("Ke kterému dni platí?", "date")
+    assert asks_kind("Ve kterém roce zemřel?", "year") and asks_kind("Kterého roku zemřel?", "year")
+    assert asks_kind("Jaký počet obyvatel měla obec?", "number")
+    assert not asks_kind("Kdo školu navrhl?", "year") and not asks_kind("Jaký rozpočet měla obec?", "number")
+    text = "Přeložil 25 dramatických her. Rychlost byla 20 mnohem vyšší. Oblast Natura 2000 vznikla. Měla 12 domů."
+    got = [(k, text[a:b]) for k, a, b in answer_candidates(text)]
+    assert ("number", "12 domů") in got
+    assert not any(v.startswith(("25", "20 ")) or v == "2000" for _, v in got), got
+    g = QuestionTeacher(None)
+    t = "Soud obžaloval Warrena Hastingse."
+    a = t.index("Warrena")
+    inst = {"input": {"text": t, "answer": "Warrena Hastingse"}, "parameters": {"mode": "question"},
+            "derived": [{"field": "answer", "kind": "given", "rule": "answer_name", "start": a, "end": len(t) - 1}]}
+    assert "Koho" in g.request(inst)["messages"][1]["content"]
+
+
 def test_catalogue_route_presentation_regression():
     """The catalogue-record route of gen.data_to_text (every input format, one sentence or a short
     paragraph) stays presentable next to the claims route (#99): the record data shown verbatim,

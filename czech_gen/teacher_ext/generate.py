@@ -243,19 +243,33 @@ _ADJECTIVAL = re.compile(r"(ého|ému|ým|ých|ými|ní|ního|nímu|ském|ská|s
                          r"(?<!ov)á|ý|é)$")
 _PRONOUNS = {"Vy", "Vás", "Vám", "Vámi", "Váš", "Vaše", "Vašeho", "Vašemu", "Vaši", "Vašich", "Ty", "Tebe", "Tobě"}
 _WORD = re.compile(r"[^\W\d_]+")
-KIND_WORD = {"date": ("kdy",), "year": ("kdy", "ve kterém roce", "v jakém roce", "kterého roku", "v kterém roce",
-                                        "od kdy", "do kdy"),
-             "number": (), "name": ()}
+# question words of a date / year / number answer (#66, #142 pilot: a correct "Kterého dne …?" or
+# "Jaký počet …?" was rejected by the kdy/kolik-only check, the most frequent final rejection)
+_WHEN = ("kdy", "od kdy", "do kdy", "odkdy", "dokdy")
+_DAY = r"(?:dne|dnu|dni|den|dnem|datum|data|datu|datem)"
+_YEARWORD = r"(?:roce|roku|rok|letech|léta|let)"
+_WHICH = r"(?:kter|jak)(?:ý|ého|ému|ém|ým|ou|á|é)"
+KIND_WORD = {"date": _WHEN, "year": _WHEN, "number": (), "name": ()}
+KIND_RE = {"date": re.compile(rf"\b{_WHICH}\s+{_DAY}\b|\b(?:v|ve|k|ke|od|do)\s+{_WHICH}\s+{_DAY}\b", re.I),
+           "year": re.compile(rf"\b(?:v|ve|od|do|k|ke|po|před)?\s*{_WHICH}\s+{_YEARWORD}\b", re.I)}
 # kolik and its inflected forms (genitive / dative / locative / instrumental "kolika", rarely
-# "kolikem"), alone or after a preposition: "O kolika miliardách…?" for an answer "33 miliardách"
-KOLIK = re.compile(r"\bkolik(?:a|em)?\b", re.I)
+# "kolikem"), alone or after a preposition: "O kolika miliardách…?" for an answer "33 miliardách";
+# also "jaký počet" ("kolikrát" asks a multiplier, not a count)
+KOLIK = re.compile(r"\bkolik(?:a|em)?\b|\b(?:jak|kter)(?:ý|ého|ému|ém|ým)\s+(?:počt|počet)\w*", re.I)
 
 
 def asks_kind(q: str, kind: str) -> bool:
-    """The question word fits a date / year (kdy, ve kterém roce, …) or number (kolik, kolika, …) answer."""
+    """The question word fits a date / year (kdy, kterého dne, ve kterém roce, …) or number
+    (kolik, kolika, jaký počet, …) answer."""
     if kind == "number":
         return bool(KOLIK.search(q))
-    return any(q.lower().startswith(w) or f" {w} " in q.lower() for w in KIND_WORD[kind])
+    low = q.lower()
+    if any(low.startswith(w + " ") or f" {w} " in low for w in KIND_WORD[kind]):
+        return True
+    # a date answer is also asked for by year ("V kterém roce …?" for "3. září 1891" is too broad: no)
+    return bool(KIND_RE[kind].search(q)) if kind in KIND_RE else False
+
+
 QUESTION_TYPE = {"date": "kdy", "year": "kdy", "number": "kolik", "name": "any"}
 
 
@@ -300,14 +314,32 @@ def _part_of_name(text: str, start: int) -> bool:
     return bool(before) and before[-1] not in ".!?…:\n"
 
 
+# the word after a number that makes no counted noun phrase of the span (#66, #142 pilot: "25
+# dramatických" for "25 dramatických her", "20 mnohem", "94 historickém"): an adjectival ending, or
+# an adverb / verb that often follows a figure; such a number is no answer candidate
+_NOT_COUNTED = re.compile(r"(?:ých|ými|ého|ému|ího|ímu|ích|ími|ém|ým|ský|ská|ské|ští|cký|cká|cké|ný|ná|né|"
+                          r"ový|ová|ové)$")
+_AFTER_FIGURE = {"mnohem", "více", "méně", "víc", "míň", "přibližně", "zhruba", "asi", "téměř", "skoro", "už", "již",
+                 "jen", "pouze", "také", "taky", "ještě", "celkem", "dalších", "další", "byl", "byla", "bylo", "byly",
+                 "je", "jsou", "bude", "budou", "má", "mají", "měl", "měla", "měli", "přijede", "přijel", "odjede"}
+
+
+def counted_word(w: str) -> bool:
+    """The word after a number can be its counted noun (a noun form, not an adjective, adverb or verb)."""
+    lw = w.lower()
+    return lw not in _AFTER_FIGURE and not _NOT_COUNTED.search(lw)
+
+
 def answer_candidates(text: str) -> list[tuple[str, int, int]]:
     """(kind, start, end) of every candidate answer span; dates first, so a year inside a date
-    is not a separate candidate. A number that is part of a name ("v Praze 10 bylo") is not a
-    number candidate."""
+    is not a separate candidate. A number or year that is part of a name ("v Praze 10 bylo", "Natura
+    2000") is not a candidate, nor a number whose next word is no counted noun ("25 dramatických")."""
     out, taken = [], []
-    found = [("date", m.span()) for m in DATE.finditer(text)] + [("year", m.span(1)) for m in YEAR.finditer(text)] + \
+    found = [("date", m.span()) for m in DATE.finditer(text)] + \
+        [("year", m.span(1)) for m in YEAR.finditer(text) if not _part_of_name(text, m.start(1))] + \
         [("number", m.span()) for m in NUMBER.finditer(text)
-         if m.group().split()[-1].islower() and not _part_of_name(text, m.start())] + \
+         if m.group().split()[-1].islower() and counted_word(m.group().split()[-1])
+         and not _part_of_name(text, m.start())] + \
         [("name", sp) for sp in _names(text)]
     for kind, (a, b) in found:
         if any(a < y and x < b for x, y in taken):
@@ -329,7 +361,8 @@ class AnswerPassage(Sampler):
     sets question_type (kdy / kolik / any). Passages with another candidate of the same kind are
     preferred in `confusable_share` of the instances."""
     name = "answer_passage"
-    version = "2"           # 2: a number after a capitalized word ("Praha 10") is not a count (#66)
+    version = "3"           # 2: a number after a capitalized word ("Praha 10") is not a count (#66); 3: nor a year
+    #                         ("Natura 2000"), nor a number before an adjective/adverb/verb ("25 dramatických") (#142 pilot)
 
     def make(self, ctx, task, spec, doc, stratum):
         span = label_span(ctx, task, spec, doc)
@@ -373,7 +406,11 @@ Requirements:
 - One question ending with "?", answerable from the text alone, with exactly "{answer}" as its answer.
 - It must be specific enough that no other part of the text answers it (the text may mention other
   {kind_en}).
-- Do not include the answer in the question.{type_rule}{paraphrase}{mc}
+- Do not include the answer in the question.
+- The answer stays exactly "{answer}", in the form it has in the text. Phrase the question so that
+  this form is its grammatically fitting short answer: the question word in the same case, with the
+  same preposition if any (e.g. "Koho …?", not "Kdo …?", for an accusative "Warrena Hastingse";
+  "Kolik osob …?" for "8 osob"; "O kolika miliardách …?" for "33 miliardách").{type_rule}{paraphrase}{mc}
 
 JSON: {"otazka": "..."{mc_json}}"""
 PARAPHRASE_EN = ("\n- Use your own wording: do not copy the phrasing of the sentence that contains the answer "
@@ -381,7 +418,7 @@ PARAPHRASE_EN = ("\n- Use your own wording: do not copy the phrasing of the sent
 MC_EN = ("\n- Also write {n} wrong options (distraktory) of the same kind as the answer ({kind_en}), "
          "plausible but not supported by the text and not mentioned in it, all different.")
 KIND_EN = {"date": "dates", "year": "years", "number": "numbers", "name": "names"}
-TYPE_EN = {"kdy": '\n- Ask with "Kdy" or a phrase like "V kterém roce".', "kolik": '\n- Ask with "Kolik", or with the form of it that fits the case of the answer, alone or after a '
+TYPE_EN = {"kdy": '\n- Ask with "Kdy" or a phrase like "V kterém roce".', "kdy_date": '\n- Ask with "Kdy" or "Kterého dne".', "kolik": '\n- Ask with "Kolik", or with the form of it that fits the case of the answer, alone or after a '
                     'preposition ("kolika", "o kolika", "v kolika", "s kolika"), e.g. "O kolika miliardách se jednalo?" '
                     'for the answer "33 miliardách".',
            "any": ""}
@@ -402,8 +439,8 @@ def content_words(s: str) -> set[str]:
 
 class QuestionTeacher(TeacherGenerator):
     name = "question_teacher"
-    version = "2"
-    prompt_version = "qfa-2"
+    version = "3"           # 3: question words kterého dne / ve kterém roce / jaký počet accepted (#66, #142 pilot)
+    prompt_version = "qfa-3"        # 3: the question word agrees with the case of the stored answer
     max_output_tokens = 300
     SUPPORTED = {"mode": ("question", "multiple_choice"), "question_type": ("any", "kdy", "kolik"),
                  "paraphrased": (True, False)}
@@ -424,7 +461,8 @@ class QuestionTeacher(TeacherGenerator):
         p, kind = inst["parameters"], self._kind(inst)
         mc = p.get("mode") == "multiple_choice"
         prompt = fill(QFA_PROMPT, answer=inst["input"]["answer"], text=inst["input"]["text"], kind_en=KIND_EN[kind],
-                      type_rule=TYPE_EN[p.get("question_type", "any")],
+                      type_rule=TYPE_EN["kdy_date" if p.get("question_type") == "kdy" and kind == "date"
+                                        else p.get("question_type", "any")],
                       paraphrase=PARAPHRASE_EN if p.get("paraphrased") else "",
                       mc=fill(MC_EN, n=p.get("n_distractors", 3), kind_en=KIND_EN[kind]) if mc else "",
                       mc_json=', "distraktory": ["...", "..."]' if mc else "")
