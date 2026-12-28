@@ -241,10 +241,14 @@ def test_koruna_only_for_todays_czech_crown():
 
 
 def test_archaism_explain_is_opt_in():
-    """hist.archaism_explain is not in any production config (opt-in until a sampled batch is good)."""
+    """The find_and_explain route of hist.archaism_explain (archaism_teacher) is in no production
+    config; only the Wiktionary-grounded given_expressions route (#34, archaism_gloss_teacher) is."""
     import yaml
     from pathlib import Path
     for f in sorted((Path(__file__).resolve().parents[1] / "configs/generation").glob("*.yaml")):
         cfg = yaml.safe_load(f.read_text())
         if isinstance(cfg, dict) and cfg.get("mode") == "production":
-            assert "hist.archaism_explain" not in (cfg.get("tasks") or {}), f.name
+            spec = (cfg.get("tasks") or {}).get("hist.archaism_explain")
+            if spec is not None:
+                assert spec["generator"] == "archaism_gloss_teacher", f.name
+                assert (spec.get("parameters") or {}).get("mode") == "given_expressions", f.name
