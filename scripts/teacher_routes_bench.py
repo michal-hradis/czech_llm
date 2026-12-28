@@ -1980,7 +1980,10 @@ def cmd_gold_morph(a) -> None:
             continue
         cfg_path = r["dir"] / "config.bench.yaml"
         rj = json.loads((r["dir"] / "run.json").read_text(encoding="utf-8"))
-        cfg_path.write_text(yaml.safe_dump(rj["config"], sort_keys=False, allow_unicode=True), encoding="utf-8")
+        # Only the morph tasks: JSON turned YAML's boolean choice keys ({true: 3}) of other tasks
+        # into strings, which resolve_spec rejects, and the pool does not need them.
+        cfg = {**rj["config"], "tasks": {k: v for k, v in rj["config"]["tasks"].items() if k.startswith("morph.")}}
+        cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
         run = Run.from_config(cfg_path)
         out[f"{r['unit']}.{r['teacher']}"] = {"teacher": r["teacher"], **morph_agreement(recs, run.pool)}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
