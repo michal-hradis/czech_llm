@@ -7,7 +7,8 @@
 # production.
 #
 #   G=$CZECH_CORPUS_DATA/generation
-#   uv run python scripts/student_candidates.py prompts --runs $G/fb36-upstream/prod3-* --per-task 50 --out $G/fb36-candidates
+#   uv run python scripts/student_candidates.py prompts --runs $G/fb36-upstream/prod3-* \
+#       --train-split $SPLIT --per-task 50 --out $G/fb36-candidates
 #   $E/bin/python scripts/student_candidates.py generate --out $G/fb36-candidates D=... A=... B=...
 #   uv run czech-gen sample   --config configs/generation/eval_student.yaml --out $G/fb36-exact
 #   uv run czech-gen generate --config configs/generation/eval_student.yaml --out $G/fb36-exact
