@@ -165,7 +165,7 @@ class BriefSource(BriefFromDocument):
     """A human text for which the teacher writes a brief: the spans of gen.text_from_brief, plus
     Wikisource prose works (see the module docstring)."""
     name = "brief_source"
-    version = "1"
+    version = "2"            # 2: grounding, low detail only for fact-sparse grounded texts, avoid_targets
     SUPPORTED = {"text_type": ("news_article", "encyclopedia_lead", "encyclopedia_section", "web_article",
                                "prose_work"),
                  "length": tuple(LENGTH_CLASSES), "brief_style": STYLES, "detail": DETAILS,
@@ -210,16 +210,6 @@ class BriefSource(BriefFromDocument):
         if params is None:
             return None
         n = len(words(doc["text"][span[0]:span[1]]))
-        if params.get("grounding") == "grounded" and params.get("detail") == "low" and \
-                len(text_facts(doc["text"][span[0]:span[1]])) > LOW_MAX_FACTS:
-            # a factual text with many specific facts: a low-detail brief would leave them all to the
-            # writer (the student learns to invent names and numbers). Drawn again among the other
-            # configured details (#141 pilot)
-            w = _choice_weights(spec, "detail", DETAILS)
-            opts = [d for d in DETAILS if d in w and d != "low"]
-            if not opts:
-                return None
-            params["detail"] = ctx.rng(task["id"], "detail_facts", doc["id"]).choices(opts, [w[d] for d in opts])[0]
         if n < DETAIL_MIN_WORDS.get(params.get("detail"), 0):
             # a short text has few facts: a high-detail brief would restate it. Drawn again among
             # the configured details the text allows (never a value the spec does not configure)
@@ -228,6 +218,16 @@ class BriefSource(BriefFromDocument):
             if not opts:
                 return None
             params["detail"] = ctx.rng(task["id"], "detail", doc["id"]).choices(opts, [w[d] for d in opts])[0]
+        if params.get("grounding") == "grounded" and params.get("detail") == "low" and \
+                len(text_facts(doc["text"][span[0]:span[1]])) > LOW_MAX_FACTS:
+            # a factual text with many specific facts: a low-detail brief would leave them all to the
+            # writer (the student learns to invent names and numbers). Drawn again among the other
+            # configured details (#141 pilot); after the short-text redraw, which can draw low
+            w = _choice_weights(spec, "detail", DETAILS)
+            opts = [d for d in DETAILS if d in w and d != "low" and n >= DETAIL_MIN_WORDS.get(d, 0)]
+            if not opts:
+                return None
+            params["detail"] = ctx.rng(task["id"], "detail_facts", doc["id"]).choices(opts, [w[d] for d in opts])[0]
         allowed = SOURCE_STYLES.get(doc["source"])
         if allowed and params.get("brief_style") not in allowed:
             w = _choice_weights(spec, "brief_style", STYLES)
