@@ -205,7 +205,7 @@ def test_system_message_and_multi_turn_supervise_only_the_last_answer(tmp_path):
     bad["meta"]["structure"] = {"kind": "combined", "parts": [{"task_id": "ext.ner"}, {"task_id": "comp.translate_extracted"}]}
     (tmp_path / "bad.jsonl").write_text(json.dumps(bad) + "\n")
     with pytest.raises(ValueError, match="held-out composition"):
-        list(D._read_rows([tmp_path / "bad.jsonl"], None, 0.0, 0))
+        list(D._read_rows([tmp_path / "bad.jsonl"]))
 
 
 def test_empty_answer_is_trained_as_end_token_only(tmp_path, tiny_model):
