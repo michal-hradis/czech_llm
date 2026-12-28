@@ -4,8 +4,9 @@
 # (the passages go to a hosted teacher). Teacher: Gemma 4 31B IT through OpenRouter.
 #
 # Chain: pair records (ret.query_generate, query_intent multi_hop; teacher) -> sem.multi_passage_qa
-# (grounded_answer_teacher over the pair + distractors, must agree with the pair record).
-#   scripts/gen_chain.sh configs/generation/rag_multihop.yaml $CZECH_CORPUS_DATA/generation/rag-35-multihop
+# (grounded_answer_teacher over the pair + distractors, must agree with the pair record; the
+# single-passage ablation re-asks it without each pair passage).
+#   scripts/gen_chain.sh configs/generation/rag_multihop.yaml $CZECH_CORPUS_DATA/generation/rag-35-multihop-v2
 name: rag-multihop
 mode: smoke
 dataset_version: v0.3

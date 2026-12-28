@@ -4,7 +4,7 @@
 # of the rag_multihop.yaml run (upstream_runs, no new pair inference). Only `allowed` sources are
 # loaded (the passages go to a hosted teacher). Teacher: Gemma 4 31B IT through OpenRouter.
 #
-#   scripts/gen_chain.sh configs/generation/rag_iterative.yaml $CZECH_CORPUS_DATA/generation/rag-35-iterative "" 1
+#   scripts/gen_chain.sh configs/generation/rag_iterative.yaml $CZECH_CORPUS_DATA/generation/rag-35-iterative-v2 "" 1
 name: rag-iterative
 mode: smoke
 dataset_version: v0.3
@@ -13,7 +13,7 @@ splits: [train]
 seed: 35
 source_rules: [wikipedia_body]
 pool: {sources: [wikipedia, wikisource, psp], redistribution: [allowed]}
-upstream_runs: [rag-35-multihop]       # a sibling of the output directory
+upstream_runs: [rag-35-multihop-v2]    # a sibling of the output directory
 teachers:
   gemma-or:
     endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
@@ -28,4 +28,7 @@ tasks:
     length_words: [40, 150]
     parameters: {n_passages: {choice: {3: 1, 4: 1}}}
     steps: {found_first: 2, found_both: 1, nothing: 1}
+    # the follow-up query must rank the missing pair passage in the BM25 top k over `background`
+    # article leads of the pool (plus the shown passages); skipped otherwise (gate)
+    retrieval_check: {k: 10, background: 6000, words: [40, 120], gate: true}
     retrieval_docs: 6000
