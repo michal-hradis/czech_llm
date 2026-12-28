@@ -562,6 +562,76 @@ Instructions repeat openings ("Napiš úvod do encyklopedického hesla …" in a
 the prompt now asks for varied phrasings). BUT-LCC news and web were sampled locally (26 instances,
 nothing sent) but have no teacher trial.
 
+**Grounded and open briefs, fulfilment gates (brief-5, `brief_teacher` v5, `brief_source` v2).**
+After the review of #147:
+
+- `grounding` (parameter of both tasks, from the text, not configured): `grounded` for factual texts
+  (news, encyclopedia, web, Wikisource nonfiction such as histories and biographies), `open` for
+  Wikisource fiction, where the request is creative and the writer invents the details. The prompt
+  adds a rule per case: a grounded medium / high brief names the facts the text is built on (high:
+  nearly all), a grounded low brief names only the subject and asks for no specifics it does not
+  give; an open brief asks for a piece of writing (kind, subject, situation, mood, form).
+- Low detail stays a minority: the configured weight of `low` is at most 25 % (`MAX_LOW_SHARE`,
+  refused otherwise), and a grounded text gets a low-detail brief only when it has at most 4
+  specific facts (digit groups and non-initial capitalised words, `text_facts`); otherwise the
+  detail is drawn again among medium / high. In 1,000 sampled instances of the pilot config: grounded
+  high 282, medium 583, low 40 (4 %); open 95.
+- Fulfilment gates (`fulfilment_problems`, retried with the problem as feedback):
+  * grounded medium / high: the brief names at least 40 % / 60 % of the text's facts, unless at most
+    3 / 2 are left to the writer; the feedback lists missing facts (`fact_coverage`, by stem);
+  * grounded low: no request for specifics the brief does not give ("uveď konkrétní data a jména",
+    "latinské názvy");
+  * medium / high points, outline items and summary sentences: each has a content word (5-letter
+    prefix) or number of the text (`unsupported_units`; requests are not checked);
+  * list items in the text's order: at most a third of the item pairs inverted by the median
+    position of their anchors (3 or more pairs);
+  * form claims of the brief that the text must meet (`form_mismatches`): dialogue, quotations, first
+    person, addressing the reader, questions, numbers, and their negation ("bez přímé řeči");
+  * a summary that labels its topic ("Krátký historický přehled …", "Zpráva o …", "Seznam …") is
+    refused, as before for "Popis …".
+- Code checks cannot prove fulfilment: anchoring by word prefix misses paraphrase in both directions,
+  and form claims beyond the six above (tone, register) are the teacher's.
+
+**Local pilot** (`pilot_briefs_local.yaml`, Gemma 4 31B IT FP8 on the shared vLLM server, thinking off,
+concurrency 32; v0.3 train; BUT-LCC news and web included, as inference is local; the texts avoid
+every `prod4-writing` target; no cost). Records in `$G/w2w137-briefs-pilot1` and `-pilot2` on sophie4.
+
+| | round 1 (brief-4, measured only) | round 2 (brief-5, gated) |
+|---|---|---|
+| accepted | 235 / 250 (174 first attempt) | 217 / 250 (132 first attempt) |
+| texts | news 74, encyclopedia section 50 / lead 28, web 43, Wikisource 40 | news 69, section 48 / lead 23, web 41, Wikisource 36 |
+| grounded low / medium / high | 38 / 109 / 48 | 13 / 122 / 63 |
+| fact coverage (texts with ≥ 4 facts), median medium / high | 0.50 / 0.85 | 0.68 / 0.87 |
+| open (Wikisource fiction) | 40 (all prose works then) | 19 |
+
+Round 2's final rejections: too few facts named 5, a point the text does not cover 4, too long for
+the text 4, word or sentence range 5, copying 2. Its 13 grounded low briefs include fact-dense texts:
+the short-text redraw (high needs 80 words) ran after the fact-sparse rule and could draw low again;
+fixed (`brief_source` v2), which gives the 4 % above.
+
+Read by hand (63 records of round 1, stratified by grounding, detail and style; the 43 low- and medium-detail records of round 2's 55-record sample):
+
+- Grounded medium and high briefs are fulfilled by their texts: names, numbers and dates are right,
+  outline items follow the text, constraints match (first person, a closing question to the
+  reader, technical style). The target still adds connective detail and some facts.
+- Round 1's grounded low briefs were the problem: requests such as "Použij faktický styl s přesnými
+  daty a označením vojenských jednotek" or "uveď konkrétní data a jména osob" over texts with 15–40
+  names and numbers, and low news instructions whose targets bring named quotations and dates the
+  brief never mentions. These led to the fact-sparse rule and the low-detail gate; round 2's
+  low briefs ask for topic and form only.
+- Round 1 classed Wikisource histories and biographies (Leopold I., Palacký's funeral, Prague music
+  institutions) as open; they are as factual as encyclopedia sections, hence the genre rule.
+- Remaining weaknesses: a key point promising content the text only announces ("Celkové dojmy z
+  používání" over a review's opening paragraph: caught by the unsupported-point gate in round 2),
+  a dialogue claim for unquoted direct speech (a false rejection), and occasional teacher Czech
+  errors in the brief ("cukrovarnictwa", "o dvou muži"): inputs, not targets, but not clean.
+- Low key points and outlines often begin with a label item ("Encyklopedický úvod o …"): harmless.
+
+**Production** (`prod4_briefs.yaml`, `mode: production`, not run): brief-5, detail low 1 / medium 3 /
+high 3, sources Wikipedia 3 / BUT-LCC 3 / Wikisource 1, `avoid_targets` prod4-writing, n 24,000
+instances (about 21k accepted records, about 2.7M target words, roughly 2 % of the response tokens
+of an export of prod-export-v4's size). The teacher prompt to benchmark in #142 is brief-5.
+
 ## Section headings (`seg.topic_segment`, titles=generated)
 
 `topics.py`. The sections are fixed by `det.sections` (removed Wikisource headings or a synthetic

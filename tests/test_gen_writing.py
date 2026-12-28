@@ -129,7 +129,11 @@ def _score_file(tmp_path, records, build="b" * 64):
     writing.manifest_path(q).write_text(json.dumps(
         {"dataset_version": "vtest", "dataset_build_sha256": build, "split": "train", "model": "m",
          "revision": "r", "window": 512, "max_windows": 8}), encoding="utf-8")
+    writing._quality.cache_clear()
     return q
+
+
+SCORER = {"model": "m", "revision": "r", "window": 512, "max_windows": 8}
 
 
 def test_quality_band(tmp_path):
@@ -140,11 +144,17 @@ def test_quality_band(tmp_path):
                                 "windows": [[0, n // 2, 100, 100 * 2.3], [n // 2, n, 100, 100 * 5.0],
                                             [n, n + 5, 20, 20 * 9.0]]}] +
                     [{"id": f"x{k}", "windows": [[0, 10, 100, 100 * (2 + k / 20)]]} for k in range(20)])
-    spec = {"quality": {"file": str(q), "quantiles": [0.0, 0.9]}}         # the top window is out
+    spec = {"quality": {"file": str(q), "quantiles": [0.0, 0.9], "scorer": SCORER}}   # the top window is out
     assert writing.quality_ok(spec, doc, [(0, 10)])                # first window inside the band
     assert not writing.quality_ok(spec, doc, [(0, n)])             # the second one is far above it
     assert not writing.quality_ok(spec, dict(doc, id="other"), [(0, 10)])     # not scored
-    assert not writing.quality_ok(spec, dict(doc, text=doc["text"] + " "), [(0, 10)])   # text changed
+    with pytest.raises(writing.QualityFileError):                  # text changed: fail closed
+        writing.quality_ok(spec, dict(doc, text=doc["text"] + " "), [(0, 10)])
+    # a source rule's cut keeps the full text's hash: still the scored document
+    cut = dict(doc, text=doc["text"][:n // 2], text_sha1=sha, source_rules=["wikipedia_body"])
+    assert writing.quality_ok(spec, cut, [(0, 10)])
+    with pytest.raises(writing.QualityFileError):
+        writing.quality_ok(spec, dict(cut, text_sha1="1" * 40), [(0, 10)])
     assert writing.quality_ok({}, doc, [(0, n)])                   # no quality file configured
 
 
@@ -156,9 +166,9 @@ def test_quality_short_windows_and_empty_groups(tmp_path):
     q = _score_file(tmp_path, [{"id": doc["id"], "text_sha1": sha,
                                 "windows": [[0, 100, 100, 100 * 2.5], [100, n, 30, 30 * 2.5]]},
                                {"id": "u1", "source": "ud", "text_origin": "transcription",
-                                "windows": [[0, 10, 20, 20 * 2.0]]}] +
+                                "text_sha1": writing.text_sha1("x" * 10), "windows": [[0, 10, 20, 20 * 2.0]]}] +
                     [{"id": f"x{k}", "windows": [[0, 10, 100, 100 * (2 + k / 20)]]} for k in range(20)])
-    spec = {"quality": {"file": str(q), "quantiles": [0.0, 1.0]}}
+    spec = {"quality": {"file": str(q), "quantiles": [0.0, 1.0], "scorer": SCORER}}
     assert writing.quality_ok(spec, doc, [(0, 50)])
     assert not writing.quality_ok(spec, doc, [(200, n)])           # only an ignored short window
     ud = {"id": "u1", "source": "ud", "text_origin": "transcription", "text": "x" * 10}
@@ -169,15 +179,25 @@ def test_quality_provenance(tmp_path):
     doc = _wiki(2)
     q = _score_file(tmp_path, [{"id": doc["id"], "text_sha1": writing.text_sha1(doc["text"]),
                                 "windows": [[0, 100, 100, 230.0]]}])
-    spec = {"quality": {"file": str(q), "quantiles": [0.0, 1.0]}}
+    spec = {"quality": {"file": str(q), "quantiles": [0.0, 1.0], "scorer": SCORER}}
 
     class Ctx:
         class pool:
             dataset_version, dataset_build_sha256 = "vtest", "c" * 64
     with pytest.raises(writing.QualityFileError):                  # scored on another build
         writing.quality_ok(spec, doc, [(0, 50)], Ctx)
+    Ctx.pool.dataset_build_sha256 = None
+    with pytest.raises(writing.QualityFileError):                  # a pool without a build hash
+        writing.quality_ok(spec, doc, [(0, 50)], Ctx)
     Ctx.pool.dataset_build_sha256 = "b" * 64
     assert writing.quality_ok(spec, doc, [(0, 50)], Ctx)
+    from czech_gen.sample import SpecError
+    with pytest.raises(SpecError):                                 # the spec must name the scorer
+        writing.quality_ok({"quality": {"file": str(q)}}, doc, [(0, 50)], Ctx)
+    for k, v in (("revision", "other"), ("window", 256), ("model", "x")):
+        with pytest.raises(writing.QualityFileError):              # another scorer than the spec expects
+            writing.check_quality_spec("t", {"quality": {"file": str(q), "scorer": {**SCORER, k: v}}})
+    assert writing.check_quality_spec("t", spec)["revision"] == "r"
     writing.manifest_path(q).unlink()
     writing._quality.cache_clear()
     with pytest.raises(writing.QualityFileError):                  # no manifest

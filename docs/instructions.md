@@ -342,6 +342,17 @@ when every value present is capped and the caps sum to less than 1. The manifest
 gives each value's count before and after and its share after, and every left-out record is
 counted under `not_exported` as `balance:<task>:<value>`.
 
+**Overlapping human targets** (#137, `target_overlap` in the export config,
+`czech_gen/target_spans.py`). The writing routes take verbatim passages of source documents, and
+routes or runs can pick the same passage (record ids do not show it, the source spans do). Of the
+records of these tasks whose targets overlap by more than `max_overlap` of the shorter span, the
+first by the `priority` list of tasks, then by a stable hash of the seed and record id, is kept;
+`max_per_document` caps the kept targets per document. The manifest's `target_overlap` gives each
+task's count before and after; left-out records are counted under `not_exported` as
+`target_overlap:<task>`. On `prod4-writing` plus the brief pilot and `rw.expand_notes` (61.6k
+records), `max_overlap: 0.5, max_per_document: 2` leaves out 7.2k `gen.text_from_brief` and 0.3k
+`gen.continue` records.
+
 **lexical_overlap re-check** (#136, always on, `export.overlap_gate`). Records stating
 `ret.query_generate` `lexical_overlap: avoid` are checked at export with the current gate
 (`shared_terms`, [teacher_generation.md](teacher_generation.md)), whatever generator version
