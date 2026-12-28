@@ -1707,6 +1707,13 @@ tasks:
     input: [{field: question, kind: query}, {field: passages, kind: passages}]
     empty: true
 
+  ret.evidence_select:                  # roles of passages for a stated answer (rag/complementary.py)
+    partition: {}
+    stated: []
+    unstated: {n_passages: the input shows it}
+    input: [{field: question, kind: query}, {field: answer, kind: answer}, {field: passages, kind: candidates}]
+    shuffle: true
+
   ret.query_title:
     partition: {}
     stated:

@@ -20,6 +20,8 @@
                ret.crosslingual_relevance (English bundle queries over Czech candidates)
 * criteria.py  ret.relevance_classify with a user-defined criterion (the need of a bundle question
                over its broad request) and ret.rerank by that criterion
+* complementary.py ret.evidence_select: the role of each passage for a stated answer (nezbytná /
+               zastupitelná / nepodstatná), from verified multi-hop pairs
 * topics.py    document-free query bundles (ret.query_generate route document_free): topic /
                discovery, known-document and mixed-intent requests, without evidence
 
@@ -28,9 +30,9 @@ See docs/generation_rag.md.
 
 from __future__ import annotations
 
-from . import criteria, evidence, expansion, facets, focused, multihop, queries, search, search_ext, selection, topics
+from . import complementary, criteria, evidence, expansion, facets, focused, multihop, queries, search, search_ext, selection, topics
 
-MODULES = (queries, search, search_ext, evidence, multihop, focused, expansion, facets, selection, topics, criteria)
+MODULES = (queries, search, search_ext, evidence, multihop, focused, expansion, facets, selection, topics, criteria, complementary)
 
 SAMPLERS = {k: v for m in MODULES for k, v in m.SAMPLERS.items()}
 GENERATORS = {k: v for m in MODULES for k, v in m.GENERATORS.items()}
