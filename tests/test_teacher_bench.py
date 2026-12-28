@@ -339,3 +339,9 @@ def test_self_derived_route_needs_the_upstream_generator():
     by = {r["generator"]: r for r in routes}
     assert (by["relevance_grades"]["depth"], by["relevance_grades"]["group"]) == (0, "a")
     assert (by["criterion_grades"]["depth"], by["criterion_grades"]["group"]) == (1, "b")
+
+
+def test_frozen_strata_hash_model_output():
+    st = trb.frozen_strata({"need_query": "Kdy vyšla monografie?", "period": "1850-1899", "n": 3, "x": [1]})
+    assert st["need_query"].startswith("sha256:") and "monografie" not in st["need_query"]
+    assert st["period"] == "1850-1899" and st["n"] == 3 and "x" not in st

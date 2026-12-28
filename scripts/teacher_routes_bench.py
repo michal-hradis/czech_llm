@@ -1283,6 +1283,20 @@ def adjust_mixture(spec: dict, task: str, pool, cat) -> tuple[dict | None, dict]
     return out, info
 
 
+# instance strata whose values are model output (a teacher-written query of an upstream record),
+# hashed in the committed case manifest: no model output or source text enters the repository
+FREE_TEXT_STRATA = ("need_query",)
+
+
+def frozen_strata(strata: dict | None) -> dict:
+    out = {}
+    for k, v in (strata or {}).items():
+        if not isinstance(v, (str, int, float, bool)):
+            continue
+        out[k] = "sha256:" + sha256(v)[:16] if k in FREE_TEXT_STRATA and isinstance(v, str) else v
+    return out
+
+
 def unit_name(sel: dict, stratum: str, depth: int, group: str) -> str:
     return f"{sel['prefix']}-{stratum.replace('_', '')}-d{depth}{'' if group == 'a' else group}"
 
@@ -1576,7 +1590,7 @@ def cmd_freeze(a) -> None:
             cases.append({"case_id": case_id_of(u, inst["instance_id"]), "instance_id": inst["instance_id"],
                           "unit": u["unit"], "stratum": u["stratum"], "depth": u["depth"], "access": access,
                           "task_id": inst["task_id"], "generator": gname, "parameters": _safe_params(inst["parameters"]),
-                          "strata": {k: v for k, v in (inst.get("strata") or {}).items() if isinstance(v, (str, int, float, bool))},
+                          "strata": frozen_strata(inst.get("strata")),
                           "input_sha256": sha256(inst["input"]), "sources": srcs,
                           "request_sha256": {p: v["request_sha256"] for p, v in sorted(fa.items())},
                           "base_sha256": {p: v["base_sha256"] for p, v in sorted(fa.items())}})
