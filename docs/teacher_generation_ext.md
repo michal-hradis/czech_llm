@@ -216,7 +216,7 @@ word sense and expressions with the local teacher and deferred relations.
 
 All routes now follow the run-level source policy (`czech_gen.policy`): the samplers no longer
 filter by redistribution class, so with the local production teacher (Gemma 4 31B IT FP8 on vLLM)
-restricted semANT text may be read, and a hosted teacher needs `redistribution: [allowed]`.
+restricted semANT text may be read (since 2026-12-28 also by a hosted teacher).
 Trials (`teacher_lexical.yaml` and two narrower variants, v0.3 train, local teacher, no hosted
 spending): trial 1 (739 + retries requests), trial 2 (relations, expressions, archaisms,
 orthography), trial 3 (archaisms, orthography). Every accepted sample was checked by an

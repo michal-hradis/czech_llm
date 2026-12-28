@@ -72,7 +72,15 @@ def _selection(tmp_path: Path, hosted: bool = True) -> Path:
 
 
 @pytest.fixture
-def bench(tmp_path):
+def narrow_policy(monkeypatch):
+    """The pre-2026-12-28 policy (only `allowed` documents to hosted models): the bench tests check
+    that the strata, access labels and refusals follow czech_gen.policy when it is narrower."""
+    import czech_gen.policy
+    monkeypatch.setattr(czech_gen.policy, "HOSTED_CLASSES", ("allowed",))
+
+
+@pytest.fixture
+def bench(tmp_path, narrow_policy):
     data = _dataset(tmp_path / "data")
     sel = _selection(tmp_path)
     plan = trb.cmd_plan(Namespace(selection=str(sel), out=str(tmp_path / "cfg")), dataset_dir=data)
@@ -131,6 +139,15 @@ def test_plan_units_strata_and_policy(bench):
     bad.write_text(yaml.safe_dump(loc))
     with pytest.raises(PolicyError):
         Run.from_config(bad, dataset_dir=data)
+
+
+def test_hosted_teachers_get_every_stratum_under_the_current_policy(tmp_path):
+    """Every redistribution class may go to hosted models (czech_gen.policy, 2026-12-28)."""
+    data = _dataset(tmp_path / "data")
+    plan = trb.cmd_plan(Namespace(selection=str(_selection(tmp_path)), out=str(tmp_path / "cfg")), dataset_dir=data)
+    units = {u["unit"]: u for u in plan["units"]}
+    assert "ref" in units["tbt-open-d0"]["configs"] and "ref" in units["tbt-localonly-d0"]["configs"]
+    Run.from_config(units["tbt-localonly-d0"]["configs"]["ref"], dataset_dir=data)   # not refused
 
 
 def test_end_to_end(bench):

@@ -73,10 +73,15 @@ derived route needs and that is not selected (quota × `upstream_factor`). It th
 | stratum | documents (`redistribution`) | teachers and judges |
 |---|---|---|
 | `open` | `[allowed]`: Wikipedia, Wikisource, psp.cz, UD CAC/CLTT/PUD | all teachers, including closed references and hosted judges |
-| `local_only` | `[restricted, noncommercial, unknown]`: BUT-LCC news and web, semANT real OCR, PDT-C and non-redistributable UD | local endpoints only |
+| `local_only` | `[restricted, noncommercial, unknown]`: BUT-LCC news and web, semANT real OCR, PDT-C and non-redistributable UD | all teachers and judges since 2026-12-28 (local endpoints only before) |
 
-`plan` writes no hosted-teacher config for `local_only`. `czech_gen.policy.check_hosted` refuses
-one anyway, and `judge2-requests` gives a hosted judge only open cases.
+**Policy change (2026-12-28).** `czech_gen.policy.HOSTED_CLASSES` now admits every class, so the
+strata are licence strata reported separately, and the `local_only` name is kept only because it
+is part of the unit names. `plan` writes hosted-teacher configs for both strata, every case is
+labelled `open` access, and `judge2-requests` sends every case to a hosted judge. With a narrower
+`HOSTED_CLASSES` the former behaviour returns: no hosted-teacher config for `local_only`,
+`check_hosted` refusing one anyway, and hosted judges getting only open cases (tested with that
+policy in tests/test_teacher_bench.py).
 
 Each route's quota (default 50) is split by `local_share` (default 0.3). A route with no eligible
 local document gets its whole quota in `open`. Mixture cells with no eligible document in a
@@ -319,7 +324,7 @@ $B judge-run --requests $E/local.jsonl --config configs/teachers/gpt-oss-120b.me
 $B judge-run --requests $E/second.jsonl --config configs/inference/openrouter_primary.yaml --out $E/judge-second
 $B judge-run --requests $E/first.jsonl --config configs/teachers/judge_sonnet.yaml --out $E/judge-first
 $B gold-morph --plan $C/plan.json --root $G --out $E/gold_morph.json
-for t in gemma-31b-fp8 qwen38-27b; do      # local teachers only (WMT)
+for t in gemma-31b-fp8 qwen38-27b; do      # local teachers (gold-translate refuses hosted endpoints)
   $B gold-translate --cases $CZECH_CORPUS_DATA/benchmark/bench-0.2/cases.jsonl.gz \
      --endpoint configs/teachers/<endpoint of $t>.yaml --base-url <its URL> --out $E/gold-translate.$t; done
 $B report2 --plan $C/plan.json --mechanical $E/mechanical.json \

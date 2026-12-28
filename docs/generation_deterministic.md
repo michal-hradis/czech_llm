@@ -1235,7 +1235,7 @@ Avšak, Jenže, Nicméně, and "totiž" in second position.
   - sem.temporal_causal: 374 causal/conditional, 26 temporal. Temporal connectives with agreeing
     functors are rare; in a pilot of 14 temporal records, 7 mention the later event first.
 
-Limits: PDT-C is CC BY-NC-SA (records are noncommercial; never send them to a hosted model). Only
+Limits: PDT-C is CC BY-NC-SA (records are noncommercial). Only
 the t-annotated PDT-C files carry functors: most PDTSC dialogues and newspaper text of the 1990s. The
 label set is always the full default set.
 
@@ -1481,7 +1481,7 @@ and psp.cz only, `$G/i136-intruder-smoke`): 240 sampled from 830 tried documents
 numbered sentences and asked which one was inserted. It found 99 of 100 easy intruders (99%)
 and 131 of 140 hard ones (93.6%). So the hard items are harder, and about 6% of them may be
 unidentifiable. These are coherent sentences from a biography of a similar person, for example.
-Production runs on restricted sources cannot use the hosted model for this check.
+Production runs on restricted sources could not use the hosted model for this check before 2026-12-28 (czech_gen/policy.py).
 
 **Local-teacher check (#136).** A second sample on every source class
 (`configs/generation/w2s136_intruder_hard_check.yaml`, 83 hard and 77 easy items,

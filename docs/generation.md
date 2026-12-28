@@ -53,9 +53,10 @@ uv run czech-gen render   --runs $OUT --record '<record_id from records.jsonl>' 
 
 The pool loads in seconds.
 
-**With a teacher.** Prefer a local model. The sampled texts include restricted sources (semANT,
-BUT-LCC), and sending them to a hosted service is subject to their terms (`license.redistribution`
-of every document; [sources.md](sources.md)).
+**With a teacher.** Prefer a local model (cost and throughput; hosted outputs are not training
+data). Every source class may be sent to a hosted model since 2026-12-28 (`czech_gen/policy.py`):
+sending a text for processing is not redistribution, and each record keeps its sources'
+`license.redistribution` ([sources.md](sources.md)).
 `configs/generation/teacher_smoke.yaml` uses the profile `configs/teachers/gemma-4-31b.nothink.yaml`
 (model `google/gemma-4-31B-it` at `http://127.0.0.1:8016/v1`). Serve exactly that model on that
 port in a separate terminal; vLLM runs from its own environment ([inference.md](inference.md)).
@@ -318,9 +319,9 @@ tasks:
   The upstream runs are part of the fingerprint. `validate` resolves derived records against
   them too.
 * **Redistribution.** `redistribution: [allowed]` (top level) keeps only documents whose
-  `license.redistribution` is listed, for every role (main, candidate, context), e.g. for a run that
-  sends its inputs to a hosted model (#142). It is part of the fingerprint, and `upstream_runs` must
-  have the same setting.
+  `license.redistribution` is listed, for every role (main, candidate, context), e.g. a run limited to
+  openly licensed text. It is part of the fingerprint, and `upstream_runs` must have the same
+  setting. Hosted teachers no longer need it: `czech_gen.policy.HOSTED_CLASSES` admits every class.
 * **Re-trials on a case set.** An evaluation run with `evaluates_benchmarks: [teacher-routes-0.1]`
   can re-answer the cases of a frozen case set with new prompts (`configs/generation/w2q66_routes.yaml`).
   As a changed sampler would draw other cases, the instances are copied from the case-set run
@@ -331,9 +332,8 @@ tasks:
   as documents of the pool, split by title hash, eligible only for tasks whose `select.source`
   names `wiktionary` ([generation_deterministic.md](generation_deterministic.md#wiktionary-gold-lexical-tasks-34)).
 * **Pool filter.** `pool: {sources: [wikipedia, wikisource, psp]}` loads only documents of those
-  sources (a smaller pool in memory). Part of the fingerprint. The licence classes a hosted
-  teacher may see are the run-level `redistribution: [allowed]` (czech_gen/policy.py), also applied
-  while loading.
+  sources (a smaller pool in memory). Part of the fingerprint. Licence classes are selected by
+  the run-level `redistribution` (czech_gen/policy.py), also applied while loading.
 * **Batches.** `sample --n-scale f` samples `ceil(f · n)` of every task into the same run; a later
   larger factor or the full config extends it ([production.md](production.md)).
 * **Resuming.** Every step can be repeated and adds only what is missing. Lines are flushed as
