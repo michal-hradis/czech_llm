@@ -1227,13 +1227,13 @@ Correct misspellings and typos in contemporary Czech (i/y, s/z prefixes, mě/mn�
 | Priority / feasibility | P1 / high |
 | Inputs | `text`: contemporary passage |
 | Sources | resources: `dataset_contemporary`, `akces_gec`, `align_tool`; select: period: 1990-2009, 2010+; text_origin: born_digital, transcription; unit: passage; length: 5–200 words. Synthetic: clean edited text (Wikipedia, news) corrupted with a rule-based model of typical Czech spelling errors (i/y after obojetné souhlásky, vyjmenovaná slova, mě/mně, s-/z-, bje/bě, ú/ů, capitalization, keyboard typos, doubled/missing letters). Real: the spelling subset of AKCES-GEC/GECCC edits. Discussion texts (BUT-LCC idnes_comments) are good real inputs but need a teacher target. |
-| Canonical target | `text_edit` – Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography. |
+| Canonical target | `text_edit` – Edit types: typo, i_y, mne_me, prefix_s_z, capitalization, u_ring, other_orthography. With correct_only, the target text keeps the errors of the other kinds and the edits are those of the requested kind. |
 | Representations | **corrected_text** (default), unchanged_marker, edit_list, edit_json, inline_corrections, flagged_spans, inline_edit_markup |
 | Generation | **deterministic** – Corrupt clean text with typed error rules; the target is the clean text and the edits are the inverse of the corruption. AKCES-GEC edits of spelling type are used as is. |
 | Evaluation | reference |
 | Benchmark candidate | yes (contemporary) |
 
-**Parameters:** `error_types` (typos, orthography, capitalization, all); `n_errors` (0-8)
+**Parameters:** `error_types` (typos, orthography, capitalization, all); `n_errors` (0-8) – the errors in the input (all kinds); `correct_only` (all, typos, orthography, capitalization) – #136 scope variant: only the errors of this kind are corrected, the others stay as they are (error_types all; the input has at least one error of another kind; possibly none of the requested kind = unchanged). Stated in the instruction
 
 **Validation:** target – corrupted words are not valid alternative forms (check against morfflex; e.g. "byli"/"bily" both exist -> only if context disambiguates). Format – representation checks. Metric – word-level precision/recall of corrections; ERRANT-style F0.5.
 
@@ -1244,6 +1244,9 @@ Correct misspellings and typos in contemporary Czech (i/y, s/z prefixes, mě/mn�
 - „Oprav pravopisné chyby a překlepy. Nic jiného neměň.“ *(terse)*
 - „Zkontroluj pravopis následujícího textu. Opravuj jen pravopis a překlepy, ne styl ani slovosled. Pokud je text v pořádku, napiš BEZ ZMĚN.“ *(explicit_output)*
 - „Projdi text a oprav v něm překlepy a pravopisné chyby, aniž bys měnil cokoli dalšího.“ *(descriptive, held out)*
+- „V textu jsou chyby různého druhu. Oprav jen ty, o které tě žádám níže, a jinak text ponech přesně, jak je.“ *(descriptive)*
+- „Oprav jen vybraný druh chyb.“ *(terse)*
+- „Potřebuju v tomhle textu opravit jen jeden druh chyb, ostatní chci nechat být.“ *(user_request)*
 
 **Example 1** (representation `edit_list`; error_types: all; n_errors: 2):
 
@@ -1988,7 +1991,7 @@ Find named entities (persons, places, organizations, events, dates, works, produ
 | Evaluation | reference, silver – gold CNEC/PDT-C for contemporary, manually checked silver for historical/OCR |
 | Benchmark candidate | yes (contemporary, historical, ocr, applications) – Benchmark uses gold CNEC/PDT-C sentences for contemporary and manually checked silver annotation for historical and OCR passages from the test split. |
 
-**Parameters:** `label_set` (all, subset) – subset = 1-3 types named in the instruction, the rest are not extracted; `allow_nested` (False, True) – true: e.g. both 'Univerzita Karlova v Praze' (organizace) and 'Praze' (místo); `dedup` (types, occurrences) – list repeated strings once (span_list) or every occurrence (offset/inline renderings); `titles` (excluded, included) – included = a person span also covers the academic titles written directly before or after the name (prof. MUDr. ..., ..., CSc.; a closed list, czech_gen/titles.py); functions and roles (starosta) stay outside. Stated only when a person in the text has a title
+**Parameters:** `label_set` (all, subset) – subset = 1-3 types named in the instruction, the rest are not extracted; `allow_nested` (False, True) – true: e.g. both 'Univerzita Karlova v Praze' (organizace) and 'Praze' (místo); `dedup` (types, occurrences) – list repeated strings once (span_list) or every occurrence (offset/inline renderings); `titles` (excluded, included) – included = a person span also covers the academic titles written directly before or after the name (prof. MUDr. ..., ..., CSc.; a closed list, czech_gen/titles.py); functions and roles (starosta) stay outside. Stated only when a person in the text has a title; `roles` (excluded, included) – included (#136; teacher route ner_scope_teacher, label_set subset osoba) = a person span also covers the function, office, occupation or rank written directly next to the name, before it ('starosta Karel Dlouhý', 'pražského arcibiskupa Miloslava Vlka') or as an apposition right after it behind a comma or dash ('Jan Novák, ředitel školy'), with the academic titles next to the name (titles included); kinship, courtesy words (pan, paní) and evaluations stay outside. excluded with a stated clause only where a person in the text has such a role (a contrast projection of an included record); `organizations` (all, no_parties) – no_parties (#136; teacher route ner_scope_teacher, label_set subset organizace) = organizations other than political parties and movements (abbreviations and historical parties included); a party's body or club (ÚV KSČ, poslanecký klub ODS) is never in such an instance. all with a stated clause only where a party is mentioned (a contrast projection)
 
 **Validation:** target – every span is a substring of the source at its offsets; no leading/trailing whitespace or punctuation; labels in label_set; no crossing spans; NameTag agreement (span F1) >= 0.6 on silver items, else judge review; judge spot-check of recall on 5 % of silver items. Format – representation checks (lines are substrings; tags strip to the source; JSON parses). Metric – span-level exact-match precision/recall/F1 per type; partial-match F1 (overlap); type accuracy on matched spans.
 
@@ -4852,6 +4855,7 @@ Identify the sentence or paragraph that was inserted into a passage from another
 | Canonical target | `item_selection` – selected = [id of the intruder] or [] when nothing was inserted. |
 | Representations | **ids** (default), json_ids, quoted_items, marked_items |
 | Generation | **deterministic** – Insert one unit from a distractor document at a random non-initial position; ids are assigned after insertion in document order. For may_be_none items without insertion, the target is empty. |
+| Route `judge_checked` | **teacher** – Hard intruders only (difficulty hard, may_be_none false, unit sentence; #136): the same deterministic instance and target, kept only when a teacher identifies the intruder blind and, in a second question, judges the marked intruder as not belonging to the passage. A disagreement skips the item; the label is never the teacher's choice. |
 | Evaluation | reference |
 | Benchmark candidate | no |
 

@@ -16,6 +16,12 @@ teacher call (they are the same canonical target restricted to a subset):
     all_words -> selected   morph.lemmatize / morph.pos_tag: a few words of a fully annotated text
     all -> subset           ext.ner: the spans of some of the entity types
     excluded -> titles      ext.ner: person names with their academic titles (#136; ext.ner.titles)
+    roles -> names          ext.ner roles=included record: the same persons without roles and titles (#136;
+                            ext.ner.scope_contrast; the contrasting request on the same text)
+    no_parties -> all_orgs  ext.ner organizations=no_parties record: all organizations, parties included
+    set -> relations        ext.relations: the relations of 1-2 of the requested types (#136: only the given
+                            relation types; the teacher was asked for every type of the larger set)
+    fields -> fields_subset ext.events: the same events with fewer requested fields (#136: requested fields)
     several -> single       ret.relevance_classify: the grade of one of the graded passages
     listwise -> pairwise    ret.rerank: two passages of different grades, in their order
 
@@ -70,7 +76,7 @@ from ..heldout import training_problem
 from ..store import read_records
 from ..target_spans import dedupe
 from ..teacher_tasks import DEICTIC, cut_ranking, rerank_problems, shared_terms, top_k_values
-from ..titles import titled, with_titles
+from ..titles import has_title, titled, with_titles
 from .compose import Presenter, example_sources, split_unit  # noqa: F401 (split_unit re-exported)
 from .structure import Structurer, count_keys
 
@@ -156,6 +162,88 @@ def project_titles(rec: dict) -> dict | None:
     return _mark(out, rec, "excluded->titles")
 
 
+def project_scope_contrast(rec: dict) -> dict | None:
+    """The contrasting request on the same text of an ext.ner record of the ner_scope_teacher
+    (#136), from the annotation it keeps in target.components: roles=included -> the person names
+    only (roles and titles excluded); organizations=no_parties -> every organization, the parties
+    included. None when the record has no contrast (no role or no party in the text) or a name
+    already contains a title."""
+    t, p = rec["target"], rec["parameters"]
+    comp = t.get("components") or {}
+    out = copy.deepcopy(rec)
+    if p.get("roles") == "included" and comp.get("names") is not None:
+        if not comp.get("roles") and not titled(rec["input"]["text"], comp["names"]):
+            return None
+        if any(has_title(n["text"]) for n in comp["names"]):
+            return None
+        out["parameters"].update(roles="excluded", titles="excluded")
+        out["target"]["spans"] = copy.deepcopy(comp["names"])
+        return _mark(out, rec, "roles->names")
+    if p.get("organizations") == "no_parties" and comp.get("all") is not None:
+        if not comp.get("parties"):
+            return None
+        out["parameters"]["organizations"] = "all"
+        out["target"]["spans"] = copy.deepcopy(comp["all"])
+        return _mark(out, rec, "no_parties->all_orgs")
+    return None
+
+
+def project_relation_subset(rec: dict, rng: random.Random, max_types: int = 2, present_share: float = 0.85) -> dict | None:
+    """An ext.relations record over 3 or more relation types restricted to 1-`max_types` of them
+    (#136: only the given relation types). Exact: the teacher listed every relation of the larger
+    set, so the relations of a subset are its records of those types. A type with records is
+    included in `present_share` of the projections (when there is one), so that the narrower
+    request mostly has an answer. The relation_set input keeps the definitions of the kept types."""
+    rels = list(rec["parameters"].get("relation_set") or [])
+    if len(rels) < 3:
+        return None
+    present = [r for r in rels if any(x["vztah"] == r for x in rec["target"]["records"])]
+    k = rng.randint(1, min(max_types, len(rels) - 1))
+    if present and rng.random() < present_share:
+        first = rng.choice(present)
+        chosen = {first} | set(rng.sample([r for r in rels if r != first], k - 1))
+    elif not present or rng.random() < 0.5:
+        chosen = set(rng.sample(rels, k))
+    else:
+        return None
+    parts = [x.strip() for x in (rec["input"].get("relation_set") or "").split("; ")]
+    named = {x.split(" ", 1)[0]: x for x in parts}
+    if set(named) != set(rels):
+        return None                     # an input whose definitions cannot be split by type
+    sub = [r for r in rels if r in chosen]
+    out = copy.deepcopy(rec)
+    out["parameters"]["relation_set"] = sub
+    out["input"]["relation_set"] = "; ".join(named[r] for r in sub)
+    out["target"]["fields"]["vztah"]["enum"] = sub
+    out["target"]["records"] = [x for x in rec["target"]["records"] if x["vztah"] in chosen]
+    out["derived"] = list(out.get("derived") or []) + [{"field": "relation_set", "kind": "given", "rule": "projection"}]
+    return _mark(out, rec, "set->relations")
+
+
+EVENT_FIELD_ORDER = ["udalost", "datum", "misto", "ucastnici", "vysledek", "citace"]
+
+
+def project_event_fields(rec: dict, rng: random.Random, field_sets: list[str]) -> dict | None:
+    """An ext.events record restated with fewer requested fields (#136: requested fields): one of
+    `field_sets` that is a proper subset of the record's fields (each with udalost), the records
+    restricted to them. None when no set fits or two events become identical."""
+    have = list(rec["target"].get("fields") or {})
+    fits = [f.split() for f in field_sets if set(f.split()) < set(have) and "udalost" in f.split()]
+    if not fits:
+        return None
+    keep = [x for x in EVENT_FIELD_ORDER if x in rng.choice(fits)]
+    rows = [{k: x.get(k) for k in keep} for x in rec["target"]["records"]]
+    if len({json.dumps(r, sort_keys=True, ensure_ascii=False) for r in rows}) != len(rows):
+        return None
+    out = copy.deepcopy(rec)
+    out["parameters"]["fields"] = keep
+    out["target"]["fields"] = {k: v for k, v in rec["target"]["fields"].items() if k in keep}
+    out["target"]["records"] = rows
+    if "datum" not in keep:
+        out["target"].pop("date_expressions", None)      # the written dates behind the datum values
+    return _mark(out, rec, "fields->fields_subset")
+
+
 def _keep_candidates(out: dict, keep: list[str]) -> None:
     """Only the kept candidates in the input and sources (the query context stays)."""
     out["input"]["candidates"] = {k: v for k, v in out["input"]["candidates"].items() if k in keep}
@@ -230,6 +318,23 @@ def projections(records: list[dict], cfg: dict, seed: int) -> list[dict]:
                     out.append(x)
             if stable_unit(seed, rec["record_id"], "titles") < (pc.get("ext.ner.titles") or {}).get("share", 0):
                 x = project_titles(rec)
+                if x:
+                    out.append(x)
+        elif t == "ext.ner" and (p.get("roles") == "included" or p.get("organizations") == "no_parties"):
+            if stable_unit(seed, rec["record_id"], "scope") < (pc.get("ext.ner.scope_contrast") or {}).get("share", 0):
+                x = project_scope_contrast(rec)
+                if x:
+                    out.append(x)
+        elif t == "ext.relations":
+            c = pc.get(t) or {}
+            if u < c.get("share", 0):
+                x = project_relation_subset(rec, rng, c.get("max_types", 2), c.get("present_share", 0.85))
+                if x:
+                    out.append(x)
+        elif t == "ext.events" and p.get("n_documents", 1) == 1:
+            c = pc.get(t) or {}
+            if u < c.get("share", 0) and c.get("field_sets"):
+                x = project_event_fields(rec, rng, c["field_sets"])
                 if x:
                     out.append(x)
         elif t == "ret.relevance_classify" and int(p.get("n_candidates", 0)) > 1:

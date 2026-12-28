@@ -67,7 +67,18 @@ tasks:
     stated: []
   corr.spelling_correct:
     renderings: [corrected_text, unchanged_marker, edit_list]
-    stated: []
+    stated:
+      # correct_only (#136): the English cores (no condition) serve correct_only all only
+      # (core_defaults), so these clauses apply only if correct_only cores are added later
+      - param: correct_only
+        when: {correct_only: [orthography]}
+        text: ["Correct only spelling-rule errors (i/y, mě/mně, s-/z-, ú/ů, bě/bje); leave typos and letter case as they are."]
+      - param: correct_only
+        when: {correct_only: [typos]}
+        text: ["Correct only typing errors (swapped, missing or extra letters); leave i/y-type spelling errors and letter case as they are."]
+      - param: correct_only
+        when: {correct_only: [capitalization]}
+        text: ["Correct only upper- and lower-case errors; leave every other error as it is."]
   corr.punctuation_restore:
     renderings: [corrected_text, edit_list]
     stated: []

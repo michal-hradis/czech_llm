@@ -1,0 +1,31 @@
+# #136 section 3a: trial of the ext.ner scope variants that need a teacher judgement
+# (czech_gen/teacher_ext/ner_scope.py): persons with the role written next to the name
+# (roles=included) and organizations other than political parties (organizations=no_parties).
+# Local teacher (Gemma 4 31B FP8 on our server), so every source class may be used; outputs stay
+# under $CZECH_CORPUS_DATA/generation/w2s136-*.
+#
+#   uv run czech-gen sample      --config configs/generation/w2s136_ner_scope_trial.yaml --out $CZECH_CORPUS_DATA/generation/w2s136-ner-scope-trial
+#   uv run czech-gen teacher-run --config ... --out ...
+#   uv run czech-gen validate    --config ... --out ...
+name: w2s136-ner-scope-trial
+mode: smoke                    # a trial: never production data
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 13635                    # trial 3 (no_parties first); trial 1: seed 13631, hint_share 0.85, no plain_keep;
+                               # trial 2: seed 13632, scopes drawn per document (few no_parties)
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 24}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  ext.ner:
+    n: 80
+    sampler: ner_scope_passage
+    generator: ner_scope_teacher
+    max_per_component: 2
+    length_words: [30, 160]
+    hint_share: 0.95
+    plain_keep: 0.3                # an answer without any role / party (= the plain NER answer) kept in 30 %
+    scopes: {no_parties: 1.0, roles: 0.05}   # a hinted document: no_parties if it has a party hint, else roles in 5 %
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}

@@ -268,7 +268,12 @@ class Structurer:
         ttype = self.p.cat.task(tid)["canonical_target"]["type"]
         fmt = self.en["renderings"].get(f"{ttype}.{rendering}")
         vals = self.p.values(rec)
-        cores = [c for c in self.english_cores(tid) if matches(c.get("when"), vals)]
+        defaults = self.p._tspec(rec).get("core_defaults") or {}
+        cat_defaults = {p["name"]: p.get("default") for p in self.p.cat.task(tid).get("parameters") or []}
+        dvals = {**{k: cat_defaults.get(k) for k in defaults}, **vals}
+        # a core without a condition on a core_defaults parameter presupposes its default (#136)
+        cores = [c for c in self.english_cores(tid) if matches(c.get("when"), vals)
+                 and all(k in (c.get("when") or {}) or matches({k: d}, dvals) for k, d in defaults.items())]
         if fmt is None or not cores:
             return None
         style = self.p._draw(self.p.styles, self._u(rid, epoch, "en_style"))

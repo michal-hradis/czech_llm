@@ -630,3 +630,27 @@ def test_hard_intruders(det_pool, tmp_path):
     bad["input"]["items"][x] = bad["input"]["items"][other]
     from czech_gen.det.segmentation import InsertedItem
     assert any("hard intruder" in p for p in InsertedItem.validate(None, bad, r["target"]))
+
+
+def test_spelling_correct_only_one_kind(det_pool, tmp_path):
+    """#136: correct_only keeps the errors of the other kinds in the target."""
+    tasks = task("corr.spelling_correct", 4, length_words=[20, 150],
+                 parameters={"n_errors": 4, "error_types": "all",
+                             "correct_only": {"choice": {"orthography": 1, "typos": 1, "capitalization": 1}}})
+    run, sample, gen, recs = run_tasks(det_pool, tmp_path, tasks)
+    acc = accepted(recs, "corr.spelling_correct")
+    assert acc, (sample, gen)
+    for r in acc:
+        only = correction.ERROR_GROUPS[r["parameters"]["correct_only"]]
+        assert all(e["type"] in only for e in r["target"]["edits"])
+        assert len(r["target"]["edits"]) < r["parameters"]["n_errors"]          # some error stays
+        assert apply_edits(r["input"]["text"], r["target"]["edits"]) == r["target"]["text"]
+        assert check_record(r, det_pool, CAT, run.generators["corr.spelling_correct"], run.expected_provenance()) == []
+    from czech_gen.present import Presenter
+    pres = Presenter(CAT)
+    for r in acc:
+        user = pres.example(r, epoch=0)["messages"][0]["content"]
+        assert " jen " in user or "pouze" in user, user
+    with pytest.raises(SpecError, match="error_types all"):
+        Run(config(task("corr.spelling_correct", 1, parameters={"error_types": "typos", "correct_only": "orthography"})),
+            det_pool, CAT)

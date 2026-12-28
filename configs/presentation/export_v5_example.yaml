@@ -25,8 +25,13 @@ projections:                 # exact projections of existing annotations (added 
   ext.ner: {share: 0.5, max_types: 3}                       # #136: also flat annotations when the left-out spans are atomic
   ext.ner.titles: {share: 1.0}                               # #136: names with academic titles, next to the original
                                                              # (which then states "bez titulů"): same input, distinct targets
+  ext.ner.scope_contrast: {share: 0.5}                       # #136: ner_scope_teacher records (roles / no_parties) also
+                                                             # as the contrasting request (names only / all organizations)
   ret.relevance_classify: {share: 0.25}
   ret.rerank: {share: 0.25}
+  ext.relations: {share: 0.3, max_types: 2, present_share: 0.85}   # #136: only 1-2 of the requested relation types
+  ext.events: {share: 0.2, field_sets: ["udalost datum", "udalost misto", "udalost ucastnici citace", "udalost datum citace"]}
+                                                             # #136: the same events with fewer requested fields
 variants:                    # the record replaced by the same target under another stated parameter (#136);
                              # the rules of a task are exclusive, the shares are of all the task's records
   ret.rerank: {relevant_only: 0.15, top_k: 0.15}            # listwise rankings with a grade boundary

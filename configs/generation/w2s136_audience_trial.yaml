@@ -1,0 +1,31 @@
+# #136: sum.abstractive audience general vs expert with the sum-3 audience clauses (the pilot found
+# the two hardly distinguishable). Paired trial: the same config run twice with audience fixed to
+# general and to expert (the same seed gives the same passages), then a blind local judge decides
+# which summary of each pair is the expert one (scripts/audience_judge.py). Local teacher, so every
+# source class may be used; outputs under $CZECH_CORPUS_DATA/generation/w2s136-*.
+#
+#   sed 's/audience: general/audience: expert/' this.yaml > expert.yaml   (and name: ...-expert)
+#   uv run czech-gen sample / teacher-run --config ... --out $G/w2s136-audience-general (resp. -expert)
+#   uv run python scripts/audience_judge.py $G/w2s136-audience-general $G/w2s136-audience-expert
+name: w2s136-audience-general
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 13634
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 24}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  sum.abstractive:
+    n: 60
+    sampler: generic_text
+    generator: summary
+    max_per_component: 1
+    length_words: [150, 500]
+    select: {genre: [encyclopedic, nonfiction, administrative, news]}
+    parameters:
+      length: {choice: {2-3_sentences: 1, max_100_words: 1}}
+      audience: general
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 2}}

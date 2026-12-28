@@ -1,0 +1,25 @@
+# #136: trial of seg.intruder route judge_checked (czech_gen/teacher_ext/intruder_check.py): hard
+# intruders kept only when the local teacher identifies them blind and judges the marked intruder
+# as not belonging. Local teacher, every source class; outputs under $CZECH_CORPUS_DATA/generation/w2s136-*.
+#
+#   uv run czech-gen sample / teacher-run / validate --config configs/generation/w2s136_intruder_checked_trial.yaml --out DIR
+name: w2s136-intruder-checked-trial
+mode: smoke
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 13636
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 24}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  seg.intruder:
+    n: 120
+    route: judge_checked
+    sampler: intruder_items
+    generator: intruder_checked
+    max_per_component: 2
+    passages_per_document: 8
+    parameters: {difficulty: hard, may_be_none: false, unit: sentence}
+    mixture: {by: period_group, weights: {historical: 1, contemporary: 1}}
