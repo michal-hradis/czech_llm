@@ -45,7 +45,7 @@ from ..interfaces import LocalGenerator, Reject, Sampler
 from ..schema import make_instance
 from ..store import read_records
 
-VERSION = "1"
+VERSION = "2"           # 2: changed years stay possible years (#66)
 FIELDS = {"typ": {"type": "enum", "enum": perturb.ERROR_TYPES, "required": True},
           "uryvek": {"type": "str", "verbatim": True, "in": "response"},
           "spravne": {"type": "str"}}

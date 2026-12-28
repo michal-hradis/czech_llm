@@ -191,6 +191,44 @@ def test_char_edits_reproduce_any_layout_change():
     assert char_edits(clean, clean) == []
 
 
+def test_restore_edits_keep_known_targets_exact_over_whitespace():
+    """#66 (pilot finding 10): word-level edits dropped whitespace differences between unchanged
+    words, so the edits did not give the target; restore_edits falls back to the character
+    alignment, and punctuation targets collapse spaces as the removal does."""
+    from czech_gen.det.common import restore_edits
+    from czech_gen.det.correction import punctuation_target
+    from czech_gen.transforms import remove_punctuation_t
+    for src, tgt in (("píseň poslední a\nstranou kladu", "píseň poslední\na stranou kladu"),
+                     ("jsou hekatomby koz a turů", "jsou hekatomby\nkoz a turů"),
+                     ("ste nevykřikl?“ „Proč", "ste nevykřikl?“\n\n„Proč"),
+                     ("jsem mluvil a ona", "jsem mluvil a ona")):
+        edits = restore_edits(src, tgt)
+        assert apply_edits(src, edits) == tgt and check_text_edit(src, {"text": tgt, "edits": edits}) == []
+    assert restore_edits("kos byl kos", "kos byl pes") == corrupt.word_edits("kos byl kos", "kos byl pes")
+    for original in ("Žije v ní  obyvatel. Název je starý, jak víme.", "Děj opery,    \nRoberto je zde. Pak odejde."):
+        for scope in ("all_punctuation", "punctuation_and_case"):
+            inp = remove_punctuation_t(original, scope)
+            tgt = punctuation_target(original, inp, scope)
+            assert "  " not in tgt and remove_punctuation_t(tgt, scope) == inp
+            edits = restore_edits(inp, tgt)
+            assert apply_edits(inp, edits) == tgt
+            assert all(e["original"].strip() and e["replacement"].strip() for e in edits)   # no whitespace-only edit
+    assert punctuation_target("a  b.", "a  b.", "all_punctuation") == "a  b."     # unchanged record: the source
+    assert punctuation_target("a  b, c.", "a  b c.", "commas_only") == "a  b, c."
+
+
+def test_punctuation_removal_that_glues_words_is_not_sampled(det_pool, tmp_path):
+    from czech_gen.det.correction import _word_projection
+    from czech_gen.transforms import remove_punctuation_t
+    for text in ("Složitost je O(n) v nejhorším případě.", "Výkon 95 kW(129 k) stačí."):
+        assert _word_projection(remove_punctuation_t(text, "all_punctuation")) != _word_projection(text)
+    _, _, _, recs = run_tasks(det_pool, tmp_path, task("corr.punctuation_restore", 6, length_words=[20, 150],
+                                                         unchanged_share=0.0))
+    assert accepted(recs, "corr.punctuation_restore")
+    for r in accepted(recs, "corr.punctuation_restore"):
+        assert _word_projection(r["input"]["text"]) == _word_projection(r["target"]["text"])
+
+
 def test_aligned_ocr_target_explains_only_ocr_errors():
     o, t = ocr_pair()
     lex = {w.lower() for w in t["text"].replace(",", " ").replace(".", " ").split()}

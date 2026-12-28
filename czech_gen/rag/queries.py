@@ -60,12 +60,19 @@ relevant result: it contains the answer or the requested information.
 Requirements for the queries:
 - Style: {style}.
 - Specific: each asks for a particular fact or piece of information, not just the general topic,
-  and makes sense without seeing the passage (name the person, place or event).
-- Answerable from the passage alone; do not rely on outside knowledge.
+  and makes sense on its own, without seeing the passage (name the person, place or event): a
+  user could search for exactly this.
+- Answerable from the passage alone; do not rely on outside knowledge. Keep the facts and
+  relations of the passage exactly: do not reverse who did what to whom, and do not change names,
+  dates or numbers.
 - {overlap}
 - The queries ask for different information.
 - For each query quote the evidence from the passage exactly: one or more verbatim passages (a
-  sentence or a part of one) that contain the answer.{style_field}
+  sentence or a part of one) that contain the answer, copied character for character. If the
+  answer is spread over several sentences, give one quote per sentence. The evidence is text of
+  the passage, never the query or an answer in your own words. Example: for a passage with "Stavbu
+  vedl Petr Parléř.", the query "kdo vedl stavbu Karlova mostu" has the evidence ["Stavbu vedl
+  Petr Parléř."].{style_field}
 
 Then write, for each query, the same information need in other forms. Unless said otherwise, a
 form keeps exactly the information need of the query: the same persons, places, dates, numbers
@@ -117,8 +124,8 @@ class QueryBundleTeacher(QueryTeacher):
     fails its format check is left out of the bundle (a note), and the projections that need it
     skip that query. No variant problem rejects the bundle or asks for a retry."""
     name = "query_bundle"
-    version = "4"
-    prompt_version = "bundle-3"
+    version = "5"
+    prompt_version = "bundle-4"     # 4: exact evidence example, facts and relations kept, standalone (#66)
     max_output_tokens = 2600
     checks = QueryTeacher.checks + (
         "a variant is kept only if it is a non-empty single line; context/followup and "

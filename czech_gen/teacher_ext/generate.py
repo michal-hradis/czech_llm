@@ -285,12 +285,29 @@ def _names(text: str) -> list[tuple[int, int]]:
     return out
 
 
+_NAME_BEFORE = re.compile(r"([A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ][^\W\d_]+)[  ]$")
+
+
+def _part_of_name(text: str, start: int) -> bool:
+    """A number right after a capitalized word inside a sentence ("v Praze 10", "mise Apollo
+    11") names something; it is not a count (#66). After a sentence-initial word ("Stála 12 000
+    korun") it is still a count: a sentence-initial name with a number ("Praha 10 je ...") is
+    missed, never a count taken for a name."""
+    m = _NAME_BEFORE.search(text, max(0, start - 40), start)
+    if not m:
+        return False
+    before = text[:m.start(1)].rstrip(" \t\"„“(«»")
+    return bool(before) and before[-1] not in ".!?…:\n"
+
+
 def answer_candidates(text: str) -> list[tuple[str, int, int]]:
     """(kind, start, end) of every candidate answer span; dates first, so a year inside a date
-    is not a separate candidate."""
+    is not a separate candidate. A number that is part of a name ("v Praze 10 bylo") is not a
+    number candidate."""
     out, taken = [], []
     found = [("date", m.span()) for m in DATE.finditer(text)] + [("year", m.span(1)) for m in YEAR.finditer(text)] + \
-        [("number", m.span()) for m in NUMBER.finditer(text) if m.group().split()[-1].islower()] + \
+        [("number", m.span()) for m in NUMBER.finditer(text)
+         if m.group().split()[-1].islower() and not _part_of_name(text, m.start())] + \
         [("name", sp) for sp in _names(text)]
     for kind, (a, b) in found:
         if any(a < y and x < b for x, y in taken):
@@ -312,7 +329,7 @@ class AnswerPassage(Sampler):
     sets question_type (kdy / kolik / any). Passages with another candidate of the same kind are
     preferred in `confusable_share` of the instances."""
     name = "answer_passage"
-    version = "1"
+    version = "2"           # 2: a number after a capitalized word ("Praha 10") is not a count (#66)
 
     def make(self, ctx, task, spec, doc, stratum):
         span = label_span(ctx, task, spec, doc)

@@ -173,6 +173,21 @@ def test_reversed_translation(pool, tmp_path):
         assert gen.validate(dict(r, input={"text": "Something else."}), r["target"])
 
 
+def test_translation_left_in_czech_is_not_reversed():
+    """#66: the copy check of ReverseTranslation was exact equality and had no Slovak check."""
+    from czech_gen.teacher_ext.translation import left_in_czech
+    cz = "Most byl dokončen roku 1402 a stavbu vedl Petr Parléř, který řídil i práce na katedrále."
+    assert left_in_czech(cz, cz, "en") and left_in_czech(cz + " ", cz, "sk")
+    assert "near copy" in left_in_czech(cz.replace("dokončen", "dokončený"), cz, "en")
+    assert left_in_czech("The bridge was completed in 1402 and its construction was led by Petr Parléř, who "
+                         "also directed the work on the cathedral.", cz, "en") is None
+    sk = "Most bol dokončený v roku 1402 a stavbu viedol Peter Parler, ktorý riadil aj práce na katedrále."
+    assert left_in_czech(sk, cz, "sk") is None
+    assert "Czech words" in left_in_czech(sk.replace("riadil", "řídil").replace("práce", "práce, nicméně"), cz, "sk")
+    assert "near copy" in left_in_czech(cz.replace("byl", "bol"), cz, "sk")
+    assert left_in_czech(sk.replace("Peter Parler", "Petr Parléř z Dvořiště"), cz, "sk") is None   # names may keep ř
+
+
 CONSTRAINED = {"tr.constrained_translate": {
     "n": 24, "sampler": "constrained_passage", "generator": "constrained_translate_teacher", "length_words": [8, 300],
     "parameters": {"constraint": {"choice": {"markup": 1, "layout_lines": 1, "translate_only_marked": 1,

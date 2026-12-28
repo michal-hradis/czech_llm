@@ -82,6 +82,27 @@ wording, format or id scheme never calls the teacher again.
     Code anchors exactly the listed occurrences: "Četl jsem knihu Růže. Růže ve váze zvadla."
     labels only the first "Růže". A repeated string without an index, where the teacher lists
     fewer entries than occurrences, is ambiguous and rejected (retried with that feedback).
+    Occurrence numbers counted per entity are accepted only where that reading is unambiguous
+    (#66): without nesting, occurrences inside the occurrences selected for another listed
+    (longer) mention are not counted ("Praze 10 … Praze": "Praze", occurrence 1, is the
+    standalone one). When the longer string repeats and only some of its occurrences are listed,
+    and counting per string, skipping the selected longer occurrences and skipping all of them
+    give different answers, the mention is rejected as ambiguous. A number beyond the sentence's
+    occurrences is read over the whole text when that occurrence lies in the sentence; the only
+    occurrence of a string listed once in its sentence is taken when its number is within the
+    string's occurrences in the whole text. An occurrence that is not a positive integer (a
+    bool, 0, a negative number, a string or a float) is rejected.
+  * Verbatim anchoring (NER mentions, query evidence quotes, grounded-answer quotes and answers,
+    and every other `anchor.find` user) goes exact match first, then through one shared
+    reversible normalization (`anchor.normalize`, an offset map back to the exact source span):
+    whitespace runs as one space, line-break hyphens between letters (`-`, `=`, `⸗`, `¬`, soft
+    hyphen, Unicode hyphens) joined, written as `-` or kept, soft hyphens dropped; then also at a
+    glued OCR token boundary ("lasagníchThe", "c2007"). Letters must match exactly: no case
+    folding, no diacritics, no fuzzy matching; callers keep their handling of several matches.
+  * `ret.grounded_answer` / `sem.multi_passage_qa`: an answer that occurs in a quote only across
+    a line break or line-break hyphen is stored as the teacher's one-line reading
+    (`answer_is_span: false`), with `answer_source` {source_id, start, end} pointing at the exact
+    passage span; an exact answer keeps `answer_is_span: true` (and `answer_source`).
   * Sentences are shown as `[1]`, `[2]`, … and mapped back to sentence spans (`IdMap`).
   * Candidates are graded one request at a time, keyed by their canonical id.
   * Morphology: the tokens are computed by code and shown numbered; the teacher answers per
@@ -163,7 +184,7 @@ usage). The state of every job is a fold over the ledger, so every step can be r
 | outcome | what happens next (at most `max_attempts` per part, default 3) |
 |---|---|
 | `ok` | the part is done; a one-part job has also passed its target checks |
-| `rejected` | the request is repeated with the previous answer and the list of problems as a follow-up message |
+| `rejected` | the request is repeated with the previous answer and the list of problems as a follow-up message, sampled at `retry_temperature` (default 0.5, at least the request's own) with seed = the attempt number; the first attempt is unchanged (#66) |
 | `truncated` | the output budget is doubled, up to `budget_cap` (default 4) times the base budget |
 | `failed`, `no_answer` | the request is resent unchanged |
 | `skip` | the instance is not applicable (the generator raises Skip when building the request); no request is sent |
@@ -194,6 +215,17 @@ usage). The state of every job is a fold over the ledger, so every step can be r
   issue, collect and progress are linear in the number of jobs (a test runs 20,000 jobs in a few
   seconds). Ledger and record lines of one step are synced once at its end (`RunStore.bulk`); a
   crash loses at most the unsynced tail, which the next session re-issues.
+* **Retry sampling (#66).** At temperature 0 a teacher often repeated a rejected answer byte for
+  byte. The retry's temperature and seed are part of its request (and hash), entered with the
+  attempt in the ledger (`sampling`) and listed in the record's `generation.retry_sampling`.
+  `retry_temperature: 0` retries greedily as before. The value is pinned by the ledger, so a
+  resumed run never changes its retries silently: every attempt records the `retry_temperature`
+  it was issued under and a job keeps the value of its first attempt (an outstanding retry is
+  rebuilt byte for byte); a run whose attempts predate the setting keeps retrying as it did
+  (greedily, or at the temperature its retries were sampled with), also for its new jobs. A
+  configured value that differs from the pinned one is reported on stderr. In the
+  #66 smoke (Gemma 4 31B via OpenRouter) 6 of 11 retries still repeated the rejected answer
+  (13 of 20 with greedy retries): the feedback, not the sampling, does most of the work.
 * **Raising `max_attempts`.** A later run with a higher `max_attempts` resumes the rejected jobs;
   their new record replaces the old one (`attempt` counted up).
 * **Resuming.** A stopped session leaves outstanding attempts. The next session sends them again

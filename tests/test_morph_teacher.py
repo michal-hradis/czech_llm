@@ -8,6 +8,7 @@ import re
 import pytest
 
 from czech_gen.det import TASKS
+from czech_gen.interfaces import Reject
 from czech_gen.pool import matches
 from czech_gen.render import applicable_renderings, render_target
 from czech_gen.run import Run
@@ -235,6 +236,20 @@ def test_features_may_not_apply(pool, tmp_path):
         assert render_target(r, None, CAT).endswith("; čas: neurčuje se")
         assert "neurčuje se" in render_target(r, "json_tokens", CAT)
         assert check_record(r, pool, CAT, run.generators["morph.feature_identify"], run.expected_provenance()) == []
+
+
+def test_features_nested_under_the_selected_token_are_accepted():
+    """#66: {"12": {"Number": "Sing"}} (the selected token's id or form as a key) is the same
+    answer; nesting under another key is still a missing feature."""
+    from czech_gen.morph_teacher import MorphTeacher
+    f = MorphTeacher._features
+    assert f({"12": {"Number": "Sing"}}, ["Number"], keys=("12", "domy")) == {"Number": "Sing"}
+    assert f({"domy": {"Number": "Plur", "Case": None}}, ["Number", "Case"], keys=("12", "domy")) == \
+        {"Number": "Plur", "Case": None}
+    assert f({"Number": "Sing"}, ["Number"], keys=("12", "domy")) == {"Number": "Sing"}
+    for other in ({"13": {"Number": "Sing"}}, {"12": {"Number": "Sing"}, "Case": "Nom"}):
+        with pytest.raises(Reject, match="missing"):
+            f(other, ["Number"], keys=("12", "domy"))
 
 
 def test_feature_values_outside_the_inventory_are_rejected(pool, tmp_path):

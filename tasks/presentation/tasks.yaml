@@ -705,6 +705,12 @@ tasks:
       - param: lemma
         note: items in their base form, only words in actual use
         text: ["Slova uveď v základním tvaru.", "Každé slovo napiš v základním tvaru."]
+      - param: derivation_scope
+        note: >-
+          #66: DeriNet's links include historical (etymological) derivations (neděle <- dělat); the
+          task follows DeriNet, so the instruction says so (no synchronic filter is reliable)
+        when: {relation: [base_word, all_derivatives]}
+        text: ["Počítá se i odvození zřejmé jen z původu slova (etymologicky).", "Patří sem i slovotvorné vztahy, které jsou patrné jen z historie slova (etymologicky)."]
     unstated: {}
     input: []
 

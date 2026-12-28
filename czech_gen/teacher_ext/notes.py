@@ -117,7 +117,7 @@ def render_notes(notes: list[str]) -> str:
 class ExpandNotesOriginal(FromRecord):
     """The passage the notes were taken from (the upstream record's input), verbatim."""
     name = "expand_notes_original"
-    version = "1"
+    version = "2"           # 2: sentence counts by units.gate_sentences (#66)
     checks = ("the notes recompute from the upstream claims record (same claims, order, shuffle seed)",
               "the target is the upstream passage verbatim")
 
@@ -136,7 +136,7 @@ class ExpandNotesOriginal(FromRecord):
         problems = super().validate(rec, target)
         if problems:
             return problems
-        n = len(split_sentences(target["text"]))
+        n = units.count_sentences(target["text"])
         if n > int(rec["parameters"].get("max_sentences") or n):
             problems.append(f"{n} sentences, max_sentences {rec['parameters']['max_sentences']}")
         return problems

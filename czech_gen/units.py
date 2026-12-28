@@ -14,6 +14,39 @@ from czech_bench.text import split_sentences, window, words
 Span = tuple[int, int]
 
 
+# Czech first-name abbreviations before a surname ("Fr. Mikurda", "Jos. Krkoška") and the
+# capitalized digraph initials; split_sentences already keeps one-letter initials and ABBREV.
+NAME_ABBREVIATIONS = frozenset("""Ad Al Alf Alois Ant Aug Bed Boh Bohusl Bohum Ch Dra Ed Em Ferd Fr Frant Ign Jar
+Jind Jiř Jos Kar Lad Leop Lud Mat Mil Mir Ot Ph Rud Stan Svat Th Vác Vend Vil Vl Vlad Vojt Zd Zdeň""".split())
+_ROMAN = re.compile(r"(?:^|\s)[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ][^\W\d_]*\s+[IVXLC]{2,}\.$")
+_DAY_OR_MONTH = re.compile(r"(?:^|[\s(])(?:[1-9]|[12][0-9]|3[01])\.$")
+
+
+def gate_sentences(text: str) -> list[str]:
+    """Sentences for the sentence-count gates of teacher answers (#66): split_sentences, with
+    the splits it makes in the middle of a sentence joined again: after a day or month number
+    before another number ("3. 9. 2011"), after a Roman numeral that follows a capitalized word
+    ("Karel IV. Lucemburský") and after a first-name abbreviation ("Fr. Mikurda"). A real
+    sentence end after such a token ("Vládl Václav II. Jeho syn ...") is then not counted: the
+    gates err towards accepting. Not used for the sentence numbering of prompts
+    (sentence_spans), so prompts stay as they were."""
+    out: list[str] = []
+    for s in split_sentences(text):
+        if out:
+            prev, cur = out[-1].rstrip(), s.lstrip()
+            last = re.search(r"([^\W\d_]+)\.$", prev)
+            if (_DAY_OR_MONTH.search(prev) and cur[:1].isdigit()) or (_ROMAN.search(prev) and cur[:1].isupper()) \
+                    or (last and last.group(1) in NAME_ABBREVIATIONS and cur[:1].isupper()):
+                out[-1] = prev + " " + cur
+                continue
+        out.append(s)
+    return out
+
+
+def count_sentences(text: str) -> int:
+    return len(gate_sentences(text))
+
+
 def block_spans(text: str) -> list[Span]:
     """Paragraph blocks (separated by blank lines), without surrounding whitespace."""
     out, pos = [], 0

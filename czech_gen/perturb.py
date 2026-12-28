@@ -87,12 +87,20 @@ def numbers(text: str) -> list[tuple[int, int]]:
     return [m.span() for m in re.finditer(r"\d+", text)]
 
 
+LATEST_YEAR = 2026           # a changed year never passes this (nor the original, if later)
+
+
 def change_number(value: str, rng: random.Random, avoid: str = "") -> str:
     """Another digit group of the same width that does not occur in `avoid` (e.g. the source),
-    so the changed number is unsupported by it."""
+    so the changed number is unsupported by it. A year (4 digits, 1000-2100) moves by a few years
+    or a decade and stays a possible year: in 1000-max(year, LATEST_YEAR) (#66: a multiplied 1648
+    gave 2472 or 824)."""
+    year = len(value) == 4 and 1000 <= int(value) <= 2100
     for _ in range(20):
-        if len(value) == 4 and value[:2] in ("18", "19", "20"):
-            new = str(int(value) + rng.choice([-10, -3, -2, -1, 1, 2, 3, 10]))      # a year
+        if year:
+            new = str(int(value) + rng.choice([-10, -3, -2, -1, 1, 2, 3, 10]))
+            if not 1000 <= int(new) <= max(int(value), LATEST_YEAR):
+                continue
         elif len(value) == 1:
             new = str(rng.choice([d for d in range(2, 10) if str(d) != value]))
         else:

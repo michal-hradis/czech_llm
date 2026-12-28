@@ -31,7 +31,7 @@ from __future__ import annotations
 import re
 
 from czech_bench.silver import BM25, terms
-from czech_bench.text import split_sentences, words
+from czech_bench.text import words
 from czech_corpus.utils import guess_language
 
 from . import units
@@ -112,7 +112,7 @@ def _paragraphs(text: str) -> list[str]:
 
 
 def _sentences(text: str) -> int:
-    return len(split_sentences(text))
+    return units.count_sentences(text)
 
 
 # ============================================================================ ext.ner
@@ -191,7 +191,7 @@ class NerPassage(GenericSampler):
 
 class NerTeacher(TeacherGenerator):
     name = "ner_teacher"
-    version = "3"
+    version = "4"           # 4: anchoring through OCR line-break hyphens, glued tokens, per-entity numbers (#66)
     prompt_version = "ner-2"
     max_output_tokens = 2000
     SUPPORTED = {"label_set": ("all", "subset"), "allow_nested": (False, True), "dedup": ("types", "occurrences")}
@@ -266,7 +266,7 @@ class NerTeacher(TeacherGenerator):
 # ============================================================================ sum.abstractive
 
 LENGTH_EN = {"one_sentence": "in exactly one sentence", "2-3_sentences": "in two or three sentences",
-             "max_50_words": "in at most 50 words", "max_100_words": "in at most 100 words",
+             "max_50_words": "in at most 50 words (aim for about 45 words, so that it stays within the limit)", "max_100_words": "in at most 100 words",
              "max_200_words": "in at most 200 words"}
 AUDIENCE_EN = {"none": "", "general": "Write for a general adult reader.",
                "expert": "Write for an expert reader; keep the technical terms.",
@@ -292,8 +292,8 @@ TEXT:
 
 class SummaryTeacher(TeacherGenerator):
     name = "summary"
-    version = "3"
-    prompt_version = "sum-1"
+    version = "4"
+    prompt_version = "sum-2"        # 2: max_50_words aims at about 45 words (#66)
     max_output_tokens = 600
     SUPPORTED = {"language_of_summary": ("cs",)}
     REQUIRED_PARAMS = ("length",)
@@ -493,12 +493,19 @@ relevant result: it contains the answer or the requested information.
 Requirements:
 - Style: {style}.
 - Specific: each asks for a particular fact or piece of information, not just the general topic,
-  and makes sense without seeing the passage (name the person, place or event).
-- Answerable from the passage alone; do not rely on outside knowledge.
+  and makes sense on its own, without seeing the passage (name the person, place or event): a
+  user could search for exactly this.
+- Answerable from the passage alone; do not rely on outside knowledge. Keep the facts and
+  relations of the passage exactly: do not reverse who did what to whom, and do not change names,
+  dates or numbers.
 - {overlap}
 - The queries ask for different information.
 - For each query quote the evidence from the passage exactly: one or more verbatim passages (a
-  sentence or a part of one) that contain the answer.{style_field}
+  sentence or a part of one) that contain the answer, copied character for character. If the
+  answer is spread over several sentences, give one quote per sentence. The evidence is text of
+  the passage, never the query or an answer in your own words. Example: for a passage with "Stavbu
+  vedl Petr Parléř.", the query "kdo vedl stavbu Karlova mostu" has the evidence ["Stavbu vedl
+  Petr Parléř."].{style_field}
 
 PASSAGE:
 <<<
@@ -510,8 +517,8 @@ JSON: {"queries": [{"query": "...", "evidence": ["..."]{style_json}}]}"""
 
 class QueryTeacher(TeacherGenerator):
     name = "query_teacher"
-    version = "4"
-    prompt_version = "query-3"
+    version = "5"
+    prompt_version = "query-4"      # 4: exact evidence example, facts and relations kept, standalone (#66)
     max_output_tokens = 800
     SUPPORTED = {"query_intent": ("factual",)}   # document-free intents: topic_bundle (rag/topics.py)
     checks = ("exactly n_queries non-empty, distinct queries",
