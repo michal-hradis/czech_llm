@@ -166,6 +166,8 @@ def _wiki_inst(pool, query, keep_empty=False):
 def test_wiktionary_expansion(wpool):
     terms = lexicon_terms(wpool, "kolej v Brně")
     assert [t["term"] for t in terms] == ["kolej"]                          # Brně is a name
+    assert lexicon_terms(wpool, "studentské kolej") == []                   # a phrase: adjective + noun
+    assert lexicon_terms(wpool, "kolej Brno") == []                         # a name follows
     syn = [s["synonyms"] for s in terms[0]["senses"]]
     assert ["rýha", "stopa"] in syn and ["internát", "ubytovna"] in syn
     assert not any("koleje" in s for s in syn)                              # a labelled item is not offered

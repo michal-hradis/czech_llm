@@ -549,7 +549,8 @@ def lexicon_terms(pool, query: str) -> list[dict]:
         return []
     titles = _wikt_titles(pool)
     out, seen = [], set()
-    for w in words(query):
+    ws = words(query)
+    for i, w in enumerate(ws):
         if not w.isalpha() or len(w) < 3 or not w.islower() or w in seen:
             continue
         seen.add(w)
@@ -557,6 +558,8 @@ def lexicon_terms(pool, query: str) -> list[dict]:
         if len({p for _, p in an}) != 1:
             continue
         (lemma, pos), *rest = sorted(an)
+        if pos == "N" and _in_phrase(ws, i):
+            continue                               # "olympijské hry", "třída Halland": a fixed phrase
         if rest or lemma in GENERIC:               # homonymous lemmas of one part of speech: unclear
             continue
         senses = []
@@ -574,12 +577,24 @@ def lexicon_terms(pool, query: str) -> list[dict]:
     return out
 
 
+def _in_phrase(ws: list[str], i: int) -> bool:
+    """The noun ws[i] heads a multiword name or term: an adjective right before it ("biskupské
+    konference") or a capitalized word right after it ("třída Halland"). Its own synonyms then
+    drift from the phrase's meaning (wave-2 trial: hry -> soutěž, třída -> varianta)."""
+    from ..det import inflect as infl
+    if i + 1 < len(ws) and ws[i + 1][:1].isupper():
+        return True
+    if i > 0 and ws[i - 1].isalpha():
+        return any(t[0] == "A" for _, t in infl.lex().analyze(ws[i - 1]))
+    return False
+
+
 class ExpansionWiktionaryFromBundle(ExpansionFromBundle):
     """ret.query_expansion (synonyms, route wiktionary): a bundle query or its keyword form whose
     words have Wiktionary synonyms (lexicon_terms); the entries' sense definitions are reference
     sources (`expansion@lexicon.<i>`), never student input."""
     name = "expansion_wiktionary_from_bundle"
-    version = "2"
+    version = "3"
 
     def check_spec(self, task, spec):
         from ..sample import SpecError
