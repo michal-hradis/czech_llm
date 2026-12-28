@@ -26,7 +26,8 @@ condition of the other), časová následnost (it happens after the first; only 
 second segment is the later event), kontrast (contrast and concession), příklad. "bez vztahu"
 pairs two sentences of different documents of the same treebank and genre (`none_share`): a
 constructed negative, not an annotation, so it is filtered conservatively (negative_problems: no
-opening connective, conjunction or anaphor in the second sentence, no shared content lemma) and
+opening connective, conjunction or anaphor in the second sentence, no shared content lemma, both
+finite non-question sentences) and
 labelled (strata construction constructed_negative and segment_b's source role context; the
 positives have construction explicit_connective). rozvedení and shrnutí are never produced: no
 connective marks them reliably.
@@ -406,7 +407,7 @@ class DiscoursePairs(DetSampler):
 
 # constructed negatives (#28): a sentence that opens with a connective, a reference to its context
 # or a conjunction would invite a relation; so would a shared content word
-NEGATIVE_DOCS = 4               # other documents tried per negative
+NEGATIVE_DOCS = 6               # other documents tried per negative
 NEGATIVE_TRIES = 8              # sentence pairs tried per other document
 CONTEXT_OPENERS = set(INTER) | {"však", "ale", "a", "i", "pak", "tedy", "také", "rovněž", "dále", "navíc", "zároveň",
                                 "tehdy", "tam", "tak", "proto", "přitom", "současně", "naproti", "kromě", "ten",
@@ -417,13 +418,27 @@ CONTENT_UPOS = {"NOUN", "PROPN", "VERB", "ADJ"}
 
 def negative_problems(toks_a: list[dict] | None, toks_b: list[dict] | None) -> list[str]:
     """Why a cross-document pair may not be unrelated for a reader, from the UD annotation of the
-    two sentences: no annotation; the second sentence (or its first two words) opens with a
+    two sentences: no annotation; a sentence without a finite predicate (a heading, an elliptical
+    answer of a dialogue) or a question; the second sentence (or its first two words) opens with a
     connective, a conjunction, an anaphoric or demonstrative word (CONTEXT_OPENERS, a personal,
     demonstrative or relative pronoun or determiner); or the two share a content lemma (noun,
     proper noun, verb other than být/mít, adjective)."""
     if not toks_a or not toks_b:
         return ["no UD annotation"]
     p = []
+    from .syntax import Tree
+    for name, toks in (("A", toks_a), ("B", toks_b)):
+        try:
+            tree = Tree(toks)
+        except ValueError:
+            return [f"segment {name}: no dependency tree"]
+        r = tree.root
+        nonfinite = (toks[r].get("feats") or {}).get("VerbForm") in ("Inf", "Conv", "Vnoun") and \
+            not any(tree.rel(c) in ("aux", "aux:pass", "cop") for c in tree.kids[r])
+        if not tree.predicate(r) or nonfinite:
+            p.append(f"segment {name} has no finite predicate (a heading or an elliptical answer)")
+        if toks[-1]["form"] == "?":
+            p.append(f"segment {name} is a question (the other could read as its answer)")
     body = [t for t in toks_b if t["upos"] != "PUNCT"]
     for t in body[:2]:
         pron = set((t.get("feats") or {}).get("PronType", "").split(","))

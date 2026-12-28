@@ -67,6 +67,12 @@ SENTS = {
         ("protože", "protože", "SCONJ", 9, "mark", "_"), ("to", "ten", "DET", 9, "obj", "Functor=9:PAT"),
         ("nikdo", "nikdo", "PRON", 9, "nsubj", "Functor=9:ACT"), ("jiný", "jiný", "ADJ", 7, "amod", "Functor=7:RSTR"),
         ("nevěděl", "vědět", "VERB", 1, "advcl", "Functor=1:PAT"), (".", ".", P, 1, "punct", "_")]),
+    # an unrelated sentence (a constructed negative's second segment)
+    "muz": ("Muzeum otevřelo v sobotu výstavu obrazů.", [
+        ("Muzeum", "muzeum", "NOUN", 2, "nsubj", "Functor=2:ACT"), ("otevřelo", "otevřít", "VERB", 0, "root", "Functor=0:PRED"),
+        ("v", "v", "ADP", 4, "case", "_"), ("sobotu", "sobota", "NOUN", 2, "obl", "Functor=2:TWHEN"),
+        ("výstavu", "výstava", "NOUN", 2, "obj", "Functor=2:PAT"), ("obrazů", "obraz", "NOUN", 5, "nmod", "Functor=5:PAT"),
+        (".", ".", P, 2, "punct", "_")]),
 }
 FILE = "cs_pdtc-ud-train-xt.conllu"
 TB = "UD_Czech-Disc"
@@ -108,6 +114,15 @@ def _udoc(i: int, sids: list[str]) -> dict:
     return d
 
 
+def test_negative_filter(tb):
+    """A cross-document pair is a negative only when nothing invites a relation (#28)."""
+    toks = {sid: D._sent_tokens(_udoc(1, [sid]), (0, len(SENTS[sid][0]))) for sid in SENTS}
+    assert D.negative_problems(toks["cond"], toks["muz"]) == []
+    assert any("opens" in p for p in D.negative_problems(toks["cond"], toks["s2"]))        # Proto ...
+    assert any("shared" in p for p in D.negative_problems(toks["caus"], toks["s1"]))       # slabý
+    assert D.negative_problems(toks["cond"], None) == ["no UD annotation"]
+
+
 def _rels(sid):
     doc = _udoc(1, [sid])
     return [r for k, sp, toks, r in D._candidates(doc) if k == "intra"]
@@ -147,7 +162,7 @@ def test_labels_and_events(tb):
 
 
 def test_records_validate_and_present(tb, tmp_path):
-    groups = [["caus", "s1", "s2"], ["pote", "cond"], ["csq", "kdyz"], ["s1", "s2", "pat"], ["cond", "caus"]]
+    groups = [["caus", "s1", "s2"], ["pote", "cond"], ["csq", "kdyz"], ["s1", "s2", "pat", "muz"], ["cond", "caus", "muz"]]
     docs = [_udoc(100 + k, g) for k, g in enumerate(groups * 5)]
     pool = SourcePool(docs, Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
     tasks = {"seg.discourse_relation": {"n": 20, "route": "explicit_connective", "sampler": "connective_segments",
@@ -170,6 +185,19 @@ def test_records_validate_and_present(tb, tmp_path):
     seg = accepted(recs, "seg.discourse_relation")
     assert {"příčina", "důsledek", "podmínka", "časová následnost"} <= {r["target"]["labels"][0] for r in seg}
     assert any(r["target"]["labels"] == ["bez vztahu"] for r in seg)
+    # constructed negatives are labelled as such and pass the conservative filter
+    for r in seg:
+        neg = r["target"]["labels"] == ["bez vztahu"]
+        assert (r["strata"]["construction"] == "constructed_negative") == neg
+        if neg:
+            src = {x["field"]: x for x in r["sources"]}
+            ta, tb_ = (D._sent_tokens(pool.get(src[f]["doc_id"]), (src[f]["start"], src[f]["end"]))
+                       for f in ("segment_a", "segment_b"))
+            assert D.negative_problems(ta, tb_) == [] and src["segment_b"]["role"] == "context"
+    bad = next(r for r in seg if r["target"]["labels"] == ["bez vztahu"])
+    bad = dict(bad, strata={**bad["strata"], "construction": "explicit_connective"})
+    with pytest.raises(Exception):
+        run.generators["seg.discourse_relation"].target(bad)
     ev = accepted(recs, "sem.temporal_causal")
     assert {r["parameters"]["relation_type"] for r in ev} == {"temporal", "causal_conditional"}
     for r in ev:

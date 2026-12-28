@@ -320,6 +320,11 @@ tasks:
     judge: configs/teachers/claude-haiku-5.5.none.yaml
     brief: "Expand the abbreviations in a Czech text (possibly historical) to their full forms; change nothing else, including historical spelling."
     fixed: [whether the expanded form must be inflected to fit the sentence]
+    # #28/#136: the scope=selected cell (core_defaults in tasks.yaml), added after version 2
+    judge_cells:
+      scope=selected: configs/teachers/gemma-4-31b.openrouter.yaml
+    cell_descriptions:
+      scope=selected: "expand only some of the abbreviations, those listed in a separate sentence after the instruction; every other abbreviation stays as it is"
   corr.duplicate_remove:
     target: 40
     judge: configs/teachers/claude-haiku-5.5.none.yaml

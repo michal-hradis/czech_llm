@@ -37,7 +37,7 @@ tasks:
     n: 5000
     sampler: split_units
     generator: gold_segments
-    length_words: [20, 200]
+    length_words: [10, 200]          # clauses: one sentence of 10+ words; the other units need 2+ segments anyway
     passages_per_document: 2
     parameters:
       unit: {choice: {clause: 2, sentence: 1, paragraph: 1}}

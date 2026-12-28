@@ -16,11 +16,14 @@ followed.
 * base_word: the DeriNet parent;
 * diminutive, female, possessive: the children DeriNet labels Diminutive, Female, Possessive;
 * aspect_counterpart: the verb children labelled Aspect, and the parent of a word labelled Aspect;
-* all_derivatives: every child.
+* all_derivatives: every child;
+* adjective (#28): the children of a noun whose DeriNet part of speech is ADJ, except those
+  labelled Possessive (the request excludes possessive adjectives): no suffix guess, the part of
+  speech is the resource's.
 
 Disabled (in RELATIONS, the catalogue and the configs): root (DeriNet's tree roots are mostly
-etymology), and adjective, abstract_noun and agent_noun (DeriNet has no label for them; they
-needed suffix guesses on unlabelled links).
+etymology), and abstract_noun and agent_noun (DeriNet has no label for them; they needed suffix
+guesses on unlabelled links).
 
 depth all follows chains of the same relation (diminutive: domek -> domeček) or the whole
 subtree (all_derivatives); other relations are direct only. Items have a corpus count of at least
@@ -44,7 +47,7 @@ from .agreement import passage_tokens
 from . import inflect
 from .common import DetSampler
 
-VERSION = "3"
+VERSION = "4"           # 4: adjective (#28)
 
 # diminutive-like endings: an empty answer needs no noun child with one at all (koník, kuře)
 LOOSE_DIM = ("eček", "íček", "ečka", "ička", "ečko", "íčko", "ek", "ko", "ka", "ík", "ínek", "átko", "e")
@@ -54,9 +57,10 @@ LABELS = {"diminutive": "Diminutive", "female": "Female", "possessive": "Possess
 # nouns that cannot form a diminutive: abstract and action nouns by suffix (the only reliable
 # empty answers; absence from DeriNet alone is not evidence)
 NO_DIMINUTIVE = ("ost", "ství", "ení", "ání", "tí", "ence", "ance", "ismus", "ita", "ace", "ika")
-# disabled: root (DeriNet roots are mostly etymology); adjective, abstract_noun, agent_noun (no
-# DeriNet label: they needed suffix guesses on unlabelled links)
-RELATIONS = ("base_word", "diminutive", "female", "possessive", "aspect_counterpart", "all_derivatives")
+# disabled: root (DeriNet roots are mostly etymology); abstract_noun, agent_noun (no DeriNet label:
+# they needed suffix guesses on unlabelled links). adjective (#28) needs no guess: the part of
+# speech of a DeriNet child is part of the resource
+RELATIONS = ("base_word", "diminutive", "female", "possessive", "aspect_counterpart", "all_derivatives", "adjective")
 WORD = re.compile(r"^[a-záčďéěíňóřšťúůýž]+$")
 
 _INDEX = None
@@ -92,6 +96,12 @@ def related(i: int, relation: str, depth: str = "direct") -> list[int]:
     if relation == "aspect_counterpart":
         out = [c for c in _kids(i) if _n(c)[7] == "Aspect" and _n(c)[1] == "VERB"]
         return out + ([n[5]] if n[7] == "Aspect" and n[5] >= 0 and _n(n[5])[1] == "VERB" else [])
+    if relation == "adjective":
+        # denominal adjectives (#28): the ADJ children of a noun, not those DeriNet labels
+        # Possessive (the request excludes possessives)
+        if n[1] != "NOUN":
+            return []
+        return [c for c in _kids(i) if _n(c)[1] == "ADJ" and _n(c)[7] != "Possessive"]
     if relation == "all_derivatives":
         test = lambda j, c: True
     else:

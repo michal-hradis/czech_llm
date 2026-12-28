@@ -178,7 +178,7 @@ def clause_segments(doc: dict, span: tuple[int, int]) -> list[tuple[int, int]] |
 class SplitUnits(DetSampler):
     """seg.split: consecutive segments joined into one line (input_layout single_line), or laid out
     as a narrow column whose line breaks are not segment boundaries (ocr_lines, #28: transform
-    reflow without hyphenation, so every segment is the column's words up to whitespace).
+    column, without hyphenation, so every segment is the column's words up to whitespace).
 
     unit=sentence: UD documents only, so the boundaries are the treebank's gold sentence
     segmentation (including abbreviations and ordinals). A share of the inputs (spec
@@ -253,18 +253,17 @@ class SplitUnits(DetSampler):
         raw = doc["text"][span[0]:span[1]]
         if not looks_clean(raw):
             return None
-        tp = {"keep_paragraphs": False}
-        text = apply_transform("join_lines", raw, tp)
-        derived = [{"field": "text", "kind": "transform", "transform": "join_lines", "params": tp}] if text != raw else []
         if params.get("input_layout") == "ocr_lines":
-            # the joined segments as a column: one paragraph, so paragraph breaks are not shown either
-            rp = {"width": ctx.rng(task["id"], "width", doc["id"]).randint(30, 60), "seed": 0, "boundary_errors": 0,
-                  "hyphenate": False}
-            text2 = apply_transform("reflow", text, rp)
-            if "\n" not in text2:
+            # the joined segments as one column: paragraph breaks are not shown either
+            tp = {"width": ctx.rng(task["id"], "width", doc["id"]).randint(30, 60)}
+            text = apply_transform("column", raw, tp)
+            if "\n" not in text:
                 return None
-            derived.append({"field": "text", "kind": "transform", "transform": "reflow", "params": rp})
-            text = text2
+            derived = [{"field": "text", "kind": "transform", "transform": "column", "params": tp}]
+        else:
+            tp = {"keep_paragraphs": False}
+            text = apply_transform("join_lines", raw, tp)
+            derived = [{"field": "text", "kind": "transform", "transform": "join_lines", "params": tp}] if text != raw else []
         return make_instance(task_id=task["id"], parameters=params, input={"text": text},
                              sources=[source_ref(doc, span, "main", "text")], sampler=self.info(), seed=ctx.seed,
                              strata=stratum, derived=derived)

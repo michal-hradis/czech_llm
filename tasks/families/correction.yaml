@@ -763,6 +763,7 @@ tasks:
     feasibility: medium
     inputs:
       - {name: text, description: passage containing abbreviations}
+      - {name: abbreviations, description: "scope selected only: the abbreviations to expand, comma-separated, as the instruction lists them (every occurrence of each)"}
     sources:
       resources: [dataset_historical, dataset_contemporary, abbreviation_list, teacher_llm]
       unit: passage

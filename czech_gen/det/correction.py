@@ -146,7 +146,8 @@ class LayoutReflow(DetSampler):
         else:
             tp = {"width": rng.randint(28, 60), "seed": seed, "boundary_errors": 0}
         text = apply_transform("reflow", raw, tp)
-        if text == raw or (op in ("all", "dehyphenate") and "-\n" not in text) or \
+        if text == raw or (op == "all" and "-\n" not in text) or \
+                (op == "dehyphenate" and not _HYPHEN_BREAK.search(text)) or \
                 (op == "join_lines" and text.count("\n") <= raw.count("\n")):
             return None
         return _instance(ctx, task, spec, doc, stratum, span, params, text=text, sampler=self,
@@ -155,6 +156,9 @@ class LayoutReflow(DetSampler):
 
 def _letters(s: str) -> str:
     return re.sub(r"[\s\-]", "", s)
+
+
+_HYPHEN_BREAK = re.compile(r"(?<=\w)-\n")
 
 
 def dehyphenated(text: str) -> str:
@@ -204,10 +208,10 @@ class RestoreLayout(RestoreOriginal):
             p.append("input and target differ in more than spaces, hyphens and line breaks")
         op = rec["parameters"].get("operations")
         if op == "dehyphenate":
-            if "-\n" in target["text"]:
+            if _HYPHEN_BREAK.search(target["text"]):
                 p.append("dehyphenate: a hyphenation is left")
             if target["text"].replace("\n", " ").split() != \
-                    re.sub(r"-\n", "", rec["input"]["text"]).replace("\n", " ").split():
+                    _HYPHEN_BREAK.sub("", rec["input"]["text"]).replace("\n", " ").split():
                 p.append("dehyphenate: the words differ from the input's rejoined words")
         if op in ("join_lines", "all") and "\n" in target["text"].replace("\n\n", ""):
             p.append(f"{op}: a layout line break is left in the target")

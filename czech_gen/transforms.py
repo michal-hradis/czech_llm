@@ -7,6 +7,7 @@ the input is reproducible from the source span. Randomized transforms take their
 * ocr_noise          {cer, seed}: synthetic OCR confusions (czech_bench.corrupt.ocr_noise)
 * reflow             {width, seed, boundary_errors, hyphenate}: a narrow column of the paragraphs,
                      hyphenated at line ends unless hyphenate is false
+* column             {width}: joined into one line, then one unhyphenated column (seg.split ocr_lines)
 * remove_punctuation {scope}: commas_only | all_punctuation | punctuation_and_case
 * mask_years         {}: four-digit years and full dates -> [rok] / [datum]
 * join_lines         {keep_paragraphs}: every line break (and blank line, unless kept) -> one space
@@ -76,6 +77,12 @@ def reflow_t(text: str, width: int, seed: int, boundary_errors: int = 0, hyphena
     return corrupt.reflow(pars, width, random.Random(seed), boundary_errors, hyphenate)
 
 
+def column_t(text: str, width: int) -> str:
+    """The text joined into one line (join_lines) and laid out as one column of about `width`
+    characters without hyphenation (seg.split input_layout ocr_lines, #28)."""
+    return corrupt.reflow([join_lines_t(text)], width, random.Random(0), 0, hyphenate=False)
+
+
 # punctuation removed per scope; hyphens inside words, apostrophes, digits' separators stay
 # (only before whitespace or the end: "iDNES.cz", "3,5" and "1.5." inside a token stay)
 _COMMA = re.compile(r"\s*,(?=\s|$)")
@@ -139,7 +146,7 @@ def gap_markers_t(text: str, units: list, removed: int, joiner: str = " ") -> st
     return joiner.join(parts)
 
 
-TRANSFORMS = {"strip_diacritics": strip_diacritics_t, "ocr_noise": ocr_noise_t, "reflow": reflow_t,
+TRANSFORMS = {"strip_diacritics": strip_diacritics_t, "ocr_noise": ocr_noise_t, "reflow": reflow_t, "column": column_t,
               "remove_punctuation": remove_punctuation_t, "mask_years": mask_years_t,
               "join_lines": join_lines_t, "replace_spans": replace_spans_t, "mask_gaps": mask_gaps_t,
               "gap_markers": gap_markers_t, "page_furniture": page_furniture_t, "line_defects": line_defects_t,

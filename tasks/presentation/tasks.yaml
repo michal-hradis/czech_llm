@@ -178,8 +178,14 @@ tasks:
     stated:
       - param: inflect
         text: ["Plné znění uveď ve tvaru, který vyžaduje věta.", "Rozepsané slovo vždy vyskloňuj podle kontextu.", ""]
+      - param: scope
+        when: {scope: [selected]}
+        text: ["Jde o tyto zkratky: {abbreviations}.", "Rozepsat se mají jen tyto zkratky: {abbreviations}.", "Vybrané zkratky: {abbreviations}."]
     unstated: {}
-    supported: {scope: [all], inflect: [true]}
+    supported: {scope: [all, selected], inflect: [true]}
+    core_defaults: {scope: [all]}            # #136: scope selected (an export variant) has cores of its own
+    extra_cells: [{scope: selected}]
+    input_placeholders: [abbreviations]
     input: [{field: text, kind: text}]
 
   corr.spelling_correct:
