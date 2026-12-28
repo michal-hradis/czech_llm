@@ -1980,7 +1980,10 @@ def cmd_gold_morph(a) -> None:
             continue
         cfg_path = r["dir"] / "config.bench.yaml"
         rj = json.loads((r["dir"] / "run.json").read_text(encoding="utf-8"))
-        cfg_path.write_text(yaml.safe_dump(rj["config"], sort_keys=False, allow_unicode=True), encoding="utf-8")
+        # Only the morph tasks: JSON turned YAML's boolean choice keys ({true: 3}) of other tasks
+        # into strings, which resolve_spec rejects, and the pool does not need them.
+        cfg = {**rj["config"], "tasks": {k: v for k, v in rj["config"]["tasks"].items() if k.startswith("morph.")}}
+        cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
         run = Run.from_config(cfg_path)
         out[f"{r['unit']}.{r['teacher']}"] = {"teacher": r["teacher"], **morph_agreement(recs, run.pool)}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
@@ -2245,12 +2248,17 @@ def cmd_report2(a) -> None:
     if second:
         ag = agreement(judg, second)
         L += ["\n## Second judge (agreement on its subset)\n", "```json", json.dumps(ag, indent=1), "```"]
-    for g in a.gold or []:
-        data = json.loads(Path(g).read_text(encoding="utf-8"))
-        L.append(f"\n## Gold / reference: {Path(g).name}\n")
-        if "summary" in data:                    # gold-translate
-            L.append("```json\n" + json.dumps(data["summary"], indent=1, ensure_ascii=False) + "\n```")
-        else:                                    # gold-morph: run -> task -> agreement
+    gold = [(g, json.loads(Path(g).read_text(encoding="utf-8"))) for g in a.gold or []]
+    tr = [d["summary"] for _, d in gold if "summary" in d]
+    if tr:                                       # gold-translate: one row per endpoint
+        L += ["\n## Gold / reference: translation (bench-0.2 WMT, chrF)\n",
+              "| model | endpoint | cases | parsed | chrF mean | corpus chrF | per direction |", "|---|---|---:|---:|---:|---:|---|"]
+        for s_ in sorted(tr, key=lambda s_: -(s_.get("corpus_chrf") or 0)):
+            L.append(f"| {s_.get('model')} | `{s_.get('endpoint')}` | {s_.get('cases')} | {s_.get('parsed')} "
+                     f"| {s_.get('chrf_mean')} | {s_.get('corpus_chrf')} | {s_.get('per_direction')} |")
+    for g, data in gold:
+        if "summary" not in data:                # gold-morph: run -> task -> agreement
+            L.append(f"\n## Gold / reference: {Path(g).name}\n")
             L.append("| run | task | records | UPOS acc | lemma acc | feature acc |")
             L.append("|---|---|---|---:|---:|---:|")
             for run, by in sorted(data.items()):
@@ -2365,13 +2373,14 @@ if __name__ == "__main__":
     p.add_argument("--out", required=True)
     p.add_argument("--endpoint", required=True, help="the judge's endpoint config (decides hosted vs local)")
     p.add_argument("--base-url")
-    p.add_argument("--show", choices=["canonical", "raw", "first"], default="canonical")
+    p.add_argument("--show", choices=["canonical", "raw", "first"], default="raw",
+                   help="raw (default): the final accepted answer, in the format the instructions ask for")
     p.add_argument("--access", choices=["open", "local_only", "all"], default="all")
     p.add_argument("--fraction", type=float, default=1.0, help="stable subset of the cases (second judge)")
     p.add_argument("--teachers", nargs="*")
     p.add_argument("--tasks", nargs="*")
     p.add_argument("--seed", type=int, default=142)
-    p.add_argument("--max-output-tokens", type=int, default=4000)
+    p.add_argument("--max-output-tokens", type=int, default=12000)   # 4000 truncated ~5 % of 8-candidate judgements
     p.set_defaults(fn=cmd_judge2_requests)
     p = sub.add_parser("gold-morph", help="morphology routes against UD gold")
     p.add_argument("--plan", required=True)
