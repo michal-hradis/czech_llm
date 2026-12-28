@@ -1,6 +1,6 @@
 # Production generation of the eight teacher routes whose prompts and validators were revised after
 # the #142 pilot (#66 wave 2, PR "w2-66-prompts"): ext.events (events_teacher 3 / events-3),
-# ext.atomic_claims (claims_teacher 4 / claims-3), sum.abstractive (summary 5 / sum-3), hist.modernize
+# ext.atomic_claims (claims_teacher 4 / claims-3), sum.abstractive (summary 6 / sum-4), hist.modernize
 # (modernize 5 / mod-4), rw.paraphrase (paraphrase_teacher 3 / paraphrase-2), rw.simplify
 # (simplify_teacher 3 / simplify-2), gen.question_for_answer (question_teacher 3 / qfa-3, sampler
 # answer_passage 3), ret.query_generate (query_bundle 8 / bundle-7). Task settings are those of the

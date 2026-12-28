@@ -101,6 +101,20 @@ def heldout_combination(tasks, cat, related: dict | None = None) -> str | None:
     return None
 
 
+HELDOUT_PARTS = {"english", "position", "system", "combined_pairs", "combined_wording", "followup"}
+EN_NUMBERS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
+
+
+def english_fills(fills: dict, vals: dict) -> dict:
+    """The presenter's placeholder values plus their English wordings (ret.query_generate's
+    „tři dotazy“ is n_queries_en "three queries")."""
+    out = dict(fills)
+    n = vals.get("n_queries")
+    if isinstance(n, int) and not isinstance(n, bool):
+        out["n_queries_en"] = f"{EN_NUMBERS.get(n, n)} {'query' if n == 1 else 'queries'}"
+    return out
+
+
 class Structurer:
     def __init__(self, presenter: Presenter, config: dict | None, seed: int = 0, spec: dict | None = None,
                  english: dict | None = None, english_pools: dict | None = None):
@@ -113,15 +127,42 @@ class Structurer:
         self.system = c.get("system") or {"none": 1.0}
         self.english_share = float((c.get("english") or {}).get("share", 0.0))
         # training cores, or (evaluation of instruction generalization) only the held-out ones
-        self.english_heldout = (c.get("english") or {}).get("cores", "training") == "heldout"
+        # held-out structure parts (evaluation only, never a training export; structure.yaml `heldout`):
+        # english (the held-out English cores), position (held-out positions), system (held-out
+        # system messages), combined_pairs (only the reserved task pairs), combined_wording and
+        # followup (held-out announcement, answer-format and follow-up wording)
+        self.heldout = set(c.get("heldout") or [])
+        unknown = self.heldout - HELDOUT_PARTS
+        if unknown:
+            raise ValueError(f"structure.heldout: unknown parts {sorted(unknown)} (known: {sorted(HELDOUT_PARTS)})")
+        if (c.get("english") or {}).get("cores", "training") == "heldout":
+            self.heldout.add("english")
+        self.english_heldout = "english" in self.heldout
+        held_pos = set(self.spec.get("heldout", {}).get("positions") or [])
+        if held_pos & set(self.position) and "position" not in self.heldout:
+            raise ValueError(f"structure.position: {sorted(held_pos & set(self.position))} are held-out positions "
+                             "(evaluation only: structure.heldout [position])")
+        self.heldout_pairs = {tuple(sorted(x.split("+"))) for x in self.spec.get("heldout", {}).get("pairs") or []}
         comb = c.get("combined") or {}
         self.combined_share = float(comb.get("share", 0.0))
         self.combined_tasks = set(comb.get("tasks") or [])
         self.max_per_pair = comb.get("max_per_pair")        # combined examples per task pair (None: no cap)
-        self.followup = {k: float(v) for k, v in (c.get("followup") or {}).items() if k != "reformat_types"}
-        self.reformat_types = set((c.get("followup") or {}).get("reformat_types") or [])
+        fu = c.get("followup") or {}
+        self.followup = {k: float(v) for k, v in fu.items() if k not in ("reformat_types", "bullets_tasks")}
+        self.reformat_types = set(fu.get("reformat_types") or [])
+        self.bullets_tasks = set(fu.get("bullets_tasks") or ["sum.abstractive"])
         words = self.spec["direction_words"]
         self.forward, self.backward = (direction_re(words[k]) for k in ("forward", "backward"))
+
+    def wording(self, section: str, part: str) -> str:
+        """The section of structure.yaml (system, combined, followup) to draw wording from: its
+        held-out counterpart (`heldout.<section>`) when that part is held out."""
+        return self.spec["heldout"][section] if part in self.heldout else self.spec[section]
+
+    @property
+    def is_heldout(self) -> bool:
+        """Renders any held-out part: never a training export."""
+        return bool(self.heldout)
 
     def _u(self, rid: str, epoch: int, *part) -> float:
         return stable_unit(self.seed, rid, epoch, "structure", *part)
@@ -160,6 +201,9 @@ class Structurer:
             position = "before"
         if position == "split" and (self.forward.search(constraints) or self.backward.search(task)):
             position = "before"
+        if position == "split_reversed" and (not constraints or self.forward.search(task)
+                                             or self.backward.search(constraints)):
+            position = "before"
         if position == "before" and self.backward.search(instruction) and not self.forward.search(instruction):
             position = "after"
         mode = _draw(self.system, self._u(rid, epoch, "system")) if system else "none"
@@ -169,10 +213,11 @@ class Structurer:
             mode = "generic"
         messages, variant = [], None
         if mode == "generic":
-            variant, text = self._pick(self.spec["system"]["generic_en" if lang == "en" else "generic"], rid, epoch, "sysvar")
+            sysw = self.wording("system", "system")
+            variant, text = self._pick(sysw["generic_en" if lang == "en" else "generic"], rid, epoch, "sysvar")
             messages.append({"role": "system", "content": text})
         elif mode == "task":
-            variant, text = self._pick(self.spec["system"]["task"], rid, epoch, "sysvar")
+            variant, text = self._pick(self.wording("system", "system")["task"], rid, epoch, "sysvar")
             messages.append({"role": "system", "content": text.format(name=self.p.cat.task(rec["task_id"])["name"])})
         if mode == "instruction":
             messages += [{"role": "system", "content": instruction}, {"role": "user", "content": block}]
@@ -184,6 +229,8 @@ class Structurer:
                 content = f"{block}\n\n{instruction}"
             elif position == "split":
                 content = f"{task}\n\n{block}\n\n{constraints}"
+            elif position == "split_reversed":          # held out: the clauses before the input, the core after it
+                content = f"{constraints}\n\n{block}\n\n{task}"
             else:
                 content = f"{instruction}\n\n{block}"
             messages.append({"role": "user", "content": content})
@@ -194,6 +241,8 @@ class Structurer:
         m["structure"] = {"kind": "single", "position": position, "system": mode, "language": lang}
         if variant is not None:
             m["structure"]["system_variant"] = variant
+        if self.heldout:
+            m["structure"]["heldout"] = sorted(self.heldout)
         if en_meta:
             m["core"] = en_meta.pop("core")
             m["format"] = en_meta.pop("format")
@@ -219,20 +268,32 @@ class Structurer:
         ttype = self.p.cat.task(tid)["canonical_target"]["type"]
         fmt = self.en["renderings"].get(f"{ttype}.{rendering}")
         vals = self.p.values(rec)
-        cores = [c for c in self.english_cores(tid) if matches(c.get("when"), vals)]
+        defaults = self.p._tspec(rec).get("core_defaults") or {}
+        cat_defaults = {p["name"]: p.get("default") for p in self.p.cat.task(tid).get("parameters") or []}
+        dvals = {**{k: cat_defaults.get(k) for k in defaults}, **vals}
+        # a core without a condition on a core_defaults parameter presupposes its default (#136)
+        cores = [c for c in self.english_cores(tid) if matches(c.get("when"), vals)
+                 and all(k in (c.get("when") or {}) or matches({k: d}, dvals) for k, d in defaults.items())]
         if fmt is None or not cores:
             return None
         style = self.p._draw(self.p.styles, self._u(rid, epoch, "en_style"))
         of_style = [c for c in cores if c.get("style") == style] or cores
         core = of_style[int(self._u(rid, epoch, "en_core") * len(of_style))]
         parts, stated = [], []
+        fills = None
         for i, st in enumerate(es.get("stated") or []):
             if not matches(st.get("when"), vals):
                 continue
             k = int(self._u(rid, epoch, "en_stated", i) * len(st["text"]))
             stated.append(f"{i}.{k}")
-            if st["text"][k]:
-                parts.append(st["text"][k])
+            text = st["text"][k]
+            if "{" in text:                 # a parameter or a given expression ({max_words}, {keep}, {n})
+                fills = fills if fills is not None else english_fills(self.p.fill_values(rec, ex["_shown"], rendering), vals)
+                text = Presenter.fill(text, fills)
+                if text is None:
+                    return None
+            if text:
+                parts.append(text)
         k = int(self._u(rid, epoch, "en_format") * len(fmt["clauses"]))
         clause = fmt["clauses"][k]
         if fmt.get("optional") and core.get("style") in ("terse", "user_request") and self._u(rid, epoch, "en_omit") < 0.5:
@@ -289,6 +350,8 @@ class Structurer:
 
     def _finish(self, ex: dict, recs: list[dict], record_id: str, structure: dict, epoch: int) -> dict:
         m = ex["meta"]
+        if self.heldout:
+            structure = {**structure, "heldout": sorted(self.heldout)}
         m.update(record_id=record_id, epoch=epoch, sources=self._sources(recs),
                  label_quality=recs[0]["generation"].get("label_quality"), structure=structure)
         if recs[0]["generation"].get("projection"):
@@ -310,8 +373,12 @@ class Structurer:
         related = self.spec.get("heldout_related") or {}
         for key in sorted(groups, key=lambda k: stable_hash(*k)):
             g = sorted(groups[key], key=lambda r: r["record_id"])
+            # the reserved pairs (structure.yaml heldout.pairs) only in an evaluation of held-out
+            # combinations, and then only they
+            want_held = "combined_pairs" in self.heldout
             pairs = [(a, b) for i, a in enumerate(g) for b in g[i + 1:]
                      if a["task_id"] != b["task_id"]
+                     and (tuple(sorted((a["task_id"], b["task_id"]))) in self.heldout_pairs) == want_held
                      and not heldout_combination([a["task_id"], b["task_id"]], self.p.cat, related)]
             if not pairs:
                 continue
@@ -349,7 +416,7 @@ class Structurer:
         ea, eb = parts
         reg = regs.pop() if regs else "informal"
         gid = f"{a['record_id']}+{b['record_id']}"
-        sp = self.spec["combined"]
+        sp = self.wording("combined", "combined_wording")
         v, var = self._pick(sp["variants"], gid, epoch, "variant")
         _, intro = self._pick(sp["intro"], gid, epoch, "intro")
         lines = ([intro] if intro else []) + [var["request"].format(n=i + 1) + e["_instruction"] for i, e in enumerate(parts)]
@@ -371,8 +438,23 @@ class Structurer:
         return (rec["task_id"] == "ext.ner" and rec["parameters"].get("label_set") == "all" and t.get("allow_nested")
                 and len(t.get("label_set") or []) >= 2 and all(x in self.spec["ner_plural"] for x in t["label_set"]))
 
+    @staticmethod
+    def shorter_children(records: list[dict]) -> dict[str, dict]:
+        """record id -> an accepted rw.shorten record whose input is that record's answer
+        (FollowupShorter, czech_gen/teacher_ext/shorten.py: `derived` names the record)."""
+        out = {}
+        for r in records:
+            if r["task_id"] != "rw.shorten" or r.get("target") is None:
+                continue
+            for d in r.get("derived") or []:
+                if d.get("field") == "text" and d.get("kind") == "generated" and d.get("record_id"):
+                    if d["record_id"] not in out or r["record_id"] < out[d["record_id"]]["record_id"]:
+                        out[d["record_id"]] = r
+        return out
+
     def followups(self, records: list[dict], epoch: int) -> list[dict]:
         out = []
+        children = self.shorter_children(records) if self.followup.get("shorter") else {}
         for rec in records:
             if rec.get("target") is None or rec["generation"].get("projection") or not self.p.supported(rec):
                 continue
@@ -382,11 +464,16 @@ class Structurer:
             ttype = self.p.cat.task(rec["task_id"])["canonical_target"]["type"]
             if ttype in self.reformat_types:
                 kinds["reformat"] = self.followup.get("reformat", 0.0)
+            if rec["task_id"] in self.bullets_tasks and ttype == "text":
+                kinds["bullets"] = self.followup.get("bullets", 0.0)
+            if rec["record_id"] in children:
+                kinds["shorter"] = self.followup.get("shorter", 0.0)
             x = self._u(rec["record_id"], epoch, "followup")
             acc = 0.0
             for kind, share in kinds.items():
                 if acc <= x < acc + share:
-                    ex = getattr(self, f"_{kind}")(rec, epoch)
+                    ex = (self._shorter(rec, epoch, children[rec["record_id"]]) if kind == "shorter"
+                          else getattr(self, f"_{kind}")(rec, epoch))
                     if ex is not None:
                         out.append(ex)
                     break
@@ -425,7 +512,7 @@ class Structurer:
         proj, out2 = self._project(rec, epoch, 0, rendering=r)
         if proj is None or out2 == ex1["messages"][-1]["content"]:
             return None
-        k, phrase = self._pick(self.spec["followup"]["subset"], rec["record_id"], epoch, "phrase")
+        k, phrase = self._pick(self.wording("followup", "followup")["subset"], rec["record_id"], epoch, "phrase")
         text = match(phrase, ex1["meta"]["register"] if ex1["meta"]["register"] != "neutral" else "informal")
         ex = {"messages": self._second_turn(ex1, text.format(types_pl=self._types_pl(proj["target"]["label_set"])), out2),
               "meta": ex1["meta"]}
@@ -446,7 +533,7 @@ class Structurer:
         proj, out2 = self._project(rec, epoch, 2, exclude=frozenset(first["target"]["label_set"]), rendering=r)
         if proj is None or out2 == ex1["messages"][-1]["content"]:
             return None
-        k, phrase = self._pick(self.spec["followup"]["correction"], rec["record_id"], epoch, "phrase")
+        k, phrase = self._pick(self.wording("followup", "followup")["correction"], rec["record_id"], epoch, "phrase")
         text = match(phrase, ex1["meta"]["register"] if ex1["meta"]["register"] != "neutral" else "informal")
         ex = {"messages": self._second_turn(ex1, text.format(types_pl=self._types_pl(proj["target"]["label_set"])), out2),
               "meta": ex1["meta"]}
@@ -455,6 +542,58 @@ class Structurer:
             "system": "none", "language": "cs", "turns": 2,
             "answers": [{"record_id": first["record_id"], "rendering": r, "label_set": first["target"]["label_set"]},
                         {"record_id": proj["record_id"], "rendering": r, "label_set": proj["target"]["label_set"]}]}, epoch)
+
+    def _first_text(self, rec: dict, epoch: int, renderings: tuple) -> dict | None:
+        """A presentation of a text record in one of `renderings` (the first answer of a follow-up)."""
+        for k in range(6):
+            ex1 = self._alt(rec, epoch, k)
+            if ex1 is not None and ex1["meta"]["rendering"] in renderings:
+                return ex1
+        return None
+
+    def _reg(self, ex1: dict) -> str:
+        return ex1["meta"]["register"] if ex1["meta"]["register"] != "neutral" else "informal"
+
+    def _bullets(self, rec: dict, epoch: int) -> dict | None:
+        """A summary, then „v bodech“: the same sentences as a dash list, one sentence a line (an
+        exact restructuring; only answers whose sentence boundaries are unambiguous)."""
+        from ..det.commands import sentences
+        ex1 = self._first_text(rec, epoch, ("plain",))
+        if ex1 is None:
+            return None
+        text = ex1["messages"][-1]["content"].strip()
+        spans = sentences(text) if text == (rec["target"].get("text") or "").strip() else None
+        if not spans or not 2 <= len(spans) <= 8:
+            return None
+        answer = "\n".join("- " + text[a:b].strip() for a, b in spans)
+        k, phrase = self._pick(self.wording("followup", "followup")["bullets"], rec["record_id"], epoch, "phrase")
+        ex = {"messages": self._second_turn(ex1, match(phrase, self._reg(ex1)), answer), "meta": ex1["meta"]}
+        return self._finish(ex, [rec], f"{rec['record_id']}~followup-bullets", {
+            "kind": "followup", "followup": "bullets", "phrase": k, "position": ex1["meta"]["layout"]["position"],
+            "system": "none", "language": "cs", "turns": 2,
+            "answers": [{"record_id": rec["record_id"], "rendering": "plain"},
+                        {"record_id": rec["record_id"], "rendering": "bullets", "sentences": len(spans)}]}, epoch)
+
+    def _shorter(self, rec: dict, epoch: int, child: dict) -> dict | None:
+        """A summary, then „kratší“ (with or without the word limit): the answer is the rw.shorten
+        record whose input is this summary (FollowupShorter), in the first turn's rendering."""
+        ex1 = self._first_text(rec, epoch, ("plain", "json_wrapper"))
+        if ex1 is None or " ".join((rec["target"].get("text") or "").split()) != " ".join(child["input"]["text"].split()):
+            return None
+        r = ex1["meta"]["rendering"]
+        shown = {"input": child["input"], "target": child["target"], "view": None, "items_field": None}
+        out2 = self.p._output(child, r, shown)
+        if out2 is None or out2 == ex1["messages"][-1]["content"]:
+            return None
+        k, phrase = self._pick(self.wording("followup", "followup")["shorter"], rec["record_id"], epoch, "phrase")
+        text = match(phrase, self._reg(ex1)).format(max_words=child["parameters"]["max_words"])
+        ex = {"messages": self._second_turn(ex1, text, out2), "meta": ex1["meta"]}
+        return self._finish(ex, [rec, child], f"{rec['record_id']}~followup-shorter", {
+            "kind": "followup", "followup": "shorter", "phrase": k, "position": ex1["meta"]["layout"]["position"],
+            "system": "none", "language": "cs", "turns": 2,
+            "answers": [{"record_id": rec["record_id"], "rendering": r},
+                        {"record_id": child["record_id"], "rendering": r,
+                         "max_words": child["parameters"]["max_words"]}]}, epoch)
 
     def _reformat(self, rec: dict, epoch: int) -> dict | None:
         ex1 = self._alt(rec, epoch)
@@ -478,7 +617,7 @@ class Structurer:
             empty = self.p._tspec(rec).get("empty")
             if fmt.get("empty") and (empty is True or (isinstance(empty, dict) and matches(empty, self.p.values(rec)))):
                 clause += " " + match(fmt["empty"][0], reg)
-            k, lead = self._pick(self.spec["followup"]["reformat"], rid, epoch, "phrase")
+            k, lead = self._pick(self.wording("followup", "followup")["reformat"], rid, epoch, "phrase")
             ex = {"messages": self._second_turn(ex1, f"{match(lead, reg)} {clause}", out2), "meta": ex1["meta"]}
             return self._finish(ex, [rec], f"{rid}~followup-reformat", {
                 "kind": "followup", "followup": "reformat", "phrase": k, "position": ex1["meta"]["layout"]["position"],

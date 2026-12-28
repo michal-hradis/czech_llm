@@ -4,7 +4,7 @@
 # hosted teachers. Same case set (benchmark/teacher-routes-0.1: validation split, allowed sources,
 # evaluation only). Run once with the prompts of main (before) and once with the new versions (after);
 # the instances are the same, only the generator/prompt versions differ. Every run excludes the
-# registered case sets (benchmark/extra_exclusions.yaml); `case_set` lifts exactly this one for this
+# registered case sets (benchmark/extra_exclusions.yaml); `evaluates_benchmarks` lifts this one for this
 # evaluation-only run, and the instances are copied from the pilot run (teacher_routes_bench.py
 # seed-cases, checked against the case manifest), as a changed sampler would draw other cases.
 name: w2q66-routes
@@ -12,7 +12,7 @@ mode: smoke
 purpose: heldout_evaluation
 dataset_version: v0.3
 exclusions: splits/v0.3/exclusions/bench-0.2.json
-case_set: benchmark/teacher-routes-0.1/exclusions.json
+evaluates_benchmarks: [teacher-routes-0.1]
 splits: [validation]
 redistribution: [allowed]
 seed: 142

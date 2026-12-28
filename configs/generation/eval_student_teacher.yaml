@@ -2,13 +2,15 @@
 # error_scheme semantic) and the eval.refine projection of the accepted assessments. The candidates
 # are those of eval_student.yaml (scripts/student_candidates.py); here only free-text upstream tasks
 # (summaries, rewrites, grounded answers, titles, questions; student.py SEMANTIC) whose sources may
-# be sent to a hosted model (redistribution allowed; the sampler refuses any other record). Teacher:
-# Gemma 4 31B IT through OpenRouter. Smoke only: the generator refuses production records until the
+# be sent to a hosted model (redistribution allowed; the sampler refuses any other record, so that
+# a hosted judge may calibrate them, scripts/calibrate_assessment.py). Teacher: Gemma 4 31B IT FP8
+# on our server (the production teacher; the #146 pilot used Gemma 4 31B IT through OpenRouter,
+# profile gemma-31b-or). Smoke only: the generator refuses production records until the
 # assessment is calibrated, and "correct" verdicts (uncertain) are not projected to eval.refine.
 #
 #   G=$CZECH_CORPUS_DATA/generation
-#   OPENROUTER_API_KEY=... uv run czech-gen sample      --config configs/generation/eval_student_teacher.yaml --out $G/fb36-teacher
-#   OPENROUTER_API_KEY=... uv run czech-gen teacher-run --config configs/generation/eval_student_teacher.yaml --out $G/fb36-teacher
+#   uv run czech-gen sample      --config configs/generation/eval_student_teacher.yaml --out $G/fb36-teacher
+#   uv run czech-gen teacher-run --config configs/generation/eval_student_teacher.yaml --out $G/fb36-teacher
 #   uv run czech-gen sample   ...     # the eval.refine projections of the accepted assessments
 #   uv run czech-gen generate ...
 #   uv run czech-gen validate ...
@@ -20,10 +22,13 @@ splits: [train]
 seed: 36
 source_rules: [wikipedia_body]
 teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 32
   gemma-31b-or:
     endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
     concurrency: 16
-teacher: {profile: gemma-31b-or, max_attempts: 3}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
 tasks:
   eval.response_errors:
     n: 450

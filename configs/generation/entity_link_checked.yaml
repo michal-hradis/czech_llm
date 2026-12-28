@@ -1,15 +1,15 @@
 # ext.entity_link, route teacher_checked (#14 B): the gold identity of the Wikipedia route
 # (czech_gen/det/entity_link.py), kept only when the teacher, answering without the gold, picks
-# the same candidate (or "none" for match=none). Wikipedia only (licence: redistribution
-# allowed), so a hosted teacher may see the inputs. A smoke run: Gemma 4 31B IT (Apache 2.0)
-# through OpenRouter, thinking off; production uses the #8 teacher on the same instances.
+# the same candidate (or "none" for match=none). The production route for entity linking: the
+# heuristic-only gold route (det_entities.yaml) does not show that the passage suffices.
+# Teacher: the local production teacher (Gemma 4 31B IT FP8, thinking off); prompt
+# entity-link-check-1. Wikipedia only (licence: redistribution allowed).
 #
-#   key="$(cat ~/.config/czech_llm/openrouter.key)"
 #   uv run czech-gen sample --config configs/generation/entity_link_checked.yaml --out DIR
-#   OPENROUTER_API_KEY="$key" uv run czech-gen teacher-run --config configs/generation/entity_link_checked.yaml --out DIR
+#   uv run czech-gen teacher-run --config configs/generation/entity_link_checked.yaml --out DIR
 #   uv run czech-gen validate --config configs/generation/entity_link_checked.yaml --out DIR
 name: entity-link-checked
-mode: smoke
+mode: production
 dataset_version: v0.3
 exclusions: splits/v0.3/exclusions/bench-0.2.json
 splits: [train]
@@ -17,14 +17,16 @@ seed: 1414
 source_rules: [wikipedia_body]
 
 teachers:
-  gemma-or:
-    endpoint: configs/teachers/gemma-4-31b.openrouter.yaml
-    concurrency: 16
-teacher: {profile: gemma-or, max_attempts: 2}
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 32
+teacher: {profile: gemma-31b-fp8, max_attempts: 2}
 
 tasks:
   ext.entity_link:
-    n: 400
+    # provisional quota: every eligible article of the v0.3 train pool, one passage per subject
+    # article, never repeated (w2e14: 662 eligible; the trial of 600 kept 570, 95 %)
+    n: 700
     route: teacher_checked
     sampler: wiki_mention_candidates
     generator: entity_link_checked

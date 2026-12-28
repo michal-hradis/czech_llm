@@ -254,6 +254,16 @@ def test_index_and_mentions(wiki_pool):
     ms = el.find_mentions(text, 0, len(text), art)
     assert [text[a:b] for a, b in ms] == ["Laurin"]          # not the firm, not another Laurin
     assert el.surname_stem("Holeček") == "Holeč" and el.surname_stem("Smetana") == "Smetan"
+    # a territorial surname: the land is not the person; plural forms are the family
+    art = {"person": True, "base": "Karel Španělský"}
+    text = "Vládl ve Španělsku. Karel Španělský zemřel mladý. Španělského infanta pohřbili v Madridu."
+    assert [text[a:b] for a, b in el.find_mentions(text, 0, len(text), art)] == ["Karel Španělský", "Španělského"]
+    art = {"person": True, "base": "Josef Kinský"}
+    text = "Panství Kinských rostlo. Kinský pak odjel."
+    assert [text[a:b] for a, b in el.find_mentions(text, 0, len(text), art)] == ["Kinský"]
+    art = {"person": True, "base": "Jan Novák"}
+    text = "Novákové se odstěhovali. Novák zůstal."
+    assert [text[a:b] for a, b in el.find_mentions(text, 0, len(text), art)] == ["Novák"]
 
 
 def test_link_records(wiki_pool, tmp_path):
@@ -354,3 +364,127 @@ def test_consolidate_rules():
         {"údaj": "datum úmrtí", "hodnota": None, "zdroje": [], "stav": "neuvedeno"}]
     recipe["sources"] = [dict(s, about="distractor") for s in recipe["sources"]]
     assert cons.consolidate(recipe) == []
+
+
+# ============================================================================ C: consolidation, route retrieved
+
+@pytest.fixture
+def bundle_pool():
+    from czech_gen.teacher_ext import consolidate as tcons
+    el._INDEX.clear()
+    tcons._INDEX.clear()
+    docs = [
+        _wiki(11, "Karel Dvořák", "Karel Dvořák (* 3. února 1893 Praha – † 15. dubna 1950 Praha) byl český sochař a "
+                                  "medailér. Studoval na pražské akademii u Josefa Václava Myslbeka.", [FILL]),
+        _wiki(12, "Petr Dvořák", "Petr Dvořák (* 1972 Kladno) je český hokejový brankář, odchovanec klubu v Kladně, "
+                                 "který později chytal v zahraničních soutěžích.", [FILL]),
+        _wiki(13, "Národní galerie", "Národní galerie je největší sbírka výtvarného umění v Česku a sídlí v Praze.",
+              ["Ve sbírce jsou také medaile, jejichž autorem je Karel Dvořák, který se narodil v Praze roku 1893. "
+               "Galerie je pravidelně vystavuje ve stálé expozici."]),
+        _wiki(14, "Vyšehrad", "Vyšehrad je historické hradiště na skalnatém ostrohu nad Vltavou v Praze.",
+              ["Sousoší v parku vytvořil Karel Dvořák podle vzoru starých pověstí. V parku se konají koncerty a "
+               "procházky s průvodcem."]),
+    ]
+    return SourcePool(docs, Exclusions.fixture("vtest", splits=["test"], sources=["wmt"]))
+
+
+def _bundle_insts(pool, tmp_path, **over):
+    from czech_gen.run import Run
+    from test_gen_det import config
+    spec = {"sem.consolidate": {"n": 4, "route": "retrieved", "sampler": "wiki_entity_bundle",
+                                "generator": "consolidate_teacher", "length_words": [40, 400], **over}}
+    run = Run(config(spec), pool, CAT)
+    with run.open(tmp_path / "run", "s") as st:
+        run.sample(st)
+    return [json.loads(x) for x in (tmp_path / "run" / "instances.jsonl").read_text().splitlines()]
+
+
+def _ids(inst):
+    roles = {s["field"].split(".", 1)[1]: s for s in inst["sources"]}
+    main = next(k for k, s in roles.items() if s["role"] == "main")
+    win = [k for k, s in roles.items() if s["role"] == "candidate"]
+    dist = [k for k, s in roles.items() if s["role"] == "distractor"]
+    return main, win, dist
+
+
+def test_retrieved_bundle_and_teacher(bundle_pool, tmp_path):
+    from czech_gen.teacher_ext import consolidate as tcons
+    insts = _bundle_insts(bundle_pool, tmp_path, distractor_share=1.0)
+    assert len(insts) == 1                       # one bundle per person; Petr Dvořák is named nowhere else
+    inst = insts[0]
+    assert inst["input"]["entity"] == "Karel Dvořák" and inst["parameters"]["distractor"] is True
+    assert check_record({**inst, "record_id": None}, bundle_pool, CAT)[:0] == []
+    main, win, dist = _ids(inst)
+    assert len(win) >= 1 and len(dist) == 1 and "Petr Dvořák" in inst["input"]["sources"][dist[0]]
+    g = tcons.ConsolidateTeacher(bundle_pool)
+    req = g.request(inst)["messages"][1]["content"]
+    assert "Karel Dvořák" in req and all(f"[{k}]" in req for k in inst["input"]["sources"])
+    gal = next(k for k in win if "medaile" in inst["input"]["sources"][k])
+    good = {"records": [
+        {"údaj": "datum narození", "hodnota": "1893-02-03", "stav": "shoda",
+         "zdroje": [{"zdroj": main, "citace": "3. února 1893 Praha"}, {"zdroj": gal, "citace": "narodil v Praze roku 1893"}]},
+        {"údaj": "místo narození", "hodnota": "Praha", "stav": "shoda",
+         "zdroje": [{"zdroj": main, "citace": "3. února 1893 Praha"}, {"zdroj": gal, "citace": "narodil v Praze roku 1893"}]},
+        {"údaj": "datum úmrtí", "hodnota": "1950-04-15", "stav": "jeden zdroj",
+         "zdroje": [{"zdroj": main, "citace": "15. dubna 1950 Praha"}]},
+        {"údaj": "místo úmrtí", "hodnota": "Praha", "stav": "jeden zdroj",
+         "zdroje": [{"zdroj": main, "citace": "15. dubna 1950 Praha"}]},
+        {"údaj": "povolání", "hodnota": "sochař a medailér", "stav": "jeden zdroj",
+         "zdroje": [{"zdroj": main, "citace": "byl český sochař a medailér"}]}]}
+    t = g.parse(inst, json.dumps(good, ensure_ascii=False))
+    assert [x["údaj"] for x in t["records"]] == tcons.FIELDS
+    assert t["records"][0]["zdroje"] == sorted([main, gal], key=list(inst["input"]["sources"]).index)
+    assert {e["source_id"] for e in t["evidence"]} == {main, gal}
+    assert g.validate(inst, t) == []
+    assert render_target({**inst, "target": t}, None, CAT).strip()
+
+    def variant(i, **kw):
+        bad = copy.deepcopy(good)
+        bad["records"][i].update(kw)
+        return json.dumps(bad, ensure_ascii=False)
+    with pytest.raises(Reject, match="not in source"):
+        g.parse(inst, variant(2, zdroje=[{"zdroj": main, "citace": "zemřel roku 1950"}]))
+    with pytest.raises(Reject, match="year 1951"):
+        g.parse(inst, variant(2, hodnota="1951-04-15"))
+    assert g.parse(inst, variant(2, stav="shoda"))["records"][2]["stav"] == "jeden zdroj"     # set from the count
+    with pytest.raises(Reject, match="not in every quote"):
+        g.parse(inst, variant(3, hodnota="Brno"))
+    with pytest.raises(Reject, match="field datum úmrtí is missing"):
+        g.parse(inst, json.dumps({"records": [r for k, r in enumerate(good["records"]) if k != 2]}, ensure_ascii=False))
+    # compatible dates are no conflict
+    conf = copy.deepcopy(good)
+    conf["records"][0:1] = [
+        {"údaj": "datum narození", "hodnota": "1893-02-03", "stav": "rozpor",
+         "zdroje": [{"zdroj": main, "citace": "3. února 1893 Praha"}]},
+        {"údaj": "datum narození", "hodnota": "1893", "stav": "rozpor",
+         "zdroje": [{"zdroj": gal, "citace": "narodil v Praze roku 1893"}]}]
+    with pytest.raises(Reject, match="compatible dates"):
+        g.parse(inst, json.dumps(conf, ensure_ascii=False))
+    # a conflict with the person's own entry is skipped (often another person of the same name)
+    inst2 = copy.deepcopy(inst)
+    inst2["input"]["sources"][gal] = inst2["input"]["sources"][gal].replace("1893", "1894")
+    conf["records"][1]["hodnota"] = "1894"
+    conf["records"][1]["zdroje"] = [{"zdroj": gal, "citace": "narodil v Praze roku 1894"}]
+    conf["records"][2]["zdroje"] = conf["records"][2]["zdroje"][:1]       # místo narození: the lead only
+    conf["records"][2]["stav"] = "jeden zdroj"
+    with pytest.raises(Skip, match="own entry"):
+        g.parse(inst2, json.dumps(conf, ensure_ascii=False))
+    # skips: the other person cited; the lead's death year left out
+    with pytest.raises(Skip, match="distractor"):
+        g.parse(inst, variant(4, stav="shoda", zdroje=good["records"][4]["zdroje"] +
+                              [{"zdroj": dist[0], "citace": "je český hokejový brankář"}], hodnota="sochař a brankář"))
+    with pytest.raises(Skip, match="1950"):
+        g.parse(inst, variant(2, hodnota=None, stav="neuvedeno", zdroje=[]))
+    # a tampered target is caught
+    bad = copy.deepcopy(t)
+    bad["evidence"][0]["text"] = "jiný text"
+    assert g.validate(inst, bad)
+
+
+def test_lead_years():
+    from czech_gen.teacher_ext import consolidate as tcons
+    assert tcons.lead_years("Karel X (* 3. února 1893 Praha – † 15. dubna 1950 Praha) byl sochař.") == ("1893", "1950")
+    assert tcons.lead_years("Karel X (1878–1949) byl sochař.") == ("1878", "1949")
+    assert tcons.lead_years("Petr X (* 1972) je brankář.") == ("1972", None)
+    assert tcons.lead_years("Petr X (asi 1450 – 1500) byl kupec.") == (None, None)
+    assert tcons.compatible("1874", "1874-03-12") and not tcons.compatible("1874-03-12", "1874-03-13")

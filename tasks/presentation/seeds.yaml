@@ -60,6 +60,9 @@ seeds:
     1: {when: {scope: [commas_only]}}
   corr.spelling_correct:
     1: {renderings: [unchanged_marker], format: own}
+    3: {when: {correct_only: [typos, orthography, capitalization]}, states: [correct_only]}     # #136
+    4: {when: {correct_only: [typos, orthography, capitalization]}, states: [correct_only]}
+    5: {when: {correct_only: [typos, orthography, capitalization]}, states: [correct_only]}
   corr.whitespace_hyphenation:
     0: {when: {operations: [join_lines], keep_paragraphs: [true]}, states: [keep_paragraphs]}
     1: {when: {operations: [word_boundaries]}}
@@ -405,6 +408,11 @@ seeds:
     1: {when: {n_statements: [1]}}
   eval.instruction_compliance:
     3: {states: [_labels]}
+  eval.claim_alignment:
+    0: {states: [_labels]}
+    3: {states: [_labels]}
+  eval.pairwise_compare:
+    3: {states: [_fields]}
   sem.multi_passage_qa:
     1: {renderings: [answer_with_quote]}
 

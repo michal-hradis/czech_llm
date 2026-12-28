@@ -1,0 +1,36 @@
+# Claim alignment (#36): eval.claim_alignment from the accepted claim verbalizations
+# (gen.data_to_text, route claims) of the second production campaign (prod2-derived, v0.2), with
+# one blind alignment by the local production teacher (Gemma 4 31B IT FP8, our server: any source
+# class may be sent). Relations are known by construction (czech_gen/evaluation/alignment.py) and
+# kept only when the blind alignment agrees. Trial configuration (smoke); the production one is
+# prod_claim_alignment.yaml.
+#
+#   G=$CZECH_CORPUS_DATA/generation
+#   uv run czech-gen sample      --config configs/generation/eval_claim_alignment.yaml --out $G/w2c36-align
+#   uv run czech-gen teacher-run --config configs/generation/eval_claim_alignment.yaml --out $G/w2c36-align
+#   uv run czech-gen generate    --config configs/generation/eval_claim_alignment.yaml --out $G/w2c36-align
+#   uv run czech-gen validate    --config configs/generation/eval_claim_alignment.yaml --out $G/w2c36-align
+name: eval-claim-alignment
+mode: smoke
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 3636
+source_rules: [wikipedia_body]
+
+teachers:
+  gemma-31b-fp8:
+    endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml
+    concurrency: 32
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+
+tasks:
+  eval.claim_alignment:
+    n: 300
+    sampler: alignment_from_verbalized
+    generator: alignment_verifier
+    from_runs: [$CZECH_CORPUS_DATA/generation/prod2-derived]
+    select: {genre: [news, periodical, encyclopedic]}
+    max_per_component: 1000          # the upstream verbalizations decide which documents occur
+    merges: {0: 2, 1: 2, 2: 1}
+    missing: {0: 1, 1: 2, 2: 2, 3: 1}

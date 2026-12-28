@@ -244,6 +244,14 @@ class SpellingNoise(DetSampler):
     name = "spelling_noise"
     version = "1"
 
+    def check_spec(self, task, spec):
+        super().check_spec(task, spec)
+        from ..interfaces import configured_values
+        from ..sample import SpecError
+        only = [v for v in configured_values(spec, task, "correct_only") or [] if v != "all"]
+        if only and (configured_values(spec, task, "error_types") or []) != ["all"]:
+            raise SpecError(f"{task['id']}: correct_only {only} needs error_types all (mixed errors)")
+
     def make(self, ctx, task, spec, doc, stratum):
         if clean_kind(doc) != "contemporary":
             return None
@@ -265,6 +273,15 @@ class SpellingNoise(DetSampler):
         edits = spelling_edits(raw, n, random.Random(seed), lex, ERROR_GROUPS[params["error_types"]])
         if len(edits) < n:
             return None
+        only = params.get("correct_only", "all")
+        if only != "all":
+            # #136 scope variant: mixed errors, at least one of another kind (it stays in the target)
+            if params["error_types"] != "all" or all(e[3] in ERROR_GROUPS[only] for e in edits):
+                return None
+            # none of the requested kind (the answer is the unchanged input) only in only_none_share
+            if not any(e[3] in ERROR_GROUPS[only] for e in edits) and \
+                    ctx.u(task["id"], "only_none", doc["id"]) >= spec.get("only_none_share", 0.15):
+                return None
         tp = {"edits": edits, "recipe": {"rule": f"{self.name}-{self.version}", "seed": seed,
                                          "error_types": params["error_types"],
                                          "lexicon": {"min_count": LEXICON_MIN, "sha16": digest}}}
@@ -282,17 +299,29 @@ class SpellingTarget(LocalGenerator):
     def target(self, instance):
         original = main_text(self.pool, instance)
         d = next((d for d in instance.get("derived") or [] if d["field"] == "text"), None)
-        edits, shift = [], 0
+        only = ERROR_GROUPS[instance["parameters"].get("correct_only", "all")]
+        edits, shift, text, last = [], 0, [], 0
         for s, e, new, typ in (d["params"]["edits"] if d else []):
+            # with correct_only, an error of another kind stays in the target (#136)
+            fix = typ in only
             a = s + shift
-            edits.append({"original": new, "replacement": original[s:e], "start": a, "end": a + len(new), "type": typ})
+            text.append(original[last:s] + (original[s:e] if fix else new))
+            last = e
+            if fix:
+                edits.append({"original": new, "replacement": original[s:e], "start": a, "end": a + len(new),
+                              "type": typ})
             shift += len(new) - (e - s)
-        return {"text": original, "edits": edits}
+        text.append(original[last:])
+        return {"text": "".join(text), "edits": edits}
 
     def validate(self, rec, target):
         p = check_text_edit(rec["input"]["text"], target, EDIT_TYPES)
-        if len(target["edits"]) != rec["parameters"].get("n_errors", 0):
+        only = rec["parameters"].get("correct_only", "all")
+        if only == "all" and len(target["edits"]) != rec["parameters"].get("n_errors", 0):
             p.append(f"{len(target['edits'])} edits, n_errors={rec['parameters'].get('n_errors')}")
+        if only != "all":
+            p += [f"edit type {e['type']} outside correct_only" for e in target["edits"]
+                  if e["type"] not in ERROR_GROUPS[only]]
         allowed = ERROR_GROUPS[rec["parameters"]["error_types"]]
         p += [f"edit type {e['type']} outside error_types" for e in target["edits"] if e["type"] not in allowed]
         return p

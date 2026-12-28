@@ -3,9 +3,9 @@ and hist.archaism_explain for expressions attested in Wiktionary with an archaic
 
 The Wiktionary entries are resource documents of the pool (czech_gen.wiktionary; run config
 `resource_documents: [wiktionary]`); candidate senses and definitions are quoted as spans of
-them. Only dataset documents whose `license.redistribution` is `allowed` are sampled (the
-samplers check it, and every generator refuses a request with any other source), since the
-prompts go to a hosted teacher.
+them. Which documents may be sent to the teacher is the run's source policy (czech_gen.policy:
+a hosted teacher needs `redistribution: [allowed]`; the local production teacher may read every
+class); the samplers only keep Wiktionary entries out of the main inputs.
 
 * lex.word_sense, route teacher (`corpus_sense_context` -> `sense_teacher`): a sentence with a
   word that is a form (title or inflection-table form) of exactly one Wiktionary title among all
@@ -49,18 +49,19 @@ CONTENT_POS = ("podstatné jméno", "přídavné jméno", "sloveso", "příslovc
 PHRASE_POS = ("idiom", "fráze", "přísloví", "rčení", "úsloví", "pořekadlo", "slovní spojení", "idiomatická fráze",
               "sousloví")
 IDIOM_POS = ("idiom", "fráze", "přísloví", "rčení", "úsloví", "pořekadlo", "idiomatická fráze")
+# a "slovní spojení" starting with one of these is a function phrase (a to, mimo jiné, na rozdíl od,
+# dejme tomu): its "meaning" is a discourse role, and the trial glosses restated the sentence
+FUNCTION_START = ("a", "i", "ani", "ale", "na", "v", "ve", "mimo", "s", "se", "z", "ze", "k", "ke", "o", "po", "za",
+                  "do", "od", "pro", "při", "bez", "dejme", "jak", "tak", "to", "co", "že", "aby", "než")
 DIALECT = ("nář.", "obl.", "Mor.", "Slez.", "Čech.", "chods.")
 MAX_GLOSS_WORDS = 12
 _WORD = re.compile(r"[^\W\d_]+")
-def allowed(doc: dict) -> bool:
-    return (doc.get("license") or {}).get("redistribution") == "allowed" and doc.get("source") != SOURCE
 
 
-def check_allowed(pool, inst) -> None:
-    """Refuse a request whose sources are not all allowed for redistribution (hosted teachers)."""
-    for s in inst["sources"]:
-        if s.get("redistribution") != "allowed":
-            raise Skip(f"source {s['doc_id']} is not allowed for redistribution: not sent to a hosted teacher")
+def main_doc(doc: dict) -> bool:
+    """A dataset document (not a Wiktionary entry) may be a main input; the redistribution class is
+    the run's policy (czech_gen.policy), not the sampler's."""
+    return doc.get("source") != SOURCE
 
 
 def consistency(gloss: str, definition: str, context: str = "", expression: str = "") -> tuple[int, float]:
@@ -127,6 +128,8 @@ class Lexicon:
                 ws = _WORD.findall(title)
                 if len(ws) < 2 or title[:1].isupper() or not self.senses(key):
                     continue
+                if key[1] not in IDIOM_POS and ws[0].lower() in FUNCTION_START:
+                    continue
                 pat = phrase_pattern(title)
                 if pat is None:
                     continue
@@ -159,7 +162,10 @@ class Lexicon:
                 title = docs[0]["wiktionary"]["title"]
                 if " " in title or len(title) < 3 or title[:1].isupper():
                     continue
-                for f in {title, *(f for d in docs for f in d["wiktionary"]["forms"])}:
+                forms = {title, *(f for d in docs for f in d["wiktionary"]["forms"])}
+                if any(d["wiktionary"]["pos"] == "sloveso" for d in docs) and title.endswith(("ti", "ci")):
+                    forms = {title}             # odpočinouti: the -ti infinitive is the archaism, not odpočinul
+                for f in forms:
                     if " " not in f and len(f) >= 3:
                         idx.setdefault(f.lower(), []).extend(arch)
             # a form shared with a non-archaic entry is ambiguous
@@ -207,11 +213,11 @@ def bare_definition(doc: dict, k: int) -> str:
 # ----------------------------------------------------------------------------- samplers
 
 class _CorpusSentences(DetSampler):
-    """Sentences of an allowed dataset document, in a seeded order."""
+    """Sentences of a dataset document, in a seeded order."""
     version = "1"
 
     def sentences(self, ctx, task, spec, doc):
-        if not allowed(doc):
+        if not main_doc(doc):
             return []
         spans = units.sentence_spans(doc["text"])
         lo, hi = spec["length_words"]
@@ -332,6 +338,7 @@ class CorpusRelationContext(_CorpusSentences):
 class CorpusPhraseContext(_CorpusSentences):
     """lex.expression_explain, route teacher: a sentence with a Wiktionary phrase entry."""
     name = "corpus_phrase_context"
+    version = "2"
     SUPPORTED = {"mode": ("explain",), "given": (True,), "expression_type": ("idiom", "any")}
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -373,19 +380,22 @@ class CorpusPhraseContext(_CorpusSentences):
 
 # Archaic forms so common in 19th-century prose that they would make most instances: kept with
 # this probability (the smoke run without it gave "jest" in two thirds of the instances).
-FREQUENT = {"jest": 0.08, "neb": 0.3, "sou": 0.3}
+FREQUENT = {"jest": 0.04, "neb": 0.3, "sou": 0.3}
+# Forms whose Wiktionary archaic senses miss their usual archaic use (the trial glossed "aneb"
+# as "jinými slovy" where it means "nebo"; "ana" is also an interjection): never candidates.
+UNRELIABLE = {"aneb", "ana", "toť"}      # toť: its Wiktionary sense describes a function ("vyjadřuje ...")
 
 
 class ArchaismCandidates(DetSampler):
-    """hist.archaism_explain, mode given_expressions: a historical passage of an allowed document
+    """hist.archaism_explain, mode given_expressions: a historical passage of a dataset document
     and up to max_items words that are forms of entries with only archaic senses."""
     name = "archaism_candidates"
-    version = "2"
+    version = "3"
 
     SUPPORTED = {"mode": ("given_expressions",)}
 
     def make(self, ctx, task, spec, doc, stratum):
-        if not allowed(doc):
+        if not main_doc(doc):
             return None
         span = units.take(spec["unit"], doc["text"], ctx.u(task["id"], "pos", doc["id"]), tuple(spec["length_words"]))
         if span is None:
@@ -399,7 +409,7 @@ class ArchaismCandidates(DetSampler):
         found, forms = [], set()
         for m in _WORD.finditer(text, span[0], span[1]):
             w = m.group()
-            if not w.islower() or w in forms or w not in arch:
+            if not w.islower() or w in forms or w not in arch or w in UNRELIABLE:
                 continue
             if w in FREQUENT and ctx.u(task["id"], "frequent", doc["id"], w) >= FREQUENT[w]:
                 continue                        # keep "jest" from filling the task
@@ -474,8 +484,7 @@ class SenseTeacher(TeacherGenerator):
     route = "teacher"
     max_output_tokens = 60
     SUPPORTED = {"include_correct": (True,), "explain": (False,)}
-    checks = ("only sources allowed for redistribution are sent",
-              "two requests (sense orders and wordings differ) name the same sense; unclear or a disagreement "
+    checks = ("two requests (sense orders and wordings differ) name the same sense; unclear or a disagreement "
               "rejects; none skips (the instance promised the correct sense)")
     limitations = ("silver: two runs of the same teacher, no independent judge",
                    "the candidates are all senses of the word in Wiktionary (2-5); a sense missing there is 'none' "
@@ -488,7 +497,6 @@ class SenseTeacher(TeacherGenerator):
         return list(inst["input"]["senses"])
 
     def requests(self, inst):
-        check_allowed(self.pool, inst)
         ids = self._order(inst)
         s = inst["input"]["senses"]
         a = fill(SENSE_A, word=inst["input"]["word"], text=inst["input"]["text"], senses=_numbered([s[i] for i in ids]))
@@ -528,8 +536,12 @@ REL_A = """In the Czech sentence below, look at the word „{word}“ and the me
 Here are {relation} that the Czech Wiktionary lists for the word in its various senses:
 {items}
 
-Which of them are {relation} of „{word}“ in exactly the meaning it has in this sentence? Ignore the
-grammatical form; list only words from the list, copied exactly. An empty list is fine.
+Which of them are {relation} of „{word}“ in exactly the meaning it has in this sentence? Keep a
+candidate only if it could stand in this sentence for the word (inflected as needed) with the same
+meaning and the same style. Leave out candidates that belong to another sense of the word, broader
+or narrower terms, and diminutive, expressive, colloquial or slang words when the sentence is
+neutral. For antonyms, keep only true opposites of this meaning. Ignore the grammatical form; list
+only words from the list, copied exactly. An empty list is fine.
 
 SENTENCE: {text}
 
@@ -539,8 +551,10 @@ REL_B = """Sentence: {text}
 Word: „{word}“. Candidate {relation} from Wiktionary (for different senses of the word):
 {items}
 
-Keep only the candidates that fit the sense of „{word}“ used in this sentence (form does not matter).
-Copy them exactly from the list; return an empty list if none fits.
+Keep only the candidates that fit the sense of „{word}“ used in this sentence (form does not matter):
+words that could replace it here without changing the meaning or the style (no other senses, no
+broader or narrower terms, no diminutive, expressive or colloquial words in a neutral sentence; for
+antonyms only true opposites). Copy them exactly from the list; return an empty list if none fits.
 
 JSON: {"items": ["..."]}"""
 
@@ -548,13 +562,12 @@ JSON: {"items": ["..."]}"""
 class RelationFitTeacher(TeacherGenerator):
     """lex.lexical_relations, route teacher: the Wiktionary candidates both runs keep."""
     name = "relation_fit_teacher"
-    version = "1"
-    prompt_version = "relfit-1"
+    version = "2"
+    prompt_version = "relfit-2"
     route = "teacher"
     max_output_tokens = 200
     SUPPORTED = {"relation": ("synonym", "antonym"), "form": ("lemma",)}
-    checks = ("only sources allowed for redistribution are sent",
-              "every kept item is a Wiktionary candidate of the word (copied exactly); the items are those both "
+    checks = ("every kept item is a Wiktionary candidate of the word (copied exactly); the items are those both "
               "runs (candidate orders and wordings differ) keep, in Wiktionary order, cut to n_items; an empty "
               "intersection skips")
     limitations = ("the candidates are Wiktionary's lists (incomplete); the teacher adds no words",
@@ -567,7 +580,6 @@ class RelationFitTeacher(TeacherGenerator):
         return list(inst["strata"]["wiktionary"]["candidates"])
 
     def requests(self, inst):
-        check_allowed(self.pool, inst)
         c = self._cands(inst)
         rel = REL_EN[inst["parameters"]["relation"]]
         kw = {"word": inst["input"]["word"], "text": inst["input"]["text"], "relation": rel}
@@ -620,9 +632,10 @@ entry „{title}“. Wiktionary defines the entry as:
    ("unclear").
 2. If it is used in a defined meaning, give the number of that definition and explain in Czech what
    the expression means in this sentence: at most 12 words, a rephrasing of the definition adapted
-   to the sentence (you may inflect it to fit). Use the words of the definition where possible. Do
-   not add origins, history, examples or any facts that are neither in the definition nor in the
-   sentence, and do not repeat the expression itself.
+   to the sentence (you may inflect it to fit). Use the words of the definition where possible.
+   Explain what the expression means, not what the sentence says: no names, numbers or other
+   details taken from the sentence. Do not add origins, history, examples or any facts that are not
+   in the definition, and do not repeat the expression itself.
 
 SENTENCE: {text}
 
@@ -639,14 +652,13 @@ class PhraseExplainTeacher(TeacherGenerator):
     """lex.expression_explain, route teacher: an explanation in context grounded in the Wiktionary
     definition."""
     name = "phrase_explain_teacher"
-    version = "1"
-    prompt_version = "phrase-1"
+    version = "2"
+    prompt_version = "phrase-2"
     route = "teacher"
     max_output_tokens = 200
     SUPPORTED = {"mode": ("explain",), "given": (True,)}
     MAX_NEW = 0.5
-    checks = ("only sources allowed for redistribution are sent",
-              "use 'defined' (literal or unclear uses are skipped); the definition number exists",
+    checks = ("use 'defined' (literal or unclear uses are skipped); the definition number exists",
               "vyznam 1-12 words, not the expression, Czech letters only; it shares at least one content-word stem "
               "with the chosen definition and at most half of its content-word stems are in neither the "
               "definition, the sentence nor the expression")
@@ -664,7 +676,6 @@ class PhraseExplainTeacher(TeacherGenerator):
         return out
 
     def request(self, inst):
-        check_allowed(self.pool, inst)
         defs = self._defs(inst)
         if not defs:
             raise Skip("the Wiktionary entry has no usable definition")
@@ -716,7 +727,8 @@ class PhraseExplainTeacher(TeacherGenerator):
 
 # Words of a gloss that describes the form ("genitiv plurálu slova bratr"), not the meaning.
 GRAMMAR_TERMS = ("nominativ", "genitiv", "dativ", "akuzativ", "vokativ", "instrumentál", "plurál",
-                 "singulár", "infinitiv", "tvar ", "tvaru", "tvarem")
+                 "singulár", "infinitiv", "tvar ", "tvaru", "tvarem", "spojka", "spojky", "souřadicí ",
+                 "podřadicí ", "částice ", "vyjadřuje", "vyjadřující", "modifikuje")
 
 
 def gloss_problems(g: str, definition: str, text: str, expr: str, max_new: float) -> list[str]:
@@ -732,6 +744,10 @@ def gloss_problems(g: str, definition: str, text: str, expr: str, max_new: float
     gram = sorted({w for w in gw if (w + " ").startswith(GRAMMAR_TERMS)})
     if gram:
         p.append(f"the explanation describes a grammatical form ({', '.join(gram)}), not the meaning")
+    dw = {w.casefold() for w in words(definition)}
+    leaked = [w for w in words(g)[1:] if w[:1].isupper() and w.casefold() not in dw and w in words(text)]
+    if leaked:
+        p.append(f"the explanation takes names from the sentence ({', '.join(leaked[:3])}); explain the meaning only")
     bad = foreign_letters(g, text + " " + definition)
     if bad:
         p.append(f"letters of another script: {''.join(bad)}")
@@ -750,8 +766,10 @@ each word.
 
 For each word, decide which archaic sense it has in this text and explain it in contemporary Czech
 as it is meant here: at most 12 words, a rephrasing of the definition adapted to the context (you
-may inflect it). Use the words of the definition where possible; do not add origins or facts. If
-none of the listed senses fits the word in this text, give "sense": null.
+may inflect it). Use the words of the definition where possible; do not add origins or facts, and
+do not describe the word grammatically ("spojka", "tvar slova ..."): give its meaning. If the word
+is used here in a meaning that is not one of the listed senses (for example in its current meaning,
+or as another word with the same spelling), give "sense": null.
 
 TEXT:
 <<<
@@ -770,13 +788,12 @@ PERIOD_EN = {"pre1800": "time before 1800", "1800-1849": "first half of the 19th
 class ArchaismGlossTeacher(TeacherGenerator):
     """hist.archaism_explain, given_expressions: glosses grounded in Wiktionary's archaic senses."""
     name = "archaism_gloss_teacher"
-    version = "1"
-    prompt_version = "archgloss-1"
+    version = "2"
+    prompt_version = "archgloss-2"
     max_output_tokens = 500
     SUPPORTED = {"mode": ("given_expressions",)}
     MAX_NEW = 0.5
-    checks = ("only sources allowed for redistribution are sent",
-              "one item per given word, in order; sense from that word's archaic Wiktionary senses (a word with "
+    checks = ("one item per given word, in order; sense from that word's archaic Wiktionary senses (a word with "
               "no fitting sense skips the record)",
               "vyznam 1-12 words, not the word itself; it shares a content-word stem with the chosen definition "
               "(or is one of its words) and adds at most half new content stems")
@@ -804,7 +821,6 @@ class ArchaismGlossTeacher(TeacherGenerator):
         return out
 
     def request(self, inst):
-        check_allowed(self.pool, inst)
         senses = self._senses(inst)
         if any(not s for s in senses):
             raise Skip("a given word has no archaic Wiktionary definition")

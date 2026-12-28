@@ -12,7 +12,8 @@ final #142 benchmark should run on the final prompts, so these eight routes were
   routes, validation split, allowed sources). The case sets are now excluded from every pool
   (`benchmark/extra_exclusions.yaml`), so the evaluation config
   [`configs/generation/w2q66_routes.yaml`](../../../configs/generation/w2q66_routes.yaml) uses the
-  new run key `case_set` (only with `purpose: heldout_evaluation`, `mode: smoke`), and the instances
+  run key `evaluates_benchmarks: [teacher-routes-0.1]` (only with `purpose: heldout_evaluation`;
+  the runs themselves used an equivalent earlier `case_set` key, replaced by main's mechanism), and the instances
   are copied from the pilot run with `scripts/teacher_routes_bench.py seed-cases` (checked against
   the case manifest's input hashes). A changed sampler (`answer_passage` 3) therefore does not change
   the cases.
@@ -36,7 +37,7 @@ final #142 benchmark should run on the final prompts, so these eight routes were
 | `hist.modernize` | `modernize` | 4 → 5 | mod-2 → mod-4 | what to change (spelling, -ti infinitives, archaic forms, obsolete words by exact equivalents) and what not (no lexical substitution, abbreviations kept, verse kept, unknown words kept); other scripts and letter-case glitches rejected |
 | `rw.paraphrase` | `paraphrase_teacher` | 2 → 3 | paraphrase-1 → paraphrase-2 | existing words only, keep the original wording when unsure; letter-case glitches rejected |
 | `rw.simplify` | `simplify_teacher` | 2 → 3 | simplify-1 → simplify-2 | explanations only when certainly correct; names kept; letter-case glitches rejected |
-| `sum.abstractive` | `summary` | 4 → 5 | sum-2 → sum-3 | relations kept (who did what, accusation ≠ fact); commentary openers ("Text popisuje"), other scripts / Polish letters and letter-case glitches rejected |
+| `sum.abstractive` | `summary` | 5 → 6 | sum-3 → sum-4 | relations kept (who did what, accusation ≠ fact); commentary openers ("Text popisuje"), other scripts / Polish letters and letter-case glitches rejected |
 | `ret.query_generate` | `query_bundle` | 7 → 8 | bundle-6 → bundle-7 | a query pointing at the passage is rejected; such forms, a follow-up repeating the context's names, a context naming none of the query's names and an underspecified form equal to the follow-up are left out |
 
 Other version changes of the PR: `ner_teacher` 5, `custom_entities_teacher` 2, `coref_teacher` 4

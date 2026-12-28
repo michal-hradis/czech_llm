@@ -21,6 +21,8 @@
 #   REVISION    HF revision to load (record it as model_revision in the runner config)
 #   API_KEY_ENV name of an env var holding a key the server should require (optional)
 #   VLLM        the vllm executable, default `vllm` (e.g. "uvx vllm" or a venv path)
+#   SERVER_RECORD  optional path: write a JSON server record there (host, GPUs, model, ...), which the
+#               teacher benchmark uses for GPU-hours (scripts/teacher_routes_bench.py run --server-record)
 # Extra arguments are passed to `vllm serve` (e.g. --reasoning-parser qwen3, --no-enable-prefix-caching).
 #
 # The server binds to 127.0.0.1 only. Stop it (Ctrl-C) when you are done.
@@ -58,4 +60,15 @@ if [[ -n "${API_KEY_ENV:-}" ]]; then
 fi
 
 echo "CUDA_VISIBLE_DEVICES=$GPUS $VLLM ${args[*]} $*" | sed 's/--api-key [^ ]*/--api-key ***/' >&2
+if [[ -n "${SERVER_RECORD:-}" ]]; then
+    gpu_type=$(nvidia-smi --query-gpu=name --format=csv,noheader -i "${GPUS%%,*}" 2>/dev/null || echo unknown)
+    mkdir -p "$(dirname "$SERVER_RECORD")"
+    cat > "$SERVER_RECORD" <<EOF
+{"host": "$(hostname)", "gpus": $n_gpus, "gpu_ids": "$GPUS", "gpu_type": "$gpu_type", "tp": $TP, "dp": $DP,
+ "model": "$MODEL", "served_model_name": "${SERVED_NAME:-$MODEL}", "revision": "${REVISION:-}",
+ "quantization": "${QUANT:-}", "dtype": "$DTYPE", "port": $PORT, "max_model_len": $MAX_LEN,
+ "started": "$(date -Is)"}
+EOF
+    echo "server record: $SERVER_RECORD" >&2
+fi
 CUDA_VISIBLE_DEVICES="$GPUS" exec $VLLM "${args[@]}" "$@"
