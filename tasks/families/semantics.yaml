@@ -705,7 +705,14 @@ tasks:
         boundaries into one part per query's evidence, plus BM25 negatives; one part removed in
         20 % (its exact evidence in no other passage). Answerability is the teacher's judgment
         from the presented passages (silver); construction mismatches and uncited parts are
-        diagnostics. No judge yet.
+        diagnostics. Bridge, comparison and temporal routes (#35, multi_hop_pair +
+        multi_hop_teacher, then multi_hop_from_pair + grounded_answer_teacher): linked Wikipedia
+        passage pairs (a title mention and the linked article's lead; two BM25-similar leads), a
+        teacher question with an exact quote from each passage and lexical checks that one passage
+        does not suffice (the bridge entity unnamed, the answer absent from passage 1; both
+        entities named; year arithmetic); an independent grounded answer over the pair plus BM25
+        and same-entity distractors must agree (else skipped); in 20 % one pair passage is removed
+        and the answer must be null. Conflicting evidence is not generated.
       resources: [teacher_llm, judge_llm, retriever]
     validation:
       evaluation: {approach: [silver]}

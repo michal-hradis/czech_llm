@@ -26,9 +26,9 @@ See docs/generation_rag.md.
 
 from __future__ import annotations
 
-from . import evidence, expansion, facets, focused, queries, search, search_ext, selection, topics
+from . import evidence, expansion, facets, focused, multihop, queries, search, search_ext, selection, topics
 
-MODULES = (queries, search, search_ext, evidence, focused, expansion, facets, selection, topics)
+MODULES = (queries, search, search_ext, evidence, multihop, focused, expansion, facets, selection, topics)
 
 SAMPLERS = {k: v for m in MODULES for k, v in m.SAMPLERS.items()}
 GENERATORS = {k: v for m in MODULES for k, v in m.GENERATORS.items()}

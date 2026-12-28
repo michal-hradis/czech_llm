@@ -185,7 +185,8 @@ class SourcePool:
 
     @classmethod
     def from_dataset(cls, dataset_version: str, exclusions: Exclusions, splits: Iterable[str] = ("train",),
-                     sources: Iterable[str] | None = None, dataset_dir: Path | None = None) -> "SourcePool":
+                     sources: Iterable[str] | None = None, dataset_dir: Path | None = None,
+                     redistribution: Iterable[str] | None = None) -> "SourcePool":
         root = (dataset_dir or DATASET_DIR) / dataset_version
         if exclusions.dataset_version != dataset_version:
             raise ExclusionError(f"exclusions are for dataset {exclusions.dataset_version}, not {dataset_version}")
@@ -200,6 +201,7 @@ class SourcePool:
                 raise ExclusionError(f"dataset build {build_sha[:12]} differs from the one the benchmark "
                                      f"was built from ({exclusions.dataset_build_sha256[:12]})")
         keep = set(sources) if sources else None
+        red = set(redistribution) if redistribution else None
         if exclusions.projected:
             check_projection(root, exclusions)
 
@@ -208,7 +210,8 @@ class SourcePool:
                 with gzip.open(root / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
                     for line in f:
                         d = json.loads(line)
-                        if keep is None or d["source"] in keep:
+                        if (keep is None or d["source"] in keep) and \
+                                (red is None or (d.get("license") or {}).get("redistribution") in red):
                             yield d
         base = json.loads(build.read_text(encoding="utf-8")).get("base") if build.exists() else None
         return cls(read(), exclusions, splits, dataset_version, build_sha, base)

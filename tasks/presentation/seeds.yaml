@@ -230,10 +230,11 @@ seeds:
     3: {when: {mode: [need_facets]}}
   ret.query_expansion:
     0: {when: {expansion_type: [historical_vocabulary]}}
-    1: {exclude: "inflected_forms (not generated); names the query in the instruction"}
+    1: {exclude: "names the query in the instruction (the input holds it); inflected_forms uses seed 5"}
     2: {when: {expansion_type: [synonyms, mixed]}, states: [max_items]}
     3: {when: {expansion_type: [related_entities]}}
     4: {when: {expansion_type: [synonyms]}}
+    5: {when: {expansion_type: [inflected_forms]}}
   ret.query_rewrite:
     0: {when: {goal: [retrieval_keywords, clarity]}}
     1: {when: {goal: [spelling]}}

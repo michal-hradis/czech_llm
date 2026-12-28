@@ -32,14 +32,16 @@ from __future__ import annotations
 
 from czech_bench.cases import period_group
 from czech_bench.silver import terms
+from czech_bench.text import words
 
+from .. import lexres
 from ..anchor import find
 from ..answers import parse_json
-from ..interfaces import Reject, Skip, TeacherGenerator
+from ..interfaces import LocalGenerator, Reject, Sampler, Skip, TeacherGenerator, configured_values
 from ..schema import item_id, make_instance, source_ref
 from ..teacher_tasks import JSON_FORMAT, SYSTEM_JSON, _prepare_index, fill
 from .common import context_source, one_line
-from .queries import EXPANSION_EN, ExpansionFromBundle, clean_expressions
+from .queries import EXPANSION_EN, ExpansionFromBundle, clean_expressions, in_query
 
 REF_FIELD = "expansion@reference"
 
@@ -107,39 +109,91 @@ relevant to the query, some are not. Collect from these passages at most {max_it
 that would help the user find more relevant documents: {kind}.
 
 Rules:
-- Copy every expression exactly as it is written in one of the passages (with its old spelling,
-  inflection or variant form) and give the number of that passage. Do not add expressions that
-  are not in the passages, and do not copy obvious OCR errors.
-- Each expression stands for a key term or name of the query: the same thing, its older or
-  variant name or spelling, another of its forms, or a closely related term. Not a word that
-  merely occurs in a passage about something else.
+- Copy every expression exactly as it is written in one of the passages (with its old spelling or
+  variant form) and give the number of that passage. Do not add expressions that are not in the
+  passages, and do not copy obvious OCR errors.
+- For every expression give "term": the word or phrase of the query it stands for, copied from
+  the query, and "relation", one of:
+  "synonymum" (another word or name for exactly the same thing in this meaning),
+  "starší výraz" (an older or historical word or name for the same thing),
+  "starší pravopis" (the same word in an older spelling),
+  "související" (a closely related entity or term a relevant document would mention).
+- Not another grammatical form of the query word (no other case or number: those are found
+  separately), not a broader or narrower topic, and not a word that merely occurs in a passage
+  about something else. The meaning in the passage must be the meaning of the query term.
 - At most 4 words each, all different, none already in the query.
-- If the passages contain no such expression, return an empty list.
+- If the passages contain no such expression, return an empty list. This is a common and correct
+  answer.
 
 QUERY: {query}
 
 PASSAGES:
 {passages}
 
-JSON: {"expressions": [{"expression": "...", "passage": 1}]}"""
+JSON: {"expressions": [{"expression": "...", "passage": 1, "term": "...", "relation": "synonymum"}]}"""
+RELATIONS = ("synonymum", "starší výraz", "starší pravopis", "související")
+# expansion_type -> the relations that serve it
+RELATIONS_FOR = {"synonyms": ("synonymum",), "historical_vocabulary": ("starší výraz", "starší pravopis"),
+                 "related_entities": ("související",), "mixed": RELATIONS}
+HISTORICAL_RELATIONS = ("starší výraz", "starší pravopis")
+
+
+def _fold(w: str) -> str:
+    from czech_bench.text import strip_diacritics
+    return strip_diacritics(w.casefold())
+
+
+def same_word(a: str, b: str) -> bool:
+    """`a` and `b` are forms of one word (or a word and its derivative: Visconti / Viscontiův):
+    the same MorfFlex lemma when the lexicon knows both, else lengths within three letters and a
+    shared prefix of all but the last two letters of the shorter word (at least three), diacritics
+    ignored (kino / kina, Visconti / Viscontiův; not kino / kinematograf)."""
+    from ..det import inflect as infl
+    if infl.available():
+        la = {lexres_raw(x) for x, _ in infl.lex().analyze(a)}
+        lb = {lexres_raw(x) for x, _ in infl.lex().analyze(b)}
+        if la and lb:
+            return bool(la & lb)
+    fa, fb = _fold(a), _fold(b)
+    short, long_ = (fa, fb) if len(fa) <= len(fb) else (fb, fa)
+    return len(long_) - len(short) <= 3 and long_.startswith(short[:max(3, len(short) - 2)])
+
+
+def lexres_raw(lemma: str) -> str:
+    from ..det import inflect as infl
+    return infl.lex().raw(lemma)
+
+
+def form_of_term(expr: str, term: str) -> bool:
+    """Every content word of the expression is a form of a word of the term (another case or
+    number of the query words, not an expansion)."""
+    ews = [w for w in words(expr) if w.isalpha()]
+    tws = [w for w in words(term) if w.isalpha()]
+    return bool(ews) and all(any(same_word(e, t) for t in tws) for e in ews)
 
 
 class ExpansionCorpusTeacher(TeacherGenerator):
     name = "expansion_corpus_teacher"
-    version = "2"
-    prompt_version = "expansion-corpus-1"
-    max_output_tokens = 600
+    version = "3"
+    prompt_version = "expansion-corpus-2"
+    max_output_tokens = 700
     SUPPORTED = {"expansion_type": ("synonyms", "related_entities", "historical_vocabulary", "mixed")}
-    checks = ("a list of at most max_items items {expression, passage}",
+    checks = ("a list of at most max_items items {expression, passage, term, relation}",
               "kept only if attested: anchor.find locates it in a passage exactly (case-sensitive, word "
               "boundaries, punctuation kept; only whitespace and OCR line-break hyphenation may differ); the "
               "source text and offsets are recorded in support and validation repeats the test",
               "not already in the query, at most 4 words, Latin script, all different (else left out)",
+              "grounding (else left out with a note): the term is a word or phrase of the query; the relation is one "
+              "the expansion_type asks for (synonyms: synonymum; historical_vocabulary: starší výraz, starší "
+              "pravopis; related_entities: související; mixed: any); not a form of the term (the same MorfFlex "
+              "lemma, or a shared stem) unless an older spelling; an older word or spelling is attested in a "
+              "historical (pre-1945) passage",
               "proposed expressions of which none survives: skipped; an explicit empty list: kept only for the "
               "instances marked keep_empty (empty_keep_share), else skipped")
     diagnostics = ("an expression attested in another passage than the one named; words not in the pool lexicon",)
-    limitations = ("attestation proves the form occurs in the collection, not that it means the same as the query "
-                   "term (the relation is the teacher's; no judge)",
+    limitations = ("attestation and the checks prove the form occurs in the collection with a declared relation to "
+                   "a query term, not that it means the same as the query term (the relation is the teacher's; no "
+                   "judge)",
                    "the passages are BM25 hits for the query: historical texts that share no term with the query "
                    "are found only through the terms they share")
 
@@ -155,6 +209,12 @@ class ExpansionCorpusTeacher(TeacherGenerator):
                 out.append((item_id(s["doc_id"], s["start"], s["end"]), text))
         return out
 
+    def historical(self, inst) -> set[str]:
+        """Item ids of the reference passages from historical documents (period group)."""
+        return {item_id(s["doc_id"], s["start"], s["end"]) for s in inst["sources"]
+                if s["role"] == "reference" and s["field"].startswith(REF_FIELD)
+                and period_group(s.get("period")) == "historical"}
+
     def request(self, inst):
         p = inst["parameters"]
         shown = "\n\n".join(f"[{i + 1}] {t}" for i, (_, t) in enumerate(self.passages(inst)))
@@ -164,35 +224,64 @@ class ExpansionCorpusTeacher(TeacherGenerator):
                 "response_format": JSON_FORMAT, "max_output_tokens": self.max_output_tokens,
                 "temperature": self.temperature}
 
+    def _grounded(self, x: dict, e: str, query: str, etype: str) -> tuple[str, str] | None:
+        """(term, relation) of a proposed expression, or None (left out, with a note) when it is
+        not grounded in a query term with a relation the expansion type asks for."""
+        rel, term = x.get("relation"), x.get("term")
+        if rel not in RELATIONS:
+            self.note(f"diagnostic: left out: {e!r} has no valid relation ({rel!r})")
+            return None
+        if rel not in RELATIONS_FOR[etype]:
+            self.note(f"diagnostic: left out: {e!r} is {rel!r}, not asked for by {etype}")
+            return None
+        if not isinstance(term, str) or not term.strip() or not in_query(term, query):
+            self.note(f"diagnostic: left out: {e!r}: its term {term!r} is not in the query")
+            return None
+        if rel != "starší pravopis" and form_of_term(e, term):
+            self.note(f"diagnostic: left out: {e!r} is a form of the query term {term!r}")
+            return None
+        return term.strip(), rel
+
     def parse(self, inst, output):
         d, notes = parse_json(output)
         for n in notes:
             self.note(n)
         xs = d.get("expressions")
         if not isinstance(xs, list):
-            raise Reject('"expressions" must be a list of {"expression": "...", "passage": number}')
+            raise Reject('"expressions" must be a list of {"expression": "...", "passage": number, "term": "...", '
+                         '"relation": "..."}')
         mx = int(inst["parameters"].get("max_items", 8))
         if len(xs) > mx:
             raise Reject(f"{len(xs)} expressions, at most {mx} allowed")
+        query, etype = inst["input"]["query"], inst["parameters"]["expansion_type"]
         ps = self.passages(inst)
-        named, raw = [], []
+        hist = self.historical(inst)
+        named, raw, meta = [], [], []
         for x in xs:
-            e = x.get("expression") if isinstance(x, dict) else x
+            x = x if isinstance(x, dict) else {"expression": x}
             try:
-                e = one_line(e, "expression")
+                e = one_line(x.get("expression"), "expression")
             except Reject as err:
                 self.note(f"diagnostic: left out: {err}")
                 continue
             raw.append(e)
-            named.append(x.get("passage") if isinstance(x, dict) else None)
-        kept = clean_expressions(raw, inst["input"]["query"], self.note, self.pool)
+            named.append(x.get("passage"))
+            meta.append(x)
+        kept = clean_expressions(raw, query, self.note, self.pool)
         items, support = [], []
         for e in kept:
-            want = named[raw.index(e)]
+            i = raw.index(e)
+            g = self._grounded(meta[i], e, query, etype)
+            if g is None:
+                continue
+            want, (term, rel) = named[i], g
             hit = {i: find(t, e) for i, (_, t) in enumerate(ps)}
             hit = {i: occ for i, occ in hit.items() if occ}
+            if rel in HISTORICAL_RELATIONS:
+                hit = {i: occ for i, occ in hit.items() if ps[i][0] in hist}
             if not hit:
-                self.note(f"diagnostic: left out: {e!r} is not in the passages verbatim")
+                where = "in a historical passage" if rel in HISTORICAL_RELATIONS else "in the passages"
+                self.note(f"diagnostic: left out: {e!r} is not {where} verbatim")
                 continue
             try:
                 k = int(want) - 1
@@ -203,10 +292,11 @@ class ExpansionCorpusTeacher(TeacherGenerator):
                 self.note(f"diagnostic: {e!r} is in passage {k + 1}, not {want}")
             a, b = hit[k][0]
             items.append(e)
-            support.append({"source_id": ps[k][0], "start": a, "end": b, "text": ps[k][1][a:b]})
+            support.append({"source_id": ps[k][0], "start": a, "end": b, "text": ps[k][1][a:b], "term": term,
+                            "relation": rel})
         if xs and not items:
-            raise Skip("none of the proposed expressions is attested and valid (a failed generation, not an empty "
-                       "answer)")
+            raise Skip("none of the proposed expressions is attested, grounded and valid (a failed generation, not "
+                       "an empty answer)")
         if not xs and not (inst.get("strata") or {}).get("keep_empty"):
             raise Skip("an empty answer, not kept (empty_keep_share)")
         return {"items": items, "ordered": False, "support": support}
@@ -220,8 +310,176 @@ class ExpansionCorpusTeacher(TeacherGenerator):
             t = ps.get(sup.get("source_id")) if isinstance(sup, dict) else None
             if t is None or (sup["start"], sup["end"]) not in find(t, e) or t[sup["start"]:sup["end"]] != sup["text"]:
                 p.append(f"{e!r} is not attested at its supporting span")
+                continue
+            rel = sup.get("relation")
+            if rel not in RELATIONS_FOR[rec["parameters"]["expansion_type"]] or \
+                    not in_query(sup.get("term") or "", rec["input"]["query"]):
+                p.append(f"{e!r}: relation {rel!r} or term {sup.get('term')!r} does not fit the query and type")
+            elif rel in HISTORICAL_RELATIONS and sup["source_id"] not in self.historical(rec):
+                p.append(f"{e!r}: an older expression not attested in a historical passage")
         return p
 
 
 SAMPLERS = {s.name: s for s in (ExpansionCorpusFromBundle(),)}
 GENERATORS = {g.name: g for g in (ExpansionCorpusTeacher,)}
+
+
+# ============================================================================ inflected forms (MorfFlex)
+#
+# ret.query_expansion with expansion_type inflected_forms (route morfflex): the query is a noun
+# phrase of a UD treebank sentence in its base form (nominative singular; nominative plural of a
+# plurale tantum), the target every other standard form MorfFlex generates for it (singular and
+# plural cases; proper names: singular only), in paradigm order (1st-7th case, singular then
+# plural), each form once. A search for "nový zákon" then also matches "nového zákona", "novým
+# zákonům". The phrase and its MorfFlex lemmas come from czech_gen.det.inflect (UD lemma and
+# features, homonymous lemmas only when they give the same forms); a cell MorfFlex cannot
+# generate unambiguously drops the whole phrase. Deterministic (tool): no teacher.
+
+def _cell(words: list, number: str, case: str) -> list[str] | None:
+    """Every standard form of the phrase in a cell (MorfFlex marks "-" and "1": a search matches
+    variants too, so a "1" variant such as the genitive "zákonu" is included, unlike in
+    morph.inflect); [] when the head has no form in the number, None when a word has no basic
+    form there, homonymous lemmas disagree, or there are more than four combinations."""
+    import itertools
+    from ..det import inflect as infl
+    head = next(w for w in words if w[0] == "N")
+    if not any(infl.noun_cands(lem, number) for lem in head[1]):
+        return []
+    genders = {infl.noun_gender(lem) for lem in head[1]}
+    if len(genders) != 1 or None in genders:
+        return None
+    gender = genders.pop()
+    per_word = []
+    for kind, ids in words:
+        out = None
+        for lem in ids:
+            c = infl.noun_cands(lem, number, case) if kind == "N" else infl.adj_cands(lem, gender, number, case)
+            if not any(t[14] == "-" for _, t in c):
+                return None
+            forms = sorted({f for f, t in c if t[14] in lexres.STANDARD_VARIANTS}, key=infl.czech_key)
+            if out is not None and forms != out:
+                return None
+            out = forms
+        per_word.append(out)
+    combos = [" ".join(x) for x in itertools.product(*per_word)]
+    return combos if len(combos) <= 4 else None
+
+
+def inflected_forms(words: list, pos: str) -> list[str] | None:
+    """Every standard form of the phrase except its base form, in paradigm order (cases 1-7
+    without the vocative, singular then plural; proper names singular only), each once; None
+    when a cell is uncertain (_cell)."""
+    from ..det import inflect as infl
+    base = infl.phrase_base(words)
+    if base is None:
+        return None
+    out = []
+    for number in ("S",) if pos == "proper_name" else ("S", "P"):
+        for case in "1234567":
+            if case == "5":
+                continue                # the vocative is not a form a document is searched by
+            forms = _cell(words, number, case)
+            if forms is None:
+                return None
+            out += [f for f in forms if f not in out and f != base]
+    return out
+
+
+class ExpansionInflectUd(Sampler):
+    """A noun phrase (common noun with 0-2 agreeing adjectives, or a proper name) of a UD
+    treebank sentence as the query of ret.query_expansion inflected_forms."""
+    name = "expansion_inflect_ud"
+    version = "1"
+    KINDS = ("noun_phrase", "proper_name")
+
+    def check_spec(self, task, spec):
+        from ..sample import SpecError
+        bad = [k for k in (spec.get("phrase_kinds") or {}) if k not in self.KINDS]
+        vals = configured_values(spec, task, "expansion_type") or []
+        if bad or any(v != "inflected_forms" for v in vals):
+            raise SpecError(f"{task['id']}: {self.name} generates expansion_type inflected_forms of phrase_kinds "
+                            f"{list(self.KINDS)}")
+
+    def make(self, ctx, task, spec, doc, stratum):
+        from ..det import inflect as infl, ud
+        sents = ud.sentences(doc)
+        if not sents or not infl.available():
+            return None
+        rng = ctx.rng(task["id"], "phrase", doc["id"])
+        kinds = spec.get("phrase_kinds") or {"noun_phrase": 2, "proper_name": 1}
+        pos = rng.choices(list(kinds), weights=list(kinds.values()))[0]
+        mx = int(ctx.parameters(task, spec, doc).get("max_items", 15))
+        order = list(range(len(sents)))
+        rng.shuffle(order)
+        for si in order[:30]:
+            span, _ = sents[si]
+            toks = infl.sentence_tokens(doc, span)
+            if toks is None:
+                continue
+            cands = infl.candidates(toks, pos)
+            rng.shuffle(cands)
+            for c in cands:
+                base = infl.phrase_base(c["words"])
+                if not base or not infl.lo_hi(spec, base):
+                    continue
+                forms = inflected_forms(c["words"], pos)
+                if not forms or not 2 <= len(forms) <= mx:
+                    continue
+                plan = {"offsets": [[toks[k]["start"], toks[k]["end"]] for k in c["toks"]], "words": c["words"],
+                        "base": base, "pos": pos}
+                params = {**ctx.parameters(task, spec, doc), "expansion_type": "inflected_forms", "max_items": mx}
+                derived = [{"field": "query", "kind": "generated", "method": "deterministic", "generator": self.name,
+                            "generator_version": self.version, "from": ["context"],
+                            "rule": "the phrase of the context sentence in its base form (MorfFlex)"}]
+                return make_instance(task_id=task["id"], parameters=params, input={"query": base},
+                                     sources=[source_ref(doc, span, "context", "context")], sampler=self.info(),
+                                     seed=ctx.seed, derived=derived,
+                                     strata={**stratum, "route": "morfflex", "inflect": plan})
+        return None
+
+
+class ExpansionInflectMorfflex(LocalGenerator):
+    """The phrase's other standard forms from MorfFlex; validation re-derives the phrase from the
+    treebank sentence and regenerates every form."""
+    name = "expansion_inflect_morfflex"
+    version = "1"
+    method = "tool"
+    route = "morfflex"
+    SUPPORTED = {"expansion_type": ("inflected_forms",)}
+
+    @property
+    def tools(self):
+        from ..det import inflect as infl
+        return {"lexicon": lexres.provenance("morfflex") if infl._LEX is None else "synthetic test lexicon",
+                "annotation": "UD Czech treebanks (manual lemmas and features)"}
+
+    def target(self, inst):
+        from ..det import inflect as infl
+        if not infl.available():
+            raise Reject("MorfFlex is not installed (czech-gen resources fetch morfflex)")
+        plan = (inst.get("strata") or {}).get("inflect") or {}
+        src = next(s for s in inst["sources"] if s["role"] == "context")
+        toks = infl.sentence_tokens(self.pool.get(src["doc_id"]), (src["start"], src["end"]))
+        c = infl.rederive(toks, plan, plan.get("pos")) if toks else None
+        if c is None or c["words"] != plan.get("words"):
+            raise Reject("the phrase differs from the one the treebank and MorfFlex give")
+        base = infl.phrase_base(plan["words"])
+        if base != plan.get("base") or inst["input"].get("query") != base:
+            raise Reject("the query is not the phrase's base form")
+        forms = inflected_forms(plan["words"], plan["pos"])
+        if not forms:
+            raise Reject("MorfFlex gives no unambiguous forms")
+        if len(forms) > int(inst["parameters"].get("max_items", 15)):
+            raise Reject("more forms than max_items")
+        return {"items": forms, "ordered": True}
+
+    def validate(self, rec, target):
+        try:
+            want = self.target(rec)
+        except Reject as e:
+            return [str(e)]
+        return [] if want == target else ["the forms differ from MorfFlex's"]
+
+
+SAMPLERS[ExpansionInflectUd.name] = ExpansionInflectUd()
+GENERATORS[ExpansionInflectMorfflex.name] = ExpansionInflectMorfflex

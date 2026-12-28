@@ -1626,11 +1626,13 @@ tasks:
 
   ret.query_expansion:
     empty: true
-    partition: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed]}
+    partition: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed, inflected_forms]}
     stated:
       - param: max_items
+        when: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed]}
         text: ["Uveď nejvýše {max_items} výrazů.", "Napiš maximálně {max_items} položek.", "Stačí nejvýš {max_items} výrazů."]
-    supported: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed]}
+    unstated: {max_items: "inflected_forms lists every form (max_items only bounds sampling)"}
+    supported: {expansion_type: [synonyms, related_entities, historical_vocabulary, mixed, inflected_forms]}
     input: [{field: query, kind: query}]
 
   ret.query_decompose:
@@ -1701,7 +1703,7 @@ tasks:
     partition: {}
     stated: []
     unstated: {n_passages: the input shows it}
-    supported: {reasoning: [aggregation]}     # bridge / comparison / temporal questions are not generated
+    supported: {reasoning: [aggregation, bridge, comparison, temporal]}
     input: [{field: question, kind: query}, {field: passages, kind: passages}]
     empty: true
 
@@ -1717,7 +1719,8 @@ tasks:
     partition: {}
     stated: []
     unstated: {n_passages: the input shows it}
-    input: [{field: context, kind: history}, {field: query, kind: query}, {field: passages, kind: passages}]
+    input: [{field: context, kind: history}, {field: query, kind: query}, {field: searches, kind: search_history},
+            {field: passages, kind: passages}]
 
   ret.search_request:
     partition: {}

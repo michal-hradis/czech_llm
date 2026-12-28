@@ -326,6 +326,10 @@ tasks:
 * **Resource documents.** `resource_documents: [wiktionary]` adds the Czech Wiktionary entries
   as documents of the pool, split by title hash, eligible only for tasks whose `select.source`
   names `wiktionary` ([generation_deterministic.md](generation_deterministic.md#wiktionary-gold-lexical-tasks-34)).
+* **Pool filter.** `pool: {sources: [wikipedia, wikisource, psp]}` loads only documents of those
+  sources (a smaller pool in memory). Part of the fingerprint. The licence classes a hosted
+  teacher may see are the run-level `redistribution: [allowed]` (czech_gen/policy.py), also applied
+  while loading.
 * **Batches.** `sample --n-scale f` samples `ceil(f · n)` of every task into the same run; a later
   larger factor or the full config extends it ([production.md](production.md)).
 * **Resuming.** Every step can be repeated and adds only what is missing. Lines are flushed as

@@ -29,12 +29,16 @@ Production configs are described in [production.md](production.md) and, for `pro
 | `ret.query_decompose` (`need_facets`) | teacher | `facets_from_bundle` → `facets_teacher` | `rag_facets.yaml` | prod2 (`prod2_derived.yaml`) |
 | `ret.query_clarify` | projection | `clarify_from_bundle` → `clarify_from_bundle` | `rag_query.yaml` | `prod_rag.yaml` |
 | `ret.query_expansion` (query-only) | teacher | `expansion_from_bundle` → `expansion_teacher` | `rag_query.yaml` | no (dropped) |
-| `ret.query_expansion` (corpus-informed) | teacher | `expansion_corpus_from_bundle` → `expansion_corpus_teacher` | `rag_expansion_corpus.yaml` | no |
+| `ret.query_expansion` (corpus-informed) | teacher | `expansion_corpus_from_bundle` → `expansion_corpus_teacher` | `rag_expansion_corpus.yaml`, `rag_expansion_corpus_v0.3_smoke.yaml` | no |
 | `ret.query_classify` | teacher | `classify_from_bundle` → `classify_teacher` | `rag_query.yaml` | `prod_rag.yaml` |
 | `ret.search_request` (basic) | deterministic + teacher terms | `search_request_from_bundle` (both); bundles from `search_bundle` | `rag_search.yaml` | `prod_search.yaml` |
 | `ret.search_request` (extended) | deterministic + teacher terms | `search_request_ext` (both); bundles from `search_bundle` | `rag_search_ext.yaml` | prod2 (`prod2_derived.yaml`) |
 | `ret.grounded_answer` | teacher | `grounded_from_bundle` → `grounded_answer_teacher` | `rag_evidence.yaml` | `prod_rag.yaml` |
 | `sem.multi_passage_qa` (`aggregation`) | teacher | `multi_passage_from_bundle` → `grounded_answer_teacher` | `rag_evidence.yaml` | `prod_rag.yaml` |
+| `ret.query_generate` (`multi_hop` pairs, intermediate) | teacher | `multi_hop_pair` → `multi_hop_teacher` | `rag_multihop.yaml` | no |
+| `sem.multi_passage_qa` (`bridge`, `comparison`, `temporal`) | teacher | `multi_hop_from_pair` → `grounded_answer_teacher` | `rag_multihop.yaml` | no |
+| `ret.evidence_sufficiency` (route `iterative`) | teacher | `iterative_from_pair` → `iterative_search_teacher` | `rag_iterative.yaml` | no |
+| `ret.query_expansion` (`inflected_forms`, route `morfflex`) | tool | `expansion_inflect_ud` → `expansion_inflect_morfflex` | `rag_expansion_inflect.yaml` | no |
 | `ret.evidence_sufficiency` (projection) | projection | `sufficiency_from_grounded` (both) | `rag_evidence.yaml` | `prod_rag.yaml` |
 | `ret.evidence_sufficiency` (teacher) | teacher | `sufficiency_teacher_input` → `sufficiency_teacher` | `rag_sufficiency.yaml` | prod2 (`prod2_derived.yaml`) |
 | `comp.retrieve_summarize` | teacher | `retrieve_summarize_from_relevance` → `retrieve_summarize_teacher` | `rag_selection.yaml` | prod2 (`prod2_derived.yaml`) |
@@ -47,9 +51,13 @@ their upstream in `prod_rag.yaml`; they are documented in
 [teacher_generation.md](teacher_generation.md). `ret.query_expansion` was dropped from production
 after the 1 % check (expansions mostly wrong; [production.md](production.md)).
 
-Not generated: `inflected_forms` expansion (needs MorfFlex), German queries, `doptat se` in the
-sufficiency projection, `show_selection=true`, `extract_heading`, `multi_document` focused
-summaries, bridge/comparison/temporal multi-passage reasoning.
+Not generated: German queries, `doptat se` in the sufficiency projection, `show_selection=true`,
+`extract_heading`, `multi_document` focused summaries, conflicting evidence in multi-passage
+questions, complementary evidence selection (redundant / complementary / conflicting sets).
+
+The v0.3 smoke configs of this section load only `allowed` sources (`pool: {sources: [...],
+redistribution: [allowed]}`, a run-config section that filters the pool when it is loaded and is
+part of the run fingerprint): their passages go to a hosted teacher.
 
 ## Running
 
@@ -154,7 +162,7 @@ lists at most `max_items` expressions of the requested `expansion_type` (`synony
 An expression of more than 4 words, not in Latin script, already in the query as whole words
 ("rada" is in "obecní rada", "radnice" is not) or repeated is left out with a note and the rest is
 kept. An empty list is valid. Words not in the pool lexicon (seen 3+ times in non-OCR text) are a
-note only. `inflected_forms` is refused.
+note only. `inflected_forms` is refused (route `morfflex` below).
 
 Corpus-informed route (`expansion.py`, `expansion_corpus_teacher`):
 - **Passages.** The bundle's own passage (`own_passage`, default true) plus `n_passages` (default
@@ -168,9 +176,39 @@ Corpus-informed route (`expansion.py`, `expansion_corpus_teacher`):
 - **Empty answers.** If every proposed expression fails, the instance is skipped. An explicit
   empty answer is kept only for instances marked by `empty_keep_share` (default 0.25).
 
+Grounding (prompt `expansion-corpus-2`, generator version 3): every item also names the query
+`term` it stands for and its `relation` (synonymum, starší výraz, starší pravopis, související).
+Left out with a note: a term not in the query, a relation the expansion type does not ask for
+(synonyms: synonymum; historical_vocabulary: starší výraz / pravopis; related_entities:
+související; mixed: any), a form of the term (the same MorfFlex lemma; without MorfFlex lengths
+within three letters and a shared prefix: kina for kino, Viscontiův for Visconti), unless an older
+spelling, and an older word or spelling not attested in a historical (pre-1945) passage.
+Validation repeats the relation, term and historical checks.
+
+Re-trial (`rag_expansion_corpus_v0.3_smoke.yaml`, v0.3 allowed sources, 47 instances, $0.024):
+23 accepted, 24 skipped (nothing attested and grounded, or an empty answer not kept). The new
+checks left out 28 items of a relation the type did not ask for and 5 forms of the query word
+(the earlier failure "Mattea Viscontiho", "odvodňováním lesů"). The remaining quality is still
+inadequate: historical_vocabulary is almost always empty or an inflected or older form of the query
+word itself ("hudeb", "hlasovati"), synonyms drift ("obcí" for vesnice, "mozkovna",
+"kanonýři" for kanon), and related items are often generic ("bezpečnostními složkami"). Roughly
+half of the inspected items would help a search. The route stays out of production; the
+deterministic inflected_forms route is the usable part of ret.query_expansion.
+
 Attestation proves a form occurs in the collection, not that it means the query term. In a
 comparison of 40 queries (`scripts/compare_expansion_teachers.py`), neither Gemma 4 31B nor
 Qwen3.5-397B-A17B was reliable for query-only historical vocabulary.
+
+Inflected forms (route `morfflex`, `expansion_inflect_ud` + `expansion_inflect_morfflex`,
+deterministic): the query is a noun phrase of a UD treebank sentence (a common noun with 0-2
+agreeing adjectives, or a place or person name; MorfFlex lemmas as in morph.inflect) in its base
+form; the target is every other standard form MorfFlex generates for it (marks "-" and "1", since a
+search should match standard variants too: "nového zákonu" is included), cases 1-7 without the
+vocative, singular then plural (names singular only), in paradigm order, each once. A cell
+without a basic form, homonymous lemmas that disagree or more than four combinations drop the
+phrase; more forms than `max_items` (15) are not sampled; `max_items` is not stated in the
+instruction. Smoke (`rag_expansion_inflect.yaml`, 200 records, all valid): e.g. "střední škola"
+→ "střední školy, střední škole, …, středními školami"; "Praha" → "Prahy, Praze, Prahu, Prahou".
 
 ### `ret.query_classify`
 
@@ -303,6 +341,128 @@ overlapping evidence or parts under 12 words, `min_part_words`, are skipped). Ne
 words with all requested information, or null; same teacher and quote checks as grounded answers.
 The parts come from one document, so this is aggregation over facts, not linked reasoning.
 
+### `sem.multi_passage_qa` bridge, comparison, temporal (`multihop.py`)
+
+Two passages of different Wikipedia articles that a question needs together.
+
+- **Pairs** (`multi_hop_pair`, an intermediate ret.query_generate record with `query_intent:
+  multi_hop`, not presented). `reasoning` is drawn per document (`reasonings` weights).
+  - *bridge*: article A mentions the title of article B in its text. Titles are link targets only
+    with 2-4 words, no disambiguation ("Paříž (Texas)", "Paříž, Texas") and capitalized words; a
+    mention is the title's words, consecutive, mid-sentence, each the title word plus an
+    inflectional ending (Karlem Čapkem; not Caesarovým for Caesars), matching exactly one title.
+    Passage 1 is the window of A around the mention (`pair_words`), passage 2 the lead of B; B's
+    lead must not name A.
+  - *comparison* / *temporal*: two leads of the same kind of entity: BM25 over the definition
+    terms of the first sentence (the words after "je" / "byl": "stratovulkán v Kolumbii"), the
+    first definition term shared; neither lead names the other entity (when the main words are
+    shared, as in Horní / Dolní Lhota, a distinguishing word); both with a number (comparison) or
+    a year (temporal).
+- **Teacher** (`multi_hop_teacher` v3, prompt `multi-hop-2`): question, answer (at most 12 words) and
+  a verbatim quote from each passage, or `{"question": null}` (skipped). Gates (retry): quotes
+  located, one from each passage; a one-line question ending with "?", no reference to the
+  passages, no demonstrative or "uvedený / zmíněný" pointing at them, Latin script, every
+  lower-case word in the pool lexicon (only for a lexicon of 20k+ forms). Bridge: the question
+  does not name B, the passage-1 quote mentions B, the answer is not in passage 1 (as a string or
+  all its numbers) and comes from the passage-2 quote (its numbers, or a shared word stem).
+  Comparison and temporal: the question names both entities; temporal: a year in each passage's
+  quotes, the years differ, and a non-year number in the answer is a difference of the two years,
+  or the whole years between two full dates ("20. května 1900" / "10. března 1950": 49, an age);
+  anything else, off by one included, is rejected. "Which is older / earlier / younger / later"
+  questions (comparison and temporal): with exactly one year in each passage's quotes, the answer
+  must pick the entity with the earlier (later) year.
+- **Instance** (`multi_hop_from_pair`): the question with the pair plus BM25 negatives for it
+  from other documents (`select`; the first a passage naming the bridge entity, or a name of the
+  question, when one is found), none containing an evidence quote. In `insufficient_share` one
+  pair passage is removed (bridge: always passage 2), and no remaining passage contains the
+  answer string (`missing_pair`).
+- **Target**: `grounded_answer_teacher` (v3) over all shown passages, independent of the pair
+  record. Accepted only when it agrees: complete instances answered, both pair passages cited and
+  `multihop.agreement` finds no difference; missing_pair instances answered null. Otherwise
+  skipped (never retried towards the pair's answer). `agreement` is strict and treats anything it
+  cannot show to agree as a disagreement: the numbers (thousands groups joined), month names and
+  era (př. n. l.) not given by the question must be equal; yes / no answers have the same
+  polarity, and a negation the question does not have must be in both answers or neither; for
+  comparison and temporal the pick of the compared entities (one of them, both, neither) must be
+  the same; every word of the shorter answer must be in the longer one in some inflected form;
+  and a capitalized word of either answer that is not in the other, the question, the entity
+  names or the pair passages is a new name, so the answers disagree. A shared year, or one shared
+  word ("Nové Město" / "Staré Město"), is no longer enough.
+- **Single-passage ablation.** For a complete instance the job has two more request parts,
+  `without_1` and `without_2`: the same prompt with one pair passage removed and the distractors
+  kept. The record is kept only when neither answer agrees with the pair record's (null, or a
+  different answer). Otherwise it is skipped: one passage, with the distractors and the teacher's
+  world knowledge, was enough. The outcomes are a generation note (`ablation: without_1: null;
+  without_2: a different answer (...)`), and the part request hashes are in
+  `generation.requests`. A two-way comparison guessed correctly without one passage is dropped
+  too, which is a coin flip. The yield of comparison questions is therefore lower by design.
+
+Smoke (`rag_multihop.yaml`, v0.3, 150 pairs, $0.044 in total): pairs 118 accepted, 16 declined by
+the teacher (mostly comparison pairs of unrelated kinds), 16 rejected after 3 attempts (both
+entities not named, lexicon false positives on rare forms such as "ocelotů"); instances 89 of 116
+accepted (bridge 42, comparison 32, temporal 15; 17 missing_pair). Skips: the grounded teacher
+cited only one pair passage (10; it often identifies the bridge entity from world knowledge),
+answers disagree (8), missing_pair answered (6), complete not answered (3). Inspected: bridge
+questions are mostly real two-hop questions ("Kde se narodil spoluautor díla Tiempo de morir?");
+comparison questions are dominated by "who is older" over birth dates; some bridge questions
+describe the entity too vaguely ("lékař a politik, který byl jedním z abiturientů"), which no
+check catches. Grounded answers are full sentences that often name the bridge entity.
+
+Re-run with the strict agreement and the ablation (`rag-35-multihop-v2`: the same 150 pair
+instances, cached pair answers re-checked; $0.038 of new requests). Pairs: 117 accepted, 17
+rejected, 16 declined (the off-by-one and order checks rejected none of the earlier accepted
+pairs). Instances: 92 of 115 accepted. Of the 103 complete instances, 88 pass the main answer
+(skips: one pair passage cited 9, not answered 2, disagreement 3, rejected 1). The ablation then
+drops 5: in 4 a hard distractor holds the same fact (the lead of Leonard Cohen, Český Brod or Rudy
+Ray Moore, an article on the same region), so the evidence is redundant; in 1 the teacher picked
+the older film from one passage. 83 complete instances survive (bridge 36, comparison 31,
+temporal 16). Without one pair passage the teacher answers null in 68 of them. In 15 it gives a
+different answer, usually a partial one from the remaining passage, such as the city instead of
+the state, or the bridge entity itself. The strict agreement now
+rejects contradictory picks ("Vilém Körber" / "Starší byl Volin"), ranges ("21 až 23 let") and
+years not in the pair passages. Missing_pair: 9 of 12 answered null; the 3 answered ones found
+the fact in a same-entity or BM25 distractor (or wrote "the state is not given"), and were skipped.
+These routes stay in smoke configs. Comparison questions are almost all "who is older".
+
+### Iterative search: `ret.evidence_sufficiency` route `iterative`
+
+From an accepted pair record: the question, `searches` (the queries already issued, a numbered
+list; presented as „Dosavadní vyhledávací dotazy“) and everything they returned. Steps (`steps`):
+`found_first` (the question found passage 1 and BM25 negatives; bridge: the next query must name
+the bridge entity passage 1 revealed; comparison / temporal: the passage of one entity was found,
+the next query must name the other), `nothing` (only negatives: a reformulation) and `found_both`
+(a second query, the missing entity's title, found the other passage: the answer).
+`iterative_search_teacher` (v2, prompt `iterative-1`, the sufficiency format checks) decides; a
+decision other than the step's policy, a follow-up query repeating an issued query or
+(found_first) not naming the entity is skipped.
+
+Retrieval check (`retrieval_check: {k, background, words, gate}` in the task spec, copied into
+the instance strata): the follow-up query of `found_first` must rank the missing pair passage
+within the top `k`, and the follow-up query of `nothing` must rank either pair passage there.
+The ranking is BM25 (the existing `czech_bench.silver` index) over `background` article leads of
+the pool (`words`: the lead length; the first documents by a hash of their id, without the pair's
+documents) plus the passages already shown. The missing passage is itself a lead, so the other
+leads are its natural competitors. The ranks of the follow-up query and of the user's question
+are a generation note (`retrieval: ...`). With `gate` (default true), a miss is a skip.
+
+Smoke (`rag_iterative.yaml`, 110 instances from the 118 pairs of the multi-hop smoke run, $0.016):
+98 accepted (found_first 45, found_both 30, nothing 23). Skipped: found_first answered at once (9,
+the teacher identifies the bridge entity or the date from world knowledge), found_both not
+answered (2), a follow-up query not naming the bridge entity (1). Follow-up queries are mostly
+good narrowing ("kdo jsou tvůrci seriálu Stranger Things", "v kterém okrese dnes leží město Český
+Brod"); some are questions rather than keyword queries, and reformulations after `nothing` often
+just reorder the question's names ("Samed Yeşil datum narození Serdar Tasci datum narození").
+
+Retrieval check (`rag-35-iterative-v2`, `k` 10 over 6000 leads, $0.015): 96 of 110 accepted. Every
+follow-up query that passed the other checks also passed the retrieval check: `found_first` 40 of
+40 rank the missing passage in the top 5 (34 first), and `nothing` 29 of 29 rank a pair passage in
+the top 5. The gate dropped nothing. The check also shows that the steps' premise is often false
+for this retriever. For `found_first`, the user's question alone already ranks the missing
+passage in the top 10 in 29 of 40 instances. For `nothing`, the question ranks a pair passage
+first in all 29. The construction's "the first search did not find it" comes from the sampler's
+BM25 over random passages, not from what a search over leads would return. Until the premise is
+checked too, `nothing` (and partly `found_first`) stays smoke-only.
+
 ### `ret.evidence_sufficiency`
 
 Target: one JSON record, `rozhodnuti` ∈ {`odpovědět`, `hledat dál`, `doptat se`}, `dotaz` (only
@@ -387,7 +547,12 @@ From smoke runs and the production 1 % check; all targets here are teacher silve
   target adds a detail; some "specific" queries are vague.
 - **Clarification**: questions sometimes name what only the passage says (production: 5k).
 - **Expansion**: historical vocabulary is mostly modern synonyms or invented forms; related
-  entities drift. Dropped from production.
+  entities drift. Dropped from production; the grounded corpus re-trial (#35) removes forms of the
+  query word and type mismatches but is still inadequate. Only inflected_forms (MorfFlex) is
+  usable.
+- **Multi-hop**: some bridge questions describe the entity too vaguely to identify it; the
+  grounded teacher often answers from world knowledge (skipped when it cites only one pair
+  passage); comparison is dominated by birth-date questions.
 - **Facets**: clumsy nominalizations, facets that keep the query's vague references.
 - **Document-free bundles**: discovery requests sometimes ask for a single fact; Wikipedia
   known-document requests tend to mention "Wikipedie"; few known_document records.

@@ -26,7 +26,7 @@ TASKS = {
     "ret.query_generate": QTASKS["ret.query_generate"],
     "ret.query_expansion": {"n": 6, "from_task": "ret.query_generate", "sampler": "expansion_corpus_from_bundle",
                             "generator": "expansion_corpus_teacher", "length_words": [20, 150], "n_passages": 3,
-                            "parameters": {"expansion_type": {"choice": {"historical_vocabulary": 1, "mixed": 1}},
+                            "parameters": {"expansion_type": {"choice": {"related_entities": 1, "mixed": 1}},
                                            "max_items": 5}},
 }
 
@@ -49,8 +49,10 @@ class CorpusMock(QueryTeacherMock):
         body = c.split("PASSAGES:\n", 1)[1]
         p1 = re.search(r"\[1\] (.*?)(?=\n\n\[\d+\] |\n\nJSON:)", body, re.S).group(1)
         w = next(x for x in re.findall(r"\w{6,}", p1) if x.lower() not in q)
-        return json.dumps({"expressions": [{"expression": w, "passage": 1},
-                                           {"expression": "vymyšlenýslovotvar", "passage": 1}]}, ensure_ascii=False)
+        term = q.split()[0]
+        return json.dumps({"expressions": [{"expression": w, "passage": 1, "term": term, "relation": "související"},
+                                           {"expression": "vymyšlenýslovotvar", "passage": 1, "term": term,
+                                            "relation": "související"}]}, ensure_ascii=False)
 
 
 def test_corpus_expansion_records(pool, tmp_path):
@@ -103,8 +105,10 @@ def test_corpus_teacher_keeps_only_attested_expressions(pool):
                          input={"query": "nějaký dotaz"}, sources=[source_ref(doc, (0, 300), "reference",
                                                                               "expansion@reference.0")],
                          sampler={"name": "t", "version": "1"}, seed=0)
-    out = gen.parse(inst, json.dumps({"expressions": [{"expression": word, "passage": 2},
-                                                      {"expression": "dotaz", "passage": 1}]}, ensure_ascii=False))
+    out = gen.parse(inst, json.dumps({"expressions": [{"expression": word, "passage": 2, "term": "dotaz",
+                                                       "relation": "související"},
+                                                      {"expression": "dotaz", "passage": 1, "term": "dotaz",
+                                                       "relation": "související"}]}, ensure_ascii=False))
     assert out["items"] == [word] and len(out["support"]) == 1
     notes = gen.take_notes()
     assert any("not 2" in n for n in notes) and any("already in the query" in n for n in notes)
@@ -113,13 +117,15 @@ def test_corpus_teacher_keeps_only_attested_expressions(pool):
 def _teacher(text, keep_empty=False):
     gen = ExpansionCorpusTeacher(None)
     gen.passages = lambda inst: [("kA", text)]
+    gen.historical = lambda inst: {"kA"}
     inst = {"parameters": {"expansion_type": "historical_vocabulary", "max_items": 6},
             "input": {"query": "knihkupectví Praha"}, "strata": {"keep_empty": keep_empty}}
     return gen, inst
 
 
-def _ans(*xs):
-    return json.dumps({"expressions": [{"expression": x, "passage": 1} for x in xs]}, ensure_ascii=False)
+def _ans(*xs, term="knihkupectví", relation="starší pravopis"):
+    return json.dumps({"expressions": [{"expression": x, "passage": 1, "term": term, "relation": relation} for x in xs]},
+                      ensure_ascii=False)
 
 
 def test_attestation_is_exact():
@@ -134,8 +140,8 @@ def test_attestation_is_exact():
         assert text[x["start"]:x["end"]] == x["text"]
     notes = gen.take_notes()
     for left in ("Karla IV", "mikuláše", "Karel I"):     # 'Karla, IV' / 'karla IV' / a word prefix
-        assert any(f"{left!r} is not in the passages verbatim" in n for n in notes), left
-    assert gen.validate({"sources": []}, out) == []
+        assert any(f"{left!r} is not in a historical passage verbatim" in n for n in notes), left
+    assert gen.validate({**inst, "sources": []}, out) == []
 
 
 def test_empty_answers():
@@ -146,3 +152,38 @@ def test_empty_answers():
         gen.parse(inst, '{"expressions": []}')
     gen, inst = _teacher("Kněhkupectví Mikuláše.", keep_empty=True)
     assert gen.parse(inst, '{"expressions": []}')["items"] == []
+
+
+def test_corpus_expansion_grounding():
+    """Each kept expression names a query term and a relation the expansion type asks for; forms of
+    the query word are not expansions; an older word must be attested in a historical passage."""
+    text = "Do biografu chodili v neděli. Kinematograf promítal v hostinci. Kino bylo plné, kina zavřela."
+    gen = ExpansionCorpusTeacher(None)
+    gen.passages = lambda inst: [("kA", text)]
+    gen.historical = lambda inst: {"kA"}
+
+    def inst(etype):
+        return {"parameters": {"expansion_type": etype, "max_items": 6}, "input": {"query": "kino v Praze"},
+                "strata": {"keep_empty": False}, "sources": []}
+
+    def item(e, term="kino", relation="starší výraz"):
+        return {"expression": e, "passage": 1, "term": term, "relation": relation}
+    out = gen.parse(inst("historical_vocabulary"), json.dumps({"expressions": [
+        item("biografu"), item("Kinematograf"), item("kina"), item("hostinci", relation="související"),
+        item("neděli", term="divadlo")]}, ensure_ascii=False))
+    assert out["items"] == ["biografu", "Kinematograf"]
+    assert [(x["term"], x["relation"]) for x in out["support"]] == [("kino", "starší výraz")] * 2
+    notes = " ".join(gen.take_notes())
+    assert "'kina' is a form of the query term" in notes and "not asked for by historical_vocabulary" in notes
+    assert "its term 'divadlo' is not in the query" in notes
+    rec = {**inst("historical_vocabulary")}
+    assert gen.validate(rec, out) == []
+    assert gen.validate(rec, {**out, "support": [{**out["support"][0], "relation": "související"}, out["support"][1]]})
+    # an older expression from a contemporary passage only is not attested as historical
+    gen.historical = lambda inst: set()
+    with pytest.raises(Skip):
+        gen.parse(inst("historical_vocabulary"), json.dumps({"expressions": [item("biografu")]}, ensure_ascii=False))
+    assert "not in a historical passage" in " ".join(gen.take_notes())
+    out = gen.parse(inst("related_entities"), json.dumps({"expressions": [item("hostinci", relation="související")]},
+                                                         ensure_ascii=False))
+    assert out["items"] == ["hostinci"]

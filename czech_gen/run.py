@@ -67,6 +67,20 @@ def scale_n(cfg: dict, factor: float) -> dict:
     return {**cfg, "tasks": tasks}
 
 
+def pool_filter(cfg: dict) -> dict:
+    """The optional `pool` section of a run config: load only documents of the listed `sources`
+    (a smaller pool in memory). Part of the run fingerprint. Licence classes are the run-level
+    `redistribution` (czech_gen.policy), not a pool setting."""
+    p = cfg.get("pool") or {}
+    if "redistribution" in p:
+        raise ValueError("pool.redistribution: redistribution is a run setting (czech_gen.policy): "
+                         "redistribution: [allowed] at the top level")
+    unknown = set(p) - {"sources"}
+    if unknown:
+        raise ValueError(f"pool: unknown keys {sorted(unknown)} (known: sources)")
+    return {"sources": list(p["sources"])} if p.get("sources") else {}
+
+
 MODES = ("production", "smoke")
 
 
@@ -187,7 +201,8 @@ class Run:
             cfg = scale_n(cfg, n_scale)
         excl = load_exclusions(cfg)
         pool = SourcePool.from_dataset(cfg["dataset_version"], excl, cfg.get("splits", ["train"]),
-                                       dataset_dir=dataset_dir)
+                                       dataset_dir=dataset_dir, **pool_filter(cfg),
+                                       redistribution=cfg.get("redistribution"))   # also filtered while loading
         return cls(cfg, pool)
 
     # ------------------------------------------------------------------ fingerprint, provenance
@@ -212,6 +227,7 @@ class Run:
             **({"redistribution": self.redistribution} if self.redistribution else {}),
             **({"resource_documents": {k: v["sha256"] for k, v in sorted(self.pool.resources.items())}}
                if getattr(self.pool, "resources", None) else {}),
+            **({"pool": pool_filter(self.cfg)} if pool_filter(self.cfg) else {}),
             **({"purpose": self.purpose} if self.purpose != "training" else {}),
         }
 
