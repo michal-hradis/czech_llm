@@ -928,12 +928,19 @@ class RerankFromRelevance(Sampler):
     ret.relevance_classify record (the target is a projection of its grades, no teacher call).
     A configured cutoff (relevant_only, top_k) applies to listwise items; top_k draws k among
     the grade boundaries of the graded record (top_k_values) and falls back to no cutoff when
-    there is none (all candidates of one grade)."""
+    there is none (all candidates of one grade). With `criteria: user_defined` in the spec, only
+    accepted criterion records (rag/criteria.py; binary grades, the criterion in the input) are
+    projected: a ranking by the stated criterion."""
     name = "rerank_from_relevance"
-    version = "2"
+    version = "3"
 
     def make_derived(self, ctx, task, spec, rec, stratum):
-        if rec["parameters"].get("label_set") == "binary" or rec["parameters"].get("criteria", "none") != "none":
+        if rec["task_id"] != "ret.relevance_classify":
+            return None
+        if spec.get("criteria", "none") == "user_defined":
+            if rec["parameters"].get("criteria") != "user_defined" or not rec["input"].get("criteria"):
+                return None
+        elif rec["parameters"].get("label_set") == "binary" or rec["parameters"].get("criteria", "none") != "none":
             return None
         n = len(rec["input"]["candidates"])
         if not 2 <= n <= 10:
@@ -943,6 +950,8 @@ class RerankFromRelevance(Sampler):
         if not (_allowed(spec, task, "mode", mode) and _allowed(spec, task, "n_candidates", n, explicit=True)):
             return None                           # the record cannot give the configured mode / size
         params = ctx.parameters(task, spec, doc, mode=mode, n_candidates=n)
+        if spec.get("criteria", "none") == "user_defined":
+            params["criteria"] = "user_defined"
         params.setdefault("cutoff", "none")
         if mode == "pairwise":
             params["cutoff"] = "none"

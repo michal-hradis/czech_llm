@@ -71,7 +71,11 @@ tasks:
         query, the criterion and the candidate (one call per candidate, order-independent),
         confirmed by a judge; disagreements are dropped. Candidates whose label depends on
         knowledge outside the passage are dropped. Justifications for label_with_reason come from
-        the teacher and are rendered only on request.
+        the teacher and are rendered only on request. criteria=user_defined (#35/#136,
+        criterion_from_relevance + criterion_grades): a general graded record's candidates under
+        the broad request of the same bundle question (its broad / context variant) and the
+        question's need as the criterion ("které uvádějí, kdy ..."), graded binary one candidate at
+        a time; kept only when the general grades of the question agree.
       resources: [retriever, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver]}
@@ -129,6 +133,7 @@ tasks:
     inputs:
       - {name: query, description: search query or question}
       - {name: candidates, description: "2 (pairwise) or 3-10 (listwise) labelled passages, ids assigned after shuffling"}
+      - {name: criteria, description: "optional user-defined relevance criterion, stated in the instruction (as in ret.relevance_classify)"}
     sources:
       resources: [dataset_contemporary, dataset_historical, dataset_ocr, retriever, teacher_llm, judge_llm, dareczech]
       select: {genre: [news, periodical, encyclopedic, administrative, nonfiction], text_origin: [ocr, ocr_corrected, transcription, born_digital]}
@@ -144,6 +149,7 @@ tasks:
       - {name: n_candidates, values: "2-10", default: 5}
       - {name: cutoff, values: [none, relevant_only, top_k], default: none, description: "relevant_only = return only candidates with grade >= 1 (may be empty); top_k = return k ids"}
       - {name: k, values: "1-9", description: "the number of ids returned with cutoff=top_k; only grade boundaries (the k-th and the (k+1)-th candidate differ in grade), so the set does not depend on tie-breaking"}
+      - {name: criteria, values: [none, user_defined], default: none, description: "user_defined = rank by a stated criterion (binary grades of a criterion record of ret.relevance_classify); changes the target and is stated"}
     canonical_target:
       type: ranking
       notes: >-
@@ -159,7 +165,8 @@ tasks:
       description: >-
         Grades per candidate as in ret.relevance_classify (teacher + judge, positive known by
         construction). Ordering within a grade from teacher pairwise comparisons run in both
-        presentation orders; inconsistent pairs are marked as ties.
+        presentation orders; inconsistent pairs are marked as ties. criteria=user_defined: the
+        projection of an accepted criterion record of ret.relevance_classify (relevant first).
       resources: [retriever, teacher_llm, judge_llm]
     validation:
       evaluation: {approach: [silver]}
