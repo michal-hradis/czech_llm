@@ -53,6 +53,7 @@ tasks:
     sampler: archaism_candidates
     generator: archaism_gloss_teacher
     length_words: [20, 150]
+    max_per_component: 5          # semANT pages share volume components
     select: {period: [1800-1849, 1850-1899, 1900-1944]}
     parameters:
       mode: given_expressions
@@ -64,6 +65,7 @@ tasks:
     sampler: orthography_passage
     generator: orthography_teacher_strict
     length_words: [30, 90]
-    max_per_component: 2          # ~4,700 train documents of 1800-1849 in bratrský orthography (semANT)
+    max_per_component: 40         # ~4,700 train documents (pages) of 1800-1849 in bratrský orthography, grouped
+    passages_per_document: 2      # in few semANT volume components
     select: {period: [1800-1849], text_origin: [ocr, transcription]}
     parameters: {orthography: bratrsky}
