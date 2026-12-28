@@ -161,7 +161,7 @@ tasks:
         text: ["Keep quotations in quotation marks word for word.", "Do not change the text in quotation marks."]
       - param: preserve
         when: {preserve: {contains: terms}}
-        text: ["Keep the expression „{keep}“ exactly as it is.", "Keep verbatim: {keep}."]
+        text: ["Keep the expression „{keep}“ exactly as it is.", "Keep „{keep}“ verbatim."]
       - param: keep_sentence_count
         when: {keep_sentence_count: [true]}
         text: ["Keep the number of sentences.", "The result must have as many sentences as the original."]
@@ -217,7 +217,7 @@ tasks:
         text: ["Rewrite it in an administrative style.", "Target style: administrative, as in an official document."]
       - param: target_register
         when: {target_register: [standard_from_colloquial]}
-        text: ["Convert it from colloquial Czech (obecná čeština) into standard Czech.", "Replace the non-standard forms with standard ones."]
+        text: ["Convert it from colloquial Czech into standard Czech.", "Replace the non-standard forms with standard ones."]
       - param: keep_vocabulary
         when: {keep_vocabulary: [true]}
         text: ["Change only the non-standard word forms; keep the vocabulary.", "Fix only the forms; do not change the words or the word order."]

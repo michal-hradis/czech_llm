@@ -46,7 +46,7 @@ CLAUSE_VERBS = {
     "zkopíruj": "zkopírujte", "změň": "změňte", "zopakuj": "zopakujte", "zvol": "zvolte", "čísluj": "číslujte",
     "řaď": "řaďte", "řiď": "řiďte", "ponech": "ponechte", "nech": "nechte", "vyber": "vyberte",
     "převezmi": "převezměte", "seskup": "seskupte", "vysvětli": "vysvětlete", "vynech": "vynechte",
-    "nevynech": "nevynechte", "zkrať": "zkraťte",
+    "nevynech": "nevynechte", "zkrať": "zkraťte", "udělej": "udělejte", "zestručni": "zestručněte",
     # present tense and pronouns
     "máš": "máte", "můžeš": "můžete", "nahradíš": "nahradíte", "nemusíš": "nemusíte", "nenajdeš": "nenajdete",
     "označíš": "označíte", "použiješ": "použijete", "rozlišuješ": "rozlišujete", "najdeš": "najdete",

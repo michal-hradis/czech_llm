@@ -636,6 +636,8 @@ def epoch_examples(presenter: Presenter, records: list[dict], *, epoch: int = 0,
     `structure` (the export config's), the prompt-structure variants and extra examples (#138)."""
     records = [r for r in records if not training_problem(r)]   # held-out: never a training example
     st = Structurer(presenter, structure, seed) if structure else None
+    if st and st.is_heldout:
+        raise ValueError(f"structure: held-out parts {sorted(st.heldout)} are evaluation only, never training examples")
     for rec in records:
         ex = st.example(rec, epoch, demos) if st else presenter.example(rec, seed=seed, epoch=epoch, demos=demos)
         if ex is not None:
@@ -669,9 +671,10 @@ def export(runs: list[str | Path], out: Path, config: dict | None = None, presen
     demos = records if cfg.get("demonstrations", False) else None
     # prompt-structure variants (#138, structure.py): without `structure` every example is one user turn
     st = Structurer(p, cfg["structure"], seed) if cfg.get("structure") else None
-    if st and st.english_heldout and not allow_smoke:
-        raise ValueError("structure.english.cores: heldout renders the held-out English instruction cores, "
-                         "which evaluate instruction generalization: never in a training export")
+    if st and st.is_heldout and not allow_smoke:
+        raise ValueError(f"structure: held-out parts {sorted(st.heldout)} (the held-out English cores, positions, system "
+                         "messages, combined pairs or wording, follow-up wording) evaluate generalization: never in a "
+                         "training export (scripts/make_structure_eval.py renders them)")
     out.mkdir(parents=True, exist_ok=True)
     if st:
         counts["structure"] = Counter()

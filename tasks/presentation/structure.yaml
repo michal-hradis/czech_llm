@@ -90,3 +90,49 @@ heldout_related:
   ext.ner: [ext.keyphrases, ext.custom_entities, ext.temporal_expressions]
   corr.ocr_correct: [corr.ocr_flag, corr.ocr_select, corr.ocr_consolidate]
   tr.translate: [tr.constrained_translate]
+
+# held-out structures (#138 wave 2): evaluation only, never in a training export (structure
+# `heldout: [...]` of an evaluation config; the export refuses it). scripts/make_structure_eval.py
+# renders validation-split records in them, next to the same records in seen structures, so that
+# #60 measures the effect of an unseen structure separately from unseen wording (#136).
+heldout:
+  # instruction positions never used in training: split_reversed puts the stated, format and
+  # empty-answer clauses before the input and the core (the short task) after it
+  positions: [split_reversed]
+  # task pairs never combined in training (a combined request of exactly these two tasks)
+  pairs: [ext.keyphrases+sum.title, rw.paraphrase+rw.simplify, cls.topic+ext.ner]
+  system:
+    generic:
+      - "Jsi asistent pro práci s českými texty. Postupuj přesně podle zadání."
+      - "Pomáháš uživatelům s texty. Odpovídej stručně a dodržuj požadovaný tvar odpovědi."
+    task:
+      - "Tvým úkolem v této konverzaci je: {name}."
+      - "Specializovaný asistent – {name}."
+    generic_en:
+      - "You are an assistant for Czech text processing. Do exactly what the user asks."
+      - "You help users with Czech texts. Keep to the requested answer format."
+  combined:
+    intro: ["Mám k tomuto textu dvě otázky.", "Potřebuju s textem udělat dvě věci.", ""]
+    variants:
+      - request: "({n}) "
+        clause: "Odpovědi napiš pod sebe: na první řádek „Odpověď (1):“ a pod něj odpověď na první požadavek, pak „Odpověď (2):“ a odpověď na druhý."
+        heading: "Odpověď ({n}):"
+      - request: "Požadavek {n} – "
+        clause: "Každou odpověď začni řádkem s číslem požadavku: nejdřív „== 1 ==“ a odpověď na první, potom „== 2 ==“ a odpověď na druhý."
+        heading: "== {n} =="
+  followup:
+    subset:
+      - "Vyber z toho jen {types_pl}, nic jiného."
+      - "Stačí mi {types_pl}."
+    correction:
+      - "Chyba v zadání: chtěl jsem {types_pl}."
+      - "Ještě jednou, tentokrát jen {types_pl}."
+    reformat:
+      - "Převeď to prosím do jiného zápisu."
+      - "Hodilo by se mi to v jiné formě."
+    bullets:
+      - "Rozepiš to do bodů, co věta, to bod."
+      - "Udělej z toho odrážkový seznam."
+    shorter:
+      - "Ještě to zestručni."
+      - "Potřebuju to kratší, maximálně {max_words} slov."

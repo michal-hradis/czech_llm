@@ -30,5 +30,5 @@ tasks:
     from_task: sum.abstractive
     sampler: followup_shorter
     generator: shorter_followup_teacher
-    length_words: [20, 200]
+    length_words: [60, 600]         # the catalogue range (unused: the input is the summary, 30-70 % rule)
     max_per_component: 3

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -181,11 +182,11 @@ def test_english_instructions_keep_the_czech_answer(presenter, records):
             seen[r["task_id"]] += 1
             prompt = ex["messages"][0]["content"]
             instruction = prompt.replace(r["input"]["text"], "")
-            assert not CZECH_LETTERS_RE.search(instruction.replace("„BEZ ZMĚN“", "").replace("„Žádné“", "")
-                                               .replace("„původní → opravené“", ""))
+            # quoted literals: the answer strings („BEZ ZMĚN“, „Žádné“) and given expressions („{keep}“)
+            assert not CZECH_LETTERS_RE.search(re.sub(r"„[^“]*“", "", instruction))
             if st.en["tasks"][r["task_id"]].get("answer_language"):
                 assert any(x in prompt for x in st.en["answer_language"])
-    assert len(seen) >= 4
+    assert len(seen) >= 10
 
 
 def test_english_heldout_cores_only_for_evaluation(presenter, records):

@@ -101,6 +101,7 @@ def heldout_combination(tasks, cat, related: dict | None = None) -> str | None:
     return None
 
 
+HELDOUT_PARTS = {"english", "position", "system", "combined_pairs", "combined_wording", "followup"}
 EN_NUMBERS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
 
 
@@ -126,7 +127,22 @@ class Structurer:
         self.system = c.get("system") or {"none": 1.0}
         self.english_share = float((c.get("english") or {}).get("share", 0.0))
         # training cores, or (evaluation of instruction generalization) only the held-out ones
-        self.english_heldout = (c.get("english") or {}).get("cores", "training") == "heldout"
+        # held-out structure parts (evaluation only, never a training export; structure.yaml `heldout`):
+        # english (the held-out English cores), position (held-out positions), system (held-out
+        # system messages), combined_pairs (only the reserved task pairs), combined_wording and
+        # followup (held-out announcement, answer-format and follow-up wording)
+        self.heldout = set(c.get("heldout") or [])
+        unknown = self.heldout - HELDOUT_PARTS
+        if unknown:
+            raise ValueError(f"structure.heldout: unknown parts {sorted(unknown)} (known: {sorted(HELDOUT_PARTS)})")
+        if (c.get("english") or {}).get("cores", "training") == "heldout":
+            self.heldout.add("english")
+        self.english_heldout = "english" in self.heldout
+        held_pos = set(self.spec.get("heldout", {}).get("positions") or [])
+        if held_pos & set(self.position) and "position" not in self.heldout:
+            raise ValueError(f"structure.position: {sorted(held_pos & set(self.position))} are held-out positions "
+                             "(evaluation only: structure.heldout [position])")
+        self.heldout_pairs = {tuple(sorted(x.split("+"))) for x in self.spec.get("heldout", {}).get("pairs") or []}
         comb = c.get("combined") or {}
         self.combined_share = float(comb.get("share", 0.0))
         self.combined_tasks = set(comb.get("tasks") or [])
@@ -137,6 +153,16 @@ class Structurer:
         self.bullets_tasks = set(fu.get("bullets_tasks") or ["sum.abstractive"])
         words = self.spec["direction_words"]
         self.forward, self.backward = (direction_re(words[k]) for k in ("forward", "backward"))
+
+    def wording(self, section: str, part: str) -> str:
+        """The section of structure.yaml (system, combined, followup) to draw wording from: its
+        held-out counterpart (`heldout.<section>`) when that part is held out."""
+        return self.spec["heldout"][section] if part in self.heldout else self.spec[section]
+
+    @property
+    def is_heldout(self) -> bool:
+        """Renders any held-out part: never a training export."""
+        return bool(self.heldout)
 
     def _u(self, rid: str, epoch: int, *part) -> float:
         return stable_unit(self.seed, rid, epoch, "structure", *part)
@@ -175,6 +201,9 @@ class Structurer:
             position = "before"
         if position == "split" and (self.forward.search(constraints) or self.backward.search(task)):
             position = "before"
+        if position == "split_reversed" and (not constraints or self.forward.search(task)
+                                             or self.backward.search(constraints)):
+            position = "before"
         if position == "before" and self.backward.search(instruction) and not self.forward.search(instruction):
             position = "after"
         mode = _draw(self.system, self._u(rid, epoch, "system")) if system else "none"
@@ -184,10 +213,11 @@ class Structurer:
             mode = "generic"
         messages, variant = [], None
         if mode == "generic":
-            variant, text = self._pick(self.spec["system"]["generic_en" if lang == "en" else "generic"], rid, epoch, "sysvar")
+            sysw = self.wording("system", "system")
+            variant, text = self._pick(sysw["generic_en" if lang == "en" else "generic"], rid, epoch, "sysvar")
             messages.append({"role": "system", "content": text})
         elif mode == "task":
-            variant, text = self._pick(self.spec["system"]["task"], rid, epoch, "sysvar")
+            variant, text = self._pick(self.wording("system", "system")["task"], rid, epoch, "sysvar")
             messages.append({"role": "system", "content": text.format(name=self.p.cat.task(rec["task_id"])["name"])})
         if mode == "instruction":
             messages += [{"role": "system", "content": instruction}, {"role": "user", "content": block}]
@@ -199,6 +229,8 @@ class Structurer:
                 content = f"{block}\n\n{instruction}"
             elif position == "split":
                 content = f"{task}\n\n{block}\n\n{constraints}"
+            elif position == "split_reversed":          # held out: the clauses before the input, the core after it
+                content = f"{constraints}\n\n{block}\n\n{task}"
             else:
                 content = f"{instruction}\n\n{block}"
             messages.append({"role": "user", "content": content})
@@ -209,6 +241,8 @@ class Structurer:
         m["structure"] = {"kind": "single", "position": position, "system": mode, "language": lang}
         if variant is not None:
             m["structure"]["system_variant"] = variant
+        if self.heldout:
+            m["structure"]["heldout"] = sorted(self.heldout)
         if en_meta:
             m["core"] = en_meta.pop("core")
             m["format"] = en_meta.pop("format")
@@ -311,6 +345,8 @@ class Structurer:
 
     def _finish(self, ex: dict, recs: list[dict], record_id: str, structure: dict, epoch: int) -> dict:
         m = ex["meta"]
+        if self.heldout:
+            structure = {**structure, "heldout": sorted(self.heldout)}
         m.update(record_id=record_id, epoch=epoch, sources=self._sources(recs),
                  label_quality=recs[0]["generation"].get("label_quality"), structure=structure)
         if recs[0]["generation"].get("projection"):
@@ -332,8 +368,12 @@ class Structurer:
         related = self.spec.get("heldout_related") or {}
         for key in sorted(groups, key=lambda k: stable_hash(*k)):
             g = sorted(groups[key], key=lambda r: r["record_id"])
+            # the reserved pairs (structure.yaml heldout.pairs) only in an evaluation of held-out
+            # combinations, and then only they
+            want_held = "combined_pairs" in self.heldout
             pairs = [(a, b) for i, a in enumerate(g) for b in g[i + 1:]
                      if a["task_id"] != b["task_id"]
+                     and (tuple(sorted((a["task_id"], b["task_id"]))) in self.heldout_pairs) == want_held
                      and not heldout_combination([a["task_id"], b["task_id"]], self.p.cat, related)]
             if not pairs:
                 continue
@@ -371,7 +411,7 @@ class Structurer:
         ea, eb = parts
         reg = regs.pop() if regs else "informal"
         gid = f"{a['record_id']}+{b['record_id']}"
-        sp = self.spec["combined"]
+        sp = self.wording("combined", "combined_wording")
         v, var = self._pick(sp["variants"], gid, epoch, "variant")
         _, intro = self._pick(sp["intro"], gid, epoch, "intro")
         lines = ([intro] if intro else []) + [var["request"].format(n=i + 1) + e["_instruction"] for i, e in enumerate(parts)]
@@ -467,7 +507,7 @@ class Structurer:
         proj, out2 = self._project(rec, epoch, 0, rendering=r)
         if proj is None or out2 == ex1["messages"][-1]["content"]:
             return None
-        k, phrase = self._pick(self.spec["followup"]["subset"], rec["record_id"], epoch, "phrase")
+        k, phrase = self._pick(self.wording("followup", "followup")["subset"], rec["record_id"], epoch, "phrase")
         text = match(phrase, ex1["meta"]["register"] if ex1["meta"]["register"] != "neutral" else "informal")
         ex = {"messages": self._second_turn(ex1, text.format(types_pl=self._types_pl(proj["target"]["label_set"])), out2),
               "meta": ex1["meta"]}
@@ -488,7 +528,7 @@ class Structurer:
         proj, out2 = self._project(rec, epoch, 2, exclude=frozenset(first["target"]["label_set"]), rendering=r)
         if proj is None or out2 == ex1["messages"][-1]["content"]:
             return None
-        k, phrase = self._pick(self.spec["followup"]["correction"], rec["record_id"], epoch, "phrase")
+        k, phrase = self._pick(self.wording("followup", "followup")["correction"], rec["record_id"], epoch, "phrase")
         text = match(phrase, ex1["meta"]["register"] if ex1["meta"]["register"] != "neutral" else "informal")
         ex = {"messages": self._second_turn(ex1, text.format(types_pl=self._types_pl(proj["target"]["label_set"])), out2),
               "meta": ex1["meta"]}
@@ -521,7 +561,7 @@ class Structurer:
         if not spans or not 2 <= len(spans) <= 8:
             return None
         answer = "\n".join("- " + text[a:b].strip() for a, b in spans)
-        k, phrase = self._pick(self.spec["followup"]["bullets"], rec["record_id"], epoch, "phrase")
+        k, phrase = self._pick(self.wording("followup", "followup")["bullets"], rec["record_id"], epoch, "phrase")
         ex = {"messages": self._second_turn(ex1, match(phrase, self._reg(ex1)), answer), "meta": ex1["meta"]}
         return self._finish(ex, [rec], f"{rec['record_id']}~followup-bullets", {
             "kind": "followup", "followup": "bullets", "phrase": k, "position": ex1["meta"]["layout"]["position"],
@@ -540,7 +580,7 @@ class Structurer:
         out2 = self.p._output(child, r, shown)
         if out2 is None or out2 == ex1["messages"][-1]["content"]:
             return None
-        k, phrase = self._pick(self.spec["followup"]["shorter"], rec["record_id"], epoch, "phrase")
+        k, phrase = self._pick(self.wording("followup", "followup")["shorter"], rec["record_id"], epoch, "phrase")
         text = match(phrase, self._reg(ex1)).format(max_words=child["parameters"]["max_words"])
         ex = {"messages": self._second_turn(ex1, text, out2), "meta": ex1["meta"]}
         return self._finish(ex, [rec, child], f"{rec['record_id']}~followup-shorter", {
@@ -572,7 +612,7 @@ class Structurer:
             empty = self.p._tspec(rec).get("empty")
             if fmt.get("empty") and (empty is True or (isinstance(empty, dict) and matches(empty, self.p.values(rec)))):
                 clause += " " + match(fmt["empty"][0], reg)
-            k, lead = self._pick(self.spec["followup"]["reformat"], rid, epoch, "phrase")
+            k, lead = self._pick(self.wording("followup", "followup")["reformat"], rid, epoch, "phrase")
             ex = {"messages": self._second_turn(ex1, f"{match(lead, reg)} {clause}", out2), "meta": ex1["meta"]}
             return self._finish(ex, [rec], f"{rid}~followup-reformat", {
                 "kind": "followup", "followup": "reformat", "phrase": k, "position": ex1["meta"]["layout"]["position"],
