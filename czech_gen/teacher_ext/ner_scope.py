@@ -16,7 +16,7 @@ each mention (the role phrase and its side, or party yes/no/organ), using the ne
 sentence numbering, occurrence and anchoring rules (anchor.anchor_located). Offsets are computed in
 code. Checks beyond the NER ones:
 
-* roles: the role phrase must stand verbatim directly before the name (only whitespace and
+* roles: no courtesy word or saint's epithet in the role ("pan", "p.", "sv."); the role phrase must stand verbatim directly before the name (only whitespace and
   academic titles between) or directly after it behind a comma or dash; at most 10 words, at least
   one lower-case word, no sentence end inside, no other person mention inside; the extended spans
   of two mentions must not overlap.
@@ -33,9 +33,10 @@ targets for the same text.
 
 Sampler ner_scope_passage: generic_text, but in `hint_share` of the documents the passage is taken
 around a lexical hint (a role noun before a capitalized word, or a party word), so that the
-variant decides the answer in most instances; the rest are ordinary passages (mostly no role or no
-party: the plain answer, which is still a correct target). The variant is drawn per document from
-`scopes` ({roles: w, no_parties: w}).
+variant decides the answer in most instances; the rest are ordinary passages. An answer without any
+role (or party) equals the plain NER answer; such instances are kept in `plain_keep` of the documents
+(default 1.0) and skipped after the call otherwise. The variant is drawn per document from `scopes`
+({roles: w, no_parties: w}).
 """
 
 from __future__ import annotations
@@ -70,16 +71,18 @@ ROLE_STEMS = (
 )
 ROLE_HINT = re.compile(r"(?<![\w])(?i:" + "|".join(ROLE_STEMS) + r")\w*(?:\s+[a-zěščřžýáíéůúňťóď]\w*){0,3}\s+"
                        r"(?:[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ][a-záčďéěíňóřšťúůýž]+)")
-PARTY_ABBREV = ("ODS", "ČSSD", "KSČM", "KSČ", "KDU-ČSL", "KDU- ČSL", "TOP 09", "SPD", "STAN", "SPOZ", "SPO", "ODA",
-                "KDS", "SPR-RSČ", "NSDAP", "ČSL", "LSNS", "ČSNS", "KDH", "SDKÚ", "HZDS", "SMER", "SaS", "OĽaNO",
-                "ANO 2011", "SZ", "US-DEU", "LSU", "ČSDSD", "SDS", "KSS", "KPSS", "SED", "CDU", "CSU", "SPD",
+PARTY_ABBREV = ("ODS", "ČSSD", "KSČM", "KSČ", "KDU-ČSL", "KDU- ČSL", "TOP 09", "SPD", "SPOZ", "KDS", "SPR-RSČ",
+                "NSDAP", "LSNS", "ČSNS", "HZDS", "SDKÚ", "SDKÚ-DS", "OĽaNO", "ANO 2011", "US-DEU", "CDU", "CSU",
                 "ÚSVIT", "Piráti", "Pirátů", "Pirátská strana")
 _ABBR = "|".join(re.escape(a) for a in sorted(set(PARTY_ABBREV), key=len, reverse=True))
 # "strana" in any case form as a word, or a party abbreviation as a whole mention
-STRONG_PARTY = re.compile(r"(?i:(?<![\w])stran(?:a|y|ě|u|ou|ám|ách|ami|ám|o)?(?![\w]))|^(?:" + _ABBR + r")$")
-PARTY_HINT = re.compile(r"(?i:(?<![\w])(?:politick\w+ stran|stran[aěuyo]\w*\s+[a-zěščřžýáíéůú]*\s*[A-ZČŘŠŽ]|"
-                        r"sociáln\w+ demokra|komunist\w+ stran|národn\w+ socialist|agrární stran|lidov\w+ stran|"
-                        r"mladočes|staročes))|(?<![\w])(?:" + _ABBR + r")(?![\w])")
+STRONG_PARTY = re.compile(r"(?i:(?<![\w])stran(?:a|y|ě|u|ou|ám|ách|ami|o)?(?![\w]))|^(?:" + _ABBR + r")$")
+# a party in the text: an adjective + "strana" ("Komunistické strany"), "politická strana / hnutí", or an
+# abbreviation ("strana" alone is mostly "side": "na straně")
+PARTY_HINT = re.compile(r"(?i:(?<![\w])(?:politick\w+ (?:stran|hnut)|(?:sociáln|křesťansk|komunistick|demokratick|"
+                        r"lidov|národn|agrárn|republikánsk|liberáln|konzervativn|socialistick|zelen|dělnick|pokrokov|"
+                        r"radikáln|katolick|svobodn|občansk|pirátsk)\w* stran[aěuyo]\w*|stran[aěuy]\w* zelených|"
+                        r"sociáln\w+ demokrac|hnutí ANO|mladočes|staročes))|(?<![\w])(?:" + _ABBR + r")(?![\w])")
 
 
 def role_hints(text: str) -> list[int]:
@@ -142,7 +145,8 @@ class NerScopePassage(GenericSampler):
         params = ctx.parameters(task, spec, doc, **fixed)
         return make_instance(task_id=tid, parameters=params, input={"text": text, "label_set": SCOPES[scope]},
                              sources=[source_ref(doc, span, "main", "text")], sampler=self.info(), seed=ctx.seed,
-                             strata={**stratum, "hinted": hinted},
+                             strata={**stratum, "hinted": hinted,
+                                     "keep_plain": ctx.u(tid, "plain", doc["id"]) < spec.get("plain_keep", 1.0)},
                              derived=[{"field": "label_set", "kind": "given", "rule": "ner_scope"}])
 
 
@@ -182,9 +186,10 @@ ROLES_EXTRA = """- "text" is the person's name only, as for named-entity annotat
   "role_position": "before" or "after" (null when role is null).
 - The role is the whole noun phrase of the function with its modifiers ("americký prezident",
   "předseda fondu"), but no verb, no relative clause, no conjunction joining another phrase.
-- NOT roles: kinship ("syn", "bratr", "manželka"), courtesy words ("pan", "paní", "slečna"),
-  evaluations ("slavný", "známý"), group words ("básníci", "myslitelé" before a list of names),
-  verbs and anything not adjacent to the name. A role mentioned elsewhere in the text is not attached
+- NOT roles: kinship ("syn", "bratr", "manželka"), courtesy words ("pan", "paní", "slečna", "p."),
+  saints' and religious epithets ("sv.", "svatý", "blahoslavená"), nationality alone ("Puertoričan"),
+  descriptions and evaluations ("slavný", "známý", "muž neobyčejné síly"), plural group words
+  ("básníci", "irských mnichů" before names), verbs and anything not adjacent to the name. A role mentioned elsewhere in the text is not attached
   to this mention: each mention gets only the role written next to it."""
 ORGS_EXTRA = """- "party": "yes" if the mention names a political party or political movement itself (also by its
   abbreviation or a short name, historical parties included: "ODS", "KSČ", "mladočeská strana",
@@ -202,6 +207,9 @@ SCOPE_SPEC = {
                    "extra": ORGS_EXTRA, "key": "organizations"},
 }
 MAX_ROLE_WORDS = 10
+NOT_ROLE_WORDS = {"pan", "pana", "panu", "panem", "pane", "paní", "slečna", "slečny", "slečně", "slečnu", "p.", "pí.",
+                  "sl.", "sv.", "svatý", "svatého", "svatému", "svatým", "svatá", "svaté", "svatou", "blahoslavený",
+                  "blahoslaveného", "blahoslavená", "blahoslavené", "blahoslavenou"}
 _DASH = r"\s*(?:,|–|—|-)\s*"
 
 
@@ -290,6 +298,7 @@ class NerScopeTeacher(TeacherGenerator):
             raise Reject(f"each mention needs a non-empty text, a sentence number 1-{len(sents)} and {want}: "
                          f"{bad[:3]!r}")
         spans = anchor_located(text, sents, mentions, allow_nested=False)
+        self._keep_plain = (inst.get("strata") or {}).get("keep_plain", True)
         return self._roles(text, spans) if scope == "roles" else self._orgs(spans)
 
     # -- roles
@@ -300,6 +309,11 @@ class NerScopeTeacher(TeacherGenerator):
             _, role, side = s["label"]
             a, b = title_extent(text, s["start"], s["end"])
             if role:
+                bad = [w for w in re.findall(r"[\w.]+", role) if w.lower() in NOT_ROLE_WORDS]
+                if bad:
+                    problems.append(f"role {role!r} of {s['text']!r}: courtesy words and epithets ({bad[0]!r}) are not "
+                                    "roles; give only the function, office, occupation or rank, or null")
+                    continue
                 if len(role.split()) > MAX_ROLE_WORDS or re.search(r"[.!?;]\s+[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]", role):
                     problems.append(f"role {role!r} of {s['text']!r}: a role has at most {MAX_ROLE_WORDS} words "
                                     "and no sentence end")
@@ -338,6 +352,8 @@ class NerScopeTeacher(TeacherGenerator):
         for p, q in zip(out, out[1:]):
             if q["start"] < p["end"]:
                 raise Reject(f"two persons with their roles overlap: {p['text']!r} and {q['text']!r}")
+        if not roles and not self._keep_plain:
+            raise Skip("no role next to a person beyond plain_keep (the plain answer equals the ner_teacher's)")
         return {"spans": out, "label_set": ["osoba"],
                 "components": {"names": names, "roles": len(roles)}}
 
@@ -356,6 +372,8 @@ class NerScopeTeacher(TeacherGenerator):
         plain = [{"start": s["start"], "end": s["end"], "text": s["text"], "label": "organizace"} for s in spans]
         keep = [x for x, s in zip(plain, spans) if s["label"][1] == "no"]
         parties = [x for x, s in zip(plain, spans) if s["label"][1] == "yes"]
+        if not parties and not self._keep_plain:
+            raise Skip("no party mentioned beyond plain_keep (the plain answer equals the ner_teacher's)")
         return {"spans": keep, "label_set": ["organizace"], "components": {"all": plain, "parties": parties}}
 
     def validate(self, rec, target):

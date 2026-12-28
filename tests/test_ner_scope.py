@@ -98,6 +98,20 @@ def test_roles_before_after_and_titles():
             {"text": "Pavel Malý", "sentence": 1, "role": "Brňák", "role_position": "before"}]}))
 
 
+def test_courtesy_words_and_plain_keep():
+    g = NerScopeTeacher(None)
+    text = "Pan poslanec Jan Novák mluvil. Pak přišel Petr Malý."
+    with pytest.raises(Reject, match="courtesy"):
+        g.parse(_inst(text, "roles"), json.dumps({"persons": [
+            {"text": "Jan Novák", "sentence": 1, "role": "Pan poslanec", "role_position": "before"}]}))
+    inst = dict(_inst(text, "roles"), strata={"keep_plain": False})
+    with pytest.raises(Skip, match="plain_keep"):
+        g.parse(inst, json.dumps({"persons": [{"text": "Petr Malý", "sentence": 2, "role": None}]}))
+    t = g.parse(inst, json.dumps({"persons": [
+        {"text": "Jan Novák", "sentence": 1, "role": "poslanec", "role_position": "before"}]}))
+    assert [s["text"] for s in t["spans"]] == ["poslanec Jan Novák"]
+
+
 def test_no_parties_and_lexicon_check():
     g = NerScopeTeacher(None)
     text = "Návrh podpořili poslanci ODS a Občanské demokratické strany, proti byla vláda i odbory ČMKOS."
@@ -131,6 +145,48 @@ def test_hints():
     assert role_hints("Učitel Josef Novák navrhl")
     assert not role_hints("Jan Novák přednesl projev.")
     assert party_hints("Hlasovali poslanci ODS.") and party_hints("členové sociální demokracie")
+    assert party_hints("předseda Komunistické strany Československa") and not party_hints("na levé straně Vltavy")
     assert not party_hints("Obecní zastupitelstvo hlasovalo.")
     assert STRONG_PARTY.search("Strana zelených") and STRONG_PARTY.search("KSČ")
     assert not STRONG_PARTY.search("Stranický výbor") and not STRONG_PARTY.search("ODS Praha")
+
+
+def _fixture(task_id):
+    from pathlib import Path
+    path = Path(__file__).parent / "fixtures" / "present" / "records.jsonl"
+    return next(json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if f'"task_id": "{task_id}"' in x)
+
+
+def test_relation_subset_projection():
+    import random
+    rec = _fixture("ext.relations")
+    pres = Presenter(CAT)
+    got = [exp.project_relation_subset(rec, random.Random(k)) for k in range(40)]
+    got = [g for g in got if g]
+    assert got
+    for g in got:
+        rels = g["parameters"]["relation_set"]
+        assert 1 <= len(rels) <= 2 and set(rels) < set(rec["parameters"]["relation_set"])
+        assert g["target"]["fields"]["vztah"]["enum"] == rels
+        assert [x for x in rec["target"]["records"] if x["vztah"] in rels] == g["target"]["records"]
+        assert [x.split(" ", 1)[0] for x in g["input"]["relation_set"].split("; ")] == rels
+        ex = pres.example(g, epoch=0)
+        assert ex is not None and all(r.split(" ")[0] in ex["messages"][0]["content"] for r in rels)
+    assert sum(bool(g["target"]["records"]) for g in got) > len(got) / 2      # mostly with an answer
+
+
+def test_event_fields_projection():
+    import random
+    rec = _fixture("ext.events")
+    rec = copy.deepcopy(rec)
+    pres = Presenter(CAT)
+    have = list(rec["target"]["fields"])
+    sets = ["udalost datum", "udalost misto", "udalost datum citace"]
+    g = exp.project_event_fields(rec, random.Random(0), sets)
+    if g is None:
+        assert not any(set(s.split()) < set(have) for s in sets)
+        return
+    keep = g["parameters"]["fields"]
+    assert set(keep) < set(have) and list(g["target"]["fields"]) == keep
+    assert all(list(r) == keep for r in g["target"]["records"])
+    assert pres.example(g, epoch=0) is not None
