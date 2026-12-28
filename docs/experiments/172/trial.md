@@ -1,7 +1,7 @@
 # Trial of the 18 text characterization prompts (#172)
 
 Can the local teacher label the dimensions of the library annotation app consistently enough for
-training data? Gemma 4 31B IT FP8 without thinking, 2026-12-29.
+training data? Gemma 4 31B IT FP8 without thinking, 2026-12-28.
 
 **Method.** 60 passages of 50–250 words with up to 120 words of preceding context: 30 OCR library and
 historical web-corpus texts, 10 Wikisource, 4 parliamentary, 16 modern web, news and Wikipedia. The app's
