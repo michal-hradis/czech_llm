@@ -65,8 +65,8 @@ ORTHOGRAPHY_EN = {
                 "(\"kterau\" -> \"kterou\"), g -> j (\"gak\" -> \"jak\"), j -> í (\"prawdiwj\" -> "
                 "\"pravdiví\", \"tjm\" -> \"tím\"), consonantal y -> j (\"ney\" -> \"nej\", \"kraygem\" "
                 "-> \"krajem\"), ss / ſſ -> š (\"wssecko\" -> \"všecko\", \"nasse\" -> \"naše\"), "
-                "cž -> č, rž -> ř, ſ -> s, ľ -> l, ou at the start of a word -> ú (\"ouřad\" -> \"úřad\"), "
-                "final -sť -> -st (\"radosť\" -> \"radost\"), = at a line end -> -. Apply them to every word.",
+                "cž -> č, rž -> ř, ſ -> s, ľ -> l, ou or au at the start of a word -> ú (\"ouřad\", \"auřad\" -> \"úřad\"), "
+                "final -sť -> -st (\"radosť\" -> \"radost\"), cy -> ci (\"Otcy\" -> \"Otci\"), = at a line end -> -. Apply them to every word.",
     "19th_century": "The text is in 19th-century Czech orthography (e.g. s/z in prefixes and loanwords "
                     "such as \"sjednati\", \"analysa\", \"these\"; ie, older length marks).",
     "early_20th_century": "The text is in early 20th-century Czech orthography (e.g. s for z in loanwords "
@@ -381,7 +381,7 @@ VOWELS = "aeiouyáéíóúůýě"
 STRICT_RULES = {
     "bratrsky": [("w", "v"), ("g", "j"), ("j", "í"), ("au", "ou"), ("ss", "š"), ("ſſ", "š"), ("sſ", "š"),
                  ("ſs", "š"), ("ſ", "s"), ("ß", "ss"), ("cž", "č"), ("rž", "ř"), ("ie", "í"), ("=", "-"),
-                 ("^ou", "ú"), ("sť$", "st"), ("uw$", "ův"), ("uv$", "ův")]
+                 ("^ou", "ú"), ("^au", "ú"), ("sť$", "st"), ("uw$", "ův"), ("uv$", "ův"), ("cy", "ci"), ("cý", "cí")]
                 + [(v + "y", v + "j") for v in VOWELS if v != "y"],
     "19th_century": [("ſ", "s"), ("=", "-"), ("th", "t"), ("ph", "f")]
                     + [(a + "s" + b, a + "z" + b) for a in VOWELS for b in VOWELS],

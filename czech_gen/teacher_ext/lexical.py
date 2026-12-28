@@ -49,6 +49,10 @@ CONTENT_POS = ("podstatné jméno", "přídavné jméno", "sloveso", "příslovc
 PHRASE_POS = ("idiom", "fráze", "přísloví", "rčení", "úsloví", "pořekadlo", "slovní spojení", "idiomatická fráze",
               "sousloví")
 IDIOM_POS = ("idiom", "fráze", "přísloví", "rčení", "úsloví", "pořekadlo", "idiomatická fráze")
+# a "slovní spojení" starting with one of these is a function phrase (a to, mimo jiné, na rozdíl od,
+# dejme tomu): its "meaning" is a discourse role, and the trial glosses restated the sentence
+FUNCTION_START = ("a", "i", "ani", "ale", "na", "v", "ve", "mimo", "s", "se", "z", "ze", "k", "ke", "o", "po", "za",
+                  "do", "od", "pro", "při", "bez", "dejme", "jak", "tak", "to", "co", "že", "aby", "než")
 DIALECT = ("nář.", "obl.", "Mor.", "Slez.", "Čech.", "chods.")
 MAX_GLOSS_WORDS = 12
 _WORD = re.compile(r"[^\W\d_]+")
@@ -124,6 +128,8 @@ class Lexicon:
                 ws = _WORD.findall(title)
                 if len(ws) < 2 or title[:1].isupper() or not self.senses(key):
                     continue
+                if key[1] not in IDIOM_POS and ws[0].lower() in FUNCTION_START:
+                    continue
                 pat = phrase_pattern(title)
                 if pat is None:
                     continue
@@ -156,7 +162,10 @@ class Lexicon:
                 title = docs[0]["wiktionary"]["title"]
                 if " " in title or len(title) < 3 or title[:1].isupper():
                     continue
-                for f in {title, *(f for d in docs for f in d["wiktionary"]["forms"])}:
+                forms = {title, *(f for d in docs for f in d["wiktionary"]["forms"])}
+                if any(d["wiktionary"]["pos"] == "sloveso" for d in docs) and title.endswith(("ti", "ci")):
+                    forms = {title}             # odpočinouti: the -ti infinitive is the archaism, not odpočinul
+                for f in forms:
                     if " " not in f and len(f) >= 3:
                         idx.setdefault(f.lower(), []).extend(arch)
             # a form shared with a non-archaic entry is ambiguous
@@ -329,6 +338,7 @@ class CorpusRelationContext(_CorpusSentences):
 class CorpusPhraseContext(_CorpusSentences):
     """lex.expression_explain, route teacher: a sentence with a Wiktionary phrase entry."""
     name = "corpus_phrase_context"
+    version = "2"
     SUPPORTED = {"mode": ("explain",), "given": (True,), "expression_type": ("idiom", "any")}
 
     def make(self, ctx, task, spec, doc, stratum):
@@ -377,7 +387,7 @@ class ArchaismCandidates(DetSampler):
     """hist.archaism_explain, mode given_expressions: a historical passage of a dataset document
     and up to max_items words that are forms of entries with only archaic senses."""
     name = "archaism_candidates"
-    version = "2"
+    version = "3"
 
     SUPPORTED = {"mode": ("given_expressions",)}
 
@@ -523,8 +533,12 @@ REL_A = """In the Czech sentence below, look at the word „{word}“ and the me
 Here are {relation} that the Czech Wiktionary lists for the word in its various senses:
 {items}
 
-Which of them are {relation} of „{word}“ in exactly the meaning it has in this sentence? Ignore the
-grammatical form; list only words from the list, copied exactly. An empty list is fine.
+Which of them are {relation} of „{word}“ in exactly the meaning it has in this sentence? Keep a
+candidate only if it could stand in this sentence for the word (inflected as needed) with the same
+meaning and the same style. Leave out candidates that belong to another sense of the word, broader
+or narrower terms, and diminutive, expressive, colloquial or slang words when the sentence is
+neutral. For antonyms, keep only true opposites of this meaning. Ignore the grammatical form; list
+only words from the list, copied exactly. An empty list is fine.
 
 SENTENCE: {text}
 
@@ -534,8 +548,10 @@ REL_B = """Sentence: {text}
 Word: „{word}“. Candidate {relation} from Wiktionary (for different senses of the word):
 {items}
 
-Keep only the candidates that fit the sense of „{word}“ used in this sentence (form does not matter).
-Copy them exactly from the list; return an empty list if none fits.
+Keep only the candidates that fit the sense of „{word}“ used in this sentence (form does not matter):
+words that could replace it here without changing the meaning or the style (no other senses, no
+broader or narrower terms, no diminutive, expressive or colloquial words in a neutral sentence; for
+antonyms only true opposites). Copy them exactly from the list; return an empty list if none fits.
 
 JSON: {"items": ["..."]}"""
 
@@ -543,8 +559,8 @@ JSON: {"items": ["..."]}"""
 class RelationFitTeacher(TeacherGenerator):
     """lex.lexical_relations, route teacher: the Wiktionary candidates both runs keep."""
     name = "relation_fit_teacher"
-    version = "1"
-    prompt_version = "relfit-1"
+    version = "2"
+    prompt_version = "relfit-2"
     route = "teacher"
     max_output_tokens = 200
     SUPPORTED = {"relation": ("synonym", "antonym"), "form": ("lemma",)}
@@ -613,9 +629,10 @@ entry „{title}“. Wiktionary defines the entry as:
    ("unclear").
 2. If it is used in a defined meaning, give the number of that definition and explain in Czech what
    the expression means in this sentence: at most 12 words, a rephrasing of the definition adapted
-   to the sentence (you may inflect it to fit). Use the words of the definition where possible. Do
-   not add origins, history, examples or any facts that are neither in the definition nor in the
-   sentence, and do not repeat the expression itself.
+   to the sentence (you may inflect it to fit). Use the words of the definition where possible.
+   Explain what the expression means, not what the sentence says: no names, numbers or other
+   details taken from the sentence. Do not add origins, history, examples or any facts that are not
+   in the definition, and do not repeat the expression itself.
 
 SENTENCE: {text}
 
@@ -632,8 +649,8 @@ class PhraseExplainTeacher(TeacherGenerator):
     """lex.expression_explain, route teacher: an explanation in context grounded in the Wiktionary
     definition."""
     name = "phrase_explain_teacher"
-    version = "1"
-    prompt_version = "phrase-1"
+    version = "2"
+    prompt_version = "phrase-2"
     route = "teacher"
     max_output_tokens = 200
     SUPPORTED = {"mode": ("explain",), "given": (True,)}
@@ -707,7 +724,8 @@ class PhraseExplainTeacher(TeacherGenerator):
 
 # Words of a gloss that describes the form ("genitiv plurálu slova bratr"), not the meaning.
 GRAMMAR_TERMS = ("nominativ", "genitiv", "dativ", "akuzativ", "vokativ", "instrumentál", "plurál",
-                 "singulár", "infinitiv", "tvar ", "tvaru", "tvarem")
+                 "singulár", "infinitiv", "tvar ", "tvaru", "tvarem", "spojka", "spojky", "souřadicí ",
+                 "podřadicí ", "částice ")
 
 
 def gloss_problems(g: str, definition: str, text: str, expr: str, max_new: float) -> list[str]:
@@ -723,6 +741,10 @@ def gloss_problems(g: str, definition: str, text: str, expr: str, max_new: float
     gram = sorted({w for w in gw if (w + " ").startswith(GRAMMAR_TERMS)})
     if gram:
         p.append(f"the explanation describes a grammatical form ({', '.join(gram)}), not the meaning")
+    dw = {w.casefold() for w in words(definition)}
+    leaked = [w for w in words(g)[1:] if w[:1].isupper() and w.casefold() not in dw and w in words(text)]
+    if leaked:
+        p.append(f"the explanation takes names from the sentence ({', '.join(leaked[:3])}); explain the meaning only")
     bad = foreign_letters(g, text + " " + definition)
     if bad:
         p.append(f"letters of another script: {''.join(bad)}")
@@ -741,8 +763,10 @@ each word.
 
 For each word, decide which archaic sense it has in this text and explain it in contemporary Czech
 as it is meant here: at most 12 words, a rephrasing of the definition adapted to the context (you
-may inflect it). Use the words of the definition where possible; do not add origins or facts. If
-none of the listed senses fits the word in this text, give "sense": null.
+may inflect it). Use the words of the definition where possible; do not add origins or facts, and
+do not describe the word grammatically ("spojka", "tvar slova ..."): give its meaning. If the word
+is used here in a meaning that is not one of the listed senses (for example in its current meaning,
+or as another word with the same spelling), give "sense": null.
 
 TEXT:
 <<<
@@ -761,8 +785,8 @@ PERIOD_EN = {"pre1800": "time before 1800", "1800-1849": "first half of the 19th
 class ArchaismGlossTeacher(TeacherGenerator):
     """hist.archaism_explain, given_expressions: glosses grounded in Wiktionary's archaic senses."""
     name = "archaism_gloss_teacher"
-    version = "1"
-    prompt_version = "archgloss-1"
+    version = "2"
+    prompt_version = "archgloss-2"
     max_output_tokens = 500
     SUPPORTED = {"mode": ("given_expressions",)}
     MAX_NEW = 0.5
