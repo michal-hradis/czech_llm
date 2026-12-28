@@ -318,6 +318,9 @@ def test_inventory_and_selection_resolve():
     assert by[("ret.query_generate", "query_bundle")]["group"] == "a"
     crit = by[("ret.relevance_classify", "criterion_grades")]   # derives from its own task id
     assert (crit["depth"], crit["group"]) == (2, "b")
+    mpqa = [r for r in routes if r["task"] == "sem.multi_passage_qa" and r["upstream_generator"]][0]
+    assert mpqa["upstream_groups"] == {"ret.query_generate": by[("ret.query_generate", "multi_hop_teacher")]["group"]}
+    assert mpqa["depth"] == 1
     short = by[("rw.shorten", "shorter_followup_teacher")]    # derived second generator of rw.shorten
     assert (short["depth"], short["group"]) == (by[("sum.abstractive", "summary")]["depth"] + 1, "b")
     for r in routes:

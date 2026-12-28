@@ -1187,9 +1187,11 @@ def resolve_routes(sel: dict, index: list[dict] | None = None) -> list[dict]:
             return 0
         d = 0
         for up in ups:
-            prim = [y for y in by_task[up] if y["group"] == "a"]
+            want = (x.get("upstream_generator") or {}).get(up)   # records of another generator of the task
+            prim = [y for y in by_task[up] if (y["generator"] == want if want else y["group"] == "a")]
             if not prim:
-                raise SystemExit(f"{x['task']}: upstream {up} has no group-a route")
+                raise SystemExit(f"{x['task']}: upstream {up} has no " + (f"{want} route" if want else "group-a route"))
+            x.setdefault("upstream_groups", {})[up] = prim[0]["group"]
             if prim[0] is x:
                 raise SystemExit(f"{x['task']} / {x['generator']}: derives from its own task, so it cannot be the "
                                  f"task's group-a route (select the upstream generator first)")
@@ -1220,7 +1222,8 @@ def _route(sel: dict, r: dict, c: dict, spec: dict) -> dict:
         spec[k] = v
     return {"task": r["task"], "generator": gname, "spec": spec, "quota": int(r.get("quota", sel.get("default_quota", 50))),
             "local_share": float(r.get("local_share", sel.get("local_share", 0.3))), "role": r.get("role", "selected"),
-            "why": r.get("why", ""), "group": r.get("group"), "source": c["path"], "source_stem": c["stem"],
+            "why": r.get("why", ""), "group": r.get("group"), "upstream_generator": dict(r.get("upstream_generator") or {}),
+            "source": c["path"], "source_stem": c["stem"],
             "source_mode": c["mode"], "source_sha256": c["sha256"], "trial": c["mode"] != "production",
             "source_rules": list(src_cfg.get("source_rules") or []),
             "resource_documents": list(src_cfg.get("resource_documents") or [])}
@@ -1330,15 +1333,23 @@ def cmd_plan(a, dataset_dir: Path | None = None) -> dict:
     by_task_route = {(r["task"], r["group"]): r for r in routes}
     baseline = sel["baseline"]
     plan_units = []
+    def up_unit(stratum, depth, task, up):
+        """The (stratum, depth, group) unit holding the upstream route of `task` (its group-a route
+        unless `upstream_generator` names another), if it has cases in this stratum."""
+        g = (by_task_route[(task, group)].get("upstream_groups") or {}).get(up, "a")
+        d = by_task_route[(up, g)]["depth"]
+        key = (stratum, d, g)
+        return key if d < depth and up in units.get(key, {}) else None
     for (stratum, depth, group), tasks in sorted(units.items(), key=lambda kv: (kv[0][1], kv[0][0], kv[0][2])):
         # a derived task whose upstream has no cases in this stratum cannot be sampled here
-        ups_ok = {t for (s, d, g), ts in units.items() if s == stratum and g == "a" and d < depth for t in ts}
-        tasks = {t: s for t, s in tasks.items() if all(u in ups_ok for u in from_tasks_of(s))}
+        tasks = {t: s for t, s in tasks.items() if all(up_unit(stratum, depth, t, u) for u in from_tasks_of(s))}
         if not tasks:
             continue
         name = unit_name(sel, stratum, depth, group)
-        upstream = [f"{unit_name(sel, stratum, d, 'a')}.{baseline}" for d in range(depth)
-                    if (stratum, d, "a") in units] if depth else []
+        extra = sorted({k for t, s in tasks.items() for u in from_tasks_of(s)
+                        for k in [up_unit(stratum, depth, t, u)] if k[2] != "a"}, key=lambda k: (k[1], k[2]))
+        upstream = ([f"{unit_name(sel, stratum, d, 'a')}.{baseline}" for d in range(depth)
+                     if (stratum, d, "a") in units] + [f"{unit_name(sel, *k)}.{baseline}" for k in extra]) if depth else []
         from czech_gen.policy import HOSTED_CLASSES
         hosted_ok = set(STRATA[stratum]) <= set(HOSTED_CLASSES)   # policy: which classes may go to hosted models
         allowed = {t: e for t, e in teachers.items() if e["enabled"] and (hosted_ok or not e["hosted"])}

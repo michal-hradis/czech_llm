@@ -106,6 +106,18 @@ routes:
   - {task: eval.claim_alignment, generator: alignment_verifier, quota: 40, why: "#36 (3k)"}
   - {task: rw.shorten, generator: shorter_followup_teacher, quota: 30, why: "#138 shorter follow-up (3k)"}
   - {task: sem.consolidate, generator: consolidate_teacher, quota: 30, why: "#14 retrieved consolidation (800)"}
+  # --- second builds of routes whose first build gave no cases (the first entries stay so that the
+  #     built units keep their fingerprints; they contribute no cases)
+  - {task: gen.brief_for_text, generator: brief_teacher, group: q, local_share: 0.0, quota: 50,
+     why: "#141; the quality scores cover train documents only, so validation documents need no quality band",
+     override: {avoid_targets: null, quality: null}}
+  - {task: sem.multi_passage_qa, generator: grounded_answer_teacher, group: m, quota: 40, local_share: 0.0,
+     upstream_generator: {ret.query_generate: multi_hop_teacher}, why: "#35 answers to the multi-hop pairs (group c)"}
+  # Not benchmarked (no or too few validation cases; small routes that follow the overall teacher
+  # decision): ext.entity_link and sem.consolidate (their samplers index the whole pool),
+  # eval.claim_alignment (needs production verbalizations, train documents only), and the rare
+  # Wiktionary phenomena hist.archaism_explain, lex.expression_explain, ret.query_expansion
+  # (wiktionary): judged samples of their production records before export instead.
   # --- gold references
   - {task: morph.lemmatize, generator: morph_teacher, quota: 40, why: "UD gold (gold-morph)"}
   - {task: sum.extractive, generator: extractive_teacher, quota: 30}
