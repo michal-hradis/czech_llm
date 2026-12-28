@@ -319,6 +319,9 @@ tasks:
   them too.
 * **Source rules.** `source_rules: [wikipedia_body]` cuts Wikipedia appendix sections (Odkazy,
   Reference, ...) from the pool's documents; offsets and text hashes stay those of the full text.
+* **Pool filter.** `pool: {sources: [wikipedia, wikisource, psp], redistribution: [allowed]}` loads
+  only documents of those sources and licence classes (a smaller pool in memory, and a guarantee
+  that a hosted teacher sees only `allowed` texts). Part of the fingerprint.
 * **Batches.** `sample --n-scale f` samples `ceil(f · n)` of every task into the same run; a later
   larger factor or the full config extends it ([production.md](production.md)).
 * **Resuming.** Every step can be repeated and adds only what is missing. Lines are flushed as
