@@ -1,0 +1,30 @@
+# Dataset v6 (#185): filter and sort events of several documents, from the events of prod3-teacher and prod4-teacher-66.
+name: prod6-select
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1857
+source_rules: [wikipedia_body]
+upstream_runs: [prod3-teacher, prod4-teacher-66]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  comp.filter_sort_extract:
+    n: 6000
+    from_task: ext.events
+    sampler: filter_sort_from_events
+    generator: filter_sort_teacher
+    length_words: [100, 800]
+    doc_words: [40, 200]
+    n_documents: [2, 4]
+    hint_share: 0.85
+    definitions: {names_only: 2, with_definitions: 1}
+    field_sets: {datum popis citace: 3, datum popis citace dokument: 1, datum popis misto citace: 1, datum citace: 1}
+    parameters:
+      sort:
+        choice: {chronological: 3, reverse_chronological: 1}
+      date_condition:
+        choice: {after: 2, before: 1, between: 1}
+    max_per_component: 10

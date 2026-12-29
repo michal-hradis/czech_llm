@@ -1,0 +1,23 @@
+# Dataset v6 (#185): classify passages, then extract, from the NER records of prod-teacher (hence dataset v0.2).
+name: prod6-classify-extract
+mode: production
+dataset_version: v0.2
+exclusions: benchmark/bench-0.2/exclusions.json
+splits: [train]
+seed: 1858
+source_rules: [wikipedia_body]
+upstream_runs: [prod-teacher]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  comp.classify_then_extract:
+    n: 9500
+    from_task: ext.ner
+    sampler: classify_extract_from_ner
+    generator: classify_extract_teacher
+    length_words: [80, 700]
+    item_words: [30, 140]
+    n_passages: [3, 5]
+    empty_share: 0.12
+    definitions: {names_only: 1, with_definitions: 2, with_exclusions: 1}

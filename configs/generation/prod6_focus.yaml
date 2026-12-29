@@ -1,0 +1,40 @@
+# Dataset v6 (#185): focused summaries (exactly 2 or 3 points); the queries are helpers, not exported.
+# scripts/gen_chain.sh ... 2 rounds
+name: prod6-focus
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1853
+source_rules: [wikipedia_body]
+continues: [pilot-teacher, pilot-teacher-2, prod-rag, prod-rag-focus, prod-search, prod2-topics, prod3-topup-rag,
+  prod4-teacher-66]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  ret.query_generate:
+    n: 19000
+    sampler: generic_text
+    generator: query_bundle
+    max_per_component: 3
+    length_words: [120, 300]
+    passages_per_document: 2
+    parameters: {n_queries: 3, style: question}
+    select:
+      genre: [news, periodical, administrative, encyclopedic, nonfiction]
+      requires: [paragraphs]
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+  sum.focused:
+    n: 20000
+    from_task: ret.query_generate
+    sampler: focus_from_bundle
+    generator: focused_teacher
+    parameters:
+      n_points:
+        choice: {2: 1, 3: 1}
+      focus_kind: aspect
+      multi_document: false
+    foreign_share: 0

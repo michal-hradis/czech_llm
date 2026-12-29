@@ -584,3 +584,52 @@ tasks:
         true: "name and describe the categories and assign every passage to one of them"
         false: "only name and describe the categories, without assigning the passages"
     fixed: [the number of categories, the naming rules, the order of the answer]
+  # dataset v6 (#185): presented tasks that still had only 3 or 4 catalogue seeds
+  eval.refine:
+    target: 30
+    brief: "A task request, a response to it and sometimes comments naming its errors are given; return the corrected response: repair only what is wrong and keep everything that is right."
+    cells:
+      feedback:
+        given: "comments that name the errors are supplied with the response"
+        none: "no comments are supplied; the errors must be found first (do not mention any comments)"
+    fixed: [that the comments must be followed]
+  eval.instruction_compliance:
+    target: 30
+    brief: "A task request, a response and a list of requirements quoted from the request are given; decide for each requirement whether the response meets it. The factual correctness of the response is not judged."
+    fixed: [the names of the verdicts]
+  eval.claim_coverage:
+    target: 30
+    brief: "A list of reference claims and a text are given; decide for each claim whether the text states it, leaves it out or contradicts it."
+    fixed: [the names of the verdicts]
+  eval.claim_alignment:
+    target: 30
+    brief: "Reference claims and the numbered statements of another text are given; say for each statement whether it says the same as some claims, overlaps them only partly, contradicts a claim or adds new information, and also list the claims that no statement covers."
+    fixed: [the names of the relations, the fields of a record]
+  ret.query_decompose:
+    target: 30
+    brief: "Break down a user's search query or question."
+    cells:
+      mode:
+        subqueries: "split the query into simpler queries that can be searched separately and are understandable on their own; a simple query stays as it is"
+        need_facets: "list the pieces of information a complete answer to the query must contain, each as a short noun phrase"
+  ret.search_request:
+    target: 30
+    brief: "Turn what a user wants to find (a query or a short conversation) into a request for a search interface whose schema is supplied, using only the fields of the schema and only the constraints the user stated."
+  seg.continuation_select:
+    target: 30
+    brief: "The beginning of a passage and several candidate continuations are given; choose the one that follows it in the original text."
+    fixed: [whether the right continuation may be missing among the candidates]
+  corr.ocr_select:
+    target: 30
+    brief: "Several OCR readings (automatic text recognition) of the same printed text are given; choose the most accurate one, with the fewest recognition errors."
+  ext.language_spans:
+    target: 30
+    brief: "Find the parts of a mostly Czech text that are written in another language and give the language of each; Czech parts are not marked and there may be no foreign part."
+    fixed: [the languages to distinguish]
+  hist.orthography_normalize:
+    target: 30
+    brief: "Rewrite a Czech text printed in an old spelling into current Czech spelling; change only the spelling, keep the period vocabulary, word forms and word order."
+  rw.expand_notes:
+    target: 30
+    brief: "Turn terse notes into a coherent paragraph that uses only the facts in the notes."
+    fixed: [whether the notes are ordered, the style of the text, the number of sentences]
