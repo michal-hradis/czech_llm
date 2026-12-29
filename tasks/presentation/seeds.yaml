@@ -12,6 +12,10 @@
 version: 1
 
 seeds:
+  cls.text_traits:
+    0: {states: []}
+    1: {states: []}
+    2: {states: []}
   cls.genre_register:
     0: {when: {dimension: [genre, document_type]}, states: [label_set]}
     1: {exclude: "names a fixed four-label register set; generated register sets are shuffled, may have six labels and end with jiné"}

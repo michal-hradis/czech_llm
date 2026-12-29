@@ -1,0 +1,29 @@
+# scripts/gen_chain.sh configs/generation/traits_smoke.yaml $CZECH_CORPUS_DATA/generation/traits-smoke "" 1
+# Classes are capped at export: scripts/traits_balance.py. docs/generation_teacher.md, "Text traits".
+# Text characterization (#172): 18 dimensions by two agreeing runs of the local teacher.
+name: traits-smoke
+mode: smoke
+dataset_version: v0.3
+splits: [train]
+seed: 172
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 256}
+teacher: {profile: gemma-31b-fp8, max_attempts: 2}
+tasks:
+  cls.text_traits:
+    n: 360
+    sampler: trait_passage
+    generator: text_traits_teacher
+    length_words: [40, 250]
+    context_words: 120
+    raw_share: 0.2                  # start and end at any line: headers, lists, tables
+    reduce_share: 0.3               # some classes left out, where the inventory has an "other" class
+    min_letter_ratio: 0.3
+    parameters:
+      dimension: {choice: {chunk_self_containedness: 1, communicative_mode: 1, complexity: 1, documentary_role: 1, emotional_tone: 1, geographic_scope: 1, information_granularity: 1, intertextual_density: 1, named_entity_focus: 1, narrative_perspective: 1, quantitative_content_density: 1, reliability_signals: 1, structural_form: 1, style: 1, subject_domain: 1, temporal_reference_frame: 1, text_quality: 1, textual_stance: 1}}
+      label_names: {choice: {czech: 2, paraphrased: 2, codes: 1}}
+      definitions: {choice: {names_only: 1, with_definitions: 1}}
+      context: {choice: {none: 1, given: 1}}
+    mixture: {by: text_origin, weights: {ocr: 2, transcription: 1, born_digital: 2}}
+    passages_per_document: 2

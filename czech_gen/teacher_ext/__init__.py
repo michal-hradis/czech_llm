@@ -43,11 +43,11 @@ from __future__ import annotations
 
 from . import (agreement, agreement_transform, archaism, briefs, classify, consolidate, entity_link, extract, generate, keywords, lexical,
                intruder_check, mentions, ner_scope, notes, ocr, orthography, rename, rewrite, schema, select_extract, shorten, summaries, taxonomy,
-               topics, translation)
+               topics, traits, translation)
 
 MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics, translation, agreement, generate,
            extract, mentions, schema, rename, rewrite, notes, archaism, select_extract, agreement_transform, taxonomy,
-           briefs, entity_link, consolidate, lexical, ner_scope, intruder_check)
+           briefs, entity_link, consolidate, lexical, ner_scope, intruder_check, traits)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}

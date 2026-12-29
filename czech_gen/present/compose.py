@@ -409,6 +409,11 @@ class Presenter:
                 f["json_shape"] = "{" + ", ".join(f'"{i}": ["…"]' for i in ids[:2]) + (", …}" if len(ids) > 2 else "}")
         if ttype == "labels" and "json_shape" not in f:     # a list for a multi-label design (#65), as rendered
             f["json_shape"] = '{"kategorie": ["…"]}' if tgt.get("multi_label") else '{"kategorie": "…"}'
+            if rendering == "json_with_reason":
+                f["json_shape"] = '{"zdůvodnění": "…", ' + f["json_shape"][1:]
+            if rendering == "json_app":
+                f["json_shape"] = '{"reason": "…", "classes": ["…"]}' if tgt.get("multi_label") else \
+                    '{"reason": "…", "class": "…"}'
         if ttype == "token_annotation":
             fields = self._token_fields(rec, opts)
             names = [_field_name(x) for x in fields]

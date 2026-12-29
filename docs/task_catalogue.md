@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**136 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**137 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -16,15 +16,15 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [discourse](#discourse) | 13 | 6 | 3 |
 | [rewriting](#rewriting) | 10 | 2 | 1 |
 | [summarization](#summarization) | 7 | 4 | 3 |
-| [classification](#classification) | 7 | 3 | 2 |
+| [classification](#classification) | 8 | 4 | 2 |
 | [translation](#translation) | 5 | 1 | 1 |
 | [generation](#generation) | 11 | 3 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 7 | 6 | 0 |
 
-Generation method: annotation 9, deterministic 35, hybrid 75, teacher 16, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 47, reference+judge 13, reference+silver 9, reference+silver+judge 2, silver 41, silver+judge 8.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 8, `labels` 19, `ordering` 1, `ranking` 1, `records` 26, `segmentation` 3, `spans` 13, `text` 25, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 9, deterministic 35, hybrid 75, teacher 17, tool 1.
+Evaluation approach: judge 14, judge+silver 2, reference 47, reference+judge 13, reference+silver 9, reference+silver+judge 2, silver 42, silver+judge 8.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 8, `labels` 20, `ordering` 1, `ranking` 1, `records` 26, `segmentation` 3, `spans` 13, `text` 25, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -6456,6 +6456,7 @@ Assigning labels to one text or to each of several passages. The label set is pa
 | [`cls.sentiment_stance`](#clssentiment_stance--určení-sentimentu-emocí-a-postoje-autora) | Určení sentimentu, emocí a postoje autora | 2 | `labels` | teacher |  |
 | [`cls.text_type`](#clstext_type--rozlišení-zprávy-názoru-reklamy-a-citace) | Rozlišení zprávy, názoru, reklamy a citace | 2 | `labels` | hybrid |  |
 | [`cls.custom_categories`](#clscustom_categories--třídění-pasáží-do-kategorií-zadaných-uživatelem) | Třídění pasáží do kategorií zadaných uživatelem | 1 | `labels` | hybrid | ✓ |
+| [`cls.text_traits`](#clstext_traits--charakteristika-textu-podle-zadané-vlastnosti) | Charakteristika textu podle zadané vlastnosti | 1 | `labels` | teacher |  |
 | [`cls.taxonomy_generate`](#clstaxonomy_generate--návrh-kategorií-pro-soubor-textů) | Návrh kategorií pro soubor textů | 3 | `records` | hybrid |  |
 | [`cls.period_estimate`](#clsperiod_estimate--odhad-doby-vzniku-textu) | Odhad doby vzniku textu | 1 | `labels` | deterministic | ✓ |
 
@@ -6799,6 +6800,69 @@ Output:
 **Limitations:** Labels for invented categories depend on how the categories are read; definitions and the two-teacher agreement reduce but do not remove this. Item 3 of the second example could also be read as jiné; nelze rozhodnout is used only when the definition says so explicitly. Passages from the same page are not independent (shared topic), which is intended.
 
 Related: `cls.topic`, `cls.taxonomy_generate`, `comp.classify_then_extract`, `ret.relevance_classify`
+
+### `cls.text_traits` – Charakteristika textu podle zadané vlastnosti
+
+Classify one property of a passage (communicative mode, register, stance, reliability signals, scope, text quality, ...) by a given class inventory, optionally with definitions, for search filters over library texts and corpus curation.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / high |
+| Inputs | `text`: passage of 40-250 words, OCR included; `context`: up to 120 words before the passage, for understanding only; optional; `question`: what is classified, as a Czech subordinate clause; `label_set`: class names or identifiers, shuffled; `classes`: the classes with definitions, one a line; optional |
+| Sources | resources: `dataset_historical`, `dataset_contemporary`, `dataset_ocr`, `teacher_llm`; select: period: 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+; text_origin: ocr, ocr_corrected, transcription, born_digital; unit: passage; length: 40–250 words. Dimensions, classes and rules come from the prompts of the library annotation app (tasks/classification/library_app); Czech names and definitions are in tasks/classification/text_traits.yaml. |
+| Canonical target | `labels` – One class, or up to two for some dimensions, in label-set order; explanation is a Czech sentence of the teacher, or null. |
+| Representations | **label_only** (default), label_list, json, label_with_reason, json_with_reason, json_app |
+| Generation | **teacher** – The app's prompt is sent twice with the offered classes in opposite orders; the record is kept only when both answers have the same set of classes. The reason is the first run's. |
+| Evaluation | silver |
+| Benchmark candidate | no |
+
+**Parameters:** `dimension` (chunk_self_containedness, communicative_mode, complexity, documentary_role, emotional_tone, geographic_scope, information_granularity, intertextual_density, named_entity_focus, narrative_perspective, quantitative_content_density, reliability_signals, structural_form, style, subject_domain, temporal_reference_frame, text_quality, textual_stance); `label_names` (czech, paraphrased, codes) – two sets of Czech names, or the identifiers of the app; `definitions` (names_only, with_definitions); `context` (none, given); `max_labels` (one, two) – fixed by the dimension
+
+**Validation:** target – two runs agree on the set of classes; classes from the offered set. Format – labels_in_set. Metric – accuracy; macro-F1 per dimension; exact set match.
+
+**Empty / no-change cases:** Headers, lists and tables, unreadable OCR, passages where the property cannot be decided (a class of its own). (share 0.1)
+
+**Instruction seeds:**
+
+- „Urči, {question}.“ *(terse)*
+- „Posuď následující úryvek a rozhodni, {question}.“ *(descriptive)*
+- „Popisuju texty v digitální knihovně, aby se v nich dalo lépe hledat. Potřebuju vědět, {question}.“ *(user_request)*
+
+**Example 1** (representation `json_with_reason`; dimension: communicative_mode; label_names: czech; definitions: names_only; context: none; max_labels: two):
+
+```text
+{
+ "text": "Nejprve oloupejte brambory a nakrájejte je na kostky. Potom je vařte dvacet minut v osolené vodě.",
+ "question": "co text především dělá, například zda vypráví, vysvětluje, nebo argumentuje",
+ "label_set": "vyprávění, návod, popis, nejasné"
+}
+```
+
+Output:
+
+```text
+{"zdůvodnění": "Text krok za krokem říká, jak připravit brambory.", "kategorie": ["návod"]}
+```
+
+**Example 2** (representation `label_only`; dimension: text_quality; label_names: paraphrased; definitions: names_only; context: none; max_labels: one):
+
+```text
+{
+ "text": "Ůkol ten byl nesuadný, neboť mnozj z přjtomných s njm nesauhlasyli.",
+ "question": "jak je text poškozený chybami rozpoznávání",
+ "label_set": "bez chyb, málo chyb, zcela nečitelný"
+}
+```
+
+Output:
+
+```text
+málo chyb
+```
+
+**Limitations:** Agreement of two runs is consistency, not correctness; there are no human annotations. Class boundaries (e.g. mostly_self_contained) are partly a matter of judgement.
+
+Related: `cls.genre_register`, `cls.sentiment_stance`, `cls.topic`, `cls.text_type`
 
 ### `cls.taxonomy_generate` – Návrh kategorií pro soubor textů
 

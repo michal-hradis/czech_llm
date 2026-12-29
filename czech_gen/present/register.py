@@ -58,7 +58,7 @@ FORMAL_TO_INFORMAL["vaše"] = "tvoje"
 
 # formal address beyond -te verbs; words ending in -te that are not second person plural
 FORMAL_WORDS = {"vám", "vás", "váš", "vaše", "vašeho", "vašemu", "vaším", "vaši", "vašich", "vašim", "vašimi"}
-NOT_FORMAL = {"delete", "kvartete", "sonáte", "te"}
+NOT_FORMAL = {"affectionate", "moderate", "private", "remote", "delete", "kvartete", "sonáte", "te"}
 # singular imperatives of the generated cores (their plural forms occur in the pools as well), for
 # classification only
 CORE_IMPERATIVES = {
