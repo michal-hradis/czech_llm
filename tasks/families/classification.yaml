@@ -412,6 +412,80 @@ tasks:
       Passages from the same page are not independent (shared topic), which is intended.
     related: [cls.topic, cls.taxonomy_generate, comp.classify_then_extract, ret.relevance_classify]
 
+  - id: cls.text_traits
+    name: Charakteristika textu podle zadané vlastnosti
+    purpose: Classify one property of a passage (communicative mode, register, stance, reliability signals, scope, text quality, ...) by a given class inventory, optionally with definitions, for search filters over library texts and corpus curation.
+    priority: 1
+    feasibility: high
+    inputs:
+      - {name: text, description: "passage of 40-250 words, OCR included"}
+      - {name: context, description: "up to 120 words before the passage, for understanding only; optional"}
+      - {name: question, description: "what is classified, as a Czech subordinate clause"}
+      - {name: label_set, description: "class names or identifiers, shuffled"}
+      - {name: classes, description: "the classes with definitions, one a line; optional"}
+    sources:
+      resources: [dataset_historical, dataset_contemporary, dataset_ocr, teacher_llm]
+      select: {period: [1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+], text_origin: [ocr, ocr_corrected, transcription, born_digital]}
+      unit: passage
+      length_words: [40, 250]
+      notes: >-
+        Dimensions, classes and rules come from the prompts of the library annotation app
+        (tasks/classification/library_app); Czech names and definitions are in
+        tasks/classification/text_traits.yaml.
+    parameters:
+      - {name: dimension, values: [chunk_self_containedness, communicative_mode, complexity, documentary_role, emotional_tone, geographic_scope, information_granularity, intertextual_density, named_entity_focus, narrative_perspective, quantitative_content_density, reliability_signals, structural_form, style, subject_domain, temporal_reference_frame, text_quality, textual_stance]}
+      - {name: label_names, values: [czech, paraphrased, codes], default: czech, description: "two sets of Czech names, or the identifiers of the app"}
+      - {name: definitions, values: [names_only, with_definitions], default: with_definitions}
+      - {name: context, values: [none, given], default: none}
+      - {name: max_labels, values: [one, two], default: one, description: "fixed by the dimension"}
+    canonical_target:
+      type: labels
+      notes: "One class, or up to two for some dimensions, in label-set order; explanation is a Czech sentence of the teacher, or null."
+    representations:
+      default: label_only
+      supported: [label_only, label_list, json, label_with_reason, json_with_reason]
+      default_by: {parameter: max_labels, values: {two: label_list}}
+    generation:
+      method: teacher
+      description: >-
+        The app's prompt is sent twice with the offered classes in opposite orders; the record is
+        kept only when both answers have the same set of classes. The reason is the first run's.
+      resources: [teacher_llm]
+    validation:
+      evaluation: {approach: [silver]}
+      target: [two runs agree on the set of classes, classes from the offered set]
+      format: [labels_in_set]
+      metric: [accuracy, macro-F1 per dimension, exact set match]
+    edge_cases:
+      description: "Headers, lists and tables, unreadable OCR, passages where the property cannot be decided (a class of its own)."
+      share: 0.1
+    benchmark: {initial: false}
+    instructions:
+      - {text: "Urči, {question}.", style: terse}
+      - {text: "Posuď následující úryvek a rozhodni, {question}.", style: descriptive}
+      - {text: "Popisuju texty v digitální knihovně, aby se v nich dalo lépe hledat. Potřebuju vědět, {question}.", style: user_request}
+    examples:
+      - input:
+          text: "Nejprve oloupejte brambory a nakrájejte je na kostky. Potom je vařte dvacet minut v osolené vodě."
+          question: "co text především dělá, například zda vypráví, vysvětluje, nebo argumentuje"
+          label_set: "vyprávění, návod, popis, nejasné"
+        parameters: {dimension: communicative_mode, label_names: czech, definitions: names_only, context: none, max_labels: two}
+        target: {labels: [návod], label_set: [vyprávění, návod, popis, nejasné], multi_label: true, explanation: "Text krok za krokem říká, jak připravit brambory."}
+        representation: json_with_reason
+        output: '{"zdůvodnění": "Text krok za krokem říká, jak připravit brambory.", "kategorie": ["návod"]}'
+      - input:
+          text: "Ůkol ten byl nesuadný, neboť mnozj z přjtomných s njm nesauhlasyli."
+          question: "jak je text poškozený chybami rozpoznávání"
+          label_set: "bez chyb, málo chyb, zcela nečitelný"
+        parameters: {dimension: text_quality, label_names: paraphrased, definitions: names_only, context: none, max_labels: one}
+        target: {labels: [málo chyb], label_set: [bez chyb, málo chyb, zcela nečitelný], multi_label: false}
+        representation: label_only
+        output: "málo chyb"
+    limitations: >-
+      Agreement of two runs is consistency, not correctness; there are no human annotations. Class
+      boundaries (e.g. mostly_self_contained) are partly a matter of judgement.
+    related: [cls.genre_register, cls.sentiment_stance, cls.topic, cls.text_type]
+
   - id: cls.taxonomy_generate
     name: Návrh kategorií pro soubor textů
     purpose: Propose a small set of category labels (a flat or two-level taxonomy) for a collection of passages and assign every passage to a category.

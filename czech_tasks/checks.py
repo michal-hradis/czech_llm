@@ -577,6 +577,16 @@ def _c_labels(r, out, c, errs):
             _labels_from([x.strip() for x in v.split(",")], c, errs)
         if c.items is not None and sorted(seen) != sorted(c.items):
             errs.append("every item must be labelled exactly once")
+    elif r == "json_with_reason":
+        d = _json(o, errs)
+        if d is _BAD:
+            return
+        if not isinstance(d, dict) or set(d) != {"zdůvodnění", "kategorie"}:
+            errs.append('expected {"zdůvodnění": ..., "kategorie": ...}')
+            return
+        if not isinstance(d["zdůvodnění"], str) or not d["zdůvodnění"].strip():
+            errs.append("missing justification")
+        _labels_from(d["kategorie"], c, errs)
     elif r == "json":
         d = _json(o, errs)
         if d is _BAD:

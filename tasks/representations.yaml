@@ -280,6 +280,12 @@ target_types:
         requires: [explanation]
         empty_output: ""
         checks: [first_line_label_in_set]
+      json_with_reason:
+        description: '{"zdůvodnění": "...", "kategorie": ...}, the reason before the label (#172, the format of the library annotation app).'
+        format_clause: 'Odpověz pouze objektem JSON s klíči "zdůvodnění" (jedna věta) a "kategorie".'
+        requires: [explanation]
+        empty_output: "{}"
+        checks: [json_parse, labels_in_set]
 
   ordering:
     description: A permutation (or ordered subset) of input item ids - reordering, chronology, reconstruction.

@@ -36,8 +36,13 @@ These passages start and end at arbitrary words, so most depend on their context
 passages cut at sentence ends (60 others), `chunk_self_containedness` reaches 0.82 agreement and kappa
 0.68, and `text_quality` 0.98 and 0.90.
 
-**Recommendation**
-- All 18 dimensions can go to a generator that keeps a record only when both runs give the same set of
+**Smoke run of the generator** (`cls.text_traits`, 720 passages, 2026-12-28): 628 records (87 %) kept,
+all valid; the other 92 had disagreeing runs. All 47 `text_quality` records say "clean", 0 any
+damage, so this dimension is **not generated** in `prod5_traits.yaml`. It would need passages with
+known OCR damage. The other 17 are.
+
+**Recommendation of the trial**
+- All 18 dimensions are consistent enough for a generator that keeps a record only when both runs give the same set of
   labels. That loses about 2 to 28 % of the records, depending on the dimension.
 - Cut passages at sentence ends.
 - Oversample rare classes: several never occur in the 60 passages (for example 2 of 5 for
@@ -51,4 +56,5 @@ passages cut at sentence ends (60 others), `chunk_self_containedness` reaches 0.
 
 **Czech inventories.** `tasks/classification/text_traits.yaml` has Czech questions, class names and
 definitions for the 161 classes, written by Claude. A machine translation by the teacher was tried first and
-dropped (non-Czech words, wrong terms). They need a native reader's check before generation.
+dropped (non-Czech words, wrong terms). The user decided that they need no
+separate check; a second set of names (`alt_names`) and the app's identifiers vary them in the data.

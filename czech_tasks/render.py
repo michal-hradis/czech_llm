@@ -438,7 +438,7 @@ def _md_table(head: list[str], rows: list[list[str]]) -> str:
 def _labels(rendering, t, source, opts):
     per = t.get("per_item")
     labels = t.get("labels") or []
-    if per is not None and len(per) == 1 and rendering in ("label_only", "label_list", "label_with_reason"):
+    if per is not None and len(per) == 1 and rendering in ("label_only", "label_list", "label_with_reason", "json_with_reason"):
         labels = list(per.values())[0]          # a single item: its id is implied
         labels = labels if isinstance(labels, list) else [labels]
         per = None
@@ -461,9 +461,12 @@ def _labels(rendering, t, source, opts):
     if rendering == "json":
         multi = t.get("multi_label") or len(labels) > 1
         return _dumps({"kategorie": labels if multi else labels[0]})
-    if rendering == "label_with_reason":
+    if rendering in ("label_with_reason", "json_with_reason"):
         if not t.get("explanation"):
             raise NotDetermined("label_with_reason needs an explanation in the target")
+        if rendering == "json_with_reason":
+            multi = t.get("multi_label") or len(labels) > 1
+            return _dumps({"zdůvodnění": t["explanation"], "kategorie": labels if multi else labels[0]})
         return f"{', '.join(labels)}\n{t['explanation']}"
 
 

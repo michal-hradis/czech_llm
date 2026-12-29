@@ -1498,6 +1498,30 @@ tasks:
       require: {lines: {mode: [question]}}
     input: [{field: text, kind: text}]
 
+  cls.text_traits:
+    partition: {max_labels: [one, two]}
+    input_placeholders: [question]
+    stated:
+      - param: label_set
+        when: {definitions: [names_only]}
+        text: ["Vyber z možností: {label_set}.", "Možnosti: {label_set}.", "Kategorie: {label_set}."]
+      - param: definitions
+        when: {definitions: [with_definitions]}
+        text: ["Použij uvedené kategorie a jejich definice.", "Řiď se přiloženými definicemi kategorií."]
+      - param: max_labels
+        when: {max_labels: [one]}
+        text: ["Zvol právě jednu kategorii.", "Uveď jen jednu, nejvýstižnější kategorii."]
+      - param: max_labels
+        when: {max_labels: [two]}
+        text: ["Zvol hlavní kategorii; druhou přidej, jen když je v textu také výrazná.", "Uveď jednu kategorii, nebo dvě, pokud jsou obě v textu zřetelné."]
+      - param: context
+        when: {context: [given]}
+        text: ["Předchozí text slouží jen k pochopení, kategorii urči pro samotný úryvek.", "Kontext použij jen pro porozumění; kategorie se týká pouze úryvku."]
+    unstated: {dimension: the question of the core, label_names: the label set shows them}
+    renderings:
+      require: {label_only: {max_labels: [one]}, label_list: {max_labels: [two]}}
+    input: [{field: classes, kind: classes}, {field: context, kind: context}, {field: text, kind: text}]
+
   cls.genre_register:
     partition: {dimension: [genre, document_type, register]}
     stated:

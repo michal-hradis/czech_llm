@@ -620,7 +620,7 @@ counts them in `counts.structure`, including `pair:` counts of the combined task
 
 ## Tests (`tests/test_present.py`)
 
-The fixture `tests/fixtures/present/records.jsonl` holds 314 actual accepted records
+The fixture `tests/fixtures/present/records.jsonl` holds 391 actual accepted records
 (deterministic, annotation and teacher records; the teacher ones from Gemma 4 31B), only from
 redistributable sources. A test requires it to cover every presented task (106), so a task added
 to `tasks/presentation/tasks.yaml` needs fixture records: `scripts/make_present_fixtures.py RUN ...

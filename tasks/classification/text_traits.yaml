@@ -1,9 +1,11 @@
 # Dimensions of cls.text_traits (#172): Czech questions, class names and definitions for the 18
 # prompts of the library annotation app (library_app/*.md, which hold the English definitions and
 # the preference rules). Written by hand. Class ids are the app's; the names must be unique within a
-# dimension and contain no comma.
+# dimension and contain no comma. alt_names are other names of the classes, in the same order: a
+# record uses one of the two sets, or the ids (parameter label_names).
 chunk_self_containedness:
   question: "nakolik je text srozumitelný sám o sobě, bez okolního textu"
+  alt_names: [plně srozumitelný, téměř srozumitelný, vyžaduje okolní text, bez vlastního obsahu, útržek]
   classes:
     fully_self_contained: [zcela samostatný, "text dává úplný smysl sám o sobě, okolní text není k porozumění potřeba"]
     mostly_self_contained: [převážně samostatný, "hlavní myšlenka je srozumitelná, jen drobnosti odkazují k okolnímu textu"]
@@ -11,7 +13,8 @@ chunk_self_containedness:
     frame_only: [jen formální části, "nadpisy, záhlaví, popisky nebo jiné orientační prvky bez vlastního obsahu"]
     fragmentary_or_corrupt: [zlomkovitý nebo poškozený, "text je tak poškozený nebo useknutý, že se s ním nedá spolehlivě pracovat"]
 communicative_mode:
-  question: "co text především dělá: vypráví, popisuje, vysvětluje, argumentuje apod."
+  question: "co text především dělá, například zda vypráví, vysvětluje, nebo argumentuje"
+  alt_names: [vypráví, popisuje, vysvětluje, argumentuje, dává pokyny, zaznamenává, obrací se na adresáta, vyjadřuje pocity, řeční, jiná funkce, nejasné]
   classes:
     narration: [vyprávění, "líčí události a děj v čase"]
     description: [popis, "charakterizuje osoby, věci, místa, situace nebo vlastnosti"]
@@ -26,6 +29,7 @@ communicative_mode:
     uncertain: [nelze určit, "text je příliš zlomkovitý nebo nejasný"]
 complexity:
   question: "jak obtížný je text pro dnešního čtenáře"
+  alt_names: [pro každého, lehký, průměrný, náročný, odborný, nelze posoudit]
   classes:
     very_easy: [velmi snadný, "velmi jednoduchá slova i věty, výslovně řečený význam, téměř žádné potřebné znalosti"]
     easy: [snadný, "běžně přístupný jazyk i stavba textu, málo odborných výrazů"]
@@ -35,6 +39,7 @@ complexity:
     uncertain: [nelze určit, "text je příliš poškozený, zlomkovitý nebo krátký"]
 documentary_role:
   question: "do jaké oblasti písemností text patří"
+  alt_names: [tisk, věda, umělecká literatura, právo, úřední agenda, náboženství, výuka, obchod, soukromí, sdělení veřejnosti, příručka, jiná oblast, nejasné]
   classes:
     journalistic: [novinářská, "zpravodajství, noviny, časopisy a tisk"]
     scholarly: [vědecká, "výzkum a odborná nebo učená pojednání"]
@@ -51,6 +56,7 @@ documentary_role:
     uncertain: [nelze určit, "z textu to nelze spolehlivě poznat"]
 emotional_tone:
   question: "jaké citové ladění v textu převažuje"
+  alt_names: [bez emocí, vážnost, oslava, obavy, smutek, rozhořčení, naděje, zbožnost, ironie, něha, jiné ladění, nejasné]
   classes:
     neutral_or_detached: [neutrální, "věcný text bez citového zabarvení"]
     solemn_or_grave: [vážné, "důstojné, tíživé nebo přísně odměřené ladění"]
@@ -66,6 +72,7 @@ emotional_tone:
     uncertain: [nelze určit, "ladění nelze z textu spolehlivě poznat"]
 geographic_scope:
   question: "jak velkého území se obsah textu týká"
+  alt_names: [přesné místo, místní, regionální, celostátní, mezinárodní, celosvětový, žádný, nejasný]
   classes:
     hyper_local: [jedno konkrétní místo, "určitá budova, ulice, pole, pozemek nebo jiné malé místo"]
     local_or_municipal: [obec nebo okolí, "určité město, vesnice, okres nebo území obce"]
@@ -77,6 +84,7 @@ geographic_scope:
     uncertain: [nelze určit, "územní rozsah nelze z textu spolehlivě poznat"]
 information_granularity:
   question: "jak podrobné a konkrétní informace text podává"
+  alt_names: [přehledové, podrobné, zcela konkrétní, definice, seznam, nejasné]
   classes:
     general_overview: [obecný přehled, "široké nebo úvodní shrnutí tématu bez podrobností"]
     detailed_account: [podrobný výklad, "téma rozvedené pomocí podrobností a příkladů"]
@@ -86,6 +94,7 @@ information_granularity:
     uncertain: [nelze určit, "text je poškozený, zlomkovitý nebo téměř bez obsahu"]
 intertextual_density:
   question: "kolik je v textu citátů a výslovných odkazů na jiné texty, autory nebo prameny"
+  alt_names: [žádné, málo, středně, mnoho, nejasné]
   classes:
     no_references: [žádné odkazy, "žádné citáty ani odkazy na díla, prameny nebo autority"]
     sparse: [ojedinělé odkazy, "jeden nebo několik málo odkazů či citátů, které nejsou hlavní"]
@@ -94,6 +103,7 @@ intertextual_density:
     uncertain: [nelze určit, "text je příliš poškozený nebo nejasný"]
 named_entity_focus:
   question: "kolem čeho se text hlavně točí"
+  alt_names: [člověk, instituce, lokalita, děj nebo příhoda, text nebo výtvor, téma, smíšené, nejasné]
   classes:
     person_centric: [osoba, "určitý člověk nebo lidé, například životopis, nekrolog nebo dopis"]
     organization_centric: [organizace, "určitá instituce, firma, spolek, úřad nebo církev"]
@@ -105,6 +115,7 @@ named_entity_focus:
     uncertain: [nelze určit, "z textu to nelze spolehlivě poznat"]
 narrative_perspective:
   question: "ve které mluvnické osobě a z jakého pohledu je text podán"
+  alt_names: [1. osoba jednotného čísla, 1. osoba množného čísla, 2. osoba, 3. osoba, neosobně, smíšeně, nejasné]
   classes:
     first_person_singular: [já, "první osoba jednotného čísla, například paměti, deník nebo osobní dopis"]
     first_person_plural: [my, "první osoba množného čísla, například společné prohlášení nebo hlas redakce"]
@@ -115,6 +126,7 @@ narrative_perspective:
     uncertain: [nelze určit, "z textu to nelze spolehlivě poznat"]
 quantitative_content_density:
   question: "jak velkou roli mají v textu čísla a číselné údaje"
+  alt_names: [žádná čísla, málo čísel, dost čísel, samé údaje, nejasné]
   classes:
     no_quantitative: [bez čísel, "žádná čísla, nebo jen čísla stran a oddílů"]
     incidental_numbers: [jen okrajově, "několik letopočtů, věků nebo počtů, které nejsou podstatné"]
@@ -123,6 +135,7 @@ quantitative_content_density:
     uncertain: [nelze určit, "text je příliš poškozený nebo nejasný"]
 reliability_signals:
   question: "o co text opírá svá tvrzení a jak se tváří jejich spolehlivost"
+  alt_names: [důkazy, odkaz na zdroj, osobní svědectví, úřední záznam, vlastní závěr, nejistota, pouhé tvrzení, reklama nebo agitace, stranická propaganda, smyšlený příběh, nejasné]
   classes:
     evidence_based: [doložené důkazy, "tvrzení se opírají o fakta, data, záznamy nebo pozorování"]
     source_attributed: [s uvedením zdroje, "informace jsou připsány určitým pramenům, svědkům nebo autoritám"]
@@ -137,6 +150,7 @@ reliability_signals:
     uncertain: [nelze určit, "z textu to nelze spolehlivě poznat"]
 structural_form:
   question: "jakou má text vnější podobu a uspořádání"
+  alt_names: [próza, báseň, výčet, tabulkové údaje, vyplněný formulář, účetnictví, titulek, rozhovor, rejstříková část, citace, krátká hesla, jiné uspořádání, nečitelné]
   classes:
     continuous_prose: [souvislý text, "běžná próza ve větách a odstavcích"]
     verse_lines: [verše, "báseň, píseň, žalm nebo jiný text členěný do veršů"]
@@ -153,6 +167,7 @@ structural_form:
     garbage: [nečitelný text, "poškozený text, jehož uspořádání nelze spolehlivě poznat"]
 style:
   question: "jakým stylem je text napsán"
+  alt_names: [obřadný, běžný, hovorový, administrativní, vědecký, novinářský, poučný, modlitební, básnický, propagační, šablonovitý, jiný styl, nejasný]
   classes:
     formal: [formální, "vytříbený, společensky obřadný jazyk"]
     neutral: [neutrální, "běžný spisovný jazyk bez výrazného zabarvení"]
@@ -169,6 +184,7 @@ style:
     uncertain: [nelze určit, "styl nelze z textu spolehlivě poznat"]
 subject_domain:
   question: "do kterého oboru nebo druhu písemností text patří"
+  alt_names: [všeobecné příručky, filozofie nebo psychologie, teologie a církev, společnost a hospodářství, jazyk, přírodověda, užité vědy, kultura a sport, krásná literatura, dějiny a zeměpis, zpravodajství, úřední listiny, soukromé písemnosti, obchodní dokumenty, nejasné]
   classes:
     ddc_000_generalia: [všeobecnosti, "encyklopedie, bibliografie, knihovnictví, informační věda, muzejnictví"]
     ddc_100_philosophy_psychology: [filozofie a psychologie, "filozofie, logika, etika, estetika, psychologie"]
@@ -185,8 +201,10 @@ subject_domain:
     personal_and_private_documents: [osobní písemnosti, "dopisy, deníky, paměti a rodinné záznamy"]
     commercial_and_trade_documents: [obchodní písemnosti, "faktury, ceníky, katalogy zboží, inzeráty, obchodní dopisy"]
     uncertain: [nelze určit, "obor nelze z textu spolehlivě poznat"]
+  empty: [žádný obor, bez tématu, "text nemá určitelné téma, například jen formální nebo orientační části"]   # name, other name, definition
 temporal_reference_frame:
   question: "o jaké době text pojednává vzhledem k době svého vzniku"
+  alt_names: [přítomnost autora, dějiny, dávnověk a báje, výhled do budoucna, nadčasové, smíšená doba, nejasné]
   classes:
     contemporary_to_authorship: [autorova současnost, "události a poměry aktuální v době psaní"]
     historical_past: [historická minulost, "doba zřetelně starší než text, podaná jako dějiny"]
@@ -197,6 +215,7 @@ temporal_reference_frame:
     uncertain: [nelze určit, "dobu nelze z textu spolehlivě poznat"]
 text_quality:
   question: "jak kvalitní je přepis textu, tedy kolik je v něm chyb rozpoznávání znaků"
+  alt_names: [bez chyb, málo chyb, zašuměný, těžce poškozený, zcela nečitelný]
   classes:
     clean: [čistý, "plynulý a čitelný text téměř bez chyb přepisu"]
     minor_errors: [drobné chyby, "občasné chyby přepisu, smysl i stavba textu jsou zachovány"]
@@ -205,6 +224,7 @@ text_quality:
     unreadable: [nečitelný, "smysl textu nelze zjistit"]
 textual_stance:
   question: "jaký postoj autor v textu zaujímá"
+  alt_names: [věcný, výkladový, posuzující, přesvědčovací, předepisující, sebejistý, zdrženlivý, útočný, ironický, jiný postoj, nejasný]
   classes:
     neutral_descriptive: [neutrální, "podává informace bez zjevného hodnocení a přesvědčování"]
     interpretive: [vykládající, "vysvětluje význam a souvislosti nad rámec pouhého popisu"]

@@ -18,6 +18,8 @@ text_wrappers:
 # field labels (the first is the most common) and XML tag names
 labels:
   text: {labels: [Text, Úryvek, Pasáž, Vstup], tag: text}
+  context: {labels: [Předchozí text, Kontext před úryvkem, Co v dokumentu předchází], tag: kontext}
+  classes: {labels: [Kategorie, Možné kategorie, Přehled kategorií], tag: kategorie}
   sentence: {labels: [Věta, Vynechaná věta, Úsek], tag: veta}
   original: {labels: [Původní znění, Původní verze, Verze 1, První verze], tag: puvodni}
   revised: {labels: [Nové znění, Upravená verze, Verze 2, Druhá verze], tag: nova}

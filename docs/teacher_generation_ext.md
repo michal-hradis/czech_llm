@@ -975,3 +975,21 @@ when reading the samples and not caught by any gate:
   pronouns and verb forms; names and kept items are checked by digits and stems only.
 - **Translation-based foreign text** is translationese; benchmark items need human originals.
 - **Orthography classes** are an approximation; the parameter is inferred from the passage.
+
+## Text traits (`cls.text_traits`, #172)
+
+One property of a passage (communicative mode, register, reliability signals, geographic scope, ...) by
+the inventories of the library annotation app: 18 dimensions, 161 classes
+(`tasks/classification/library_app/`, Czech in `text_traits.yaml`) plus "no subject" for the app's empty
+answer. Code: `czech_gen/teacher_ext/traits.py`.
+
+- **Teacher:** the app's prompt for the offered classes, twice with opposite class orders. Only equal
+  sets of classes are kept. The Czech reason of the first run becomes the explanation.
+- **Variation:** two sets of Czech class names or the app's identifiers; with or without definitions; with
+  or without the preceding 120 words; some classes left out where the inventory has an "other" class
+  (rules that name them are left out of the prompt); answers as a label, a list, JSON, or with a reason.
+- **Passages:** 40-250 words, whole sentences; 20 % start and end at any line (headers, lists, tables).
+- **Balance:** a natural sample is dominated by the frequent classes.
+  `scripts/traits_balance.py RUN --out drop.json` caps them per dimension for `drop_records` of an export.
+- **Limits:** agreement is consistency, not correctness; there are no human annotations.
+  `text_quality` is not generated (`docs/experiments/172/trial.md`).
