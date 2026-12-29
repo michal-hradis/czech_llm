@@ -41,7 +41,8 @@ def _encode(lines: list[str]) -> list[tuple]:
         ex = json.loads(line)
         task = ex["meta"]["task_id"]
         try:
-            ids, p = D.encode(ex["messages"], _W["tok"], _W["kwargs"], _W["end_id"], _W["template_end"], _W["control"])
+            ids, p = D.encode_row(D.row_payload(ex), _W["tok"], _W["kwargs"], _W["end_id"], _W["template_end"],
+                                  _W["control"])
             out.append((task, p, len(ids) - p, len(ids), None))
         except D.EncodeError as e:
             out.append((task, 0, 0, 0, e.reason))

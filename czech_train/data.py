@@ -29,6 +29,8 @@ import numpy as np
 
 from czech_gen.heldout import compositions as heldout_compositions
 
+from .config import train_files
+
 CACHE_VERSION = 5  # 5: split units joined across dataset versions (#135)
 TRAIN, VALIDATION = 0, 1
 IGNORE = -100
@@ -192,6 +194,39 @@ def encode(messages: list[dict], tok, template_kwargs: dict, end_id: int,
     return prompt_ids + response_ids, len(prompt_ids)
 
 
+def encode_text(text, tok, end_id: int, control: tuple[str, ...] = ()) -> tuple[list[int], int]:
+    """Return (input_ids, prompt_length) for a plain-text record (``{"text": ...}``, #137 language-model
+    replay): no chat template, the loss on every token of the text and on ``end_id`` after it.
+
+    The text follows a document separator as in pretraining: the tokenizer's BOS token if it has one,
+    otherwise ``end_id`` (Qwen's ``<|endoftext|>``). The separator is the one-token prompt, so it is
+    never a target. A text containing a ``control`` string is refused, as in ``encode``."""
+    if not isinstance(text, str) or not text.strip():
+        raise EncodeError("invalid_text", "the text is missing, empty or not a string")
+    if any(c in text for c in control):
+        raise EncodeError("control_token_in_text")
+    start = tok.bos_token_id if tok.bos_token_id is not None else end_id
+    return [start, *tok(text, add_special_tokens=False)["input_ids"], end_id], 1
+
+
+def encode_row(payload, tok, template_kwargs: dict, end_id: int, template_end: int | None = None,
+               control: tuple[str, ...] = ()) -> tuple[list[int], int]:
+    """``encode`` for a chat example (a ``messages`` list), ``encode_text`` for a plain-text record
+    (a ``{"text": ...}`` payload, see ``row_payload``)."""
+    if isinstance(payload, dict):
+        return encode_text(payload.get("text"), tok, end_id, control)
+    return encode(payload, tok, template_kwargs, end_id, template_end, control)
+
+
+def row_payload(row: dict, where: str | Path = ""):
+    """What an export row trains on: its chat ``messages``, or ``{"text": ...}`` for a plain-text
+    record. A row has exactly one of the two."""
+    if ("messages" in row) == ("text" in row):
+        raise ValueError(f"{where}: an example needs either `messages` (chat) or `text` (plain text), "
+                         "not both or neither")
+    return row["messages"] if "messages" in row else {"text": row["text"]}
+
+
 def labels_for(input_ids, prompt_length: int) -> list[int]:
     return [IGNORE] * prompt_length + list(input_ids[prompt_length:])
 
@@ -317,21 +352,33 @@ def file_digest(path: str | Path) -> str:
     return h.hexdigest()
 
 
+def multiplicity(weight: float, file_index: int, line: int, seed: int) -> int:
+    """How many times a training example of a file with ``weight`` is used per epoch: the whole part,
+    plus one more for a seeded share of the examples equal to the fraction."""
+    whole = int(weight)
+    frac = weight - whole
+    return whole + int(frac > 0 and _unit_hash(f"weight|{file_index}|{line}", seed) < frac)
+
+
 def cache_key(cfg: dict, revision: str, tok_fp: dict) -> tuple[str, dict]:
     data = cfg["data"]
+    files = train_files(data["train"])
+    # Weight 1 everywhere: the same key as before weights existed, so existing caches stay valid.
+    weighted = any(w != 1.0 for _, w in files)
     spec = {
         "version": CACHE_VERSION,
         "model": cfg["model"]["name"],
         "revision": revision,
         "tokenizer": tok_fp,
         "max_length": data["max_length"],
-        "train": [{"path": str(p), "sha256": file_digest(p)} for p in data["train"]],
+        "train": [{"path": p, "sha256": file_digest(p), **({"weight": w} if weighted else {})}
+                  for p, w in files],
         "validation": [{"path": str(p), "sha256": file_digest(p)} for p in data["validation"]],
         "val_fraction": 0.0 if data["validation"] else float(data["val_fraction"]),
         "seed": cfg["seed"],
     }
     # Paths are recorded but only contents identify the cache.
-    ident = {**spec, "train": [x["sha256"] for x in spec["train"]],
+    ident = {**spec, "train": [[x["sha256"], x["weight"]] if weighted else x["sha256"] for x in spec["train"]],
              "validation": [x["sha256"] for x in spec["validation"]]}
     return hashlib.sha256(json.dumps(ident, sort_keys=True).encode()).hexdigest()[:20], spec
 
@@ -349,24 +396,27 @@ def _encode_chunk(rows: list[dict]) -> list:
     out = []
     for messages in rows:
         try:
-            out.append(encode(messages, _WORKER["tok"], _WORKER["kw"], _WORKER["end"], _WORKER["template_end"],
-                              _WORKER["control"]))
+            out.append(encode_row(messages, _WORKER["tok"], _WORKER["kw"], _WORKER["end"], _WORKER["template_end"],
+                                  _WORKER["control"]))
         except EncodeError as e:
             out.append(e.reason)
     return out
 
 
-def _read_rows(paths: list):
-    """Yield (messages, task id, source keys, (keys, documents) for unit joining)."""
-    for path in paths:
+def _read_rows(paths: list, with_position: bool = False):
+    """Yield (payload, task id, source keys, (keys, documents) for unit joining), and with
+    ``with_position`` also (file index, line index). The payload is the chat ``messages`` or a
+    ``{"text": ...}`` plain-text record (``row_payload``)."""
+    for i, path in enumerate(paths):
         with open(path) as f:
-            for line in f:
+            for n, line in enumerate(f):
                 if not line.strip():
                     continue
                 row = json.loads(line)
                 task = (row.get("meta") or {}).get("task_id", "?")
                 check_training_row(row, path)
-                yield row["messages"], task, source_keys(row), _paired(row)
+                out = (row_payload(row, path), task, source_keys(row), _paired(row))
+                yield (*out, (i, n)) if with_position else out
 
 
 def row_tasks(row: dict) -> list[str]:
@@ -385,15 +435,22 @@ def check_training_row(row: dict, where: str | Path = "") -> None:
                              "(variation.yaml#heldout): never training data")
 
 
-def split_rows(train_paths: list, validation_paths: list, fraction: float, seed: int) -> tuple[list, Counter]:
-    """Usable input rows as (messages, split, task, source keys, row number), and drop counts.
+def split_rows(train_paths: list, validation_paths: list, fraction: float, seed: int,
+               with_multiplicity: bool = False) -> tuple[list, Counter]:
+    """Usable input rows as (payload, split, task, source keys, row number), and drop counts. With
+    ``with_multiplicity`` each row also has the number of times it is used per epoch: from the weight
+    of its ``data.train`` file for training rows (``multiplicity``; rows weighted to 0 times are
+    dropped and counted as ``weight_subsample``), 1 for validation rows. ``train_paths`` entries may
+    be ``{path, weight}`` (``train_files``).
 
     Splits are source-disjoint, by split unit (source keys joined through shared documents, see
     ``Units``). With ``val_fraction`` a unit is in validation when any of its keys hashes into the
     fraction (``held_units``), and an example whose units fall in both partitions is in neither
     (``split_straddle``). With explicit validation exports, training examples that share a unit
     with any validation example are dropped (``validation_overlap``)."""
-    train = list(_read_rows(train_paths))
+    files = train_files(train_paths)
+    train_pos = list(_read_rows([p for p, _ in files], with_position=True))
+    train = [r[:4] for r in train_pos]
     val = list(_read_rows(validation_paths)) if validation_paths else []
     units = Units.of(r[3] for r in train + val)
     root = lambda keys: {units.find(k) for k in keys}       # noqa: E731
@@ -411,6 +468,14 @@ def split_rows(train_paths: list, validation_paths: list, fraction: float, seed:
         rows = [(m, TRAIN, t, k) for m, t, k, _ in train]
     dropped = Counter(r[1] for r in rows if isinstance(r[1], str))
     rows = [(*r, n) for n, r in enumerate(rows)]  # n: input row number (train exports, then validation)
+    if with_multiplicity:
+        times = [multiplicity(files[fi][1], fi, ln, seed) for *_, (fi, ln) in train_pos]
+        times += [1] * (len(rows) - len(times))
+        rows = [(*r, m if r[1] == TRAIN else 1) for r, m in zip(rows, times)]
+        subsampled = sum(1 for r in rows if r[1] == TRAIN and r[5] == 0)
+        if subsampled:
+            dropped["weight_subsample"] += subsampled
+        rows = [r for r in rows if not (r[1] == TRAIN and r[5] == 0)]
     return [r for r in rows if not isinstance(r[1], str)], dropped
 
 
@@ -591,7 +656,7 @@ def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
 
     data = cfg["data"]
     fraction, seed = spec["val_fraction"], cfg["seed"]
-    rows, dropped = split_rows(data["train"], data["validation"], fraction, seed)
+    rows, dropped = split_rows(data["train"], data["validation"], fraction, seed, with_multiplicity=True)
     overlap = source_overlap(rows)
     if overlap["shared_sources"]:  # cannot happen by construction; refuse rather than leak
         raise ValueError(f"train and validation share {overlap['shared_sources']} source keys")
@@ -617,7 +682,7 @@ def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
     tokens: list[np.ndarray] = []
     index = []
     offset = 0
-    for (messages, split, task, _, row_number), result in zip(rows, encoded):
+    for (messages, split, task, _, row_number, times), result in zip(rows, encoded):
         if isinstance(result, str):
             dropped[result] += 1
             continue
@@ -629,7 +694,8 @@ def build_cache(cfg: dict, *, num_proc: int | None = None, log=print) -> Path:
             task_index[task] = len(tasks)
             tasks.append(task)
         tokens.append(np.asarray(ids, dtype=np.int32))
-        index.append((offset, len(ids), prompt_len, split, task_index[task], row_number))
+        # A weighted example is stored once and indexed `times` times (data.train weights).
+        index += [(offset, len(ids), prompt_len, split, task_index[task], row_number)] * times
         offset += len(ids)
     if not index:
         raise ValueError(f"no usable examples (dropped: {dict(dropped)})")

@@ -810,3 +810,103 @@ def test_chat_template_resolves_from_the_working_directory(tmp_path, monkeypatch
     assert resolve_template(tmp_path / "t" / "x.jinja") == tmp_path / "t" / "x.jinja"
     with pytest.raises(FileNotFoundError, match="missing.jinja"):
         resolve_template("missing.jinja")
+
+
+# ---------------------------------------------------------------------------------------------------
+# Plain-text records and per-file weights (#137 language-model replay)
+
+
+def text_row(text: str, component: str) -> dict:
+    return {"text": text, "meta": {"task_id": "lm.text", "record_id": f"lm.text/{component}",
+                                   "sources": [{"component": component, "doc_id": component + "/d"}]}}
+
+
+def test_plain_text_is_trained_on_every_token_after_a_separator():
+    tok = make_tokenizer()
+    eos = D.detect_end_token(tok, {}, "eos")
+    ids, plen = D.encode_text("Ahoj světe, jak se máš?", tok, eos, D.control_strings(tok))
+    assert plen == 1 and ids[0] == eos and ids[-1] == eos     # no BOS: <|endoftext|> separates documents
+    assert tok.decode(ids[1:-1]) == "Ahoj světe, jak se máš?"
+    assert "<|im_start|>" not in tok.decode(ids)              # no chat template
+    labels = D.labels_for(ids, plen)
+    assert labels[0] == D.IGNORE and labels[1:] == ids[1:]
+    assert D.encode_row({"text": "Ahoj"}, tok, {}, eos) == D.encode_text("Ahoj", tok, eos)
+    with pytest.raises(D.EncodeError, match="control_token_in_text"):
+        D.encode_text("a <|im_end|> b", tok, eos, D.control_strings(tok))
+    with pytest.raises(D.EncodeError, match="invalid_text"):
+        D.encode_text("  ", tok, eos)
+
+
+def test_row_payload_needs_exactly_one_of_messages_and_text():
+    assert D.row_payload(text_row("Ahoj", "c")) == {"text": "Ahoj"}
+    assert D.row_payload(row("a", "b", "c"))[-1]["content"] == "b"
+    with pytest.raises(ValueError, match="either `messages`"):
+        D.row_payload({**row("a", "b", "c"), "text": "x"})
+    with pytest.raises(ValueError, match="either `messages`"):
+        D.row_payload({"meta": {}})
+
+
+def test_mixed_chat_and_plain_text_cache(tmp_path, tiny_model):
+    export = write_export(tmp_path / "t.jsonl")
+    plain = tmp_path / "lm.jsonl"
+    plain.write_text("".join(json.dumps(text_row("Dobře, děkuji. " * (1 + i % 4), f"lm:{i}"), ensure_ascii=False)
+                             + "\n" for i in range(10)))
+    cfg = make_cfg(tmp_path, tiny_model, export)
+    cfg["data"]["train"] = [str(export), str(plain)]
+    cfg["data"]["val_fraction"] = 0.0
+    cache = D.build_cache(cfg, num_proc=1, log=lambda *a: None)
+    stats = json.loads((cache / "stats.json").read_text())
+    lm = stats["splits"]["train"]["tasks"]["lm.text"]
+    assert lm["examples"] == 10 and lm["response_tokens"] == lm["tokens"] - 10   # all but the separator
+    ds = D.TokenizedDataset(cache, D.TRAIN)
+    tasks = ds.tasks
+    item = next(ds[i] for i in range(len(ds)) if tasks[ds.index[i][4]] == "lm.text")
+    assert item["labels"][0] == D.IGNORE and item["labels"][1:] == item["input_ids"][1:]
+
+
+def test_train_file_weights_repeat_or_subsample_examples(tmp_path, tiny_model):
+    export = write_export(tmp_path / "t.jsonl")
+    plain = tmp_path / "lm.jsonl"
+    plain.write_text("".join(json.dumps(text_row(f"Text číslo {i}.", f"lm:{i}"), ensure_ascii=False) + "\n"
+                             for i in range(200)))
+
+    def build(weight, fraction=0.0):
+        cfg = make_cfg(tmp_path / f"w{weight}-{fraction}", tiny_model, export)
+        cfg["data"]["train"] = [str(export), {"path": str(plain), "weight": weight}]
+        cfg["data"]["val_fraction"] = fraction
+        cache = D.build_cache(cfg, num_proc=1, log=lambda *a: None)
+        return cache, json.loads((cache / "stats.json").read_text())
+
+    c1, s1 = build(1)
+    c2, s2 = build(2)
+    _, s05 = build(0.5)
+    _, s25 = build(2.5)
+    t = lambda s: s["splits"]["train"]["tasks"]                 # noqa: E731
+    assert t(s1)["lm.text"]["examples"] == 200 and t(s2)["lm.text"]["examples"] == 400
+    assert 70 <= t(s05)["lm.text"]["examples"] <= 130
+    assert s05["dropped"]["weight_subsample"] == 200 - t(s05)["lm.text"]["examples"]
+    assert 470 <= t(s25)["lm.text"]["examples"] <= 530
+    assert t(s2)["corr.a"] == t(s1)["corr.a"]                   # other files unchanged
+    # a weighted example is stored once and indexed twice
+    assert D.np.load(c2 / "tokens.npy").shape == D.np.load(c1 / "tokens.npy").shape
+    # weight 1 written as a dict gives the cache key of a plain path (existing caches stay valid)
+    cfg = make_cfg(tmp_path / "plain", tiny_model, export)
+    cfg["data"]["train"] = [str(export), str(plain)]
+    cfg["data"]["val_fraction"] = 0.0
+    assert D.build_cache(cfg, num_proc=1, log=lambda *a: None).name == c1.name
+    # validation examples drawn from a weighted file are not repeated
+    _, sv = build(3, 0.2)
+    val = sv["splits"]["validation"]["tasks"].get("lm.text", {"examples": 0})["examples"]
+    assert val > 0 and sv["splits"]["train"]["tasks"]["lm.text"]["examples"] == 3 * (200 - val)
+
+
+def test_train_file_weight_config_errors(tmp_path, monkeypatch):
+    monkeypatch.setenv("CZECH_CORPUS_DATA", "/data")
+    p = tmp_path / "c.yaml"
+    for bad in ("{path: a.jsonl, weight: 0}", "{path: a.jsonl, weight: -1}", "{weight: 2}",
+                "{path: a.jsonl, wieght: 2}", "{path: a.jsonl, weight: true}"):
+        p.write_text(f"name: x\nmodel: {{name: m}}\ndata: {{train: [{bad}]}}\n")
+        with pytest.raises(ValueError, match="data.train entry"):
+            C.load_config(p)
+    p.write_text("name: x\nmodel: {name: m}\ndata: {train: [a.jsonl, {path: b.jsonl, weight: 0.5}]}\n")
+    assert C.train_files(C.load_config(p)["data"]["train"]) == [("a.jsonl", 1.0), ("b.jsonl", 0.5)]
