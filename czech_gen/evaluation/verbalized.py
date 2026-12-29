@@ -79,6 +79,16 @@ def _generated(rec: dict, field: str, contexts: list[str], **extra) -> dict:
 
 # ----------------------------------------------------------------------------- the plan
 
+# a claim about something only its passage identifies: "Osoba se narodila ...", "Text uvádí ..."
+UNRESOLVED = re.compile(r"^(?i:tato |tento |toto |daná |uvedená )?(?i:osoba|autor(?:ka)?|text|článek|postava|"
+                        r"vypravěč|mluvčí textu|subjekt|muž|žena)\b(?! [A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])")
+
+
+def resolved(ann: dict) -> bool:
+    return not any(UNRESOLVED.search(t) for t in [c["claim"] for c in ann["claims"]]
+                   + [u["text"] for u in ann["unstated"]] + [e["text"] for e in ann["contradictions"]])
+
+
 def plan_of(ann: dict, rng, spec: dict) -> dict | None:
     """Facts to verbalize: kept explicit fact claims, unstated claims, a contradicting edit of a
     claim that is not kept; and the explicit fact claims left out."""
@@ -132,6 +142,8 @@ class ClaimsToFacts(Sampler):
         src = next((s for s in rec["sources"] if s["role"] == "main"), None)
         if ann is None or src is None:
             return None
+        if spec.get("resolved_only") and not resolved(ann):
+            return None                 # facts about "the person" of the text are no facts on their own
         plan = plan_of(ann, rng, spec)
         if plan is None:
             return None

@@ -40,8 +40,9 @@ tasks:
     from_runs: [$CZECH_CORPUS_DATA/generation/prod3-teacher, $CZECH_CORPUS_DATA/generation/prod4-teacher-66]
     max_per_component: 1000
     keep: [2, 6]
-    unstated: {0: 2, 1: 2, 2: 1}
-    contradictions: {0: 1, 1: 1}
+    unstated: {0: 1, 1: 4, 2: 3}  # what sem.shared_unique finds only in the second text
+    contradictions: {0: 1}        # an edited (false) claim is no fact to write about, and sem.shared_unique cannot use it
+    resolved_only: true           # no "Osoba se narodila ...": the reader of a fact list cannot know who that is
     parameters:
       input_format: fact_list
       length: short_paragraph

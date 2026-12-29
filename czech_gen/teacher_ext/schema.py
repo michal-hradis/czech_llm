@@ -67,6 +67,15 @@ KINDS = {
              [("akce", "text", "druh akce"), ("datum", "date", "datum konání"), ("misto", "place", "místo konání"),
               ("poradatel", "text", "kdo akci pořádá")]),
 }
+# what a text with a record of the kind usually contains besides the cue words (spec `strong_share`)
+_YEAR4 = r"(?<!\d)1[5-9]\d\d(?!\d)|(?<!\d)20[0-2]\d(?!\d)"
+EVIDENCE = {
+    "ceny zboží": re.compile(r"\d\s*(?:,-+\s*)?(?:Kčs?|K|zl|kr|hal|h|korun\w*|zlat\w*|krejcar\w*|haléř\w*|eur\w*|dolar\w*|€|\$)(?!\w)"),
+    "díla": re.compile(r"[„“\"»«]|" + _YEAR4),
+    "utkání": re.compile(r"(?<![\d.:])\d{1,3}\s?:\s?\d{1,3}(?![\d:])"),
+    "úmrtí": re.compile(_YEAR4 + r"|\d{1,2}\.\s*\w+"),
+    "životní údaje": re.compile(_YEAR4),
+}
 _KIND_HINT = {"text": "text", "date": "datum", "number": "číslo", "place": "místo"}
 _ISO_HINT = {"date": "datum ve tvaru RRRR-MM-DD", "number": "celé číslo", "place": "místo v 1. pádě"}
 
@@ -111,7 +120,9 @@ def schema_fields(inst: dict) -> list:
 
 class SchemaPassage(GenericSampler):
     """generic_text with a hinted record kind and a schema of its fields (see the module
-    docstring)."""
+    docstring). With `strong_share` in the spec, that share of the instances takes only kinds whose
+    typical content is in the text too (EVIDENCE: an amount of money for prices, a score for
+    matches); cue words alone gave empty answers in half of the instances."""
     name = "schema_passage"
     version = "1"
 
@@ -122,6 +133,8 @@ class SchemaPassage(GenericSampler):
         text = inst["input"]["text"]
         hits = {k: _hits(text, stems) for k, (_, stems, _) in KINDS.items()}
         hinted = [k for k, h in sorted(hits.items(), key=lambda x: -x[1]) if h >= spec.get("hint_min_hits", 2)]
+        if ctx.u(task["id"], "strong", doc["id"]) < spec.get("strong_share", 0.0):
+            hinted = [k for k in hinted if k not in EVIDENCE or EVIDENCE[k].search(text)]
         if not hinted:
             return None
         rng = ctx.rng(task["id"], "schema", doc["id"])

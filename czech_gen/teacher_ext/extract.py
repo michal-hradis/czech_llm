@@ -359,6 +359,13 @@ _NAME = re.compile(r"(?<![\w.])([A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ][a-záčďé�
 _NOT_NAME = {"The", "This", "Is", "Of", "And", "In", "On", "At", "To", "For", "With", "Der", "Die", "Das", "Und", "Von"}
 
 
+def near_name(text: str, stems: tuple, distance: int = 60) -> bool:
+    """Whether a word with one of the stems is within `distance` characters of a multi-word name."""
+    names = [m.span() for m in _NAME.finditer(text) if not set(m.group(1).split()) & _NOT_NAME]
+    return any(a - distance <= m.start() <= b + distance for m in re.finditer(r"[^\W\d_]+", text)
+               if m.group().lower().startswith(stems) for a, b in names)
+
+
 def candidate_entities(text: str) -> list[str]:
     """Names of two or three capitalized words on one line, not at a sentence start (a rough cue;
     never a gold label), the most frequent (by their last word) first."""
@@ -379,7 +386,8 @@ def candidate_entities(text: str) -> list[str]:
 
 class RelationsPassage(GenericSampler):
     """generic_text with a relation set (2-8 relations of the pool, with Czech definitions) and,
-    for attributes_of_entity, an entity: a multi-word capitalized name of the text."""
+    for attributes_of_entity, an entity: a multi-word capitalized name of the text. With
+    `cue_near_name` in the spec, a relation cue counts only near a name."""
     name = "relations_passage"
     version = "1"
 
@@ -393,6 +401,8 @@ class RelationsPassage(GenericSampler):
         lo, hi = spec.get("relation_set_size", [2, 5])
         size = rng.randint(lo, hi)
         hinted = [r for r in RELATIONS if _hits(text, RELATION_HINTS[r])]
+        if spec.get("cue_near_name"):
+            hinted = [r for r in hinted if near_name(text, RELATION_HINTS[r])]
         rest = [r for r in RELATIONS if r not in hinted]
         rng.shuffle(hinted)
         rng.shuffle(rest)
