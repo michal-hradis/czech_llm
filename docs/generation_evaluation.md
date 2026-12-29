@@ -587,6 +587,25 @@ tie_both_fail 107, mixed 1; criteria format 330 (both met in 292), správnost 15
 přesnost 125, length 16, empty 9, line breaks 2; 90 pairs with the correct answer. A first trial
 without `ties` gave 51 % all-met ties, almost all a format clause both students keep.
 
+## Filtering generated records with a local judge
+
+Three teacher routes are too weak to export unfiltered: `rw.paraphrase`, `rw.simplify` and
+`gen.question_for_answer` ([next-steps.md](experiments/142/next-steps.md)). `scripts/judge_filter.py` sends their
+accepted records to a local judge and lists the ones to leave out. The judge sees the teacher's instructions and
+its final answer, one record per request, in the prompt of the local-judge trial.
+
+```bash
+G=$CZECH_CORPUS_DATA/generation; T="rw.paraphrase rw.simplify gen.question_for_answer"
+uv run python scripts/judge_filter.py run $G/prod4-teacher-66 --task $T --out $G/prod5-judge/new.jsonl \
+    --base-url http://127.0.0.1:8021/v1 --model Qwen/Qwen3.5-122B-A10B-FP8
+uv run python scripts/judge_filter.py drop $G/prod5-judge/new.jsonl $G/prod4-teacher-66 --task $T \
+    --out $G/prod5-judge/drop_new.json      # {record id: reason}, for drop_records of the export
+```
+
+A record is kept if the judge calls it usable and scores it at least 5 (paraphrase) or 4 (the other two).
+Repeating the `run` command continues an interrupted run. `drop` stops if a record has no verdict yet. Only a
+server on this machine is accepted as the judge, and the verdict files stay under `$CZECH_CORPUS_DATA`.
+
 ## Checks and presentation
 
 On top of the common record checks ([generation.md](generation.md#validation)):
