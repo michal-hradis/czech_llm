@@ -6811,7 +6811,7 @@ Classify one property of a passage (communicative mode, register, stance, reliab
 | Inputs | `text`: passage of 40-250 words, OCR included; `context`: up to 120 words before the passage, for understanding only; optional; `question`: what is classified, as a Czech subordinate clause; `label_set`: class names or identifiers, shuffled; `classes`: the classes with definitions, one a line; optional |
 | Sources | resources: `dataset_historical`, `dataset_contemporary`, `dataset_ocr`, `teacher_llm`; select: period: 1850-1899, 1900-1944, 1945-1989, 1990-2009, 2010+; text_origin: ocr, ocr_corrected, transcription, born_digital; unit: passage; length: 40–250 words. Dimensions, classes and rules come from the prompts of the library annotation app (tasks/classification/library_app); Czech names and definitions are in tasks/classification/text_traits.yaml. |
 | Canonical target | `labels` – One class, or up to two for some dimensions, in label-set order; explanation is a Czech sentence of the teacher, or null. |
-| Representations | **label_only** (default), label_list, json, label_with_reason, json_with_reason |
+| Representations | **label_only** (default), label_list, json, label_with_reason, json_with_reason, json_app |
 | Generation | **teacher** – The app's prompt is sent twice with the offered classes in opposite orders; the record is kept only when both answers have the same set of classes. The reason is the first run's. |
 | Evaluation | silver |
 | Benchmark candidate | no |

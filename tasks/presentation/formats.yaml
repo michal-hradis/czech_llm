@@ -176,6 +176,10 @@ renderings:
     clauses:
       - "Odpověz pouze objektem JSON {json_shape}; zdůvodnění je jedna věta."
       - "Výsledek vrať jako JSON ve tvaru {json_shape}, zdůvodnění napiš jednou větou."
+  labels.json_app:
+    clauses:
+      - "Odpověz pouze objektem JSON {json_shape}; do reason napiš česky jednu větu zdůvodnění."
+      - "Výsledek vrať jako JSON ve tvaru {json_shape}, kde reason je jedna česká věta se zdůvodněním."
   labels.per_item_lines:
     clauses:
       - "Pro každou položku uveď na samostatný řádek její identifikátor, dvojtečku a kategorii."
