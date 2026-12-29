@@ -474,6 +474,8 @@ seeds:
     10: {when: {brief_style: [summary]}}
     11: {when: {brief_style: [summary]}}
     12: {when: {brief_style: [key_points]}}
+  gen.text_from_instruction:
+    3: {renderings: [plain], format: own}
   ext.entity_normalize:
     0: {when: {mode: [all_mentions], entity_type: [all]}, states: [entity_type]}
     1: {when: {mode: [all_mentions]}}

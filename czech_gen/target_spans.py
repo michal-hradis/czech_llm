@@ -29,10 +29,12 @@ from czech_corpus.utils import stable_hash
 # the source field that holds a task's human target
 TARGET_FIELDS = {"gen.continue": "continuation", "gen.text_from_brief": "target",
                  "gen.text_from_brief_teacher": "brief@context", "gen.brief_for_text": "text",
+                 "gen.text_from_instruction": "instruction@context", "gen.instruction_for_text": "text",
                  "rw.expand_notes": "notes@context"}
 # tasks whose records are training examples with a human target (gen.brief_for_text is the
 # intermediate annotation of gen.text_from_brief_teacher and has the same span)
-EXPORTED = ("gen.continue", "gen.text_from_brief", "gen.text_from_brief_teacher", "rw.expand_notes")
+EXPORTED = ("gen.continue", "gen.text_from_brief", "gen.text_from_brief_teacher", "gen.text_from_instruction",
+            "rw.expand_notes")
 
 
 def target_span(rec: dict) -> tuple[str, int, int] | None:

@@ -4,7 +4,7 @@
 
 Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 
-**137 tasks** in 13 families. Benchmark candidates: **38 tasks**.
+**139 tasks** in 13 families. Benchmark candidates: **38 tasks**.
 
 | family | tasks | P1 | in benchmark |
 |---|---|---|---|
@@ -18,13 +18,13 @@ Design, conventions and how to extend the catalogue: [tasks.md](tasks.md).
 | [summarization](#summarization) | 7 | 4 | 3 |
 | [classification](#classification) | 8 | 4 | 2 |
 | [translation](#translation) | 5 | 1 | 1 |
-| [generation](#generation) | 11 | 3 | 0 |
+| [generation](#generation) | 13 | 4 | 0 |
 | [composite](#composite) | 5 | 1 | 2 |
 | [evaluation](#evaluation) | 7 | 6 | 0 |
 
-Generation method: annotation 9, deterministic 35, hybrid 75, teacher 17, tool 1.
-Evaluation approach: judge 14, judge+silver 2, reference 47, reference+judge 13, reference+silver 9, reference+silver+judge 2, silver 42, silver+judge 8.
-Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 8, `labels` 20, `ordering` 1, `ranking` 1, `records` 26, `segmentation` 3, `spans` 13, `text` 25, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
+Generation method: annotation 9, deterministic 35, hybrid 76, teacher 18, tool 1.
+Evaluation approach: judge 15, judge+silver 2, reference 47, reference+judge 14, reference+silver 9, reference+silver+judge 2, silver 42, silver+judge 8.
+Canonical target types: `alignment` 2, `grounded_answer` 2, `item_selection` 8, `labels` 20, `ordering` 1, `ranking` 1, `records` 26, `segmentation` 3, `spans` 13, `text` 27, `text_edit` 22, `text_list` 10, `token_annotation` 3, `verdict` 1.
 
 ## Benchmark candidates (#4)
 
@@ -7341,6 +7341,8 @@ Generation that is tightly constrained by the input: filling gaps in real text, 
 | [`gen.text_from_brief`](#gentext_from_brief--text-podle-zadání-titulek-heslo-oddíl) | Text podle zadání (titulek, heslo, oddíl) | 1 | `text` | deterministic |  |
 | [`gen.brief_for_text`](#genbrief_for_text--zadání-k-hotovému-textu) | Zadání k hotovému textu | 2 | `text` | teacher |  |
 | [`gen.text_from_brief_teacher`](#gentext_from_brief_teacher--text-podle-podrobného-zadání-body-osnova-souhrn-požadavky) | Text podle podrobného zadání (body, osnova, souhrn, požadavky) | 1 | `text` | hybrid |  |
+| [`gen.instruction_for_text`](#geninstruction_for_text--podrobné-zadání-k-hotovému-textu) | Podrobné zadání k hotovému textu | 2 | `text` | teacher |  |
+| [`gen.text_from_instruction`](#gentext_from_instruction--text-podle-podrobných-pokynů) | Text podle podrobných pokynů | 1 | `text` | hybrid |  |
 
 ### `gen.infill` – Doplnění vynechaného textu
 
@@ -8017,6 +8019,102 @@ Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářů
 **Limitations:** Whether the human text fulfils the brief is only as good as the teacher's brief: the code checks grounding and copying, not coverage, so a point the text does not develop or a form requirement it does not meet can remain. At low detail the target contains facts that the brief does not give, so the student also learns to supply plausible details; keep low detail a minority and measure invented facts. Compared with rw.expand_notes (grounded: the notes are atomic claims of one paragraph and the text adds nothing), this task is open writing from a brief: the canonical grounded route stays rw.expand_notes; key_points at high detail is the nearest variant here, but its target may add facts. Wikipedia text may be in the base model's pre-training data. Wikisource targets keep their period language, which the constraints brief names.
 
 Related: `gen.text_from_brief`, `gen.brief_for_text`, `rw.expand_notes`, `gen.data_to_text`, `gen.continue`
+
+### `gen.instruction_for_text` – Podrobné zadání k hotovému textu
+
+Write the instruction a finished human text could have been written from - its ideas and facts and a varying selection of extent, tone, kind of Czech, reader, purpose, structure and perspective - without copying or referring to the text. The upstream annotation of gen.text_from_instruction.
+
+| | |
+|---|---|
+| Priority / feasibility | P2 / medium |
+| Inputs | `text`: the human text (40-700 words of whole prose paragraphs); `title`: optional context: the title of the document or work |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`; select: text_origin: born_digital, transcription; genre: news, web, fiction, nonfiction, administrative, spoken, encyclopedic; unit: document_excerpt; length: 40–700 words. BUT-LCC news and web pages, Wikisource fiction and non-fiction (openings and inner passages), one speaker's turn of a modern parliamentary debate, Wikipedia leads and sections. BUT-LCC texts need a local teacher. |
+| Canonical target | `text` – The instruction in Czech or English, one paragraph or a request with "- " lines. |
+| Representations | **plain** (default) |
+| Generation | **teacher** – The teacher reads the text and writes the instruction with the drawn aspects, detail, voice and layout (czech_gen/teacher_ext/instructed.py, instruction_teacher). Checks in code: extent, names, numbers and form claims agree with the text, no copying, no reference to the text. |
+| Evaluation | judge – a judge rates whether the text has the stated tone, language, structure and ideas and whether the instruction is good Czech |
+| Benchmark candidate | no |
+
+**Parameters:** `text_type` (news, web, fiction, nonfiction, speech, encyclopedia) – the kind of the human text (from its source); `aspects` () – what the instruction specifies, comma-separated: facts (ideas and facts, always), extent, tone, language (kind of Czech), reader, purpose, structure, perspective; `detail` (brief, normal, detailed) – one or two sentences / several / a detailed assignment; a short text never gets a detailed one; `voice` (ty, vy, need, question, impersonal, context) – how the request is made; `layout` (paragraph, list) – list = the request, then the requirements as lines; `instruction_language` (cs, en) – en = an English instruction that asks for a Czech text; `grounding` (grounded, open) – open = fiction, the writer invents; grounded = the instruction gives the main facts
+
+**Validation:** target – the gates of instruction_problems. Format – non-empty plain text. Metric – judge (the text fulfils the instruction).
+
+**Empty / no-change cases:** An instruction in English that asks for a Czech text. (share 0.05)
+
+**Instruction seeds:**
+
+- „Napiš zadání, podle kterého by někdo mohl napsat tento text. Na text samotný se neodkazuj.“ *(descriptive)*
+- „Jaké pokyny mohl dostat autor tohoto textu?“ *(user_request)*
+- „Sepiš pokyny k napsání tohoto textu: obsah, rozsah, tón a styl. Nekopíruj jeho formulace.“ *(explicit_output)*
+
+**Example 1** (representation `plain`; text_type: news; aspects: facts, extent, tone, reader; detail: normal; voice: need; layout: paragraph; instruction_language: cs; grounding: grounded):
+
+```text
+{
+ "text": "Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářům. Oprava stála čtyři miliony korun a knihovna nově nabízí dětský koutek i bezbariérový vstup.",
+ "title": "V Lhotě otevřeli zrekonstruovanou knihovnu"
+}
+```
+
+Output:
+
+```text
+Potřebuji do obecního zpravodaje dvě věcné věty o tom, že v Lhotě po rekonstrukci zase funguje knihovna. Ať zazní, kolik milionů oprava stála a co je tam nového pro děti a vozíčkáře.
+```
+
+**Limitations:** Tone, kind of Czech, reader, purpose and structure are the teacher's claims; code checks only extent, names, numbers, some form claims and copying. The records are intermediate annotations and are not presented as a student task.
+
+Related: `gen.text_from_instruction`, `gen.brief_for_text`
+
+### `gen.text_from_instruction` – Text podle podrobných pokynů
+
+Write a text from a user's instruction that specifies its ideas and facts and any of extent, tone, kind of Czech, reader, purpose, structure and perspective; the answer is a real human text.
+
+| | |
+|---|---|
+| Priority / feasibility | P1 / medium |
+| Inputs | `instruction`: the whole request, written by a teacher for the human text |
+| Sources | resources: `dataset_contemporary`, `dataset_historical`, `wikipedia_markup`, `teacher_llm`; select: text_origin: born_digital, transcription; genre: news, web, fiction, nonfiction, administrative, spoken, encyclopedic; unit: document_excerpt; length: 40–700 words. Derived from accepted gen.instruction_for_text records (from_task): the instruction is the input, the human text it was written for is the target. length_words is the target's length. |
+| Canonical target | `text` – The human text, verbatim, in whole paragraphs. One good answer among many. |
+| Representations | **plain** (default) |
+| Generation | **hybrid** – Reverse construction: a teacher writes the instruction for a human text (gen.instruction_for_text), the text is the target (instruction_from_record -> instruction_original, no further teacher call). |
+| Evaluation | reference, judge – the human text is a reference only; a judge rates how the answer fulfils the instruction |
+| Benchmark candidate | no |
+
+**Parameters:** `text_type` (news, web, fiction, nonfiction, speech, encyclopedia) – the kind of the human text (from its source); `aspects` () – what the instruction specifies, comma-separated: facts (ideas and facts, always), extent, tone, language (kind of Czech), reader, purpose, structure, perspective; `detail` (brief, normal, detailed) – one or two sentences / several / a detailed assignment; a short text never gets a detailed one; `voice` (ty, vy, need, question, impersonal, context) – how the request is made; `layout` (paragraph, list) – list = the request, then the requirements as lines; `instruction_language` (cs, en) – en = an English instruction that asks for a Czech text; `grounding` (grounded, open) – open = fiction, the writer invents; grounded = the instruction gives the main facts
+
+**Validation:** target – the target is the upstream text verbatim (its source span); the input is the upstream instruction; the instruction passes its gates. Format – non-empty plain text. Metric – judge (fulfils the instruction; fluency); stated extent.
+
+**Empty / no-change cases:** An instruction in English that asks for a Czech text. (share 0.05)
+
+**Instruction seeds:**
+
+- „{instruction}“ *(user_request)*
+- „Text podle těchto pokynů:
+
+{instruction}“ *(descriptive)*
+- „Pokyny k textu: {instruction}“ *(terse)*
+- „{instruction}
+
+Výstupem je jen samotný text, bez nadpisu a komentáře.“ *(explicit_output)*
+
+**Example 1** (representation `plain`; text_type: news; aspects: facts, extent, tone, reader; detail: normal; voice: need; layout: paragraph; instruction_language: cs; grounding: grounded):
+
+```text
+{
+ "instruction": "Potřebuji do obecního zpravodaje dvě věcné věty o tom, že v Lhotě po rekonstrukci zase funguje knihovna. Ať zazní, kolik milionů oprava stála a co je tam nového pro děti a vozíčkáře."
+}
+```
+
+Output:
+
+```text
+Obecní knihovna v Lhotě se po roční rekonstrukci znovu otevřela čtenářům. Oprava stála čtyři miliony korun a knihovna nově nabízí dětský koutek i bezbariérový vstup.
+```
+
+**Limitations:** Whether the text fulfils the instruction is only as good as the teacher's instruction. A factual text contains facts the instruction does not give, so the student also learns to supply plausible details; brief instructions are kept to texts with few facts.
+
+Related: `gen.instruction_for_text`, `gen.text_from_brief_teacher`, `gen.text_from_brief`, `gen.continue`
 
 ## composite
 

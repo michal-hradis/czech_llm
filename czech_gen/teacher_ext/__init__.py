@@ -20,6 +20,8 @@
 * notes.py        rw.expand_notes from the atomic claims of a passage (the passage is the target)
 * briefs.py       gen.brief_for_text (a teacher brief of a human text) -> gen.text_from_brief_teacher (the
                   brief as the input, the human text verbatim as the target; #141)
+* instructed.py   gen.instruction_for_text (a teacher instruction for a human text: ideas, extent, tone, language,
+                  reader, structure ...) -> gen.text_from_instruction (the human text verbatim; #185)
 * archaism.py     hist.archaism_explain (find and explain; given expressions as a projection)
 * agreement_transform.py morph.agreement_transform (gender, number, tense rewrites checked by
                   re-parsing with UDPipe)
@@ -41,13 +43,14 @@ See docs/teacher_generation_ext.md for what each generator checks and its limits
 
 from __future__ import annotations
 
-from . import (agreement, agreement_transform, archaism, briefs, classify, consolidate, entity_link, extract, generate, keywords, lexical,
+from . import (agreement, agreement_transform, archaism, briefs, classify, consolidate, entity_link, extract, generate, instructed,
+               keywords, lexical,
                intruder_check, mentions, ner_scope, notes, ocr, orthography, rename, rewrite, schema, select_extract, shorten, summaries, taxonomy,
                topics, traits, translation)
 
 MODULES = (ocr, orthography, shorten, keywords, classify, summaries, topics, translation, agreement, generate,
            extract, mentions, schema, rename, rewrite, notes, archaism, select_extract, agreement_transform, taxonomy,
-           briefs, entity_link, consolidate, lexical, ner_scope, intruder_check, traits)
+           briefs, instructed, entity_link, consolidate, lexical, ner_scope, intruder_check, traits)
 
 SAMPLERS = {s.name: s for m in MODULES for s in m.SAMPLERS}
 GENERATORS = {g.name: g for m in MODULES for g in m.GENERATORS}
