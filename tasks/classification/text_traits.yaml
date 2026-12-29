@@ -167,9 +167,9 @@ structural_form:
     garbage: [nečitelný text, "poškozený text, jehož uspořádání nelze spolehlivě poznat"]
 style:
   question: "jakým stylem je text napsán"
-  alt_names: [obřadný, běžný, hovorový, administrativní, vědecký, novinářský, poučný, modlitební, básnický, propagační, šablonovitý, jiný styl, nejasný]
+  alt_names: [vytříbený, běžný, hovorový, administrativní, vědecký, novinářský, poučný, modlitební, básnický, propagační, šablonovitý, jiný styl, nejasný]
   classes:
-    formal: [formální, "vytříbený, společensky obřadný jazyk"]
+    formal: [formální, "uhlazený jazyk oficiálních a společenských příležitostí"]
     neutral: [neutrální, "běžný spisovný jazyk bez výrazného zabarvení"]
     informal: [neformální, "hovorový, důvěrný nebo uvolněný jazyk"]
     bureaucratic: [úřední, "neosobní jazyk úřadů, předpisů a formulářů"]

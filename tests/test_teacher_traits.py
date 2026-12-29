@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 
 import pytest
 
 from czech_gen.interfaces import Reject
 from czech_gen.present.register import markers
 from czech_gen.teacher_ext.traits import EMPTY, TextTraitsTeacher, class_ids, class_name, inventory, teacher_prompt
-from scripts.traits_balance import keep_counts
+from czech_tasks.render import _labels
+from scripts.traits_balance import keep_records
 
 from test_teacher_ext import _check_and_present, run_tasks
 from test_teacher_labels import pool  # noqa: F401  (fixture)
@@ -101,7 +103,30 @@ def test_parsing():
     assert t["labels"] == s[:2] and t["explanation"] is None     # the reason names a class id
 
 
+def _kept(rows):
+    """Class counts and number of the kept records, for {classes: number of records}."""
+    recs = [(f"{'+'.join(ids)}/{i}", list(ids)) for ids, n in rows.items() for i in range(n)]
+    keep = keep_records(recs, 0.4, 2)
+    return Counter(c for rid, ids in recs if rid in keep for c in ids), len(keep)
+
+
 def test_balance():
-    assert keep_counts({"a": 90, "b": 30, "c": 30}, 0.4, 2) == {"a": 40, "b": 30, "c": 30}
-    assert keep_counts({"a": 95, "b": 5}, 0.4, 2) == {"a": 10, "b": 5}
-    assert keep_counts({"a": 900, "b": 400, "c": 1}, 0.4, 2) == {"a": 800, "b": 400, "c": 1}
+    assert _kept({("a",): 90, ("b",): 30, ("c",): 30})[0] == {"a": 40, "b": 30, "c": 30}
+    assert _kept({("a",): 95, ("b",): 5})[0] == {"a": 10, "b": 5}
+    assert _kept({("a",): 900, ("b",): 400, ("c",): 1})[0] == {"a": 800, "b": 400, "c": 1}
+
+
+def test_balance_counts_both_classes_of_a_record():
+    rows = {("a",): 900, ("a", "b"): 200, ("a", "c"): 200, ("b",): 150, ("c",): 150, ("d",): 150}
+    n, total = _kept(rows)
+    assert 0 < n["a"] <= 0.4 * total
+    assert sum(n.values()) - total < n["a"]                 # "a" also stays as the only class
+    assert n["d"] == 150                                    # a rare class loses nothing
+
+
+def test_json_of_the_annotation_app():
+    one = {"labels": ["easy"], "label_set": ["easy", "expert"], "multi_label": False, "per_item": None,
+           "explanation": "Věty jsou krátké."}
+    two = {**one, "labels": ["easy", "expert"], "multi_label": True}
+    assert json.loads(_labels("json_app", one, None, {})) == {"reason": "Věty jsou krátké.", "class": "easy"}
+    assert json.loads(_labels("json_app", two, None, {})) == {"reason": "Věty jsou krátké.", "classes": ["easy", "expert"]}

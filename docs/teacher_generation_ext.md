@@ -987,9 +987,9 @@ answer. Code: `czech_gen/teacher_ext/traits.py`.
   sets of classes are kept. The Czech reason of the first run becomes the explanation.
 - **Variation:** two sets of Czech class names or the app's identifiers; with or without definitions; with
   or without the preceding 120 words; some classes left out where the inventory has an "other" class
-  (rules that name them are left out of the prompt); answers as a label, a list, JSON, or with a reason.
+  (rules that name them are left out of the prompt); answers as a label, a list, JSON (also with the keys of the app), or with a reason.
 - **Passages:** 40-250 words, whole sentences; 20 % start and end at any line (headers, lists, tables).
 - **Balance:** a natural sample is dominated by the frequent classes.
-  `scripts/traits_balance.py RUN --out drop.json` caps them per dimension for `drop_records` of an export.
+  `scripts/traits_balance.py RUN --out drop.json` caps them per dimension for `drop_records` of an export; a record with two classes counts for both.
 - **Limits:** agreement is consistency, not correctness; there are no human annotations.
   `text_quality` is not generated (`docs/experiments/172/trial.md`).

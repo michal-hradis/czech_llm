@@ -577,16 +577,20 @@ def _c_labels(r, out, c, errs):
             _labels_from([x.strip() for x in v.split(",")], c, errs)
         if c.items is not None and sorted(seen) != sorted(c.items):
             errs.append("every item must be labelled exactly once")
-    elif r == "json_with_reason":
+    elif r in ("json_with_reason", "json_app"):
         d = _json(o, errs)
         if d is _BAD:
             return
-        if not isinstance(d, dict) or set(d) != {"zdůvodnění", "kategorie"}:
-            errs.append('expected {"zdůvodnění": ..., "kategorie": ...}')
+        why, label = ("zdůvodnění", "kategorie") if r == "json_with_reason" else \
+            ("reason", "classes" if isinstance(d, dict) and "classes" in d else "class")
+        if not isinstance(d, dict) or set(d) != {why, label}:
+            errs.append(f'expected {{"{why}": ..., "{label}": ...}}')
             return
-        if not isinstance(d["zdůvodnění"], str) or not d["zdůvodnění"].strip():
+        if not isinstance(d[why], str) or not d[why].strip():
             errs.append("missing justification")
-        _labels_from(d["kategorie"], c, errs)
+        if r == "json_app" and isinstance(d[label], list) != (label == "classes"):
+            errs.append('"classes" takes a list, "class" a single name')
+        _labels_from(d[label], c, errs)
     elif r == "json":
         d = _json(o, errs)
         if d is _BAD:
