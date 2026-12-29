@@ -2272,6 +2272,471 @@
     "lexicon": 1,
     "fixed": 1
    }
+  },
+  "cls.text_traits": {
+   "priority": 1,
+   "target": 40,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 48,
+   "generated": 45,
+   "seeds": 3,
+   "heldout": 4,
+   "by_cell": {
+    "max_labels=one": 25,
+    "max_labels=two": 26
+   },
+   "by_style": {
+    "terse": 4,
+    "descriptive": 18,
+    "user_request": 13,
+    "explicit_output": 13
+   },
+   "candidates": 106,
+   "checks_rejected": {
+    "length": 20,
+    "mixed_address": 1,
+    "near_duplicate": 6,
+    "not_czech": 4
+   },
+   "judge_rejected": {
+    "unnatural": 8,
+    "over_quota": 10,
+    "specific": 2,
+    "meaning": 3,
+    "fixed": 3
+   }
+  },
+  "corr.ocr_select": {
+   "priority": 2,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 41,
+   "generated": 38,
+   "seeds": 3,
+   "heldout": 2,
+   "by_cell": {
+    "-": 41
+   },
+   "by_style": {
+    "explicit_output": 13,
+    "terse": 12,
+    "user_request": 3,
+    "descriptive": 13
+   },
+   "candidates": 82,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "unnatural": 28,
+    "meaning": 3,
+    "over_quota": 11
+   }
+  },
+  "eval.claim_alignment": {
+   "priority": 1,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 29,
+   "generated": 26,
+   "seeds": 3,
+   "heldout": 2,
+   "by_cell": {
+    "-": 29
+   },
+   "by_style": {
+    "descriptive": 13,
+    "terse": 5,
+    "user_request": 9,
+    "explicit_output": 2
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "mixed_address": 1
+   },
+   "judge_rejected": {
+    "fixed": 24,
+    "unnatural": 11,
+    "meaning": 16,
+    "over_quota": 3
+   }
+  },
+  "eval.claim_coverage": {
+   "priority": 1,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 46,
+   "generated": 43,
+   "seeds": 3,
+   "heldout": 5,
+   "by_cell": {
+    "-": 46
+   },
+   "by_style": {
+    "descriptive": 14,
+    "terse": 11,
+    "user_request": 10,
+    "explicit_output": 11
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "format_wording": 1,
+    "mixed_address": 1,
+    "near_duplicate": 1
+   },
+   "judge_rejected": {
+    "unnatural": 14,
+    "lexicon": 1,
+    "over_quota": 13,
+    "meaning": 2,
+    "format": 2
+   }
+  },
+  "eval.instruction_compliance": {
+   "priority": 2,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 46,
+   "generated": 43,
+   "seeds": 3,
+   "heldout": 5,
+   "by_cell": {
+    "-": 46
+   },
+   "by_style": {
+    "descriptive": 14,
+    "terse": 12,
+    "user_request": 9,
+    "explicit_output": 11
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "format_wording": 2
+   },
+   "judge_rejected": {
+    "unnatural": 9,
+    "over_quota": 24
+   }
+  },
+  "eval.refine": {
+   "priority": 1,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 40,
+   "generated": 37,
+   "seeds": 3,
+   "heldout": 6,
+   "by_cell": {
+    "feedback=given": 19,
+    "feedback=none": 23
+   },
+   "by_style": {
+    "descriptive": 17,
+    "terse": 5,
+    "explicit_output": 9,
+    "user_request": 9
+   },
+   "candidates": 86,
+   "checks_rejected": {
+    "mixed_address": 3,
+    "unterminated": 1
+   },
+   "judge_rejected": {
+    "over_quota": 17,
+    "unnatural": 6,
+    "meaning": 16,
+    "fixed": 1
+   }
+  },
+  "ext.entity_link": {
+   "priority": 2,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 37,
+   "generated": 33,
+   "seeds": 4,
+   "heldout": 3,
+   "by_cell": {
+    "-": 37
+   },
+   "by_style": {
+    "descriptive": 4,
+    "terse": 12,
+    "explicit_output": 13,
+    "user_request": 8
+   },
+   "candidates": 62,
+   "checks_rejected": {
+    "format_wording": 4,
+    "near_duplicate": 2,
+    "request_failed": 1
+   },
+   "judge_rejected": {
+    "unnatural": 6,
+    "over_quota": 11,
+    "lexicon": 1,
+    "meaning": 1,
+    "specific": 1
+   }
+  },
+  "ext.language_spans": {
+   "priority": 3,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 47,
+   "generated": 43,
+   "seeds": 4,
+   "heldout": 3,
+   "by_cell": {
+    "-": 47
+   },
+   "by_style": {
+    "terse": 11,
+    "descriptive": 14,
+    "user_request": 9,
+    "explicit_output": 13
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "near_duplicate": 3
+   },
+   "judge_rejected": {
+    "unnatural": 9,
+    "over_quota": 14,
+    "meaning": 7,
+    "lexicon": 2,
+    "specific": 1
+   }
+  },
+  "ext.relations": {
+   "priority": 2,
+   "target": 40,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 56,
+   "generated": 53,
+   "seeds": 3,
+   "heldout": 6,
+   "by_cell": {
+    "mode=relations_between_entities": 27,
+    "mode=attributes_of_entity": 29
+   },
+   "by_style": {
+    "explicit_output": 16,
+    "terse": 11,
+    "descriptive": 17,
+    "user_request": 12
+   },
+   "candidates": 186,
+   "checks_rejected": {
+    "format_wording": 1,
+    "near_duplicate": 19,
+    "not_czech": 1,
+    "unterminated": 1
+   },
+   "judge_rejected": {
+    "over_quota": 75,
+    "meaning": 11,
+    "lexicon": 6,
+    "unnatural": 13
+   }
+  },
+  "hist.orthography_normalize": {
+   "priority": 1,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 36,
+   "generated": 34,
+   "seeds": 2,
+   "heldout": 3,
+   "by_cell": {
+    "-": 36
+   },
+   "by_style": {
+    "descriptive": 14,
+    "explicit_output": 12,
+    "terse": 1,
+    "user_request": 9
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "mixed_address": 1,
+    "near_duplicate": 4
+   },
+   "judge_rejected": {
+    "lexicon": 3,
+    "unnatural": 10,
+    "over_quota": 12,
+    "meaning": 16
+   }
+  },
+  "lex.word_sense": {
+   "priority": 1,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 35,
+   "generated": 33,
+   "seeds": 2,
+   "heldout": 3,
+   "by_cell": {
+    "-": 35
+   },
+   "by_style": {
+    "terse": 11,
+    "descriptive": 3,
+    "explicit_output": 12,
+    "user_request": 9
+   },
+   "candidates": 62,
+   "checks_rejected": {
+    "format_wording": 3,
+    "request_failed": 1
+   },
+   "judge_rejected": {
+    "unnatural": 4,
+    "specific": 2,
+    "meaning": 3,
+    "over_quota": 12,
+    "format": 2,
+    "lexicon": 1
+   }
+  },
+  "ret.query_decompose": {
+   "priority": 2,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 37,
+   "generated": 33,
+   "seeds": 4,
+   "heldout": 3,
+   "by_cell": {
+    "mode=subqueries": 24,
+    "mode=need_facets": 13
+   },
+   "by_style": {
+    "terse": 6,
+    "descriptive": 17,
+    "explicit_output": 7,
+    "user_request": 7
+   },
+   "candidates": 86,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "lexicon": 5,
+    "meaning": 31,
+    "unnatural": 5,
+    "format": 1,
+    "over_quota": 7,
+    "specific": 1
+   }
+  },
+  "ret.search_request": {
+   "priority": 1,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 44,
+   "generated": 41,
+   "seeds": 3,
+   "heldout": 5,
+   "by_cell": {
+    "-": 44
+   },
+   "by_style": {
+    "descriptive": 14,
+    "terse": 13,
+    "user_request": 8,
+    "explicit_output": 9
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "format_wording": 14
+   },
+   "judge_rejected": {
+    "unnatural": 9,
+    "over_quota": 6,
+    "meaning": 7
+   }
+  },
+  "rw.expand_notes": {
+   "priority": 2,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 46,
+   "generated": 43,
+   "seeds": 3,
+   "heldout": 1,
+   "by_cell": {
+    "-": 46
+   },
+   "by_style": {
+    "descriptive": 15,
+    "user_request": 10,
+    "explicit_output": 12,
+    "terse": 9
+   },
+   "candidates": 82,
+   "checks_rejected": {},
+   "judge_rejected": {
+    "over_quota": 20,
+    "unnatural": 4,
+    "lexicon": 4,
+    "meaning": 10
+   }
+  },
+  "seg.continuation_select": {
+   "priority": 1,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 42,
+   "generated": 39,
+   "seeds": 3,
+   "heldout": 7,
+   "by_cell": {
+    "-": 42
+   },
+   "by_style": {
+    "explicit_output": 13,
+    "descriptive": 12,
+    "terse": 11,
+    "user_request": 6
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "format_wording": 5
+   },
+   "judge_rejected": {
+    "unnatural": 5,
+    "over_quota": 13,
+    "meaning": 2,
+    "specific": 10,
+    "format": 1
+   }
+  },
+  "sem.consolidate": {
+   "priority": 2,
+   "target": 30,
+   "judge": "RedHatAI/gemma-4-31B-it-FP8-block",
+   "training_cores": 24,
+   "generated": 20,
+   "seeds": 4,
+   "heldout": 6,
+   "by_cell": {
+    "-": 24
+   },
+   "by_style": {
+    "explicit_output": 12,
+    "descriptive": 2,
+    "user_request": 8,
+    "terse": 2
+   },
+   "candidates": 82,
+   "checks_rejected": {
+    "format_wording": 4,
+    "mixed_address": 1
+   },
+   "judge_rejected": {
+    "unnatural": 3,
+    "meaning": 32,
+    "lexicon": 4,
+    "over_quota": 12
+   }
   }
  }
 }

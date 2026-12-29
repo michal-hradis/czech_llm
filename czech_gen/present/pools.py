@@ -153,7 +153,13 @@ def _input_desc(spec_task: dict) -> str:
              "version_b": "a second version of the same text, divided differently",
              "source_sentences": "the numbered sentences of an original text",
              "translated_sentences": "the sentences of its translation, each with an identifier",
-             "search_history": "the searches made so far and what they found"}
+             "search_history": "the searches made so far and what they found",
+             "feedback": "comments on the response", "requirements": "a list of requirements quoted from the request",
+             "claims": "a list of claims, each with an identifier", "options": "candidate texts, each with a label",
+             "notes": "terse notes", "classes": "the allowed categories with their definitions",
+             "context": "the text before the passage", "senses": "numbered senses of the word",
+             "entity_records": "candidate records, each with an identifier and a short description",
+             "sources": "several sources, each with an identifier"}
     return ", ".join(kinds[f["kind"]] for f in spec_task["input"]) or "none (the data are stated after the instruction)"
 
 
@@ -318,6 +324,8 @@ def cheap_problems(cfg: dict, task_id: str, text: str) -> list[str]:
     found = PLACEHOLDER.findall(text)
     if sorted(found) != sorted(ph) or text.count("{") != len(ph) or text.count("}") != len(ph):
         out.append("placeholders")
+    if register(text) == "mixed":
+        out.append("mixed_address")
     words = len(text.split())
     if words < c["min_words"] or words > c["max_words"]:
         out.append("length")

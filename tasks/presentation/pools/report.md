@@ -79,11 +79,27 @@ Generator: `google/gemma-4-31b-it`; judge (filter only): `anthropic/claude-sonne
 | tr.crosslingual_summary | 2 | 40 | 48 | 3 | 45 | 2 | 203 | 14 | 142 | 11/21 |
 | tr.error_detect | 2 | 30 | 37 | 2 | 35 | 6 | 82 | 0 | 41 | 37/37 |
 | tr.translate | 1 | 120 | 108 | 3 | 105 | 17 | 473 | 201 | 151 | 108/108 |
-| **total** | | | 5151 | 183 | 4968 | 615 | 12542 | 1130 | 5863 | |
+| cls.text_traits | 1 | 40 | 48 | 3 | 45 | 4 | 106 | 31 | 26 | 25/26 |
+| corr.ocr_select | 2 | 30 | 41 | 3 | 38 | 2 | 82 | 0 | 42 | 41/41 |
+| eval.claim_alignment | 1 | 30 | 29 | 3 | 26 | 2 | 82 | 1 | 54 | 29/29 |
+| eval.claim_coverage | 1 | 30 | 46 | 3 | 43 | 5 | 82 | 3 | 32 | 46/46 |
+| eval.instruction_compliance | 2 | 30 | 46 | 3 | 43 | 5 | 82 | 2 | 33 | 46/46 |
+| eval.refine | 1 | 30 | 40 | 3 | 37 | 6 | 86 | 4 | 40 | 19/23 |
+| ext.entity_link | 2 | 30 | 37 | 4 | 33 | 3 | 62 | 7 | 20 | 37/37 |
+| ext.language_spans | 3 | 30 | 47 | 4 | 43 | 3 | 82 | 3 | 33 | 47/47 |
+| ext.relations | 2 | 40 | 56 | 3 | 53 | 6 | 186 | 22 | 105 | 27/29 |
+| hist.orthography_normalize | 1 | 30 | 36 | 2 | 34 | 3 | 82 | 5 | 41 | 36/36 |
+| lex.word_sense | 1 | 30 | 35 | 2 | 33 | 3 | 62 | 4 | 24 | 35/35 |
+| ret.query_decompose | 2 | 30 | 37 | 4 | 33 | 3 | 86 | 0 | 50 | 13/24 |
+| ret.search_request | 1 | 30 | 44 | 3 | 41 | 5 | 82 | 14 | 22 | 44/44 |
+| rw.expand_notes | 2 | 30 | 46 | 3 | 43 | 1 | 82 | 0 | 38 | 46/46 |
+| seg.continuation_select | 1 | 30 | 42 | 3 | 39 | 7 | 82 | 5 | 31 | 42/42 |
+| sem.consolidate | 2 | 30 | 24 | 4 | 20 | 6 | 82 | 5 | 51 | 24/24 |
+| **total** | | | 5805 | 233 | 5572 | 679 | 13950 | 1236 | 6505 | |
 
-Check rejections (first problem of a candidate): near_duplicate 818, format_wording 178, not_czech 54, unterminated 40, length 23, digits 6, command_register 5, command_frame 3, heldout_paraphrase 2, request_failed 1
+Check rejections (first problem of a candidate): near_duplicate 853, format_wording 212, not_czech 59, length 43, unterminated 42, mixed_address 8, digits 6, command_register 5, command_frame 3, request_failed 3, heldout_paraphrase 2
 
-Judge rejections (first problem): unnatural 2535, meaning 1434, over_quota 745, fixed 493, specific 279, lexicon 183, format 163, hint 31
+Judge rejections (first problem): unnatural 2679, meaning 1594, over_quota 1005, fixed 521, specific 296, lexicon 210, format 169, hint 31
 
 ## Cells
 
@@ -113,6 +129,10 @@ Judge rejections (first problem): unnatural 2535, meaning 1434, over_quota 745, 
 * `sum.title`: kind=title 29, kind=annotation 25
 * `tr.constrained_translate`: constraint=translate_only_marked 21, constraint=markup 18, constraint=layout_lines 12, constraint=keep_quotations_original 15
 * `tr.crosslingual_summary`: length=max_80_words 21, length=one_sentence 11, length=2-3_sentences 20
+* `cls.text_traits`: max_labels=one 25, max_labels=two 26
+* `eval.refine`: feedback=given 19, feedback=none 23
+* `ext.relations`: mode=relations_between_entities 27, mode=attributes_of_entity 29
+* `ret.query_decompose`: mode=subqueries 24, mode=need_facets 13
 
 ## Styles
 
@@ -189,3 +209,19 @@ Judge rejections (first problem): unnatural 2535, meaning 1434, over_quota 745, 
 * `tr.crosslingual_summary`: descriptive 15, explicit_output 9, terse 16, user_request 8
 * `tr.error_detect`: descriptive 13, explicit_output 10, terse 10, user_request 4
 * `tr.translate`: descriptive 48, explicit_output 14, terse 16, user_request 30
+* `cls.text_traits`: descriptive 18, explicit_output 13, terse 4, user_request 13
+* `corr.ocr_select`: descriptive 13, explicit_output 13, terse 12, user_request 3
+* `eval.claim_alignment`: descriptive 13, explicit_output 2, terse 5, user_request 9
+* `eval.claim_coverage`: descriptive 14, explicit_output 11, terse 11, user_request 10
+* `eval.instruction_compliance`: descriptive 14, explicit_output 11, terse 12, user_request 9
+* `eval.refine`: descriptive 17, explicit_output 9, terse 5, user_request 9
+* `ext.entity_link`: descriptive 4, explicit_output 13, terse 12, user_request 8
+* `ext.language_spans`: descriptive 14, explicit_output 13, terse 11, user_request 9
+* `ext.relations`: descriptive 17, explicit_output 16, terse 11, user_request 12
+* `hist.orthography_normalize`: descriptive 14, explicit_output 12, terse 1, user_request 9
+* `lex.word_sense`: descriptive 3, explicit_output 12, terse 11, user_request 9
+* `ret.query_decompose`: descriptive 17, explicit_output 7, terse 6, user_request 7
+* `ret.search_request`: descriptive 14, explicit_output 9, terse 13, user_request 8
+* `rw.expand_notes`: descriptive 15, explicit_output 12, terse 9, user_request 10
+* `seg.continuation_select`: descriptive 12, explicit_output 13, terse 11, user_request 6
+* `sem.consolidate`: descriptive 2, explicit_output 12, terse 2, user_request 8
