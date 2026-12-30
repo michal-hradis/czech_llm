@@ -1,0 +1,28 @@
+# Dataset v6 expansion (#185): sum.abstractive with a stated audience, as prod5_summary_audience.yaml
+# (prompt sum-3); after prod6x-teacher in the same lane, so that no passage is summarized twice.
+# scripts/gen_chain.sh configs/generation/prod6x_audience.yaml $CZECH_CORPUS_DATA/generation/prod6x-audience "" 2
+name: prod6x-audience
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1872
+source_rules: [wikipedia_body]
+continues: [prod-teacher, prod3-topup-teacher, prod4-teacher-66, prod5-summary-audience, prod6-teacher, prod6x-teacher]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  sum.abstractive:
+    # v6 expansion: 10,500 (prod5-summary-audience accepted 5,752 of 6,000); the split as there,: children 2,600, general and
+    # expert 1,700 each; expert / general mostly on encyclopedic, nonfiction, administrative and news text
+    n: 10500
+    sampler: generic_text
+    generator: summary
+    max_per_component: 2
+    length_words: [120, 500]
+    passages_per_document: 1
+    parameters:
+      length: {choice: {2-3_sentences: 1, max_50_words: 1, max_100_words: 1}}
+      audience: {choice: {children: 3, general: 2, expert: 2}}
+    mixture: {by: text_origin, weights: {born_digital: 3, transcription: 2, ocr: 1}}
