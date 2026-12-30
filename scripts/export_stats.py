@@ -32,6 +32,8 @@ WRITING_TASKS = ("gen.continue", "gen.text_from_brief", "gen.text_from_brief_tea
 _WORD = re.compile(r"\w+")
 
 
+RESOURCES = ("wiktionary:",)    # dictionary entries cited as sources: not documents of the dataset; counted apart
+
 def copied_words(prompt: str, response: str, n: int = NGRAM) -> tuple[int, int]:
     """(copied, all) response words: a word is copied when it lies in a word n-gram that the
     prompt has; a response of fewer than n words is copied when the prompt has it as a sequence."""
@@ -85,14 +87,15 @@ def main() -> None:
     tokens = json.loads(a.tokens.read_text(encoding="utf-8"))["tasks"]
     old = {m["record_id"] for m in rows(a.previous)} if a.previous else set()
     n, new = Counter(), Counter()
-    cores, formats, docs = defaultdict(Counter), defaultdict(set), defaultdict(set)
+    cores, formats, docs, entries = defaultdict(Counter), defaultdict(set), defaultdict(set), defaultdict(set)
     for m in rows(a.export):
         t = m["task_id"]
         n[t] += 1
         new[t] += m["record_id"] not in old
         cores[t][(m["core"]["origin"], m["core"]["id"])] += 1
         formats[t].add(m["rendering"])
-        docs[t].update(s["doc_id"] for s in m["sources"])
+        for s in m["sources"]:
+            (entries if s["doc_id"].startswith(RESOURCES) else docs)[t].add(s["doc_id"])
     if {t: v["examples"] for t, v in tokens.items()} != dict(n):
         raise SystemExit("the token statistics are of another export")
     used = set().union(*docs.values())
@@ -115,7 +118,7 @@ def main() -> None:
     def line(name, ts, bold=""):
         e, p, r = (sum(tokens[t][k] for t in ts) for k in ("examples", "prompt_tokens", "response_tokens"))
         ids = set().union(*(docs[t] for t in ts))
-        return e, sum(new[t] for t in ts), len(ids), sum(size[i] for i in ids) / len(ids), p / e, r / e, (p + r) / total
+        return e, sum(new[t] for t in ts), len(ids), sum(size[i] for i in ids) / max(1, len(ids)), p / e, r / e, (p + r) / total
 
     out = ["| family | tasks | examples | new | source documents | avg document (words) | avg prompt | avg response | copied "
            "| share of tokens |", "|---|" + "---:|" * 9]
@@ -140,6 +143,10 @@ def main() -> None:
     out += ["", "| source | documents | words | avg document (words) |", "|---|---:|---:|---:|"]
     out += [f"| {k} | {c:,} | {words[k]:,} | {words[k] / c:,.0f} |" for k, c in by_source.most_common()]
     out.append(f"| **all** | {len(used):,} | {sum(words.values()):,} | {sum(words.values()) / len(used):,.0f} |")
+    ent = set().union(*entries.values())
+    if ent:
+        out += ["", f"Not dataset documents, cited as sources and left out of the counts above: {len(ent):,} dictionary entries ("
+                + ", ".join(f"`{t}` {len(v):,}" for t, v in sorted(entries.items(), key=lambda x: -len(x[1]))) + ")."]
     out += response_table(tokens, copied, total_resp, total, a.writing_tasks)
     out += structure_table(a.export)
     a.out.write_text("\n".join(out) + "\n", encoding="utf-8")
