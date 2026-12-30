@@ -278,7 +278,7 @@ tasks:
         choice: {cs-en: 3, cs-de: 1}
     passages_per_document: 2
   tr.translate:
-    n: 10000
+    n: 3500             # 6,500 more in prod6_crosslingual.yaml
     sampler: generic_text
     generator: translate
     length_words: [30, 200]
@@ -287,13 +287,3 @@ tasks:
       direction:
         choice: {cs-en: 3, cs-de: 1}
     max_per_component: 10
-  tr.crosslingual_summary:
-    n: 6100
-    from_task: tr.translate
-    sampler: pivot_summary
-    generator: crosslingual_summary_teacher
-    length_words: [50, 800]
-    parameters:
-      length:
-        choice: {one_sentence: 1, 2-3_sentences: 1, max_80_words: 1}
-    max_per_component: 1000
