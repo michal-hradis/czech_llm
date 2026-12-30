@@ -58,6 +58,27 @@ def inventory() -> dict:
     return out
 
 
+@cache
+def english_inventory() -> dict:
+    """{dimension: {question, classes: {id: definition}}}: the English wording of the dimensions for
+    English instructions (text_traits_en.yaml; only records that show the class ids, label_names codes)."""
+    return yaml.safe_load((DIR / "text_traits_en.yaml").read_text(encoding="utf-8"))
+
+
+def english_input(rec: dict) -> dict | None:
+    """The English question and class definitions of a cls.text_traits record, the definitions in the
+    record's order of the classes; None unless the record shows the class ids (label_names codes)."""
+    p = rec["parameters"]
+    if p.get("label_names") != "codes":
+        return None
+    en = english_inventory()[p["dimension"]]
+    out = {"question": en["question"], "classes": None}
+    if rec["input"].get("classes") is not None:
+        ids = rec["target"]["label_set"]
+        out["classes"] = "\n".join(f"{c} – {en['classes'][c]}" for c in ids)
+    return out
+
+
 def class_name(dim: str, cid: str, names: str) -> str:
     return cid if names == "codes" else inventory()[dim]["classes"][cid][names]
 

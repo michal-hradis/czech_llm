@@ -9,7 +9,7 @@
 # Only tasks whose English rendering stays exact: a plain text answer or a corrected text, stated
 # parameters with a fixed English wording (english.yaml), no label names or markers to translate.
 # The generator and the judge are Gemma 4 31B (Apache 2.0): only the task briefs are sent, no source text.
-version: 2                     # 2: + 9 large single-text tasks (#138 wave 2)
+version: 3                     # 2: + 9 large single-text tasks (#138 wave 2); 3: + cls.text_traits (#185)
 language: en
 pools_dir: pools_en
 seed: 0
@@ -112,3 +112,9 @@ tasks:
   ret.query_generate:
     brief: "Write search queries for which the given Czech text would be a good result (as a user of a search engine would type them)."
     fixed: [the number of queries, keyword or question style, whether words from the text may be used]
+  # version 3 (#185): cls.text_traits. Its cores were generated and judged by the local Gemma 4 31B FP8
+  # (configs/teachers/gemma-4-31b-fp8.nothink.yaml) with a copy of this file that has only this task.
+  cls.text_traits:
+    placeholders: [question]
+    brief: "Classify one property of a Czech passage. Which property it is, is inserted with the placeholder {question}: an English indirect question starting with a question word (e.g. 'what stance the author takes in the text'); every core contains {question} exactly once (e.g. 'Determine {question}.'). Do not name any property or category yourself."
+    fixed: [the categories and their definitions, how many categories to give, that a preceding context is only for understanding]

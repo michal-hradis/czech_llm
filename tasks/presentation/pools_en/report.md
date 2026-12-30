@@ -51,3 +51,10 @@ Judge rejections (first problem): meaning 109, over_quota 64, specific 37, unnat
 * `sum.abstractive`: descriptive 11, explicit_output 7, terse 6, user_request 7
 * `sum.keywords_generate`: descriptive 7, explicit_output 4, terse 1, user_request 4
 * `sum.title`: descriptive 10, explicit_output 6, terse 7, user_request 9
+
+## cls.text_traits (version 3, #185)
+
+Generated and judged by the local Gemma 4 31B FP8 (`RedHatAI/gemma-4-31B-it-FP8-block`) with a copy of
+`configs/presentation/pools_en.yaml` that has only this task: 52 candidates, 15 check rejects, 4 judge
+rejects (over quota), 29 generated (4 held out). Five cores ("classify / categorize {question}") were
+removed by hand: 24 training cores, 4 held out.

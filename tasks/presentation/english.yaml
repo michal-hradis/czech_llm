@@ -13,10 +13,12 @@
 # not listed keeps its Czech instruction. A test checks that every task states, in English, the
 # same parameters under the same conditions as tasks.yaml.
 
-version: 2                    # 2: + 9 large single-text tasks (#138 wave 2)
+version: 3                    # 2: + 9 large single-text tasks (#138 wave 2); 3: + cls.text_traits (#185)
 
 labels:
   text: [Text, Passage, Input]
+  context: [Preceding text, Context before the passage, What precedes in the document]
+  classes: [Categories, Possible categories, Category overview]
 
 answer_language: ["Answer in Czech.", "Write the answer in Czech.", "Your answer must be in Czech."]
 
@@ -60,6 +62,17 @@ renderings:
       - "Reply only with a JSON array of strings."
       - 'Return them as a JSON list of strings, e.g. ["…", "…"], and nothing else.'
     empty: ["If there is nothing to list, return an empty array []."]
+
+  labels.label_only:
+    clauses:
+      - "Answer with the category code only."
+      - "Write only the chosen option."
+      - "Answer with a single label, without any justification."
+  labels.label_list:
+    clauses:
+      - "Give all applicable categories, separated by commas."
+      - "Write the category codes on one line, separated by commas."
+      - "Answer only with the category codes separated by commas, without justification."
 
 tasks:
   corr.diacritics_restore:
@@ -290,3 +303,26 @@ tasks:
       - param: lexical_overlap
         when: {lexical_overlap: [avoid]}
         text: ["Do not use words from the text; only proper names are allowed.", "Phrase them in your own words, without expressions from the text (except names)."]
+  # version 3 (#185): a task with several input fields. Only records that show the class ids
+  # (label_names codes): the ids are the answer in either language. The question and the class
+  # definitions are English (inputs: text_traits, tasks/classification/text_traits_en.yaml); the
+  # text and the preceding context stay Czech.
+  cls.text_traits:
+    renderings: [label_only, label_list]
+    inputs: text_traits
+    stated:
+      - param: label_set
+        when: {definitions: [names_only]}
+        text: ["Choose from: {label_set}.", "Options: {label_set}.", "Categories: {label_set}."]
+      - param: definitions
+        when: {definitions: [with_definitions]}
+        text: ["Use the categories given and their definitions.", "Follow the attached definitions of the categories."]
+      - param: max_labels
+        when: {max_labels: [one]}
+        text: ["Choose exactly one category.", "Give only one, the most fitting category."]
+      - param: max_labels
+        when: {max_labels: [two]}
+        text: ["Choose the main category; add a second one only if it is also clearly present in the text.", "Give one category, or two if both are clearly present in the text."]
+      - param: context
+        when: {context: [given]}
+        text: ["The preceding text is only for understanding; determine the category for the passage itself.", "Use the context only to understand the passage; the category concerns the passage alone."]

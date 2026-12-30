@@ -105,6 +105,16 @@ HELDOUT_PARTS = {"english", "position", "system", "combined_pairs", "combined_wo
 EN_NUMBERS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
 
 
+def _traits_english(rec: dict) -> dict | None:
+    from czech_gen.teacher_ext.traits import english_input
+    return english_input(rec)
+
+
+# English inputs of tasks with more than one input field (english.yaml `inputs`): the English values of
+# the fields and placeholders that the Czech input has in Czech (None: no English for this record)
+ENGLISH_INPUTS = {"text_traits": _traits_english}
+
+
 def english_fills(fills: dict, vals: dict) -> dict:
     """The presenter's placeholder values plus their English wordings (ret.query_generate's
     „tři dotazy“ is n_queries_en "three queries")."""
@@ -263,7 +273,11 @@ class Structurer:
         tid, rid = rec["task_id"], rec["record_id"]
         es = (self.en.get("tasks") or {}).get(tid)
         rendering = ex["meta"]["rendering"]
-        if not es or rendering not in es["renderings"] or self.p._tspec(rec)["input"] != TEXT_ONLY:
+        fields = self.p._tspec(rec)["input"]
+        if not es or rendering not in es["renderings"] or (fields != TEXT_ONLY and not es.get("inputs")):
+            return None
+        given = ENGLISH_INPUTS[es["inputs"]](rec) if es.get("inputs") else {}
+        if given is None:
             return None
         ttype = self.p.cat.task(tid)["canonical_target"]["type"]
         fmt = self.en["renderings"].get(f"{ttype}.{rendering}")
@@ -309,14 +323,25 @@ class Structurer:
         if es.get("answer_language"):
             lang_k, text = self._pick(self.en["answer_language"], rid, epoch, "en_language")
             parts.append(text)
-        _, label = self._pick(self.en["labels"]["text"], rid, epoch, "en_label")
-        tag = self.p.spec.layouts["labels"]["text"]["tag"]
-        block = self.p._wrap(ex["_shown"]["input"]["text"], label, tag, ex["meta"]["layout"]["wrapper"])
+        blocks, labels = [], {}
+        for i, f in enumerate(fields):
+            value = given[f["field"]] if f["field"] in given else ex["_shown"]["input"].get(f["field"])
+            if value is None:
+                continue
+            _, label = self._pick(self.en["labels"][f["kind"]], rid, epoch, "en_label", *([i] if i else []))
+            labels[f["field"]] = label
+            tag = self.p.spec.layouts["labels"][f["kind"]]["tag"]
+            blocks.append(self.p._wrap(value, label, tag, ex["meta"]["layout"]["wrapper"], len(fields) > 1))
+        task = core["text"]
+        if "{" in task:                     # an input placeholder of the core ({question}), in English
+            task = Presenter.fill(task, {**self.p.fill_values(rec, ex["_shown"], rendering), **given})
+            if task is None:
+                return None
         meta = {"core": {"id": core["id"], "style": core.get("style"), "origin": core.get("origin"), "language": "en"},
                 "format": {"clause": k, "own": False, "omitted": not clause, "empty": empty_k},
-                "stated": stated, "labels": {"text": label}, "answer_language": lang_k,
+                "stated": stated, "labels": labels, "answer_language": lang_k,
                 "english_pool_version": str(self.en_pools[tid]["version"])}
-        return core["text"], " ".join(parts), block, meta
+        return task, " ".join(parts), "\n\n".join(blocks), meta
 
     # -------------------------------------------------------------- extra examples
     def extra(self, records: list[dict], epoch: int = 0) -> list[dict]:
@@ -654,8 +679,11 @@ def structure_problems(cat=None, presenter: Presenter | None = None) -> list[str
         if ts is None:
             errs.append(f"english.yaml {tid}: not presented")
             continue
-        if ts["input"] != TEXT_ONLY:
-            errs.append(f"english.yaml {tid}: only single-text inputs")
+        if ts["input"] != TEXT_ONLY and es.get("inputs") not in ENGLISH_INPUTS:
+            errs.append(f"english.yaml {tid}: only single-text inputs, or inputs with an English form (ENGLISH_INPUTS)")
+        for f in ts["input"]:
+            if f["kind"] not in en["labels"]:
+                errs.append(f"english.yaml {tid}: no English labels for input kind {f['kind']}")
         ttype = cat.task(tid)["canonical_target"]["type"]
         for r in es["renderings"]:
             if f"{ttype}.{r}" not in en["renderings"]:
