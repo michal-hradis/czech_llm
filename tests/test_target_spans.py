@@ -71,3 +71,17 @@ def test_copied_words():
     assert export_stats.copied_words("Napiš text.", "Úplně nový text bez kopie.") == (0, 5)
     assert export_stats.copied_words("a b c d e", "x a b c d y") == (4, 6)
     assert export_stats.copied_words("a b", "") == (0, 0)
+
+
+def test_sources_split_into_documents_and_dictionary_entries():
+    docs, res = export_stats.split_sources([{"doc_id": "wiki:1"}, {"doc_id": "wiktionary:pes"}, {"doc_id": "wiki:1"}])
+    assert docs == {"wiki:1"} and res == {"wiktionary:pes"}
+    lines = export_stats.source_lines(docs, {"wiki:1": 120}, {"wiki:1": "wikipedia"}, {"lex.define": res, "sum.title": set()})
+    assert "| wikipedia | 1 | 120 | 120 |" in lines and "| **all** | 1 | 120 | 120 |" in lines
+    assert lines[-1].endswith("1 dictionary entries (`lex.define` 1).")
+
+
+def test_resource_only_export_has_an_empty_document_table():
+    docs, res = export_stats.split_sources([{"doc_id": "wiktionary:pes"}])
+    lines = export_stats.source_lines(docs, {}, {}, {"lex.define": res})
+    assert "| **all** | 0 | 0 | 0 |" in lines and "dictionary entries" in lines[-1]
