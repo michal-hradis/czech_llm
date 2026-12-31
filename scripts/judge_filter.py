@@ -33,6 +33,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from czech_infer.store import request_sha256  # noqa: E402
 from teacher_routes_bench import JUDGE_SYSTEM, instructions_of, judge_prompt, judgement_problem, show_raw  # noqa: E402
 
 THRESHOLDS = {"rw.paraphrase": 5, "rw.simplify": 4, "gen.question_for_answer": 4}
@@ -47,11 +48,12 @@ def rows(path: Path):
 
 
 def accepted_records(run: Path, tasks) -> dict[str, dict]:
-    """instance id -> its latest record, if that one is accepted and of the requested tasks."""
+    """record id -> its latest version, if that one is accepted and of the requested tasks (as the exporter picks
+    them: an instance can have several records, one per teacher job)."""
     out = {}
     for r in rows(run / "records.jsonl"):
         if r["task_id"] in tasks:
-            out[r["instance_id"]] = r
+            out[r["record_id"]] = r
     return {i: r for i, r in out.items() if r["validation"]["status"] == "accepted"}
 
 
@@ -69,28 +71,58 @@ def prompt(task_id: str, instructions: str, answer: str) -> str:
             '"adherence": n, "overall": n, "usable": true/false}.')
 
 
+def final_shas(rec: dict) -> dict[str, str]:
+    """part -> request hash of the attempt whose answer the record holds."""
+    g = rec["generation"]
+    return dict(g["requests"]) if g.get("requests") else {"main": g["request_sha256"]}
+
+
 def requests_of(run: Path, tasks) -> list[dict]:
-    """One judge request per accepted record of a run: id, task, sha of the judged prompt, prompt."""
+    """One judge request per accepted record of a run: id, task, sha of the judged prompt, prompt.
+
+    The record's request hashes pick its answers in the ledger and so its job; the job's attempt-1 requests are the
+    instructions. Results of other jobs of the same instance (another teacher or generator version) are not used."""
     recs = accepted_records(run, tasks)
     if not recs:
         return []
-    reqs: dict[str, dict] = defaultdict(dict)
+    insts = {r["instance_id"] for r in recs.values()}
+    wanted = {sha for r in recs.values() for sha in final_shas(r).values()}
+    results: dict[str, list[dict]] = defaultdict(list)       # request hash -> ok results answering it
+    firsts: dict[str, dict[str, str]] = defaultdict(dict)    # job -> {attempt-1 request id: request hash}
+    for ev in rows(run / "teacher" / "ledger.jsonl"):
+        if ev["job"].split("|")[0] not in insts:
+            continue
+        if ev.get("type") == "result" and ev["outcome"] == "ok" and ev["request_sha256"] in wanted:
+            results[ev["request_sha256"]].append(ev)
+        elif ev.get("type") == "attempt" and int(ev["attempt"]) == 1:
+            firsts[ev["job"]][ev["request_id"]] = ev["request_sha256"]
+    jobs, answers = {}, {}
+    for rid, rec in recs.items():
+        parts, job = {}, set()
+        for part, sha in final_shas(rec).items():
+            evs = [e for e in results.get(sha, []) if e["part"] == part]
+            if not evs:
+                raise SystemExit(f"{run}: no stored answer of the accepted record {rid} (part {part})")
+            job |= {e["job"] for e in evs}
+            parts[part] = evs[-1].get("output") or ""
+        if len(job) != 1:
+            raise SystemExit(f"{run}: the answers of {rid} belong to {len(job)} teacher jobs")
+        jobs[rid], answers[rid] = job.pop(), parts
+    need = {(q, sha) for j in set(jobs.values()) for q, sha in firsts.get(j, {}).items()}
+    ids = {q for q, _ in need}
+    first_reqs: dict[tuple[str, str], dict] = {}
     for f in sorted((run / "teacher" / "requests").glob("*.jsonl")):
         if f.name.startswith(tuple(f"{t}." for t in tasks)):
             for r in rows(f):
-                iid = r["id"].split("#")[0]
-                if "~a" not in r["id"] and iid in recs:
-                    reqs[iid].setdefault(r["id"], r)
-    answers: dict[str, dict] = defaultdict(dict)
-    for ev in rows(run / "teacher" / "ledger.jsonl"):
-        if ev.get("type") == "result" and ev["outcome"] == "ok" and (iid := ev["job"].split("|")[0]) in recs:
-            answers[iid][ev["part"]] = ev.get("output") or ""
+                if r["id"] in ids and (key := (r["id"], request_sha256(r))) in need:
+                    first_reqs.setdefault(key, r)
     out = []
-    for iid, rec in recs.items():
-        if iid not in answers or iid not in reqs:
-            raise SystemExit(f"{run}: no stored request or answer of the accepted record {rec['record_id']}")
-        p = prompt(rec["task_id"], instructions_of(iid, reqs[iid]), show_raw(answers[iid]))
-        out.append({"id": rec["record_id"], "task": rec["task_id"], "prompt": p,
+    for rid, rec in recs.items():
+        reqs = {q: first_reqs[(q, sha)] for q, sha in firsts.get(jobs[rid], {}).items() if (q, sha) in first_reqs}
+        if not reqs or len(reqs) != len(firsts[jobs[rid]]):
+            raise SystemExit(f"{run}: no stored attempt-1 request of the accepted record {rid}")
+        p = prompt(rec["task_id"], instructions_of(rec["instance_id"], reqs), show_raw(answers[rid]))
+        out.append({"id": rid, "task": rec["task_id"], "prompt": p,
                     "sha": hashlib.sha256((PROMPT + p).encode()).hexdigest()[:16]})
     return out
 
@@ -121,12 +153,15 @@ def read_verdicts(path: Path, model: str | None = None) -> dict[tuple[str, str],
     return out
 
 
+LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))    # never through a proxy: restricted texts
+
+
 def ask(base_url: str, model: str, user: str, temperature: float, timeout: float) -> str:
     body = {"model": model, "messages": [{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": user}],
             "seed": 0, "temperature": temperature, "max_tokens": 1200, "chat_template_kwargs": {"enable_thinking": False}}
     q = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", json.dumps(body).encode(),
                                {"Content-Type": "application/json"})
-    with urllib.request.urlopen(q, timeout=timeout) as f:
+    with LOCAL.open(q, timeout=timeout) as f:
         return json.load(f)["choices"][0]["message"]["content"] or ""
 
 

@@ -19,21 +19,37 @@ def verdict(overall=5, usable=True):
             "overall": overall, "usable": usable}
 
 
-def make_run(d: Path, answers: dict[str, str], rejected=(), task=TASK) -> Path:
+def job_rows(iid: str, tag: str, text: str, status: str = "accepted", instructions: str | None = None):
+    """Record, requests and ledger events of one teacher job: attempt 1 invalid, attempt 2 answered."""
+    r1 = {"id": iid, "messages": [{"role": "user", "content": instructions or f"Paraphrase: vstup {iid.split('/')[1]}"}]}
+    r2 = {"id": f"{iid}~a2", "messages": [{"role": "user", "content": f"retry {tag}"}]}
+    s1, s2 = jf.request_sha256(r1), jf.request_sha256(r2)
+    job = f"{iid}|{tag}"
+    rec = {"record_id": f"{iid}@{tag}", "instance_id": iid, "task_id": iid.split("/")[0],
+           "generation": {"request_sha256": s2}, "validation": {"status": status}}
+    led = [{"type": "attempt", "job": job, "part": "main", "attempt": 1, "request_id": iid, "request_sha256": s1},
+           {"type": "result", "job": job, "part": "main", "request_sha256": s1, "outcome": "invalid", "output": "první pokus"},
+           {"type": "attempt", "job": job, "part": "main", "attempt": 2, "request_id": r2["id"], "request_sha256": s2},
+           {"type": "result", "job": job, "part": "main", "request_sha256": s2, "outcome": "ok", "output": text}]
+    return rec, [r1, r2], led
+
+
+def write_run(d: Path, jobs, task=TASK) -> Path:
     (d / "teacher" / "requests").mkdir(parents=True, exist_ok=True)
     recs, reqs, led = [], [], []
-    for i, text in answers.items():
-        iid = f"{task}/{i}"
-        recs.append({"record_id": f"{iid}@r", "instance_id": iid, "task_id": task,
-                     "validation": {"status": "rejected" if i in rejected else "accepted"}})
-        reqs += [{"id": iid, "messages": [{"role": "user", "content": f"Paraphrase: vstup {i}"}]},
-                 {"id": f"{iid}~a2", "messages": [{"role": "user", "content": "retry"}]}]
-        led += [{"type": "result", "job": f"{iid}|x", "part": "main", "outcome": "invalid", "output": "první pokus"},
-                {"type": "result", "job": f"{iid}|x", "part": "main", "outcome": "ok", "output": text}]
+    for rec, rq, ev in jobs:
+        recs.append(rec)
+        reqs += rq
+        led += ev
     for p, xs in ((d / "records.jsonl", recs), (d / f"teacher/requests/{task}.g.batch-001.jsonl", reqs),
                   (d / "teacher/ledger.jsonl", led)):
         p.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in xs), encoding="utf-8")
     return d
+
+
+def make_run(d: Path, answers: dict[str, str], rejected=(), task=TASK) -> Path:
+    return write_run(d, [job_rows(f"{task}/{i}", "r", text, "rejected" if i in rejected else "accepted")
+                         for i, text in answers.items()], task)
 
 
 @pytest.fixture
@@ -115,3 +131,21 @@ def test_refuses_remote_judges_and_mixed_models(tmp_path, judge):
     run(judge, out, d)
     with pytest.raises(SystemExit, match="verdicts of m"):
         run(judge, out, d, model="other")
+
+
+def test_every_job_of_an_instance_is_judged_with_its_own_request_and_answer(tmp_path):
+    """Two teacher jobs of one instance give two records; a later rejected job hides neither of them."""
+    iid = f"{TASK}/a"
+    d = write_run(tmp_path / "r", [job_rows(iid, "x", "první učitel", instructions="Paraphrase: generátor 1"),
+                                   job_rows(iid, "y", "druhý učitel", instructions="Paraphrase: generátor 2"),
+                                   job_rows(iid, "z", "zamítnuto", "rejected", instructions="Paraphrase: generátor 3")])
+    rs = {r["id"]: r["prompt"] for r in jf.requests_of(d, [TASK])}
+    assert set(rs) == {f"{iid}@x", f"{iid}@y"}
+    assert "generátor 1" in rs[f"{iid}@x"] and "=== CANDIDATE ===\nprvní učitel\n" in rs[f"{iid}@x"]
+    assert "generátor 2" in rs[f"{iid}@y"] and "=== CANDIDATE ===\ndruhý učitel\n" in rs[f"{iid}@y"]
+    assert not any("generátor 3" in p or "zamítnuto" in p for p in rs.values())
+
+
+def test_the_judge_bypasses_proxies(monkeypatch):
+    monkeypatch.setenv("http_proxy", "http://proxy.invalid:3128")
+    assert not any(isinstance(h, jf.urllib.request.ProxyHandler) and h.proxies for h in jf.LOCAL.handlers)
