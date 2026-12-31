@@ -33,6 +33,8 @@ WRITING_TASKS = ("gen.continue", "gen.text_from_brief", "gen.text_from_brief_tea
 _WORD = re.compile(r"\w+")
 
 
+RESOURCES = ("wiktionary:",)    # dictionary entries cited as sources: not documents of the dataset; counted apart
+
 def copied_words(prompt: str, response: str, n: int = NGRAM) -> tuple[int, int]:
     """(copied, all) response words: a word is copied when it lies in a word n-gram that the
     prompt has; a response of fewer than n words is copied when the prompt has it as a sequence."""
@@ -73,6 +75,30 @@ def rows(export: Path):
             yield json.loads(line)["meta"]
 
 
+def split_sources(sources) -> tuple[set[str], set[str]]:
+    """(dataset documents, cited resources such as dictionary entries) of the sources of examples."""
+    docs, res = set(), set()
+    for s in sources:
+        (res if s["doc_id"].startswith(RESOURCES) else docs).add(s["doc_id"])
+    return docs, res
+
+
+def source_lines(used: set[str], size: dict[str, int], source: dict[str, str], entries: dict[str, set[str]]) -> list[str]:
+    """The source table (documents, words) and a note on the cited resources, apart from the documents."""
+    by_source = Counter(source[i] for i in used)
+    words = Counter()
+    for i in used:
+        words[source[i]] += size[i]
+    out = ["", "| source | documents | words | avg document (words) |", "|---|---:|---:|---:|"]
+    out += [f"| {k} | {c:,} | {words[k]:,} | {words[k] / c:,.0f} |" for k, c in by_source.most_common()]
+    out.append(f"| **all** | {len(used):,} | {sum(words.values()):,} | {sum(words.values()) / max(1, len(used)):,.0f} |")
+    ent = set().union(*entries.values())
+    if ent:
+        out += ["", f"Not dataset documents, cited as sources and left out of the counts above: {len(ent):,} dictionary entries ("
+                + ", ".join(f"`{t}` {len(v):,}" for t, v in sorted(entries.items(), key=lambda x: -len(x[1])) if v) + ")."]
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("export", type=Path)
@@ -86,14 +112,16 @@ def main() -> None:
     tokens = json.loads(a.tokens.read_text(encoding="utf-8"))["tasks"]
     old = {m["record_id"] for m in rows(a.previous)} if a.previous else set()
     n, new = Counter(), Counter()
-    cores, formats, docs = defaultdict(Counter), defaultdict(set), defaultdict(set)
+    cores, formats, docs, entries = defaultdict(Counter), defaultdict(set), defaultdict(set), defaultdict(set)
     for m in rows(a.export):
         t = m["task_id"]
         n[t] += 1
         new[t] += m["record_id"] not in old
         cores[t][(m["core"]["origin"], m["core"]["id"])] += 1
         formats[t].add(m["rendering"])
-        docs[t].update(s["doc_id"] for s in m["sources"])
+        d, e = split_sources(m["sources"])
+        docs[t] |= d
+        entries[t] |= e
     if {t: v["examples"] for t, v in tokens.items()} != dict(n):
         raise SystemExit("the token statistics are of another export")
     used = set().union(*docs.values())
@@ -116,7 +144,7 @@ def main() -> None:
     def line(name, ts, bold=""):
         e, p, r = (sum(tokens[t][k] for t in ts) for k in ("examples", "prompt_tokens", "response_tokens"))
         ids = set().union(*(docs[t] for t in ts))
-        return e, sum(new[t] for t in ts), len(ids), sum(size[i] for i in ids) / len(ids), p / e, r / e, (p + r) / total
+        return e, sum(new[t] for t in ts), len(ids), sum(size[i] for i in ids) / max(1, len(ids)), p / e, r / e, (p + r) / total
 
     out = ["| family | tasks | examples | new | source documents | avg document (words) | avg prompt | avg response | copied "
            "| share of tokens |", "|---|" + "---:|" * 9]
@@ -134,13 +162,7 @@ def main() -> None:
             top = cores[t].most_common(1)[0][1] / e
             out.append(f"| `{t}` | {e:,} | {w:,} | {d:,} | {z:,.0f} | {len(cores[t])} | {top:.0%} | {len(formats[t])} | {p:,.0f} "
                        f"| {r:,.0f} | {copied([t]):.0%} | {tokens[t]['total_length']['p95']:,.0f} | {s:.2%} |")
-    by_source = Counter(source.values())
-    words = Counter()
-    for i in used:
-        words[source[i]] += size[i]
-    out += ["", "| source | documents | words | avg document (words) |", "|---|---:|---:|---:|"]
-    out += [f"| {k} | {c:,} | {words[k]:,} | {words[k] / c:,.0f} |" for k, c in by_source.most_common()]
-    out.append(f"| **all** | {len(used):,} | {sum(words.values()):,} | {sum(words.values()) / len(used):,.0f} |")
+    out += source_lines(used, size, source, entries)
     out += response_table(tokens, copied, total_resp, total, a.writing_tasks)
     out += structure_table(a.export)
     a.out.write_text("\n".join(out) + "\n", encoding="utf-8")
