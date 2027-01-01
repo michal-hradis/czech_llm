@@ -1,0 +1,41 @@
+# Dataset v6 (#185): Czech summaries of foreign texts. The foreign text is our own translation of a Czech passage and
+# the teacher summarizes the Czech original. pivot_summary only takes translations of sentence_lines inputs, so they
+# are made here and not in prod6_teacher.yaml (whose passages are skipped: run it after that one).
+# scripts/gen_chain.sh configs/generation/prod6_crosslingual.yaml $CZECH_CORPUS_DATA/generation/prod6-crosslingual "" 2
+name: prod6-crosslingual
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1860
+source_rules: [wikipedia_body]
+continues: [pilot-teacher, pilot-teacher-2, prod-teacher, prod-teacher-ext, prod2-teacher, prod2-teacher-c, prod3-teacher,
+  prod3-topup-teacher, prod6-teacher]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  tr.translate:
+    n: 6500
+    sampler: sentence_lines
+    generator: translate
+    length_words: [60, 300]
+    n_sentences: [4, 15]
+    parameters:
+      direction:
+        choice: {cs-en: 3, cs-de: 1}
+    mixture:
+      by: source
+      weights: {wikipedia: 1, butlcc: 1}
+    passages_per_document: 2
+    max_per_component: 10
+  tr.crosslingual_summary:
+    n: 6100
+    from_task: tr.translate
+    sampler: pivot_summary
+    generator: crosslingual_summary_teacher
+    length_words: [50, 800]
+    parameters:
+      length:
+        choice: {one_sentence: 1, 2-3_sentences: 1, max_80_words: 1}
+    max_per_component: 1000

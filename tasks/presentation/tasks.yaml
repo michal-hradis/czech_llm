@@ -2500,3 +2500,10 @@ tasks:
     unstated: {detail: the input shows it, grounding: follows from the text type; the input shows it}
     input_placeholders: [brief]                       # instruction / constraints: the brief is the instruction
     input: [{field: points, kind: points}, {field: outline, kind: outline}, {field: summary, kind: abstract}]
+  # teacher-written instructions, human text as the target (#185); gen.instruction_for_text is not presented
+  gen.text_from_instruction:
+    partition: {}
+    stated: []
+    unstated: {text_type: the instruction says it, aspects: the instruction shows them, detail: the instruction shows it, voice: the wording of the instruction, layout: the instruction shows it, instruction_language: the instruction shows it, grounding: follows from the text type}
+    input_placeholders: [instruction]                 # the instruction is the user's whole request
+    input: []

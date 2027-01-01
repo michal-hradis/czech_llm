@@ -299,7 +299,8 @@ def quoted_spans(text: str) -> list[tuple[int, int]]:
 
 class QuotationPassage(GenericSampler):
     """generic_text; passages with quotation marks or a reporting verb preferred: a passage with
-    neither is kept with probability `plain_share` (negatives: no quotation)."""
+    neither is kept with probability `plain_share` (negatives: no quotation). With `unquoted_direct_share`
+    in the spec, only that share of the direct-quotation instances takes a passage without quotation marks."""
     name = "quotation_passage"
     version = "1"
 
@@ -312,6 +313,9 @@ class QuotationPassage(GenericSampler):
         verb = any(w.lower().startswith(REPORTING) for w in words(text))
         cue = "quoted" if quoted else "reporting" if verb else "plain"
         if cue == "plain" and ctx.u(task["id"], "cue", doc["id"]) >= spec.get("plain_share", 0.05):
+            return None
+        if (inst["parameters"].get("quote_type") == "direct" and not quoted
+                and ctx.u(task["id"], "unquoted", doc["id"]) >= spec.get("unquoted_direct_share", 1.0)):
             return None
         return make_instance(task_id=task["id"], parameters=inst["parameters"], input=inst["input"],
                              sources=inst["sources"], sampler=self.info(), seed=ctx.seed,

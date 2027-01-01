@@ -1,0 +1,269 @@
+# Dataset v6 expansion (#185): more of the prod6-teacher tasks, on passages no run of the same task used
+# (continues adds prod6-teacher). n = added amount / acceptance in prod6-teacher. ext.schema_records waits for a prompt fix.
+# scripts/gen_chain.sh configs/generation/prod6x_teacher.yaml $CZECH_CORPUS_DATA/generation/prod6x-teacher "" 2
+name: prod6x-teacher
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1871
+source_rules: [wikipedia_body]
+continues: [pilot-teacher, pilot-teacher-2, prod-teacher, prod-teacher-ext, prod2-teacher, prod2-teacher-c, prod3-teacher,
+  prod3-topup-teacher, prod4-teacher-66, prod5-summary-audience,
+  prod6-teacher]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  ext.custom_entities:
+    n: 26500
+    sampler: custom_entities_passage
+    generator: custom_entities_teacher
+    length_words: [30, 300]
+    random_share: 0.15
+    parameters:
+      n_categories:
+        choice: {1: 3, 2: 2, 3: 1, 4: 1}
+      category_source:
+        choice: {open_category: 1, role_constraint: 1}
+      exclusion:
+        choice: {none: 1, explicit: 1}
+      allow_nested: false
+    mixture:
+      by: source
+      weights: {psp: 3, semant: 2, wikisource: 2, butlcc: 3, wikipedia: 2}
+    passages_per_document: 4
+    max_per_component: 10
+  ext.relations:
+    n: 16400
+    sampler: relations_passage
+    generator: relations_teacher
+    length_words: [30, 300]
+    relation_set_size: [2, 6]
+    random_share: 0.08
+    cue_near_name: true
+    parameters:
+      mode:
+        choice: {relations_between_entities: 2, attributes_of_entity: 1}
+    mixture:
+      by: source
+      weights: {psp: 1, butlcc: 4, wikipedia: 4, wikisource: 2}
+    passages_per_document: 4
+    max_per_component: 10
+  ext.coreference:
+    n: 10600
+    sampler: coref_passage
+    generator: coref_teacher
+    length_words: [40, 300]
+    min_mentions: 3
+    absent_share: 0.08
+    parameters:
+      mode:
+        choice: {given_entity: 3, clusters: 1}
+      include_pronouns:
+        choice: {true: 3, false: 1}
+      include_descriptions:
+        choice: {true: 3, false: 1}
+    mixture:
+      by: source
+      weights: {wikipedia: 6, butlcc: 1}
+    passages_per_document: 4
+    max_per_component: 10
+  ext.quotations:
+    n: 5300
+    sampler: quotation_passage
+    generator: quotation_teacher
+    length_words: [30, 350]
+    plain_share: 0.05
+    unquoted_direct_share: 0.1
+    parameters:
+      quote_type:
+        choice: {both: 2, direct: 2}
+      with_speaker:
+        choice: {true: 3, false: 1}
+    mixture:
+      by: source
+      weights: {psp: 1, butlcc: 5, wikisource: 4}
+    passages_per_document: 4
+    max_per_component: 10
+  cls.custom_categories:
+    n: 25000
+    sampler: category_items
+    generator: categories_teacher
+    length_words: [60, 900]
+    item_words: [15, 150]
+    hint_share: 0.75
+    parameters:
+      multi_label:
+        choice: {true: 2, false: 1}
+      definitions:
+        choice: {names_only: 1, with_definitions: 1, with_exclusions: 1}
+      uncertain_label:
+        choice: {none: 3, nelze rozhodnout: 1}
+      n_items:
+        choice: {3: 1, 4: 1, 5: 1, 6: 1}
+    mixture:
+      by: source
+      weights: {psp: 3, semant: 2, wikisource: 2, wikipedia: 3}
+    max_per_component: 10
+    passages_per_document: 4
+  cls.sentiment_stance:
+    n: 10800
+    sampler: label_passage
+    generator: sentiment_teacher
+    length_words: [20, 250]
+    parameters:
+      dimension:
+        choice: {sentiment: 4, emotion: 1, rhetorical_intent: 2}
+      granularity:
+        choice: {with_mixed: 2, 3_way: 1}
+    mixture:
+      by: genre
+      weights: {spoken: 3, web: 2, news: 1, periodical: 1, administrative: 1}
+    passages_per_document: 2
+  cls.genre_register:
+    n: 5900
+    sampler: label_passage
+    generator: genre_register_teacher
+    length_words: [40, 250]
+    hint_share: 0.7
+    parameters:
+      dimension:
+        choice: {register: 1, document_type: 1}
+      label_source: teacher
+      label_names: czech_default
+    mixture:
+      by: genre
+      weights: {news: 1, periodical: 1, fiction: 1, nonfiction: 1, scientific: 1, administrative: 1, spoken: 1,
+        encyclopedic: 1, web: 1}
+    passages_per_document: 4
+    max_per_component: 10
+  cls.text_type:
+    n: 7000
+    sampler: text_type_items
+    generator: text_type_teacher
+    length_words: [10, 400]
+    item_words: [10, 150]
+    extra_share: 0.3
+    parameters:
+      n_items:
+        choice: {1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+      multi_label:
+        choice: {false: 3, true: 1}
+    mixture:
+      by: genre
+      weights: {periodical: 2, news: 2, web: 1, spoken: 1}
+    passages_per_document: 4
+    max_per_component: 10
+  sum.abstractive:
+    n: 25600
+    sampler: generic_text
+    generator: summary
+    max_per_component: 10
+    length_words: [400, 1500]
+    passages_per_document: 2
+    parameters:
+      length:
+        choice: {2-3_sentences: 1, max_50_words: 1, max_100_words: 3, max_200_words: 3}
+    mixture:
+      by: source
+      weights: {butlcc: 3, psp: 3, wikipedia: 3, wikisource: 1}
+  sum.structured:
+    n: 15200
+    sampler: structured_passage
+    generator: structured_teacher
+    length_words: [80, 600]
+    timeline_fallback: true
+    sparse_share: 0.02            # a share of the texts tried, not of the examples: most texts have few dates
+    plain_share: 0.05
+    parameters:
+      mode:
+        choice: {timeline: 1, arguments: 4, thesis: 5}   # suitable texts for the last two are rare
+      max_items:
+        choice: {3: 1, 4: 1, 5: 1, 6: 1, 8: 1}
+    mixture:
+      by: source
+      weights: {butlcc: 2, wikisource: 4, wikipedia: 2, psp: 2}   # arguments and theses come only from wikisource and psp
+    max_per_component: 10
+    passages_per_document: 4
+  sum.extractive:
+    n: 10100
+    sampler: sentence_run
+    generator: extractive_teacher
+    length_words: [200, 800]
+    n_sentences: [8, 25]
+    select_all_share: 0.02
+    parameters:
+      k:
+        choice: {1: 1, 2: 2, 3: 2, 4: 1, 5: 1}
+    mixture:
+      by: source
+      weights: {psp: 3, wikisource: 3, butlcc: 3, wikipedia: 2}
+    max_per_component: 10
+    passages_per_document: 4
+  sum.title:
+    n: 15100
+    sampler: title_passage
+    generator: title_teacher
+    length_words: [40, 600]
+    parameters:
+      kind:
+        choice: {title: 3, annotation: 2}
+      style:
+        choice: {neutral: 2, newspaper: 1, scholarly: 1}
+    mixture:
+      by: source
+      weights: {psp: 3, wikisource: 3, butlcc: 3, wikipedia: 2}
+    max_per_component: 10
+    passages_per_document: 4
+  sem.assertion_status:
+    n: 12400
+    sampler: assertion_statements
+    generator: assertion_status_teacher
+    label_from: agreement
+    length_words: [15, 150]
+    plain_share: 0.15
+    select:
+      genre: [news, periodical, administrative, nonfiction]
+    mixture:
+      by: period_group
+      weights: {contemporary: 3, historical: 1}
+    parameters:
+      n_statements:
+        choice: {1: 1, 2: 1, 3: 2, 4: 1, 5: 1}
+  rw.register_transfer:
+    n: 15200
+    sampler: rewrite_passage
+    generator: register_teacher
+    length_words: [15, 150]
+    skip_transcripts: true
+    parameters:
+      target_register:
+        choice: {formal: 3, informal: 2, journalistic: 2, scientific: 1, administrative: 2}
+      keep_vocabulary: false
+    passages_per_document: 4
+    mixture:
+      by: source
+      weights: {psp: 2, butlcc: 8}
+    max_per_component: 10
+  tr.constrained_translate:
+    n: 15100
+    sampler: constrained_passage
+    generator: constrained_translate_teacher
+    length_words: [20, 250]
+    parameters:
+      constraint:
+        choice: {markup: 1, layout_lines: 1, translate_only_marked: 1, keep_quotations_original: 3}
+      direction:
+        choice: {cs-en: 3, cs-de: 1}
+    passages_per_document: 2
+  tr.translate:
+    n: 20000             # generic_text passages; prod6_crosslingual.yaml has sentence_lines ones
+    sampler: generic_text
+    generator: translate
+    length_words: [30, 200]
+    passages_per_document: 4
+    parameters:
+      direction:
+        choice: {cs-en: 3, cs-de: 1}
+    max_per_component: 10

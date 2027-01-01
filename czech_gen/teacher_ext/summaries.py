@@ -472,7 +472,8 @@ class StructuredPassage(GenericSampler):
     take passages with fewer (no-date and one-date cases: an empty or short timeline); arguments /
     thesis prefer argumentative passages (`argumentative`), but `plain_share` (0.15) take other
     passages of an argumentative genre, where an empty answer (no thesis / no arguments) is
-    allowed."""
+    allowed. With `timeline_fallback` in the spec, a passage unsuitable for the drawn arguments /
+    thesis but with two distinct years gives a timeline instead of no instance."""
     name = "structured_passage"
     version = "3"
     ARGUMENT_GENRES = ("administrative", "periodical", "nonfiction", "scientific")
@@ -485,6 +486,10 @@ class StructuredPassage(GenericSampler):
         text = inst["input"]["text"]
         u = ctx.u(task["id"], "cue", doc["id"])
         cue = None
+        p = dict(inst["parameters"])
+        if (spec.get("timeline_fallback") and mode in ("arguments", "thesis")
+                and not argumentative(text, doc.get("genre")) and len(set(_YEAR.findall(text))) >= 2):
+            mode = p["mode"] = "timeline"
         if mode == "timeline":
             cue = "dated" if len(set(_YEAR.findall(text))) >= 2 else "sparse"
             if cue == "sparse" and u >= spec.get("sparse_share", 0.15):
@@ -495,7 +500,6 @@ class StructuredPassage(GenericSampler):
             cue = "argumentative" if argumentative(text, doc.get("genre")) else "plain"
             if cue == "plain" and u >= spec.get("plain_share", 0.15):
                 return None
-        p = dict(inst["parameters"])
         if mode == "thesis":
             p["max_items"] = 1
         return make_instance(task_id=task["id"], parameters=p, input=inst["input"], sources=inst["sources"],

@@ -524,7 +524,7 @@ def overlap_gated(records: list[dict], not_exported: Counter, counts: Counter) -
 def balance_key(rec: dict, key: str = "label") -> str:
     """What a balancing cap counts for a record:
 
-    label        "empty" for an empty target (no spans, records, labels or selected items), else
+    label        "empty" for an empty target (no spans, records, items, labels or selected items), else
                  the one label of the record (the labels of a single-label target, of every
                  item, or the enum values of every record row when they agree), else "mixed"
     field:NAME   the value of field NAME of the record rows when they agree ("empty" without
@@ -534,7 +534,7 @@ def balance_key(rec: dict, key: str = "label") -> str:
         rows = t.get("records") or []
         vals = {str(r.get(key[6:])) for r in rows}
         return "empty" if not rows else vals.pop() if len(vals) == 1 else "mixed"
-    for k in ("spans", "records", "selected"):
+    for k in ("spans", "records", "selected", "items"):
         if k in t and isinstance(t[k], list):
             if not t[k]:
                 return "empty"

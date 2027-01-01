@@ -1,0 +1,38 @@
+# Dataset v6 (#185): real texts written from detailed instructions. The teacher writes the instruction for a
+# human text; the text is the answer. Wikipedia at most about 20 %. Texts used as answers in v5 are skipped.
+# Trials (300 each): 262, then 281 accepted; the full-size sample found 17,479 texts.
+# scripts/gen_chain.sh configs/generation/prod6_instructed.yaml $CZECH_CORPUS_DATA/generation/prod6-instructed "" 2
+name: prod6-instructed
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1859
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  gen.instruction_for_text:
+    n: 18000
+    sampler: instruction_source
+    generator: instruction_teacher
+    length_words: [40, 700]
+    max_per_component: 10
+    passages_per_document: 3
+    avoid_targets: {runs: [$CZECH_CORPUS_DATA/generation/prod4-writing, $CZECH_CORPUS_DATA/generation/prod4-briefs], max_overlap: 0.0}
+    quality: {file: resources/quality/v0.3-train.qwen3-0.6b.jsonl.gz, quantiles: [0.10, 0.98],
+              scorer: {model: Qwen/Qwen3-0.6B-Base, revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd, window: 512, max_windows: 8}}
+    parameters:
+      detail: {choice: {brief: 1, normal: 3, detailed: 2}}
+      voice: {choice: {ty: 3, vy: 2, need: 2, question: 1, impersonal: 1, context: 1}}
+      layout: {choice: {paragraph: 4, list: 1}}
+      instruction_language: {choice: {cs: 19, en: 1}}
+    mixture: {by: source, weights: {butlcc: 9, wikisource: 5, psp: 2, wikipedia: 4}}
+  gen.text_from_instruction:
+    n: 18000
+    from_task: gen.instruction_for_text
+    sampler: instruction_from_record
+    generator: instruction_original
+    max_per_component: 30
+    length_words: [40, 700]

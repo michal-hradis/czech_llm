@@ -171,6 +171,10 @@ PERSPECTIVE_CUES = {
 }
 
 
+_SPEAKER = re.compile(r"(?m)^\W*(?:Místo)?(?:[Pp]ředsed|Poslan|Senátor|Ministr|Zpravodaj|Předsedající)[^\n:.]{3,70}:"
+                      r"|^\(\d{1,2}[.:]\d{2} hodin\)|^\(pokračuje ")
+
+
 class RewritePassage(GenericSampler):
     """generic_text plus the passage-dependent parameters of the four teacher rewriting tasks (see
     the module docstring). A configured value the passage cannot have gives no instance."""
@@ -185,6 +189,8 @@ class RewritePassage(GenericSampler):
         lines = [x for x in text.split("\n") if x.strip()]
         if sum(len(x.split()) < 5 for x in lines) > 0.3 * len(lines):
             return None                       # lists, references, headings: not running text
+        if spec.get("skip_transcripts") and _SPEAKER.search(text):
+            return None                       # "Poslanec X: ...": a transcript, not a text with a register of its own
         rng = ctx.rng(task["id"], "rewrite", doc["id"])
         params = dict(inst["parameters"])
         inp = dict(inst["input"])

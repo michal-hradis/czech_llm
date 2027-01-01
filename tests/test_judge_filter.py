@@ -149,3 +149,32 @@ def test_every_job_of_an_instance_is_judged_with_its_own_request_and_answer(tmp_
 def test_the_judge_bypasses_proxies(monkeypatch):
     monkeypatch.setenv("http_proxy", "http://proxy.invalid:3128")
     assert not any(isinstance(h, jf.urllib.request.ProxyHandler) and h.proxies for h in jf.LOCAL.handlers)
+
+
+def test_with_derived_drops_records_made_from_a_dropped_record(tmp_path, judge):
+    out, d = tmp_path / "j.jsonl", make_run(tmp_path / "r", {"a": "a", "b": "b"})
+    with open(d / "records.jsonl", "a", encoding="utf-8") as f:      # the writing examples made from a and b
+        for i in "ab":
+            f.write(json.dumps({"record_id": f"gen.x/{i}@d", "instance_id": f"gen.x/{i}", "task_id": "gen.x",
+                                "derived": [{"field": "instruction", "record_id": f"{TASK}/{i}@r"}],
+                                "validation": {"status": "accepted"}}) + "\n")
+    judge.reply = lambda p: json.dumps(verdict(3) if "vstup a" in p else verdict())
+    run(judge, out, d)
+    args = ["drop", str(out), str(d), "--task", TASK, "--out", str(tmp_path / "drop.json")]
+    jf.main(args)
+    assert set(json.loads((tmp_path / "drop.json").read_text())) == {f"{TASK}/a@r"}
+    jf.main([*args, "--with-derived"])
+    got = json.loads((tmp_path / "drop.json").read_text())
+    assert set(got) == {f"{TASK}/a@r", "gen.x/a@d"} and got["gen.x/a@d"].startswith(f"made from {TASK}/a@r: judge:")
+
+
+def test_writing_instructions_are_judged_as_a_pair_with_the_text():
+    req = ('[user]\nBelow is a real Czech text (a part of an encyclopedia entry, title: „Věcov“). Write the instruction '
+           'that somebody could have given to a writer,\n\nTEXT:\n<<<\nObec má poštu a školu.\n>>>\n\nThe instruction '
+           'must specify:\n- its extent: 1 paragraph and about 5 words in total\n')
+    p = jf.pair_prompt(req, '{"zadani": "Popiš vybavenost Věcova."}')
+    assert "=== TEXT (a part of an encyclopedia entry, title: „Věcov“; measured extent: 1 paragraph and about 5 words " \
+           "in total) ===\nObec má poštu a školu.\n" in p
+    assert "=== INSTRUCTION ===\nPopiš vybavenost Věcova.\n" in p and "never report the extent" in p
+    with pytest.raises(ValueError, match="TEXT"):
+        jf.pair_prompt("no text here", "{}")

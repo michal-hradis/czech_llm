@@ -175,7 +175,8 @@ def test_english_instructions_keep_the_czech_answer(presenter, records):
             if ex is None:
                 continue
             assert ex["messages"][-1] == ref["messages"][-1]          # the answer does not change
-            if ex["meta"]["rendering"] not in st.en["tasks"][r["task_id"]]["renderings"]:
+            if ex["meta"]["rendering"] not in st.en["tasks"][r["task_id"]]["renderings"] or \
+                    r["parameters"].get("label_names", "codes") != "codes":       # cls.text_traits: ids only
                 assert ex["meta"]["structure"]["language"] == "cs"
                 continue
             assert ex["meta"]["structure"]["language"] == "en" and ex["meta"]["core"]["language"] == "en"
@@ -535,3 +536,66 @@ def test_structure_eval_script_on_the_fixture(tmp_path, records):
     res = mse.score(type("A", (), {"out": str(out), "predictions": str(pred)})())
     assert all(v["exact"] == 1.0 for v in res.values())
     assert res["position_heldout"]["paired_n"] > 0 and res["position_heldout"]["delta_exact"] == 0
+
+
+# ----------------------------------------------------------------------------- #185 English text traits
+
+def _traits_variants(records):
+    """The fixture's cls.text_traits records that show class ids, with every combination of
+    definitions and context (definitions and a context added to copies)."""
+    from czech_gen.teacher_ext.traits import class_ids, inventory
+    out = []
+    for r in records:
+        if r["task_id"] != "cls.text_traits":
+            continue
+        for defs in ("names_only", "with_definitions"):
+            for ctx in ("none", "given"):
+                x = copy.deepcopy(r)
+                x["record_id"] = f"{r['record_id']}/{defs}/{ctx}"
+                x["parameters"].update(definitions=defs, context=ctx)
+                inv = inventory()[r["parameters"]["dimension"]]["classes"]
+                names = x["input"]["label_set"].split(", ")
+                x["input"]["classes"] = None if defs == "names_only" else "\n".join(
+                    f"{n} – {inv[c]['definition']}"
+                    for n, c in zip(names, class_ids(r["parameters"]["dimension"], names, r["parameters"]["label_names"])))
+                x["input"]["context"] = "Předchozí věta dokumentu." if ctx == "given" else None
+                out.append(x)
+    return out
+
+
+def test_english_text_traits_only_with_codes(presenter, records):
+    """English instructions for cls.text_traits: only records that show the class ids; the question,
+    the class definitions and every clause are English, the text and the context stay Czech, the
+    answer does not change."""
+    from czech_gen.teacher_ext.traits import english_inventory
+    st = Structurer(presenter, {"english": {"share": 1.0}}, 0)
+    seen = Counter()
+    for r in _traits_variants(records):
+        assert ", ".join(r["target"]["label_set"]) == r["input"]["label_set"]
+        for e in range(6):
+            ex = st.example(r, e)
+            if ex is None:
+                continue
+            assert ex["messages"][-1] == presenter.example(r, seed=0, epoch=e)["messages"][-1]
+            lang = ex["meta"]["structure"]["language"]
+            if r["parameters"]["label_names"] != "codes":
+                assert lang == "cs"
+                continue
+            if ex["meta"]["rendering"] not in ("label_only", "label_list"):
+                continue
+            assert lang == "en"
+            p = r["parameters"]
+            prompt = "\n".join(m["content"] for m in ex["messages"][:-1])
+            en = english_inventory()[p["dimension"]]
+            assert en["question"] in prompt and r["input"]["question"] not in prompt
+            assert r["input"]["text"] in prompt
+            if p["context"] == "given":
+                assert "Předchozí věta dokumentu." in prompt
+            if p["definitions"] == "with_definitions":
+                assert all(f"{c} – {en['classes'][c]}" in prompt for c in r["target"]["label_set"])
+            else:
+                assert r["input"]["label_set"] in prompt
+            rest = prompt.replace(r["input"]["text"], "").replace("Předchozí věta dokumentu.", "")
+            assert "{" not in rest and not CZECH_LETTERS_RE.search(rest)
+            seen[(p["definitions"], p["context"])] += 1
+    assert len(seen) == 4

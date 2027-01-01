@@ -28,7 +28,8 @@ from pathlib import Path
 
 NGRAM = 4
 # the writing / continuation / brief routes with human-written targets (#137, #140, #141)
-WRITING_TASKS = ("gen.continue", "gen.text_from_brief", "gen.text_from_brief_teacher", "rw.expand_notes")
+WRITING_TASKS = ("gen.continue", "gen.text_from_brief", "gen.text_from_brief_teacher", "gen.text_from_instruction",
+                 "rw.expand_notes")
 _WORD = re.compile(r"\w+")
 
 

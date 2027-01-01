@@ -1,0 +1,35 @@
+# Dataset v6 (#185): ext.schema_records again with prompt schema-3 (schema_teacher 3): values on one line, names and
+# places in the nominative with normalized values, no vague values, no record with only its first field. The run takes
+# passages from the whole pool (no `continues`): the export drops the schema-2 records of prod2-teacher,
+# prod3-topup-teacher and prod6-teacher, and this run replaces them. Settings of prod6_teacher.
+# scripts/gen_chain.sh configs/generation/prod6s_schema.yaml $CZECH_CORPUS_DATA/generation/prod6s-schema "" 1
+name: prod6s-schema
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1891
+source_rules: [wikipedia_body]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 128}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  ext.schema_records:
+    n: 21000
+    sampler: schema_passage
+    generator: schema_teacher
+    length_words: [30, 400]
+    hint_min_hits: 3
+    strong_share: 0.9            # the typical content of a record too, not only cue words (pilot: 45 % empty)
+    parameters:
+      n_fields:
+        choice: {2: 1, 3: 2, 4: 2, 5: 1}
+      schema_style:
+        choice: {field_list: 2, json_schema: 1, table_header: 1}
+      verbatim_policy:
+        choice: {verbatim: 2, normalized: 1}
+    mixture:
+      by: source
+      weights: {butlcc: 5, wikipedia: 5, semant: 4, psp: 1}
+    passages_per_document: 4
+    max_per_component: 10

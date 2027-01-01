@@ -1,0 +1,55 @@
+# Dataset v6 expansion (#185), second round of prod6x_answers (one answer instance per query bundle and task): grounded answers for new queries (helpers, dropped from the export as in prod6-focus).
+# Passages that a query run used are skipped.
+# scripts/gen_chain.sh configs/generation/prod6x_answers2.yaml $CZECH_CORPUS_DATA/generation/prod6x-answers2 "" 2
+name: prod6x-answers2
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1877
+source_rules: [wikipedia_body]
+continues: [pilot-teacher, pilot-teacher-2, prod-rag, prod-rag-focus, prod-search, prod2-topics, prod3-topup-rag,
+  prod4-teacher-66, prod6-focus, prod6x-answers]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  ret.query_generate:
+    n: 22000
+    sampler: generic_text
+    generator: query_bundle
+    max_per_component: 3
+    length_words: [120, 300]
+    passages_per_document: 2
+    parameters: {n_queries: 3, style: question}
+    select:
+      genre: [news, periodical, administrative, encyclopedic, nonfiction]
+      requires: [paragraphs]
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+  ret.grounded_answer:
+    n: 22000
+    from_task: ret.query_generate
+    sampler: grounded_from_bundle
+    generator: grounded_answer_teacher
+    parameters:
+      n_passages:
+        choice: {2: 1, 3: 2, 4: 1}
+      answer_type:
+        choice: {span: 2, short_free: 1}
+    unanswerable_share: 0.2
+    length_words: [50, 200]
+    retrieval_docs: 8000
+  sem.multi_passage_qa:
+    n: 22000
+    from_task: ret.query_generate
+    sampler: multi_passage_from_bundle
+    generator: grounded_answer_teacher
+    parameters:
+      n_passages:
+        choice: {3: 1, 4: 1}
+      reasoning: aggregation
+    insufficient_share: 0.25
+    length_words: [50, 250]
+    retrieval_docs: 8000

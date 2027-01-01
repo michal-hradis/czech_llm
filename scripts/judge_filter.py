@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from czech_infer.store import request_sha256  # noqa: E402
 from teacher_routes_bench import JUDGE_SYSTEM, instructions_of, judge_prompt, judgement_problem, show_raw  # noqa: E402
 
-THRESHOLDS = {"rw.paraphrase": 5, "rw.simplify": 4, "gen.question_for_answer": 4}
+THRESHOLDS = {"rw.paraphrase": 5, "rw.simplify": 4, "gen.question_for_answer": 4, "gen.instruction_for_text": 3}
 PROMPT = "judge-filter-1"
 
 
@@ -69,6 +69,57 @@ def prompt(task_id: str, instructions: str, answer: str) -> str:
             "source text and the instructions, then score. Answer with one JSON object: "
             '{"errors": [at most 3 short strings], "grounding": n, "completeness": n, "conventions": n, "czech": n or null, '
             '"adherence": n, "overall": n, "usable": true/false}.')
+
+
+PAIR = """Below is a real Czech text and an instruction that an LLM wrote for it. A training example will ask a model \
+to write a text following the instruction, with the real text as the reference answer. Judge whether the pair makes a \
+good training example.
+
+Scores from 1 to 5 (1 = unusable, 3 = usable but with clear flaws, 5 = fully correct):
+- grounding: every requirement of the instruction holds for the text: the facts, names, numbers and dates, the ideas, \
+and the stated tone, kind of language, reader, purpose, structure and perspective. A requirement the text clearly does \
+not meet is a serious error. The subject may be named only in the title given with the text. The extent (words, \
+sentences, paragraphs) was measured in the text by a program and is given with it: never report the extent as an \
+error, and do not count words, sentences or paragraphs yourself.
+- completeness: the instruction gives the main facts and ideas a writer needs to produce a text like this one (it \
+need not list every detail).
+- conventions: the instruction reads as a real request to a writer: it does not refer to an existing text, source or \
+author ("v textu", "podle předlohy") and does not copy long runs of the text.
+- czech: grammar, spelling, inflection and agreement of the instruction (names inflected as the sentence needs).
+- adherence: the real text is coherent natural Czech (a deliberate style, such as historical or spoken language, is \
+fine) that is worth learning to write: not machine translation, spam, a list of links or broken OCR. A few typos of a \
+real text are no reason to reject it.
+Then "overall" (1-5), "usable" (true if the pair is a good training example as it is; minor imperfections allowed) \
+and "errors" (at most 3 short strings naming concrete errors; empty list if none). Judge only the pair: not the \
+instruction's own length or layout.
+
+=== TEXT ({about}; measured extent: {extent}) ===
+{text}
+
+=== INSTRUCTION ===
+{instruction}
+
+First look for requirements of the instruction that the text does not meet and for errors in its Czech, then score. \
+Answer with one JSON object: {{"errors": [...], "grounding": n, "completeness": n, "conventions": n, "czech": n, \
+"adherence": n, "overall": n, "usable": true/false}}."""
+
+
+def pair_prompt(instructions: str, answer: str) -> str:
+    """gen.instruction_for_text: the real text (from the teacher's request) and the instruction (its answer)."""
+    m = re.search(r"\nTEXT:\n<<<\n(.*?)\n>>>\n", instructions, re.S)
+    if not m:
+        raise ValueError("no TEXT block in the request")
+    try:
+        instruction = json.loads(answer)["zadani"]
+    except (ValueError, KeyError, TypeError):
+        instruction = answer
+    about = re.search(r"Below is a real Czech text \((.*?)\)\. Write the instruction", instructions, re.S)
+    extent = re.search(r"^- its extent: (.*)$", instructions, re.M)
+    return PAIR.format(text=m.group(1), instruction=instruction, about=about.group(1) if about else "a real text",
+                       extent=extent.group(1) if extent else "as stated in the instruction")
+
+
+CUSTOM = {"gen.instruction_for_text": pair_prompt}      # tasks whose teacher output is judged with its own rubric
 
 
 def final_shas(rec: dict) -> dict[str, str]:
@@ -121,7 +172,10 @@ def requests_of(run: Path, tasks) -> list[dict]:
         reqs = {q: first_reqs[(q, sha)] for q, sha in firsts.get(jobs[rid], {}).items() if (q, sha) in first_reqs}
         if not reqs or len(reqs) != len(firsts[jobs[rid]]):
             raise SystemExit(f"{run}: no stored attempt-1 request of the accepted record {rid}")
-        p = prompt(rec["task_id"], instructions_of(rec["instance_id"], reqs), show_raw(answers[rid]))
+        if rec["task_id"] in CUSTOM:
+            p = CUSTOM[rec["task_id"]](instructions_of(rec["instance_id"], reqs), answers[rid]["main"])
+        else:
+            p = prompt(rec["task_id"], instructions_of(rec["instance_id"], reqs), show_raw(answers[rid]))
         out.append({"id": rid, "task": rec["task_id"], "prompt": p,
                     "sha": hashlib.sha256((PROMPT + p).encode()).hexdigest()[:16]})
     return out
@@ -215,6 +269,21 @@ def reason(task: str, v: dict, threshold: int) -> str | None:
     return f"judge: {task} scored {int(v['overall'])}{'' if v['usable'] else ', not usable'} (kept from {threshold})"
 
 
+def derived_drops(runs, drop: dict[str, str]) -> dict[str, str]:
+    """Records of the runs made from a dropped record (`derived[].record_id`), e.g. the writing example whose
+    instruction the judge rejected: {record id: reason}."""
+    out, n = {}, Counter()
+    for run in runs:
+        for r in rows(Path(run) / "records.jsonl"):
+            src = [d["record_id"] for d in r.get("derived") or [] if d.get("record_id") in drop]
+            if src and r["record_id"] not in drop:
+                out[r["record_id"]] = f"made from {src[0]}: {drop[src[0]]}"
+                n[r["task_id"]] += 1
+    for t, c in sorted(n.items()):
+        print(t, json.dumps({"dropped as derived": c}))
+    return out
+
+
 def cmd_drop(a) -> int:
     limits = dict(THRESHOLDS)
     for x in a.threshold:
@@ -243,6 +312,8 @@ def cmd_drop(a) -> int:
             print(f"{len(unjudged)} records have no verdict: run the judge again, or use --unjudged drop", file=sys.stderr)
             return 1
         drop.update((i, "judge: no valid verdict") for i in unjudged)
+    if a.with_derived:
+        drop.update(derived_drops(a.runs, drop))
     Path(a.out).write_text(json.dumps(drop, indent=0, ensure_ascii=False) + "\n", encoding="utf-8")
     return 0
 
@@ -264,6 +335,8 @@ def main(argv=None) -> int:
     d.add_argument("runs", nargs="+")
     d.add_argument("--threshold", action="append", default=[], metavar="TASK=SCORE")
     d.add_argument("--unjudged", choices=("fail", "drop"), default="fail")
+    d.add_argument("--with-derived", action="store_true",
+                   help="also drop the records of the runs made from a dropped record (derived[].record_id)")
     d.set_defaults(func=cmd_drop)
     for p in (r, d):
         p.add_argument("--task", nargs="+", required=True)

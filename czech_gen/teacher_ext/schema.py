@@ -10,9 +10,9 @@ of three styles: a field list, a JSON object of field descriptions, a table head
 
 One teacher call fills the records. verbatim_policy `verbatim`: every value except an enum is
 copied from the text (stored as the source's exact form). `normalized`: dates are ISO, numbers are
-integers and places are in the nominative; for each such value the teacher gives the source
+integers, places and personal names are in the nominative; for each such value the teacher gives the source
 expression, which is anchored and checked against the value in code (dates by position of day,
-month and year, numbers by their digits, places by their stem). Records are ordered by the first
+month and year, numbers by their digits, places and names by their words). Records are ordered by the first
 value found in the text. Not done: the catalogue's self-consistency second call with shuffled
 fields and the judge pass.
 """
@@ -38,11 +38,11 @@ KINDS = {
                   ("typ", ("prodej", "pronájem", "koupě", "jiné"), "druh nabídky")]),
     "osoby a funkce": ("osoba a její funkce", ("předsed", "ředitel", "starost", "ministr", "jednatel", "tajemník",
                                                "pokladní", "náměst"),
-                       [("jmeno", "text", "jméno osoby"), ("funkce", "text", "funkce nebo úřad"),
+                       [("jmeno", "name", "jméno osoby"), ("funkce", "text", "funkce nebo úřad"),
                         ("organizace", "text", "organizace nebo úřad, kde funkci zastává"),
                         ("obec", "place", "obec nebo město")]),
     "úmrtí": ("zpráva o úmrtí osoby", ("zemřel", "zesnul", "pohřb", "pohřeb", "úmrtí", "skonal", "zemřev"),
-              [("jmeno", "text", "jméno zemřelého"), ("vek", "number", "věk v letech"),
+              [("jmeno", "name", "jméno zemřelého"), ("vek", "number", "věk v letech"),
                ("datum", "date", "datum úmrtí"), ("misto", "place", "místo úmrtí"),
                ("povolani", "text", "povolání nebo postavení")]),
     "ceny zboží": ("cena zboží", ("cena", "ceny", "metrák", "kg", "hl", "zl", "kč", "korun", "trh"),
@@ -50,13 +50,13 @@ KINDS = {
                     ("jednotka", "text", "množství, ke kterému se cena vztahuje"),
                     ("misto", "place", "trh nebo místo")]),
     "díla": ("vydané dílo", ("vydal", "vydala", "nakladatel", "nákladem", "román", "sbírk", "spis", "knih"),
-             [("autor", "text", "autor"), ("nazev", "text", "název díla"), ("rok", "number", "rok vydání"),
+             [("autor", "name", "autor"), ("nazev", "text", "název díla"), ("rok", "number", "rok vydání"),
               ("nakladatel", "text", "nakladatel nebo vydavatel"), ("misto", "place", "místo vydání")]),
     "utkání": ("sportovní utkání", ("zápas", "utkání", "porazil", "remíz", "gól", "skóre", "turnaj", "kolo"),
                [("domaci", "text", "první tým nebo hráč"), ("hoste", "text", "druhý tým nebo hráč"),
                 ("vysledek", "text", "skóre"), ("datum", "date", "datum utkání"), ("misto", "place", "místo utkání")]),
     "životní údaje": ("osoba se životními údaji", ("narodil", "narozen", "rodák", "nar"),
-                      [("jmeno", "text", "jméno osoby"), ("datum_narozeni", "date", "datum narození"),
+                      [("jmeno", "name", "jméno osoby"), ("datum_narozeni", "date", "datum narození"),
                        ("misto_narozeni", "place", "místo narození"), ("povolani", "text", "povolání")]),
     "organizace": ("firma, spolek nebo instituce", ("spolek", "spolku", "společnost", "firm", "závod", "založen",
                                                     "sídl", "družstv"),
@@ -67,8 +67,18 @@ KINDS = {
              [("akce", "text", "druh akce"), ("datum", "date", "datum konání"), ("misto", "place", "místo konání"),
               ("poradatel", "text", "kdo akci pořádá")]),
 }
-_KIND_HINT = {"text": "text", "date": "datum", "number": "číslo", "place": "místo"}
-_ISO_HINT = {"date": "datum ve tvaru RRRR-MM-DD", "number": "celé číslo", "place": "místo v 1. pádě"}
+# what a text with a record of the kind usually contains besides the cue words (spec `strong_share`)
+_YEAR4 = r"(?<!\d)1[5-9]\d\d(?!\d)|(?<!\d)20[0-2]\d(?!\d)"
+EVIDENCE = {
+    "ceny zboží": re.compile(r"\d\s*(?:,-+\s*)?(?:Kčs?|K|zl|kr|hal|h|korun\w*|zlat\w*|krejcar\w*|haléř\w*|eur\w*|dolar\w*|€|\$)(?!\w)"),
+    "díla": re.compile(r"[„“\"»«]|" + _YEAR4),
+    "utkání": re.compile(r"(?<![\d.:])\d{1,3}\s?:\s?\d{1,3}(?![\d:])"),
+    "úmrtí": re.compile(_YEAR4 + r"|\d{1,2}\.\s*\w+"),
+    "životní údaje": re.compile(_YEAR4),
+}
+_KIND_HINT = {"text": "text", "name": "text", "date": "datum", "number": "číslo", "place": "místo"}
+_ISO_HINT = {"date": "datum ve tvaru RRRR-MM-DD", "number": "celé číslo", "place": "místo v 1. pádě",
+             "name": "jméno v 1. pádě"}
 
 
 def field_specs(fields: list, policy: str) -> dict:
@@ -80,7 +90,7 @@ def field_specs(fields: list, policy: str) -> dict:
             out[name] = {"type": "date"}
         elif policy == "normalized" and kind == "number":
             out[name] = {"type": "int"}
-        elif policy == "normalized" and kind == "place":
+        elif policy == "normalized" and kind in ("place", "name"):
             out[name] = {"type": "str"}
         else:
             out[name] = {"type": "str", "verbatim": True}
@@ -111,7 +121,9 @@ def schema_fields(inst: dict) -> list:
 
 class SchemaPassage(GenericSampler):
     """generic_text with a hinted record kind and a schema of its fields (see the module
-    docstring)."""
+    docstring). With `strong_share` in the spec, that share of the instances takes only kinds whose
+    typical content is in the text too (EVIDENCE: an amount of money for prices, a score for
+    matches); cue words alone gave empty answers in half of the instances."""
     name = "schema_passage"
     version = "1"
 
@@ -122,6 +134,8 @@ class SchemaPassage(GenericSampler):
         text = inst["input"]["text"]
         hits = {k: _hits(text, stems) for k, (_, stems, _) in KINDS.items()}
         hinted = [k for k, h in sorted(hits.items(), key=lambda x: -x[1]) if h >= spec.get("hint_min_hits", 2)]
+        if ctx.u(task["id"], "strong", doc["id"]) < spec.get("strong_share", 0.0):
+            hinted = [k for k in hinted if k not in EVIDENCE or EVIDENCE[k].search(text)]
         if not hinted:
             return None
         rng = ctx.rng(task["id"], "schema", doc["id"])
@@ -141,6 +155,31 @@ class SchemaPassage(GenericSampler):
                              derived=[{"field": "schema", "kind": "given", "rule": "record_kind_fields"}])
 
 
+def _name_words(value: str, source: str) -> bool:
+    """A normalized personal name: its words appear in the source expression in order, each starting with the same
+    two letters, and include the last capitalized word (the surname); titles and function words of the source
+    ("JUDr", "poslance") may be left out."""
+    src, val = " ".join(source.split()).split(), value.split()
+    caps = [i for i, w in enumerate(src) if w[:1].isupper()]
+    i, hit = 0, set()
+    for w in val:
+        while i < len(src) and src[i][:2].lower() != w[:2].lower():
+            i += 1
+        if i == len(src):
+            return False
+        hit.add(i)
+        i += 1
+    return bool(val) and bool(caps) and caps[-1] in hit
+
+
+def _same_words(value: str, source: str) -> bool:
+    """A normalized name or place has the words of its source expression (a leading preposition left out),
+    in order, each starting with the same two letters ("Horní Dvořiště" for "v Horním Dvořišti")."""
+    src = re.sub(r"^(?:ve?|na|z|ze|do|u|s|se|k|ke|od|po|pro|při)\s+", "", " ".join(source.split()), flags=re.I).split()
+    val = value.split()
+    return len(src) == len(val) and all(a[:2].lower() == b[:2].lower() for a, b in zip(val, src))
+
+
 PROMPT = """Extract records from the Czech text below following this schema.
 
 SCHEMA:
@@ -150,9 +189,14 @@ Rules:
 - One record per {record}; records in the order of the text. Only real records of this kind:
   every record has a value of its first field ({first}). If the text contains no such record,
   return an empty list.
+- Only a {record} that the text itself describes: besides the first field, the text must give at
+  least one more value of the record (a person merely mentioned is no "osoba a její funkce").
 - Every record has every field of the schema; a value the text does not give is null. A value
   must be exactly what its field describes (a place is not a publisher, a function is not an
   organization); when unsure, use null. Never guess or infer a value.
+- A value is the specific name, number, date or phrase of this record, complete enough to be
+  understood on its own ("druhá vláda Antonína Švehly", not "vládě"; a date is a calendar date or
+  a year, not "týden před odchodem"). A vague, relative or generic value is null.
 {policy}
 - Enum fields take one of the listed values.
 
@@ -165,15 +209,16 @@ JSON: {{"records": [{example}]}}"""
 VERBATIM = ("- Copy every value (also dates and numbers) exactly as written in the text: the same "
             "inflected form, spelling and abbreviations.")
 NORMALIZED = ("- Copy text values exactly as written in the text. Write dates as YYYY-MM-DD (YYYY-MM or "
-              "YYYY when the text gives less), numbers as integers and places in the nominative (\"Praha\" "
-              "for \"v Praze\"). For each such value add under \"_zdroj\" the expression it comes from, "
-              "copied exactly from the text.")
+              "YYYY when the text gives less), numbers as integers, and places and names (fields marked "
+              "\"v 1. pádě\") in the nominative, every word of them (\"Praha\" for \"v Praze\", \"Horní "
+              "Dvořiště\" for \"v Horním Dvořišti\", \"Jiří Stříbrný\" for \"Jiřím Stříbrným\"). For each such "
+              "value add under \"_zdroj\" the expression it comes from, copied exactly from the text.")
 
 
 class SchemaTeacher(TeacherGenerator):
     name = "schema_teacher"
-    version = "2"
-    prompt_version = "schema-2"
+    version = "3"
+    prompt_version = "schema-3"
     max_output_tokens = 2000
     SUPPORTED = {"schema_style": ("field_list", "json_schema", "table_header"),
                  "verbatim_policy": ("verbatim", "normalized")}
@@ -181,7 +226,10 @@ class SchemaTeacher(TeacherGenerator):
               "text values verbatim in the text (stored as the source's exact form); enum values from the schema",
               "normalized dates, numbers and places: the source expression is verbatim in the text; the date "
               "matches its written day, month and year, the number its digits, the place its stem",
-              "a record has its first (identifying) field; no record twice; records in text order")
+              "a record has its first (identifying) field and at least one more value; no record twice; records "
+              "in text order",
+              "normalized places have the words of the source expression, each with the same first two letters; "
+              "normalized names its words in order, with the surname")
     limitations = ("no self-consistency second call and no judge: which records the text contains and whether a "
                    "value belongs to a record are the teacher's",
                    "record kinds and fields come from a small inventory in the code; passages are chosen by cue words")
@@ -249,6 +297,10 @@ class SchemaTeacher(TeacherGenerator):
                 problems.append(f"every record needs its {fields[0][0]} (the first field); leave out records "
                                 "without it")
                 continue
+            if all(row[n] is None for n in names[1:]):
+                problems.append(f"a record with only its {fields[0][0]} is not a record the text describes; leave "
+                                "it out")
+                continue
             out.append((min(pos) if pos else len(text), row))
         if problems:
             raise Reject("; ".join(dict.fromkeys(problems)))
@@ -288,12 +340,21 @@ class SchemaTeacher(TeacherGenerator):
                 digits = re.sub(r"\D", "", s)
                 if digits and int(digits) != v:
                     raise Reject(f"{name}={v} does not match {s!r}")
-            else:
+            elif kind == "place":
                 if not isinstance(v, str) or not v.strip() or not v.strip()[0].isupper():
                     raise Reject(f"{name}={v!r} is not a place name in the nominative")
                 v = v.strip()
                 if v[:3].lower() != re.sub(r"^(?:ve?|na|z|ze|do|u)\s+", "", s, flags=re.I)[:3].lower():
                     raise Reject(f"{name}={v!r} is not the place written as {s!r}")
+                if not _same_words(v, s):
+                    raise Reject(f"{name}={v!r} does not have the words of {s!r}: give every word in the nominative")
+            else:
+                if not isinstance(v, str) or not v.strip() or not v.strip()[0].isupper():
+                    raise Reject(f"{name}={v!r} is not a name in the nominative")
+                v = " ".join(v.split())
+                if not _name_words(v, s):
+                    raise Reject(f"{name}={v!r} is not the name written as {s!r}: give every word of it in the "
+                                 "nominative")
             return v, occ[0][0]
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             v = str(v)
