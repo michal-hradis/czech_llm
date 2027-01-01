@@ -57,7 +57,7 @@ def test_schema_checks():
 
     norm = _inst("úmrtí", ["jmeno", "vek", "datum", "misto"], "normalized")
     good = {"jmeno": "Josef Novák", "vek": 54, "datum": "1890-05-03", "misto": "Praha",
-            "_zdroj": {"vek": "54 let", "datum": "3. května 1890", "misto": "v Praze"}}
+            "_zdroj": {"jmeno": "Josef Novák", "vek": "54 let", "datum": "3. května 1890", "misto": "v Praze"}}
     t = st.parse(norm, json.dumps({"records": [good]}, ensure_ascii=False))
     assert t["records"] == [{"jmeno": "Josef Novák", "vek": 54, "datum": "1890-05-03", "misto": "Praha"}]
     assert t["fields"]["vek"] == {"type": "int"} and t["fields"]["datum"] == {"type": "date"}
@@ -78,3 +78,32 @@ def test_schema_rendering():
     assert render_schema(fields, "table_header", "verbatim").startswith("| predmet | obec | cena | typ |")
     assert field_specs(fields, "verbatim")["typ"] == {"type": "enum", "enum": ["prodej", "pronájem", "koupě", "jiné"]}
     assert re.search(r"\| --- \| --- \| --- \| --- \|", render_schema(fields, "table_header", "verbatim"))
+
+
+def test_schema_3_values():
+    st = SchemaTeacher(None)
+    text = ("Schůze spolku se konala 3. května 1890 v Horním\nDvořišti; předsedal jí Jiří Stříbrný, za-\n"
+            "věšena byla vlajka. Pozdravil i Karla Nováka.")
+    inst = _inst("osoby a funkce", ["jmeno", "funkce", "obec"], text=text)
+    t = st.parse(inst, json.dumps({"records": [{"jmeno": "Jiří Stříbrný", "funkce": None, "obec": "Horním Dvořišti"}]},
+                                  ensure_ascii=False))
+    assert t["records"] == [{"jmeno": "Jiří Stříbrný", "funkce": None, "obec": "Horním\nDvořišti"}]  # the source's form
+    assert st.validate({"input": {"text": text}}, t) == []
+    with pytest.raises(Reject, match="only its jmeno"):          # a person merely mentioned
+        st.parse(inst, json.dumps({"records": [{"jmeno": "Karla Nováka", "funkce": None, "obec": None}]},
+                                  ensure_ascii=False))
+    norm = _inst("osoby a funkce", ["jmeno", "funkce", "obec"], "normalized", text=text)
+    good = {"jmeno": "Karel Novák", "funkce": None, "obec": "Horní Dvořiště",
+            "_zdroj": {"jmeno": "Karla Nováka", "obec": "v Horním Dvořišti"}}
+    t = st.parse(norm, json.dumps({"records": [good]}, ensure_ascii=False))
+    assert t["records"] == [{"jmeno": "Karel Novák", "funkce": None, "obec": "Horní Dvořiště"}]
+    assert t["fields"]["jmeno"] == {"type": "str"} and "jméno v 1. pádě" in render_schema(
+        KINDS["osoby a funkce"][2], "field_list", "normalized")
+    assert "jméno osoby; text" in render_schema(KINDS["osoby a funkce"][2], "field_list", "verbatim")
+    for bad, msg in (({"jmeno": "Karel"}, "name written"), ({"obec": "Horní"}, "words of"),
+                     ({"_zdroj": {"obec": "v Horním Dvořišti"}}, "_zdroj")):
+        with pytest.raises(Reject, match=msg):
+            st.parse(norm, json.dumps({"records": [{**good, **bad}]}, ensure_ascii=False))
+    from czech_gen.teacher_ext.schema import _name_words
+    assert _name_words("Adolf Procházka", "JUDr Adolf Procházku") and _name_words("Vlach", "poslance Vlacha")
+    assert not _name_words("Karel", "Karla Nováka") and not _name_words("Josef Novák", "Karla Nováka")
