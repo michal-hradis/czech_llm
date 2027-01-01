@@ -166,3 +166,15 @@ def test_with_derived_drops_records_made_from_a_dropped_record(tmp_path, judge):
     jf.main([*args, "--with-derived"])
     got = json.loads((tmp_path / "drop.json").read_text())
     assert set(got) == {f"{TASK}/a@r", "gen.x/a@d"} and got["gen.x/a@d"].startswith(f"made from {TASK}/a@r: judge:")
+
+
+def test_writing_instructions_are_judged_as_a_pair_with_the_text():
+    req = ('[user]\nBelow is a real Czech text (a part of an encyclopedia entry, title: „Věcov“). Write the instruction '
+           'that somebody could have given to a writer,\n\nTEXT:\n<<<\nObec má poštu a školu.\n>>>\n\nThe instruction '
+           'must specify:\n- its extent: 1 paragraph and about 5 words in total\n')
+    p = jf.pair_prompt(req, '{"zadani": "Popiš vybavenost Věcova."}')
+    assert "=== TEXT (a part of an encyclopedia entry, title: „Věcov“; measured extent: 1 paragraph and about 5 words " \
+           "in total) ===\nObec má poštu a školu.\n" in p
+    assert "=== INSTRUCTION ===\nPopiš vybavenost Věcova.\n" in p and "never report the extent" in p
+    with pytest.raises(ValueError, match="TEXT"):
+        jf.pair_prompt("no text here", "{}")
