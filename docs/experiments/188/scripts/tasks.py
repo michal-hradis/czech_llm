@@ -29,6 +29,9 @@ def scores(path):
 c_old, c_new = counts(old_tr), counts(new_tr)
 a, b = scores(old_f), scores(new_f)
 ids = sorted(set(a) & set(b))
+NAMES = {"qwen3-0.6b": "Qwen3-0.6B", "qwen3-1.7b": "Qwen3-1.7B", "qwen3.5-2b": "Qwen3.5-2B", "gemma4-e2b": "Gemma 4 E2B"}
+_run = b[ids[0]]["model"].split("-prod-")[0] if ids else "?"
+model_name = NAMES.get(_run, _run)
 by_cluster = collections.defaultdict(list)
 for i in ids:
     by_cluster[a[i]["cluster"]].append(i)
@@ -129,7 +132,7 @@ if svg:   # static scatter: one series, colour slot 1 of the default palette, di
          'font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="12">',
          f'<rect width="{W}" height="{H}" fill="#ffffff"/>',
          f'<text x="{L}" y="22" font-size="14" fill="#191919" font-weight="600">Tasks with more new training data improved more '
-         f'(Qwen3-0.6B, v4 → v6.1, {n} tasks)</text>']
+         f'({model_name}, v4 → v6.1, {n} tasks)</text>']
     for q in (0.7, 0.8, 0.9, 1.0, 1.1, 1.2):
         s.append(f'<line x1="{L}" x2="{L+pw}" y1="{Y(q):.1f}" y2="{Y(q):.1f}" stroke="{"#999999" if q == 1.0 else "#e6e6e6"}" stroke-width="1"/>')
         s.append(f'<text x="{L-8}" y="{Y(q)+4:.1f}" text-anchor="end" fill="#666666">{q:.1f}</text>')

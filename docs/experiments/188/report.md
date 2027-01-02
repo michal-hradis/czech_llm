@@ -131,6 +131,8 @@ The ratio by data growth of each task (v4 validation set, 93 tasks):
 
 On the v6.1 validation set the ratios are 0.831, 0.834 and 0.802 (same confounds as below).
 
+Charts as for the 0.6B: [Qwen3-1.7B](growth_qwen3-1.7b.svg), [Qwen3.5-2B](growth_qwen3.5-2b.svg).
+
 So the data response holds at all three sizes. It is not stronger at the larger sizes, as was
 expected; if anything the per-task slope is a little weaker. For the 1.7B the unchanged tasks did
 not improve at all, so its gains are all on the grown tasks.

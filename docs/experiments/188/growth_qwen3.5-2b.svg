@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="12">
 <rect width="760" height="440" fill="#ffffff"/>
-<text x="70" y="22" font-size="14" fill="#191919" font-weight="600">Tasks with more new training data improved more (Qwen3-0.6B, v4 → v6.1, 51 tasks)</text>
+<text x="70" y="22" font-size="14" fill="#191919" font-weight="600">Tasks with more new training data improved more (Qwen3.5-2B, v4 → v6.1, 51 tasks)</text>
 <line x1="70" x2="730" y1="384.0" y2="384.0" stroke="#e6e6e6" stroke-width="1"/>
 <text x="62" y="388.0" text-anchor="end" fill="#666666">0.7</text>
 <line x1="70" x2="730" y1="315.2" y2="315.2" stroke="#e6e6e6" stroke-width="1"/>
