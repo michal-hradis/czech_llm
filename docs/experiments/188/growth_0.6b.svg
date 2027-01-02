@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="12">
+<rect width="760" height="440" fill="#ffffff"/>
+<text x="70" y="22" font-size="14" fill="#191919" font-weight="600">Tasks with more new training data improved more (Qwen3-0.6B, v4 → v6.1, 59 tasks)</text>
+<line x1="70" x2="730" y1="384.0" y2="384.0" stroke="#e6e6e6" stroke-width="1"/>
+<text x="62" y="388.0" text-anchor="end" fill="#666666">0.7</text>
+<line x1="70" x2="730" y1="315.2" y2="315.2" stroke="#e6e6e6" stroke-width="1"/>
+<text x="62" y="319.2" text-anchor="end" fill="#666666">0.8</text>
+<line x1="70" x2="730" y1="246.4" y2="246.4" stroke="#e6e6e6" stroke-width="1"/>
+<text x="62" y="250.4" text-anchor="end" fill="#666666">0.9</text>
+<line x1="70" x2="730" y1="177.6" y2="177.6" stroke="#999999" stroke-width="1"/>
+<text x="62" y="181.6" text-anchor="end" fill="#666666">1.0</text>
+<line x1="70" x2="730" y1="108.8" y2="108.8" stroke="#e6e6e6" stroke-width="1"/>
+<text x="62" y="112.8" text-anchor="end" fill="#666666">1.1</text>
+<line x1="70" x2="730" y1="40.0" y2="40.0" stroke="#e6e6e6" stroke-width="1"/>
+<text x="62" y="44.0" text-anchor="end" fill="#666666">1.2</text>
+<line x1="143.1" x2="143.1" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="143.1" y="402" text-anchor="middle" fill="#666666">1×</text>
+<line x1="275.9" x2="275.9" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="275.9" y="402" text-anchor="middle" fill="#666666">1.5×</text>
+<line x1="370.1" x2="370.1" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="370.1" y="402" text-anchor="middle" fill="#666666">2×</text>
+<line x1="503.0" x2="503.0" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="503.0" y="402" text-anchor="middle" fill="#666666">3×</text>
+<line x1="597.2" x2="597.2" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="597.2" y="402" text-anchor="middle" fill="#666666">4×</text>
+<line x1="670.3" x2="670.3" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="670.3" y="402" text-anchor="middle" fill="#666666">5×</text>
+<text x="400.0" y="430" text-anchor="middle" fill="#666666">training examples of the task, v6.1 / v4 (log scale)</text>
+<text transform="translate(18,212.0) rotate(-90)" text-anchor="middle" fill="#666666">answers NLL, v6.1 / v4 (lower is better)</text>
+<line x1="70.0" y1="180.5" x2="730.0" y2="289.6" stroke="#666666" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="683.1" y="274.5" text-anchor="end" fill="#666666">fit: NLL ∝ data^-0.09</text>
+<circle cx="633.4" cy="273.9" r="5.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.custom_categories: 4.47× data, ratio 0.860, n=49</title></circle>
+<circle cx="284.1" cy="231.5" r="7.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.genre_register: 1.54× data, ratio 0.922, n=151</title></circle>
+<circle cx="160.3" cy="125.4" r="7.2" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.period_estimate: 1.05× data, ratio 1.076, n=159</title></circle>
+<circle cx="401.2" cy="247.2" r="6.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.sentiment_stance: 2.20× data, ratio 0.899, n=89</title></circle>
+<circle cx="324.7" cy="258.0" r="5.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.text_type: 1.74× data, ratio 0.883, n=30</title></circle>
+<circle cx="69.2" cy="292.2" r="7.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.topic: 0.80× data, ratio 0.833, n=157</title></circle>
+<circle cx="142.8" cy="166.1" r="7.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>corr.capitalization_restore: 1.00× data, ratio 1.017, n=232</title></circle>
+<circle cx="142.8" cy="184.1" r="8.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>corr.diacritics_restore: 1.00× data, ratio 0.991, n=325</title></circle>
+<circle cx="142.8" cy="172.8" r="7.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>corr.grammar_correct: 1.00× data, ratio 1.007, n=155</title></circle>
+<circle cx="142.8" cy="185.6" r="6.2" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>corr.ocr_correct: 1.00× data, ratio 0.988, n=79</title></circle>
+<circle cx="142.8" cy="149.8" r="6.6" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>corr.ocr_flag: 1.00× data, ratio 1.040, n=105</title></circle>
+<circle cx="142.8" cy="193.8" r="8.2" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>corr.punctuation_restore: 1.00× data, ratio 0.976, n=277</title></circle>
+<circle cx="170.6" cy="184.4" r="8.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>corr.spelling_correct: 1.09× data, ratio 0.990, n=376</title></circle>
+<circle cx="152.4" cy="168.3" r="7.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>eval.response_errors: 1.03× data, ratio 1.014, n=198</title></circle>
+<circle cx="281.8" cy="232.8" r="6.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.atomic_claims: 1.53× data, ratio 0.920, n=71</title></circle>
+<circle cx="492.4" cy="217.0" r="5.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.coreference: 2.90× data, ratio 0.943, n=32</title></circle>
+<circle cx="409.7" cy="248.9" r="6.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.custom_entities: 2.26× data, ratio 0.896, n=101</title></circle>
+<circle cx="356.2" cy="229.9" r="6.7" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.events: 1.92× data, ratio 0.924, n=119</title></circle>
+<circle cx="165.2" cy="185.1" r="7.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.keyphrases: 1.07× data, ratio 0.989, n=140</title></circle>
+<circle cx="236.9" cy="223.6" r="9.3" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.ner: 1.33× data, ratio 0.933, n=447</title></circle>
+<circle cx="348.3" cy="265.7" r="5.6" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.quotations: 1.87× data, ratio 0.872, n=39</title></circle>
+<circle cx="405.0" cy="141.0" r="5.7" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.relations: 2.22× data, ratio 1.053, n=48</title></circle>
+<circle cx="246.7" cy="64.4" r="5.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.schema_records: 1.37× data, ratio 1.165, n=54</title></circle>
+<circle cx="175.8" cy="203.6" r="5.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.statements: 1.11× data, ratio 0.962, n=32</title></circle>
+<circle cx="555.9" cy="241.0" r="5.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>gen.data_to_text: 3.53× data, ratio 0.908, n=60</title></circle>
+<circle cx="170.1" cy="239.1" r="7.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>gen.infill: 1.09× data, ratio 0.911, n=229</title></circle>
+<circle cx="217.5" cy="201.8" r="6.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>gen.question_for_answer: 1.25× data, ratio 0.965, n=94</title></circle>
+<circle cx="152.4" cy="210.2" r="5.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>hist.modernize: 1.03× data, ratio 0.953, n=53</title></circle>
+<circle cx="143.1" cy="122.2" r="8.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>morph.feature_identify: 1.00× data, ratio 1.080, n=317</title></circle>
+<circle cx="142.9" cy="170.7" r="9.6" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>morph.lemmatize: 1.00× data, ratio 1.010, n=509</title></circle>
+<circle cx="142.6" cy="229.8" r="6.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>morph.text_restore: 1.00× data, ratio 0.924, n=127</title></circle>
+<circle cx="153.6" cy="117.5" r="6.7" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>morph.word_extract: 1.03× data, ratio 1.087, n=115</title></circle>
+<circle cx="143.0" cy="186.7" r="5.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.query_clarify: 1.00× data, ratio 0.987, n=57</title></circle>
+<circle cx="152.2" cy="167.9" r="6.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.query_classify: 1.03× data, ratio 1.014, n=131</title></circle>
+<circle cx="153.1" cy="233.1" r="7.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.query_decompose: 1.03× data, ratio 0.919, n=144</title></circle>
+<circle cx="231.1" cy="227.6" r="9.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.query_generate: 1.31× data, ratio 0.927, n=469</title></circle>
+<circle cx="142.7" cy="223.7" r="7.6" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.query_rewrite: 1.00× data, ratio 0.933, n=205</title></circle>
+<circle cx="152.8" cy="193.7" r="7.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.relevant_span_highlight: 1.03× data, ratio 0.977, n=201</title></circle>
+<circle cx="-92.6" cy="186.5" r="8.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>rw.paraphrase: 0.49× data, ratio 0.987, n=250</title></circle>
+<circle cx="304.7" cy="226.9" r="7.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>rw.register_transfer: 1.64× data, ratio 0.928, n=249</title></circle>
+<circle cx="200.1" cy="226.0" r="6.7" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>rw.shorten: 1.19× data, ratio 0.930, n=119</title></circle>
+<circle cx="195.2" cy="223.9" r="7.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>rw.simplify: 1.17× data, ratio 0.933, n=192</title></circle>
+<circle cx="152.1" cy="191.1" r="5.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>rw.speech_perspective: 1.03× data, ratio 0.980, n=60</title></circle>
+<circle cx="153.2" cy="189.5" r="6.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>seg.discontinuity: 1.03× data, ratio 0.983, n=64</title></circle>
+<circle cx="172.3" cy="182.9" r="7.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>seg.insertion_point: 1.09× data, ratio 0.992, n=158</title></circle>
+<circle cx="142.8" cy="173.8" r="8.7" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>seg.reorder: 1.00× data, ratio 1.005, n=355</title></circle>
+<circle cx="535.2" cy="341.6" r="6.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sem.nli: 3.31× data, ratio 0.762, n=69</title></circle>
+<circle cx="542.1" cy="292.5" r="5.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sem.shared_unique: 3.38× data, ratio 0.833, n=34</title></circle>
+<circle cx="437.4" cy="251.4" r="8.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.abstractive: 2.46× data, ratio 0.893, n=259</title></circle>
+<circle cx="454.2" cy="209.6" r="5.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.extractive: 2.59× data, ratio 0.953, n=58</title></circle>
+<circle cx="152.7" cy="225.2" r="5.7" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.faithfulness_check: 1.03× data, ratio 0.931, n=45</title></circle>
+<circle cx="565.3" cy="231.6" r="5.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.focused: 3.63× data, ratio 0.921, n=30</title></circle>
+<circle cx="165.1" cy="220.0" r="6.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.keywords_generate: 1.07× data, ratio 0.938, n=136</title></circle>
+<circle cx="489.1" cy="274.9" r="5.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.structured: 2.88× data, ratio 0.859, n=35</title></circle>
+<circle cx="378.0" cy="238.9" r="7.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.title: 2.05× data, ratio 0.911, n=148</title></circle>
+<circle cx="396.0" cy="251.8" r="6.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>tr.constrained_translate: 2.16× data, ratio 0.892, n=127</title></circle>
+<circle cx="337.9" cy="240.9" r="5.6" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>tr.crosslingual_summary: 1.81× data, ratio 0.908, n=41</title></circle>
+<circle cx="142.7" cy="197.0" r="6.3" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>tr.error_detect: 1.00× data, ratio 0.972, n=88</title></circle>
+<circle cx="242.3" cy="257.3" r="9.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>tr.translate: 1.35× data, ratio 0.884, n=394</title></circle>
+<text x="545.2" y="345.6" fill="#191919">sem.nli</text>
+<text x="552.1" y="296.5" fill="#191919">sem.shared_unique</text>
+<text x="79.2" y="296.2" fill="#191919">cls.topic</text>
+<text x="499.1" y="278.9" fill="#191919">sum.structured</text>
+<text x="256.7" y="68.4" fill="#191919">ext.schema_records</text>
+<text x="163.6" y="121.5" fill="#191919">morph.word_extract</text>
+</svg>
