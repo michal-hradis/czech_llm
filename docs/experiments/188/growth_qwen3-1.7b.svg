@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="12">
+<rect width="760" height="440" fill="#ffffff"/>
+<text x="70" y="22" font-size="14" fill="#191919" font-weight="600">Tasks with more new training data improved more (Qwen3-0.6B, v4 → v6.1, 52 tasks)</text>
+<line x1="70" x2="730" y1="384.0" y2="384.0" stroke="#e6e6e6" stroke-width="1"/>
+<text x="62" y="388.0" text-anchor="end" fill="#666666">0.7</text>
+<line x1="70" x2="730" y1="315.2" y2="315.2" stroke="#e6e6e6" stroke-width="1"/>
+<text x="62" y="319.2" text-anchor="end" fill="#666666">0.8</text>
+<line x1="70" x2="730" y1="246.4" y2="246.4" stroke="#e6e6e6" stroke-width="1"/>
+<text x="62" y="250.4" text-anchor="end" fill="#666666">0.9</text>
+<line x1="70" x2="730" y1="177.6" y2="177.6" stroke="#999999" stroke-width="1"/>
+<text x="62" y="181.6" text-anchor="end" fill="#666666">1.0</text>
+<line x1="70" x2="730" y1="108.8" y2="108.8" stroke="#e6e6e6" stroke-width="1"/>
+<text x="62" y="112.8" text-anchor="end" fill="#666666">1.1</text>
+<line x1="70" x2="730" y1="40.0" y2="40.0" stroke="#e6e6e6" stroke-width="1"/>
+<text x="62" y="44.0" text-anchor="end" fill="#666666">1.2</text>
+<line x1="143.1" x2="143.1" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="143.1" y="402" text-anchor="middle" fill="#666666">1×</text>
+<line x1="275.9" x2="275.9" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="275.9" y="402" text-anchor="middle" fill="#666666">1.5×</text>
+<line x1="370.1" x2="370.1" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="370.1" y="402" text-anchor="middle" fill="#666666">2×</text>
+<line x1="503.0" x2="503.0" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="503.0" y="402" text-anchor="middle" fill="#666666">3×</text>
+<line x1="597.2" x2="597.2" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="597.2" y="402" text-anchor="middle" fill="#666666">4×</text>
+<line x1="670.3" x2="670.3" y1="40" y2="384" stroke="#e6e6e6"/>
+<text x="670.3" y="402" text-anchor="middle" fill="#666666">5×</text>
+<text x="400.0" y="430" text-anchor="middle" fill="#666666">training examples of the task, v6.1 / v4 (log scale)</text>
+<text transform="translate(18,212.0) rotate(-90)" text-anchor="middle" fill="#666666">answers NLL, v6.1 / v4 (lower is better)</text>
+<line x1="70.0" y1="178.9" x2="730.0" y2="259.2" stroke="#666666" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="683.1" y="245.9" text-anchor="end" fill="#666666">fit: NLL ∝ data^-0.06</text>
+<circle cx="633.4" cy="310.3" r="5.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.custom_categories: 4.47× data, ratio 0.807, n=49</title></circle>
+<circle cx="284.1" cy="274.7" r="7.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.genre_register: 1.54× data, ratio 0.859, n=151</title></circle>
+<circle cx="160.3" cy="227.8" r="7.2" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.period_estimate: 1.05× data, ratio 0.927, n=159</title></circle>
+<circle cx="401.2" cy="139.9" r="6.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.sentiment_stance: 2.20× data, ratio 1.055, n=89</title></circle>
+<circle cx="324.7" cy="40.0" r="5.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.text_type: 1.74× data, ratio 1.215, n=30</title></circle>
+<circle cx="69.2" cy="239.6" r="7.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>cls.topic: 0.80× data, ratio 0.910, n=157</title></circle>
+<circle cx="142.8" cy="167.1" r="7.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>corr.capitalization_restore: 1.00× data, ratio 1.015, n=232</title></circle>
+<circle cx="142.8" cy="119.0" r="7.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>corr.grammar_correct: 1.00× data, ratio 1.085, n=155</title></circle>
+<circle cx="142.8" cy="193.2" r="6.2" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>corr.ocr_correct: 1.00× data, ratio 0.977, n=79</title></circle>
+<circle cx="142.8" cy="179.6" r="8.2" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>corr.punctuation_restore: 1.00× data, ratio 0.997, n=277</title></circle>
+<circle cx="152.4" cy="118.0" r="7.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>eval.response_errors: 1.03× data, ratio 1.087, n=198</title></circle>
+<circle cx="281.8" cy="227.1" r="6.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.atomic_claims: 1.53× data, ratio 0.928, n=71</title></circle>
+<circle cx="492.4" cy="166.5" r="5.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.coreference: 2.90× data, ratio 1.016, n=32</title></circle>
+<circle cx="409.7" cy="197.4" r="6.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.custom_entities: 2.26× data, ratio 0.971, n=101</title></circle>
+<circle cx="356.2" cy="219.5" r="6.7" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.events: 1.92× data, ratio 0.939, n=119</title></circle>
+<circle cx="165.2" cy="199.0" r="7.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.keyphrases: 1.07× data, ratio 0.969, n=140</title></circle>
+<circle cx="236.9" cy="200.4" r="9.3" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.ner: 1.33× data, ratio 0.967, n=447</title></circle>
+<circle cx="348.3" cy="243.6" r="5.6" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.quotations: 1.87× data, ratio 0.904, n=39</title></circle>
+<circle cx="405.0" cy="149.9" r="5.7" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.relations: 2.22× data, ratio 1.040, n=48</title></circle>
+<circle cx="246.7" cy="40.0" r="5.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ext.schema_records: 1.37× data, ratio 1.242, n=54</title></circle>
+<circle cx="555.9" cy="246.7" r="5.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>gen.data_to_text: 3.53× data, ratio 0.900, n=60</title></circle>
+<circle cx="170.1" cy="241.0" r="7.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>gen.infill: 1.09× data, ratio 0.908, n=229</title></circle>
+<circle cx="217.5" cy="215.1" r="6.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>gen.question_for_answer: 1.25× data, ratio 0.945, n=94</title></circle>
+<circle cx="152.4" cy="226.1" r="5.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>hist.modernize: 1.03× data, ratio 0.929, n=53</title></circle>
+<circle cx="142.6" cy="207.7" r="6.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>morph.text_restore: 1.00× data, ratio 0.956, n=127</title></circle>
+<circle cx="153.6" cy="238.9" r="6.7" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>morph.word_extract: 1.03× data, ratio 0.911, n=115</title></circle>
+<circle cx="143.0" cy="177.9" r="5.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.query_clarify: 1.00× data, ratio 1.000, n=57</title></circle>
+<circle cx="152.2" cy="91.0" r="6.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.query_classify: 1.03× data, ratio 1.126, n=131</title></circle>
+<circle cx="153.1" cy="216.9" r="7.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.query_decompose: 1.03× data, ratio 0.943, n=144</title></circle>
+<circle cx="231.1" cy="222.3" r="9.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.query_generate: 1.31× data, ratio 0.935, n=469</title></circle>
+<circle cx="142.7" cy="207.1" r="7.6" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.query_rewrite: 1.00× data, ratio 0.957, n=205</title></circle>
+<circle cx="152.8" cy="176.0" r="7.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>ret.relevant_span_highlight: 1.03× data, ratio 1.002, n=201</title></circle>
+<circle cx="-92.6" cy="174.0" r="8.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>rw.paraphrase: 0.49× data, ratio 1.005, n=250</title></circle>
+<circle cx="304.7" cy="223.4" r="7.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>rw.register_transfer: 1.64× data, ratio 0.933, n=249</title></circle>
+<circle cx="200.1" cy="220.5" r="6.7" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>rw.shorten: 1.19× data, ratio 0.938, n=119</title></circle>
+<circle cx="195.2" cy="220.6" r="7.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>rw.simplify: 1.17× data, ratio 0.938, n=192</title></circle>
+<circle cx="152.1" cy="165.2" r="5.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>rw.speech_perspective: 1.03× data, ratio 1.018, n=60</title></circle>
+<circle cx="153.2" cy="171.4" r="6.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>seg.discontinuity: 1.03× data, ratio 1.009, n=64</title></circle>
+<circle cx="172.3" cy="195.5" r="7.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>seg.insertion_point: 1.09× data, ratio 0.974, n=158</title></circle>
+<circle cx="142.8" cy="186.9" r="8.7" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>seg.reorder: 1.00× data, ratio 0.986, n=355</title></circle>
+<circle cx="535.2" cy="258.8" r="6.1" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sem.nli: 3.31× data, ratio 0.882, n=69</title></circle>
+<circle cx="542.1" cy="271.8" r="5.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sem.shared_unique: 3.38× data, ratio 0.863, n=34</title></circle>
+<circle cx="437.4" cy="248.0" r="8.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.abstractive: 2.46× data, ratio 0.898, n=259</title></circle>
+<circle cx="454.2" cy="186.2" r="5.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.extractive: 2.59× data, ratio 0.987, n=58</title></circle>
+<circle cx="565.3" cy="217.1" r="5.4" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.focused: 3.63× data, ratio 0.943, n=30</title></circle>
+<circle cx="165.1" cy="218.5" r="6.9" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.keywords_generate: 1.07× data, ratio 0.941, n=136</title></circle>
+<circle cx="489.1" cy="282.5" r="5.5" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.structured: 2.88× data, ratio 0.848, n=35</title></circle>
+<circle cx="378.0" cy="254.1" r="7.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>sum.title: 2.05× data, ratio 0.889, n=148</title></circle>
+<circle cx="396.0" cy="234.4" r="6.8" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>tr.constrained_translate: 2.16× data, ratio 0.917, n=127</title></circle>
+<circle cx="337.9" cy="248.4" r="5.6" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>tr.crosslingual_summary: 1.81× data, ratio 0.897, n=41</title></circle>
+<circle cx="142.7" cy="173.4" r="6.3" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>tr.error_detect: 1.00× data, ratio 1.006, n=88</title></circle>
+<circle cx="242.3" cy="251.2" r="9.0" fill="#257de0" fill-opacity="0.85" stroke="#ffffff" stroke-width="2"><title>tr.translate: 1.35× data, ratio 0.893, n=394</title></circle>
+<text x="643.4" y="314.3" fill="#191919">cls.custom_categories</text>
+<text x="499.1" y="286.5" fill="#191919">sum.structured</text>
+<text x="294.1" y="278.7" fill="#191919">cls.genre_register</text>
+<text x="552.1" y="275.8" fill="#191919">sem.shared_unique</text>
+<text x="256.7" y="44.0" fill="#191919">ext.schema_records</text>
+<text x="334.7" y="44.0" fill="#191919">cls.text_type</text>
+</svg>
