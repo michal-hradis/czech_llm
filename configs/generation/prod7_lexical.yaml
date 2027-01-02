@@ -1,0 +1,26 @@
+# Dataset v7 (#190): more word-sense examples: new corpus contexts for the Wiktionary words of prod5-lexical (one
+# instance per word a run; contexts prod5-lexical used are skipped). The other small lexical and historical tasks are
+# bounded by their resources (about 920 phrase entries, the bratrský pages) and are not repeated.
+#   uv run --extra morph czech-gen sample      --config configs/generation/prod7_lexical.yaml --out $G/prod7-lexical
+#   uv run --extra morph czech-gen teacher-run --config configs/generation/prod7_lexical.yaml --out $G/prod7-lexical
+#   uv run --extra morph czech-gen validate    --config configs/generation/prod7_lexical.yaml --out $G/prod7-lexical
+name: prod7-lexical
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 3451
+source_rules: [wikipedia_body]
+resource_documents: [wiktionary]
+continues: [prod5-lexical]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 64}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  lex.word_sense:
+    n: 3000
+    route: teacher
+    sampler: corpus_sense_context
+    generator: sense_teacher
+    length_words: [8, 40]
+    mixture: {by: source, weights: {wikipedia: 2, psp: 1, ud: 1}}

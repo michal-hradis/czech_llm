@@ -1,0 +1,42 @@
+# Dataset v7 (#190): more focused summaries (exactly 2 or 3 points); the queries are helpers, not exported. About
+# 54 % of the focused summaries were accepted in prod6-focus. Passages a query run used are skipped; up to 10
+# documents per component (3 in v6). Dry run: about 18,000 query passages.
+# scripts/gen_chain.sh configs/generation/prod7_focus.yaml $CZECH_CORPUS_DATA/generation/prod7-focus "" 2
+name: prod7-focus
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1904
+source_rules: [wikipedia_body]
+continues: [pilot-teacher, pilot-teacher-2, prod-rag, prod-rag-focus, prod-search, prod2-topics, prod3-topup-rag,
+  prod4-teacher-66, prod6-focus, prod6x-answers, prod6x-answers2]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 128}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  ret.query_generate:
+    n: 18000
+    sampler: generic_text
+    generator: query_bundle
+    max_per_component: 10
+    length_words: [120, 300]
+    passages_per_document: 2
+    parameters: {n_queries: 3, style: question}
+    select:
+      genre: [news, periodical, administrative, encyclopedic, nonfiction]
+      requires: [paragraphs]
+    mixture:
+      by: period_group
+      weights: {historical: 1, contemporary: 2}
+  sum.focused:
+    n: 18000
+    from_task: ret.query_generate
+    sampler: focus_from_bundle
+    generator: focused_teacher
+    parameters:
+      n_points:
+        choice: {2: 1, 3: 1}
+      focus_kind: aspect
+      multi_document: false
+    foreign_share: 0

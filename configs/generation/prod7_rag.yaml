@@ -1,0 +1,66 @@
+# Dataset v7 (#190): query-based titles and more grounded-answer tasks, derived from the accepted query bundles of
+# the v0.3 runs (upstream_runs: no new queries). A bundle passage that an earlier run used for the same task is
+# skipped (`continues`). Query titles: 3,122 in v6.1 (only prod-rag-focus generated them). Quotas from a dry run.
+# scripts/gen_chain.sh configs/generation/prod7_rag.yaml $CZECH_CORPUS_DATA/generation/prod7-rag "" 2
+name: prod7-rag
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1907
+source_rules: [wikipedia_body]
+upstream_runs: [$CZECH_CORPUS_DATA/generation/prod3-topup-rag, $CZECH_CORPUS_DATA/generation/prod4-teacher-66,
+  $CZECH_CORPUS_DATA/generation/prod5-multihop, $CZECH_CORPUS_DATA/generation/prod6-focus,
+  $CZECH_CORPUS_DATA/generation/prod6x-answers, $CZECH_CORPUS_DATA/generation/prod6x-answers2,
+  $CZECH_CORPUS_DATA/generation/prod7-focus]
+continues: [pilot-teacher, pilot-teacher-2, prod-rag, prod-rag-focus, prod-search, prod2-topics, prod2-derived,
+  prod3-topup-rag, prod4-teacher-66, prod5-multihop, prod5-rag35, prod6-answers, prod6-focus, prod6x-answers,
+  prod6x-answers2, prod7-focus]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 256}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  ret.query_title:                  # prod_rag_focus.yaml; dry run: 25,460 bundles
+    n: 25400
+    from_task: ret.query_generate
+    sampler: title_from_bundle
+    generator: query_title_teacher
+    parameters: {mode: generate_title, max_words: {choice: {6: 1, 8: 2, 10: 1}}}
+  ret.grounded_answer:              # prod6x_answers.yaml
+    n: 30000
+    from_task: ret.query_generate
+    sampler: grounded_from_bundle
+    generator: grounded_answer_teacher
+    parameters:
+      n_passages:
+        choice: {2: 1, 3: 2, 4: 1}
+      answer_type:
+        choice: {span: 2, short_free: 1}
+    unanswerable_share: 0.2
+    length_words: [50, 200]
+    retrieval_docs: 8000
+  sem.multi_passage_qa:             # prod6x_answers.yaml
+    n: 12000
+    from_task: ret.query_generate
+    sampler: multi_passage_from_bundle
+    generator: grounded_answer_teacher
+    parameters:
+      n_passages:
+        choice: {3: 1, 4: 1}
+      reasoning: aggregation
+    insufficient_share: 0.25
+    length_words: [50, 250]
+    retrieval_docs: 8000
+  ret.query_rewrite:                # prod3_topup_rag.yaml (projection, no teacher)
+    n: 10000
+    from_task: ret.query_generate
+    sampler: rewrite_from_bundle
+    generator: rewrite_from_bundle
+    parameters:
+      goal:
+        choice: {spelling: 2, retrieval_keywords: 1, clarity: 1, resolve_context: 2, to_czech: 1}
+    unchanged_share: 0.12
+  ret.query_decompose: {n: 8000, from_task: ret.query_generate, sampler: decompose_from_bundle,
+    generator: decompose_from_bundle, simple_share: 0.25}
+  ret.evidence_sufficiency: {n: 8000, from_task: ret.grounded_answer, sampler: sufficiency_from_grounded,
+    generator: sufficiency_from_grounded}
