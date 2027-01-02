@@ -1,0 +1,32 @@
+# Dataset v7 (#190): pilot of the free summaries of semANT pages from 1900 on (OCR), which prod7_teacher.yaml adds to
+# sum.abstractive: 300 examples, samples read before the full run.
+# scripts/gen_chain.sh configs/generation/prod7_pilot_sum.yaml $CZECH_CORPUS_DATA/generation/prod7-pilot-sum "" 1
+name: prod7-pilot-sum
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1906
+source_rules: [wikipedia_body]
+continues: [pilot-teacher, pilot-teacher-2, prod-teacher, prod-teacher-ext, prod2-teacher, prod2-teacher-c, prod3-teacher,
+  prod3-topup-teacher, prod4-teacher-66, prod5-summary-audience,
+  prod6-teacher, prod6-crosslingual, prod6x-teacher]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 32}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  sum.abstractive:               # v6 was left short at 400+ words: from 250 words, and semANT pages from 1900 on
+    n: 300
+    sampler: generic_text
+    generator: summary
+    max_per_component: 30
+    length_words: [250, 1500]
+    passages_per_document: 4
+    parameters:
+      length:
+        choice: {2-3_sentences: 1, max_50_words: 1, max_100_words: 3, max_200_words: 3}
+    mixture:
+      by: source
+      weights: {semant: 1}
+    select:
+      period: [1900-1944, 1945-1989, 1990-2009, 2010+]

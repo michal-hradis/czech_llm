@@ -1,0 +1,48 @@
+# Dataset v7 (#190): the checking tasks from the claims of prod7-claimsrc: NLI, data to text and, from those texts,
+# shared and unique information. Amounts after the v6.1 student report (docs/experiments/188).
+# scripts/gen_chain.sh configs/generation/prod7_claims.yaml $CZECH_CORPUS_DATA/generation/prod7-claims "" 3
+name: prod7-claims
+mode: production
+dataset_version: v0.3
+exclusions: splits/v0.3/exclusions/bench-0.2.json
+splits: [train]
+seed: 1903
+source_rules: [wikipedia_body]
+upstream_runs: [$CZECH_CORPUS_DATA/generation/prod7-claimsrc]
+teachers:
+  gemma-31b-fp8: {endpoint: configs/teachers/gemma-4-31b-fp8.nothink.yaml, concurrency: 128}
+teacher: {profile: gemma-31b-fp8, max_attempts: 3}
+tasks:
+  sem.nli:
+    n: 17000
+    from_task: ext.atomic_claims
+    sampler: claims_to_nli
+    generator: nli_verifier
+    label_from: verifier
+    length_words: [10, 120]
+    labels: {entailment: 1, contradiction: 1, neutral: 1}
+  gen.data_to_text:
+    n: 15000
+    route: claims
+    sampler: claims_to_facts
+    generator: facts_verbalizer
+    from_runs: [$CZECH_CORPUS_DATA/generation/prod7-claimsrc]
+    max_per_component: 1000
+    keep: [2, 6]
+    unstated: {0: 1, 1: 4, 2: 3}  # what sem.shared_unique finds only in the second text
+    contradictions: {0: 1}        # an edited (false) claim is no fact to write about, and sem.shared_unique cannot use it
+    resolved_only: true           # no "Osoba se narodila ...": the reader of a fact list cannot know who that is
+    parameters:
+      input_format: fact_list
+      length: short_paragraph
+      style:
+        choice: {neutral: 2, news: 1, encyclopedic: 1}
+  sem.shared_unique:
+    n: 12000
+    from_task: gen.data_to_text
+    sampler: shared_from_verbalized
+    generator: shared_projection
+    max_per_component: 1000
+    parameters:
+      mode:
+        choice: {shared: 1, unique_to_b: 1}

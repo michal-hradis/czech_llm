@@ -17,6 +17,8 @@ A task spec (configs/generation/*.yaml, `tasks.<task_id>`):
     max_per_component: 1           # documents per split component within the task
     passages_per_document: 1       # passes over those documents (#9): non-overlapping main spans
     min_letter_ratio: 0.6
+    max_nonword_share: 0.1         # optional: at most this share of tokens neither words nor numbers
+                                   # (OCR debris, table fragments; #190)
 
 Sampling goes through the eligible documents in a seeded hash order and fills a quota per
 mixture cell (`round(n * w / sum(w))`). Each split component offers only its first
@@ -35,6 +37,7 @@ sequence of (pass, document) candidates.
 from __future__ import annotations
 
 import random
+import re
 from collections import Counter
 
 from czech_corpus.utils import guess_language, stable_hash, stable_unit
@@ -45,6 +48,31 @@ from czech_tasks import catalogue as catmod
 from . import units
 from .pool import FLAGS, SourcePool
 from .schema import primary_source
+
+_WORD = re.compile(r"[^\W\d_]{2,}")                  # two or more letters
+_NUMBER = re.compile(r"\d+(?:[.,:/]\d+)*\.?%?")
+_ONE_LETTER_WORDS = frozenset("aikosuvz")           # Czech one-letter words; any capital (initials) passes
+_SYMBOLS = frozenset("%§&+=×")
+_EDGE = ".,;:!?()[]„“”\"'’‚‘»«-–—…"
+
+
+def nonword_share(text: str) -> float:
+    """The share of whitespace tokens that are neither a word (two or more letters, hyphens and
+    dots inside allowed), a Czech one-letter word, a capital initial, a common symbol nor a number, after stripping edge
+    punctuation: the debris of bad OCR, table fragments and stray symbols (#190)."""
+    toks = text.split()
+    if not toks:
+        return 1.0
+    bad = 0
+    for t in toks:
+        c = t.strip(_EDGE)
+        if c in _ONE_LETTER_WORDS or c in _SYMBOLS or (len(c) == 1 and c.isupper()) or (c and _NUMBER.fullmatch(c)):
+            continue
+        if c and _WORD.fullmatch(c.replace("-", "").replace(".", "")):
+            continue
+        bad += 1
+    return bad / len(toks)
+
 
 SELECT_KEYS = ("genre", "text_origin", "period", "source", "requires")
 MIXTURE_BY = {"period_group": lambda d: period_group(d.get("period")), "period": lambda d: d.get("period"),
@@ -87,6 +115,8 @@ class SampleCtx:
         if len(text) > spec.get("max_chars", 12000):
             return False
         if letter_ratio(text) < spec.get("min_letter_ratio", 0.6):
+            return False
+        if "max_nonword_share" in spec and nonword_share(text) > spec["max_nonword_share"]:
             return False
         return guess_language(text) == spec.get("language", "cs")
 
